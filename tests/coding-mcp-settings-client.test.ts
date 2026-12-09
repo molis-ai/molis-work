@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
-import { registration as codingRegistration } from "@molis-ai/molis-work-plugin-coding/registration";
+import { workbench as codingWorkbench } from "@molis-ai/molis-work-plugin-coding/registration";
 import { SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/browser-assets.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 
@@ -119,7 +119,7 @@ function codingSrcdocFixture(answers: (url: string, method: string) => Answer, l
   const controller = new AbortController();
   let refreshHandler: (() => Promise<void> | void) | null = null;
   let invalidations = 0;
-  const factory = codingRegistration.workbench.clientFactory;
+  const factory = codingWorkbench.clientFactory;
   assert.ok(factory);
   const ctx: Record<string, unknown> = {
     document,

@@ -2,14 +2,14 @@ import { compactClientScript } from "../scripts/client-literals.mjs";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { registration } from "@molis-ai/molis-work-plugin-goals/registration";
+import { registration, workbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { workbenchClientSource, pluginOnDemandStylesheet,
   renderMolisWorkCapabilitiesClientScript } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 
-// PG-060 (T-115) & PEQ-08: the workbench takes Goals' styles and browser scripts from the plugin's registration, through the channels
+// PG-060 (T-115) & PEQ-08: the workbench takes Goals' styles and browser scripts from the plugin's own workbench entry, through the channels
 // every plugin has, and never from the Goals package; Goals' stylesheet is served on demand rather than bundled into shared workbench.css.
-const goals = registration.workbench!;
+const goals = workbench;
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 test("RAC-2090 PEQ-08 Goals' page rules are served on demand from its registration, not embedded into shared shell sheets", () => {

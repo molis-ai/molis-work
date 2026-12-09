@@ -1031,6 +1031,22 @@ SLIM-20-L1e 验证最近资料按调用方保存完整历史，游标跨过原 2
 - **`output_schema` 在波 3 整个删掉**。今天读它的三类用途各有替代：判断动作改用显式的 `choices` / `suggests` 声明给工作流取可选结论；外部工具看到的工具描述随运行时校验一起去掉输出形状；SDK 的声明核对收窄。替代读法先合入，再删声明；删的过程不许悄悄降级，取不到时留诊断。
 - **`view_changed: false` 四处一起删**（合同、宿主、Feed 两处），由动作上的 `invalidates` 声明取代，写进 C 线的刷新合同。`host.refreshShell()` 随刷新合同删。
 - **登记钩子去向表的验收只认一句话**：合入后 `PluginRegistration` 只剩 `create`、`package_name`、`factory_export`、`manifest`，每个被删的字段在表里有一行去向。
+  已于 113.3 `2c-5`（`host-08`）收窄到这四个字段（合同 `packages/contracts/src/platform/plugin-registration.ts`，生成器 `scripts/generate-plugin-registry.mjs` 按语法拒绝其余键）。登记钩子去向表：
+
+  | 被删的登记字段 | 去向 |
+  | --- | --- |
+  | `project_runtime.{create, package_name, factory_export}` | 原样平铺到 `PluginRegistration` 顶层；`package_name` 必须是本包包名，由生成器核对 |
+  | `project_plugin_id` | 插件同一文件里的 `workbench` 导出（`BuiltinPluginWorkbench.project_plugin_id`）：项目内键，也是页面与记录打开的 `surface`；生成器把它与 `registration` 拼成目录条目 `BuiltinPluginEntry` |
+  | `workbench.order`、`workbench.contributions`、`workbench.clientMounts` | 插件自己的 `workbench` 导出（`src/registration.ts`），不再在 `PluginRegistration` 上 |
+  | `workbench.stylesheet` | 插件自己的 `workbench` 导出；只经 `/assets/molis-work-plugins/<id>.css` 进它自己的 `srcdoc` 帧，不注入外壳样式表（`C-10` 不变） |
+  | `workbench.clientFactory` | 插件自己的 `workbench` 导出，即内置插件对应已装包 `client.mjs` 的页面客户端；只装进它自己的帧 |
+  | `sync` | 集合由 Manifest `sync.collections` 声明，插件运行实例自己提供（`PluginAppContribution.sync`，或宿主读声明的 `sections`/`tracking`/`aggregates`）；内置插件已无登记绑定。平台自有面 Shelf 的绑定留在 `HostSurfaceRegistration.sync`（它不是插件，不在目录里） |
+  | `observation` | Manifest `observation.coverage`（113.3 `2c-1`，`ai-03`） |
+  | `summary` | Manifest `summary` / `summary_text` |
+  | `catalog_order`、`companions`、`default_enabled`、`home_dock_default` | Manifest `dependencies[].enable_with`；新建项目预设在 `modules/projects/presets/default-project-plugins.json`（`D-01`）；`home_dock_default` 照 `S20` 删 |
+  | `runtime`（Home 级） | 删除：目录插件只按分区运行（109-3、113-4） |
+  | `workbench.searchRow`、`workbench.recordRow`、`workbench.frameStyleFeatures` | Manifest `ui.search_row`、`ui.record_row`、`ui.style_features`（113-B1） |
+  | `clientUses`、`surfaceAliases`、`clientServed`、`clientAssets`、`settingsStylesheet`、`stylesheetPrefixes`/`stylesheetShared`/`stylesheetUses`/`stylesheetLayer`、`specimens` | 删除，无替代（`C5` 私有钩子与 `BLIND-27`） |
 - **谁删合同字段，谁在同一个 PR 里改完所有声明文件**（20 份原生插件 Manifest，加四个官方集成包各两份）。
 
 *归属与顺序*

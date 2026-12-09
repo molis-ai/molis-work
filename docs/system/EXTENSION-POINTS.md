@@ -54,7 +54,7 @@ git grep -l -E '"text-stats"|text-stats:' -- apps packages scripts package.json 
 
 ### 3.1 内置插件
 
-**怎么加**：新的内置插件只走 Plugin Runtime（`AGENTS.md` 硬约束；门禁 `tests/builtin-plugin-assembly-gate.test.ts`）。步骤见[插件开发手册](../../skills/molis-plugin-dev/host.md)「内置插件：经 Plugin Runtime 装配」：在 `plugins/native/<id>` 包中提供 Manifest、动作、界面贡献等，并从自己的 `src/registration.ts` 导出 `registration`；项目级插件在同一登记声明 `project_runtime: { create, package_name, factory_export }`，包的 `package.json` 声明 `exports["./registration"]` 与 `molis-work.registration`，再运行 `node scripts/generate-plugin-registry.mjs`。`apps/local-host/src/project-plugins.ts` 按登记统一装配，不为新插件修改；生成的 `builtin-plugins.ts` 也不手改。HTTP 由 Manifest `routes` 声明，挂在 `/api/plugins/<plugin_id>/`，不在宿主里为插件写 HTTP 文件。
+**怎么加**：新的内置插件只走 Plugin Runtime（`AGENTS.md` 硬约束；门禁 `tests/builtin-plugin-assembly-gate.test.ts`）。步骤见[插件开发手册](../../skills/molis-plugin-dev/host.md)「内置插件：经 Plugin Runtime 装配」：在 `plugins/native/<id>` 包中提供 Manifest、动作、界面贡献等，并从自己的 `src/registration.ts` 导出 `registration`；项目级插件在同一登记声明 `create`、`package_name`、`factory_export`（`registration` 只有这三项与 `manifest`），并在同一文件导出自己的 `workbench` 入口，包的 `package.json` 声明 `exports["./registration"]` 与 `molis-work.registration`，再运行 `node scripts/generate-plugin-registry.mjs`。`apps/local-host/src/project-plugins.ts` 按登记统一装配，不为新插件修改；生成的 `builtin-plugins.ts` 也不手改。HTTP 由 Manifest `routes` 声明，挂在 `/api/plugins/<plugin_id>/`，不在宿主里为插件写 HTTP 文件。
 
 下表及其成本数字保留 2026-10-08 基线与各行注明的后续修订，不是新增插件的操作清单；没有逐项重新计量。新增步骤按上面的现行入口与插件开发手册执行，旧宿主装配和词典接线只用于解释历史成本。
 
@@ -64,8 +64,8 @@ git grep -l -E '"text-stats"|text-stats:' -- apps packages scripts package.json 
 | --- | --- | --- |
 | 登记 | `scripts/workspace-packages.mjs` | W5-02 PR-C（PG-069）后不改：登记表读各插件 `package.json` 的 `molis-work` 块，两个应用的插件依赖由登记推导（`registeredPluginDependencies`） |
 | 登记 | `package.json`、`apps/local-host/package.json`、`apps/workbench/package.json` | 依赖行（根下的测试按包名 import 工作区包，靠根包的依赖解析）。PR-C 后由 `node scripts/generate-plugin-registry.mjs` 写，`--check` 核对，与生成文件 import 的包一致时门禁不计 |
-| 登记 | `apps/local-host/src/project-plugins.ts` | 历史接线：当时在此 import / 构造 `PluginSupervisorEntry`；现行新增项目插件在自己的 `registration.project_runtime` 登记，由此文件统一装配，不为新增插件改此文件（PG-067） |
-| 登记 | `plugins/native/<目录>/src/registration.ts`、该包的 `package.json` | 在包里：导出 `registration`（manifest、`summary`、`personal`，以及 `workbench` 包：`order`、`contributions`、`stylesheet`、`clientFactory`、`searchRow`，可选 `instructions`、`agent`、`methods`）；`package.json` 声明 `exports["./registration"]` 与 `molis-work.registration`。再运行 `node scripts/generate-plugin-registry.mjs`，它写出 `apps/workbench/src/builtin-plugins.ts`（生成的，不手改，不计一处） |
+| 登记 | `apps/local-host/src/project-plugins.ts` | 历史接线：当时在此 import / 构造 `PluginSupervisorEntry`；现行新增项目插件在自己的 `registration`（`create`、`package_name`、`factory_export`）登记，由此文件统一装配，不为新增插件改此文件（PG-067） |
+| 登记 | `plugins/native/<目录>/src/registration.ts`、该包的 `package.json` | 在包里：导出 `registration`（只有 `manifest`、`create`、`package_name`、`factory_export`）与 `workbench`（`project_plugin_id`、`order`、`contributions`，可选 `stylesheet`、`clientFactory`、`clientMounts`；去向见规范「登记钩子去向表」）；`package.json` 声明 `exports["./registration"]` 与 `molis-work.registration`。再运行 `node scripts/generate-plugin-registry.mjs`，它写出 `apps/workbench/src/builtin-plugins.ts`（生成的，不手改，不计一处） |
 | 登记 | 插件自己的 Manifest 与登记 | 有 `workbench` surface 的插件按 Manifest 视图进入 `apps/workbench/src/declared-stages.ts`。PG-036 C9 后，Coding、Git、Diff 均从各自声明提供舞台（Files 第 06 批、Text Stats 2026-11-22 退役，资料归平台），Characters 归平台设置。旧基线的两处宿主接线只用于历史计数 |
 | 名单 | 插件自己的 `locales/<语言>.json` | 第 16 批起每个插件自带每种语言一个词表，在 Manifest 的 `ui.locales` 声明；新增插件不改工作台的词表（`apps/workbench/resources/locales/`），也没有要 import 的总表 |
 | 外加 | `docs/SSOT-MATRIX.md` | 一行 owner |
@@ -262,7 +262,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **F2 Coding 质量保证**（`specs/coding-quality-assurance/spec.md`：自检、交叉评审、对抗评审，设置放在 Coding，结论写回关联 Goal 的事件）。
 
-- 现行库与运行接入成本为包外 0 处。Coding 的表由自己的独立 WAL 分区库声明（`databases.partition`，无版本升级段），统一由 `PartitionPluginHost` 按 Coding 的 `registration.project_runtime` 装配（旧 `databases.project` 已删除）。宿主的项目库基线只管宿主和 Module 的表，旧的 `codingPorts` 装配已撤。设置贡献、给 Goals 的公开动作消费声明与角色指令按原需求在 Coding 包内处理。[库声明](../../plugins/native/coding/src/database.ts) · [Runtime 登记](../../plugins/native/coding/src/registration.ts)
+- 现行库与运行接入成本为包外 0 处。Coding 的表由自己的独立 WAL 分区库声明（`databases.partition`，无版本升级段），统一由 `PartitionPluginHost` 按 Coding 的 `registration` 工厂装配（旧 `databases.project` 已删除）。宿主的项目库基线只管宿主和 Module 的表，旧的 `codingPorts` 装配已撤。设置贡献、给 Goals 的公开动作消费声明与角色指令按原需求在 Coding 包内处理。[库声明](../../plugins/native/coding/src/database.ts) · [Runtime 登记](../../plugins/native/coding/src/registration.ts)
 
 **F3 新的外部服务（自带 OAuth，GitHub、Gmail 形）**（来源：BL-060、BL-061）。
 

@@ -120,7 +120,6 @@ export function changedProjectPluginEnablement(before: ProjectPluginMembership, 
   const previous = projectMembershipReach(before), saved = projectMembershipReach(after);
   const changed = new Map<string, boolean>();
   for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
-    if (!entry.project_runtime) continue;
     const desired = pluginReachable(entry, saved);
     if (desired !== pluginReachable(entry, previous)) changed.set(entry.manifest.plugin_uuid, desired);
   }

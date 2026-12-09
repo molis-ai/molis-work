@@ -221,7 +221,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | 状态 | 代码里的判定 |
 | --- | --- |
 | 在用 | 从产品入口 `apps/desktop` 可达，且不是内置插件 |
-| Runtime | 可达的内置插件，其登记声明 `project_runtime`（脚本同时兼容读取 `runtime`，但目录插件按 `AGENTS.md` 只写 `project_runtime`、不得写 `runtime: { scope: "home" }`），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
+| Runtime | 可达的内置插件，其登记声明工厂（`create`、`package_name`、`factory_export`；目录插件不得写 `runtime: { scope: "home" }`），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
 | 构建期 | 可达的内置插件，没有上述 Runtime 声明且项目监督器没有其包名；旧路径冻结名单在 `tests/builtin-plugin-assembly-gate.test.ts`，只许减少 |
 | 非产品 | 从产品入口不可达；有自己的启动器或仅被测试导入不等于从产品入口可达 |
 

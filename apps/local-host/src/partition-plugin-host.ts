@@ -122,7 +122,7 @@ type StartInstance = (ports: ProjectPluginPorts, scope: import("./partition-plug
 const SWEEP_MS = 60_000;
 
 const hosts = new Map<string, PartitionPluginHost>();
-const PARTITION_BUILT_INS: readonly string[] = PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime).map(entry => entry.manifest.plugin_uuid);
+const PARTITION_BUILT_INS: readonly string[] = PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
 /** The host whose instances run on a project's store, so closing that store stops them. */
 const storeHosts = new WeakMap<LocalProjectDatabase, PartitionPluginHost>();
 

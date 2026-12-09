@@ -2,7 +2,7 @@
 
 This guide is for repository maintainers wiring built-in plugins into Molis Work. External authors use the CLI, bundles, and public SDK directly ([installed CLI workflow](authoring.md#installed-cli-workflow)).
 
-Declaring a Manifest alone does not mount a built-in plugin: register `src/registration.ts` (`project_runtime`) and run `node scripts/generate-plugin-registry.mjs`. Build-time HTTP exceptions are retired (`APPROVED_BUILD_TIME_EXCEPTIONS` is empty) — never add custom short-path HTTP files in `apps/local-host`.
+Declaring a Manifest alone does not mount a built-in plugin: register `src/registration.ts` (`registration` with its factory, `workbench` with its page entry) and run `node scripts/generate-plugin-registry.mjs`. Build-time HTTP exceptions are retired (`APPROVED_BUILD_TIME_EXCEPTIONS` is empty) — never add custom short-path HTTP files in `apps/local-host`.
 
 ## Automatic Memory Formation & Memory Ownership
 
@@ -58,7 +58,7 @@ Declare `scheduling: "concurrent"`, POST route with `stream: "ndjson"`, and `bin
 1. **Contracts**: Add `packages/contracts/src/modules/<id>.ts` and export `./modules/<id>` when owning domain types.
 2. **Package metadata**: Set `molis-work` in `package.json` (`maturity` matching `docs/SSOT-MATRIX.md`, `capabilities`, `registration`), plus `README.md`, `tsconfig.json`, and `src/index.ts` exporting Manifest, `createXPlugin`, contribution, stylesheet, and client factory.
 3. **SSOT & owners**: Add a row in `docs/SSOT-MATRIX.md`, run `node scripts/package-owners.mjs --write`, and verify with `node scripts/workspace-packages.mjs`.
-4. **`src/registration.ts` & generator**: Export `registration: PluginRegistration` (`project_plugin_id`, `manifest`, `workbench`, `project_runtime: { create, package_name, factory_export }`), expose `./registration` in `package.json`, and run `node scripts/generate-plugin-registry.mjs` (never hand-edit `builtin-plugins.ts`, `plugin-registry.generated.ts`, or generated workspace deps; verified by `pnpm health:check`). Namespace CSS rules under `.<id>` / `[data-<id>]` (checked by `tests/plugin-styles.test.ts`).
+4. **`src/registration.ts` & generator**: Export `registration: PluginRegistration` (exactly `manifest`, `create`, `package_name` — the package's own name — and `factory_export`) and, beside it, `workbench: BuiltinPluginWorkbench` (`project_plugin_id`, `order`, `contributions`, optional `stylesheet`, `clientFactory`, `clientMounts`: the built-in counterpart of an installed package's `client.mjs`, served only to its own `srcdoc` frame); expose `./registration` in `package.json`, and run `node scripts/generate-plugin-registry.mjs` (never hand-edit `builtin-plugins.ts`, `plugin-registry.generated.ts`, or generated workspace deps; verified by `pnpm health:check`). Namespace CSS rules under `.<id>` / `[data-<id>]` (checked by `tests/plugin-styles.test.ts`).
 5. **HTTP & UI**: Declare Manifest `routes` (mounted at `/api/plugins/<plugin_uuid>/` via `bindPluginActionRoute`), `views`, `stage_data`, and `ui.locales` (`locales/{zh,en,ja}.json`). Never edit `apps/local-host/src/project-plugins.ts` or `web-request.ts`.
 6. **Actions**: Define once with `defineAction` — automatically enters the shared action directory, workflows, Agents, and MCP.
 7. **Verification**: Follow **T0** (`pnpm --filter ... run build` + `createIsolatedPluginHarness` unit tests) → **T1** (`pnpm build`, `affected-tests`, `health:check`, `boundary:check`, `secrets:check`) + real Chrome walkthrough ([authoring.md](authoring.md#testing)).

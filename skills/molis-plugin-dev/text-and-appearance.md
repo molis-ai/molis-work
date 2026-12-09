@@ -154,6 +154,7 @@ render() {
 ## Never Branch on Translations
 
 - Never write binary `zh`/`en` checks (`navigator.language`, `currentLocale === "en"`), hardcoded `Intl.DateTimeFormat("zh-CN")`, `.toLocaleString("en-US")`, `<html lang="zh-CN">`, or `.join("、")`.
+- Never take "today" as `new Date().toISOString().slice(0, 10)` (that is the UTC day, wrong before 08:00 in Shanghai and on American evenings) or start every week on Monday. Use the SDK's `localDate(at?, timeZone?)` and `addLocalDays(date, days)` for calendar days, and `firstDayOfWeek(activeUiIntlLocale())` for the week's first column (`renderCalendar` already follows it).
 - Never compare `t(...)` output, cache translated strings in module closures, or persist translated strings into business data.
 - Language switching saves drafts (`host.drafts` / `formDraft` / `saveOnDraftFlush`, see [ui.md](ui.md#unsubmitted-text-survives-a-reload)) and reloads the page cleanly.
 

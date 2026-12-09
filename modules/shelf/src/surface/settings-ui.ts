@@ -157,8 +157,8 @@ function actionsPane(model: ShelfSettingsUiModel): string {
 function shortcutForm(): string {
   return `<form class="shelf-shortcut-form" data-shelf-shortcut-form>
       <input type="hidden" data-shelf-shortcut-id value="">
-      <label class="shelf-field"><span>${uiText("shelf.settings-ui.name")}</span><input type="text" data-shelf-shortcut-name maxlength="40" placeholder="${uiText("shelf.settings-ui.example-extract-contacts")}"></label>
-      <label class="shelf-field"><span>${uiText("shelf.settings-ui.instruction")}</span><textarea data-shelf-shortcut-prompt rows="3" maxlength="2000" placeholder="${uiText("shelf.settings-ui.list-every-contact-material-table")}"></textarea></label>
+      <label class="shelf-field"><span>${uiText("shelf.settings-ui.name")}</span><input type="text" data-shelf-shortcut-name placeholder="${uiText("shelf.settings-ui.example-extract-contacts")}"></label>
+      <label class="shelf-field"><span>${uiText("shelf.settings-ui.instruction")}</span><textarea data-shelf-shortcut-prompt rows="3" placeholder="${uiText("shelf.settings-ui.list-every-contact-material-table")}"></textarea></label>
       <fieldset class="shelf-kinds"><legend>${uiText("shelf.settings-ui.works")}</legend>${KIND_LABELS.map((entry) => `<label class="shelf-kind"><input type="checkbox" data-shelf-shortcut-kind="${entry.kind}"${["pdf", "markdown", "text", "website"].includes(entry.kind) ? " checked" : ""}><span>${uiText(entry.label)}</span></label>`).join("")}</fieldset>
       <div class="shelf-form-actions">
         <button class="shelf-primary" type="submit" data-shelf-shortcut-save>${uiText("shelf.settings-ui.save-action")}</button>

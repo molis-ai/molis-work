@@ -59,7 +59,10 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   const order: string[] = [];
   fake.onValidate(() => order.push(`validate:${count()}`));
   const result = await drafts.name(draft_id, { ...caller, beforeEffect: async () => { order.push("beforeEffect"); } }, fake.client);
-  assert.equal(result.status, "saved"); const saved = (result as { issue: Issue }).issue;
+  assert.equal(result.status, "saved");
+  const { creation_token: createdToken, ...saved } = (result as { issue: Issue & { creation_token?: string } }).issue;
+  assert.equal(typeof createdToken, "string");
+  assert.ok(createdToken!.length >= 32);
   assert.deepEqual([saved.id, saved.title, saved.type, saved.description, saved.entered_via, saved.submitter_id], [draft_id, "Goals 里点保存没有反应", "bug", "  点保存没反应\n", "assistant", "owner"]);
   assert.deepEqual(store.read(draft_id).images, shots, "the screenshots are the person's, byte for byte and in order");
   assert.deepEqual(saved.context.caller, { actor_id: "owner", audience: "user" }); assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" });
@@ -70,8 +73,11 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   assert.equal(call!.prompt.instruction.prompt_id, ISSUES_NAME.prompt_id); assert.equal(call!.prompt.instruction.owner_id, ISSUES_PLUGIN_ID);
   assert.deepEqual(data(call!), { description: "  点保存没反应\n", page: "Goals · Molis", title_language: "zh", screenshots: { count: 2, attached: false } });
   assert.deepEqual({ ...call!.request, signal: undefined }, { output: "json", timeout_ms: 90_000, max_output_tokens: 4_000, signal: undefined });
-  // Naming it again finds the record; the model is not asked twice.
-  assert.deepEqual(await drafts.name(draft_id, caller, fake.client), { status: "saved", issue: saved }); assert.equal(fake.calls.length, 1); assert.equal(count(), 1);
+  // Naming it again finds the record without re-issuing creation_token; the model is not asked twice.
+  const replayed = await drafts.name(draft_id, caller, fake.client);
+  assert.deepEqual(replayed, { status: "saved", issue: saved });
+  assert.equal(replayed.status === "saved" ? replayed.issue.creation_token : null, undefined);
+  assert.equal(fake.calls.length, 1); assert.equal(count(), 1);
 });
 
 test("ISSUE-50 screenshots go to the model unless the model in use is marked as not reading images (an unmarked one gets them, decision 51); the words alone still go on without them", async t => {
@@ -190,15 +196,19 @@ test("ISSUE-50 a draft saved by hand while the model was answering is the result
   const late = model(async () => { asked.resolve(); await waiting.promise; return { status: "named", title: "切换页面后输入丢失", type: "bug" }; });
   const pending = drafts.name(draft_id, caller, late.client);
   await asked.promise;
-  const byHand = await drafts.capture({ draft_id, title: "我自己起的标题", type: "experience" }, caller);
+  const { creation_token: byHandToken, ...byHand } = await drafts.capture({ draft_id, title: "我自己起的标题", type: "experience" }, caller);
+  assert.equal(typeof byHandToken, "string");
   waiting.resolve();
-  assert.deepEqual(await pending, { status: "saved", issue: byHand });
+  const namedReplay = await pending;
+  assert.deepEqual(namedReplay, { status: "saved", issue: byHand });
+  assert.equal(namedReplay.status === "saved" ? namedReplay.issue.creation_token : null, undefined, "concurrent replay returns no creation_token");
   assert.deepEqual([byHand.title, byHand.entered_via], ["我自己起的标题", "manual"]); assert.equal(count(), 1);
 });
 
 test("ISSUE-51 suggesting a name for a saved record's edit writes nothing", async t => {
   const { store, count } = await issues(t);
-  const original = await store.create({ title: "旧标题", type: "feature", description: "原来的说明" }, caller);
+  const { creation_token: _origToken, ...original } = await store.create({ title: "旧标题", type: "feature", description: "原来的说明" }, caller);
+  assert.equal(typeof _origToken, "string");
   const fake = model(() => ({ status: "named", title: "补充后点保存没有反应", type: "bug" }), { available: true, vision: true });
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
   assert.deepEqual(await suggest.handle(caller, { description: "补充后保存没反应", images: [shots[0]], page: { title: "Issue" } }), { status: "named", title: "补充后点保存没有反应", type: "bug" });
@@ -225,7 +235,7 @@ test("ISSUE-52 ISSUE-53 Issue's rules are written once: the naming instruction a
   const definition = createIssuesPlugin();
   assert.deepEqual(definition.methods, issuesSkills);
   assert.deepEqual(definition.instructions?.map(prompt => `${prompt.owner_id}/${prompt.prompt_id}@${prompt.version}`), [`${ISSUES_PLUGIN_ID}/issues.name@4`]);
-  assert.equal(method!.version, 3);
+  assert.equal("version" in method!, false, "Skills are versionless");
   for (const word of ["change-reversible", "change-capability", "read-capability", "find-capabilities", "suggest-action", "ask-user", "录入草稿", "待整理记录"]) assert.ok(!method!.body.includes(word), word);
   assert.ok(method!.body.includes("issues.create"));
 });
@@ -279,32 +289,24 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   assert.equal((await post("capture", { draft_id: unnamed, title: "点保存没有反应", type: "bug" })).status, 200);
 });
 
-test("RAC-1664 BP issues naming keeps reply: a title or question from the model is its first line, at most 200 Unicode characters; 100000 characters of edited words go to the model and 100001 are refused before it is asked", async t => {
-  // suggest_name's schema (src/actions.ts) counts characters for the words and for the reply; one 🟢 is one character but two UTF-16 units.
+test("RAC-1664 decision 91: a title or question from the model is its whole first line, and the person's words go to the model whole, however long", async t => {
   const { store } = await issues(t);
   const wide = (count: number) => "🟢".repeat(count);
   const answers: unknown[] = [
-    { status: "named", title: wide(200), type: "bug" },
-    { status: "needs_input", question: wide(200) },
-    { status: "named", title: wide(201), type: "bug" },
-    { status: "needs_input", question: wide(201) },
+    { status: "named", title: wide(2000), type: "bug" },
+    { status: "needs_input", question: wide(2000) },
     { status: "named", title: " 两行\n标题 ", type: "feature" },
     { status: "named", title: "保存没反应", type: "question" },
   ];
   const fake = model(() => answers.shift());
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
-  assert.deepEqual(await suggest.handle(caller, { description: wide(100_000) }), { status: "named", title: wide(200), type: "bug" },
-    "100000 characters of words reach the model, and a 200-character title is taken");
-  assert.equal(data(fake.calls[0]!).description, wide(100_000), "the words go to the model whole");
-  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: wide(200) }, "a 200-character question is taken");
-  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: wide(200), type: "bug" }, "a 201-character title is kept, cut to 200");
-  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: wide(200) }, "a 201-character question is kept, cut to 200");
+  const words = "第一行 a*b\n" + wide(150_000);
+  assert.deepEqual(await suggest.handle(caller, { description: words }), { status: "named", title: wide(2000), type: "bug" }, "a long title is taken whole");
+  assert.equal(data(fake.calls[0]!).description, words, "the words go to the model whole");
+  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: wide(2000) }, "a long question is taken whole");
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "两行", type: "feature" }, "the first line is the title");
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "保存没反应", type: null }, "an unknown type is left for the person");
-  assert.equal(fake.calls.length, 6);
-  await assert.rejects(suggest.handle(caller, { description: wide(100_001) }) as Promise<unknown>,
-    { code: "actions.input_invalid", message: "请描述问题或添加图片" }, "100001 characters of words is still past the limit");
-  assert.equal(fake.calls.length, 6, "the refused words did not reach the model");
+  assert.equal(fake.calls.length, 4);
 });
 
 test("F-plugins-rest-w2-11: concurrent name calls share one model invocation and an active naming draft is not evicted by 8 newer drafts", async t => {

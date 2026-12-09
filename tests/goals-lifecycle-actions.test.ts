@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { bindActionClient, type ActionCallContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
 
@@ -43,7 +43,7 @@ for (const graph of [
   const add = (from_goal_id: string, to_goal_id: string, type: typeof graph.types[number], key: string) => host.withProject(ref, r => goalApplicationOf(r).goals.commands.addRelation(project.project_id,
     { from_goal_id, to_goal_id, type, reason: "Observed graph" }, { actor_id: caller.actor_id, idempotency_key: key }));
   const ca = await add("C", "A", graph.types[0], "C-A"), ab = await add("A", "B", graph.types[1], "A-B");
-  await actions.invoke(goalsActions.trash, { goal_id: "A", trashed: true, reason: "Confirmed removal", user_confirmed: true, idempotency_key: "trash-A" });
+  await actions.invoke(goalsActions.trash, { goal_id: "A", trashed: true, reason: "Confirmed removal", idempotency_key: "trash-A" });
   const currentEdge = graph.code === "goals.planning.execution_cycle"
     ? await add("C", "B", graph.types[2], "C-B")
     : await add("B", "C", graph.types[2], "B-C");
@@ -56,7 +56,7 @@ for (const graph of [
       receipts: goalsDb.db.prepare("SELECT * FROM idempotency_records WHERE project_id = ? AND actor_id = ? ORDER BY operation, idempotency_key").all(project.project_id, caller.actor_id),
     };
   });
-  const before = await state(), restore = { goal_id: "A", trashed: false, reason: "Restore the original Goal", user_confirmed: true, idempotency_key: "restore-A" };
+  const before = await state(), restore = { goal_id: "A", trashed: false, reason: "Restore the original Goal", idempotency_key: "restore-A" };
   await assert.rejects(actions.invoke(goalsActions.trash, restore), { code: graph.code });
   assert.deepEqual(await state(), before);
   assert.ok((await actions.invoke(goalsActions.trashed, {})).items.some(goal => goal.goal_id === "A"));
@@ -91,7 +91,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const snapshot = () => host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
   const active = { goal_id: "left", reason: "Continue this Goal", idempotency_key: "active-original" };
-  const trash = { goal_id: "left", trashed: true, reason: "User confirmed trash", user_confirmed: true, idempotency_key: "trash-original" };
+  const trash = { goal_id: "left", trashed: true, reason: "User confirmed trash", idempotency_key: "trash-original" };
   try {
     for (const goal_id of ["left", "right", "done"]) await bound.invoke(goalsActions.create, { goal_id, title: goal_id, outcome: "Deliver the agreed work",
       requirements: goal_id === "done" ? [{ requirement_id: "delivered", statement: "The agreed result is available" }] : [], idempotency_key: `create-${goal_id}` });
@@ -114,9 +114,14 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     assert.deepEqual(await snapshot(), before);
     assert.equal(await host.withProject(ref, r => (goalApplicationOf(r).goalsStore.db.prepare("SELECT COUNT(*) AS n FROM goal_trash_records WHERE goal_id = 'left'").get() as { n: number }).n), 0);
     await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("DROP TRIGGER reject_trash"));
-    const { user_confirmed: _confirmed, idempotency_key, ...oldInput } = trash;
+    const { idempotency_key, ...oldInput } = trash;
     const oldTrash = await host.withProject(ref, r => goalApplicationOf(r).goals.lifecycle.setTrashed(project.project_id, oldInput, { actor_id: caller.actor_id, idempotency_key }));
     assert.deepEqual(await bound.invoke(goalsActions.trash, trash), { ...oldTrash, replayed: true });
+    // P1-07: archiving and restoring via goals.archive.set succeed without a reason.
+    const archivedNoReason = await bound.invoke(goalsActions.archive, { goal_id: "right", archived: true, idempotency_key: "archive-no-reason" });
+    assert.ok(archivedNoReason.goal.archived_at);
+    const unarchivedNoReason = await bound.invoke(goalsActions.archive, { goal_id: "right", archived: false, reason: "", idempotency_key: "unarchive-no-reason" });
+    assert.equal(unarchivedNoReason.goal.archived_at, null);
     assert.equal(oldTrash.active_goal_cleared, true);
     assert.deepEqual(oldTrash.deactivated_relation_ids, [relation.relation_id]);
     assert.equal((await snapshot()).board.active_goal_id, null);
@@ -209,4 +214,27 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
     assert.equal((await archived.json() as { goal: { archived_by: string } }).goal.archived_by, "web-user");
     assert.equal((await request("/archive", { archived: false })).status, 200);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("Goals active succeeds without reason and trash succeeds without user_confirmed", async t => {
+  const goalsHome = await mkdtemp(join(tmpdir(), "goals-lifecycle-no-reason-"));
+  t.after(() => rm(goalsHome, { recursive: true, force: true }));
+  const goalProj = await withCatalog({ homeDirectory: goalsHome }, async c => {
+    const created = await c.createProject({ display_name: "Goals No Reason", actor_id: LOCAL_PERSON_ACTOR_ID });
+    c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID });
+    return created;
+  });
+  const goalRef = molisWorkHostProjectReference({ projectId: goalProj.project_id, databasePath: goalProj.database_path });
+  const host = new MolisWorkLocalHost({ homeDirectory: goalsHome, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  t.after(async () => { await host.closeProject(goalRef); await host.close(); });
+  const goalCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: goalProj.project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write"],
+  };
+  const goalActions = bindActionClient(host.actionClient(goalRef), () => goalCaller);
+  await goalActions.invoke(goalsActions.create, { goal_id: "g1", title: "Goal 1", outcome: "Done", requirements: [], idempotency_key: "c1" });
+  const activeRes = await goalActions.invoke(goalsActions.active, { goal_id: "g1", idempotency_key: "a1" });
+  assert.equal(activeRes.active_goal_id, "g1");
+  const trashRes = await goalActions.invoke(goalsActions.trash, { goal_id: "g1", trashed: true, idempotency_key: "t1" });
+  assert.equal(trashRes.status, "trashed");
 });

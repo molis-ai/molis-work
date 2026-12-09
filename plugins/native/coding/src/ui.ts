@@ -7,7 +7,6 @@ import type {
   SettingsPageModel,
   UiContribution,
   UiContributionDeclaration,
-  UiNestedContentModel,
   UiRenderRequest,
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import { icon, renderButton, renderComposer, renderDirectoryHeading, renderDirectoryPanel, renderMenu, renderMenuItem, renderSettingRow, renderSettingsSection, renderSidebar } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -25,13 +24,6 @@ import {
 
 export const CODING_UI_CONTRIBUTION_ID = "io.molis.work.native.coding.ui.v1";
 export const CODING_SETTINGS_UI_CONTRIBUTION_ID = "io.molis.work.native.coding.settings.v1";
-
-/**
- * The two places Coding's page opens for the plugins it embeds (`ui.embedded_plugins`): their browsers' lists go in the directory
- * column, their readers beside the conversation. An embedded plugin fills one by declaring a surface that targets its id.
- */
-export const CODING_COMPANION_DIRECTORY_SLOT = "coding.companion-directory";
-export const CODING_COMPANION_RESULT_SLOT = "coding.companion-result";
 
 export type CodingUiSurface = "workbench";
 
@@ -57,7 +49,7 @@ export interface CodingUiPrimitives {
   formatDate(value: string): string;
 }
 
-export interface CodingUiModel extends UiNestedContentModel {
+export interface CodingUiModel {
   readonly route_prefix: string;
   readonly face: CodingDirectoryFace;
   readonly filter: CodingDirectoryFilter;
@@ -78,10 +70,7 @@ export const codingUiDescriptor: UiContributionDeclaration = {
     // copy in its directory (one list, user 2026-11-10, specs/unified-input-voice §10.4).
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
-  slots: [
-    { slot_id: CODING_COMPANION_DIRECTORY_SLOT, accepts: ["declarative-html"] },
-    { slot_id: CODING_COMPANION_RESULT_SLOT, accepts: ["declarative-html"] },
-  ],
+  slots: [],
 };
 
 
@@ -98,10 +87,10 @@ export const codingUiContribution: UiContribution<CodingUiModel> = {
 };
 
 /**
- * What the platform hands any plugin's stage when it renders: the route prefix, the shared primitives and what the plugins this one
- * embeds drew in its slots. The rest of Coding's page is Coding's own: its face, the session directory and the primitives it brings.
+ * What the platform hands any plugin's stage when it renders: the route prefix and the shared primitives.
+ * The rest of Coding's page is Coding's own: its face, the session directory and the primitives it brings.
  */
-export interface CodingUiHostModel extends UiNestedContentModel {
+export interface CodingUiHostModel {
   readonly route_prefix: string;
   readonly primitives: Pick<CodingUiPrimitives, "escape" | "text"> & Partial<CodingUiPrimitives>;
 }
@@ -119,7 +108,7 @@ export function codingUiView(directory: () => readonly CodingSessionEntry[]): Ui
     descriptor: codingUiDescriptor,
     render: request => codingUiContribution.render({ ...request, model: {
       route_prefix: request.model.route_prefix, face: "sessions", filter: "all", tools: [], workspace_path: null,
-      ...(request.model.nested ? { nested: request.model.nested } : {}), sessions: directory(),
+      sessions: directory(),
       primitives: { icon: codingIcon, formatDate: codingDate, ...request.model.primitives },
     } }),
   };
@@ -174,8 +163,7 @@ export function renderCodingDirectory(model: CodingUiModel): string {
       <p class="coding-face-note" data-coding-artifact-status role="status"></p><div class="coding-outline" data-coding-artifact-list></div>
       ${renderButton({label:uiText.text("coding.artifacts.refresh"),icon:"refresh",variant:"ghost",attrs:{"data-coding-artifact-refresh":""}})}
     </section>
-    ${renderCodingFilesFace(p)}
-    ${model.nested?.[CODING_COMPANION_DIRECTORY_SLOT] ?? ""}`,
+    ${renderCodingFilesFace(p)}`,
     })});
 }
 
@@ -385,7 +373,6 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
       <aside class="coding-tools" data-coding-tools>
         <nav class="coding-tool-tabs mw-toolbar" aria-label="${p.escape(uiText.text("coding.results.tools"))}"><h3 class="coding-tools-title">${p.escape(uiText.text("coding.results.title"))}</h3>${tools}<button class="mw-btn mw-btn--ghost coding-results-close" type="button" data-coding-results-close aria-label="${p.escape(uiText.text("coding.results.back"))}" title="${p.escape(uiText.text("coding.results.back"))}">${p.icon("x")}</button></nav>
         <nav class="coding-results-index mw-toggle-group" data-slot="toggle-group" data-coding-results-index aria-label="${p.escape(uiText.text("coding.results.index"))}" hidden></nav>
-        ${model.nested?.[CODING_COMPANION_RESULT_SLOT] ?? ""}
         <section class="coding-result coding-changed" data-coding-changed hidden aria-labelledby="coding-changed-title"><header class="coding-changed-head"><h3 id="coding-changed-title">${p.escape(uiText.text("coding.results.changed"))}</h3><span data-coding-changed-round></span></header><div class="coding-changed-list" data-coding-changed-list></div></section>
         <section class="coding-change" data-coding-change-reader aria-labelledby="coding-change-title" hidden>
           <header class="coding-change-head">

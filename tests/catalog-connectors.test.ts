@@ -29,6 +29,7 @@ test("every catalog connector has a valid Integration Manifest and identity URL"
     assert.equal(parsed.kind, "integration");
     if (spec.id === "loom") assert.equal(spec.source_available, false);
     else assert.ok(text(spec.token_label).trim().length > 0, spec.id);
+    if (["feishu", "lark", "wechat", "bitbucket"].includes(spec.id)) assert.equal(spec.source_available, false, spec.id);
     assert.ok(text(spec.inbound).trim().length > 0, spec.id);
     assert.ok(spec.setup_links.length > 0, spec.id);
     const urls = new Set<string>();
@@ -232,36 +233,63 @@ test("Google Drive file list encodes the orderBy space", async () => {
   assert.equal(synced.items[0]?.title, "规格.docx");
 });
 
-test("enterprise WeChat exchanges corpid:secret then lists departments", async () => {
+test("enterprise WeChat exchanges corpid:secret for identity whoami and reports no REST feed", async () => {
   const urls: string[] = [];
-  const provider = createCatalogProvider({
+  const fetchImpl = async (input: RequestInfo | URL) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.includes("/cgi-bin/gettoken")) {
+      return new Response(JSON.stringify({ errcode: 0, access_token: "wecom-access" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    assert.match(url, /access_token=wecom-access/);
+    return new Response(JSON.stringify({ errcode: 0, ip_list: ["1.1.1.1"] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const whoami = await catalogWhoami({
     connectorId: "wechat",
     token: "wwcorpid:corpsecret",
+    fetchImpl,
+  });
+  assert.equal(whoami.ok, true);
+  if (whoami.ok) assert.equal(whoami.login, "wwcorpid");
+  assert.equal(urls.filter((url) => url.includes("/cgi-bin/gettoken")).length, 1);
+  const synced = await createCatalogProvider({ connectorId: "wechat", token: "wwcorpid:corpsecret", fetchImpl }).sync({ cursor: {} }, connectorControl());
+  assert.equal(synced.ok, false);
+  if (!synced.ok) assert.equal(synced.failure, "configuration");
+});
+
+test("X keeps the person's own post whole as the body, long posts included (决定 91); the title is only a label beside it", async () => {
+  const short = "  今天把规格写完了 🎉\n\n下一步：**评审**  ";
+  const long = `${"长文第一段，".repeat(60)}\n\n- 列表项保持原样\n   多个空格也保持   ${"🧪".repeat(40)}`;
+  const urls: string[] = [];
+  const provider = createCatalogProvider({
+    connectorId: "x",
+    token: "AAAAxTokenABCD",
     fetchImpl: async (input) => {
       const url = String(input);
       urls.push(url);
-      if (url.includes("/cgi-bin/gettoken")) {
-        return new Response(JSON.stringify({ errcode: 0, access_token: "wecom-access" }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
+      if (url.endsWith("/2/users/me")) {
+        return new Response(JSON.stringify({ data: { id: "x-1", username: "ada" } }), { status: 200, headers: { "content-type": "application/json" } });
       }
-      if (url.includes("/cgi-bin/get_api_domain_ip")) {
-        return new Response(JSON.stringify({ errcode: 0, ip_list: ["1.1.1.1"] }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      assert.match(url, /access_token=wecom-access/);
-      return new Response(JSON.stringify({
-        errcode: 0,
-        department: [{ id: 1, name: "产品" }],
-      }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ data: [
+        { id: "1", text: short, created_at: "2026-12-01T00:00:00.000Z" },
+        { id: "2", text: long.slice(0, 280), note_tweet: { text: long }, created_at: "2026-12-02T00:00:00.000Z" },
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
     },
   });
   const synced = await provider.sync({ cursor: {} }, connectorControl());
   assert.equal(synced.ok, true);
   if (!synced.ok) throw new Error("expected live sync");
-  assert.equal(synced.items[0]?.title, "产品");
-  assert.equal(urls.filter((url) => url.includes("/cgi-bin/gettoken")).length, 1);
+  assert.match(urls.at(-1)!, /tweet\.fields=[^&]*note_tweet/);
+  assert.equal(synced.items[0]?.body, short.trim());
+  assert.equal(synced.items[1]?.body, long);
+  for (const entry of synced.items) {
+    assert.ok(entry.title && entry.body?.startsWith(entry.title), "the label is a start of the post, never its replacement");
+    assert.doesNotMatch(entry.title, /[\uD800-\uDBFF]$/u, "the label keeps whole characters");
+  }
 });

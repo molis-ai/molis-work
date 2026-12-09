@@ -39,6 +39,7 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
     apply(key, value) {
       const id = decode(key);
       if (value === null) {
+        db.prepare("DELETE FROM issue_creations WHERE issue_id=? AND submitter_id=?").run(id, owner);
         db.prepare("DELETE FROM issues WHERE id=? AND submitter_id=?").run(id, owner);
         return;
       }
@@ -61,8 +62,7 @@ function validate(value: unknown, id: string, owner: string, spaceId: string): R
   const row = object(envelope.record) as Row;
   exact(row, columns);
   if (row.id !== id || row.submitter_id !== owner || typeof row.title !== "string" ||
-    !row.title.trim() || exceedsCharacters(row.title, 200) || typeof row.description !== "string" ||
-    exceedsCharacters(row.description, 100_000) || !["bug", "experience", "feature"].includes(String(row.type)) ||
+    !row.title.trim() || typeof row.description !== "string" || !["bug", "experience", "feature"].includes(String(row.type)) ||
     !["manual", "assistant", "mcp"].includes(String(row.entered_via)) ||
     !Number.isSafeInteger(row.version) || Number(row.version) < 1 ||
     !stamp(row.created_at) || !stamp(row.updated_at)) invalid();

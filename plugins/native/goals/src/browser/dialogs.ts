@@ -172,7 +172,6 @@ export function dialogsClient(host: DialogsHost) {
         body: {
           trashed: intent.trashed,
           reason,
-          user_confirmed: true,
         },
         fallback: globalThis.t.text("goals.dialogs-client.action-failed"),
       });

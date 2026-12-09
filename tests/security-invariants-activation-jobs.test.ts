@@ -214,18 +214,29 @@ test("S-52 PG-038 a job of another installation generation or an earlier activat
   const probe = jobProbe("jobprobe", "project"), entered = deferred();
   let starts = 0;
   probe.behavior.onStart = (_context, keep) => { if (starts++) keep("resume", `resumed-${starts}`); };
-  const { release, finished } = held(probe, () => entered.resolve());
+  const release0 = deferred(), finished0 = deferred(), release1 = deferred(), finished1 = deferred();
+  probe.behavior.work = async (context, control, id) => {
+    const release = id === "replaced" ? release0 : release1;
+    const finished = id === "replaced" ? finished0 : finished1;
+    if (id === "replaced") entered.resolve();
+    try { await release.promise; await control.beforeEffect(); context.services!.storage!.set(`result.${id}`, control.job); } finally { finished.resolve(); }
+  };
+  t.after(() => { release0.resolve(); release1.resolve(); });
   const { home, actions, caller, platform, install_id } = await partitionJobs(t, probe);
   await actions.invoke(caller(), probe.keep, { id: "replaced" }); await entered.promise;
   const generation = platform.runtime.get(install_id)!.installation_generation;
   changeRecord(home, install_id, record => ({ ...record, installation_generation: `${generation}-other` }));
+  // P1-11: with 200ms polling removed, the stale generation is refused synchronously at `beforeEffect()` with zero writes.
+  release0.resolve();
   await assert.rejects(probe.kept[0]!.done, { code: "actions.forbidden" });
+  await finished0.promise;
   changeRecord(home, install_id, record => ({ ...record, installation_generation: generation }));
   await actions.invoke(caller(), probe.keep, { id: "earlier" });
   await platform.supervisor.restart(probe.id);
-  await assert.rejects(probe.kept[1]!.done);
-  await assert.rejects(probe.controls[0]!.beforeEffect()); await assert.rejects(probe.controls[1]!.beforeEffect());
-  release.resolve(); await finished.promise;
+  await assert.rejects(probe.kept[1]!.done, { code: "actions.plugin_unavailable" });
+  await assert.rejects(probe.controls[0]!.beforeEffect(), { code: "actions.expired" });
+  await assert.rejects(probe.controls[1]!.beforeEffect(), { code: "actions.expired" });
+  release1.resolve(); await finished1.promise;
   probe.behavior.work = async (context, control, id) => { await control.beforeEffect(); context.services!.storage!.set(`result.${id}`, control.job); };
   await probe.kept[2]!.done;
   assert.equal(probe.stored("result.resumed-2"), "resume", "the new activation's start() kept a job of its own");
@@ -353,29 +364,46 @@ test("S-52 PG-038 closing the Home stops every job, and none writes after", asyn
 });
 
 for (const mode of ["cancelled", "revoked"] as const) {
-  test(`S-52 PG-038 R-CODING-RECEIPT-02 a call ${mode} after its last authority check leaves its job to follow what it accepted to the end`, async t => {
-    const probe = jobProbe("jobprobe", "project"), controller = new AbortController(), { release, finished } = held(probe);
+  test(`S-52 PG-038 A2 C-09 a call ${mode} after its last authority check aborts its kept job with zero writes`, async t => {
+    const probe = jobProbe("jobprobe", "project"), controller = new AbortController(), entered = deferred(), { release, finished } = held(probe, () => entered.resolve());
+    t.after(() => release.resolve());
     let permitted = true;
-    probe.behavior.afterKeep = async () => { if (mode === "cancelled") controller.abort(); else permitted = false; };
     const { actions, caller } = await partitionJobs(t, probe);
-    await actions.invoke({ ...caller(), signal: controller.signal,
-      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }).catch(() => undefined);
-    assert.equal(probe.controls[0]!.signal.aborted, false, "the call's end is not the job's");
-    release.resolve(); await finished.promise; await probe.kept[0]!.done;
-    assert.equal(probe.stored(`result.${mode}`), "follow");
+    assert.equal(await actions.invoke({ ...caller(), signal: controller.signal,
+      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }), "kept");
+    await entered.promise;
+    if (mode === "cancelled") {
+      controller.abort(new ActionError("actions.cancelled", "caller cancelled"));
+      assert.equal(probe.controls[0]!.signal.aborted, true, "cancelling the originating call immediately aborts the kept job (C-09)");
+      await assert.rejects(probe.kept[0]!.done, { code: "actions.cancelled" });
+      release.resolve(); await finished.promise;
+    } else {
+      permitted = false;
+      release.resolve();
+      await assert.rejects(probe.kept[0]!.done, { code: "actions.forbidden" });
+      await finished.promise;
+    }
+    assert.equal(probe.stored(`result.${mode}`), null, "C-09 A2: cancelled or revoked originating call leaves zero job writes");
   });
 }
 
-test("S-52 PG-038 a job kept through MCP follows on after the grant is revoked, as the installation: no MCP-only action, no record of the client", { timeout: 30_000 }, async t => {
-  const probe = partitionStop(jobProbe("jobmcp", "project")), entered = deferred(), release = deferred(), finished = deferred();
+test("S-52 PG-038 A2 C-09 a job kept through MCP aborts immediately when the grant is revoked, while an unrevoked job runs as the installation", { timeout: 30_000 }, async t => {
+  const probe = partitionStop(jobProbe("jobmcp", "project"));
+  const entered = new Map<string, ReturnType<typeof deferred>>();
+  const releases = new Map<string, ReturnType<typeof deferred>>();
+  const finished = new Map<string, ReturnType<typeof deferred>>();
+  for (const id of ["mcp-revoked", "mcp-allowed"]) {
+    entered.set(id, deferred()); releases.set(id, deferred()); finished.set(id, deferred());
+  }
+  t.after(() => { for (const r of releases.values()) r.resolve(); });
   const outcomes: { note?: unknown; mcp?: unknown } = {};
   probe.behavior.work = async (context, control, id) => {
-    entered.resolve(); await release.promise;
+    entered.get(id)!.resolve(); await releases.get(id)!.promise;
     try {
       await control.beforeEffect(); context.services!.storage!.set(`result.${id}`, control.job);
       outcomes.note = await context.services!.actions!.invoke(probe.note, { id });
       outcomes.mcp = await context.services!.actions!.invoke(probe.mcpOnly, { id }).catch((error: unknown) => error);
-    } finally { finished.resolve(); }
+    } finally { finished.get(id)!.resolve(); }
   };
   const f = await openTestHome(t, { host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await f.createProject("Jobs through MCP");
@@ -383,11 +411,14 @@ test("S-52 PG-038 a job kept through MCP follows on after the grant is revoked, 
   const actor = "runtime:job-client";
   await f.grant(actor, project.project_id, [probe.keep]);
   const { client, caller } = await f.mcp(actor, project.project_id);
-  assert.equal(await client.invoke(caller, probe.keep, { id: "mcp" }), "kept");
-  await entered.promise;
-  await f.revoke(actor, project.project_id, [probe.keep]);
-  release.resolve(); await finished.promise; await probe.kept[0]!.done;
-  assert.equal(probe.stored("result.mcp"), "follow", "the job still records what it followed");
+
+  // Unrevoked MCP-kept job runs as the installation: no MCP-only action, no audit record of the client.
+  assert.equal(await client.invoke(caller, probe.keep, { id: "mcp-allowed" }), "kept");
+  await entered.get("mcp-allowed")!.promise;
+  releases.get("mcp-allowed")!.resolve();
+  await finished.get("mcp-allowed")!.promise;
+  await probe.kept[0]!.done;
+  assert.equal(probe.stored("result.mcp-allowed"), "follow");
   assert.equal(outcomes.note, "noted");
   assert.ok(outcomes.mcp instanceof Error, "an action offered only to MCP is out of the installation's reach");
   assert.deepEqual(probe.noted.map(item => [item.actor_id, item.audience]), [[LOCAL_PERSON_ACTOR_ID, "plugin"]], "the installation called, not the MCP client");
@@ -397,6 +428,18 @@ test("S-52 PG-038 a job kept through MCP follows on after the grant is revoked, 
   for (const row of made) {
     assert.notEqual(row.actor_id, actor); assert.equal(row.audience, "plugin"); assert.notEqual(row.call_id, kept.call_id, "the job is an operation of its own");
   }
+
+  // C-09 A2: revoking the MCP grant immediately aborts the kept job via event-driven onRevoked (zero polling, zero writes).
+  assert.equal(await client.invoke(caller, probe.keep, { id: "mcp-revoked" }), "kept");
+  await entered.get("mcp-revoked")!.promise;
+  const aborted = assert.rejects(probe.kept[1]!.done, { code: "mcp.action_revoked" });
+  await f.revoke(actor, project.project_id, [probe.keep]);
+  await aborted;
+  assert.equal(probe.controls[1]!.signal.aborted, true, "MCP grant revocation immediately aborts kept job");
+  releases.get("mcp-revoked")!.resolve();
+  await finished.get("mcp-revoked")!.promise;
+  assert.equal(probe.stored("result.mcp-revoked"), null, "C-09 A2: revoked MCP job writes nothing");
+  assert.equal(probe.noted.length, 1, "C-09 A2: revoked MCP job triggers no follow-on action");
 });
 
 // B103-01: a project with a job a command kept in it is not put to sleep; its plugin platform says so per project, and no longer once it

@@ -26,9 +26,7 @@ export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition 
   return {
     manifest: diffManifest,
     async start(context: PluginStartContext): Promise<PluginAppContribution> {
-      for (const permission of diffManifest.permissions) {
-        context.requireGrant(permission.permission);
-      }
+      // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       await ports.onGroupSelected?.(context.input_group);
       return {
         kind: "app",

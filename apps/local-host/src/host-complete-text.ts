@@ -27,10 +27,15 @@ interface HostTextRequestBase {
   maxOutputTokens?: number | "model-window";
 }
 /**
- * `timeoutMs` in milliseconds, or `"until-cancelled"`: no clock of this call's own, so the wait ends with the reply or with `signal`
- * (SUP-06). A wait with no clock must have a way to end, so `"until-cancelled"` takes the caller's signal.
+ * By default (`timeoutMs` omitted or `"until-cancelled"`), no Host wall-clock deadline is set (Decision 88 / Ruling 28 D8):
+ * the wait ends with the reply, revocation, or `signal`. If a caller explicitly provides a numeric `timeoutMs`, it bounds only
+ * the wait before the model begins answering; live streams and finished replies are never cut off by the clock.
  */
-export type HostTextRequestOptions = HostTextRequestBase & ({ timeoutMs?: number } | { timeoutMs: "until-cancelled"; signal: AbortSignal });
+export type HostTextRequestOptions = HostTextRequestBase & {
+  timeoutMs?: number | "until-cancelled";
+  /** When true, cancelling mid-stream after text arrived returns the paid partial text with `kept: "cancelled"` (unless revoked). */
+  keepPartialOnCancel?: boolean;
+};
 export type HostCompleteText = (prompt: string, options?: HostTextRequestOptions) => Promise<string>;
 export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: string; prompt_includes_cache: boolean }>;
 /** `prompt_includes_cache` says how this call's protocol reports input (see `promptIncludesCache`); absent where no Host call stands behind it. */
@@ -261,59 +266,64 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   changed?: () => boolean): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
   const { signal, beforeDispatch } = request;
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
-  // "until-cancelled" sets no Host clock. Prologue's text inference still takes a positive `timeout_ms`, so it is given the longest a
-  // JavaScript timer can wait (the 32-bit clamp, about 24.8 days): in practice only the person's signal ends the wait.
-  const timeoutMs = request.timeoutMs === "until-cancelled" ? TIMER_MAX_MS : request.timeoutMs ?? 120_000;
+  // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
+  // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
+  const timeoutMs = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled" ? TIMER_MAX_MS : request.timeoutMs;
+  const unbounded = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled";
   const maxOutputTokens = request.maxOutputTokens === "model-window" ? windowOutputCeiling(config.context_tokens) : request.maxOutputTokens ?? 5000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > TIMER_MAX_MS || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
   let dispatched = false, answered = false;
-  // The clock ends only the wait for an answer. Once the model has answered, the caller's cancellation and the authority checks still
-  // discard it (C-09); the clock never does (decision 70). The inference below keeps its own clock the same way, so it is given only the
-  // caller's signal.
-  const deadline = request.timeoutMs === "until-cancelled" ? undefined : AbortSignal.timeout(timeoutMs);
-  const waiting = signal && deadline ? AbortSignal.any([signal, deadline]) : (signal ?? deadline)!;
+  // An explicit caller clock ends only the wait before the model starts answering (first text-delta or completion). Once answering,
+  // cancellation and authority checks still apply (C-09); the clock never drops paid output (decision 70 / D8).
+  const deadline = unbounded ? undefined : AbortSignal.timeout(timeoutMs);
+  const waiting = signal && deadline ? AbortSignal.any([signal, deadline]) : (signal ?? deadline);
   const live = () => answered ? signal : waiting;
   let authorityFailure: { cause: unknown } | undefined;
-  const checkAuthority = async () => {
-    live()?.throwIfAborted();
+  const checkAuthority = async (ignoreCancel = false) => {
+    if (!ignoreCancel) live()?.throwIfAborted();
     try { await beforeDispatch?.(); }
     catch (cause) { authorityFailure = { cause }; throw cause; }
-    live()?.throwIfAborted();
+    if (!ignoreCancel) live()?.throwIfAborted();
   };
   let result: PrologueTextResult;
   try {
     result = await waitForText((async () => {
       const inference = await resolveInference(home);
-      waiting.throwIfAborted();
+      waiting?.throwIfAborted();
       await checkAuthority();
       credential();
       dispatched = true;
       const completed = await inference.completeTextResult({
-        beforeDispatch: checkAuthority,
+        beforeDispatch: () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted)),
         protocol, endpoint: modelRequestShape(config, "").url,
         model: config.model_id, credential_ref: credentialRef,
         resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
         prompt, ...(signal ? { signal } : {}), max_output_tokens: maxOutputTokens, timeout_ms: timeoutMs,
+        ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
         ...(request.system === undefined ? {} : { system: request.system }),
         ...(request.images === undefined ? {} : { images: request.images }),
         ...(request.structured === undefined ? {} : { structured: request.structured }),
-        ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
+        onProgress: event => {
+          if (event.type === "text-delta") answered = true;
+          request.onProgress?.(event);
+        },
         ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
         ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
       });
       answered = true;
-      signal?.throwIfAborted();
-      await checkAuthority();
+      const keepCancelled = Boolean(request.keepPartialOnCancel && completed.kept === "cancelled");
+      if (!keepCancelled) signal?.throwIfAborted();
+      await checkAuthority(keepCancelled);
       return completed;
-    })(), signal, deadline, () => answered);
+    })(), signal, deadline, () => answered, request.keepPartialOnCancel === true);
   } catch (error) {
-    signal?.throwIfAborted();
+    if (!request.keepPartialOnCancel || !answered) signal?.throwIfAborted();
     if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
     if (error instanceof ActionError) throw error;
-    if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
     if (authorityFailure && error === authorityFailure.cause) throw error;
+    if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
     // The clock ran out before the model answered: said as that, not as a failure of the model.
     if (!answered && deadline?.aborted) throw new ActionError("actions.timeout", "模型在时限内没有答完，材料已保留，可重试");
     const unavailable = inferenceServiceUnavailableReason(error);
@@ -323,10 +333,10 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       ? `模型返回 ${status}，请检查模型配置后重试` : "模型请求失败，材料已保留，可重试";
     if (error instanceof PrologueInferenceError && error.code.startsWith("agent.inference.image_")) throw error;
     if (error instanceof PrologueInferenceError) throw new PrologueInferenceError(error.code, message, error.status, error.execution);
-    throw new Error(message);
+    throw Object.assign(new Error(message), typeof status === "number" ? { status } : {});
   }
-  signal?.throwIfAborted();
-  if (typeof result.value !== "string" || !result.value.trim()) throw Object.assign(new Error("模型没有返回正文，材料已保留，可重试"), { execution: { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage } });
+  if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
+  if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
   return { ...result, value: result.value.trim(), prompt_includes_cache };
 }
 
@@ -341,9 +351,9 @@ function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], executio
  * Cancellation also covers lazy Runtime startup; it never dispatches a model after an aborted wait. `deadline` ends the wait as well, but
  * only while `answered` says the model has not answered yet.
  */
-function waitForText<T>(pending: Promise<T>, signal: AbortSignal | undefined, deadline: AbortSignal | undefined, answered: () => boolean): Promise<T> {
+function waitForText<T>(pending: Promise<T>, signal: AbortSignal | undefined, deadline: AbortSignal | undefined, answered: () => boolean, keepPartialOnCancel = false): Promise<T> {
   return new Promise((resolve, reject) => {
-    const abort = () => reject(signal!.reason);
+    const abort = () => { if (!keepPartialOnCancel || !answered()) reject(signal!.reason); };
     const expire = () => { if (!answered()) reject(deadline!.reason); };
     signal?.addEventListener("abort", abort, { once: true });
     deadline?.addEventListener("abort", expire, { once: true });

@@ -25,7 +25,9 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   /** Terminal Run metadata from Prologue, available independently of result delivery. */
   onReceipt?(receipt: PrologueExecutionReceipt): void;
   prompt_cache?: "off" | "best-effort" | "required";
-  signal?: AbortSignal; max_output_tokens: number; timeout_ms: number;
+  signal?: AbortSignal; max_output_tokens: number; timeout_ms?: number;
+  /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
+  keep_partial_on_cancel?: boolean;
 }
 export interface PrologueInputImage {
   root_path: string;
@@ -49,12 +51,13 @@ export interface PrologueTextResult extends PrologueExecutionReceipt {
    * The answer came back but is not all it was asked to be, and is kept as the model gave it (decision 70: a paid answer is not thrown
    * away; the caller decides what to do with it). `"structure_invalid"`: a structure was asked for and the text does not decode to one
    * that fits it, so `structured` is absent. `"truncated"`: the text outgrew what the requested output tokens (or one string) can hold; the run was stopped there.
+   * `"cancelled"`: the stream stopped or was cancelled after paid text had already arrived, so the received prefix is kept.
    */
-  kept?: "structure_invalid" | "truncated";
+  kept?: "structure_invalid" | "truncated" | "cancelled";
 }
 export interface PrologueImageInput extends PrologueCredentialInput {
   protocol: "openai-images" | "gemini"; endpoint: string; model: string; prompt: string;
-  size?: string; aspect_ratio?: string; signal?: AbortSignal; timeout_ms: number;
+  size?: string; aspect_ratio?: string; signal?: AbortSignal; timeout_ms?: number;
   /**
    * The caller's own cap on what is copied out of the provider's resources, checked on every resource's size before any byte is read or
    * allocated (`agent.inference.image_too_large`); every resource is revoked either way. Without it the adapter's own 20 MiB a picture holds.
@@ -64,11 +67,11 @@ export interface PrologueImageInput extends PrologueCredentialInput {
 export interface PrologueImageOutputLimits { max_images: number; max_image_bytes: number; max_total_bytes: number }
 export interface PrologueProbeInput extends PrologueCredentialInput {
   protocol: string; endpoint: string; model: string;
-  signal?: AbortSignal; timeout_ms: number;
+  signal?: AbortSignal; timeout_ms?: number;
 }
 export interface PrologueTypeSafeInput extends PrologueCredentialInput {
   endpoint: string; model: string; state: string; questions: Record<string, unknown>;
-  signal?: AbortSignal; timeout_ms: number;
+  signal?: AbortSignal; timeout_ms?: number;
 }
 export interface PrologueInferenceClient {
   completeText(input: PrologueTextInput): Promise<string>;

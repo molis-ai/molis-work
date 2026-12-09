@@ -57,7 +57,7 @@ node scripts/run-tests.mjs tests/shelf-plugin.test.ts
 - 公开入口：`@molis-ai/molis-work-module-shelf`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）与平台部件表面出口 `@molis-ai/molis-work-module-shelf/surface`（`src/surface/index.ts`，承接 `system.shelf` 的动作、提示词与 `/api/platform/shelf` 界面，由 Host 与 Workbench 装配）；合同入口 `@molis-ai/molis-work-contracts/platform/package`（包描述；Shelf 自己的合同是本包的 `@molis-ai/molis-work-module-shelf/contract`，`src/contract.ts`，PG-111 起由本包拥有，contracts 包里没有 Shelf 子路径）。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。方向：只依赖 contracts/modules、contracts/services 与 plugin-sdk（执行生命周期）；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 文字编辑必须携带所读完整字节的 SHA-256；`writeCopy` 在同步写入前核对，旧编辑拒绝，不能临保存时重取指纹替旧输入补前提。原导入 hash 不因编辑改变，不能当作当前版本。
+  - 文字编辑通过 `writeCopy` 直接写入新的内容寻址版本文件（旧版本不可变字节保留于 `files/<item_id>/versions/<hash>/`）；`expected_content_hash` 为可选观察信息，单人本机保存不因旧指纹阻塞（决定 88 / P1-06），而存储/云同步原子 `compareAndSet` 争用仍由 `S-139` / `C-12` 守卫。原导入 hash 不因编辑改变。
   - 不写回原件；原路径只用于事后 Hash 校验，不进 Prompt 或 API。
   - 架子上的文件只经注入的文件客户端读写（没有 `node:fs` 的路径）；每个逻辑操作是一次 `files.write(run)`，`run` 同步完成、先读现行目录再改，所以同时开始的两个操作不会互相覆盖目录行。`events.jsonl` 按整文件替换追加一行。仍直接用 `node:fs` 的只有两个不透明 `srcdoc` 帧客户端读自己旁边的打包脚本（`surface/client.ts`、`surface/settings-client.ts`，分别服务侧栏主面与 `workbench.settings` 设置帧，旧壳层 `settingsClient` 已删除）；原件 Hash 的核对经平台读原件（`copy-checks.ts` 的 `assertOriginsUntouched`），不碰路径；另外交给模型的冻结 `input/` 是一条真实目录路径（模型读它），Module 自己不用 fs 去碰它。
   - 不写项目数据库、不自动发布 Artifact；同项目、同成果、同版本再次接收返回已有副本并保留编辑。
@@ -86,6 +86,6 @@ node scripts/run-tests.mjs tests/shelf-plugin.test.ts
 
 项目回收检查：本 owner 的个人 Home 内容跨项目独立保存，不因某项目被回收而删除。同步适配器明确返回无该项目所属的未结算内容；材料或成果来源引用不改变所有权。检查仍执行账号与格式校验。
 
-个人目录的 SDK 技术日志和业务目录都只认现行格式，旧格式原样拒绝，不做转换。本机删除副本前由共同 CAS 保留完整正文、二进制和显式文件夹子文件；CAS/读取失败不能删除唯一原件。尚未上传的删除可在空内容、原版本、无冻结上传/冲突前提下离线撤销。Shelf 已在选中集合的正常同步末尾，通过同一文件 CAS 锁有界检查旧暂存文件；当前材料/文件夹路径、未知分区、链接与不足 24 小时的文件均保留。复用旧文件的 CAS 在同锁内再次验证，清理竞争不能提交缺失路径。无锁/checked CAS 的存储不启用清理；保存的删除历史完整自包含。
+个人目录的 SDK 技术日志和业务目录都只认现行格式，旧格式原样拒绝，不做转换。本机删除副本前由共同 CAS 保留完整正文、二进制和显式文件夹子文件；CAS/读取失败不能删除唯一原件。尚未上传的删除可在空内容、原版本、无冻结上传/冲突前提下离线撤销。真删（C-08）提交目录后整目录删除 `files/<item_id>`（原件与全部历史 `versions/*`），并解冻清理引用该材料或结果的全部非活动 `jobs/<job_id>`（含只读冻结 `input/`）；取消任务同样解冻删除 `jobs/<job_id>`（C-09 撤权/中止的调用自身零写入，留由有界回收器按 stale running 清理）。本地模式与同步模式均提供有界回收器对照 `catalog.json` 清理 `files/` 与 `jobs/` 孤儿（本地模式经 `initialize()`、删除/取消与 `collectGarbage()` 在写锁内立即回收孤儿文件、过期历史版本及孤儿/取消/失活任务目录；同步模式在选中集合的正常同步末尾经同一文件 CAS 锁有界检查旧暂存文件与过期孤儿任务文件，保留当前路径、未知目录、符号链接与不足 24 小时的暂存文件）。复用旧文件的 CAS 在同锁内再次验证，清理竞争不能提交缺失路径。无锁/checked CAS 的存储不启用同步文件清理；保存的删除历史完整自包含。
 
 清理每批最多检查 5,000 个目录项、删除 20 个文件；保留、未知和链接项也推进游标。同一 owner 跨批次继续，重新打开则安全重扫，不保留目录句柄或按本机时间丢弃删除历史。Host 在当前授权生命周期内复用文档适配器以保留游标，缓存仍逐次复查账号和路径授权；目录列表在单批内复用，避免每处理一个子目录便重读整个父目录。

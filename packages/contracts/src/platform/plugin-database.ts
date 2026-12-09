@@ -128,8 +128,9 @@ export interface PluginJournalWriter extends PluginJournalReader {
  * plugin's UUID (`pluginLibraryPath`), never by the plugin. Never chosen by an action argument or an installed script. Declared in the
  * Manifest (`databases.partition` for a library in each partition).
  *
- * `schema` is the one current baseline, made idempotently (`CREATE TABLE IF NOT EXISTS`). There are no upgrade steps (decision 70).
- * A plugin whose tables change in a way its existing library cannot take is a new plugin, with a new UUID and a library of its own.
+ * `schema` is the current idempotent baseline (`CREATE TABLE IF NOT EXISTS`, C-12). There is no platform upgrade engine or
+ * same-UUID schema-change refusal (Decision 88 / Ruling 28 D11): plugins add any new columns/tables themselves when opened,
+ * and breaking replacements may optionally ship as a new plugin with a new UUID (`supersedes`).
  */
 export interface PluginDatabaseDeclaration {
   readonly version: number;
@@ -186,8 +187,9 @@ export interface HomeStoreDeclaration {
 }
 
 /**
- * A library's one baseline: its version and its complete current statements. A library at another version is refused, never converted
- * (zero migration, decision 70).
+ * A library's baseline: its informational `version` (kept in `PRAGMA user_version` for new files; pre-1.0.0 opens do not refuse
+ * on `user_version` or run platform migrations, Decision 70 / Decision 88 D11 / REL-4) and its complete current statements
+ * applied idempotently (`CREATE TABLE IF NOT EXISTS`, `packages/storage/src/sqlite-baseline.ts`).
  */
 export interface HomeStoreBaseline {
   readonly version: number;

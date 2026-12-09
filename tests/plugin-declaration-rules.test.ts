@@ -318,10 +318,11 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "conforming methods", manifest: declarationManifest({ methods: [method()] }), expected: "" },
   { rule: "methods that are not a list", manifest: declarationManifest({ methods: {} }), expected: "方法声明必须是列表" },
   { rule: "a method with a bad id", manifest: declarationManifest({ methods: [method({ skill_id: "Bad Id" })] }), expected: "方法声明不合法" },
-  { rule: "a versionless method parses cleanly (Decision 70 / P1-16)", manifest: declarationManifest({ methods: [method({ version: undefined })] }), expected: "" },
+  { rule: "a method with retired version is rejected (User A3 / DOC-05)", manifest: declarationManifest({ methods: [method({ version: 1 })] }), expected: '方法 summarize 不能写 "version"' },
   { rule: "a method twice", manifest: declarationManifest({ methods: [method(), method()] }), expected: "方法重复：summarize" },
-  { rule: "a method without a name", manifest: declarationManifest({ methods: [method({ name: " " })] }), expected: "方法 summarize 需要名称（80 字以内）" },
-  { rule: "a method with a name over 80 characters", manifest: declarationManifest({ methods: [method({ name: "n".repeat(81) })] }), expected: "方法 summarize 需要名称（80 字以内）" },
+  { rule: "a method without a name", manifest: declarationManifest({ methods: [method({ name: " " })] }), expected: "方法 summarize 需要名称" },
+  // A7: a method name has no length cap of its own (no C-/L5 basis); a long name is accepted as written.
+  { rule: "a method with a long name is accepted", manifest: declarationManifest({ methods: [method({ name: "n".repeat(81) })] }), expected: "" },
   { rule: "a method without a summary", manifest: declarationManifest({ methods: [method({ summary: "" })] }), expected: "方法 summarize 需要适用说明（300 字以内）" },
   { rule: "a method with a summary over 300 characters", manifest: declarationManifest({ methods: [method({ summary: "s".repeat(301) })] }), expected: "方法 summarize 需要适用说明（300 字以内）" },
   // RAC-1757: renaming METHOD_TOOLS to SKILL_TOOLS and the SDK check to inspectSkillDeclarations (T-111) leaves these refusals word for word.
@@ -359,7 +360,7 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
 
 function method(over: Part = {}): Part {
   // C-3: `description` and `applies_to` are required in Manifest methods (SKP-08).
-  return { skill_id: "summarize", version: 1, name: "Summarize", summary: "Summarizes what the person selected", tools: ["find-capabilities"],
+  return { skill_id: "summarize", name: "Summarize", summary: "Summarizes what the person selected", tools: ["find-capabilities"],
     description: "When the person asks to summarize what they selected", applies_to: "assistant", ...over };
 }
 /** A plugin's own Agent's Skill: the same declaration without what only `methods` write. */
@@ -430,7 +431,7 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "conforming characters", agent: agentOf({ characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } }), expected: "" },
   { rule: "a compaction prompt that is not declared", agent: agentOf({ compaction: { prompt_id: "nowhere", above_tokens: 1000 } }), expected: "Agent 压缩 Prompt nowhere 未声明" },
   { rule: "a compaction threshold of 0", agent: agentOf({ compaction: { prompt_id: "reader", above_tokens: 0 } }), expected: "Agent 压缩阈值无效" },
-  { rule: "a skill with a bad id", agent: agentOf({ skills: [{ skill_id: "Bad", version: 1, name: "Bad", summary: "x", tools: ["t"] }] }), expected: "Agent 方法声明不合法" },
+  { rule: "a skill with a bad id", agent: agentOf({ skills: [{ skill_id: "Bad", name: "Bad", summary: "x", tools: ["t"] }] }), expected: "Agent 方法声明不合法" },
   { rule: "a skill twice", agent: agentOf({ skills: [agentSkill(), agentSkill()] }), expected: "Agent 方法重复：summarize" },
   { rule: "a skill without tools", agent: agentOf({ skills: [agentSkill({ tools: [] })] }), expected: "Agent 方法 summarize 必须声明可用工具" },
   { rule: "a sub-Agent parent that is not a declared role", agent: withChild({}, { subagents: { parent_role_ids: ["nowhere"], roles: [] } }), expected: "子 Agent 父角色 nowhere 未声明" },
@@ -523,7 +524,6 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
   ["agent", manifest => { manifest.agent = agentOf(); }],
   ["actions", manifest => { manifest.actions = []; }],
   ["action_scenes", manifest => { manifest.action_scenes = []; }],
-  ["ui.embedded_plugins", manifest => { manifest.ui.embedded_plugins = ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"]; }],
   ["ui.views", manifest => { manifest.ui.views = []; }],
 ];
 
@@ -579,9 +579,6 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "a process item type with schema_version 0", input: declarationManifest({ process_items: { produces: [{ artifact_type_id: "example.item", schema_version: 0 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
   { rule: "ui that is not an object", input: declarationManifest({ ui: "x" }), code: "plugin.manifest_invalid", message: "ui 必须为对象" },
   { rule: "ui.contributions that is not a list of strings", input: declarationManifest({ ui: { contributions: [1] } }), code: "plugin.manifest_invalid", message: "ui.contributions 必须为非空字符串数组（可为空数组）" },
-  { rule: "embedded plugins naming itself", input: declarationManifest({ ui: { contributions: [], embedded_plugins: [DECLARATION_PLUGIN_ID] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
-  { rule: "embedded plugins listing one twice", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
-  { rule: "embedded plugins naming something that is not a plugin id", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["other"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
   { rule: "background that is not an object", input: declarationManifest({ background: [] }), code: "plugin.declaration_invalid", message: "background 必须为对象" },
   { rule: "background with a field it does not know", input: declarationManifest({ background: { jobs: [JOB], extra: 1 } }), code: "plugin.declaration_invalid", message: "background 不认这些字段：extra" },
   { rule: "background without jobs", input: declarationManifest({ background: { jobs: [] } }), code: "plugin.declaration_invalid", message: "background.jobs 至少要声明一项" },
@@ -617,7 +614,7 @@ test("Manifest shape: a current Manifest with every optional block spelled out p
   const input = declarationManifest({
     permissions: [...ARTIFACT_PERMISSIONS, { permission: "surface:browser", reason: "Show a site", origins: ["https://example.com", "http://localhost:3000"] }],
     artifacts: CONSUMES_INPUT, actions: [OUTPUT_PREVIEW], process_items: { produces: [], consumes: [] }, ports: portsOf(),
-    ui: { contributions: [], embedded_plugins: ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"] },
+    ui: { contributions: [] },
   });
   assert.equal(manifestProblems(input), "");
   assert.deepEqual(parsePluginManifest(input), input);

@@ -22,7 +22,10 @@ export interface PluginOperationIntent {
 }
 /** Who asked is stored, never inferred from the operation: a record without it is not read (no fallback for older ones). */
 type StoredReview = PluginOperationIntent & { kind: "molis-plugin-operation-review"; requested_at: string; plugin_id: string; install_id: string };
-type Decision = Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note" | "reconciliation"> & { failure_reason?: string };
+type Decision = Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note" | "reconciliation"> & {
+  failure_reason?: string;
+  reconciliation_undone?: { actor_id: string; at: string };
+};
 export interface ProloguePluginOperationPort {
   /** `authority` is the installation that asks; it must hold `review:<kind>` before anything is written and again before it runs. */
   prepare(intent: PluginOperationIntent, execution: { authority: ReviewAuthority; check(): Promise<void>; execute(assertCurrent: () => void): Promise<void> }): Promise<AgentReviewRequest>;
@@ -37,6 +40,7 @@ interface Ports {
   saveDecision(key: string, value: Decision): Promise<void>;
   saveFailure(key: string, reason: string): Promise<void>;
   saveReconciliation(key: string, value: NonNullable<AgentReviewReceipt["reconciliation"]>, decision: Decision): Promise<void>;
+  undoReconciliation(key: string, value: { actor_id: string; at: string }, decision: Decision): Promise<void>;
   readDecision(key: string): Promise<Decision | undefined>;
 }
 const SUBJECT = "molis.plugin.operation";
@@ -87,6 +91,10 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
     // Only the original historical records still depend on this old decision read.
     const projection = readProjection();
     const saved = await (receipt.source ? projection.catch(() => undefined) : projection);
+    if (current.state === "failed" && dispatch.state === "not-dispatched" && saved?.reconciliation_undone && !saved?.reconciliation) {
+      queue.uncertain(request.review_id, "已撤销未发生收口，请重新核对原操作；不会自动重复执行", { restored });
+      return;
+    }
     const reconciled = current.state === "failed" && dispatch.state === "not-dispatched" ? saved?.reconciliation : undefined;
     const outcome = current.state === "completed" && dispatch.state === "dispatched" && dispatch.ok === true
       ? { ok: true } : { ok: false, error: reconciled ? "经核对，原操作未发生；不会自动重试"
@@ -117,6 +125,10 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
   const bindRecovery = (effect: Effect, request: AgentReviewRequest): void => bindPluginRecovery({ runtime, queue, saveReconciliation: (key, value, control) => {
     const receipt = queue.receipt(request.review_id)!;
     return ports.decisionStore.withControl(control, () => ports.saveReconciliation(key, value,
+      { status: receipt.status, decided_by: receipt.decided_by, decided_at: receipt.decided_at, note: receipt.note }));
+  }, undoReconciliation: (key, value, control) => {
+    const receipt = queue.receipt(request.review_id)!;
+    return ports.decisionStore.withControl(control, () => ports.undoReconciliation(key, value,
       { status: receipt.status, decided_by: receipt.decided_by, decided_at: receipt.decided_at, note: receipt.note }));
   }, live, recovering, track, closed: () => closed, settle }, effect, request);
   // Plugin operations from before this process are brought back once per board; every later one is registered live here,

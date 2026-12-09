@@ -55,8 +55,11 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
       { title: "Bypass", body: "Must not write", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited", expected_updated_at: spark.updated_at })).spark;
-    await assert.rejects(bound.invoke(actions.update, { id: spark.id, body: "Lost update", expected_updated_at: spark.updated_at }), { code: "lingguang.conflict" });
-    assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited");
+    // D6 LWW: a stale expected_updated_at baseline still saves cleanly and returns `previous` for undo.
+    const latestUpdate = await bound.invoke(actions.update, { id: spark.id, body: "Edited again", expected_updated_at: spark.updated_at });
+    assert.deepEqual(latestUpdate.previous, edited);
+    assert.equal(latestUpdate.spark.body, "Edited again");
+    assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited again");
     const store = openLingguangStore(home, "b");
     let foreign: string;
     try { foreign = store.create({ body: "Another project" }).id; } finally { store.close(); }
@@ -65,7 +68,7 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     await bound.invoke(actions.discard, { ids: [received.subject.id] });
     assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [spark.id]);
     await host.closeProject(ref);
-    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, edited, "reopening Runtime retains original data");
+    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, latestUpdate.spark, "reopening Runtime retains original data");
   });
 });
 
@@ -367,61 +370,53 @@ test("LG-REVERT-01 lingguang.revert refuses a spark changed since it was noted a
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "discarded", "the record is kept");
   });
 });
-test("RAC-1620: 灵光 counts a spark's title and body in Unicode characters, as its action schemas do", async () => {
-  // create/update in src/actions.ts allow an 80-character title and a body of any length (B2 L1, decision 70);
-  // one 🟢 is one character but two UTF-16 units.
+test("RAC-1620: 灵光 keeps a spark's title and body exactly as given, however long (decision 91)", async () => {
+  // One 🟢 is one character but two UTF-16 units.
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
     const { spark } = await bound.invoke(actions.create, { title: wide(80), body: "想法" });
-    assert.equal(spark.title, wide(80), "create keeps an 80-character title");
+    assert.equal(spark.title, wide(80), "create keeps the title");
     const written = (await bound.invoke(actions.update, { id: spark.id, body: wide(250_000) })).spark;
     assert.equal(written.body, wide(250_000), "update keeps a body past the old 200000 cap");
-    await assert.rejects(bound.invoke(actions.update, { id: spark.id, title: wide(81) }), { code: "actions.input_invalid" }, "81 characters is still past the schema");
+    const long = "长标题 " + wide(2_000);
+    assert.equal((await bound.invoke(actions.update, { id: spark.id, title: long })).spark.title, long, "a title far past the old 80 is kept whole");
   });
 });
 
-test("RAC-1621: a spark without a title takes the first 80 whole characters of its body's first line, never half of one", async () => {
-  // normalizeTitle in src/store.ts falls back to the body's first line; a cut by UTF-16 units would end inside a 🟢.
+test("RAC-1621: a spark without a title takes its body's whole first line as the title (decision 91)", async () => {
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
-    const { spark } = await bound.invoke(actions.create, { body: "灵" + wide(80) + "\n第二行" });
-    assert.equal(spark.title, "灵" + wide(79), "create titles it with 80 whole characters");
-    const retitled = (await bound.invoke(actions.update, { id: spark.id, title: "", body: "感" + wide(80) })).spark;
-    assert.equal(retitled.title, "感" + wide(79), "an update that empties the title does the same");
+    const { spark } = await bound.invoke(actions.create, { body: "灵" + wide(800) + "\n第二行" });
+    assert.equal(spark.title, "灵" + wide(800), "create titles it with the whole first line");
+    const retitled = (await bound.invoke(actions.update, { id: spark.id, title: "", body: "感" + wide(800) })).spark;
+    assert.equal(retitled.title, "感" + wide(800), "an update that empties the title does the same");
   });
 });
 
-test("RAC-1622: a brainstorm message of 2000 Unicode characters is kept with the reply the model wrote for it", async () => {
-  // conversation.message in src/actions.ts allows a 2000-character body; the store checks it again only after the model has answered.
+test("RAC-1622: a brainstorm message is kept whole with the reply the model wrote for it, however long", async () => {
   const prompts: string[] = [];
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
     const { spark } = await bound.invoke(actions.create, { title: "长句", body: "想法" });
     const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
-    const state = await bound.invoke(actions.message, { id: conversation.id, body: wide(2000) });
-    assert.deepEqual(state.messages.map(row => row.body), [wide(2000), "回应"], "the 2000-character message and its reply are both kept");
-    await assert.rejects(bound.invoke(actions.message, { id: conversation.id, body: wide(2001) }), { code: "actions.input_invalid" }, "2001 characters is still past the schema");
+    const said = "第一行\n" + wide(20_000);
+    const state = await bound.invoke(actions.message, { id: conversation.id, body: said });
+    assert.deepEqual(state.messages.map(row => row.body), [said, "回应"], "the long message and its reply are both kept");
     assert.equal(prompts.length, 1, "the model was asked once, for the message that was kept");
   }, async prompt => { prompts.push(prompt); return "回应"; });
 });
 
-test("RAC-1686: a conversation gets each spark's first 12000 UTF-16 units, never half a character, and is told when the rest was left out", async () => {
-  // conversationPrompt (src/actions.ts) keeps SPARK_IN_PROMPT = 12000 UTF-16 units of a spark's body, its share of the prompt's 180000 units. One 🟢 is one character but
-  // two UTF-16 units: a spark of exactly 12000 units is whole; one of 12001 ("灵" and 6000 🟢) keeps "灵" and 5999 🟢, since the 6000th would end past unit 12000.
-  // The 12001-unit spark "边" (6000 🟢 then "灵") ends the 6000th 🟢 exactly at unit 12000, so it keeps all 6000 and says the rest was left out.
-  // The conversation lists its sparks in the order of their ids (store.ts:219 sorts spark_ids, :238 reads them back in that order), and ids are random, so the expected
-  // list follows the ids.
+test("RAC-1686: a conversation gets every chosen spark whole, however long (decision 91)", async () => {
+  // The conversation lists its sparks in the order of their ids (sorted by the store), and ids are random, so the expected list follows the ids.
   const prompts: string[] = [];
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
-    const whole = (await bound.invoke(actions.create, { title: "整", body: wide(6_000) })).spark;
-    const long = (await bound.invoke(actions.create, { title: "长", body: "灵" + wide(6_000) })).spark;
-    const edge = (await bound.invoke(actions.create, { title: "边", body: wide(6_000) + "灵" })).spark;
-    const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [whole.id, long.id, edge.id] });
+    const short = (await bound.invoke(actions.create, { title: "短", body: "一句话" })).spark;
+    const long = (await bound.invoke(actions.create, { title: "长", body: "灵\n" + wide(60_000) + "\n尾" })).spark;
+    const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [short.id, long.id] });
     await bound.invoke(actions.message, { id: conversation.id, body: "接着想" });
-    const shown = new Map([[whole.id, { title: "整", body: wide(6_000) }], [long.id, { title: "长", body: "灵" + wide(5_999) + "\n（以下省略）" }],
-      [edge.id, { title: "边", body: wide(6_000) + "\n（以下省略）" }]]);
-    assert.deepEqual(conversationMaterial(prompts[0]!), { sparks: [whole.id, long.id, edge.id].sort().map(id => shown.get(id)!), history: [], message: "接着想" },
-      "the 12000-unit spark is whole, the 12001-unit ones keep their whole characters within 12000 units and say so");
+    const shown = new Map([[short.id, { title: "短", body: "一句话" }], [long.id, { title: "长", body: "灵\n" + wide(60_000) + "\n尾" }]]);
+    assert.deepEqual(conversationMaterial(prompts[0]!), { sparks: [short.id, long.id].sort().map(id => shown.get(id)!), history: [], message: "接着想" },
+      "each spark reaches the model whole");
   }, async prompt => { prompts.push(prompt); return "回应"; });
 });

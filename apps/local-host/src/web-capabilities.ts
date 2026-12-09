@@ -82,8 +82,7 @@ export function resolveActionLibraryWords(
       const baseKey = `${reader.textOwner.prefix}.capability-library.${scope}${view.capability_id.replaceAll(".", "-")}`;
       const selected = locale ? reader.pack(locale) : null;
       const fallback = reader.pack(reader.default);
-      const message = selected?.messages[`${baseKey}.title`] ?? selected?.messages[`${baseKey}-v1.title`]
-        ?? fallback?.messages[`${baseKey}.title`] ?? fallback?.messages[`${baseKey}-v1.title`];
+      const message = selected?.messages[`${baseKey}.title`] ?? fallback?.messages[`${baseKey}.title`];
       if (typeof message === "string" && localeMessageArguments(message).length === 0) titles.set(view, message);
     }
     if (view.action.description_text !== undefined) {

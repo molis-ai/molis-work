@@ -73,16 +73,21 @@ export class WebServiceOperations {
       }
       return finalDetection;
     } catch (error) {
-      const rollbackErrors: string[] = [];
+      // Strict C-09 zero-write (User 2026-12-08 A2 ruling): once authority is withdrawn/revoked, perform zero post-revocation disk writes or OS transitions.
       const stillCurrent = () => { try { authority.current(); return true; } catch { return false; } };
-      if (serviceMutated && stillCurrent()) await this.process.stop(authority).catch((rollbackError) => rollbackErrors.push(errorMessage(rollbackError)));
-      // Restore only files still owned by this exact attempt; a replacement belongs to its writer.
+      if (!stillCurrent()) throw error;
+      const rollbackErrors: string[] = [];
+      if (serviceMutated) await this.process.stop(authority).catch((rollbackError) => rollbackErrors.push(errorMessage(rollbackError)));
+      if (!stillCurrent()) throw error;
+      // Restore only files still owned by this exact attempt while authority remains current.
       for (const [target, before, written, identity, mode] of [
         [this.environment.plistPath, previousPlist, plist, plistIdentity, previousPlistMode],
         [this.environment.receiptPath, previousReceipt, receipt, receiptIdentity, previousReceiptMode],
       ] as const) {
+        if (!stillCurrent()) throw error;
         if (identity && await textWriteMatches(target, written, identity)) {
-          await replaceTextFile(target, before, mode).catch(rollbackError => rollbackErrors.push(errorMessage(rollbackError)));
+          if (!stillCurrent()) throw error;
+          await replaceTextFile(target, before, mode, () => authority.current()).catch(rollbackError => rollbackErrors.push(errorMessage(rollbackError)));
         }
       }
       if (serviceMutated && previouslyRunning && previousPlist != null && previousReceipt != null && stillCurrent()) {
@@ -178,13 +183,17 @@ export class WebServiceOperations {
         authority.current();
       }
     } catch (error) {
-      // A cancelled remove may restore only the files it removed, never issue a new OS transition.
+      // Strict C-09 zero-write (User 2026-12-08 A2 ruling): once authority is withdrawn/revoked, perform zero post-revocation disk writes.
+      const stillCurrent = () => { try { authority.current(); return true; } catch { return false; } };
+      if (!stillCurrent()) throw error;
       for (const [target, before, identity, removed] of [
         [this.environment.plistPath, beforePlist, plistIdentity, plistRemoved],
         [this.environment.receiptPath, beforeReceipt, receiptIdentity, receiptRemoved],
       ] as const) {
+        if (!stillCurrent()) throw error;
         if (removed && before != null && await textWriteMatches(target, null, null)) {
-          await replaceTextFile(target, before, identity?.mode);
+          if (!stillCurrent()) throw error;
+          await replaceTextFile(target, before, identity?.mode, () => authority.current());
         }
       }
       throw error;

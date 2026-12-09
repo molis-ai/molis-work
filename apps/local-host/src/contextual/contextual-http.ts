@@ -162,7 +162,7 @@ function jevEvaluator(home: string): NonNullable<Parameters<typeof createContext
     const inference = await resolvePrologueInference(home);
     const credential_ref = "typesafe:contextual";
     const body = await inference.evaluateTypeSafe({ endpoint: typeSafeEndpoint(home), model: FUNCTIONS_DEFAULT_MODEL, state, questions,
-      credential_ref, signal, timeout_ms: 30_000,
+      credential_ref, signal,
       // The connection may be changed while the question waits; an answer is only used from the one it was asked on.
       resolveCredential: ref => ref !== credential_ref ? null
         : JSON.stringify(typeSafeConfiguration(home)) === configuration ? credential(home) : null });

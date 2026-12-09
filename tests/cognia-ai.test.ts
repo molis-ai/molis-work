@@ -18,12 +18,23 @@ test("natural Chinese questions retrieve relevant evidence and respect domain; e
   const draft=await generateCogniaDraft(ownCogniaStores(run => run(store)),{mode:"query",question:"知识导入有什么原则？",domain_id:domain.id},{completeText:async input=>{const prompt=modelPromptText(input);calls++;assert.ok(!prompt.includes("OTHER_DOMAIN_SECRET"));return "# 原则\n保留原文与来源 [S1]";}});assert.equal(calls,1);assert.equal(draft.references.length,1);
   await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),{mode:"query",question:"火星河流"},{completeText:async()=>{throw Error("must not call");}}),/没有找到相关资料/);
 }));
-test("missing provider, failure, an empty answer, cancellation and context limit never create knowledge",()=>run(async store=>{
+test("missing provider, failure, an empty answer and cancellation never create knowledge",()=>run(async store=>{
   const source=store.createMaterial({title:"source",body:"evidence"}), input={mode:"synthesize",material_ids:[source.id]};
   await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),input,{}),/尚未配置/);
   for(const output of ['','# only a title','  \n '])await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),input,{completeText:async()=>output}),{code:"cognia.model_invalid"});
   const abort=new AbortController();await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),input,{signal:abort.signal,completeText:async()=>{abort.abort();return "# x\n[S1]";}}),/取消/);
-  const large=store.createMaterial({title:"large",body:"a".repeat(100_001)});await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),{...input,material_ids:[large.id]},{completeText:async()=>"unused"}),/100,000/);assert.equal(store.drafts().length,0);assert.equal(store.materials().length,2);
+  assert.equal(store.drafts().length,0);assert.equal(store.materials().length,1);
+}));
+test("decision 91: the question and materials go to the model whole, however long, and an untitled draft is named by the question's whole first line",()=>run(async store=>{
+  const body="资料 🟢\n"+"长".repeat(150_000), large=store.createMaterial({title:"large",body}), stores=ownCogniaStores(run => run(store));
+  const firstLine="第一行"+"问🟢".repeat(3000), question=firstLine+"\n第二行 a*b";
+  let prompt="";
+  const draft=await generateCogniaDraft(stores,{mode:"synthesize",material_ids:[large.id],question:"  "+question+"  "},{completeText:async input=>{prompt=modelPromptText(input);return "no heading [S1]";}});
+  assert.ok(prompt.includes(JSON.stringify(body).slice(1,-1)),"every material character reaches the model");
+  assert.ok(prompt.includes(JSON.stringify(question)),"the whole question reaches the model, only its edges trimmed");
+  assert.equal(draft.title,firstLine,"the title is the question's whole first line");
+  const named=await generateCogniaDraft(stores,{mode:"synthesize",material_ids:[large.id]},{completeText:async()=>"# "+"题".repeat(800)+"\nbody [S1]"});
+  assert.equal(named.title,"题".repeat(800),"the answer's own title is kept whole");
 }));
 test("BP cognia AI draft kept: no title takes the question, no or invalid citations still save the draft marked uncited",()=>run(async store=>{
   const source=store.createMaterial({title:"source",body:"evidence"}), stores=ownCogniaStores(run => run(store));

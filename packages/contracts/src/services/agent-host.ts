@@ -1,5 +1,4 @@
 export type { AgentOriginalInputRef, AgentOriginalInputDraft, AgentOriginalInput } from "./agent-inputs.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDescriptor, AgentRuntimeCapabilityMatrix } from "./agent-host-runtime.js";
 import type { AgentReviewQueueApi } from "./agent-host-reviews.js";
 export type { ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionRecord } from "../platform/reviews.js";
@@ -178,51 +177,6 @@ export { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteChecke
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
 export type { AgentMemoryClassPolicy, AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,
   AgentMemoryCaller, AgentMemoryMutation, AgentMemoryChange, AgentMemoryPreviewMutation, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemorySourceRequest, AgentMemoryPromotionIdentity, AgentMemoryPromotionRequest, AgentMemoryPromotion, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult } from "./agent-host-memory.js";
-
-export const servicesAgentHostContract = {
-  contractId: "io.molis.work.service.agent-host.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "contract-only",
-  ssot: "docs/horizontal/agent-host.md",
-} as const satisfies ContractDescriptor;
-
-/**
- * Every failure the Agent Host and its adapters can report.
- *
- * This is the whole domain, not a sample: each error class narrows from it with
- * `Extract`, so a code that is thrown but not listed here stops compiling. An
- * earlier version listed eight codes while seventeen were in use, and declared
- * one (`agent.review_required`) that nothing ever threw.
- */
-export type AgentHostErrorCode =
-  // Runtime registry
-  | "agent.runtime_unknown"
-  | "agent.runtime_duplicate"
-  // Start authority: the three gates, plus what the adapter needs before it runs
-  | "agent.capability_unavailable"
-  | "agent.role_not_declared"
-  | "agent.role_not_frozen"
-  | "agent.role_execution_exceeded"
-  | "agent.directory_unauthorized"
-  | "agent.model_not_configured"
-  | "agent.material_too_large"
-  | "agent.material_batch_too_large"
-  | "agent.material_capacity_full"
-  // Session and run lookup
-  | "agent.session_unknown"
-  | "agent.session_busy"
-  | "agent.run_unknown"
-  // Host-owned review queue
-  | "agent.review_unknown"
-  | "agent.review_already_decided"
-  | "agent.review_not_approved"
-  // Approval bridge between a Runtime's pending effect and the queue
-  | "agent.pending_unknown"
-  | "agent.pending_not_open"
-  // An answer to a question the Runtime would not take; the problems name each question and why (agent-interaction)
-  | "agent.answer_invalid"
-  | "agent.pinned_revision_mismatch";
 
 export interface AgentHostApi {
   register(adapter: AgentRuntimeAdapter): void;

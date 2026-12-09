@@ -19,6 +19,7 @@ import { CONTEXT_ACTIONS_FACTORY_SCRIPT } from "./context-actions.js";
 import { SIDE_FILES_FACTORY_SCRIPT } from "../../side-panel-files.js";
 import { MATERIALS_STAGE_FACTORY_SCRIPT } from "../../materials-stage.js";
 import { MATERIALS_READER_CLIENT_SCRIPT } from "../../materials-reader-client.js";
+import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 /**
  * AP3 Workbench client segment: initialization.
  *
@@ -426,7 +427,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         const body = JSON.parse(form.dataset.installation);
         const file = form.elements.bundle?.files[0];
         if (file) {
-          if (file.size > 24 * 1024 * 1024) throw new Error();
+          if (file.size > ${SKILL_LIMITS.packageBytes}) throw new Error();
           body.bundle = JSON.parse(await file.text());
         }
         // A package is installed in a partition (batch 109-3): its repair is that partition's door alone.

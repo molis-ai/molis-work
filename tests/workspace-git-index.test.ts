@@ -13,6 +13,7 @@ import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } fr
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 const held = gitAuthority("git-index");
 const exec = promisify(execFile);
 
@@ -112,8 +113,8 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
   const context = contextOf(() => grants);
   let queue!: AgentReviewQueue, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
   const start = async () => {
-    queue = new AgentReviewQueue();
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: 'molis.git.recovery.test', appVersion: '1.0.0' }, storageRoot: path.join(root, 'sdk'), reviewQueue: queue,
+    queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: 'molis.git.recovery.test', appVersion: '1.0.0' }, storageRoot: path.join(root, 'sdk'), reviewQueue: queue,
       modelConfiguration: async () => { throw new Error('manual Git recovery does not request a model'); } });
   };
   const observe = async (request: AgentReviewRequest) => {
@@ -160,7 +161,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       assert.equal((await git('show', ':note')).stdout, '\uFEFFafter🙂\r\n');
       assert.ok(queue.receipt(id)?.effect_uncertain); assert.equal(queue.receipt(id)?.reconciliation, undefined);
     } else {
-      await assert.rejects(queue.recover({ ...input, reason: ' ' }, observe, control), /具体依据/);
+      await assert.rejects(queue.recover({ ...input, reason: 'x'.repeat(2001) }, observe, control), /2000/);
       await assert.rejects(queue.recover({ ...input, revision: 'outdated' }, observe, control), /核对内容已改变/);
       await writeFile(path.join(root, '.git/index.lock'), 'other writer');
       assert.equal((await queue.inspectRecovery(id, observe)).can_confirm_not_happened, false);
@@ -178,7 +179,22 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       await adapter.close(); await start(); await queue.refresh('board');
       assert.ok(queue.receipt(id)?.effect_uncertain); assert.equal(queue.receipt(id)?.reconciliation, undefined, 'saving provenance alone must not resolve the SDK effect');
       const current = await queue.inspectRecovery(id, observe), before = await readFile(path.join(root, '.git/index'));
-      const resolved = await queue.recover({ ...input, revision: current.observation!.revision }, observe, control);
+      // SUP-04: closing as not-happened succeeds in one step without a reason (observation revision still enforced per C-08) and supports undo.
+      const resolvedNoReason = await queue.recover({ review_id: id, action: 'not-happened', actor_id: 'tester', revision: current.observation!.revision }, observe, control);
+      assert.equal(resolvedNoReason.receipt.effect_uncertain, undefined); assert.equal(resolvedNoReason.receipt.effect_settled, false);
+      assert.equal(resolvedNoReason.receipt.reconciliation?.reason, ''); assert.match(resolvedNoReason.receipt.effect_error!, /未发生/);
+      assert.deepEqual(await readFile(path.join(root, '.git/index')), before);
+      await assert.rejects(queue.recover(input, observe, control), /已经收口|已收口/);
+      const undone = await queue.recover({ review_id: id, action: 'undo', actor_id: 'tester' }, observe, control);
+      assert.ok(undone.receipt.effect_uncertain, 'undo returns the review to uncertain state');
+      assert.equal(undone.receipt.reconciliation, undefined);
+      assert.equal(undone.can_confirm_not_happened, true);
+      await assert.rejects(adapter.pluginOperations!.prepare(another('blocked-while-undone'), { authority: held, check: prepared.check, execute: () => prepared.execute() }), /结果未知/);
+      await adapter.close(); await start(); await queue.refresh('board');
+      assert.ok(queue.receipt(id)?.effect_uncertain, 'undone state survives restart');
+      assert.equal(queue.receipt(id)?.reconciliation, undefined);
+      const afterUndo = await queue.inspectRecovery(id, observe);
+      const resolved = await queue.recover({ ...input, revision: afterUndo.observation!.revision }, observe, control);
       assert.equal(resolved.receipt.effect_uncertain, undefined); assert.equal(resolved.receipt.effect_settled, false);
       assert.equal(resolved.receipt.reconciliation?.reason, input.reason); assert.match(resolved.receipt.effect_error!, /未发生/);
       assert.deepEqual(await readFile(path.join(root, '.git/index')), before);

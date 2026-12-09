@@ -274,7 +274,11 @@ const ROUTES: RouteMaker[] = [
           });
         } else await execution.sessions.saveConfiguration(beforeWrite, record.session_id, JSON.stringify(configuration));
       }
-      return { session: title === undefined ? current : await execution.sessions.rename(beforeWrite, projectId, record.session_id, title, new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()), input_revision:savedInputs?.revision??execution.sessions.inputs.read(record.session_id).revision };
+      return {
+        session: title === undefined ? current : await execution.sessions.rename(beforeWrite, projectId, record.session_id, title, new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()),
+        input_revision: savedInputs?.revision ?? execution.sessions.inputs.read(record.session_id).revision,
+        ...(savedInputs?.previous ? { previous_inputs: savedInputs.previous } : {}),
+      };
     });
   },
   (a) => {

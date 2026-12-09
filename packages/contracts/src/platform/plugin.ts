@@ -8,7 +8,6 @@ export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobContro
 export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "./plugin-interaction.js";
 import type { ConnectorDriver } from "../services/connector-host.js";
 import type { RawEventAdapter } from "./plugin-source-pull.js";
-import type { ContractDescriptor } from "./package.js";
 import type { UiContribution } from "./ui.js";
 import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } from "./plugin-events.js";
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
@@ -46,14 +45,6 @@ export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPoli
 import type { PluginDeployment, PluginManifest } from "./plugin-manifest.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-routes.js";
 import type { PluginRouteBinding } from "./plugin-routes.js";
-
-export const platformPluginContract = {
-  contractId: "io.molis.work.platform.plugin.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/platform/PLUGIN-PLATFORM.md",
-} as const satisfies ContractDescriptor;
 
 /** The provider id the Host registers its plugin install service under (installing, and importing Skills as a package): one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
 export const PLUGIN_INSTALL_PROVIDER_ID = "plugin-install";
@@ -262,8 +253,7 @@ export interface PluginRuntimeApi {
     retain_private_data?: boolean;
   }): PluginLifecycleReceipt;
   /** Explicit, user-triggered replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. */
-  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void;
-    previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
+  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
   /**
    * Replaces what a stopped installation holds, within what its Manifest declares. Install means grant (user decision 2026-11-28): an
    * install already holds every declared permission and the person has no switch after installing; this is the Runtime's own step.

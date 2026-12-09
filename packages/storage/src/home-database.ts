@@ -4,7 +4,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
 import { canonicalHome, createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
-import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, describeSqliteSchema, idempotentSqliteSchema, onHeldHomeSqliteReleased, storageErrors, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
+import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, idempotentSqliteSchema, onHeldHomeSqliteReleased, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
 
 /**
  * The Home's 4 unified SQLite blocks (`SLIM-05`):
@@ -45,10 +45,8 @@ const invalid = (message: string) => new ActionError("actions.input_invalid", me
 const listed: HomeTables[] = [];
 /** How many of `listed` have been worked out (`resolveListed`); each entry is worked out once. */
 let resolvedCount = 0;
-/** Every object (table, index, trigger) of an accepted registration, by lowercase name, with its owner and creation statement. */
+/** Every object (table, index, trigger, view) of an accepted registration, by lowercase name, with its owner and normalized DDL statement. */
 const objects = new Map<string, { readonly block: HomeBlock; readonly owner: string; readonly sql: string }>();
-/** Every accepted table by its name, with its block, its owner and its structure (columns, CHECKs, foreign keys, indexes) as SQLite makes it. */
-const tableShapes = new Map<string, { readonly block: HomeBlock; readonly owner: string; readonly shape: string }>();
 /** The accepted registrations, in the order they were listed; each block's library is made of those in it. */
 const accepted: HomeTables[] = [];
 /** Each refused registration with why: its owner gets this error when it opens its block. */
@@ -57,28 +55,67 @@ const refused = new Map<HomeTables, ActionError>();
 let generation = 0;
 
 const sameTables = (known: HomeTables, tables: HomeTables) => known.block === tables.block && known.owner === tables.owner && known.schema === tables.schema;
-const fileOf = (block: HomeBlock) => `${block}/${block}.db`;
 
-/** What a schema creates, read with SQLite itself on a scratch connection; running it twice must work, as every open runs it again. */
-function objectsOf(tables: HomeTables): { readonly objects: ReadonlyMap<string, string>; readonly shapes: ReadonlyMap<string, string> } {
-  const db = new DatabaseSync(":memory:");
-  try {
-    try {
-      db.exec(tables.schema);
-      db.exec(tables.schema);
-    } catch (error) {
-      throw invalid(`${tables.owner} 给 ${tables.block}.db 的建表语句要能重复执行（CREATE … IF NOT EXISTS）：${(error as Error).message}`);
+const CREATE_OBJECT_PATTERN = /\bCREATE\s+(?:(VIRTUAL)\s+)?(TABLE|(?:UNIQUE\s+)?INDEX|TRIGGER|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*))\s*\.\s*)?(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*))/giu;
+
+/** Strips SQL comments (`--` and `/* ... *\/`) while preserving string/identifier literals. */
+function stripSqlComments(sql: string): string {
+  let out = "";
+  let quote: "'" | '"' | "`" | null = null;
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i]!;
+    const next = sql[i + 1];
+    if (quote !== null) {
+      out += ch;
+      if (ch === quote) {
+        if (next === quote) { out += next; i += 1; }
+        else quote = null;
+      }
+      continue;
     }
-    const rows = db.prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string; sql: string }>;
-    return { objects: new Map(rows.map(row => [row.name.toLowerCase(), row.sql])), shapes: shapesOf(db) };
-  } finally {
-    db.close();
+    if (ch === "'" || ch === '"' || ch === "`") { quote = ch; out += ch; continue; }
+    if (ch === "-" && next === "-") {
+      while (i < sql.length && sql[i] !== "\n") i += 1;
+      if (i < sql.length) out += "\n";
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < sql.length && !(sql[i] === "*" && sql[i + 1] === "/")) i += 1;
+      i += 1;
+      out += " ";
+      continue;
+    }
+    out += ch;
   }
+  return out;
 }
 
-/** Each table's structure in a database, by its lowercase name. */
-function shapesOf(db: SqliteBaselineDatabase): ReadonlyMap<string, string> {
-  return new Map(Object.entries(describeSqliteSchema(db).tables).map(([name, shape]) => [name.toLowerCase(), JSON.stringify(shape)]));
+/**
+ * Extracts declared SQLite objects (tables, indexes, triggers, views) from `tables.schema` purely syntactically without
+ * opening a `:memory:` database (Decision 88 / Ruling 28 D7). Every `CREATE` statement must use `IF NOT EXISTS`.
+ */
+function declaredObjectsOf(tables: HomeTables): { readonly objects: ReadonlyMap<string, string>; readonly hasTable: boolean } {
+  const stripped = stripSqlComments(tables.schema);
+  if (idempotentSqliteSchema(stripped) !== stripped) {
+    throw invalid(`${tables.owner} 给 ${tables.block}.db 的建表语句要能重复执行（CREATE … IF NOT EXISTS）`);
+  }
+  const matches: Array<{ readonly kind: string; readonly name: string; readonly index: number }> = [];
+  for (let match = CREATE_OBJECT_PATTERN.exec(stripped); match; match = CREATE_OBJECT_PATTERN.exec(stripped)) {
+    const name = match[7] ?? match[8] ?? match[9] ?? match[10];
+    if (name) matches.push({ kind: match[2]!.toUpperCase(), name: name.toLowerCase(), index: match.index });
+  }
+  CREATE_OBJECT_PATTERN.lastIndex = 0;
+  const created = new Map<string, string>();
+  let hasTable = false;
+  for (let i = 0; i < matches.length; i += 1) {
+    const current = matches[i]!;
+    if (current.kind === "TABLE") hasTable = true;
+    const end = i + 1 < matches.length ? matches[i + 1]!.index : stripped.length;
+    const normalized = stripped.slice(current.index, end).replace(/\s+/gu, " ").trim().replace(/;$/u, "");
+    created.set(current.name, normalized);
+  }
+  return { objects: created, hasTable };
 }
 
 /**
@@ -113,8 +150,8 @@ function resolveListed(): void {
 
 function accept(tables: HomeTables): void {
   if (!(HOME_BLOCKS as readonly string[]).includes(tables.block)) throw invalid(`${tables.owner} 登记的块 ${String(tables.block)} 不是 Home 的块（${HOME_BLOCKS.join("、")}）`);
-  const { objects: created, shapes } = objectsOf(tables);
-  if (shapes.size === 0) throw invalid(`${tables.owner} 给 ${tables.block}.db 的建表语句没有建任何表`);
+  const { objects: created, hasTable } = declaredObjectsOf(tables);
+  if (!hasTable) throw invalid(`${tables.owner} 给 ${tables.block}.db 的建表语句没有建任何表`);
   // A name is the Home's, not a block's: one table never has a copy in two blocks.
   for (const [name, sql] of created) {
     const known = objects.get(name);
@@ -124,20 +161,7 @@ function accept(tables: HomeTables): void {
     }
   }
   for (const [name, sql] of created) objects.set(name, { block: tables.block, owner: tables.owner, sql });
-  for (const [name, shape] of shapes) tableShapes.set(name, { block: tables.block, owner: tables.owner, shape });
   accepted.push(tables);
-}
-
-/**
- * Works out the list and throws the first refusal in it: a backup or restore check never compares fewer owners than the Host listed
- * without anyone knowing. Only an open goes on past a refused entry, for the other owners (`openHomeDatabase`).
- */
-function resolveWhole(): void {
-  resolveListed();
-  for (const tables of listed) {
-    const refusal = refused.get(tables);
-    if (refusal !== undefined) throw refusal;
-  }
 }
 
 const acceptedSchema = (block: HomeBlock) => accepted.filter(tables => tables.block === block).map(tables => `${tables.schema};`).join("\n");
@@ -155,27 +179,6 @@ const applied = new WeakMap<PartitionLibrary, number>();
 /** How long a block stays open with no lease; the next lease opens it again. */
 const IDLE_MS = 30_000;
 
-/**
- * The first table registered in `block` that a library of that block holds in another structure than its registration (columns, CHECKs,
- * foreign keys, indexes), with its owner; `undefined` when every registered table there matches. The one comparison for a block: an open, a backup and a restore all
- * use it, and a refused entry in the Host's list is thrown, not skipped (`resolveWhole`). A registered table not there yet is no mismatch (an open makes it), and a table nobody registers is left as it is: nobody reads
- * it, so there is nothing to refuse it for (an owner that drops a table leaves it on disk).
- */
-export function homeDatabaseMismatch(block: HomeBlock, db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
-  resolveWhole();
-  return mismatchOf(block, db);
-}
-
-function mismatchOf(block: HomeBlock, db: SqliteBaselineDatabase): { readonly table: string; readonly owner: string } | undefined {
-  const found = shapesOf(db);
-  for (const [table, { block: its, owner, shape }] of tableShapes) {
-    if (its !== block) continue;
-    const there = found.get(table);
-    if (there !== undefined && there !== shape) return { table, owner };
-  }
-  return undefined;
-}
-
 function hasAllRegisteredObjects(block: HomeBlock, db: SqliteBaselineDatabase): boolean {
   const rows = db.prepare("SELECT lower(name) AS name FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>;
   const existing = new Set(rows.map(row => row.name));
@@ -186,17 +189,13 @@ function hasAllRegisteredObjects(block: HomeBlock, db: SqliteBaselineDatabase): 
 }
 
 /**
- * Makes the registered tables that are missing, then compares every registered table already there with its registration. There is no
- * version and no upgrade (113-4 ②, zero migration): a table an owner has since given another statement stays as it was on disk, so it is
- * refused here, naming the table and its owner, instead of being read and written in its old shape.
+ * Creates any missing registered tables/indexes idempotently (`CREATE ... IF NOT EXISTS`, C-12 / Decision 88 Ruling 28 D7).
+ * Does not compare on-disk table structures against `:memory:` DDL or refuse the whole block when one owner's table drifts;
+ * any drifted table surfaces at that owner's own read/write without affecting sibling owners or `permission_grants`.
  */
 function applyRegistered(block: HomeBlock, db: SqliteBaselineDatabase): void {
   resolveListed();
-  if (!hasAllRegisteredObjects(block, db)) db.exec(acceptedSchema(block));
-  const mismatch = mismatchOf(block, db);
-  if (mismatch === undefined) return;
-  throw storageErrors.schema_structure_mismatch(`${block}.db 里的 ${mismatch.table} 与 ${mismatch.owner} 现在登记的建表语句结构不同；${block}.db 没有版本、不迁移，不会就地修改。请移走这个 Home 的 ${fileOf(block)} 让它重建。`,
-    { path: fileOf(block), ...mismatch });
+  if (!hasAllRegisteredObjects(block, db)) db.exec(idempotentSqliteSchema(acceptedSchema(block)));
 }
 
 function refreshRegistered(block: HomeBlock, library: PartitionLibrary): void {

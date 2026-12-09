@@ -302,10 +302,12 @@ test("APR-08/11 H1: a revoked grant with an unacknowledged stop can only be sett
     assert.ok(current.selection?.revoked_at);
     assert.equal(current.selection.mode, "confirm");
     const retry = { ...token, expected_version: current.storage_version, revision: current.selection.revision };
-    await assert.rejects(f.person.invoke(agentDelegationActions.settle, token), { code: "actions.conflict" });
+    // Non-human callers are still forbidden from settling, and stale `grant` still conflicts (Decision 88 / P1-06).
     await assert.rejects(f.actions.invoke({ ...f.caller, audience: "agent", principal: { kind: "assistant" } }, agentDelegationActions.settle, retry), { code: "actions.forbidden" });
+    await assert.rejects(f.person.invoke(agentDelegationActions.grant, { ...scope, choices: [], mode: "confirm", expected_version: saved.storage_version, candidate_digest: current.candidate_digest, expires_at: null }), { code: "actions.conflict" });
     assert.equal(settlements, 1);
-    const settled = await f.person.invoke(agentDelegationActions.settle, retry);
+    // Person settling with a stale storage_version / revision token succeeds directly without CAS bounce (C-09 / P1-06).
+    const settled = await f.person.invoke(agentDelegationActions.settle, token);
     assert.deepEqual(settled, { storage_version: current.storage_version, lifecycle: "open", cancellation_pending: false, selection: current.selection });
     assert.equal(settlements, 2);
   } finally { unbind(); }

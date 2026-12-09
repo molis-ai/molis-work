@@ -1,6 +1,6 @@
 /** Local SQLite technical owner. */
 export { readSqliteKeysetPage } from "./sqlite-keyset-page.js";
-export { openSqliteConnection, sqliteErrorName, sqliteRowAuthorizerCodes, type SqliteAuthorizer } from "./sqlite-connection.js";
+export { openSqliteConnection, sqliteErrorName, type SqliteAuthorizer } from "./sqlite-connection.js";
 export { readSqlStatementShape } from "./sqlite-statement-shape.js";
 export { LocalSqliteJournal, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, PLUGIN_JOURNAL_SCHEMA_SQL, onEventAppended, type JournalSqliteDatabase, type SqliteDatabase } from "./sqlite.js";
 
@@ -24,7 +24,7 @@ export {
   openReadOnlyHomeSqlite,
   type HomeSqliteOpenOptions,
 } from "./home-sqlite.js";
-export { HOME_BLOCKS, forgetHomeProject, homeDatabaseMismatch, openHomeDatabase, openHomeBlockDatabase, openExistingHomeBlockDatabase, registerHomeTables, homeTransaction, withHomeDatabase, withHomeTransaction,
+export { HOME_BLOCKS, forgetHomeProject, openHomeDatabase, openHomeBlockDatabase, openExistingHomeBlockDatabase, registerHomeTables, homeTransaction, withHomeDatabase, withHomeTransaction,
   type HomeBlock, type HomeDatabaseResult, type HomeProjectForgetting, type HomeTables } from "./home-database.js";
 export { checkedOwnerFilesBase, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, isOwnerFilesSegment, OWNER_FILES_DIRECTORY, ownerFilesBase, preparedOwnerFilesBase, removeOwnerFiles } from "./owner-files.js";
 export { isPathInsideRoot } from "./path-containment.js";
@@ -47,8 +47,6 @@ export { homeStoreRegistry, type HomeStore, type HomeStoreDeclaration, type Home
 export {
   assertExistingHomeSpace,
   idempotentSqliteSchema,
-  isSqliteSchemaStructureMismatch,
-  isSqliteVersionRefusal,
   sqliteStoreLabel,
   sqliteVersionRefusal,
   storageErrors,
@@ -77,7 +75,7 @@ export {
   PROJECT_DATABASE_FILENAME,
 } from "./adapters/local-security-paths.js";
 
-export { type SecretStore, type SecretStoreAccess, type SecretStoreBackendKind, type SecretStoreBackendInfo, KeychainUnavailableError, holdSecretsLockForTest, createFileSecretStore,
+export { type SecretStore, type SecretStoreAccess, type SecretStoreBackendKind, type SecretStoreBackendInfo, KeychainUnavailableError, createFileSecretStore,
   assertSecretStoreWritable, createLazyFileSecretStore, resetSecretStoreCache, peekSealedEntry, deleteSecretEntriesWithPrefix, readSecretsFileMeta } from "./adapters/file-secret-store.js";
 export { inspectSealedSecretsSnapshot, readSealedSecretSnapshotEntry, readExistingSecret, type SealedSecretsSnapshotInspection } from "./adapters/file-secret-store.js";
 
@@ -94,8 +92,8 @@ export { openMemoryLedger, inspectMemoryLedger, hasMemoryLedger, type MemoryLedg
 export { openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "./adapters/knowledge-cards.js";
 export { openOverviewIndex, type PartitionRootOf } from "./adapters/overview-index.js";
 export { openTextSearchIndex, normalizeSearchText, searchTokens, searchQueryPlan, TEXT_SEARCH_STORE, TEXT_SEARCH_HOME_STORE, type TextSearchIndexOptions } from "./adapters/text-search-index.js";
-export { hasReplicaHistory,replicaApplyingSql, replicaSchemaSql, initializeReplica, replicaMarkSql, replicaMarkRowsSql, queueReplicaChange, readReplicaExtras, writeReplicaExtras, replicaTransaction, createSqliteReplica, namespacedReplicaDatabase, type ReplicaInputValue,type ReplicaOutputValue,type ReplicaDatabase, type SqliteReplica, type ReplicaReceiveDisposition } from './replica.js';
-export { AGGREGATE_REPLICA_SCHEMA_SQL, initializeAggregateReplication, createAggregateReplica, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
+export { hasReplicaHistory,replicaSchemaSql, initializeReplica, replicaMarkSql, replicaMarkRowsSql, queueReplicaChange, readReplicaExtras, writeReplicaExtras, replicaTransaction, createSqliteReplica, namespacedReplicaDatabase, type ReplicaInputValue,type ReplicaOutputValue,type ReplicaDatabase, type SqliteReplica, type ReplicaReceiveDisposition } from './replica.js';
+export { initializeAggregateReplication, createAggregateReplica, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
 export { createProjectReplicaSection, installProjectReplicaJournal, receiveProjectReplicaRows, validateProjectReplicaRows, withProjectReplicaExtras, type ProjectReplicaExtras } from './project-replica.js';
 export { PROJECT_SECTIONS_INLINE_ENCODING, createProjectContentReplicaFactory, emptyProjectReplicaRows, receiveProjectSections, validateProjectContentReplication, withProjectSectionsExtras, type ProjectSectionsExtras } from './project-replica-content.js';
 export { createProjectReplicaJournal, validateProjectReplicaJournal } from './project-replica-journal.js';
@@ -111,7 +109,7 @@ export { compileSyncTrackingSql, syncTrackingSeedSql } from './sync-tracking.js'
 export { compileAggregateTrackingSql, aggregateTrackingSeedSql } from './aggregate-tracking.js';
 export { createCollectionCopy } from './collection-copy.js';
 
-export { nativeSqliteOwnerBoundary, nativeSqliteSchemaBoundary, type PluginSqlExecution } from './sqlite-owner-boundary.js';
+export { nativeSqliteOwnerBoundary, type PluginSqlExecution } from './sqlite-owner-boundary.js';
 export { sqliteBaselineTriggers, assertSqliteBaselineTriggers } from './sqlite-baseline-inspection.js';
 export { inspectEvidenceContentSnapshot } from "./evidence-snapshot.js";
 export {

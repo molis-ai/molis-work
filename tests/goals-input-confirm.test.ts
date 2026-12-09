@@ -84,11 +84,19 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
     const refused = { code: "actions.input_invalid" };
     for (const snapshot_digest of ["", "anything", "a".repeat(64), `sha256:${"a".repeat(63)}`, `sha256:${"a".repeat(65)}`, `sha256:${"A".repeat(64)}`, `sha256:${"g".repeat(64)}`, `sha256:${"a".repeat(64)}\n`, `md5:${"a".repeat(64)}`])
       await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-bad-digest" }, snapshot_digest }), refused, `digest ${JSON.stringify(snapshot_digest)}`);
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-bad-reason" }, reason: "" }), refused);
+    assert.equal((await receipts("INPUT-GOAL")).length, kept);
+    // P1-07: reason on goals.inputs.confirm is optional (empty/omitted stores ""), while >300 chars is still rejected.
+    const blankReason = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-blank-reason" }, reason: "" });
+    assert.equal(blankReason.replayed, false);
+    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === blankReason.binding.binding_id)?.reason, "");
+    const omittedReason = await bound.invoke(goalsActions.inputsConfirm, { goal_id: input.goal_id, source: { kind: "feed_item", id: "item-no-reason" }, name: input.name, snapshot_digest: input.snapshot_digest });
+    assert.equal(omittedReason.replayed, false);
+    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === omittedReason.binding.binding_id)?.reason, "");
+    const keptAfterOptional = (await receipts("INPUT-GOAL")).length;
     await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-reason" }, reason: "因".repeat(301) }), refused);
     await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-name" }, name: "名".repeat(201) }), refused);
     await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(201) } }), refused);
-    assert.equal((await receipts("INPUT-GOAL")).length, kept);
+    assert.equal((await receipts("INPUT-GOAL")).length, keptAfterOptional);
     const longest = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(200) }, name: "名".repeat(200), reason: "因".repeat(300) });
     assert.equal(longest.replayed, false);
 

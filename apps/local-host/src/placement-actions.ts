@@ -8,7 +8,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { CarrySettling, PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
 import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { openHomeBlockDatabase, registerHomeTables, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { liveObservation } from "./observation-live.js";
 import { surfacePlacementCallPorts } from "./placement-surface-call.js";
@@ -150,6 +150,3 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     },
   };
 }
-
-/** This store in the Home's store registry (W4-11). */
-export const PLACEMENT_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: PLACEMENT_BASELINE } };

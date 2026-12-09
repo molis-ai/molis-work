@@ -12,6 +12,7 @@ import { desktopState, surfaceContext, surfaceTarget } from "./fixtures/surface-
 import { browserTransport, focusResponse, helperTransport } from "./fixtures/surface-transport.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 function latch() {
   let release!: () => void;
@@ -82,13 +83,18 @@ for (const change of ["sensitive", "hidden"] as const) test(`APR-11: the final b
   assert.equal(f.frames.some(frame => frame.method === "Input.insertText"), false);
 });
 
-async function desktop(t: TestContext, open = true, document = "") {
+async function desktop(
+  t: TestContext,
+  open = true,
+  document = "",
+  assessActionRisk?: ConstructorParameters<typeof ComputerDesk>[0]["assessActionRisk"],
+) {
   const fixture = await helperTransport(t);
   const started = fixture.helper.ensure();
   await fixture.connected; fixture.hello(); await started;
   const settings = new ComputerSettings(fixture.home), records = new ComputerRecords(fixture.home);
   settings.setEnabled(true);
-  const desk = new ComputerDesk({ helper: fixture.helper, settings, records });
+  const desk = new ComputerDesk({ helper: fixture.helper, settings, records, ...(assessActionRisk ? { assessActionRisk } : {}) });
   const surface = desk.driver(), control = surfaceContext("original");
   const original = desktopState({ bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 42, front_pid: 42, active: true, hidden: false,
     window: { title: "Same title", frame: [100, 100, 500, 400], window_id: 7, document } });
@@ -276,7 +282,7 @@ function toolOutput(body: Record<string, unknown>): string {
 const textAction = { do: "text", text: "original approved text" };
 
 async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: readonly Readonly<Record<string, unknown>>[] = [textAction]) {
-  const root = await mkdtemp(join(tmpdir(), "molis-original-surface-")), queue = new AgentReviewQueue();
+  const root = await mkdtemp(join(tmpdir(), "molis-original-surface-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
   let turn = 0, target: string | undefined;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = init.body;
@@ -304,7 +310,7 @@ async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: read
       default: return cogniaScriptedResponse();
     }
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "7a87e44a-d54b-4c78-bdfc-b7f8604afdcc", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
@@ -371,7 +377,7 @@ test("APR-13: a browser coordinate review displays the exact position without bo
 });
 
 for (const outcome of ["same", "changed", "truncated"] as const) test(`APR-11/13: a desktop round grant ${outcome === "changed" ? "refuses a replaced assessed control" : outcome === "truncated" ? "asks again for a truncated label" : "dispatches the assessed control"}`, { timeout: 30_000 }, async t => {
-  const f = await desktop(t, false), entered = latch(), resume = latch();
+  const f = await desktop(t, false, "", async () => ({ irreversible: false, why: "reversible fixture action" })), entered = latch(), resume = latch();
   t.after(() => resume.release());
   let proof: HostSurfaceExpectedTarget["assessed_pointer"];
   const surface: HostSurfaceDriver = { ...f.surface, async perform(action, context, expected) {

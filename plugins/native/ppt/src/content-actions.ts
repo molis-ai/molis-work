@@ -29,9 +29,11 @@ export function pptMarkdown(record: PptRecord): string {
 /**
  * Slides from an outline someone hands over (a document, a spark): `#`/`##` headings start slides, list items and
  * short lines become bullets, quotes become speaker notes. Without headings, paragraphs are grouped six bullets a slide.
+ * Only the line's own marker (heading `#`, list `-`/`1.`, task `[ ]`, quote `>`) is read as structure; the text after it is kept as written.
+ * The title is the outline's `#` heading, else `fallbackTitle`; empty when neither has one, and the store then names the deck as untitled.
  */
 export function slidesFromMarkdown(markdown: string, fallbackTitle: string): { title: string; slides: PptSlideInput[] } {
-  const clean = (value: string) => value.replace(/[*_`~]/gu, "").replace(/\[([^\]]*)\]\([^)]*\)/gu, "$1").trim();
+  const clean = (value: string) => value.trim();
   const lines = markdown.replace(/\r\n?/gu, "\n").split("\n");
   let title = "";
   const slides: { title: string; bullets: string[]; notes: string[]; headed: boolean }[] = [];
@@ -56,7 +58,7 @@ export function slidesFromMarkdown(markdown: string, fallbackTitle: string): { t
   }
   const chosen = slides.filter(slide => slide.title || slide.bullets.length || slide.notes.length);
   if (!chosen.length) throw pptErrors.invalid("收到的内容里没有可以做成幻灯片的文字");
-  return { title: title || fallbackTitle || "未命名演示稿",
+  return { title: title || fallbackTitle,
     slides: chosen.map(slide => ({ title: slide.title, bullets: slide.bullets, notes: slide.notes.join("\n") })) };
 }
 

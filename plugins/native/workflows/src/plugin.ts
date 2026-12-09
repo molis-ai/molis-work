@@ -19,7 +19,7 @@ import type { WorkflowStepReport } from "./observation.js";
  */
 export function createWorkflowsPlugin(): PluginDefinition {
   return { manifest: workflowsManifest, instructions: WORKFLOWS_INSTRUCTIONS, async start(context) {
-    for (const permission of workflowsManifest.permissions) context.requireGrant(permission.permission);
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "工作流程只属于一个项目");
     const database = context.services?.database, directory = context.services?.actions?.directory;

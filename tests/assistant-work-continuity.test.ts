@@ -15,10 +15,12 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 import { roundParts } from "./fixtures/round-parts.js";
+import { endingReviewReply } from "./fixtures/ending-review.js";
 import { pagePack } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 // A card's outcome is a key with its raw values, read in the language the person reads.
 const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "zh")] }).text;
@@ -57,7 +59,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const home = await mkdtemp(join(tmpdir(), "molis-continuity-"));
   const notes = new Map<string, { text: string; version: number }>();
   let next = 0;
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   const bump = (id: string, text: string, expected?: number) => {
     const current = notes.get(id);
@@ -80,12 +82,16 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const requests: any[] = [];
   let turn = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    // A round that only suggested is reviewed once (D-61 / D18): the review is answered "nothing found" and spends no scripted turn.
+    const review = endingReviewReply(raw);
+    if (review !== undefined) return reply(undefined, review);
+    const body = JSON.parse(raw);
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "ce847566-dd2c-40f8-b189-d6db8490b4cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "ce847566-dd2c-40f8-b189-d6db8490b4cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);

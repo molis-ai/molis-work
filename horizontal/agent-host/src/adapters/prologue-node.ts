@@ -6,7 +6,7 @@ import { isAbsolute } from "node:path";
 import { isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { createNodeHost } from "@prologue/sdk/node";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { endedOnPromise } from "./prologue-stop-guard.js";
+import { endedOnPromise, sanitizeRoundReply } from "./prologue-stop-guard.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
 import { createPrologueConditionCheckers } from "./prologue-checkers.js";
 import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
@@ -118,8 +118,11 @@ export function createPrologueNodeAdapter(
   };
   const relinquish = () => { release?.(); release = undefined; };
   const initialized = (async () => {
-    if (typeof options.storageRoot !== "string" || !isAbsolute(options.storageRoot)) {
+    if (typeof options?.storageRoot !== "string" || !isAbsolute(options.storageRoot)) {
       throw agentErrors.storage_root_invalid("Agent 执行服务需要明确的绝对存储目录；不会回退到当前目录或用户默认存储");
+    }
+    if (!options.permissions) {
+      throw agentErrors.delegation_invalid("Agent 执行服务需要 UnifiedPermissionService，不能在缺少权限服务时启动");
     }
     release = acquirePrologueStorageOwner(options.storageRoot, options.storageOwner);
     try {
@@ -171,7 +174,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const delegations = createPrologueDelegations(effects, options.permissions);
   const closeDelegations = onFailureClose(() => delegations.close());
   options.reviewQueue?.bindDecisionStore(decisions);
-  if (options.permissions) options.reviewQueue?.bindPermissions(options.permissions);
+  options.reviewQueue?.bindPermissions(options.permissions);
   const schedule = createPrologueSchedule();
   // Bound after the runtime exists; the redactor it is given reaches it only when a screenshot is taken.
   let surfaceHost: PrologueSurfaces | undefined;
@@ -197,6 +200,22 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     },
   }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index));
   starts.bind(runtime);
+  // Unified local-tool authority hook (`C-09`, `ai-05`): every local SDK tool (`session-send`, `board-report`, workspace tools, etc.)
+  // rechecks the live run's caller/plugin authority before executing, so a disabled plugin or revoked caller commits no further tool calls.
+  runtime.hooks.register({ id: "molis-run-authority", event: "tool-before", blocking: true, handler: context => {
+    const runId = context.origin?.run;
+    if (!runId) return { kind: "allow" as const };
+    const active = state.activeRuns.get(runId);
+    if (!active) {
+      return state.sessionRuns.has(runId) ? { kind: "deny" as const, why: "原轮次已结束，不能继续调用工具" } : { kind: "allow" as const };
+    }
+    try {
+      active.assertAuthority();
+      return { kind: "allow" as const };
+    } catch (error) {
+      return { kind: "deny" as const, why: error instanceof Error ? error.message : "原轮次授权已失效" };
+    }
+  } });
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
   const closeRuntime = onFailureClose(() => runtimeClosing ??= runtime.shutdown().catch(error => {
@@ -294,6 +313,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     stopHeld: runId => { const queue = state.heldLabels.get(runId); const next = queue?.shift(); if (queue && !queue.length) state.heldLabels.delete(runId); return next; },
     // Judged when the run ends, from its facts: held for only announcing, and nothing called after that.
     endedOnPromise: (runId, sessionId) => endedOnPromise(state, runId, sessionId),
+    sanitizeReply: (runId, sessionId, text) => sanitizeRoundReply(state, runId, sessionId, text),
     approvals,
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
   }), { inference, savedHistory:createPrologueSavedHistory(runtime,index), pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {

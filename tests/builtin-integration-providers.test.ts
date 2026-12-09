@@ -8,7 +8,7 @@ import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinit
 import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
-import { completeApiOAuth, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, integrationDriverDirectory, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorDirectory, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, integrationDriverDirectory, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { catalogConnectorIds, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore } from "@molis-ai/molis-work-storage";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -141,6 +141,62 @@ test("RAC-2663 RAC-2861 each source reads its current connection through Extensi
       seen.length = 0;
       await (await registry.bind(id, "source", binding({ credential_ref: account.credential_ref }))).connector_driver.health(connectorControl());
       assert.deepEqual(seen, [], `${id}: a reference without a connection sends nothing`);
+    }
+  });
+});
+
+test("RAC-2663 plugins-06 every shipped kind:source official integration dispatches through ExtensionHost + control.account, and app-secret/non-source services declare source_available: false", async t => {
+  await withIntegrationHome(async home => {
+    const seen: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
+    oauthNetwork(t, async (url, init) => {
+      const headers: Record<string, string> = {};
+      if (init.headers) {
+        for (const [k, v] of Object.entries(init.headers as Record<string, string>)) headers[k.toLowerCase()] = v;
+      }
+      seen.push({ url, method: init.method, headers });
+      return new Response("{}", { status: 401, headers: { "content-type": "application/json" } });
+    });
+    const registry = await homeIntegrationRegistry(home.directory);
+    const sourceIds = registry.listIntegrations()
+      .filter(item => item.declaration.kind === "source" && item.declaration.integration_id !== "rss")
+      .map(item => item.declaration.integration_id);
+    assert.ok(sourceIds.length >= 30, `expected all live official sources, got ${sourceIds.length}`);
+
+    // Services without Manifest request origins (S-69) or requiring app-secret exchange (C-02) must not declare kind:source.
+    const directory = connectorDirectory(registry);
+    for (const nonSource of ["feishu", "lark", "wechat", "bitbucket", "loom", "figma", "adobe", "linkedin"]) {
+      assert.equal(sourceIds.includes(nonSource), false, `${nonSource} must not declare kind:source`);
+      assert.equal(directory.find(entry => entry.connector_id === nonSource)?.source_available, false, `${nonSource} directory card must report source_available: false`);
+    }
+
+    const tokenFor = (id: string) =>
+      id === "jira" || id === "confluence" ? `acme.atlassian.net|ada@example.com|${FIXTURE}`
+      : id === "salesforce" ? `https://acme.my.salesforce.com|${FIXTURE}`
+      : FIXTURE;
+    const expectedBasic = Buffer.from(`ada@example.com:${FIXTURE}`).toString("base64");
+
+    const tenantOriginFor = (id: string) =>
+      id === "jira" || id === "confluence" ? "https://acme.atlassian.net"
+      : id === "salesforce" ? "https://acme.my.salesforce.com"
+      : null;
+
+    for (const id of sourceIds) {
+      seen.length = 0;
+      const connection = withConnectorConnections(home.directory, store => {
+        const created = store.createToken({ serviceId: id, displayName: `Fixture ${id}`, token: tokenFor(id) });
+        const origin = tenantOriginFor(id);
+        if (origin) store.retarget(created.connection_id, id, origin);
+        return created;
+      });
+      const bound = await registry.bind(id, "source", binding({ source_id: `source-${id}`, connection_id: connection.connection_id }));
+      await bound.connector_driver.health(accountControl(home.directory, registry, id, connection.connection_id));
+      assert.ok(seen.length > 0, `${id}: ExtensionHost health must dispatch through control.account rather than failing locally`);
+      const credentialValues = seen.flatMap(call => [call.headers.authorization, call.headers["private-token"]].filter((value): value is string => typeof value === "string"));
+      assert.ok(credentialValues.every(value => !value.includes("host-account")), `${id}: placeholder token must never reach upstream`);
+      assert.ok(
+        credentialValues.some(value => value.includes(FIXTURE) || value.includes(expectedBasic)),
+        `${id}: Host control.account must inject the real connection credential`,
+      );
     }
   });
 });

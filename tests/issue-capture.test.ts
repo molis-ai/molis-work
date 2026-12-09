@@ -19,9 +19,13 @@ test("ISSUE-14 ISSUE-15 drafts preserve six images and original words; concurren
   const capture = { draft_id, title: "切换页面后输入内容丢失", type: "bug" as const };
   const result = await Promise.all([drafts.capture(capture, caller), drafts.capture(capture, caller)]);
   assert.equal(result[0]!.id, result[1]!.id); assert.equal(store.list({}).items.length, 1);
+  assert.equal(typeof result[0]!.creation_token, "string", "first capture issues a one-time creation_token");
+  assert.equal(result[1]!.creation_token, undefined, "concurrent replay issues no creation_token");
   const saved = store.read(draft_id); assert.deepEqual(saved.images, original.images); assert.equal(saved.description, original.description);
   assert.equal(saved.title, capture.title); assert.equal(saved.entered_via, "assistant");
-  assert.equal((await drafts.capture(capture, caller)).version, 1);
+  const replayed = await drafts.capture(capture, caller);
+  assert.equal(replayed.version, 1);
+  assert.equal(replayed.creation_token, undefined, "subsequent replay issues no creation_token");
   assert.deepEqual(await drafts.cancel(draft_id, caller), { saved_id: draft_id });
   assert.deepEqual(issuesActions.prepare.action.audiences, ["user"]); assert.deepEqual(issuesActions.cancel.action.audiences, ["user"]);
 });
@@ -46,7 +50,8 @@ test("ISSUE-36 ISSUE-39 a capture always creates the draft's record and keeps th
   const home = await mkdtemp(join(tmpdir(), "issue-capture-page-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store);
-  const existing = await store.create({ title: "已有记录", type: "experience", description: "原文" }, { ...caller, audience: "user" });
+  const { creation_token: _existingToken, ...existing } = await store.create({ title: "已有记录", type: "experience", description: "原文" }, { ...caller, audience: "user" });
+  assert.equal(typeof _existingToken, "string");
   const draft_id = crypto.randomUUID(), page = { url: "/projects/p-1/?plugin=goals", title: "Goals · Molis" };
   await drafts.prepare({ draft_id, description: "点保存没反应", page }, caller);
   const saved = await drafts.capture({ draft_id, title: "Goals 里点保存没有反应", type: "bug" }, { ...caller, page_context: { url: null, title: "Issue", provenance: "client_reported" } });
@@ -76,42 +81,39 @@ test("ISSUE-38 discard takes back only a record nobody changed since it was made
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner");
   const fresh = await store.create({ title: "刚记录", type: "bug", description: "原文" }, caller);
-  assert.deepEqual(await store.discard({ id: fresh.id, expected_version: 1 }, caller), { id: fresh.id, discarded: true });
-  await assert.rejects(store.discard({ id: fresh.id, expected_version: 1 }, caller), { code: "actions.missing" });
+  assert.equal(typeof fresh.creation_token, "string");
+  assert.ok(fresh.creation_token!.length >= 32);
+  await assert.rejects(store.discard({ id: fresh.id, creation_token: "forged-token" }, caller), { code: "actions.missing" });
+  assert.deepEqual(await store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { id: fresh.id, discarded: true });
+  await assert.rejects(store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { code: "actions.missing" });
   const edited = await store.create({ title: "后来改过", type: "bug", description: "原文" }, caller);
   const changed = await store.update({ id: edited.id, expected_version: 1, title: "改过的标题" }, caller);
-  await assert.rejects(store.discard({ id: edited.id, expected_version: 2 }, caller), { code: "actions.conflict" });
-  await assert.rejects(store.discard({ id: edited.id, expected_version: 1 }, caller), { code: "actions.conflict" });
+  await assert.rejects(store.discard({ id: edited.id, creation_token: edited.creation_token! }, caller), { code: "actions.conflict" });
   assert.deepEqual(store.read(edited.id), changed);
   const blocked = await store.create({ title: "撤权后", type: "bug", description: "原文" }, caller);
-  await assert.rejects(store.discard({ id: blocked.id, expected_version: 1 }, { ...caller, beforeEffect: async () => { throw new Error("revoked"); } }), /revoked/);
+  await assert.rejects(store.discard({ id: blocked.id, creation_token: blocked.creation_token! }, { ...caller, beforeEffect: async () => { throw new Error("revoked"); } }), /revoked/);
   assert.equal(store.read(blocked.id).version, 1);
-  // Both ways of making a record say how it is taken back: the page's capture is not confirmed first, and the Assistant may make one directly when asked to.
+  // Both ways of making a record say how it is taken back via one-time creation_token (Decision 88 / Ruling 28 D1, C-08).
   for (const definition of [issuesActions.capture, issuesActions.create]) {
-    assert.deepEqual(definition.action.undo, { capability_id: "issues.discard", input: { id: "id", expected_version: "version" } });
+    assert.deepEqual(definition.action.undo, { capability_id: "issues.discard", input: { id: "id", creation_token: "creation_token" } });
   }
   assert.deepEqual(issuesActions.discard.action.audiences, ["user", "agent"]); assert.equal(issuesActions.discard.action.effect, "local_write");
   assert.deepEqual(issuesActions.capture.action.audiences, ["user"], "a draft is the page's; the Assistant records with issues.create (ISSUE-53)");
 });
-test("RAC-1663 a page draft is counted in Unicode characters: 100000 🟢 of words with a 500-character address and a 200-character title are prepared and saved as they are; one more is refused and not held", async t => {
-  // issues.prepare's schema (src/actions.ts) counts characters; one 🟢 is one character but two UTF-16 units.
+
+test("RAC-1663 decision 91: a page draft's words are prepared and saved whole, however long; the page the browser reports keeps its bounds", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-capture-wide-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const wide = (count: number) => "🟢".repeat(count);
   const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store), draft_id = crypto.randomUUID();
-  const page = { url: "/" + wide(499), title: wide(200) };
-  await drafts.prepare({ draft_id, description: wide(100_000), page }, caller);
-  const saved = await drafts.capture({ draft_id, title: "很长的原话", type: "bug" }, caller);
-  assert.equal(saved.description, wide(100_000), "the words are saved whole");
+  const page = { url: "/" + wide(499), title: wide(200) }, description = "原话第一行\r\n" + wide(150_000);
+  await drafts.prepare({ draft_id, description, page }, caller);
+  const saved = await drafts.capture({ draft_id, title: "很长的原话 " + wide(500), type: "bug" }, caller);
+  assert.equal(saved.description, description, "the words are saved whole");
+  assert.equal(saved.title, "很长的原话 " + wide(500), "the title is saved whole");
   assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" }, "the page is saved as the draft reported it");
-  const refused = [
-    { draft_id: crypto.randomUUID(), description: wide(100_001) },
-    { draft_id: crypto.randomUUID(), description: "原话", page: { url: "/", title: wide(201) } },
-    { draft_id: crypto.randomUUID(), description: "原话", page: { url: "/" + wide(500), title: null } },
-  ];
-  await assert.rejects(drafts.prepare(refused[0]!, caller), { code: "actions.input_invalid", message: "请描述问题或添加图片" }, "100001 characters of words is still past the limit");
-  await assert.rejects(drafts.prepare(refused[1]!, caller), { code: "actions.input_invalid", message: "记录页面格式不正确" }, "a 201-character page title is still past the limit");
-  await assert.rejects(drafts.prepare(refused[2]!, caller), { code: "actions.input_invalid", message: "记录页面格式不正确" }, "a 501-character page address is still past the limit");
-  for (const draft of refused) await assert.rejects(drafts.capture({ draft_id: draft.draft_id, title: "不该保存", type: "bug" }, caller), { code: "actions.conflict" }, "a refused draft is not held");
-  assert.equal(store.list({}).items.length, 1, "only the draft within the limits was saved");
+  const refused = { draft_id: crypto.randomUUID(), description: "原话", page: { url: "/", title: wide(201) } };
+  await assert.rejects(drafts.prepare(refused, caller), { code: "actions.input_invalid", message: "记录页面格式不正确" }, "the browser-reported page title keeps its bound");
+  await assert.rejects(drafts.capture({ draft_id: refused.draft_id, title: "不该保存", type: "bug" }, caller), { code: "actions.conflict" }, "a refused draft is not held");
+  assert.equal(store.list({}).items.length, 1);
 });

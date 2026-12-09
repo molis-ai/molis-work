@@ -373,10 +373,10 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
 test("FSS-35 FSS-38 the Artifact version list uses the active producer release of this project", async t => {
   const id = "0f5af56e-5d56-4b3e-b4b2-8481f1954201", artifactType = "6585578e-2fe1-4d62-923e-0d5a179a6f5a.note", word = "producer.artifacts.type-title";
   const preview = defineArtifactPreviewAction("producer.artifacts.preview", "Preview", []);
-  const start = async (name: string, release: string, schema_version: number, title: string, binding_signature: string) => {
+  const start = async (name: string, schema_version: number, title: string, binding_signature: string) => {
     const type = { artifact_type_id: artifactType, schema_version, title: name,
       preview: { capability_id: preview.capability_id } };
-    const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, kind: "app", name, version: release, publisher: { publisher_id: "example" },
+    const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, kind: "app", name, publisher: { publisher_id: "example" },
       actions: [preview], artifacts: { produces: [{ ...type, title_text: { key: word } }], consumes: [] },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "producer" } },
     }));
@@ -404,8 +404,8 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
       return versions.map(item => [item.title, item.type_title, item.reference.version]).sort();
     };
   };
-  const first = await start("First raw label", "1.0.0", 1, "First display label", id);
-  const second = await start("Second raw label", "2.0.0", 2, "Second display label", id);
+  const first = await start("First raw label", 1, "First display label", id);
+  const second = await start("Second raw label", 2, "Second display label", id);
   assert.deepEqual(await first(), [["Original from this producer", "First display label", 1], ["Same ID from a different publisher", artifactType, 1]]);
   assert.deepEqual(await second(), [["Original from this producer", "Second display label", 1]]);
 });

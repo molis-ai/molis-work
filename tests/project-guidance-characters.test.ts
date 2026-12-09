@@ -138,12 +138,14 @@ test("RAC-2114 an ordinary entry is accepted, recorded as the first revision and
   });
 });
 
-test("RAC-2114 the text is trimmed and its line breaks are made \\n", () => {
+test("决定 91: only the invisible edges are trimmed; line breaks and a long text are kept as written", () => {
   withProject((data) => {
     const padded = add(data, `  \n${"a".repeat(4000)}\r\n  `);
     assert.equal(padded.entry.content, "a".repeat(4000));
-    const joined = add(data, `${"a".repeat(3998)}\r\nb`);
-    assert.equal(joined.entry.content, `${"a".repeat(3998)}\nb`);
+    const written = `${"第一行。".repeat(5000)}\r\n第二行\r第三行\n  缩进保留`;
+    const kept = add(data, written);
+    assert.equal(kept.entry.content, written, "CRLF, a lone CR and the inner indentation stay");
+    assert.ok(view(data).runtime_prompt_prefix.includes("第三行"), "and the whole entry reaches the prompt copy");
   });
 });
 

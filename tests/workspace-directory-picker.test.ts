@@ -45,6 +45,12 @@ test("W2-18-DIRECTORY-PICKER-01 actual child stdout, cancellation, failure, miss
   assert.equal((await runDirectoryPickerCommand(path.join(tmpdir(), "molis-picker-executable-does-not-exist"), [])).missing, true);
   const timeout = await runDirectoryPickerCommand(process.execPath, ["-e", "setInterval(() => {}, 1000)"], 50);
   assert.equal(timeout.timedOut, true);
+  // D8: default call (timeoutMs omitted) waits until cancelled by signal rather than imposing a 5-minute wall clock.
+  const cancelledSignal = new AbortController();
+  const pendingCancel = runDirectoryPickerCommand(process.execPath, ["-e", "setInterval(() => {}, 1000)"], undefined, cancelledSignal.signal);
+  setTimeout(() => cancelledSignal.abort(new Error("picker cancelled")), 20);
+  const aborted = await pendingCancel;
+  assert.equal(aborted.code, 1);
 });
 
 test("system folder window returns an existing absolute directory and ignores a trailing slash", async () => {
@@ -146,7 +152,7 @@ test("pick route reports the window result and does not open one without a proje
     [new ActionError("actions.service_unavailable", "项目目录服务尚未装配"), 503],
     [new ActionError("actions.input_invalid", "目录需要核对"), 400],
     [new ActionError("actions.forbidden", "没有目录权限"), 403],
-    [new ActionError("host.workspace_not_found", "找不到当前 Project 的这条工作目录", { kind: "not_found" }), 404],
+    [new ActionError("actions.missing", "找不到当前 Project 的这条工作目录"), 404],
   ] as const) {
     for (const request of [{ method: "GET", readBody: base.readBody }, { method: "POST", readBody: async () => ({ change: "repair", input: { workspace_id: "current", workspace_path: "/tmp/next", expected_revision: "r1" } }) }]) {
       let invoked = 0;

@@ -13,7 +13,7 @@ import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/plat
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { newId, now, publicItem, saveCatalog, sha256, type CatalogFile, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
 import { assertOriginsUntouched, contentHash } from "./copy-checks.js";
-import { appendEvent } from "./copy-tree.js";
+import { appendEvent, removeShelfTree, safeShelfChild } from "./copy-tree.js";
 import { beforeShelfEffect } from "./effect.js";
 import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
 import { previewFor, resultKind, resultMime, uniqueTitle } from "./item-names.js";
@@ -60,7 +60,7 @@ export class ShelfJobs {
 
     const staged = await stageJob(this.access, plan, newId("job"));
     const controller = new AbortController(), key = jobKey(this.access.root, staged.jobId);
-    // No run-wide timer: each step has its own limit (extraction, the model call), and the person can cancel at any time.
+    // No run-wide timer: extraction has its own limit, the model call runs until it answers, and the person can cancel at any time.
     const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
     activeJobs.set(key, controller);
     const state: JobOutcomeState = {};
@@ -145,9 +145,14 @@ export class ShelfJobs {
     await this.files.write((writer) => {
       const catalog = this.access.from(writer);
       assertRunning(catalog, staged.jobId);
+      const jobDir = cancelled ? safeShelfChild("jobs", staged.jobId) : null;
       catalog.jobs = catalog.jobs.map((job) => job.job_id === staged.jobId ? closed : job);
       if (!cancelled) this.fileResult(writer, catalog, { outputFile: null, outputName: staged.outputName, jobId: staged.jobId, sourceItemIds: plan.items.map((item) => item.item_id), status: "failed", failureReason: reason });
       saveCatalog(writer, catalog);
+      if (jobDir) {
+        removeShelfTree(writer, jobDir);
+        this.access.collectLocal(writer);
+      }
     });
     throw isShelfFailure(error) ? error : shelfErrors.job_failed(reason);
   }
@@ -214,9 +219,12 @@ export class ShelfJobs {
       const live = catalog.jobs.find((entry) => entry.job_id === jobId);
       if (!live) throw shelfErrors.item_not_found("这个任务不存在");
       if (live.status !== "running") return live;
+      const jobDir = safeShelfChild("jobs", live.job_id);
       const cancelled: ShelfJobRecord = { ...live, status: "cancelled", finished_at: now() };
       catalog.jobs = catalog.jobs.map((entry) => entry.job_id === jobId ? cancelled : entry);
       saveCatalog(writer, catalog);
+      removeShelfTree(writer, jobDir);
+      this.access.collectLocal(writer);
       return cancelled;
     });
   }

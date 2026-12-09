@@ -77,7 +77,7 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
         throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
       }
       const capability = { capability_id: cutHead(cap.capability_id, 200), provider_id: cutHead(cap.provider_id, 200), title: cutHead(cap.title, 200) };
-      return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: "capability" as const, title: `用：${capability.title}`, explicit: true, capability,
+      return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: "capability" as const, title: capability.title, explicit: true, capability,
         text: `用户指定这一轮用这个能力：「${capability.title}」（capability_id ${capability.capability_id}，provider_id ${capability.provider_id}）。先用 find-capabilities 核对它的参数再用；会改变数据的照常请用户确认；它现在不可用就如实说明，不要换别的能力。` };
     }
     // An image the person added: only the reference the platform gave when it kept the picture as a conversation attachment.

@@ -63,9 +63,10 @@ export const riskActions = {
   update: define<{ risk: RiskRecord }>()("update", "修改风险",
     "改风险的字段，只改给出的，以最后一次保存为准；已关闭的风险以 risk.closed 拒绝，重新打开后再改。",
     "local_write", object({ risk_id: id, ...editable }, ["risk_id"]), changed, { result: "record" }),
+  // C-08 (plugins-18): closing a risk permanently deletes its Schedule review task and conversation history.
   setStatus: define<{ risk: RiskRecord; review_left?: { task_id: string | null } }>()("status.set", "改风险状态",
-    "把风险改成打开、缓解中、已接受或已关闭，可附一句说明记进进展；关闭后这条风险的复查任务一并删除，没删成的在 review_left 里返回（task_id 为 null 表示读不到它的复查）。",
-    "local_write", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
+    "把风险改成打开、缓解中、已接受或已关闭，可附一句说明记进进展；关闭后这条风险的复查任务和它的对话记录一并永久删除、无法恢复，没删成的在 review_left 里返回（task_id 为 null 表示读不到它的复查）。",
+    "destructive", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
     object({ risk, review_left: object({ task_id: nullableSchema(id) }) }, ["risk"]), { concurrent: true, result: "record" }),
   addLink: define<{ risk_id: string; links: RiskLink[] }>()("links.add", "给风险关联内容",
     "把一项内容（Goal、Coding 会话、Feed 消息、成果……，任何有读取器的种类）关联到风险；先用它主人的读取器核对它在、调用者读得到，已关联的不重复。",

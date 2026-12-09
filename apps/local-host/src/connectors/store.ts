@@ -7,7 +7,7 @@ import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/pl
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
-import { type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
 import { hostLog } from "../host-log.js";
 import { pluginReachesPersonalSpace } from "../personal-space.js";
@@ -927,12 +927,15 @@ export function connectorBindingUseId(home: string, connectionId: string, bindin
   return id;
 }
 
+/** Why a request still in flight was stopped: its connection changed under it (reauthorization, disconnect). Callers tell it by its code. */
+export const connectorRequestErrors = defineErrorCodes("connector.request", { changed: "conflict" });
+
 /** Reauthorization and disconnect invalidate work already using that connection. */
 export function invalidateConnectorRequests(home: string, id: string): void {
   const name = connectorHomeKey(home), slots = boundUses.get(name);
   if (slots) for (const [slot, use] of slots) if (use.connectionId === id) slots.delete(slot);
   for (const listener of listeners.get(name) ?? []) listener(id);
-  for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(new Error("连接已改变，请重新执行"));
+  for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(connectorRequestErrors.changed("连接已改变，请重新执行"));
 }
 
 /** A binding change permanently cancels only requests using that exact slot, including A→B→A. */
@@ -1045,9 +1048,6 @@ export function withConnectorsStore<T>(home: string, work: (db: ConnectorsDataba
   }
   return withHeldHomeSqlite(home, CONNECTORS_HOME_TABLES.block, CONNECTORS_BASELINE, work, { prepare: prepareConnectors });
 }
-
-/** This store in the Home's store registry (W4-11, `SLIM-05`). */
-export const CONNECTORS_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: CONNECTORS_BASELINE } };
 
 /** Pure queries leave an empty Home unchanged; the caller supplies its own empty result. */
 export function readConnectorsStore<T>(home: string, empty: T, read: (db: ConnectorsDatabase) => T): T {

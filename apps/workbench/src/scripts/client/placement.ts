@@ -17,6 +17,8 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const here = () => document.body.dataset.projectId || null;
   const hereTitle = () => here() === "personal" ? readText("workbench.placement.personal-space") : (host.projectTitle ? readText("workbench.placement.project-name", { name: host.projectTitle }) : readText("workbench.placement.current-project"));
   const node = (tag, text, className) => { const value = document.createElement(tag); if (text !== undefined && text !== null) value.textContent = text; if (className) value.className = className; return value; };
+  // A name that may be long: the row shortens it on screen only, and hovering shows it whole.
+  const titled = (tag, text) => { const value = node(tag, text); value.title = text || ""; return value; };
   const ghost = (text) => { const value = node("button", text, "mw-btn mw-btn--ghost mw-btn--sm"); value.type = "button"; return value; };
   ${SIDE_FILE_SOURCES_CLIENT_SCRIPT}
   const api=(path,body,page,signal)=>molisWorkRequest(route("/api/placement/"+path),{body,signal,...(page?{headers:{"x-molis-context-page":page}}:{}),fallback:readText("workbench.placement.couldn-t-do-that-right-now-try-again")});
@@ -231,6 +233,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
       target.classList.add("placement-target");
       if (home) { target.append(node("span", readText("workbench.placement.put")), node("b", readText("workbench.placement.personal-space")), node("span", " · " + readText("workbench.placement.only"))); return; }
       target.append(node("span", readText("workbench.placement.new-items-saved")), node("b", hereTitle()));
+      target.title = target.textContent;
     });
   };
 
@@ -262,7 +265,8 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     try { view = await describe(object, false, slot.closest("[data-plugin-page]")?.dataset.pluginPage); } catch (error) { if(slot.isConnected&&slot.dataset.placementPainted===signature){where.textContent=readText("workbench.placement.location-unavailable");const note=node("p",undefined,"placement-read-error");molisWorkRequest.show(note,error);slot.append(note);}return; }
     if (slot.dataset.placementPainted !== signature) return;
     const location = view.location;
-    where.textContent = location ? location.title : readText("workbench.placement.location-unavailable");
+    // A long place name is shortened on screen only: hovering shows it whole, the panel the bar opens names it in full.
+    where.textContent = location ? location.title : readText("workbench.placement.location-unavailable"); where.title = where.textContent;
     access.textContent = location ? location.access_label : "";
     const count = view.associations.length;
     links.textContent = count ? readText("workbench.placement.count-linked", { count }) : "";
@@ -403,7 +407,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const choice = (name, value, title, detail, checked) => {
     const label = node("label", undefined, "placement-choice");
     const input = node("input"); input.type = "radio"; input.name = name; input.value = value; input.checked = !!checked;
-    const text = node("span"); text.append(node("strong", title), node("small", detail));
+    const text = node("span"); text.append(titled("strong", title), titled("small", detail));
     label.append(input, text); return label;
   };
   // A target takes an input one of two ways (specs/artifact-positioning 五.1, one entry): following the object as it changes, or
@@ -717,7 +721,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
         const row = node("article", undefined, "placement-linked-material");
         row.dataset.placementMaterial = ""; row.dataset.placementKind = attached.kind; row.dataset.placementId = attached.id;
         row.dataset.placementTargetKind = attached.targetKind; row.dataset.placementTargetId = attached.targetId;
-        const text = node("div"); text.append(node("strong", attached.title)); const state = node("small", readText("workbench.placement.loading")); state.dataset.placementMaterialState = ""; text.append(state);
+        const text = node("div"); text.append(titled("strong", attached.title)); const state = node("small", readText("workbench.placement.loading")); state.dataset.placementMaterialState = ""; text.append(state);
         row.append(text, node("span", undefined, "placement-linked-material-actions"));
         let list = section.querySelector(".bound-list");
         if (!list) { list = node("div", undefined, "bound-list"); section.querySelector(".empty-row")?.replaceWith(list); }
@@ -745,12 +749,12 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     for (const item of items) {
       const row = node("div", undefined, "placement-related-row" + (item.state === "ok" ? "" : " is-gone"));
       const text = node("div");
-      text.append(node("strong", item.title));
+      text.append(titled("strong", item.title));
       const where = item.location ? item.location.title : "";
       const source = (item.plugin ? item.plugin.title + " · " : "") + (item.state === "ok"
         ? (where ? readText("workbench.placement.place", { place: where }) : "") + (item.location && item.location.kind === "personal" ? " · " + readText("workbench.placement.only-can-open") : "")
         : item.reason || readText("workbench.placement.can-t-read-right-now-2"));
-      text.append(node("small", source));
+      text.append(titled("small", source));
       const actions = node("span", undefined, "placement-related-actions");
       if (item.state === "ok" && item.open) {
         const open = ghost(readText("common.control.open")); open.dataset.placementOpen = item.object.id;

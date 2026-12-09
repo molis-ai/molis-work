@@ -8,7 +8,8 @@ import { changePageWorkspace } from "./plugin-page-workspaces.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
-import { embeddedStageTextOwners, runtimeStageOwner } from "./project-plugin-stages.js";
+import { currentInstalledPluginHost } from "./installed-plugin-host.js";
+import { runtimeStageOwner } from "./project-plugin-stages.js";
 import { pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
@@ -58,11 +59,17 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
             throw new ActionError("actions.plugin_unavailable", "插件不可用");
           }
         },
-        embedded: [],
       };
     }
-    const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
-    const platform = state && pluginId !== undefined ? projectPluginPlatform(state, pluginId) : null;
+    const resolved = project
+      ? await localHost.withProject(project, async runtime => {
+          const state = await runningProjectPluginState(runtime.store, project.project_id);
+          const fromState = state && pluginId !== undefined ? projectPluginPlatform(state, pluginId) : null;
+          const fromInstalled = pluginId !== undefined ? currentInstalledPluginHost(runtime.store, project.project_id)?.platformFor(pluginId) ?? null : null;
+          return fromState ?? fromInstalled;
+        })
+      : null;
+    const platform = resolved;
     const record = platform?.runtime.list().find(item => item.plugin_id === pluginId && item.state === "running");
     const manifest = entry?.manifest ?? (pluginId !== undefined ? platform?.supervisor.manifest(pluginId) : undefined);
     if (!project || !platform || !record || !manifest) throw new ActionError("actions.forbidden", "原设置页实例不可用");
@@ -92,7 +99,6 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
           throw new ActionError("actions.provider_changed", "原设置页实例已变化，请重新读取");
         }
       },
-      embedded: [],
     };
   }
   const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
@@ -115,7 +121,7 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
   const mountedView = target_slot_id === "workbench.main" || target_slot_id === "workbench.overlay" ? opening
     : candidates.find(view => view.view_id === surface) ?? (candidates.length === 1 ? candidates[0] : undefined);
   return { view_id: mountedView?.view_id, project_key: owner.entry.project_plugin_id, install_id: owner.install_id, installation_generation: owner.installation_generation,
-    project_id: owner.scope === "home" ? null : project?.project_id ?? null, assertCurrent: owner.assertCurrent, embedded: embeddedStageTextOwners(state, owner),
+    project_id: owner.scope === "home" ? null : project?.project_id ?? null, assertCurrent: owner.assertCurrent,
     ...(typeof surface === "string" && typeof target_slot_id === "string" && owner.view.descriptor.slots.some(slot => slot.accepts_forms?.length)
       ? { surfaceSlotSource: { contribution_id: owner.view.descriptor.contribution_id, surface, target_slot_id, producer: owner.producer,
         slots: owner.view.descriptor.slots, installation: owner.installation } } : {}),

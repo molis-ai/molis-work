@@ -160,6 +160,9 @@ export class FormStore {
 
   publish(id: string): FormRecord {
     const current = this.get(id);
+    if (current.questions.some(question => usesOptions(question.type) && (question.options?.length ?? 0) < 2)) {
+      throw formErrors.invalid("选择题至少两个选项");
+    }
     if (current.status === "published" && current.share_id) return current;
     const share_id = current.share_id ?? crypto.randomUUID().slice(0, 12);
     const next: FormRecord = {
@@ -176,12 +179,12 @@ export class FormStore {
   }
 
   /** A form made from a list of questions another plugin hands over; one delivery makes one form. */
-  receive(requestId: string, title: string, questions: readonly FormQuestionInput[]): FormRecord {
+  receive(requestId: string, title: string, questions: readonly FormQuestionInput[], description = ""): FormRecord {
     return this.atomically(() => {
       const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["receive:" + requestId]) as { target_id: string } | undefined;
       if (prior) return this.get(prior.target_id);
       const created = this.create({ title });
-      const filled = this.update(created.id, { questions });
+      const filled = this.update(created.id, { questions, ...(description ? { description } : {}) });
       this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["receive:" + requestId, "", filled.id, filled.updated_at]);
       return filled;
     });
@@ -473,9 +476,6 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
       }))
       : undefined;
     if (options && new Set(options.map(option => option.id)).size !== options.length) throw formErrors.invalid("选项标识不能重复");
-    if (usesOptions(type) && (options?.length ?? 0) < 2) {
-      throw formErrors.invalid("选择题至少两个选项");
-    }
     return {
       id: question.id || crypto.randomUUID(),
       type,

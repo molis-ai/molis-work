@@ -1,11 +1,13 @@
 import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { hasStoredPackage } from "./installed-release.js";
-import { assertStageInstallation, installedStageIdentity } from "./installed-stage-identity.js";
+import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
-import type { CapabilitySection, DynamicPluginSettingsNavItem, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { findPluginSettingsNavItem, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderPluginFrameSurface, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
+import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
+import { findPluginSettingsNavItem, INSTALLED_PLUGIN_BUNDLE, manifestSettingsViews, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderInstalledPluginBody, renderPluginFrameSurface, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
+import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { PluginPlatform } from "./plugin-platform.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -123,7 +125,8 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     ...homeDirectory ? { mcp_access: await mcpAccessPageModel({ home: homeDirectory, host: localHost, url, clients: runtimeIntegrations.clientDescriptors(), projects: [...projects], withCatalog: composition.withCatalog }) } : {} }),
 };
 
-interface DiscoveredDynamicSettingsPlugin extends DynamicPluginSettingsNavItem {
+interface DiscoveredDynamicSettingsEntries extends DynamicPluginSettingsNavItem {
+  readonly kind: "entries";
   readonly manifest: PluginManifest;
   readonly declaration: SettingsDeclaration;
   readonly scope: "home" | "project";
@@ -134,9 +137,34 @@ interface DiscoveredDynamicSettingsPlugin extends DynamicPluginSettingsNavItem {
   readonly localePacks: PluginLocaleReader | null;
 }
 
+interface DiscoveredDynamicSettingsView extends DynamicPluginSettingsNavItem {
+  readonly kind: "view";
+  readonly manifest: PluginManifest;
+  readonly view: ManifestSettingsViewDescriptor;
+  readonly scope: "home" | "project";
+  readonly record: PluginInstanceRecord;
+  readonly platform: PluginPlatform;
+  readonly installation: SurfaceInstallationRef;
+  assertCurrent(): void;
+  readonly dataAction?: ActionDefinition;
+  readonly localePacks: PluginLocaleReader | null;
+  readonly hasClient: boolean;
+}
+
+type DiscoveredDynamicSettingsPlugin = DiscoveredDynamicSettingsEntries | DiscoveredDynamicSettingsView;
+
+const toDynamicSettingsNavItem = ({ section_id, plugin_id, label, icon, order, address }: DiscoveredDynamicSettingsPlugin): DynamicPluginSettingsNavItem => ({
+  section_id,
+  plugin_id,
+  label,
+  ...(icon ? { icon } : {}),
+  ...(order !== undefined ? { order } : {}),
+  ...(address ? { address } : {}),
+});
+
 /**
- * Discover running plugins declaring general `settings_entries` (without a custom `settings-page` UI view),
- * covering both built-in, fixture, and installed third-party packages uniformly (PEQ-05, P1-1).
+ * Discover running plugins' settings pages from their runtime Manifests — both custom `ui.views[slot="settings"]`
+ * views for non-built-in / externally installed packages (host-02) and general `settings_entries` declarations (PEQ-05, P1-1).
  */
 async function discoverDynamicSettingsPlugins(
   localHost: MolisWorkLocalHost,
@@ -145,19 +173,57 @@ async function discoverDynamicSettingsPlugins(
 ): Promise<DiscoveredDynamicSettingsPlugin[]> {
   const found: DiscoveredDynamicSettingsPlugin[] = [];
   const locale = activeLocale() ?? currentLocale();
-  const register = (manifest: PluginManifest | undefined, scope: "home" | "project", record: PluginInstanceRecord, current: () => PluginInstanceRecord | null, localePacks: PluginLocaleReader | null) => {
-    if (!manifest?.settings_entries?.entries.length) return;
-    if (manifest.ui?.views?.some(view => view.slot === "settings")) return;
+  const register = (
+    manifest: PluginManifest | undefined,
+    scope: "home" | "project",
+    record: PluginInstanceRecord,
+    platform: PluginPlatform,
+    current: () => PluginInstanceRecord | null,
+    localePacks: PluginLocaleReader | null,
+    hasClient: boolean,
+  ) => {
+    if (!manifest) return;
+    const resolve = manifestWordResolver(localePacks, locale);
+    const providerId = resolveActionProviderId(record);
+    const installation = installedStageIdentity(scope, record);
+    const assertCurrent = () => assertStageInstallation(scope, current(), installation);
+    const settingsViews = manifestSettingsViews(manifest, { resolveText: resolve });
+    if (settingsViews.length > 0) {
+      // Built-in registrations and host surfaces already serve their `slot: "settings"` views through the built-in settings catalog.
+      if (builtinPluginByManifestId(manifest.plugin_uuid) || hostSurfaceByManifestId(manifest.plugin_uuid)) return;
+      for (const view of settingsViews) {
+        const dataAction = view.settings_data_action ? { ...view.settings_data_action, provider_id: providerId } : undefined;
+        found.push({
+          kind: "view",
+          section_id: view.section_id,
+          plugin_id: manifest.plugin_uuid,
+          label: view.label,
+          icon: view.icon,
+          ...(view.order !== undefined ? { order: view.order } : {}),
+          address: view.address,
+          manifest,
+          view,
+          scope,
+          record,
+          platform,
+          installation,
+          assertCurrent,
+          ...(dataAction ? { dataAction } : {}),
+          localePacks,
+          hasClient,
+        });
+      }
+      return;
+    }
+    if (!manifest.settings_entries?.entries.length) return;
     const readAction = manifest.actions?.find(a => a.capability_id === manifest.settings_entries!.read.capability_id);
     const writeAction = manifest.actions?.find(a => a.capability_id === manifest.settings_entries!.write.capability_id);
     if (!readAction || !writeAction || readAction.action.scope !== scope || writeAction.action.scope !== scope) return;
-    const providerId = resolveActionProviderId(record);
-    const installation = installedStageIdentity(scope, record);
-    const resolve = manifestWordResolver(localePacks, locale);
     const label = manifest.name_text !== undefined
       ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve)
       : manifest.name;
     found.push({
+      kind: "entries",
       section_id: manifest.plugin_uuid + "~" + scope + "~" + record.install_id,
       plugin_id: manifest.plugin_uuid,
       label: label + " · " + readText(scope === "home" ? "workbench.settings-assistant.personal" : "workbench.settings-assistant.current-project"),
@@ -165,7 +231,7 @@ async function discoverDynamicSettingsPlugins(
       declaration: manifest.settings_entries,
       scope,
       record,
-      assertCurrent: () => assertStageInstallation(scope, current(), installation),
+      assertCurrent,
       readAction: { ...readAction, provider_id: providerId },
       writeAction: { ...writeAction, provider_id: providerId },
       localePacks,
@@ -180,14 +246,16 @@ async function discoverDynamicSettingsPlugins(
         // Each platform the project runs plugins on (batch 109-3: a plugin with its own partition library runs on a per-partition instance).
         for (const platform of await projectPlatforms(runtime.store, runtime.project_id)) {
           for (const record of platform.runtime.list()) {
-            // This record belongs to the project's runtime. A separate Home installation may use the same plugin id.
-            if (record.state !== "running" || !shownInProject(record.plugin_id) || registered.has(record.install_id)) continue;
+            // Only plugins actively running on this project's platform (S-94: never leak another project's installation).
+            if (record.state !== "running" || platform.supervisor.state(record.plugin_id)?.status !== "running" || !shownInProject(record.plugin_id) || registered.has(record.install_id)) continue;
             registered.add(record.install_id);
             const manifest = installedPluginManifest(runtime.store.db, record.install_id)?.manifest ?? platform.supervisor.manifest(record.plugin_id);
+            const release = hasStoredPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
             const localePacks = hasStoredPackage(record)
-              ? installedHost?.releaseFor(record.plugin_id)?.packaged.localePacks ?? null
+              ? release?.packaged.localePacks ?? null
               : registeredInstallationText(record);
-            register(manifest, "project", record, () => platform.runtime.get(record.install_id), localePacks);
+            const hasClient = Boolean(release?.packaged.code?.clientSha256);
+            register(manifest, "project", record, platform, () => platform.runtime.get(record.install_id), localePacks, hasClient);
           }
         }
       });
@@ -197,7 +265,7 @@ async function discoverDynamicSettingsPlugins(
 }
 
 function renderDynamicPluginSettingsHtml(
-  plugin: DiscoveredDynamicSettingsPlugin,
+  plugin: DiscoveredDynamicSettingsEntries,
   values: SettingsValues,
   projectId: string | null,
 ): string {
@@ -299,7 +367,7 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
   response.end(renderMolisWorkSettings({
     section,
     capabilities,
-    ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(({ section_id, plugin_id, label }) => ({ section_id, plugin_id, label })) } : {}),
+    ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(toDynamicSettingsNavItem) } : {}),
     context_project: contextProject,
     enabled_plugins: membership.plugins,
     shown_plugins: membership.shown,
@@ -326,7 +394,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       const projects = await projectSettings.settingsProjects(serverOptions.homeDirectory).catch(() => [] as WebSettingsProject[]);
       const contextProject = projectId ? projects.find(p => p.project_id === projectId) ?? null : null;
       const dynamicPlugins = await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject));
-      const target = dynamicPlugins.find(item => item.plugin_id === pluginId && item.scope === body.scope
+      const target = dynamicPlugins.find((item): item is DiscoveredDynamicSettingsEntries => item.kind === "entries" && item.plugin_id === pluginId && item.scope === body.scope
         && item.record.install_id === body.plugin_install_id && item.record.installation_generation === body.installation_generation && item.record.manifest_digest === body.manifest_digest);
       if (!target || projectId && !contextProject) throw new ActionError("actions.provider_changed", "这份插件设置已变化，请重新打开");
       const projectRef = target.scope === "project" && contextProject
@@ -359,12 +427,24 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   // The view keeps every partition (a page opened from the personal space resolves and labels it); the installation counts the
   // person's projects only (S-personal-partition-reserved).
   const personProjects = projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
-  const dynamicPlugins = await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject));
+  let discoveryProject = contextProject;
+  let dynamicPlugins = await discoverDynamicSettingsPlugins(localHost, discoveryProject, await projectShownJudge(composition, serverOptions.homeDirectory, discoveryProject));
+  if (!pluginSettings && !discoveryProject) {
+    const personalProject = projects.find(project => project.project_id === PERSONAL_SPACE_PROJECT_ID) ?? null;
+    if (personalProject) {
+      const personalDynamic = await discoverDynamicSettingsPlugins(localHost, personalProject, await projectShownJudge(composition, serverOptions.homeDirectory, personalProject));
+      if (personalDynamic.some(item => item.section_id === pluginSettingsSlug || item.plugin_id === pluginSettingsSlug)) {
+        discoveryProject = personalProject;
+        dynamicPlugins = personalDynamic;
+      }
+    }
+  }
   const matching = dynamicPlugins.filter(item => item.section_id === pluginSettingsSlug || item.plugin_id === pluginSettingsSlug);
   if (!pluginSettings && matching.length > 1) { sendJson(response, 409, { error: "请从设置菜单选择要打开的插件安装" }); return true; }
   const dynamicTarget = pluginSettings ? undefined : matching[0];
   if (!pluginSettings && !dynamicTarget) return false;
-  const membership = await pluginMembership(composition, serverOptions.homeDirectory, contextProject?.project_id ?? null);
+  const effectiveContextProject = discoveryProject ?? contextProject;
+  const membership = await pluginMembership(composition, serverOptions.homeDirectory, effectiveContextProject?.project_id ?? null);
   let plugin_settings_html: string;
   let sectionId: string;
   if (pluginSettings) {
@@ -425,13 +505,62 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       : "";
     plugin_settings_html = framed + disabledCard;
     sectionId = pluginSettings.section_id;
-  } else {
-    const projectRef = dynamicTarget!.scope === "project" && contextProject
-      ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id })
+  } else if (dynamicTarget!.kind === "view") {
+    const target = dynamicTarget!;
+    const projectRef = target.scope === "project" && effectiveContextProject
+      ? molisWorkHostProjectReference({ databasePath: effectiveContextProject.database_path, projectId: effectiveContextProject.project_id })
       : undefined;
-    const values = await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, { assertCurrent: dynamicTarget!.assertCurrent }).invoke(dynamicTarget!.readAction, { keys: dynamicTarget!.declaration.entries.map(entry => entry.key) }) as SettingsValues;
-    plugin_settings_html = renderDynamicPluginSettingsHtml(dynamicTarget!, values, contextProject?.project_id ?? null);
-    sectionId = dynamicTarget!.section_id;
+    const context: SettingsPageContext = {
+      projects: projects.map((project) => ({ project_id: project.project_id, name: project.display_name })),
+      project: effectiveContextProject ? { project_id: effectiveContextProject.project_id, name: effectiveContextProject.display_name, href: `/projects/${encodeURIComponent(effectiveContextProject.project_id)}/` } : null,
+      runtimes: target.view.settings_runtimes ? await agentRuntimes() : [],
+    };
+    const data = target.dataAction
+      ? await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, { assertCurrent: target.assertCurrent }).invoke(target.dataAction, {})
+      : undefined;
+    target.assertCurrent();
+    const liveContribution = target.platform.supervisor.contribution(target.plugin_id);
+    const liveView = liveContribution?.kind === "app"
+      ? liveContribution.views?.find(item => item.descriptor.contribution_id === target.view.contribution_id)
+      : undefined;
+    const matchedSurface = liveView?.descriptor.surfaces?.find(surface => surface.target_slot_id === "workbench.settings")?.surface_id
+      ?? target.view.view_id;
+    const model: SettingsPageModel = { context, data, primitives: { escape: escapeHtml, text: readText } };
+    const rendered = liveView
+      ? await Promise.resolve(liveView.render({ contribution_id: target.view.contribution_id, surface: matchedSurface, model }))
+      : "";
+    const renderedHtml = typeof rendered === "string" ? rendered : "";
+    const frameRoutePrefix = target.scope === "project" && effectiveContextProject
+      ? `/projects/${encodeURIComponent(effectiveContextProject.project_id)}`
+      : "";
+    const rawHtml = renderedHtml.trim() ? renderedHtml : renderInstalledPluginBody(target.plugin_id);
+    const installed = target.hasClient
+      ? { owner: target.plugin_id, page: installedStagePath(frameRoutePrefix, target.plugin_id, target.installation) }
+      : undefined;
+    plugin_settings_html = renderPluginFrameSurface(
+      rawHtml,
+      target.view.section_id,
+      target.label,
+      false,
+      true,
+      INSTALLED_PLUGIN_BUNDLE,
+      { contribution_id: target.view.contribution_id, surface: matchedSurface, target_slot_id: "workbench.settings" },
+      target.plugin_id,
+      undefined,
+      false,
+      installed,
+      target.manifest.ui.help,
+      { routePrefix: frameRoutePrefix, static: false },
+    );
+    sectionId = target.section_id;
+  } else {
+    const target = dynamicTarget!;
+    const projectRef = target.scope === "project" && effectiveContextProject
+      ? molisWorkHostProjectReference({ databasePath: effectiveContextProject.database_path, projectId: effectiveContextProject.project_id })
+      : undefined;
+    const values = await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, { assertCurrent: target.assertCurrent }).invoke(target.readAction, { keys: target.declaration.entries.map(entry => entry.key) }) as SettingsValues;
+    plugin_settings_html = renderDynamicPluginSettingsHtml(target, values, effectiveContextProject?.project_id ?? null);
+    sectionId = target.section_id;
   }
   response.writeHead(200, {
     "content-type": "text/html; charset=utf-8",
@@ -441,8 +570,8 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   response.end(renderMolisWorkSettings({
     section: sectionId,
     plugin_settings_html,
-    ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(({ section_id, plugin_id, label }) => ({ section_id, plugin_id, label })) } : {}),
-    context_project: contextProject,
+    ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(toDynamicSettingsNavItem) } : {}),
+    context_project: effectiveContextProject,
     enabled_plugins: membership.plugins,
     shown_plugins: membership.shown,
     runtimes: [],

@@ -7,6 +7,8 @@
 
 > [!IMPORTANT]
 > **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① 创作台归纯平台 `horizontal/plugin-studio`（`#2239` 主体 + `44B` 收口 `agent-host/adapters/plugin-builder.ts` 与宿主目录拆分），不再作为插件或带插件呈现声明；② 旧 `plugins/native/alchemist` 及其 `studio.sqlite`/`search.sqlite`（`better-sqlite3`）已于 `44B` 按 Clean v1 彻底删除，第 `82` 批在创作台上按纯 UPP 场景插件（`databases.partition` + `node:sqlite` + 声明 `push`/`overview_projection`）从零重写，不做旧库迁移；③ 第 `48`、`68` 批新生成插件与 14 个角色样例一律产出统一分区 UPP 形态，禁止生成 `runtime.scope: "home"` 或 `dual_instance`，且场景组装统一调用 `partitions.plugins.set@1`（覆盖个人空间与项目）。
+>
+> **2026-12-08 架构校准（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70) / [决定 88](../post-anticorruption-roadmap/reference/decisions.md#decision-88)）**：第 `113-5` 批已彻底取消运行期插件签名、信任分级与插件版本号；下文关于「创作台只交出本机签名的安装包」与「版本号发版清单」的旧要求均已退役，统一改以唯一 `plugin_uuid` 身份、特化 Coding Agent + 软性 `PluginStudioAdvancedSettings` + `Isolated Test Sandbox` 落地（具体交付以 [`114.md`](../post-anticorruption-roadmap/reference/batches/114.md) 为准）。
 
 ## 1. 目标与保留边界
 

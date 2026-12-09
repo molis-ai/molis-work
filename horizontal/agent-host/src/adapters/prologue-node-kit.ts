@@ -25,10 +25,10 @@ import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 
 export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /**
-   * The Host's one unified permission service (batch 113 P3b): work delegations converge onto it (`check` / `recordActionGrant` / `revocationSignal`)
-   * with zero parallel delegation ledger in Prologue NodeStorage.
+   * The Host's one unified permission service (batch 113 P3b / P1-05): required; work delegations converge onto it
+   * (`check` / `recordActionGrant` / `revocationSignal`) with zero parallel ledger or in-memory fallback.
    */
-  permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService;
+  permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService;
   /**
    * The Host's answer to the runtime's board rule: may a conversation read or write a board of this project. The Host
    * answers it with its unified permission check (prologue-conversation-board.ts `access`).
@@ -94,7 +94,7 @@ export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispat
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 /** The kinds of ending a round's stop check holds once each. */
-export type HeldKind = "memory" | "written" | "button" | "ids" | "saved" | "announce";
+export type HeldKind = "memory" | "button" | "saved" | "announce";
 
 // This resource combines base/role/Character/project instructions, selected
 // methods and recovery context. The SDK default is for one instruction file;

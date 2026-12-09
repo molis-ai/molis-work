@@ -55,11 +55,11 @@ test("SPC-C03/SPC-C07: draft and pack actions wrap the Blueprint body and preser
     assert.equal(actionReachesAudience(definition.action, "plugin"), false);
   }
   assert.deepEqual(packSave.action.audiences, ["user"]);
+  assertActionInput(draftSave.action.input_schema, { blueprint: body });
   assertActionInput(draftSave.action.input_schema, { expected_revision: null, blueprint: body });
+  assertActionInput(draftSave.action.input_schema, { draft_id: source.draft_id, blueprint: body });
   assertActionInput(draftSave.action.input_schema, { draft_id: source.draft_id, expected_revision: 3, blueprint: body });
   reject(draftSave.action.input_schema,
-    { draft_id: source.draft_id, expected_revision: null, blueprint: body },
-    { expected_revision: 3, blueprint: body },
     { draft_id: source.draft_id, expected_revision: 0, blueprint: body },
     { draft_id: source.draft_id, expected_revision: 3, blueprint: body, actor_id: "forged" },
   );
@@ -71,6 +71,7 @@ test("SPC-C03/SPC-C07: draft and pack actions wrap the Blueprint body and preser
   assertActionInput(draftRead.action.input_schema, { draft_id: source.draft_id });
   const draft = { draft: { source, blueprint: body, locale: "en" } };
   assert.equal(validateResult(draftSave)(draft), true);
+  assert.equal(validateResult(draftSave)({ ...draft, previous: draft.draft, warnings: [{ path: "$.parts[0]", reason: "incomplete" }] }), true);
   assert.equal(validateResult(draftRead)(draft), true);
   assert.equal(validateResult(draftRead)({ draft: { ...draft.draft, source: { kind: "package", plugin_id: "scene" } } }), false);
   assertActionInput(packSave.action.input_schema, { source });

@@ -1,8 +1,9 @@
-import type {
-  ActionSubjectContext,
-  SearchEntriesInput,
-  SearchEntriesPage,
-  SubjectContextRequest,
+import {
+  ActionError,
+  type ActionSubjectContext,
+  type SearchEntriesInput,
+  type SearchEntriesPage,
+  type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ConnectorUsage, ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -120,9 +121,10 @@ export class SessionsService {
     homeDirectory: string,
     private readonly ports: SessionsPorts,
   ) {
+    if (!ports?.permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动外部会话服务", { kind: "unavailable" });
     this.store = new SessionsStore(homeDirectory, ports.permissions);
     this.discovery = new DiscoveryCoordinator(this.store, ports);
-    this.stopRevocations = ports.permissions?.onRevoked(event => {
+    this.stopRevocations = ports.permissions.onRevoked(event => {
       if (this.closed) return;
       if (event.capability === capability.sessionsRead) {
         this.store.decisions.noteRevocation(event.scopeKey, event.capability);
@@ -140,7 +142,7 @@ export class SessionsService {
         this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
         this.ports.searchChanged();
       }
-    }) ?? (() => {});
+    });
     this.discovery.resumeInterrupted();
   }
 

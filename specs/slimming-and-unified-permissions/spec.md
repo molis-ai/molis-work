@@ -1397,6 +1397,23 @@ SLIM-20-L1e 验证最近资料按调用方保存完整历史，游标跨过原 2
 18. **隐藏标签页去掉上限（D17）**：删除 `KEPT_PANE_FRAMES`，不再回收隐藏的插件框，与第 127 条「不设每页框区上限，只挂可见框区」一致。
 19. **D-61 不再另问（D18）**：按既有 D-61 原话，`reviewEnding` 只在有结构化「宣称写入」信号时调用，ID 就地脱敏，不靠正则拒停重写。
 
+<a id="ruling-28-supplement"></a>
+**用户 2026-12-08 第 `113.3` 批执行期补充逐条裁定（口径二十八补充 · 对应[决定 88](../post-anticorruption-roadmap/reference/decisions.md#decision-88)；全部为用户弹窗裁定）**
+
+20. **Linux `ExtensionHost` 沙箱退化严格 fail-closed（`1b` A1/A2，覆盖 12-06 `#19`）**：Linux 侧 `sandbox=null` 时一律拒绝启动扩展进程，不再静默降级运行；Linux CI 安装 `bwrap` 并开启 userns 支持；允许 `bwrap+files` 但必须在挂载层遮蔽敏感路径（`~/.ssh`、真 `.env`、私钥等，`C-03`/`C-10`）。
+21. **`S-82` 改写为按 `(plugin_uuid, id)` 隔离（`S-82` 裁定）**：批准将 `S-82` 改写为按 `(plugin_uuid, id)` 命名空间隔离，移除跨不同 `plugin_uuid` 的 bare-name `definition_conflict` 拒绝。
+22. **Manifest 退役字段与 `permissions` 未知键直接拒绝（`A1` / `DOC-10`）**：`1.0.0` 前零存量、零兼容，直接拒绝已退役 Manifest 字段（`version`/`consumes`/`signature`）以及 `permissions` 安全块中的未知键。
+23. **`S-52` 与 `S-account-refresh` 一律收紧为严格 `C-09` 零写（`A2` / `DOC-07`）**：取消/撤权后禁止这两条路径继续写盘；全仓 `C-09` 仍仅限 `S-35`/`S-95`/`S-18` 三条封闭例外，不新增第 4 条例外。
+24. **Skill 遗留 `version?` 与提示词 `version` 分工（`A3`）**：`113.3` 删除 Skill 遗留的 `version?` 字段；提示词必填 `version` 移交 `127-1` 批次处理。
+25. **正式撤回 `SLIM-15` 机械行数指标（`A4`）**：撤回 `SLIM-15` 中「`adapters/` 行数降幅 ≥40%」的机械目标，回归按职责拆分原则。
+26. **`custom_page` 生产挂载接线落地（`A5`）**：将 `custom_page` 实际生产挂载接线落地到 `project-home.ts`。
+27. **定时任务权限复核与已入队通知投递维持现状（`A6` / `perm-07`）**：定时任务到期执行时复核执行者权限；已入队的通知照常投递，不因后续权限变更回溯截停，并写入开发规范明确口径。
+28. **非 `L5` 业务上限清理与平台常量唯一登记表（`A7` / `data-16` / `ai-15`）**：按 D8 精神删除或下放非 `L5` 业务上限，并在 `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` 建立唯一的「平台常量 ↔ C/L5 依据」登记表。
+29. **改写 `PRODUCT.md:148` 身份表述（`A8` / `DOC-23`）**：改为以中央账号登录和宿主注入的可信 `ActionCallContext` 为准，删除「V1 先采用本地声明身份」的旧表述。
+30. **追认 `ExtensionHost` 按 `local_access` 分档多进程（`A9`）**：追认按 `local_access` 权限档位隔离运行至多 4 个 `ExtensionHost` 扩展进程，同步更新 `C-10` 与 `docs/system/ARCHITECTURE.md`。
+31. **`security-invariants.mjs` 加固与死导出一次性清理（`A10`）**：批准加固 `security-invariants.mjs`（AST 提取测试标题 + 校验代码列符号存在）；存量死导出一次性清理，不新增阻断式死导出门禁。
+32. **退役并关闭历史认领板 `#1743`（`A11`）**：正式退役并关闭 Issue `#1743`（已完成）。
+
 
 **第 24、25、27、29、30、32 条要上游出的几刀已全部合入上游（任务板重构 T1 ～ T6 与两处补刀），连同第 46 条追加的四刀，由第 46 条的最终具名提交 `c6a51f748d` 覆盖；上游到此不再为本批开 PR。**（其后第 76、77 条又让上游开了一刀，最终具名提交按第 78 条为 `73e69c1e91`；其后 2026-12-06 按口径（二十五）第 2 条合入 `#240`，最终具名提交为 `cd6db35d22`。） 这几条里归 Work 的一半——任务板的 Work 侧、`boardAccess` 适配、所有起跑点显式传 `identity`、去掉助理「主对话」特例的收尾——随换包分支落，分工见 [113 批次页](../post-anticorruption-roadmap/reference/batches/113.md)的「2026-12-02 的裁定与口径」。
 

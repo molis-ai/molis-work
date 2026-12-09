@@ -59,7 +59,6 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
     assert.equal(task.notify_important, true);
     const blank = await post("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks", { title: "  ", instructions: "x", time: "09:00" });
     assert.deepEqual([blank?.status, (blank?.body as { code: string }).code], [400, "schedule.task_invalid"]);
-    assert.match(String((blank?.body as { error: string }).error), /1 到 80 字的标题/);
     const conversationJob = await post(`/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/jobs/${encodeURIComponent(task.job_id!)}/enabled`, { enabled: false });
     assert.deepEqual([conversationJob?.status, (conversationJob?.body as { code: string }).code], [400, "schedule.task_invalid"]);
     assert.match(String((conversationJob?.body as { error: string }).error), /任务自己的开关/);

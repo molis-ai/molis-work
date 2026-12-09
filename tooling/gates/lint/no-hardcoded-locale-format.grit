@@ -1,0 +1,37 @@
+// molis/no-hardcoded-locale-format: UI date/number/list formatting must follow the active locale, not a hardcoded zh/ja/ko
+// literal in Intl.*Format or a hardcoded BCP-47 literal in .toLocale*String(). Pure machine-only calendar/timezone utilities
+// (ISO en-CA / IANA timezone check) stay outside this pattern. A CI rule (`pnpm lint:ci`).
+language js(typescript);
+
+or {
+  `new Intl.$ctor($locale)` where {
+    $ctor <: or { `DateTimeFormat`, `NumberFormat`, `Collator`, `RelativeTimeFormat`, `ListFormat` },
+    $locale <: r"[\"'](?:zh|ja|ko)(?:-[A-Za-z0-9]+)?[\"']"
+  },
+  `new Intl.$ctor($locale, $rest)` where {
+    $ctor <: or { `DateTimeFormat`, `NumberFormat`, `Collator`, `RelativeTimeFormat`, `ListFormat` },
+    $locale <: r"[\"'](?:zh|ja|ko)(?:-[A-Za-z0-9]+)?[\"']"
+  },
+  `Intl.$ctor($locale)` where {
+    $ctor <: or { `DateTimeFormat`, `NumberFormat`, `Collator`, `RelativeTimeFormat`, `ListFormat` },
+    $locale <: r"[\"'](?:zh|ja|ko)(?:-[A-Za-z0-9]+)?[\"']"
+  },
+  `Intl.$ctor($locale, $rest)` where {
+    $ctor <: or { `DateTimeFormat`, `NumberFormat`, `Collator`, `RelativeTimeFormat`, `ListFormat` },
+    $locale <: r"[\"'](?:zh|ja|ko)(?:-[A-Za-z0-9]+)?[\"']"
+  },
+  `$expr.$method($locale)` where {
+    $method <: or { `toLocaleString`, `toLocaleDateString`, `toLocaleTimeString` },
+    $locale <: r"[\"'][a-z]{2,3}(?:-[A-Za-z0-9]+)*[\"']"
+  },
+  `$expr.$method($locale, $rest)` where {
+    $method <: or { `toLocaleString`, `toLocaleDateString`, `toLocaleTimeString` },
+    $locale <: r"[\"'][a-z]{2,3}(?:-[A-Za-z0-9]+)*[\"']"
+  }
+} as $call where {
+  register_diagnostic(
+    span = $call,
+    message = "molis/no-hardcoded-locale-format: format with the active locale or SDK locale helpers instead of hardcoding a locale literal.",
+    severity = "error"
+  )
+}

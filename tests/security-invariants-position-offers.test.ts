@@ -561,3 +561,51 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   assert.ok(requests.every(r => r.endpoint === endpoint), "every request stayed on /api/host/surface-attention");
   assert.equal(requests.filter(r => r.mode === "confirm" && r.status === 200).length, 1);
 });
+
+test("D8 position offers do not expire on a 5-minute wall clock, evict oldest idle offer FIFO, and still close on web session revoke", async t => {
+  const { beginPositionOffer, takePositionOffer } = await import("../apps/local-host/dist/surface-position-offers.js");
+  const { WebSessions, WEB_PAGE_SESSION_HEADER, revokeWebSession, withWebSessionRequest } = await import("../apps/local-host/dist/web-sessions.js");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const sessions = new WebSessions("d8-offer-home");
+  const headers: Record<string, string | string[]> = {};
+  const initReq = { method: "GET", url: "/", headers: { host: "127.0.0.1:4173", "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" } } as never;
+  const initRes = {
+    getHeader: (k: string) => headers[k.toLowerCase()],
+    setHeader: (k: string, v: string | string[]) => { headers[k.toLowerCase()] = v; },
+    appendHeader: (k: string, v: string) => {
+      const key = k.toLowerCase(), prev = headers[key];
+      headers[key] = prev === undefined ? [v] : Array.isArray(prev) ? [...prev, v] : [prev, v];
+    },
+    once: () => {},
+    destroy: () => {},
+  } as never;
+  sessions.bind(initReq, "control-token", initRes);
+  const rawCookie = Array.isArray(headers["set-cookie"]) ? headers["set-cookie"][0]! : String(headers["set-cookie"] ?? "");
+  const cookie = rawCookie.split(";")[0]!;
+  const proofToken = sessions.pageToken(initReq);
+  const apiReq = { method: "POST", url: "/api/host/surface-attention", headers: { host: "127.0.0.1:4173", cookie, [WEB_PAGE_SESSION_HEADER]: proofToken } } as never;
+  sessions.bind(apiReq, "control-token");
+  const makeOffer = (label: string) => ({
+    choices: [{ key: randomUUID(), label, consequence: [], confirm: async () => ({ title: label, result: { ok: true } }) }],
+    source: {}, original: () => {},
+  });
+  withWebSessionRequest(apiReq, () => {
+    const first = beginPositionOffer("scope-a")!;
+    assert.ok(first);
+    const preparedFirst = first.prepare(makeOffer("first"))!;
+    // Advance past the former 5-minute WINDOW_TTL (10 minutes) — offer stays valid.
+    t.mock.timers.tick(10 * 60 * 1000);
+    first.assertCurrent();
+    // Opening 4 more offers evicts the oldest idle offer FIFO instead of rejecting new peeks forever.
+    const preparedIds: string[] = [preparedFirst.prepared];
+    for (let i = 0; i < 4; i++) {
+      const next = beginPositionOffer("scope-a");
+      assert.ok(next, `offer #${i + 2} is accepted via FIFO eviction`);
+      preparedIds.push(next.prepare(makeOffer(`offer-${i}`))!.prepared);
+    }
+    assert.throws(() => takePositionOffer("scope-a", { intent: "cancel", prepared: preparedFirst.prepared }), { code: "actions.offer_changed" });
+    // Revoking the web session immediately invalidates remaining offers.
+    revokeWebSession(apiReq);
+    assert.throws(() => takePositionOffer("scope-a", { intent: "cancel", prepared: preparedIds.at(-1)! }), { code: "actions.offer_changed" });
+  });
+});

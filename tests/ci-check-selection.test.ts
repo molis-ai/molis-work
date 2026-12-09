@@ -165,8 +165,9 @@ test("CIP-01 CIP-02 CIP-04 workflow skips only successful scoped work, retains t
   assert.equal(Boolean(evaluateExpression(productCond, scope("merge_group", "success", { documentation_mode: "code", product_mode: "none" }))), false);
   assert.equal(Boolean(evaluateExpression(productCond, scope("merge_group", "success", { documentation_mode: "code", product_mode: "some" }))), true);
   // The secret scan and the guardrails run on every event; the guardrails compare nothing with a merge-base.
-  for (const name of ["No credentials in the commits this change adds", "Guardrails"]) assert.doesNotMatch(stepOf(checks, name), /^\s+if:/m, name);
+  for (const name of ["No credentials in the commits this change adds", "Guardrails", "Lint rules that block"]) assert.doesNotMatch(stepOf(checks, name), /^\s+if:/m, name);
   assert.match(stepOf(checks, "Guardrails"), /run: node scripts\/check-health-gates\.mjs$/m);
+  assert.match(stepOf(checks, "Lint rules that block"), /run: pnpm lint:ci$/m);
   assert.match(stepOf(checks, "No credentials in the commits this change adds"), /SECRET_SCAN_BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.merge_group\.base_sha \|\| github\.event\.before \}\}/);
   // The steps a successful selection can skip: shell and Python checks, and the guardrail self-tests. Any other outcome runs them.
   for (const [name, mode] of [["Shell and Python checks", "shell_mode"], ["Guardrail and CI script tests", "gate_rules_mode"]] as const) {

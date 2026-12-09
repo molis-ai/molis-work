@@ -1,6 +1,7 @@
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { asList, asRecord, bearer, CatalogLiveError, nestedText, splitParts, text, tokenContext, USER_AGENT } from "./http.js";
 import { setupLinksFor } from "./setup-links.js";
 import { atlassianBase, catalogCloudOrigin } from "./targets.js";
@@ -328,14 +329,8 @@ const CATALOG: CatalogConnectorDraft[] = [
         ? text(nestedText(asRecord(json), ["data", "name"]), nestedText(asRecord(json), ["data", "open_id"]))
         : text(asRecord(json)?.tenant_access_token) ? (text(ctx.extra.app_id)) : "",
     },
-    feed: {
-      request: (ctx) => get("https://open.feishu.cn/open-apis/im/v1/chats?page_size=20", bearer(ctx)),
-      read: (json, ctx) => mapList(nestedTextList(asRecord(json), ["data", "items"]), "feishu", (row) => item({
-        externalId: `feishu-${text(row.chat_id)}`,
-        title: text(row.name) || catalogFallback("catalog.fallback.feishu-chat", undefined, ctx.locale),
-        kind: "message",
-      })),
-    },
+    source_available: false,
+    feed: { async collect() { return []; } },
   }),
   spec("lark", "Lark", "chat", { key: "lark.connection.summary" }, { key: "lark.connection.inbound" }, {
     token_label: { key: "lark.connection.token-label" },
@@ -363,14 +358,8 @@ const CATALOG: CatalogConnectorDraft[] = [
         ? text(nestedText(asRecord(json), ["data", "name"]), nestedText(asRecord(json), ["data", "open_id"]))
         : text(asRecord(json)?.tenant_access_token) ? text(ctx.extra.app_id) : "",
     },
-    feed: {
-      request: (ctx) => get("https://open.larksuite.com/open-apis/im/v1/chats?page_size=20", bearer(ctx)),
-      read: (json, ctx) => mapList(nestedTextList(asRecord(json), ["data", "items"]), "lark", (row) => item({
-        externalId: `lark-${text(row.chat_id)}`,
-        title: text(row.name) || catalogFallback("catalog.fallback.lark-chat", undefined, ctx.locale),
-        kind: "message",
-      })),
-    },
+    source_available: false,
+    feed: { async collect() { return []; } },
   }),
   spec("wechat", "微信", "chat", { key: "wechat.connection.summary" }, { key: "wechat.connection.inbound" }, {
     token_label: { key: "wechat.connection.token-label" },
@@ -391,14 +380,8 @@ const CATALOG: CatalogConnectorDraft[] = [
       request: (ctx) => get(`https://qyapi.weixin.qq.com/cgi-bin/get_api_domain_ip?access_token=${encodeURIComponent(ctx.accessToken)}`, { "User-Agent": USER_AGENT }),
       read: (_json, ctx) => text(ctx.extra.corpid) || "企业微信",
     },
-    feed: {
-      request: (ctx) => get(`https://qyapi.weixin.qq.com/cgi-bin/department/list?access_token=${encodeURIComponent(ctx.accessToken)}`, { "User-Agent": USER_AGENT }),
-      read: (json, ctx) => mapList(asRecord(json)?.department, "wechat", (row) => item({
-        externalId: `wecom-dept-${text(row.id)}`,
-        title: text(row.name) || catalogFallback("catalog.fallback.wechat-department", { id: text(row.id) }, ctx.locale),
-        kind: "update",
-      })),
-    },
+    source_available: false,
+    feed: { async collect() { return []; } },
   }),
   spec("zoom", "Zoom", "chat", { key: "zoom.connection.summary" }, { key: "zoom.connection.inbound" }, {
     token_label: { key: "zoom.connection.token-label" },
@@ -450,15 +433,8 @@ const CATALOG: CatalogConnectorDraft[] = [
       request: (ctx) => get("https://api.bitbucket.org/2.0/user", bitbucketHeaders(ctx)),
       read: (json) => text(asRecord(json)?.display_name, asRecord(json)?.username),
     },
-    feed: {
-      request: (ctx) => get("https://api.bitbucket.org/2.0/repositories?role=member&pagelen=20", bitbucketHeaders(ctx)),
-      read: (json, ctx) => mapList(asRecord(json)?.values, "bitbucket", (row) => item({
-        externalId: `bitbucket-${text(row.uuid, row.full_name)}`,
-        title: text(row.full_name, row.name) || catalogFallback("catalog.fallback.bitbucket-repo", undefined, ctx.locale),
-        url: nestedText(asRecord(row.links), ["html", "href"]) || undefined,
-        occurredAt: text(row.updated_on),
-      })),
-    },
+    source_available: false,
+    feed: { async collect() { return []; } },
   }),
   spec("vercel", "Vercel", "code", { key: "vercel.connection.summary" }, { key: "vercel.connection.inbound" }, {
     token_label: { key: "vercel.connection.token-label" },
@@ -880,14 +856,20 @@ const CATALOG: CatalogConnectorDraft[] = [
       },
     },
     feed: {
-      request: (ctx) => get(`https://api.x.com/2/users/${encodeURIComponent(ctx.extra.user_id || "me")}/tweets?max_results=20&tweet.fields=created_at`, bearer(ctx)),
-      read: (json, ctx) => mapList(asRecord(json)?.data, "x", (row) => item({
-        externalId: `x-${text(row.id)}`,
-        title: text(row.text)?.slice(0, 80) || catalogFallback("catalog.fallback.x-post", undefined, ctx.locale),
-        url: text(row.id) ? `https://x.com/i/web/status/${text(row.id)}` : undefined,
-        occurredAt: text(row.created_at),
-        kind: "message",
-      })),
+      // `note_tweet` carries the whole text of a long post; `text` alone stops at the first 280 characters.
+      request: (ctx) => get(`https://api.x.com/2/users/${encodeURIComponent(ctx.extra.user_id || "me")}/tweets?max_results=20&tweet.fields=created_at,note_tweet`, bearer(ctx)),
+      read: (json, ctx) => mapList(asRecord(json)?.data, "x", (row) => {
+        // The person's own post is kept whole as the body (决定 91); the title is only a short list label beside it.
+        const post = text(nestedText(asRecord(row.note_tweet), ["text"]), row.text);
+        return item({
+          externalId: `x-${text(row.id)}`,
+          title: cutCharacters(post, 80) || catalogFallback("catalog.fallback.x-post", undefined, ctx.locale),
+          ...(post ? { body: post } : {}),
+          url: text(row.id) ? `https://x.com/i/web/status/${text(row.id)}` : undefined,
+          occurredAt: text(row.created_at),
+          kind: "message",
+        });
+      }),
     },
   }),
   spec("linkedin", "LinkedIn", "social", { key: "linkedin.connection.summary" }, { key: "linkedin.connection.inbound" }, {

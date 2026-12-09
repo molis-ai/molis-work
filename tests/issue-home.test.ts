@@ -5,10 +5,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
-import { IssueStore, ISSUES_PLUGIN_ID, issuesActions, issuesManifest } from "@molis-ai/molis-work-plugin-issues";
-import { actionReachesAudience } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { IssueStore, ISSUES_ACTIONS, ISSUES_PLUGIN_ID, issueActionHandlers, issuesActions, issuesManifest } from "@molis-ai/molis-work-plugin-issues";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReachesAudience, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mkdtempSync, rmSync } from "node:fs";
+import { openIssuesSyncStore } from "./fixtures/plugin-sync-stores.js";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 
 const openIssueDb = (home: string, check: () => void = () => {}) =>
   openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, check, { install_id: "issues-test", installation_generation: "1" });
@@ -27,7 +33,9 @@ test("ISSUE-03 actions explicitly declare their read, local_write and destructiv
 test("ISSUE-09 images persist with the issue, unrelated edits preserve them, and lists omit image bodies", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-images-")), connection = openIssueDb(home);
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
-  const store = new IssueStore(connection.client, "owner"), saved = await store.create(original, caller);
+  const store = new IssueStore(connection.client, "owner"), { creation_token: _token, ...saved } = await store.create(original, caller);
+  assert.equal(typeof _token, "string");
+  assert.equal("creation_token" in store.read(saved.id), false, "read never discloses creation_token");
   assert.deepEqual(saved.images, [picture]); assert.equal(saved.image_count, 1);
   assert.equal("supplement" in saved.context, false);
   assert.equal("images" in store.list({}).items[0]!, false);
@@ -47,7 +55,9 @@ test("ISSUE-09 images persist with the issue, unrelated edits preserve them, and
 test("ISSUE-09 image type, payload and count limits reject the whole write and preserve existing content", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-images-invalid-")), connection = openIssueDb(home);
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
-  const store = new IssueStore(connection.client, "owner"), saved = await store.create(original, caller);
+  const store = new IssueStore(connection.client, "owner"), { creation_token: _token, ...saved } = await store.create(original, caller);
+  assert.equal(typeof _token, "string");
+  assert.equal("creation_token" in store.read(saved.id), false, "read never discloses creation_token");
   const invalid = [
     [{...picture,data_url:"https://example.com/image.png"}],
     [{...picture,data_url:"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="}],
@@ -164,27 +174,91 @@ test("ISSUE-01 ISSUE-05 persistence survives reopening, another Home is empty, f
   copyFileSync(srcPath, dstPath);
   assert.throws(() => openIssueDb(foreign), /SPACE_OWNERSHIP_MISMATCH/u);
 });
-test("RAC-1662 an issue's title, description and image name are counted in Unicode characters: 200, 100000 and 200 🟢 are kept on create and update; one more is refused and nothing is written", async t => {
-  // The action schema (src/actions.ts) and the table's CHECKs (src/database.ts) count characters; one 🟢 is one character but two UTF-16 units.
+test("RAC-1662 decision 91: an issue's title, description and image name are kept whole on create and update, however long; only a blank title is refused", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-wide-")), connection = openIssueDb(home);
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
   const wide = (count: number) => "🟢".repeat(count);
+  const title = "标题 a*b " + wide(2000), description = "第一行\r\n# 第二行 _x_\n" + wide(150_000), name = "截图 " + wide(1000) + ".png";
   const store = new IssueStore(connection.client, "owner");
-  const created = await store.create({ title: wide(200), type: "bug", description: wide(100_000), images: [{ ...picture, name: wide(200) }] }, caller);
-  assert.deepEqual([created.title, created.description, created.images[0]!.name], [wide(200), wide(100_000), wide(200)], "create keeps all three at the limit");
+  const created = await store.create({ title, type: "bug", description, images: [{ ...picture, name }] }, caller);
+  assert.deepEqual([created.title, created.description, created.images[0]!.name], [title, description, name], "create keeps all three whole");
   const short = await store.create(original, caller);
-  const updated = await store.update({ id: short.id, expected_version: 1, title: wide(200), description: wide(100_000), images: [{ ...picture, name: wide(200) }] }, caller);
-  assert.deepEqual([updated.title, updated.description, updated.images[0]!.name], [wide(200), wide(100_000), wide(200)], "update keeps all three at the limit");
-  await assert.rejects(store.create({ title: wide(201), type: "bug", description: "原文" }, caller),
-    { code: "actions.input_invalid", message: "标题格式不正确或太长" }, "a 201-character title is still past the limit");
-  await assert.rejects(store.create({ title: "描述太长", type: "bug", description: wide(100_001) }, caller),
-    { code: "actions.input_invalid", message: "描述格式不正确或太长" }, "100001 characters of description is still past the limit");
-  await assert.rejects(store.update({ id: updated.id, expected_version: 2, title: wide(201) }, caller),
-    { code: "actions.input_invalid", message: "标题格式不正确或太长" }, "update is held to the same title limit");
-  await assert.rejects(store.update({ id: updated.id, expected_version: 2, description: wide(100_001) }, caller),
-    { code: "actions.input_invalid", message: "描述格式不正确或太长" }, "update is held to the same description limit");
-  await assert.rejects(store.update({ id: updated.id, expected_version: 2, images: [{ ...picture, name: wide(201) }] }, caller),
-    { code: "actions.input_invalid", message: "图片名称或大小不正确，单张最多 2 MiB" }, "a 201-character image name is still past the limit");
-  assert.deepEqual(store.read(updated.id), updated, "no refused update changed the record");
-  assert.equal(store.list({}).items.length, 2, "no refused create wrote a record");
+  const updated = await store.update({ id: short.id, expected_version: 1, title: title + "!", description: description + "!", images: [{ ...picture, name: name + "!" }] }, caller);
+  assert.deepEqual([updated.title, updated.description, updated.images[0]!.name], [title + "!", description + "!", name + "!"], "update keeps all three whole");
+  await assert.rejects(store.update({ id: updated.id, expected_version: 2, title: "   " }, caller), { code: "actions.input_invalid", message: "标题格式不正确" });
+  assert.deepEqual(store.read(updated.id), updated, "the refused update changed nothing");
+});
+
+test("C-08 S-issues-discard-token: issues.discard requires the one-time creation token and never deletes unowned or edited issues", async t => {
+  assert.deepEqual(inspectActionDeclarations([issuesActions.create, issuesActions.capture, issuesActions.discard], undefined), []);
+  const home = await mkdtemp(join(tmpdir(), "issue-discard-c08-")), connection = openIssueDb(home);
+  t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
+  const store = new IssueStore(connection.client, "owner");
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
+  const dispose = service.registerProvider({
+    provider: { provider_id: issuesManifest.plugin_uuid, title: "Issues", kind: "plugin", plugin_id: issuesManifest.plugin_uuid, project_id: "a" },
+    definitions: ISSUES_ACTIONS,
+    handlers: issueActionHandlers(store),
+  });
+  t.after(() => dispose());
+  const ownerCtx: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: ["issues:read", "issues:write"] };
+  const bound = bindActionClient(service, () => ownerCtx);
+
+  const victim = await bound.invoke(issuesActions.create, { title: "Victim issue", type: "bug", description: "Original text" });
+  const decoy = await bound.invoke(issuesActions.create, { title: "Decoy issue", type: "feature", description: "Other text" });
+  assert.equal(typeof victim.creation_token, "string");
+  assert.ok(victim.creation_token!.length >= 32);
+  assert.notEqual(victim.creation_token, decoy.creation_token);
+  assert.equal(JSON.stringify(await bound.invoke(issuesActions.read, { id: victim.id })).includes(victim.creation_token!), false);
+  assert.equal(JSON.stringify(await bound.invoke(issuesActions.list, {})).includes(victim.creation_token!), false);
+
+  // Non-creator agent and same-space plugin callers with only (id, version) or forged/cross-issue tokens are refused with 0 rows deleted.
+  const agent: ActionCallContext = { ...ownerCtx, actor_id: "agent-1", audience: "agent", principal: simulatedPrincipal("agent", "agent-1") };
+  const plugin: ActionCallContext = { ...ownerCtx, actor_id: "plugin:other", audience: "plugin", principal: simulatedPrincipal("plugin", "plugin:other") };
+  assert.ok(service.discover(plugin).some(view => view.capability_id === "issues.discard"), "same-space plugin reaches local_write issues.discard and must be stopped by creation_token");
+  for (const actor of [agent, plugin, ownerCtx]) {
+    await assert.rejects(service.invoke(actor, issuesActions.discard, { id: victim.id, expected_version: victim.version } as never), { code: "actions.input_invalid" });
+    await assert.rejects(service.invoke(actor, issuesActions.discard, { id: victim.id, creation_token: "forged-token", expected_version: victim.version } as never), { code: "actions.missing" });
+    await assert.rejects(service.invoke(actor, issuesActions.discard, { id: victim.id, creation_token: decoy.creation_token! }), { code: "actions.missing" });
+  }
+  assert.equal(store.list({}).items.length, 2, "refused discards delete 0 rows");
+
+  // Another owner cannot redeem this owner's creation token.
+  const otherOwner = new IssueStore(connection.client, "other-owner");
+  await assert.rejects(otherOwner.discard({ id: victim.id, creation_token: victim.creation_token! }, caller), { code: "actions.missing" });
+
+  // Editing invalidates discard even with the genuine token.
+  await bound.invoke(issuesActions.update, { id: victim.id, title: "Edited by human" });
+  await assert.rejects(bound.invoke(issuesActions.discard, { id: victim.id, creation_token: victim.creation_token! }), { code: "actions.conflict" });
+  assert.equal(store.read(victim.id).version, 2, "edited issue stays intact");
+
+  // Deleting via issues.delete invalidates the creation token too.
+  const deleted = await bound.invoke(issuesActions.create, { title: "Deleted issue", type: "bug", description: "Gone" });
+  await bound.invoke(issuesActions.delete, { id: deleted.id });
+  await assert.rejects(bound.invoke(issuesActions.discard, { id: deleted.id, creation_token: deleted.creation_token! }), { code: "actions.missing" });
+
+  // Genuine token deletes the untouched issue once, then reusing it is refused.
+  assert.deepEqual(await bound.invoke(issuesActions.discard, { id: decoy.id, creation_token: decoy.creation_token! }), { id: decoy.id, discarded: true });
+  assert.equal(store.list({}).items.length, 1);
+  await assert.rejects(bound.invoke(issuesActions.discard, { id: decoy.id, creation_token: decoy.creation_token! }), { code: "actions.missing" });
+});
+
+test("Issues update and delete succeed without expected_version or with stale expected_version", async t => {
+  const root = mkdtempSync(join(tmpdir(), "issues-local-cas-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const issuesOwner = openIssuesSyncStore(join(root, "issues-home"), "alice");
+  t.after(() => issuesOwner.close());
+  const issueCaller = {
+    actor_id: "alice", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: ["issues:read", "issues:write"], beforeEffect: async () => {},
+  };
+  const issue = await issuesOwner.store.create({ title: "Initial", type: "bug", description: "desc" }, issueCaller);
+  const issueV2 = await issuesOwner.store.update({ id: issue.id, title: "No version" }, issueCaller);
+  assert.equal(issueV2.title, "No version");
+  assert.equal(issueV2.version, 2);
+  const issueV3 = await issuesOwner.store.update({ id: issue.id, expected_version: 1, title: "Stale version ok" }, issueCaller);
+  assert.equal(issueV3.title, "Stale version ok");
+  assert.equal(issueV3.version, 3);
+  const deleted = await issuesOwner.store.delete({ id: issue.id, expected_version: 1 }, issueCaller);
+  assert.equal(deleted.deleted, true);
 });

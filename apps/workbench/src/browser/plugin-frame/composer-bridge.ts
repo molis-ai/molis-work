@@ -71,7 +71,29 @@ export type ComposerCalls = {
 };
 export type ComposerOp = keyof ComposerCalls;
 
+export interface ComposerSourcePickItem {
+  readonly title: string;
+  readonly from: string;
+  readonly material: ComposerMaterial;
+}
+export type ComposerSourcePickerUp =
+  | {
+      type: "composer-picker-open";
+      call: number;
+      mode: "sources" | "mention";
+      layer: "ai" | "plain";
+      query?: string;
+      near?: { readonly kind: string; readonly id: string } | null;
+      anchor?: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
+      labels?: { readonly searching?: string; readonly nothing?: string; readonly unavailable?: string; readonly title?: string };
+      credential?: string;
+    }
+  | { type: "composer-picker-close"; call: number };
+export type ComposerSourcePickerDown =
+  | { type: "composer-picker-done"; call: number; picked: ComposerSourcePickItem | null };
+
 export type ComposerUp =
+  | ComposerSourcePickerUp
   | { type: "composer-ready"; id: number; call: number }
   | { type: "composer-state"; id: number; snapshot: ComposerSnapshot }
   | { type: "composer-text"; id: number; text: string }
@@ -85,6 +107,7 @@ export type ComposerUp =
   | { type: "composer-destroy"; id: number }
   | { type: "composer-answer"; id: number; call: number; value?: unknown; error?: string };
 export type ComposerDown =
+  | ComposerSourcePickerDown
   | { type: "composer-ready"; id: number; call: number; ready: boolean }
   | { type: "composer-call"; id: number; call: number; op: ComposerOp; arg?: unknown }
   | { type: "composer-abort"; id: number; call: number }

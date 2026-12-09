@@ -9,11 +9,6 @@ export const registration: PluginRegistration = {
   project_plugin_id: SCHEDULE_PROJECT_PLUGIN_ID,
   manifest: scheduleManifest,
   project_runtime: { create: createSchedulePlugin, package_name: "@molis-ai/molis-work-plugin-schedule", factory_export: "createSchedulePlugin" },
-  observation: {
-    coverage: [
-      { fact: `${scheduleManifest.plugin_uuid}.task_turn`, entries: ["plugin"], state: "complete" },
-    ],
-  },
   workbench: {
     order: 7,
     contributions: [scheduleUiContribution],

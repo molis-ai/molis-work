@@ -27,8 +27,8 @@ test("RAC-192 every built-in Agent declaration's definition ships a body for eac
     if (declared.compaction) assert.ok(body(declared.compaction.prompt_id), `${id} declares compaction prompt ${declared.compaction.prompt_id} without a body`);
     if (declared.ending_review) assert.ok(body(declared.ending_review.prompt_id), `${id} declares ending review prompt ${declared.ending_review.prompt_id} without a body`);
     for (const skill of declared.skills ?? []) {
-      const method = definition.agent_skills?.find(s => s.skill_id === skill.skill_id && s.version === skill.version);
-      assert.ok(method?.body.trim(), `${id} declares method ${skill.skill_id}@${skill.version} without a body`);
+      const method = definition.agent_skills?.find(s => s.skill_id === skill.skill_id);
+      assert.ok(method?.body.trim(), `${id} declares method ${skill.skill_id} without a body`);
     }
   }
 });

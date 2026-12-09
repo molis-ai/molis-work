@@ -12,6 +12,7 @@ import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: "memory-owner", project_id: "project-a", consumer: "ui",
   current_scene: "coding", purpose: "management", person: true, operation_id });
@@ -91,8 +92,8 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
     let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
     try {
       ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-      pending = createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
-        reviewQueue: new AgentReviewQueue(), memory, modelConfiguration: async () => null as never, resolveCredential: () => null });
+      pending = createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
+        reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), memory, modelConfiguration: async () => null as never, resolveCredential: () => null });
       adapter = await pending;
     } catch (failure) { await close(); throw failure; }
     const backend = prologueMemoryBackend(async () => adapter.memory!);
@@ -1485,4 +1486,65 @@ test("concurrent imports keep the original character owner while caller identity
     await env.service.importScope(original, "character", pack);
     assert.deepEqual(await env.raw.list("character", firstOwner), first);
   } finally { release(); await pending.catch(() => undefined); await env.close(); }
+});
+
+test("single-user Memory update and renew succeed without expected_version while explicit stale expected_version still conflicts", async t => {
+  let memNow = Date.parse("2026-12-08T00:00:00.000Z");
+  const memEnv = await memoryServiceHome(t, { projects: ["proj-cas"], now: () => new Date(memNow) });
+  const memory = await memEnv.open();
+  const personCaller = (op: string): MemoryCaller => ({
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-cas", consumer: "ui", purpose: "management", person: true, operation_id: op,
+  });
+  const written = await memory.write(personCaller("mem-write-1"), { scope: "project", kind: "preference", text: "Prefer pnpm" });
+  const memoryId = written.memory!.memory_id;
+  const v2 = await memory.change(personCaller("mem-upd-1"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v2" });
+  assert.equal(v2.memory?.text, "Prefer pnpm v2");
+  await assert.rejects(
+    memory.change(personCaller("mem-upd-stale"), { memory_id: memoryId, action: "update", text: "Stale v3", expected_version: 1 }),
+    { code: "memory.conflict" },
+  );
+  const v3 = await memory.change(personCaller("mem-upd-2"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v3", expected_version: v2.memory!.version });
+  assert.equal(v3.memory?.text, "Prefer pnpm v3");
+  const expWritten = await memory.write(personCaller("mem-write-exp"), {
+    scope: "project", kind: "convention", text: "Expiring note", expires_at: new Date(memNow + 1000).toISOString(),
+  });
+  const expId = expWritten.memory!.memory_id;
+  memNow += 2000;
+  const firstRenewal = new Date(memNow + 10_000).toISOString();
+  const renewed = await memory.change(personCaller("mem-renew-1"), { memory_id: expId, action: "renew", expires_at: firstRenewal });
+  assert.equal(renewed.memory?.expires_at, firstRenewal);
+  memNow += 20_000;
+  const secondRenewal = new Date(memNow + 86_400_000).toISOString();
+  await assert.rejects(
+    memory.change(personCaller("mem-renew-stale"), { memory_id: expId, action: "renew", expires_at: secondRenewal, expected_version: 1 }),
+    { code: "memory.conflict" },
+  );
+  const renewedCurrent = await memory.change(personCaller("mem-renew-2"), { memory_id: expId, action: "renew", expires_at: secondRenewal });
+  assert.equal(renewedCurrent.memory?.expires_at, secondRenewal);
+});
+
+test("P1-06 single-user memory batch, move, and erase apply cleanly with stale or omitted expected_version", async t => {
+  const setup = await fixture(t);
+  const env = await setup.open();
+  try {
+    const first = (await env.service.write(caller("seed-1"), { scope: "personal", text: "Keep batch notes short" })).memory!;
+    const second = (await env.service.write(caller("seed-2"), { scope: "personal", text: "Keep secret=demo-1234 out of notes" })).memory!;
+    // Advance both versions so version 1 is stale.
+    await env.service.change(caller("bump-1"), { action: "update", memory_id: first.memory_id, expected_version: first.version, text: "Keep batch notes very short" });
+    await env.service.change(caller("bump-2"), { action: "update", memory_id: second.memory_id, expected_version: second.version, text: "Keep secret=demo-1234 strictly out of notes" });
+
+    // Batch disable with stale expected_version succeeds against live version.
+    const batched = await env.service.changeBatch(caller("batch-stale"), { scope: "personal", action: "disable", items: [{ memory_id: first.memory_id, expected_version: 1 }] });
+    assert.equal(batched.complete, true);
+    assert.equal(batched.items[0]?.outcome, "completed");
+
+    // Erase with stale expected_version succeeds against live version.
+    const erased = await env.service.change(caller("erase-stale"), { action: "erase", memory_id: second.memory_id, expected_version: 1, passage: "secret=demo-1234" });
+    assert.ok(erased.memory);
+    assert.ok(!erased.memory.text.includes("secret=demo-1234"));
+
+    // Move with stale expected_version succeeds against live version.
+    const moved = await env.service.change(caller("move-stale"), { action: "move", memory_id: first.memory_id, expected_version: 1, to: "project" });
+    assert.equal(moved.memory?.scope, "project");
+  } finally { await env.close(); }
 });

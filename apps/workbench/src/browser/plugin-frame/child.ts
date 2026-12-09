@@ -156,7 +156,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     });
   }
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
-  childComposer(port, scope, config.bar);
+  childComposer(port, scope, config.bar, credentials.take);
   childIntake(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
   childContext(port, scope, root); ui.surfaceFocus({ surfaceOnly: true });
   globalThis.EventSource = pageEventSource(scope, config.origin);
@@ -327,6 +327,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       undo?.();
     }
     else if (message.type === "storage-sync") syncStorage(message.area, message.key, message.newValue);
+    else if (message.type === "frame-refused") {
+      // The page's own copy follows what is actually kept, and the refusal is said where the page's author looks.
+      if (message.of === "storage") syncStorage(message.area, message.key, message.current);
+      console.error(`${message.code}: ${message.message}`);
+    }
     else if (message.type === "toolbar-action") toolbarActions.receive(message);
     else if (message.type === "dispose") scope.dispose();
   });

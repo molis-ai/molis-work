@@ -71,12 +71,6 @@ export {
   type ProjectCharacterRef,
 } from "./character-role-scope.js";
 export { characterErrors } from "./characters-errors.js";
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const modulesCharactersContract = {
-  contractId: "io.molis.work.module.characters.v1", kind: "module", schemaVersion: 1,
-  maturity: "partial", ssot: "specs/coding-plugin/spec.md",
-} as const satisfies ContractDescriptor;
 
 export const CHARACTER_PLUGIN_ID = "system.characters";
 
@@ -116,7 +110,7 @@ export const ROLE_TEMPLATE_SCHEMA = {
   type: "object",
   properties: {
     title: ROLE_TEXT_REF_SCHEMA,
-    instructions: { type: "string", maxLength: 20_000 },
+    instructions: { type: "string" },
     host_tools: { type: ["array", "null"], items: { type: "string" } },
     action_tools: {
       type: ["array", "null"],
@@ -274,8 +268,8 @@ export function parseCharacterContent(value: unknown): CharacterContent {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Character 内容无效");
   const x = value as Record<string, unknown>;
   if (typeof x.character_id !== "string" || !x.character_id.trim() || x.character_id.length > 200
-    || typeof x.title !== "string" || !x.title.trim() || x.title.length > 120
-    || typeof x.instructions !== "string" || x.instructions.length > 20_000) throw new Error("Character 正文或来源不完整");
+    || typeof x.title !== "string" || !x.title.trim()
+    || typeof x.instructions !== "string") throw new Error("Character 正文或来源不完整");
   return { character_id: x.character_id, title: x.title, instructions: x.instructions,
     host_tools: parseCharacterTools(x.host_tools),
     ...(x.action_tools === undefined ? {} : { action_tools: x.action_tools === null ? null : parseExactActionReferences(x.action_tools) }),

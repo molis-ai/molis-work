@@ -22,7 +22,7 @@ import { PagesChanges } from "./refresh.js";
  */
 export function createPagesPlugin(): PluginDefinition {
   return { manifest: pagesManifest, instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
-    for (const permission of pagesManifest.permissions) context.requireGrant(permission.permission);
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, artifacts = context.services?.artifacts, actions = context.services?.actions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供文档库");
@@ -30,6 +30,18 @@ export function createPagesPlugin(): PluginDefinition {
     if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");
     // The generation attempts this instance started (memory only); reads and writes of this instance share them.
     const attempts = new Map<string, boolean>();
+    let recovering = true;
+    try {
+      await database.transaction(
+        async () => {
+          if (!recovering) throw new ActionError("actions.plugin_unavailable", "文档启动恢复已结束");
+          context.requireGrant("storage:private");
+        },
+        transaction => { new PagesStore(transaction, partition, attempts).recoverExpiredGenerations(); },
+      );
+    } finally {
+      recovering = false;
+    }
     const readOnly: PagesSql = { get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
       run: () => { throw new ActionError("actions.execution_failed", "文档的读取不写入"); } };
     const stores: PagesStores = {

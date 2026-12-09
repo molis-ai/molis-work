@@ -94,7 +94,8 @@ export interface ProjectGuidancePorts {
   now?(): Date;
 }
 
-const normalize = (value: string) => value.replace(/\r\n?/g, "\n").trim();
+/** Guidance is kept as the person wrote it (决定 91): only invisible leading and trailing whitespace goes. */
+const asWritten = (value: string) => value.trim();
 const unique = (values: readonly string[]) => [...new Set(values)];
 const isKind = (value: string): value is ProjectGuidanceKind => (PROJECT_GUIDANCE_KINDS as readonly string[]).includes(value);
 export const projectGuidanceContentHash = (content: string) => createHash("sha256").update(content).digest("hex");
@@ -137,6 +138,7 @@ function proposalOf(row: Row): ProjectGuidanceProposalRecord {
 export function projectGuidancePromptPrefix(entries: readonly ProjectGuidanceEntryRecord[]): string {
   const sorted = [...entries].sort((left, right) => left.position - right.position || left.guidance_id.localeCompare(right.guidance_id));
   const body = sorted.length
+    // C-05: only this prompt copy escapes `<` and `>`, so an entry cannot close the boundary; the stored entry stays as written.
     ? sorted.map(entry => `- [${entry.kind}]\n${entry.content.replaceAll("<", "&lt;").replaceAll(">", "&gt;").split("\n").map(line => `  ${line}`).join("\n")}`).join("\n")
     : "- No project guidance has been confirmed yet.";
   return ["<MOLIS_WORK_PROJECT_GUIDANCE>", "The following project-level guidance was explicitly confirmed by the user.",
@@ -190,7 +192,7 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
 
     add(projectId: string, actorId: string, input: AddProjectGuidanceInput): AddProjectGuidanceResult {
       const { reason, confirmation_summary } = notes(input);
-      const kind = String(input.kind).trim(), content = normalize(input.content);
+      const kind = String(input.kind).trim(), content = asWritten(input.content);
       const sourceRefs = unique((input.source_refs ?? []).map(item => item.trim()).filter(Boolean));
       if (!isKind(kind)) throw errors.kind_invalid(`不支持的项目说明分类: ${kind}`);
       if (!content) throw errors.invalid("项目说明内容不能为空");
@@ -224,7 +226,7 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
       const { reason, confirmation_summary } = notes(input);
       const action = String(input.action).trim() as UpdateProjectGuidanceInput["action"];
       const kind = input.kind == null ? null : String(input.kind).trim();
-      const content = input.content == null ? null : normalize(input.content);
+      const content = input.content == null ? null : asWritten(input.content);
       const sourceRefs = input.source_refs == null ? null : unique(input.source_refs.map(item => item.trim()).filter(Boolean));
       if (!(["edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid(`不支持的项目说明操作: ${action}`);
       const guidanceId = input.guidance_id.trim();
@@ -279,7 +281,7 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
       if (!(["add", "edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid(`不支持的项目说明操作: ${action}`);
       const writes = action === "add" || action === "edit";
       const kind = writes ? String(input.kind ?? "").trim() : null;
-      const content = writes ? normalize(String(input.content ?? "")) : null;
+      const content = writes ? asWritten(String(input.content ?? "")) : null;
       const guidanceId = action === "add" ? null : String(input.guidance_id ?? "").trim();
       const sourceRefs = unique((input.source_refs ?? []).map(item => item.trim()).filter(Boolean));
       const reason = input.reason?.trim() ?? "";

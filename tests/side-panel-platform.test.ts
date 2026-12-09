@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { BrowserHost, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
@@ -29,6 +30,7 @@ import {
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -78,7 +80,7 @@ test("file entries page by kind and id with a revision over every entry; preview
 
 test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {
   assert.equal(UI_VIEW_SLOTS.includes("side"), true);
-  const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", version: "1.0.0", name: "侧栏样例", kind: "native",
+  const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", name: "侧栏样例", kind: "native",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: ["38417993-d5e0-48b1-94d0-d25b01854d52.notes"], views: [{ view_id: "notes", slot: "side", context_binding: "focused-object", title: "随手记", icon: "note" }] } } as const;
@@ -302,7 +304,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
 
 test("a Plugin names the websites it uses in the side panel browser as exact origins, and the author's check prints them", async () => {
   const manifest = (permissions: unknown[]) => ({
-    plugin_uuid: "3223823a-d9a3-4681-9881-fc80ac2a775c", version: "1.0.0", name: "Sites", kind: "integration",
+    plugin_uuid: "3223823a-d9a3-4681-9881-fc80ac2a775c", name: "Sites", kind: "integration",
     publisher: { publisher_id: "local-developer" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   });
@@ -390,4 +392,30 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
   assert.equal(safeFilename(`${"z".repeat(200)}.`), "z".repeat(200));
   // Nothing left to name is a download, as before.
   assert.equal(safeFilename(""), "download");
+});
+
+// 决定 91: the files tab's content search asks project knowledge with the words as the person typed them, case and all, however long;
+// only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
+test("the side panel's content search sends the words as typed", async () => {
+  const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
+  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", ...own }, {
+    get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
+  });
+  const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
+  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : fake(), addEventListener() {} });
+  const page = vm.createContext({
+    document: { querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
+    t: { text: (key: string) => key }, molisWorkRequest: async (path: string) => { asked.push(path); return { cards: [] }; },
+  });
+  (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
+    kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
+  for (const words of ["Q3 Budget for ACME", "Q3 " + "Budget ".repeat(5000) + "ACME"]) {
+    asked.length = 0;
+    filter.value = "  " + words + " ";
+    typed.input!();
+    timers.splice(0).forEach(fn => fn());
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(asked, ["/api/knowledge/search?q=" + encodeURIComponent(words)], "the words go as typed, only the spaces around them dropped");
+  }
 });

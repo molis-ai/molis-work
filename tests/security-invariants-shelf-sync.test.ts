@@ -89,13 +89,19 @@ test('S-139 PCSYNC-06/15 Shelf rejects bad scope, body, paths, format and revoke
   a.revoke();(await assert.rejects(async ()=>(await s.hide(item.item_id)),/REVOKED/));assert.deepEqual(readFileSync(a.filename),prior);
 });
 
-test('S-139 PCSYNC-05/15 Shelf atomic CAS failure leaves the prior bytes reachable; stale text edits cannot overwrite them',async t=>{
+test('S-139 PCSYNC-05/15 Shelf atomic CAS failure leaves the prior bytes reachable while single-user local text edits apply without hash CAS',async t=>{
   const f=fixture(t),s=f.open(),item=(await s.admit({filename:'one.md',bytes:Buffer.from('initial')})),port=f.options.storage;
-  const stale=hashBytes(s.readFile(item.item_id).bytes);(await s.writeCopy(item.item_id,'latest',stale));const before=readFileSync(f.filename);
-  (await assert.rejects(async ()=>(await s.writeCopy(item.item_id,'old edit',stale)),{code:'shelf.conflict'}));assert.deepEqual(readFileSync(f.filename),before);
+  const stale=hashBytes(s.readFile(item.item_id).bytes);
+  const first=await s.writeCopy(item.item_id,'latest',stale);
+  // P1-06: single-user local edit succeeds with a stale hash (LWW) and preserves prior versioned bytes on disk.
+  await s.writeCopy(item.item_id,'second local edit',stale);
+  assert.equal(s.readFile(item.item_id).bytes.toString(),'second local edit');
+  assert.equal(readFileSync(join(s.root,first.relative_path),'utf8'),'latest','previous versioned bytes remain reachable');
+  const before=readFileSync(f.filename);
+  // S-139 / C-12: storage/sync compareAndSet conflict MUST still refuse and leave catalog & bytes intact.
   const loser=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,storage:{files:port.files,read:port.read,compareAndSet:()=>false}});
   (await assert.rejects(async ()=>(await loser.writeCopy(item.item_id,'CAS lost',hashBytes(s.readFile(item.item_id).bytes))),{code:'plugin.sync_conflict'}));
-  assert.deepEqual(readFileSync(f.filename),before);assert.equal(s.readFile(item.item_id).bytes.toString(),'latest');
+  assert.deepEqual(readFileSync(f.filename),before);assert.equal(s.readFile(item.item_id).bytes.toString(),'second local edit');
 });
 
 test('S-139 PCSYNC-12/15 Shelf unavailable original keeps its queue and identifies only that key, without freezing a partial upload',async t=>{
@@ -180,4 +186,44 @@ test('sync file capability enforces declared paths, link refusal, separate grant
  canRead=false;assert.throws(()=>files.stat('files/kept.txt'),/READ_DENIED/);assert.throws(()=>files.list('files'),/READ_DENIED/);
  canRead=true;canWrite=true;f.revoke();assert.throws(()=>files.read('files/kept.txt'),/REVOKED/);assert.throws(()=>files.removeFile('files/kept.txt'),/REVOKED/);
  assert.equal(readFileSync(join(f.root,'files/kept.txt'),'utf8'),'kept');
+});
+
+test('S-shelf-true-delete C-08 deleting an edited material removes all versions and frozen job inputs; sync and local GC reclaim orphaned jobs without following links or bypassing revocation',async t=>{
+ const f=fixture(t);
+ const ai=shelfTestAi();
+ const s=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
+ const item=await s.admit({filename:'note.md',bytes:Buffer.from('v1 body')});
+ const origPath=join(s.root,item.relative_path);
+ const v2=await s.writeCopy(item.item_id,'v2 body',hashBytes(s.readFile(item.item_id).bytes));
+ const v2Path=join(s.root,v2.relative_path);
+ const v3=await s.writeCopy(item.item_id,'v3 body',hashBytes(s.readFile(item.item_id).bytes));
+ const v3Path=join(s.root,v3.relative_path);
+ const outcome=await s.runJob({recipe:'summarize',item_id:item.item_id});
+ const jobDir=join(s.root,'jobs',outcome.job.job_id);
+ assert.equal(existsSync(origPath),true);assert.equal(existsSync(v2Path),true);assert.equal(existsSync(v3Path),true);
+ assert.equal(existsSync(join(jobDir,'input',item.name)),true);
+
+ await s.deleteCopy(item.item_id);
+ assert.equal(existsSync(join(s.root,'files',item.item_id)),false,'entire files/<item_id> directory must be removed');
+ assert.equal(existsSync(jobDir),false,'associated frozen job input directory must be removed when deleting a material');
+ assert.ok(s.readFile(outcome.result!.item_id).bytes.byteLength>0,'result copy survives material deletion');
+
+ // Aged orphaned job files are reclaimed by sync maintain(), while unknown directories and symlinks stay untouched.
+ const aged=new Date(Date.now()-172800000);
+ const orphanJobInput=join(s.root,'jobs','job_orphan99_abcdef01','input');
+ mkdirSync(orphanJobInput,{recursive:true});
+ const orphanJobFile=join(orphanJobInput,'stale.md');
+ writeFileSync(orphanJobFile,'orphaned frozen copy');utimesSync(orphanJobFile,aged,aged);
+ const unknownJobDir=join(s.root,'jobs','unknown-owner');mkdirSync(unknownJobDir,{recursive:true});
+ const unknownJobFile=join(unknownJobDir,'keep.txt');writeFileSync(unknownJobFile,'unknown-job');utimesSync(unknownJobFile,aged,aged);
+ const external=join(f.home,'external-job.txt');writeFileSync(external,'outside');
+ symlinkSync(external,join(s.root,'jobs','external-link'));
+
+ s.replica().maintain!();
+ assert.equal(existsSync(orphanJobFile),false,'sync maintain must reclaim aged orphaned job files');
+ assert.equal(readFileSync(unknownJobFile,'utf8'),'unknown-job');
+ assert.equal(readFileSync(external,'utf8'),'outside');
+
+ f.revoke();
+ assert.throws(()=>s.replica().maintain!(),/REVOKED/);
 });

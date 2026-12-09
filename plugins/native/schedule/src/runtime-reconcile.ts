@@ -1,7 +1,7 @@
 import { setTimeout } from "node:timers/promises";
 import type { PluginJobControl, PluginInstallationClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pruneUninstalledSchedules } from "./runtime-uninstall.js";
-import { endExpiredOnce, settleMissedScheduleJobs } from "./missed-runs.js";
+import { settleMissedScheduleJobs } from "./missed-runs.js";
 import { reconcileScheduledOperations } from "./operations.js";
 import { rescheduleEnabledConversationTasks } from "./wakeup.js";
 import type { ScheduleRuntime } from "./runtime-actions.js";
@@ -22,7 +22,7 @@ export async function reconcileSchedule(runtime: ScheduleRuntime, installations:
         const missed = settleMissedScheduleJobs(runtime.db, runtime.schedule, nowMs);
         reconcileScheduledOperations(runtime.db, runtime.schedule);
         const moved = rescheduleEnabledConversationTasks(runtime.db, runtime.schedule);
-        rescheduled = endExpiredOnce(runtime.db, nowMs) || missed || moved;
+        rescheduled = missed || moved;
       });
       control.assert_authority_current();
       runtime.syncDue();

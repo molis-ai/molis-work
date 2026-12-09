@@ -14,7 +14,7 @@ import {
 } from "@molis-ai/molis-work-contracts/modules/functions";
 import { isDeepStrictEqual } from "node:util";
 import { hashFunctionConfig } from "./hash.js";
-import { isRecord, readFields } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { assertFunctionKey, declarerOf, functionsErrors, isPinnedJevModel } from "./keys.js";
 import {
   assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap, normalizeCriteria, normalizeDraftInstructions, normalizeName,
@@ -77,12 +77,13 @@ export const RULE_DEFINITION_FIELDS = ["name", "function_key", "primitive", "mod
 const date = (value: unknown): value is string => typeof value === "string" && value.length <= 32 && Number.isFinite(Date.parse(value));
 
 /**
- * A rule definition read from outside the store (a synced copy, a rule created from its full content), checked field by field with the same rules a
- * save applies; anything else, or a value a save would have written differently, is refused.
+ * Postel tolerant read of a rule definition (P1-09 / Decision 105): validates all known fields with the same rules
+ * a save applies and separates unknown future fields into `extras` so sync owners can keep them in `replica_extras`.
  */
-export function readRuleDefinition(input: unknown) {
+export function readRuleDefinitionWithExtras(input: unknown): { definition: RuleDefinition; extras: Record<string, unknown> } {
   const invalid = () => functionsErrors.invalid("判断规则的定义无效");
-  const row = readFields(input, RULE_DEFINITION_FIELDS, () => { throw invalid(); });
+  const { fields: row, rest } = splitFields(input, RULE_DEFINITION_FIELDS, () => { throw invalid(); });
+  for (const field of RULE_DEFINITION_FIELDS) if (!Object.hasOwn(row, field)) throw invalid();
   if (typeof row.name !== "string" || typeof row.function_key !== "string" || typeof row.primitive !== "string"
     || typeof row.model !== "string" || typeof row.instructions !== "string"
     || !(row.scene_id === null || typeof row.scene_id === "string") || !(row.scene_provider_id === null || typeof row.scene_provider_id === "string")
@@ -101,10 +102,28 @@ export function readRuleDefinition(input: unknown) {
     action_map: normalizeActionMap(row.action_map as JudgmentRuleActionMap, sceneId, primitive, criteria), created_at: row.created_at,
   } as const;
   if (!isDeepStrictEqual(result, row)) throw invalid();
-  return result;
+  return { definition: result, extras: rest };
 }
 
-export type RuleDefinition = ReturnType<typeof readRuleDefinition>;
+export function readRuleDefinition(input: unknown) {
+  return readRuleDefinitionWithExtras(input).definition;
+}
+
+export type RuleDefinition = {
+  readonly name: string;
+  readonly function_key: string;
+  readonly primitive: JudgmentRulePrimitive;
+  readonly model: string;
+  readonly instructions: string;
+  readonly criteria: JudgmentRuleCriteria;
+  readonly scene_id: string | null;
+  readonly scene_version: number | null;
+  readonly scene_provider_id: string | null;
+  readonly subject_kinds: readonly string[];
+  readonly scene_map: JudgmentRuleSceneMap;
+  readonly action_map: JudgmentRuleActionMap;
+  readonly created_at: string;
+};
 
 export function fromRow(row: FunctionRow): JudgmentRuleRecord {
   const primitive = parsePrimitive(row.primitive);

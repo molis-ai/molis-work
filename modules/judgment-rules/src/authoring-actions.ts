@@ -55,7 +55,7 @@ export const functionAuthoringActions = {
   get: define<{ id: string }, RecordResult>("get", "读取判断定义", "按稳定记录 ID 读取判断定义、样本和最后试跑。", objectSchema({ id }, ["id"]), recordResult, "query", false, true),
   create: define<Create, RecordResult>("create", "新建判断规则", "创建一条判断规则，保存即生效；不会自动绑定到任何用途。带 definition（可加 samples）时按其中的完整内容和 key 新建，用来撤销删除：用到这个 key 的位置随之接上；key 已被占用时拒绝。", objectSchema({ primitive, name: text, function_key: text, definition: definitionSchema, samples: samplesSchema }, []), recordResult, "local_write", false, true),
   update: define<RuleId & { patch: JudgmentRuleDraftPatch }, RecordResult>("update", "保存判断规则", "修改判断规则，保存即生效，后保存的为准。", objectSchema({ id, patch: patchSchema }, ["id", "patch"]), recordResult, "local_write", false, true),
-  preview: define<RuleId & { input: string }, RecordResult>("preview", "试跑判断", "使用判断服务执行输入，结果对得上当前规则时留在规则上；不执行建议的业务操作。试跑可选，不是生效的前提。", objectSchema({ id, input: { type: "string", minLength: 1, maxLength: 8000 } }, ["id", "input"]), recordResult, "local_write", true, true),
+  preview: define<RuleId & { input: string }, RecordResult>("preview", "试跑判断", "使用判断服务执行输入，结果对得上当前规则时留在规则上；不执行建议的业务操作。试跑可选，不是生效的前提。", objectSchema({ id, input: { type: "string", minLength: 1 } }, ["id", "input"]), recordResult, "local_write", true, true),
   delete: define<RuleId, RecordResult>("delete", "删除判断规则", "删除判断规则并返回它的完整内容，可用新建动作带这份内容按原 key 再存；在那之前，用到它的位置会显示这条规则已删除。", objectSchema({ id }, ["id"]), recordResult, "destructive"),
   addSample: define<RuleId & { input: string; label?: string }, RecordResult>("sample.add", "添加试跑样本", "将输入保存到规则的样本列表。", objectSchema({ id, input: text, label: text }, ["id", "input"]), recordResult, "local_write"),
   // Removes one trial sample from the rule; another can be added again.
@@ -66,7 +66,7 @@ export const functionAuthoringActions = {
 export const functionContextActions = {
   history: define<Record<string, never>, { judgments: JudgmentRecord[] }>("history", "判断调用记录", "读取当前项目或个人范围内保存的判断结果；不包含其他项目的历史。", objectSchema({}, []), { type: "object", properties: { judgments: { type: "array", items: { type: "object", required: ["judgment_id", "subject", "outcome"] } } }, required: ["judgments"] }),
   targets: define<{ id: string }, { targets: readonly ActionSceneTarget[] }>("targets", "判断规则可配置位置", "读取消费方提供的真实配置位置、原绑定及修订号；不会创建规则或授予权限。", objectSchema({ id }, ["id"]), ACTION_SCENE_TARGETS_SCHEMA),
-  configure: define<{ id: string; scene_id: string; scene_version: number; provider_id: string; binding_id: string; expected_revision?: string | null; enabled: boolean }, { ok: true }>("configure", "配置判断使用位置", "在消费方提供的位置启用、替换或停用当前规则。可传原修订号核对，省略时以后写入的配置为准。", objectSchema({
+  configure: define<{ id: string; scene_id: string; scene_version: number; provider_id: string; binding_id: string; expected_revision?: string | null; enabled: boolean }, { ok: true }>("configure", "配置判断使用位置", "在消费方提供的位置启用、替换或停用当前规则；本机配置以后写入为准（D6）。", objectSchema({
     id, scene_id: id, scene_version: { type: "integer", minimum: 1 }, provider_id: id, binding_id: id, expected_revision: nullableText, enabled: { type: "boolean" },
   }, ["id", "scene_id", "scene_version", "provider_id", "binding_id", "enabled"]), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, "local_write"),
   catalog: define<Record<string, never>, { catalog: JudgmentRuleAuthoringCatalog }>("catalog", "判断规则可用场景", "读取当前调用者范围内的用途、对象与结果选项；不可用项带原因，目录不授予执行权限。", objectSchema({}, []), {

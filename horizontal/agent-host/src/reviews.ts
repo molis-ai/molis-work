@@ -1,13 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability, permissionScopeKey, subjectKeyOf,
-  type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision,
-  type PermissionGrantInput, type PermissionGrantQuery, type PermissionGrantRecord,
-  type PermissionRevokedEvent, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
+  type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
@@ -215,114 +213,6 @@ function onceGrantTarget(request: AgentReviewRequest): { scope: PermissionScope;
   };
 }
 
-/** Minimal UnifiedPermissionService fallback used only when bare unit tests instantiate AgentReviewQueue without a Host UPS. */
-function ephemeralReviewPermissions(now: () => Date): UnifiedPermissionService {
-  const grants = new Map<string, PermissionGrantRecord>();
-  const onceGrants = new Map<string, { scopeKey: string; subjectKey: string; capability: string; callId: string }>();
-  const listeners = new Set<(event: PermissionRevokedEvent) => void>();
-  const emit = (row: PermissionGrantRecord) => {
-    const event: PermissionRevokedEvent = {
-      grantId: row.grantId, scopeKey: permissionScopeKey(row.scope), subjectKey: row.subjectKey, capability: row.capability,
-    };
-    for (const listener of [...listeners]) { try { listener(event); } catch { /* ignore */ } }
-  };
-  const findSlot = (scopeKey: string, subjectKey: string, cap: string) => {
-    let allow: PermissionGrantRecord | undefined, deny: PermissionGrantRecord | undefined;
-    for (const row of grants.values()) {
-      if (permissionScopeKey(row.scope) === scopeKey && row.subjectKey === subjectKey && row.capability === cap) {
-        if (row.effect === "allow") allow = row;
-        else deny = row;
-      }
-    }
-    return { allow, deny };
-  };
-  return {
-    check(request: PermissionCheckRequest): PermissionDecision {
-      const scopeKey = permissionScopeKey(request.scope), subjectKey = subjectKeyOf(request.subject);
-      const slot = findSlot(scopeKey, subjectKey, request.capability);
-      if (slot.deny) return { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.explicit" };
-      if (slot.allow) return { verdict: "allow", grantId: slot.allow.grantId, via: "persistent_grant" };
-      if (request.once_grant_id && request.caller.call_id) {
-        const once = onceGrants.get(request.once_grant_id);
-        if (once && once.scopeKey === scopeKey && once.subjectKey === subjectKey && once.capability === request.capability && once.callId === request.caller.call_id) {
-          onceGrants.delete(request.once_grant_id);
-          return { verdict: "allow", grantId: request.once_grant_id, via: "once" };
-        }
-      }
-      return { verdict: "prompt", promptKey: `permissions.prompt.${request.effect}`, defaultLifespan: "permanent", allowedLifespans: ["permanent", "once"] };
-    },
-    async recordGrant(_caller: PermissionCaller, input: PermissionGrantInput) {
-      const lifespan = input.lifespan ?? "permanent", effect = input.effect ?? "allow";
-      if (lifespan === "once") {
-        if (!input.call_id) throw agentErrors.review_not_permitted("仅本次的授权要绑定原调用");
-        const grantId = randomUUID();
-        onceGrants.set(grantId, { scopeKey: permissionScopeKey(input.scope), subjectKey: input.subjectKey, capability: input.capability, callId: input.call_id });
-        return { grantId, lifespan };
-      }
-      const scopeKey = permissionScopeKey(input.scope), slot = findSlot(scopeKey, input.subjectKey, input.capability);
-      if (effect === "deny" && slot.allow) { grants.delete(slot.allow.grantId); emit(slot.allow); }
-      if (effect === "allow" && slot.deny) grants.delete(slot.deny.grantId);
-      const existing = effect === "allow" ? slot.allow : slot.deny;
-      if (existing) {
-        if (input.coverage !== undefined) grants.set(existing.grantId, { ...existing, coverage: input.coverage });
-        return { grantId: existing.grantId, lifespan };
-      }
-      const grantId = randomUUID();
-      grants.set(grantId, {
-        grantId, scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, effect,
-        origin: input.origin, createdAt: now().toISOString(),
-        ...(input.source ? { source: input.source } : {}),
-        ...(input.subjectLabel ? { subjectLabel: input.subjectLabel } : {}),
-        ...(input.coverage ? { coverage: input.coverage } : {}),
-      });
-      return { grantId, lifespan };
-    },
-    async patchToggle(_caller, input) {
-      const scopeKey = permissionScopeKey(input.scope), slot = findSlot(scopeKey, input.subjectKey, input.capability);
-      if (input.enabled) {
-        if (slot.deny) grants.delete(slot.deny.grantId);
-        if (!slot.allow) {
-          const grantId = randomUUID();
-          grants.set(grantId, { grantId, scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, effect: "allow", origin: "action_as_grant", source: "ui_toggle", createdAt: now().toISOString() });
-        }
-      } else if (slot.allow) {
-        grants.delete(slot.allow.grantId); emit(slot.allow);
-      }
-    },
-    async revoke(_caller, grantId) {
-      const row = grants.get(grantId);
-      if (!row) return;
-      grants.delete(grantId);
-      if (row.effect === "allow") emit(row);
-    },
-    async listGrants(_caller, query: PermissionGrantQuery) {
-      const items = [...grants.values()].filter(row =>
-        (query.scopeKey === undefined || permissionScopeKey(row.scope) === query.scopeKey)
-        && (query.subjectKey === undefined || row.subjectKey === query.subjectKey)
-        && (query.capabilityPrefix === undefined || row.capability.startsWith(query.capabilityPrefix))
-        && (query.effect === undefined || row.effect === query.effect));
-      return { items, next_cursor: null };
-    },
-    onRevoked(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    revocationSignal(filter, done) {
-      const controller = new AbortController();
-      const off = this.onRevoked(event => {
-        if ((filter.scopeKey === undefined || filter.scopeKey === event.scopeKey)
-          && (filter.subjectKey === undefined || filter.subjectKey === event.subjectKey)
-          && (filter.capability === undefined || filter.capability === event.capability)
-          && (filter.grantId === undefined || filter.grantId === event.grantId)) { off(); controller.abort(event); }
-      });
-      done?.addEventListener("abort", off, { once: true });
-      return controller.signal;
-    },
-    holdsService: () => false,
-    async recordActionGrant(caller, input) { return this.recordGrant(caller, { ...input, origin: "action_as_grant" }); },
-    async setDirectoryAccess() {},
-    directoryAccess() { return undefined; },
-    async setProjectTrustTier() {},
-  };
-}
-
 interface ReviewRow {
   request: AgentReviewRequest;
   receipt: AgentReviewReceipt;
@@ -390,12 +280,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   readonly #now: () => Date;
   #closed = false;
 
-  constructor(options: { now?: () => Date; decisions?: ReviewDecisionStore; permissions?: UnifiedPermissionService } = {}) {
+  constructor(options: { now?: () => Date; decisions?: ReviewDecisionStore; permissions: UnifiedPermissionService }) {
+    if (!options?.permissions) throw agentErrors.review_not_permitted("审查队列需要 UnifiedPermissionService，不能回退到私有内存副本");
     this.#now = options.now ?? (() => new Date());
     this.#decisionStore = options.decisions;
-    this.#permissions = options.permissions ?? ephemeralReviewPermissions(this.#now);
+    this.#permissions = options.permissions;
     this.#subscribeRevocations();
   }
+
+  /** The bound UnifiedPermissionService backing lasting grants, once grants, and C-09 revocations. */
+  get permissions(): UnifiedPermissionService { return this.#permissions; }
 
   /** Bound by the one Home execution owner; a queue without durable storage cannot accept decisions. */
   bindDecisionStore(store: ReviewDecisionStore): void { this.#decisionStore = store; }
@@ -1084,6 +978,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.effect_settled || row.receipt.effect_error !== null) return;
     if (row.receipt.effect_uncertain === reason) return;
+    row.receipt.effect_uncertain = reason;
+    if (!options?.restored) this.#notifySettlement(row);
+  }
+
+  /** SUP-04: undo a manual not-happened closure, returning the review to uncertain state without replaying the effect. */
+  reopenReconciliation(reviewId: string, reason: string, options?: { restored?: boolean }): void {
+    const row = this.#rows.get(reviewId);
+    if (!row || row.receipt.status !== "approved" || row.receipt.effect_settled || !row.receipt.reconciliation) return;
+    delete row.receipt.reconciliation;
+    row.receipt.effect_error = null;
     row.receipt.effect_uncertain = reason;
     if (!options?.restored) this.#notifySettlement(row);
   }

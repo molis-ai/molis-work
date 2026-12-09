@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 
 const run = promisify(execFile);
 
@@ -65,12 +66,12 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-/** The process boundary shared by the default picker and its real child-process regressions. */
-export async function runDirectoryPickerCommand(command: string, args: readonly string[], timeoutMs = 5 * 60_000, signal?: AbortSignal): Promise<DirectoryPickerCommandResult> {
+/** The process boundary shared by the default picker and its real child-process regressions. Waits until cancelled unless caller passes an explicit timeoutMs (D8). */
+export async function runDirectoryPickerCommand(command: string, args: readonly string[], timeoutMs?: number, signal?: AbortSignal): Promise<DirectoryPickerCommandResult> {
   try {
     const { stdout, stderr } = await run(command, args, {
-      encoding: "utf8", signal,
-      timeout: timeoutMs,
+      encoding: "utf8", signal, env: hostChildEnvironment(process.env), shell: false,
+      ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}),
       windowsHide: false,
     });
     return { stdout: text(stdout), stderr: text(stderr), code: 0 };

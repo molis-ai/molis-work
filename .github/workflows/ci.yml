@@ -182,6 +182,11 @@ jobs:
       - name: Guardrails
         run: node scripts/check-health-gates.mjs
 
+      # The syntax-tree rules in tooling/gates/lint/ci/biome.jsonc (no window dialogs, no legacy/compat/backfill names in shipping
+      # code). Each is absolute: no baseline, no count. The other Biome rules in the root biome.jsonc stay editor reminders.
+      - name: Lint rules that block
+        run: pnpm lint:ci
+
       - name: Download build outputs
         if: ${{ needs.build.result == 'success' }}
         uses: actions/download-artifact@v4
@@ -192,6 +197,11 @@ jobs:
       - name: Unpack build outputs
         if: ${{ needs.build.result == 'success' }}
         run: tar -xzf "$RUNNER_TEMP/dist/dist.tar.gz"
+
+      - name: Bubblewrap for Linux ExtensionHost isolation
+        if: ${{ needs.build.result == 'success' }}
+        uses: ./.github/actions/setup-linux-sandbox
+        timeout-minutes: 3
 
       - name: Test durations
         if: ${{ needs.build.result == 'success' }}
@@ -392,6 +402,9 @@ jobs:
 
       - name: Unpack build outputs
         run: tar -xzf "$RUNNER_TEMP/dist/dist.tar.gz"
+      - name: Bubblewrap for Linux ExtensionHost isolation
+        uses: ./.github/actions/setup-linux-sandbox
+        timeout-minutes: 3
       - name: Authentication and installation isolation
         run: |
           export MOLIS_AUTH_SOURCE="$GITHUB_WORKSPACE/.claude/auth-ci"
@@ -580,6 +593,10 @@ jobs:
       - name: Unpack build outputs
         run: tar -xzf "$RUNNER_TEMP/dist/dist.tar.gz"
 
+      - name: Bubblewrap for Linux ExtensionHost isolation
+        uses: ./.github/actions/setup-linux-sandbox
+        timeout-minutes: 3
+
       # User A4-2 (2026-12-08): hard Chrome preflight + --no-sandbox wrapper so browser security E2Es never silently skip on Linux.
       - name: Chrome for security browser tests
         run: |
@@ -752,6 +769,10 @@ jobs:
 
       - name: Unpack build outputs
         run: tar -xzf "$RUNNER_TEMP/dist/dist.tar.gz"
+
+      - name: Bubblewrap for Linux ExtensionHost isolation
+        uses: ./.github/actions/setup-linux-sandbox
+        timeout-minutes: 3
 
       # The browser smokes drive the Chrome that the ubuntu image has (the tests' own Chrome locator also looks at /usr/bin/google-chrome
       # on its own). The wrapper adds --no-sandbox, which a runner whose kernel restricts unprivileged user namespaces needs; the pages

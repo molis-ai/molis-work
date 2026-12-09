@@ -99,7 +99,6 @@ apps/local-host/tooling/     构建记录与 npm 发布包生成；调用 Local 
 apps/desktop/tooling/        macOS 构建、Runtime payload、安装与启动脚本
 apps/desktop/launchers/cli/main.ts              CLI 启动入口；命令归 apps/cli，装配归 Local Host
 apps/desktop/src-tauri/      macOS App 的 Cargo/Tauri 配置；Rust 入口在 apps/desktop/adapters/tauri
-examples/seed-demo.mts       调用产品 demo 生命周期的开发脚本
 docs/screenshots/            README 产品截图
 skills/molis-plugin-dev/     插件开发 Skill（随安装发布，不自动挂 Runtime）
 tests/goal-events-state.test.ts

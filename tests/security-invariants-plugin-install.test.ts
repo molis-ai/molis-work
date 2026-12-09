@@ -688,8 +688,8 @@ const methodPackage = (publisher: ReturnType<typeof packageAuthor>, options: { v
 // registered until the person confirms.
 test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares the complete installed text before confirmation", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor(), prefix = "😀".repeat(200);
-  const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
-  const base = { version: "1.1.0", methods: [shared(1), packageMethod("removed-method", "将被移除", "核对")], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" },
+  const shared = () => packageMethod("shared", "共享名称", "审阅");
+  const base = { version: "1.1.0", methods: [shared(), packageMethod("removed-method", "将被移除", "核对")], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" },
     roles: { reviewer: { name: "审阅角色", body: prefix + "旧尾部" }, leaving: { name: "将移除角色", body: "将移除的角色正文" } } };
   try {
     const first = methodPackage(publisher, base);
@@ -703,7 +703,7 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
     assert.deepEqual(await h.plugins(), []);
     await h.install(first);
     const installedDigest = (await h.plugins())[0]!.manifest_digest;
-    const next = methodPackage(publisher, { version: "1.2.0", methods: [shared(2), packageMethod("new-method", "新增方法", "整理")],
+    const next = methodPackage(publisher, { version: "1.2.0", methods: [shared(), packageMethod("new-method", "新增方法", "整理")],
       bodies: { "skills/shared/SKILL.md": prefix + "新尾部", "skills/new-method/SKILL.md": "<script>仅为文本</script>" },
       roles: { reviewer: { name: "审阅角色", body: prefix + "新尾部" }, joining: { name: "新增角色", body: "<b>仅为文本</b>" } } });
     const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: next }) as PluginInstallPreviewResult;
@@ -713,18 +713,18 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
     assert.deepEqual(preview.agent_prompts?.map(item => [item.prompt_id, item.title, item.change, item.excerpt]), [["reviewer", "审阅角色", "body_changed", prefix],
       ["joining", "新增角色", "added", "<b>仅为文本</b>"], ["leaving", "将移除角色", "removed", "将移除的角色正文"]]);
     assert.equal((await h.plugins())[0]!.manifest_digest, installedDigest, "preview keeps the installed content");
-    const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.version, item.source.kind === "plugin" && item.source.plugin_id]);
-    assert.deepEqual(offered(), [["shared", 1, PACKAGE_PLUGIN_ID], ["removed-method", 1, PACKAGE_PLUGIN_ID]]);
+    const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.source.kind === "plugin" && item.source.plugin_id]);
+    assert.deepEqual(offered(), [["shared", PACKAGE_PLUGIN_ID], ["removed-method", PACKAGE_PLUGIN_ID]]);
     const roles = () => homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
     const roleBodies = () => roles().map(role => [role.role_id, role.name, role.source.kind === "plugin" && role.source.plugin_id,
       homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]);
     assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "旧尾部"], ["leaving", "将移除角色", PACKAGE_PLUGIN_ID, "将移除的角色正文"]], "the preview keeps the installed roles");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
     assert.notEqual((await h.plugins())[0]!.manifest_digest, installedDigest, "the confirmed replacement is what is installed");
-    assert.deepEqual(offered(), [["shared", 2, PACKAGE_PLUGIN_ID], ["new-method", 1, PACKAGE_PLUGIN_ID]]);
+    assert.deepEqual(offered(), [["shared", PACKAGE_PLUGIN_ID], ["new-method", PACKAGE_PLUGIN_ID]]);
     const upgraded = [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "新尾部"], ["joining", "新增角色", PACKAGE_PLUGIN_ID, "<b>仅为文本</b>"]];
     assert.deepEqual(roleBodies(), upgraded);
-    await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", broken: true, methods: [shared(3)], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
+    await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", broken: true, methods: [shared()], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
     // SLIM-14 (Decision 70): no automatic rollback engine; a failed broken replacement exposes none of the failed package's methods or roles.
     assert.deepEqual(offered(), [], "a failed replacement exposes no broken methods");
     assert.deepEqual(roleBodies(), [], "a failed replacement exposes no broken roles");
@@ -748,23 +748,23 @@ test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and start
 // D0246/D0247: signed text comparison is independent of OS process isolation.
 test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on every platform", async () => {
   const h = await harness(), publisher = packageAuthor(), prefix = "😀".repeat(200);
-  const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
+  const shared = () => packageMethod("shared", "共享名称", "审阅");
   try {
-    const first = methodPackage(publisher, { version: "1.1.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" }, roles: { reviewer: { name: "审阅角色", body: prefix + "旧尾部" } } });
+    const first = methodPackage(publisher, { version: "1.1.0", methods: [shared()], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" }, roles: { reviewer: { name: "审阅角色", body: prefix + "旧尾部" } } });
     const initial = await h.service.preview({ bundle: first }, who);
     assert.equal(initial.skills![0]!.excerpt, prefix);
     assert.equal(initial.agent_prompts![0]!.excerpt, prefix);
     assert.equal(await confirmIn(h.service)(first), "installed");
     h.projectRecords.push({ ...installRecord(readCodePackage(first.payload).manifest), package_digest: pluginPackageDigest(parsePluginPackage(first).payload) });
     const installedDigest = h.projectRecords[0]!.package_digest;
-    const next = methodPackage(publisher, { version: "1.2.0", methods: [shared(2)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" },
+    const next = methodPackage(publisher, { version: "1.2.0", methods: [shared()], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" },
       roles: { reviewer: { name: "审阅角色", body: prefix + "新尾部" } } });
     const preview = await h.service.preview({ bundle: next }, who);
     assert.equal(preview.skills![0]!.excerpt, prefix);
     assert.equal(preview.skills![0]!.change, "body_changed", "the whole body is compared, not the excerpt");
     assert.deepEqual([preview.agent_prompts![0]!.excerpt, preview.agent_prompts![0]!.change], [prefix, "body_changed"], "a role's whole prompt is compared, not the excerpt");
     // Decision 70 / P1-16: Skills are versionless; changing a Skill body without bumping version previews cleanly as `body_changed` without installing.
-    const sameVersion = methodPackage(publisher, { version: "1.2.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
+    const sameVersion = methodPackage(publisher, { version: "1.2.0", methods: [shared()], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
     const versionlessPreview = await h.service.preview({ bundle: sameVersion }, who);
     assert.equal(versionlessPreview.skills![0]!.change, "body_changed");
     assert.equal(h.projectRecords[0]!.package_digest, installedDigest, "preview does not install");
@@ -836,19 +836,28 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-// S-extension-host-isolation: macOS confines the ExtensionHost with Seatbelt + Node `--permission`, and Linux (User 2026-12-06 Approval #19)
-// confines it with Node `--permission` + `--no-addons` + empty env; every other platform (e.g. `win32`) fails closed with
-// `extension_host.unsupported_platform` so no code package is installed or started.
-test("SEC: on unsupported platforms a code package is refused with extension_host.unsupported_platform, while linux uses confined Node args", async t => {
+// S-extension-host-isolation: macOS confines the ExtensionHost with Seatbelt + Node `--permission`, and Linux (User 2026-12-08 approval,
+// superseding 2026-12-06 #19) fails closed (`extension_host.runtime_unavailable`) without `bwrap`/`unshare` isolation; every other platform
+// (e.g. `win32`) fails closed with `extension_host.unsupported_platform` so no code package is installed or started.
+test("SEC: on unsupported platforms a code package is refused with extension_host.unsupported_platform, while linux requires OS isolation and confined Node args", async t => {
   const h = await installedPackageHost();
   t.after(h.close);
+  const actualPlatform = process.platform;
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { ...platform, value: "linux" });
   try {
-    const linuxLaunch = await extensionHostLaunch(extensionHostCodeRoots(h.home));
-    assert.ok(linuxLaunch.args.includes("--permission"), "linux launch enables Node --permission");
-    assert.ok(linuxLaunch.args.includes("--no-addons"), "linux launch disables native addons");
-    assert.ok(linuxLaunch.args.some(arg => arg.startsWith("--allow-fs-read=")), "linux launch restricts reads to code roots");
+    if (actualPlatform === "linux") {
+      const linuxLaunch = await extensionHostLaunch(extensionHostCodeRoots(h.home));
+      assert.ok(linuxLaunch.command.endsWith("/bwrap") || linuxLaunch.command.endsWith("/unshare"), `linux launch must use OS sandbox, got ${linuxLaunch.command}`);
+      assert.ok(linuxLaunch.args.includes("--unshare-net") || linuxLaunch.args.includes("-rn"), "linux launch isolates network namespace");
+      assert.ok(linuxLaunch.args.includes("--permission"), "linux launch enables Node --permission");
+      assert.ok(linuxLaunch.args.includes("--no-addons"), "linux launch disables native addons");
+      assert.ok(linuxLaunch.args.some(arg => arg.startsWith("--allow-fs-read=")), "linux launch restricts reads to code roots");
+    } else {
+      // Off Linux, neither bwrap nor unshare exists: default tier fails closed instead of downgrading to unconfined network.
+      await assert.rejects(extensionHostLaunch(extensionHostCodeRoots(h.home)), refused("extension_host.runtime_unavailable"));
+      await assert.rejects(extensionHostLaunch(extensionHostCodeRoots(h.home), undefined, { localAccess: { files: true }, home: h.home }), refused("extension_host.runtime_unavailable"));
+    }
   } finally { Object.defineProperty(process, "platform", platform); }
   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   try {

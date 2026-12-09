@@ -22,6 +22,8 @@ interface MessageSessions {
   overlapping(sessionId: string): Promise<string[]>;
   /** Load a session's index into this process, so the synchronous reach check below can read it. */
   load(sessionId: string): Promise<void>;
+  /** Synchronously recheck that the originating run's caller/plugin is still authorized before `session-send` (`C-09`). */
+  assertAuthority?(runId: string): void;
 }
 
 function sameMessageOwner(a: MessageSessionOwner, b: MessageSessionOwner): boolean {
@@ -68,6 +70,11 @@ function prepareSessionSend(runtime: Runtime, sessions: MessageSessions, hook: s
   runtime.hooks.register({ id: hook, event: "tool-before", blocking: true, handler: async context => {
     if (context.toolName !== "session-send" || !context.origin?.session) return { kind: "allow" };
     const deny = (why: string) => ({ kind: "deny" as const, why });
+    if (context.origin.run && sessions.assertAuthority) {
+      try { sessions.assertAuthority(context.origin.run); } catch (error) {
+        return deny(error instanceof Error ? error.message : "原轮次授权已失效");
+      }
+    }
     const input = context.input as { to?: unknown; recipients?: unknown; kind?: unknown } | undefined;
     await sessions.load(context.origin.session);
     if (input?.to === "overlapping" || Array.isArray(input?.recipients)) {

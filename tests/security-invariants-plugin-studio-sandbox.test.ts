@@ -102,7 +102,7 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     const draft = await drafts.create("Probe");
     const folders = drafts.folders(draft.build_uuid);
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({
-      plugin_uuid: draft.plugin_uuid, version: "0.1.0", name: "Probe", kind: "app", publisher: { publisher_id: "studio", signature: "studio-draft" },
+      plugin_uuid: draft.plugin_uuid, name: "Probe", kind: "app", publisher: { publisher_id: "studio", signature: "studio-draft" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: "ui:register", reason: "views" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } }));
     writeFileSync(join(folders.draft, "src/index.ts"), `export default { start(context: any) { return { kind: "app", views: [], actions: [

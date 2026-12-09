@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
-import {parseSpaceSyncPolicy} from "@molis-ai/molis-work-module-sync-replication";
+import {parseSpaceSyncPolicy,parseSyncRound} from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import {pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -103,6 +103,20 @@ test("BLIND-11 policy wire format belongs to a space, ignores unknown fields and
   assert.deepEqual(parseSpaceSyncPolicy({ ...policy, selections: [{ ...selection, cascade_children: true }] }, "space_a").selections, [{ ...selection, cascade_children: true }]);
   assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [{ ...selection, cascade_children: "yes" }] }, "space_a"), hasCode("sync.invalid"));
   assert.throws(() => parseSpaceSyncPolicy({ ...policy, revision: -1 }, "space_a"), hasCode("sync.invalid"));
+
+  // P1-09 (native-01 / data-11): parseSyncRound ignores unknown extra keys on top-level summary and each head entry.
+  const ns = JSON.stringify([selection.plugin_uuid, selection.collection_id]);
+  const round = parseSyncRound({
+    format: 2,
+    serverHint: "newer-worker",
+    policy: { ...policy, note: "future-policy-note", selections: [{ ...selection, future: { v: 1 } }] },
+    quota: { limitBytes: 1000, usedBytes: 10, plan: "pro" },
+    heads: [{ namespace: ns, revision: 7, etag: "w/7" }],
+  }, "space_a");
+  assert.equal(round.heads.get(ns), 7);
+  assert.equal((round.rawPolicy as Record<string, unknown>).note, "future-policy-note");
+  assert.deepEqual(((round.rawPolicy.selections as Array<Record<string, unknown>>)[0] as Record<string, unknown>).future, { v: 1 });
+  assert.throws(() => parseSyncRound({ format: 1, policy, quota: { limitBytes: 1000, usedBytes: 0 } }, "space_a"), hasCode("sync.invalid"));
 });
 
 // Each delivery goes through the real Host-owned incremental journal; business readers use independent connections.

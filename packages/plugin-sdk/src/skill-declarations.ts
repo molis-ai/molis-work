@@ -20,7 +20,7 @@ const RESOURCE_ROLES = Object.keys(SKILL_RESOURCE_FOLDERS) as Array<keyof typeof
 const METHODS_ONLY = ["applies_to", "user_invocable", "argument_hint", "native_only_reason", "locales"] as const;
 /** Every key a method in Manifest `methods` may write; any other is refused by name, so a packaged method carries nothing unread (S-105). */
 const METHOD_KEYS: ReadonlySet<string> = new Set<keyof PluginMethodDeclaration>([
-  "skill_id", "version", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable",
+  "skill_id", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable",
   "argument_hint", "native_only_reason", "body", "locales", "resources", "connector_categories",
 ]);
 
@@ -68,7 +68,7 @@ export function packagePathProblem(path: unknown): string | null {
 }
 
 /**
- * A Plugin's methods for other Agents (Manifest `methods`): each a declared, versioned Skill for business work, saying when to pick it
+ * A Plugin's methods for other Agents (Manifest `methods`): each a declared, versionless Skill for business work, saying when to pick it
  * (`description`) and which built-in Agent may (`applies_to`). Both are required here and in no other place (SKP-08, SKC-03).
  */
 export function inspectSkillDeclarations(methods: unknown): PluginDeclarationProblem[] {
@@ -80,7 +80,7 @@ export function inspectSkillDeclarations(methods: unknown): PluginDeclarationPro
     const skill_id = method.skill_id;
     if (seen.has(skill_id)) problems.push({ skill_id, reason: `方法重复：${skill_id}` });
     seen.add(skill_id);
-    if (typeof method.name !== "string" || !method.name.trim() || method.name.length > 80) problems.push({ skill_id, reason: `方法 ${skill_id} 需要名称（80 字以内）` });
+    if (typeof method.name !== "string" || !method.name.trim()) problems.push({ skill_id, reason: `方法 ${skill_id} 需要名称` });
     if (typeof method.summary !== "string" || !method.summary.trim() || method.summary.length > 300) problems.push({ skill_id, reason: `方法 ${skill_id} 需要适用说明（300 字以内）` });
     if (!Array.isArray(method.tools) || method.tools.some(tool => !(SKILL_TOOLS as readonly string[]).includes(tool))) {
       problems.push({ skill_id, reason: `方法 ${skill_id} 只能使用业务工具：${SKILL_TOOLS.join("、")}` });
@@ -106,14 +106,14 @@ export function skillFieldProblems(skill: AgentSkillDeclaration, where: Where): 
   } else {
     if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`的 applies_to 只能是 ${APPLIES_TO_WORDS}`);
     if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("的 user_invocable 只能是布尔值");
-    if (skill.argument_hint !== undefined && !boundedText(skill.argument_hint, SKILL_LIMITS.argumentHintChars)) say(`的 argument_hint 限 1～${SKILL_LIMITS.argumentHintChars} 字`);
+    if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("的 argument_hint 不能为空");
     if (skill.locales !== undefined && (!Array.isArray(skill.locales) || !skill.locales.length || skill.locales.some(locale => typeof locale !== "string" || !LOCALE_TAG.test(locale))
       || new Set(skill.locales).size !== skill.locales.length)) say("的 locales 必须是不重复的语言标记（如 en），只列译文");
   }
   if (skill.native_only_reason !== undefined && !boundedText(skill.native_only_reason, 512)) say("的 native_only_reason 限 1～512 字");
-  if (skill.description !== undefined && !boundedText(skill.description, SKILL_LIMITS.descriptionChars)) say(`的 description 限 1～${SKILL_LIMITS.descriptionChars} 字`);
+  if (skill.description !== undefined && (typeof skill.description !== "string" || !skill.description.trim())) say("的 description 不能为空");
   for (const key of ["when_to_use", "when_not_to_use"] as const) {
-    if (skill[key] !== undefined && !boundedText(skill[key], SKILL_LIMITS.whenChars)) say(`的 ${key} 限 1～${SKILL_LIMITS.whenChars} 字`);
+    if (skill[key] !== undefined && (typeof skill[key] !== "string" || !skill[key].trim())) say(`的 ${key} 不能为空`);
   }
   if (skill.body !== undefined && skill.body !== skillBodyPath(skill_id)) say(`的正文必须在 ${skillBodyPath(skill_id)}`, typeof skill.body === "string" ? skill.body : undefined);
   for (const reason of connectorCategoryProblems(skill.connector_categories)) say(reason);

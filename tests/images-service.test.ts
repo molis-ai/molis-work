@@ -219,15 +219,19 @@ for (const position of ["before-create", "after-create"] as const) {
   });
 }
 
-test("W5-01-IMGPORT-02: the bounded Host timeout records one failure and never retries", async t => {
-  const entered = Promise.withResolvers<void>();
-  const f = await imageRuntimeFixture(t, { respond: () => { entered.resolve(); } }), { connection } = await f.connection();
+test("W5-01-IMGPORT-02 D8: image generation has no 180s wall-clock cutoff and keeps paid images arriving after 200s without retrying", async t => {
+  const response = Promise.withResolvers<ServerResponse>();
+  const f = await imageRuntimeFixture(t, { respond: (_input, res) => { response.resolve(res); } }), { connection } = await f.connection();
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const client = f.client(), input = { request_id: "timeout", connection_id: connection.id, prompt: "一次等待" };
-  const { job } = await client.invoke(actions.start, input); await entered.promise;
-  t.mock.timers.tick(180_000); t.mock.timers.reset();
+  const client = f.client(), input = { request_id: "slow-image", connection_id: connection.id, prompt: "一次等待" };
+  const { job } = await client.invoke(actions.start, input);
+  const res = await response.promise;
+  // Advance past the former 180s IMAGE_TIMEOUT_MS — job remains running and is not killed by a Host wall clock.
+  t.mock.timers.tick(200_000); t.mock.timers.reset();
+  assert.equal((await client.invoke(actions.get, { id: job.id })).job.status, "running");
+  imageReply(res);
   const result = await imageTerminal(client, job.id);
-  assert.equal(result.status, "failed"); assert.match(result.error, /180 秒/); assert.match(result.error, /计费/);
+  assert.equal(result.status, "succeeded"); assert.equal(result.images.length, 1);
   assert.equal((await client.invoke(actions.start, input)).job.id, job.id); assert.equal(f.calls.length, 1);
 });
 
@@ -250,13 +254,13 @@ test("RAC-329 a caller without images:files:write can read and list but can neit
 });
 
 // T-212 (MISC 「T-208 起草」): the checks Images makes itself count characters, the unit the action schemas' maxLength counts, not UTF-16 units.
-// WIDE (U+1F7E2) is one character and two units. The edges: prompt 32000, request id 128, size 64, connection name 100.
+// WIDE (U+1F7E2) is one character and two units. Only ids carry an edge (request id 128); what the person writes has none (decision 91).
 const WIDE = "\u{1F7E2}";
 
-for (const count of [16_001, 32_000]) {
-  test(`RAC-2115 a prompt of ${count} two-unit characters (${count * 2} units) is started, kept whole and sent to the provider`, async t => {
+for (const count of [16_001, 40_000]) {
+  test(`RAC-2115 a prompt of ${count} two-unit characters (${count * 2} units) over several lines is started, kept whole and sent to the provider`, async t => {
     const f = await imageRuntimeFixture(t), client = f.client(), { connection } = await f.connection();
-    const prompt = WIDE.repeat(count);
+    const prompt = "第一行\n" + WIDE.repeat(count) + "\n  缩进的最后一行";
     const { job } = await client.invoke(actions.start, { request_id: `wide-prompt-${count}`, connection_id: connection.id, prompt });
     assert.ok(job.prompt === prompt, "the job keeps the whole prompt");
     const done = await imageTerminal(client, job.id);
@@ -276,35 +280,28 @@ test("RAC-2116 a request id of 128 two-unit characters is accepted and still ded
   assert.equal(f.calls.length, 1, "the same submission did not call the provider again");
 });
 
-test("RAC-2117 the limits Images checks itself count characters: a size of 64 two-unit characters and a service name of 100 are accepted, one more is refused", async t => {
+test("RAC-2117 decision 91: a size and a service name the person writes are taken whole, however long", async t => {
   const f = await imageRuntimeFixture(t), client = f.client(), { connection } = await f.connection();
-  const start = (request_id: string, size: string) => client.invoke(actions.start, { request_id, connection_id: connection.id, prompt: "尺寸边界", size });
-  const { job } = await start("size-64", WIDE.repeat(64));
-  assert.ok(job.size === WIDE.repeat(64), "the job keeps the whole size");
+  const { job } = await client.invoke(actions.start, { request_id: "size-long", connection_id: connection.id, prompt: "尺寸", size: WIDE.repeat(500) });
+  assert.ok(job.size === WIDE.repeat(500), "the job keeps the whole size");
   await imageTerminal(client, job.id); // Only admission is under test here; what the vendor does with such a size is not.
-  await assert.rejects(start("size-65", WIDE.repeat(65)), { code: "images.invalid", message: /最多 64 个字符/ });
-  const named = await f.client(null).invoke(actions.saveConnection, { ...f.input, name: WIDE.repeat(100) });
-  assert.ok(named.connection.name === WIDE.repeat(100), "the saved service keeps the whole name");
-  await assert.rejects(f.client(null).invoke(actions.saveConnection, { ...f.input, name: WIDE.repeat(101) }), { code: "images.invalid", message: /最多 100 个字符/ });
+  const named = await f.client(null).invoke(actions.saveConnection, { ...f.input, name: WIDE.repeat(1000) });
+  assert.ok(named.connection.name === WIDE.repeat(1000), "the saved service keeps the whole name");
 });
 
-test("RAC-2118 ordinary text keeps its edges: 64 characters of size pass, 65 are refused, padding is trimmed before counting, blank is refused", async t => {
+test("RAC-2118 ordinary text keeps its edges: padding is trimmed, an empty size means none, a blank one is refused", async t => {
   const f = await imageRuntimeFixture(t), client = f.client(), { connection } = await f.connection();
   const start = (request_id: string, size: string) => client.invoke(actions.start, { request_id, connection_id: connection.id, prompt: "普通边界", size });
-  const edge = await start("plain-64", "a".repeat(64));
-  assert.equal(edge.job.size, "a".repeat(64)); await imageTerminal(client, edge.job.id);
   const padded = await start("plain-padded", `  ${"a".repeat(64)}\n`);
-  assert.equal(padded.job.size, "a".repeat(64), "the check and the stored size are of the trimmed text"); await imageTerminal(client, padded.job.id);
+  assert.equal(padded.job.size, "a".repeat(64), "the stored size is the trimmed text"); await imageTerminal(client, padded.job.id);
   const none = await start("plain-empty", "");
   assert.equal(none.job.size, "", "an empty size means no size"); await imageTerminal(client, none.job.id);
-  await assert.rejects(start("plain-65", "a".repeat(65)), { code: "images.invalid", message: /最多 64 个字符/ });
   await assert.rejects(start("plain-blank", "   "), { code: "images.invalid", message: /尺寸不能为空/ });
 });
 
-test("RAC-2119 the action schema stays the outer gate: one character past its maximum is refused before Images is reached", async t => {
+test("RAC-2119 the action schema stays the outer gate for ids: a request id past its maximum is refused before Images is reached", async t => {
   const f = await imageRuntimeFixture(t), client = f.client(), { connection } = await f.connection();
   const input = { request_id: "past-schema", connection_id: connection.id, prompt: "界限" };
-  await assert.rejects(client.invoke(actions.start, { ...input, prompt: WIDE.repeat(32_001) }), { code: "actions.input_invalid" });
   await assert.rejects(client.invoke(actions.start, { ...input, request_id: WIDE.repeat(129) }), { code: "actions.input_invalid" });
   assert.deepEqual(await client.invoke(actions.list, {}), { items: [], next_cursor: null }); assert.equal(f.calls.length, 0);
 });

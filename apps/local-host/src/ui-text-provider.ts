@@ -272,12 +272,3 @@ export function projectTextPacks(reader: PluginTextReader, locale: string, decla
   const fallback = messages(baseline, requested);
   return [...(Object.keys(fallback).length ? [{ ...baseline, messages: fallback }] : []), { ...requested, messages: messages(requested) }];
 }
-
-/** An installed worker can see its own release and the public common words. The trusted broker supplies its locale. */
-export function sandboxTextPacks(own: PluginLocaleReader | null | undefined): (locale: string) => readonly UiProjectedLocalePack[] {
-  return locale => {
-    installHostUiText();
-    const shared = pluginTextForOwner("workbench");
-    return [...(own ? projectTextPacks(own, locale, own.available.includes(locale)) : []), ...(shared ? projectTextPacks(shared, locale, true, true) : [])];
-  };
-}

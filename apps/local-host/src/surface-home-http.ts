@@ -2,9 +2,9 @@ import { webSurfaceSession } from "./web-sessions.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { homeLayoutActions, SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { homeLayoutActions, SURFACES_PROVIDER_ID, type HomeBlock, type HomeCustomPageAsset, type HomeLayout, type HomeLayoutState, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { actionErrorResponse, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
+import { createHomeCustomPages, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { assertStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import { hasStoredPackage } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
@@ -259,7 +259,24 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
               : pluginInstallRecords(runtime.store.db).get(installation.install_id) }) : undefined;
           // A whole read carries the person's layout; a slice changes one plugin's rows and keeps the layout the page already has.
           const layout = intent.slice ? undefined : await layoutCall<Record<string, never>>(homeLayoutActions.read, {}).catch(error => { words?.release(); throw error; });
-          try { deliverCurrent({ ...display, ...(words?.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout } : {}) }); }
+          const customBlocks = layout?.layout?.blocks.filter((block): block is Extract<HomeBlock, { kind: "custom_page" }> => block.kind === "custom_page" && !block.hidden) ?? [];
+          let customPages: Record<string, HomeCustomPageAsset> | undefined;
+          if (customBlocks.length) {
+            const hasTable = runtime.store.db.prepare<[], { ok: number }>(
+              "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'home_custom_pages'",
+            ).get();
+            if (hasTable) {
+              const store = createHomeCustomPages(runtime.store.db, caller);
+              const found: Record<string, HomeCustomPageAsset> = {};
+              for (const block of customBlocks) {
+                if (Object.hasOwn(found, block.asset_id)) continue;
+                const asset = store.read(block.asset_id);
+                if (asset) found[block.asset_id] = asset;
+              }
+              if (Object.keys(found).length) customPages = found;
+            }
+          }
+          try { deliverCurrent({ ...display, ...(words?.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout } : {}), ...(customPages ? { custom_pages: customPages } : {}) }); }
           catch (error) { words?.release(); throw error; }
         } else if (intent.kind === "correct") {
           deliverCurrent(await correctSurfacePosition(sample, context, { kind: "home" }, sample.description.groups, intent.correction,

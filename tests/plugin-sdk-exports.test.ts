@@ -3,6 +3,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  assertJsonMatches,
+  collectPagesSync,
+  finishCursorPage,
+  manifestAdvisories,
+  pageByKey,
+  parsePluginManifest,
+} from "@molis-ai/molis-work-plugin-sdk";
 
 // specs/archive/repository-anti-corruption W2-03 (§4.10): a plugin author builds with the helpers the contracts define (`define…Action`,
 // `bind…Handler`, `with…`), and gets them from the plugin SDK. The reminders, fragment offers and 成果库 helpers were
@@ -163,4 +171,59 @@ test("workbench i18n imports the SDK's escapeHtml instead of keeping a local esc
   const source = readFileSync(new URL("../apps/workbench/src/i18n.ts", import.meta.url), "utf8");
   assert.match(source, /import \{[^}]*\bescapeHtml\b[^}]*\} from "@molis-ai\/molis-work-plugin-sdk\/ui";/);
   assert.doesNotMatch(source, /function escapeAttr/, "i18n.ts must not duplicate HTML escaping");
+});
+
+test("SLIM-01 non-interference and Opt-In Manifest decoupling: Postel schema, refresh bounds, evolution advisories, and cursor pagination primitives", () => {
+  const openSchema = { type: "object" as const, required: ["id"], properties: { id: { type: "string" as const } } };
+  const closedSchema = { ...openSchema, additionalProperties: false as const };
+  const failSchema = (_kind: "invalid_json" | "invalid_schema" | "schema_mismatch", reason: string): never => { throw new Error(reason); };
+  assert.doesNotThrow(() => assertJsonMatches(openSchema, { id: "1", future_field: 42 }, failSchema));
+  assert.throws(() => assertJsonMatches(closedSchema, { id: "1", future_field: 42 }, failSchema), /unexpected property future_field/);
+
+  const baseManifest = {
+    plugin_uuid: "33333333-3333-4333-8333-333333333333",
+    name: "Opt-In Decoupled Plugin",
+    kind: "app",
+    publisher: { publisher_id: "local" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+  };
+  const minimal = parsePluginManifest(baseManifest);
+  assert.equal(minimal.home, undefined, "plugin without S01..S22 opt-in participates in zero home/overview slots");
+  assert.equal("version" in minimal, false, "unified manifests remain versionless");
+
+  for (const badInterval of [0, -100, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    const parsed = parsePluginManifest({
+      ...baseManifest,
+      home: { refresh: { interval_ms: badInterval } },
+    });
+    assert.equal(parsed.home?.refresh?.interval_ms, undefined);
+  }
+  const clamped = parsePluginManifest({ ...baseManifest, home: { refresh: { interval_ms: 9_999_999_999 } } });
+  assert.equal(clamped.home?.refresh?.interval_ms, 2 ** 31 - 1);
+
+  const evoNotes = manifestAdvisories({
+    ...baseManifest,
+    ui: { contributions: [], locales: { default: "en", available: ["en"], future_flag: true } },
+  });
+  const evo = evoNotes.find(note => note.code === "unknown-evolution-field" && note.path === "ui.locales.future_flag");
+  assert.ok(evo, "unknown evolution field advisory emitted without blocking parse");
+  assert.equal(evo.message.key, "common.plugin-manifest.unknown-field");
+
+  const all = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+  const p1 = pageByKey(all, { page_size: 2 }, 20, item => item.id, "reader", ["demo"]);
+  assert.deepEqual(p1.items.map(item => item.id), ["a", "b"]);
+  assert.ok(p1.next_cursor);
+  const remaining = all.filter(item => item.id !== "b");
+  const p2 = pageByKey(remaining, { page_size: 2, cursor: p1.next_cursor! }, 20, item => item.id, "reader", ["demo"]);
+  assert.deepEqual(p2.items.map(item => item.id), ["c", "d"]);
+  assert.equal(p2.next_cursor, null);
+  assert.throws(() => pageByKey(all, { page_size: 0 }, 20, item => item.id, "reader", ["demo"]), { code: "actions.input_invalid" });
+
+  assert.equal(finishCursorPage([1, 2, 3], 2, x => String(x)).items.length, 2);
+  assert.equal(finishCursorPage([1, 2], 2, x => String(x)).next_cursor, null);
+  assert.throws(() => collectPagesSync(cursor => ({ items: [1], next_cursor: cursor ?? "same" })), /cursor|loop|repeat|循环/i);
 });

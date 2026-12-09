@@ -121,6 +121,14 @@ export const SESSIONS_SUGGEST = defineInstructionPrompt({
   ...promptBody("sessions.attribution.suggest"),
 });
 
+/** Project automation suggestions ask whether each available skill or role fits what the project's folders show (specs/automation-recommender §7). English only. */
+export const AUTOMATION_FIT = defineInstructionPrompt({
+  owner_id: "system:automation", prompt_id: "automation.fit", version: 1, title: "判断技能和角色是否适合项目",
+  purpose: "查看项目自动化建议时，按项目目录里读到的线索判断每个可用技能或角色是否适合这个项目，并用一句话说明理由；只出建议，由用户决定是否启用",
+  used_by: [{ key: "workbench.agent-automation-prompt.automation-fit.used-by-1", fallback: "项目自动化建议" }],
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "automation.fit", [], file => readFileSync(file, "utf8")),
+});
+
 /** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): protected English prompt that cannot be overridden. */
 export const COMPUTER_OWNER = "system:computer";
 export const COMPUTER_ACTION_RISK = defineInstructionPrompt({

@@ -1,3 +1,4 @@
+import { restrictTeamReplicaQueues } from './team-replica-queue.js';
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -47,7 +48,9 @@ export function openHomeSqliteDatabase(
     db.exec(`PRAGMA foreign_keys = ${options.foreignKeys === false ? "OFF" : "ON"};`);
     db.exec(`PRAGMA synchronous = ${synchronous};`);
     initialize?.(db);
-    bindDatabaseSpace(db, ensureStorageSpace(homeDirectory));
+    const space = ensureStorageSpace(homeDirectory);
+    bindDatabaseSpace(db, space);
+    if (space.kind === 'team') restrictTeamReplicaQueues(db);
     if (options.journalMode === "wal") {
       db.exec("PRAGMA journal_mode = WAL;");
     } else if (options.journalMode === "delete") {

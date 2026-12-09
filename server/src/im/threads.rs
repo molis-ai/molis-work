@@ -13,6 +13,7 @@ fn optional_id(v: &Value, key: &str) -> ApiResult<JsValue> {
 // The INSERT statements use the same key so a lost response can be replayed safely.
 pub(super) async fn send(
     db: &D1Database,
+    guard: D1PreparedStatement,
     room: &str,
     user: &User,
     v: &Value,
@@ -26,7 +27,7 @@ pub(super) async fn send(
     let digest =
         crate::digest::checksum(json!([room, user.id, key]).to_string().as_bytes()).await?;
     let id = format!("m{digest}");
-    let mut batch = vec![access::project_guard(db, room)?];
+    let mut batch = vec![guard];
     let thread = if new_thread {
         let title = string(v, "title", 200)?;
         let thread = format!("t{digest}");

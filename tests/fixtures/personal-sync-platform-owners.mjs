@@ -29,7 +29,7 @@ const noop = () => {};
 const slot = {kind:'home'};
 const prompt = ASSISTANT_PLUGIN_ID + '/assistant-base';
 
-function blueprint(name) {
+export function blueprint(name) {
   const title = {literal:name};
   return {
     title, purpose:{audience:title, work:title, inputs:title, outputs:title, first_result:title},

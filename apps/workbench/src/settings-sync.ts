@@ -378,6 +378,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       const identity=root.querySelector('[data-sync-identity]');identity.style.overflowWrap='anywhere';
       identity.textContent=data.available?readText("workbench.settings-sync.space-space-device-device",{space:[document.querySelector('[data-personal-name]')?.textContent?.trim(),data.policy.spaceId].filter(Boolean).join(' · '),device:data.device_label||readText("workbench.settings-sections.this-device")}):'';
       root.querySelector('[data-sync-login]').hidden=data.loginRequired!==true;
+      root.querySelector('[data-sync-copy-local]').textContent=readText(data.teamCopy?'workbench.settings-sync.copy-to-team':'workbench.settings-sync.copy-local-projects');
       state=data;form.hidden=!data.available;status.classList.remove('mw-loading');
       root.querySelector('[data-sync-tools]').hidden=!data.available;root.querySelector('[data-sync-projects]').hidden=!data.available;
       if(!data.available){listSnapshot=null;structure=null;conflictGroups.clear();fields.replaceChildren();status.textContent=data.loginRequired?readText("workbench.settings-sync.local-sign-in"):data.reason;root.querySelector('[data-sync-conflicts]').replaceChildren();root.querySelector('[data-sync-history]').replaceChildren();return;}
@@ -521,7 +522,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       }catch(failure){error.hidden=false;error.textContent=failure.message;}
     });
     const copyNotes=(body,res)=>{
-      body.append(node('p','settings-muted',readText("workbench.settings-sync.copy-stays")));
+      body.append(node('p','settings-muted',readText(state?.teamCopy?'workbench.settings-sync.team-copy-stays':'workbench.settings-sync.copy-stays')));
       body.append(node('p','settings-muted',readText("workbench.settings-sync.copy-decisions")));
       if(res.unsupportedPlugins.length){
         body.append(node('p','',readText("workbench.settings-sync.copy-unsupported")));
@@ -531,11 +532,12 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     const quantity=number=>({kind:'number',number});
     root.querySelector('[data-sync-copy-local]').addEventListener('click',async()=>{
       try{
+        const title=state?.teamCopy?"workbench.settings-sync.copy-to-team":"workbench.settings-sync.copy-local-projects";
         const {projects}=await request('/copy/projects'),body=node('div','');
         if(!root.isConnected)return;
-        if(!projects.length){body.append(node('p','settings-muted',readText("workbench.settings-sync.copy-local-empty")));sheet("workbench.settings-sync.copy-local-projects",body,[]);return;}
+        if(!projects.length){body.append(node('p','settings-muted',readText(state?.teamCopy?'workbench.settings-sync.team-copy-empty':'workbench.settings-sync.copy-local-empty')));sheet(title,body,[]);return;}
         for(const p of projects){const l=node('label','mw-check-row'),c=node('input','mw-check');c.type='checkbox';c.value=p.project_id;l.append(c,node('span','',p.display_name));body.append(l);}
-        sheet("workbench.settings-sync.copy-local-projects",body,[["workbench.settings-sync.copy-preview",async()=>{
+        sheet(title,body,[["workbench.settings-sync.copy-preview",async()=>{
           const ids=[...body.querySelectorAll('input:checked')].map(el=>el.value),res=await request('/copy/preview',{projectIds:ids},'POST'),op=crypto.randomUUID();
           const pBody=node('div','');
           pBody.append(node('p','',readText("workbench.settings-sync.copy-summary",{projects:quantity(res.projects.length),bytes:quantity(res.estimatedBytes)})));
@@ -546,25 +548,27 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
             })));
           }
           pBody.append(node('p','settings-muted',res.quota?readText("workbench.settings-sync.copy-quota",{bytes:quantity(res.quota.availableBytes)}):readText("workbench.settings-sync.copy-offline")));
-          if(res.quota?.exceedsAvailable)pBody.append(node('p','',readText("workbench.settings-sync.copy-low")));
+          if(!state?.teamCopy && res.quota?.exceedsAvailable)pBody.append(node('p','',readText("workbench.settings-sync.copy-low")));
           copyNotes(pBody,res);
+          if(state?.teamCopy && res.unsupportedPlugins.length){pBody.append(node('p','settings-form-error',readText('workbench.settings-sync.team-copy-unsupported')));sheet(title,pBody,[]);return;}
           if(res.missingOwners.length){
-            pBody.append(node('p','settings-form-error',readText("workbench.settings-sync.copy-install")));
+            pBody.append(node('p','settings-form-error',readText(state?.teamCopy?'workbench.settings-sync.team-copy-install':'workbench.settings-sync.copy-install')));
             for(const name of res.missingOwners)pBody.append(node('p','settings-muted',name));
-            sheet("workbench.settings-sync.copy-local-projects",pBody,[]);
+            sheet(title,pBody,[]);
             return;
           }
+          if(state?.teamCopy && res.quota?.exceedsAvailable){pBody.append(node('p','settings-form-error',readText('workbench.settings-sync.team-copy-full')));sheet(title,pBody,[]);return;}
           if(res.preview.blockers.length){
             pBody.append(node('p','settings-form-error',readText("workbench.settings-sync.copy-blocked",{count:quantity(res.preview.blockers.length)})));
-            sheet("workbench.settings-sync.copy-local-projects",pBody,[]);
+            sheet(title,pBody,[]);
             return;
           }
-          sheet("workbench.settings-sync.copy-local-projects",pBody,[["workbench.settings-sync.copy-confirm",async()=>{
+          sheet(title,pBody,[["workbench.settings-sync.copy-confirm",async()=>{
             const receipt=await request('/copy/execute',{projectIds:ids,fingerprint:res.preview.fingerprint,operationId:op},'POST');
             const result=node('div','');
-            result.append(node('p','',readText("workbench.settings-sync.copy-ready")));
+            result.append(node('p','',readText(state?.teamCopy?'workbench.settings-sync.team-copy-ready':'workbench.settings-sync.copy-ready')));
             copyNotes(result,receipt);
-            sheet("workbench.settings-sync.copy-local-projects",result,[]);
+            sheet(title,result,[]);
             await load();
           }]]);
         }]]);

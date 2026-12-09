@@ -85,6 +85,11 @@ export class CloudImCache {
     } satisfies Binding;
   }
   bind(project: string, room: CloudRoom) {
+    const old=this.link(project);
+    if(old && old.room!==room.id && !this.db.prepare("SELECT 1 AS linked FROM cloud_im_links WHERE room=? AND project<>?").get(old.room,project)){
+      this.revoke(old.room);
+      this.db.prepare("DELETE FROM cloud_im_outbox WHERE room=?").run(old.room);
+    }
     this.db
       .prepare(
         "INSERT INTO cloud_im_links VALUES(?,?,?,?,?,0,0) ON CONFLICT(project) DO UPDATE SET room=excluded.room,tenant=excluded.tenant,remote=excluded.remote,title=excluded.title,cursor=0,revoked=0",
@@ -98,6 +103,14 @@ export class CloudImCache {
     for (const t of threads) thread.run(room, t.id, JSON.stringify(t));
     if (cursor !== undefined)
       this.db.prepare("UPDATE cloud_im_links SET cursor=MAX(cursor,?) WHERE room=? AND revoked=0").run(cursor, room);
+  }
+  purgeTenant(tenant: string) {
+    const rooms = this.db.prepare("SELECT DISTINCT room FROM cloud_im_links WHERE tenant=?").all(tenant).map(row=>String(row.room));
+    for (const room of rooms) {
+      this.revoke(room);
+      this.db.prepare("DELETE FROM cloud_im_outbox WHERE room=?").run(room);
+    }
+    return rooms;
   }
   revoke(room: string) {
     this.db.prepare("DELETE FROM cloud_im_messages WHERE room=?").run(room);

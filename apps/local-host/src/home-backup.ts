@@ -51,7 +51,7 @@ const PRESERVED_PATHS = new Set([
   // This device's current agreement with the service (sync queues, cursors, the space's sync policy and payload modes): realigning after a
   // rollback belongs to the service sync to come. The files in each project's output directory stay as they are and are not backed up
   // (SSC-23). Both user decisions 2026-12-01. An account's Home under `spaces/` follows the same rules (`within`): only its `sync/` stays.
-  "sync", "outputs",
+  "sync", "outputs", "teams",
   // The restore itself: the Home's space (a restore requires the same one, `C-11`), the storage owner (`C-12`) and the restore's own journal.
   "storage-space.json", JOURNAL,
 ]);

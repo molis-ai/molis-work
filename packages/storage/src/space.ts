@@ -19,9 +19,11 @@ export function spaceMetadataShapeMatches(db: {prepare(sql:string):{get():unknow
 
 function validate(value: StorageSpace): StorageSpace {
   if (!value || typeof value.spaceId!=='string' || !/^space_[a-zA-Z0-9_-]+$/.test(value.spaceId)) throw new Error('SPACE_METADATA_INVALID');
-  if (value.kind === 'team') throw new Error('TEAM_SPACE_NOT_AVAILABLE');
   if (value.kind === 'local') {
     if (value.ownerUserId !== null || value.teamId !== null || value.issuer !== null || value.applicationId !== null) throw new Error('SPACE_METADATA_INVALID');
+  } else if (value.kind === 'team') {
+    if (value.ownerUserId !== null || ![value.teamId, value.issuer, value.applicationId].every(item => typeof item === 'string' && item.trim().length > 0)
+      || value.spaceId !== teamSpaceId(value.issuer!, value.applicationId!, value.teamId!)) throw new Error('SPACE_METADATA_INVALID');
   } else if (value.kind !== 'personal' || ![value.ownerUserId,value.issuer,value.applicationId].every(item=>typeof item==='string' && item.trim().length>0) || value.teamId !== null) {
     throw new Error('SPACE_METADATA_INVALID');
   }
@@ -32,6 +34,14 @@ function validate(value: StorageSpace): StorageSpace {
 export function personalStorageSpace(issuer: string, applicationId: string, userId: string): StorageSpace {
   const key = JSON.stringify([issuer, applicationId, userId]);
   return validate({spaceId:'space_'+createHash('sha256').update(key).digest('hex'),kind:'personal',ownerUserId:userId,teamId:null,issuer,applicationId});
+}
+
+function teamSpaceId(issuer: string, applicationId: string, teamId: string): string {
+  return 'space_' + createHash('sha256').update(JSON.stringify([issuer, applicationId, 'TENANT', teamId])).digest('hex');
+}
+
+export function teamStorageSpace(issuer: string, applicationId: string, teamId: string): StorageSpace {
+  return validate({ spaceId: teamSpaceId(issuer, applicationId, teamId), kind: 'team', issuer, applicationId, ownerUserId: null, teamId });
 }
 
 /** A Home is one immutable ownership scope. Existing Homes become local in place. */

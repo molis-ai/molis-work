@@ -1,4 +1,5 @@
 import {bindSavedHistory} from './saved-history-host.js';
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { pluginStudioAgentPort, registerPluginStudioAgent } from "./plugin-studio-agent.js";
 import { pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
 import { projectOrNull } from "./catalog-lookup.js";
@@ -41,6 +42,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     try { return await operation(opened?.store); } finally { opened?.storage.close(); }
   };
   return localHost.ensureAgentService(storageHome, storageOwner => {
+    const team = readStorageSpace(storageHome)?.kind === "team";
     prepareMemoryHome(storageHome, storageOwner);
     const connectors = createAgentConnectorPorts(storageHome);
     const projectReference = async (projectId: string) => {
@@ -96,10 +98,11 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         },
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
-        modelConfiguration: selection => models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
+        modelConfiguration: selection => team ? Promise.resolve(null) : models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
         // Which conversation board a model may read or write is the Host's one permission service's answer (§3 P3).
         boardPermission: hostBoardPermission(localHost.permissions?.service),
         resolveCredential: ref => models(store => {
+          if (team) return null;
           const provider = store?.list().find(entry => entry.credential_ref === ref);
           if (provider) return store!.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null;
           return connectors.resolveMcpCredential(ref);

@@ -13,6 +13,7 @@ export type AgentDisplayModel = Record<string, { source: AgentDefinitionSource;
   roles: Record<string, { name: string; purpose: string }>;
   prompts: Record<string, { version: number; title: string; purpose: string; used_by?: string[] }> }>;
 export interface WebSettingsProject extends WebProjectNavigation {
+  copy_pending?: boolean;
   database_path: string;
   source: "created";
   data_class: "user" | "regenerable_demo";

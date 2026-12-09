@@ -17,11 +17,11 @@ class DigestStream extends WritableStream {
   }
 }
 
-export async function openWorker(auth, origin, application, { signed = false, subtle = crypto.subtle, clock = Date, afterObject } = {}) {
+export async function openWorker(auth, origin, application, { signed = false, subtle = crypto.subtle, clock = Date, afterObject, teamAuth } = {}) {
   const sql = new DatabaseSync(':memory:');
   const trace = new AsyncLocalStorage();
   const calls = [];
-  sql.exec(readFileSync('server/migrations/0001_sync.sql', 'utf8'));
+  sql.exec(readFileSync(new URL('../../server/migrations/0001_sync.sql', import.meta.url), 'utf8'));
   class Statement {
     constructor(query, args = []) { this.query = query; this.args = args; }
     bind(...args) { return new Statement(this.query, args); }
@@ -87,7 +87,9 @@ export async function openWorker(auth, origin, application, { signed = false, su
     Request, Response, Headers, ReadableStream, WritableStream, TransformStream, URL, URLSearchParams,
     TextEncoder, TextDecoder, ArrayBuffer, Uint8Array, WebAssembly, AbortController, atob, btoa,
     Date: clock, crypto: { DigestStream, subtle }, console, queueMicrotask, addEventListener() {}, fetch: async (req,init) => new URL(req.url ?? req).origin === 'https://billing.example.test'
-      ? Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:5*2**30}}})
+      ? teamAuth && new URL(req.url ?? req).searchParams.get('ownerKind') === 'TENANT'
+        ? teamAuth.billing(new Request(req,init),Response)
+        : Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:5*2**30}}})
       : auth(req,init),
   });
   const dist = new URL('../../apps/sync-worker/dist/', import.meta.url);
@@ -100,7 +102,9 @@ export async function openWorker(auth, origin, application, { signed = false, su
     return new SyntheticModule(['default'], function () { this.setExport('default', wasm); }, { context });
   });
   await module.evaluate();
-  const worker = new module.namespace.default({ DB: new D1Database(), FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(),
+  const bucket = new R2Bucket();
+  const worker = new module.namespace.default({ DB: new D1Database(), FILES: bucket, SYNC_RATE_LIMIT: new Ratelimit(),
+    ...(teamAuth ? {AUTH_INTERNAL_SECRET:'fixture-secret', AuthInternal:{fetch:req => teamAuth.policy(req,Response)}, SYNC_PERMANENT_CLEANUP:'enabled'} : {}),
     DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, BILLING_ORIGIN: 'https://billing.example.test', APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live' });
   const request = async (url, init) => {
     const headers = new Headers(init.headers);
@@ -115,7 +119,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
     entry.endMs = performance.now();
     return new Response(bytes, { status: response.status, headers: response.headers });
   };
-  return { calls, sql, request, close: () => sql.close(), fetch: async (url, init) => {
+  return { calls, sql, request, storedObjects: () => bucket.objects.entries(), close: () => sql.close(), fetch: async (url, init) => {
     const response = await request(url, init);
     if (!response.ok) assert.fail(url + ' ' + response.status + ' ' + await response.text());
     return response;

@@ -1,0 +1,46 @@
+import RustWorker from '../dist/index.js';
+import {accessRequest, roomKey} from '../../../server/src/realtime/protocol.mjs';
+import {teamAI} from "../../../server/src/team-ai/gateway.mjs";
+export {TeamAIInvocation} from "../../../server/src/team-ai/invocation.mjs";
+export {RealtimeRoom} from '../../../server/src/realtime/room.mjs';
+
+// Cloudflare provides this named entrypoint through the DO's context exports.
+// Its Rust handler checks the same Auth identity, team policy and Billing seat as sync.
+export class RealtimeAuthority extends RustWorker {}
+
+const changes = new Set(['/v1/changes', '/v1/policy', '/v1/history/archive', '/v1/history/restore',
+  '/v1/history/purge', '/v1/trash/purge', '/v1/trash/restore', '/v1/maintenance']);
+
+export default class extends RustWorker {
+  async fetch(request) {
+    const url = new URL(request.url);
+    const tenant = request.headers.get('X-Molis-Team-Id');
+    const rooms = this.env.REALTIME_ROOMS;
+    if (url.pathname.startsWith("/v1/team/ai/")) return teamAI(request, this.env, req => super.fetch(req));
+    if (url.pathname === "/internal/team/ai/access" || url.pathname === '/internal/realtime/access') return new Response(null, {status:404});
+    if (url.pathname === '/v1/realtime') {
+      if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+        return new Response(null, {status:426});
+      }
+      const channel = url.searchParams.get('channel');
+      const room = url.searchParams.get('room');
+      const after = url.searchParams.get('after') ?? '0';
+      if (!(channel === 'room' && room || channel === 'hints' && room === null) ||
+          !/^\d+$/.test(after) || !Number.isSafeInteger(Number(after))) {
+        return Response.json({error:'INVALID_REALTIME_CHANNEL'}, {status:400});
+      }
+      const authority = await super.fetch(accessRequest(request, {join:true}));
+      if (!authority.ok) return authority;
+      // Only an authenticated tenant can allocate a room. No caller-supplied
+      // identity or participant headers are forwarded to its peers.
+      const id = rooms.idFromName(roomKey(this.env, tenant, channel, room));
+      return rooms.get(id).fetch(request);
+    }
+    const result = await super.fetch(request);
+    if (result.ok && tenant && request.method !== 'GET' && (changes.has(url.pathname) || url.pathname.startsWith("/v1/team-memory/"))) {
+      const id = rooms.idFromName(roomKey(this.env, tenant, 'hints', null));
+      this.ctx.waitUntil(rooms.get(id).fetch('https://realtime.internal/notify', {method:'POST'}));
+    }
+    return result;
+  }
+}

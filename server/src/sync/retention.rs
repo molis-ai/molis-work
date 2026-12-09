@@ -29,6 +29,7 @@ pub(crate) async fn restore(
     db: &D1Database,
     space: &str,
     limit: i64,
+    team: Option<&super::team::Team>,
 ) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(
@@ -55,9 +56,14 @@ pub(crate) async fn restore(
     }
     let row=db.prepare("SELECT e.value,e.attachments FROM sync_events e WHERE e.space=? AND e.namespace=? AND e.key=? AND e.revision<? AND e.value<>'null' AND e.action<>'archive' AND EXISTS(SELECT 1 FROM sync_events d WHERE d.space=e.space AND d.namespace=e.namespace AND d.key=e.key AND d.revision=? AND d.value='null') ORDER BY e.revision DESC LIMIT 1")
         .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(revision as f64),JsValue::from_f64(revision as f64)])?.first::<Value>(None).await?.ok_or(Failure(404,"SYNC_RECOVERY_MISSING"))?;
-    super::mutation::restore(db, space, limit, &value, &row, revision, None).await
+    super::mutation::restore(db, space, limit, &value, &row, None, team).await
 }
-pub(crate) async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
+pub(crate) async fn purge(
+    req: &mut Request,
+    db: &D1Database,
+    space: &str,
+    team: Option<&super::team::Team>,
+) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(&value, &["namespace", "key", "revision", "confirm"])?;
     require(value["confirm"] == true, 400, "CONFIRM_REQUIRED")?;
@@ -66,6 +72,9 @@ pub(crate) async fn purge(req: &mut Request, db: &D1Database, space: &str) -> Ap
         string(&value, "key", 500)?,
         integer(&value, "revision")?,
     );
+    if let Some(team) = team {
+        super::team_assets::validate_purge(team, namespace)?;
+    }
     let head = db
         .prepare(
             "SELECT revision,purged_at FROM sync_heads WHERE space=? AND namespace=? AND key=?",

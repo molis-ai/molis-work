@@ -1,3 +1,4 @@
+export * from "./realtime-room.js";
 export { rollbackPreservingError } from "./transaction-errors.js";
 export { isAssetUuid, isPluginUuid, mintAssetUuid, mintPluginUuid } from "./plugin-uuid.js";
 export { fillPromptCommand, mergePromptCommands, promptCommandName, readPromptCommand } from "./prompt-commands.js";

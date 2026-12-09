@@ -45,6 +45,8 @@ export interface SyncRoundSummary {
   readonly policy: SpaceSyncPolicy;
   /** Null only when the client requests a round without quota (`quota=0`). */
   readonly quota: SyncQuotaStatus | null;
+  /** Present on TENANT rounds, including quota-free pulls. */
+  readonly readOnly?: boolean;
   readonly heads: readonly { readonly namespace: string; readonly revision: number }[];
 }
 

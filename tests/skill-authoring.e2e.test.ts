@@ -78,7 +78,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(act("au-draft"));
   await page.wait("document.querySelector('#au-name')?.value === '每周周报' && document.activeElement?.id === 'sk-title'", { describe: state });
   assert.equal(await page.evaluate("!!document.querySelector('[data-kit-body] .mw-list-detail')"), false, "the list folds away while the form is open");
-  assert.match(await text(".sk-work__live"), /保存后才会出现在列表里/);
+  assert.equal(await text(".sk-work__live"), "保存后就开始用，不想用随时可以关掉");
   assert.match(await text("[data-au-count]"), /4 \/ 500 行/);
   assert.match(await text("[data-sk-bar]"), /保存/);
   assert.deepEqual(await mine(), [], "nothing is saved before the person saves");
@@ -86,6 +86,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.equal(await page.evaluate(`document.querySelector('${act("au-applies", "both")}').getAttribute('aria-pressed')`), "true");
   await page.click(act("au-applies", "assistant"));
   await shot("form-new-1440");
+  await page.evaluate("Promise.all(document.querySelector('.settings-content').getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => {})))");
   const gap = await page.evaluate<number>("document.querySelector('.settings-content').getBoundingClientRect().bottom - document.querySelector('[data-sk-bar]').getBoundingClientRect().bottom");
   assert.ok(Math.abs(gap) <= 1, `the save bar sits on the edge, nothing shows under it (gap ${gap}px)`);
 

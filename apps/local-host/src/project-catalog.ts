@@ -1,4 +1,5 @@
-import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { recordTeamProjectTitle } from "./team-recovery-drafts.js";
 import { createHostPermissions } from "./permission-host.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import type { RuntimeContextBindingPage } from "@molis-ai/molis-work-contracts/modules/private-work-context";
@@ -207,6 +208,7 @@ export class MolisWorkProjectCatalog {
   readonly projectsDirectory: string;
   readonly databasePath: string;
   private readonly projectFiles: ManagedProjectFiles;
+  private readonly teamReplica: boolean;
   readonly projectDeletion: ManagedProjectDeletion;
   readonly recycle: ProjectsModule['recycle'];
   readonly setProjectPlugin: ProjectsModule["commands"]["setProjectPlugin"];
@@ -245,6 +247,7 @@ export class MolisWorkProjectCatalog {
     this.databasePath = path.join(this.projectsDirectory, "catalog.db");
     // `outputs` is derived from the trusted Home each time the catalog opens, never stored: a copied Home reads its own (S-102).
     const space = ensureStorageSpace(homeDirectory), realHome = realpathSync.native(homeDirectory), outputsDirectory = path.join(realHome, "outputs");
+    this.teamReplica = space.kind === "team";
     const registry = homeProjectPlugins(homeDirectory);
     this.projects = new ProjectsModule({
       spaceId: space.spaceId,
@@ -505,8 +508,11 @@ export class MolisWorkProjectCatalog {
   changeDirectories(input: ChangeDirectoriesInput): ProjectDirectories {
     return notifyAfter(this.homeDirectory, this.projects.commands.changeDirectories(input));
   }
-  async createProject(input: CreateMolisWorkProjectInput, beforeEffect?: () => void): Promise<MolisWorkProjectRecord> {
-    return notifyAfterAsync(this.homeDirectory, this.projectFiles.createProject(input, false, beforeEffect));
+  async createProject(input: CreateMolisWorkProjectInput, beforeEffect?: () => void, author?: PermissionCaller): Promise<MolisWorkProjectRecord> {
+    const keep = this.teamReplica && author && isDirectHuman(author) && input.actor_id === LOCAL_PERSON_ACTOR_ID
+      ? (record: MolisWorkProjectRecord) => recordTeamProjectTitle(this.storage.db, record.project_id, "", record.display_name)
+      : undefined;
+    return notifyAfterAsync(this.homeDirectory, this.projectFiles.createProject(input, false, beforeEffect, keep));
   }
 
   /** Called only on the local person's creation or folder selection. Replica provisioning never enters this path. */
@@ -553,9 +559,15 @@ export class MolisWorkProjectCatalog {
     return notifyAfterAsync(this.homeDirectory, this.projectDeletion.deleteProject(input, options));
   }
 
-  renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName: string): MolisWorkProjectRecord {
+  renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName: string, author?: PermissionCaller): MolisWorkProjectRecord {
     if (typeof projectId === "string" && projectId.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("个人空间不能改名");
-    return notifyAfter(this.homeDirectory, this.projects.commands.renameProject(projectId, displayName, actorId, expectedDisplayName));
+    const project = this.projects.lifecycle.transaction(() => {
+      const result = this.projects.commands.renameProject(projectId, displayName, actorId, expectedDisplayName);
+      if (this.teamReplica && author && isDirectHuman(author) && actorId === LOCAL_PERSON_ACTOR_ID && result.display_name !== expectedDisplayName)
+        recordTeamProjectTitle(this.storage.db, projectId, expectedDisplayName, result.display_name);
+      return result;
+    });
+    return notifyAfter(this.homeDirectory, project);
   }
 
   /** Persisted page projection; callers must keep using listProjectPlugins for availability and command guards. */

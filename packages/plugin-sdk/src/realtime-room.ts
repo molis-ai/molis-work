@@ -1,0 +1,144 @@
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
+import type { RealtimeBridge, RealtimeEvent, RealtimeMessage } from "@molis-ai/molis-work-contracts/platform/realtime";
+
+export type { RealtimeBridge, RealtimeEvent, RealtimeMessage, RealtimeParticipant } from "@molis-ai/molis-work-contracts/platform/realtime";
+
+export interface RealtimeRoom {
+  /** A null value withdraws this participant's presence. */
+  presence(value: JsonValue, ai?: boolean): void;
+  /** The id stays the same across reconnects, including when the acknowledgement was lost. */
+  submit(value: JsonValue, ai?: boolean): string;
+  close(): void;
+}
+
+const terminal = new Set(["TEAM_MEMBERSHIP_REVOKED", "TEAM_SEAT_REVOKED", "TEAM_ACCESS_DENIED",
+  "TEAM_POLICY_DENIED", "TENANT_DISABLED", "UNAUTHORIZED", "SPACE_OWNERSHIP_MISMATCH"]);
+
+/** Consume the ordered log, then flush outstanding local edits. Only the plugin interprets the payload. */
+export function connectRealtimeRoom(
+  host: { readonly realtime?: RealtimeBridge },
+  room: string,
+  listen: (event: RealtimeEvent) => void,
+): RealtimeRoom {
+  const bridge = host.realtime;
+  if (!bridge) throw new Error("REALTIME_UNAVAILABLE");
+  let link: ReturnType<RealtimeBridge["open"]> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
+  let after = 0;
+  let delay = 250;
+  let ready = false;
+  let readOnly = false;
+  let aiAllowed = true;
+  let closed = false;
+  const pending = new Map<string, Extract<RealtimeMessage, { type: "op" }>>();
+  const presence = new Map<boolean, Extract<RealtimeMessage, { type: "presence" }>>();
+
+  function detach() {
+    generation++;
+    ready = false;
+    link?.close();
+    link = undefined;
+  }
+
+  function close() {
+    closed = true;
+    clearTimeout(retry);
+    detach();
+    pending.clear();
+    presence.clear();
+  }
+
+  function reconnect() {
+    if (closed || retry !== undefined) return;
+    detach();
+    retry = setTimeout(() => { retry = undefined; connect(); }, delay);
+    delay = Math.min(delay * 2, 5000);
+    listen({ type: "disconnected" });
+  }
+
+  function send(message: RealtimeMessage) {
+    if (!ready || !link) return;
+    try { link.send(message); } catch { reconnect(); }
+  }
+
+  function receive(event: RealtimeEvent) {
+    switch (event.type) {
+      case "disconnected":
+        reconnect();
+        return;
+      case "op":
+        if (event.seq > after + 1) { reconnect(); return; }
+        pending.delete(event.id);
+        if (event.seq <= after) return;
+        after = event.seq;
+        break;
+      case "ready": {
+        const first = !ready;
+        const resumed = first || readOnly;
+        const resumedAI = resumed || !aiAllowed;
+        ready = true;
+        readOnly = event.readOnly;
+        aiAllowed = event.aiAllowed !== false && !readOnly;
+        delay = 250;
+        // Flush the older queue before the plugin can submit a new edit from its ready handler.
+        if (!readOnly) {
+          for (const op of pending.values()) {
+            if (op.ai ? aiAllowed && resumedAI : resumed) send(op);
+          }
+        }
+        if (first) {
+          for (const state of presence.values()) {
+            if (!state.ai || aiAllowed) send(state);
+          }
+        }
+        break;
+      }
+      case "error":
+        if (terminal.has(event.code)) close();
+        else if (event.code === "TEAM_SYNC_READ_ONLY" || event.code === "SYNC_READ_ONLY") {
+          readOnly = true;
+          listen({ type: "ready", readOnly, aiAllowed: false });
+        } else if (event.code === "TEAM_AI_DENIED" || event.code === "INVALID_REALTIME_FRAME") {
+          if (event.id) pending.delete(event.id);
+          if (event.code === "TEAM_AI_DENIED") {
+            aiAllowed = false;
+            presence.delete(true);
+          }
+        }
+        break;
+    }
+    listen(event);
+  }
+
+  function connect() {
+    if (closed) return;
+    const current = ++generation;
+    try {
+      link = bridge!.open(room, after, event => {
+        // Even a synchronous host callback sees the fully opened link.
+        queueMicrotask(() => { if (!closed && current === generation) receive(event); });
+      });
+    } catch { reconnect(); }
+  }
+  queueMicrotask(connect);
+  return {
+    presence(value, ai = false) {
+      if (closed || (ai && (!aiAllowed || readOnly) && value !== null)) return;
+      const message = { type: "presence" as const, value: structuredClone(value), ai };
+      presence.set(ai, message);
+      send(message);
+    },
+    submit(value, ai = false) {
+      if (closed) throw new Error("REALTIME_CLOSED");
+      if (readOnly) throw new Error("TEAM_SYNC_READ_ONLY");
+      if (ai && !aiAllowed) throw new Error("TEAM_AI_DENIED");
+      const id = crypto.randomUUID();
+      const message = { type: "op" as const, id, value: structuredClone(value), ai };
+      pending.set(id, message);
+      send(message);
+      return id;
+    },
+    close,
+  };
+}

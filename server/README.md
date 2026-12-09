@@ -8,9 +8,9 @@ Keep D1 migrations in `migrations/`. Run formatting and WASM Clippy against `Car
 
 ## Team discussions
 
-The desktop Host uses its active account token. Every discussion request checks the current user through Auth v1 and checks team membership before accessing the room. Active members can read and write explicitly shared projects. A disabled team's owners and administrators can read existing discussions.
+The desktop Host uses its active account token. Each request checks active Auth tenant membership, current IM role grants and the Billing TENANT seat. Reading requires `work.im.read`. Posting uses `work.im.post`. Management uses `work.im.share.manage`. A confirmed retained seat in a read-only plan can read existing history. Disabled tenants and revoked seats cannot access discussions.
 
-Publish a project with `POST /v1/im/shares` using `tenantId`, `localProjectId` and `title`. The response's project ID is scoped to the verified publisher. Team members discover projects through `GET /v1/im/shares?tenantId=…` and open a room with `POST /v1/im/rooms/ensure`. Only the publisher can withdraw the share through `POST /v1/im/shares/revoke`. The D1 transaction checks the project share when writing. Auth membership changes take effect at the final remote membership check before the write.
+A team catalog project opens with `POST /v1/im/rooms/ensure` using its tenant and project IDs. For a personal project, `POST /v1/im/shares` accepts `tenantId`, `localProjectId` and `title`. Its share ID is scoped to the verified publisher. Members can list these shares through `GET /v1/im/shares?tenantId=…`. An authorized manager can withdraw a share through `POST /v1/im/shares/revoke`. Room writes recheck the project and archive state inside their D1 transaction. Managers can retract a message or archive a discussion through `POST /v1/im/rooms/{roomId}/retract` or `archive`.
 
 Discussion write bodies are read through the same streaming bound as sync batches: above 2 MiB they are refused with 413 `ITEM_TOO_LARGE` before being buffered. Errors return stable codes in `{"error":code}`; the desktop Host turns them into localized messages.
 

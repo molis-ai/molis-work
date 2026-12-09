@@ -417,3 +417,7 @@ FI-C-02：轮询集成的 `health(control)` 与 `sync(input, control)` 必须透
 公共回归见 `tests/subtask-source.test.ts`、`tests/subtask-conversation.e2e.test.ts` 和 `tests/subtask-conversation-board.e2e.test.ts`。助理与 Coding 的真实接线及合后复验见[子代理需求 §12–13](../../specs/subagent-interaction/spec.md#12-第-59-批真实接线开工2026-11-16)。
 
 `ComposerHandle.ready()` 等待本次输入程序实际挂载，加载失败拒绝，后续显式调用可重试；销毁或宿主栏切换接收者拒绝挂起查询。`hold()` 在冷加载首屏也立即锁住输入，重试不会解锁；ready 不表示草稿已读完。恢复子任务先等 ready，再等首次草稿读取及权威草稿回填完成。
+
+### Realtime collaboration
+
+Import `connectRealtimeRoom` and its bridge types from `@molis-ai/molis-work-plugin-sdk/realtime-room` in a page bundle. Pass the page host and an opaque room ID. Close the returned room when the editor unmounts. The separate `/browser` entry stays dependency-free.

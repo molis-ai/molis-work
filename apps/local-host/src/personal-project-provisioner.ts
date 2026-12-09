@@ -31,19 +31,24 @@ export class PersonalProjectProvisioner {
     }
   }
 
+  private acceptsReplica(teamSpaceId?: string): boolean {
+    const space = ensureStorageSpace(this.home);
+    return teamSpaceId === undefined ? space.kind === 'personal' : space.kind === 'team' && space.spaceId === teamSpaceId;
+  }
+
   /** Prepare missing original files while the existing tombstone continues hiding the project. No lifecycle state change. */
-  async prepareSyncedProjectRestore(input: CreateMolisWorkProjectInput, beforeEffect: () => void): Promise<ProjectRecord> {
+  async prepareSyncedProjectRestore(input: CreateMolisWorkProjectInput, beforeEffect: () => void, teamSpaceId?: string): Promise<ProjectRecord> {
     beforeEffect();
-    if (ensureStorageSpace(this.home).kind !== 'personal' || !input.project_id || !this.projects.recycle.isRecycled(input.project_id)
+    if (!this.acceptsReplica(teamSpaceId) || !input.project_id || !this.projects.recycle.isRecycled(input.project_id)
       || this.projects.query.listProjectDeletions().some(row => row.project_id === input.project_id)) throw new Error('此项目不能准备同步恢复');
     try { this.projects.recycle.inspect(input.project_id); throw new Error('项目原件已存在，无需准备恢复'); }
     catch(error) { if(!error || typeof error!=='object' || !('code' in error) || error.code!=='catalog.recycle_missing')throw error; }
     const record=await this.files.createProject(input,true,beforeEffect);beforeEffect();return record;
   }
 
-  async ensureSyncedProject(input: CreateMolisWorkProjectInput, beforeEffect: () => void): Promise<ProjectRecord> {
+  async ensureSyncedProject(input: CreateMolisWorkProjectInput, beforeEffect: () => void, teamSpaceId?: string): Promise<ProjectRecord> {
     beforeEffect();
-    if (ensureStorageSpace(this.home).kind !== 'personal') throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
+    if (!this.acceptsReplica(teamSpaceId)) throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
     if (this.projects.recycle.isRecycled(input.project_id ?? '') || this.projects.query.listProjectDeletions().some(row => row.project_id === input.project_id)) throw new Error('已删除的项目不会通过同步自动恢复');
     // Sync never makes or takes the personal space (S-personal-partition-reserved): Home initialization already made it.
     if (typeof input.project_id === 'string' && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space('个人空间是保留的，不能由同步接收建立');
@@ -58,9 +63,10 @@ export class PersonalProjectProvisioner {
   async stageHiddenProject(
     input: CreateMolisWorkProjectInput & { plugins: readonly string[] },
     beforeEffect: () => void,
+    teamSpaceId?: string,
   ): Promise<ProjectRecord> {
     beforeEffect();
-    if (ensureStorageSpace(this.home).kind !== 'personal') {
+    if (!this.acceptsReplica(teamSpaceId)) {
       throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
     }
     const projectId = input.project_id?.trim();

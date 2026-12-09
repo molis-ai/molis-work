@@ -43,14 +43,22 @@ test("FSS-35 an Agent display preview's cold lookup does not create an Agent sto
   assert.deepEqual(await readdir(home), []);
 });
 
-function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
-  const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now);
+function registry(now = () => new Date("2026-09-28T00:00:00.000Z"), team = false) {
+  const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now, team);
   for (const agent of builtinAgents()) definitions.register(agentRegistration(agent.owner_id, agent.source, agent.manifest, agent.prompts));
   // A plugin's Agent comes with its running definition (PG-051): Coding's, as its definition registers it.
   definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid, plugin_version: codingManifest.version,
     title: codingManifest.name, state: "enabled" }, codingManifest.agent!, codingPrompts), "coding-install");
   return definitions;
 }
+
+test("T6 team rounds use registered prompt bodies even when a personal override exists", () => {
+  const definitions = registry(undefined, true);
+  definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "private wording", "person");
+  const used = definitions.effective(ASSISTANT_PLUGIN_ID, {prompt_id:"assistant-base", version:BASE_VERSION, layer:"base", body:"package"});
+  assert.equal(used.body, "package");
+  assert.equal(used.user_revision, undefined);
+});
 
 test("every built-in Agent is registered: its prompts named for the roles that use them, its roles and children with what they may do", () => {
   const definitions = registry();
@@ -450,6 +458,9 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   for (const key of [
     "workbench.agent-assistant-role.assistant-report.name",
     "workbench.agent-assistant-role.assistant-report.purpose",
+    "workbench.agent-team-ai-prompt.team-ai-reply.title",
+    "workbench.agent-team-ai-prompt.team-ai-reply.purpose",
+    "workbench.agent-team-ai.source-title",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.title",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.purpose",
     "workbench.agent-skills-prompt.skills-draft.title",

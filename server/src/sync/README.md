@@ -39,3 +39,27 @@ Run `cargo test --manifest-path server/Cargo.toml --locked`, `cargo fmt --manife
 GET /v1/trash/heads accepts an exact namespace, policyRevision and a JSON array of up to 20 recycled keys in keys. It joins the current authenticated space policy and deleted heads in one D1 statement. Only the server supplies server_purged_at. A disabled or stale selection cannot produce proof. Read-only mode returns an empty proof set. Expiry does not change event cursors or incur a Billing lookup.
 
 History keys and trash rows include a nullable `titleRevision` for authorized title lookup. Keys identify a live or retained version and trash identifies a restorable pre-deletion version. The client verifies the key, revision and head again before displaying content. The server stores no additional plaintext title.
+
+## Team spaces
+
+The optional `X-Molis-Team-Id` header scopes a sync request to the verified tenant. The
+Worker uses the same D1/R2 namespace on every team member's device and derives it
+independently of the personal namespace. Team collections currently admit project
+catalog and guidance JSON. Billing and live membership are checked on every route.
+
+Bind the Auth Worker internal entrypoint as `AuthInternal` and provision the
+`AUTH_INTERNAL_SECRET` Worker secret for its `X-Molis-Internal-Secret` header.
+The role policy is scoped to `molis-work` and refreshed using its ETag. Configure
+the public `AUTH_ORIGIN` and `BILLING_ORIGIN` as for personal sync.
+
+For a TENANT without a current service period, Billing returns `active=false`,
+`seatAssigned=false` and `entitlements=null`. The entitlement check separately reports
+`mySeatAssigned`. A retained seat permits reads and authorized cleanup, and new writes
+return `TEAM_SYNC_READ_ONLY`. An explicit false seat proof triggers `TEAM_SEAT_REVOKED`.
+Missing or malformed proof keeps the local replica and blocks cloud access. During an
+active period, `seatAssigned` determines access and a contradictory seat proof is rejected.
+The team status view takes its plan identifier from Billing's `planId`.
+
+The status view reads `data.available` from `GET /api/v1/credits/balance` for the
+WORK/TENANT owner. An unavailable balance appears as unknown. Work uses its product
+session for Billing. The private seat-management API requires a Billing console session.

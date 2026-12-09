@@ -54,12 +54,12 @@ test("N4 SDK byte output remains identical in fresh en-US and zh-CN processes", 
   ]);
 });
 
-test("the copy preview's fingerprint and saved bytes stay what they were before it took its text from canonicalJsonText, integer-shaped keys included", () => {
+test("the copy preview fingerprints the originals list and preserves canonical saved bytes, including integer-shaped keys", () => {
   const value = { "2": 1, "10": 2, a: 3, nested: [{ "é": 1, e: 2, "😀": null, "\ue000": true }] };
   const { view } = previewProjectCopy({ sourceSpaceId: "space", projectIds: ["project"], authorize() {}, sources: [{ ownerId: "owner",
     owner: { kinds: ["owner:thing"], snapshot: () => [{ key: "thing", value }], references: () => [], read: () => null } }] });
-  // Taken from the handwritten serializer this replaced, run over the same input.
-  assert.equal(view.fingerprint, "cad3f5ad5c37c2e22fafdd812eab5536234fa83d5b42a74ff4d26aee8b8b1742");
+  // Independently serialized with keys in UTF-16 code unit order, including the preview's empty originals list.
+  assert.equal(view.fingerprint, "d5c489d8db19ce3f57afa71836b671c3dc12eadce571d8d4f5dd332101e98d83");
   assert.equal(view.savedBytes, 69);
 });
 

@@ -5,6 +5,9 @@ import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 export interface WebServerOptions {
+  /** Live Billing result for the current tenant replica, owned by the installation. */
+  teamReadOnly?(): boolean;
+  teamRealtime?: import('./plugin-realtime.js').PluginRealtimeRooms;
   cloudImLease?: import("./personal-auth.js").PersonalAccountLease;
   /** Installation-owned transport sessions, shared with the selected business core. */
   webSessions?: import("./web-sessions.js").WebSessions;

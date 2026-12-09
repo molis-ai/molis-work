@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from './personal-space.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
 type Catalog=Parameters<Parameters<LocalWebCatalogRunner>[1]>[0];
 
@@ -18,3 +19,6 @@ export const projectSyncCatalog = cachedSyncCatalog(catalog => [
   ...catalog.recycle.list().map(p => ({project_id:p.project_id,display_name:p.display_name,database_path:p.database_path,recycled:true})),
 ]);
 export const projectSyncMap = cachedSyncCatalog(catalog => new Map(projectSyncCatalog(catalog).map(row => [row.project_id, row])));
+
+export const teamProjectSyncMap = cachedSyncCatalog(catalog => new Map(projectSyncCatalog(catalog)
+  .filter(row => row.project_id !== PERSONAL_SPACE_PROJECT_ID).map(row => [row.project_id, row])));

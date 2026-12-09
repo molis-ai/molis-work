@@ -222,3 +222,4 @@ export {
   PROJECT_GUIDANCE_RECEIPTS, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_GUIDANCE_TABLES, type ProjectGuidanceJournal, type ProjectGuidancePorts, type ProjectGuidance,
 } from "./project-guidance.js";
 export { PROJECT_GUIDANCE_COPY_OWNER, PROJECT_GUIDANCE_JOURNAL, projectGuidanceCopy, projectGuidanceReplica } from "./project-guidance-replica.js";
+export { pendingTeamGuidanceRevisions, recordTeamGuidanceRevision } from "./team-guidance-drafts.js";

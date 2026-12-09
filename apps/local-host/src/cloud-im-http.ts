@@ -45,8 +45,6 @@ function text(v: unknown) {
   if (typeof v !== "string" || !v.trim()) throw cloudImFailure(400);
   return v;
 }
-const offline = (err: unknown) =>
-  err instanceof TypeError || [429, 502, 503, 504].includes(cloudImStatus(err));
 async function roomAction(
   client: CloudImClient,
   link: Binding,
@@ -57,11 +55,6 @@ async function roomAction(
 ) {
   const room = { id: link.room, project_id: link.project, title: link.title, owner_id: "", latest_message: null };
   if (!body && path === "/session") {
-    try {
-      await client.refresh(link);
-    } catch (err) {
-      if (!offline(err)) throw err;
-    }
     return { member: client.member };
   }
   if (!body && path === "/rooms") return { rooms: [room] };
@@ -79,15 +72,14 @@ async function roomAction(
       members: [],
       threads: client.cache((c) => c.threads(link.room).map((t) => topic(link.room, t))),
     };
+  if (body && (sub==='/archive' || sub==='/retract')) {
+    await client.moderate(link, sub==='/archive'?'archive':'retract', sub==='/retract'?text(body.messageId):undefined);
+    return {};
+  }
   if (sub === "/read") {
     if (body) {
       const msg = client.cache((c) => c.message(link.room, text(body.message_id)));
-      if (msg)
-        try {
-          await client.read(link, msg);
-        } catch (err) {
-          if (!offline(err)) throw err;
-        }
+      if (msg) await client.read(link, msg);
     }
     return { positions: client.cache((c) => c.positions(link.room)), unread: {} };
   }
@@ -111,11 +103,7 @@ async function roomAction(
       url.searchParams.has("before") ||
       (thread && !client.cache((c) => c.messages(link.room, thread, before).length))
     ) {
-      try {
-        await client.history(link, thread, before);
-      } catch (err) {
-        if (!offline(err)) throw err;
-      }
+      await client.history(link, thread, before);
     }
     return client.cache((c) => {
       const rows = c.messages(link.room, thread, before);
@@ -179,19 +167,28 @@ export async function cloudImHttp(
       }
       throw cloudImFailure(403);
     }
-    const link = client.cache((c) => c.link(id)),
-      body = get ? null : await readLocalWebBody(req);
+    let link = client.cache(c => c.link(id));
+    if (client.teamId && op === "/state" && get && (!link || link.revoked)) {
+      await client.bind(id, project.title, client.teamId, id);
+      link = client.cache(c => c.link(id));
+    }
+    const body = get ? null : await readLocalWebBody(req);
     let result: unknown;
-    if (get && op === "/state")
+    if (get && op === "/state") {
+      if (link && !link.revoked) {
+        try { await client.pull(link); }
+        catch (error) { link=client.cache(c=>c.link(id)); if (!link?.revoked) throw error; }
+      }
       result = {
         available: true,
+        teamProject: Boolean(client.teamId),
         linked: !!link && !link.revoked,
         revoked: !!link?.revoked,
         ...(link?.revoked
-          ? { drafts: client.cache((c) => c.drafts(link.room)), room: link.room, member: client.member.id }
+          ? { drafts: client.cache((c) => c.drafts(link!.room)), room: link.room, member: client.member.id }
           : {}),
       };
-    else if (get && op === "/teams") result = await client.teams();
+    } else if (get && op === "/teams") result = await client.teams();
     else if (get && op === "/shares") result = await client.shares(text(url.searchParams.get("tenantId")));
     else if (body && (op === "/publish" || op === "/join"))
       result = await client.bind(
@@ -204,7 +201,15 @@ export async function cloudImHttp(
     else if (body && op === "/revoke") {
       await client.revoke(link);
       result = {};
-    } else result = await roomAction(client, link, op, url, body, res);
+    } else {
+      // A plain outgoing draft has no dependency on cached history. The Worker admits its send
+      // against live grants, while an offline attempt stays queued for the next admitted refresh.
+      const ownMessage = body && typeof body.body === 'string' && body.body.trim()
+        && (op === '/rooms/' + link.room + '/messages'
+          || op.startsWith('/rooms/' + link.room + '/threads/') && /^\/rooms\/[^/]+\/threads\/[^/]+\/messages$/.test(op));
+      if (!ownMessage) await client.pull(link);
+      result = await roomAction(client, link, op, url, body, res);
+    }
     if (!res.headersSent) sendLocalWebJson(res, 200, result);
     return true;
   } catch (err) {

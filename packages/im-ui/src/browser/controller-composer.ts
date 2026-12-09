@@ -1,3 +1,4 @@
+import { cloudDiscussionForeground } from "./cloud.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessagePage, ImReadState, ImMarkReadInput } from '@molis-ai/molis-work-contracts/services/im';
 import type { StreamKind } from './types.js';
@@ -103,6 +104,7 @@ export function createImComposer(base: ImBaseCtx, context: () => ImCtx): Pick<Im
   function scheduleRead() { clearTimeout(s.readTimer); s.readTimer = setTimeout(() => void markVisible(), 500); }
   async function markVisible() {
     const c = context();
+    if (base.cloud.active() && (s.authLost || !cloudDiscussionForeground(s.hostVisible))) return;
     if (!s.hostVisible || document.visibilityState !== 'visible' || !s.roomState || s.threadDraft || s.readBusy || !q('[data-search]').hidden)
       return;
     const kind = c.activeKind(), stream = q('[data-stream="' + kind + '"]'), bounds = v.scroller(kind).getBoundingClientRect(), messages = kind === 'group' ? s.groupMessages : s.threadMessages;

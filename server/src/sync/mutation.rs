@@ -178,9 +178,10 @@ pub(super) async fn restore(
     limit: i64,
     request: &Value,
     row: &Value,
-    base: i64,
     source: Option<i64>,
+    team: Option<&super::team::Team>,
 ) -> ApiResult<Value> {
+    let base = integer(request, "revision")?;
     let policy_revision = integer(request, "policyRevision")?;
     let value: Value = serde_json::from_str(string(row, "value", 524288)?)?;
     let attachments: Value = serde_json::from_str(string(row, "attachments", 524288)?)?;
@@ -190,6 +191,9 @@ pub(super) async fn restore(
         "mutation": {"operationId": request["operationId"], "key": request["key"], "base": base, "value": value},
         "attachments": attachments,
     });
+    if let Some(team) = team {
+        super::team_assets::validate_write(team, db, space, &input).await?;
+    }
     Mutation::parse(&input, "restore", source)
         .await?
         .commit(db, space, limit)

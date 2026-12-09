@@ -1,3 +1,4 @@
+import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
 import { normalizeArtifactMetadata, projectVersionStores, restoreVersionStores } from "@molis-ai/molis-work-module-artifacts";
 import type { ArtifactVersionResult, ArtifactsApplicationApi, ProcessItemsApplicationApi, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -66,5 +67,18 @@ export function openProjectVersionStores(store: LocalProjectDatabase, clock: () 
   };
   const journal = { now: () => clock().toISOString(), appendEvent, eventCursor: store.eventCursor.bind(store), declared: projectTypeDeclared(store.db) };
   const { artifacts, processItems } = projectVersionStores({ db: store.db, homeOwner: LOCAL_PERSON_ACTOR_ID, ...journal });
-  return { artifacts: { query: artifacts.query, commands: artifacts.commands }, processItems: { query: processItems.query, commands: processItems.commands } };
+  const commands=artifacts.commands;
+  // A subsequent publication on a copied artifact keeps the team's scope and existing owner.
+  // The module still validates the producer, caller-supplied owner, and immutable version history.
+  const teamCommands: ArtifactsApplicationApi['commands'] = {
+    registerVersion(input) {
+      const previous=artifacts.query.latestArtifactVersion(input.project_id,input.artifact_id);
+      if(previous?.scope!=='team_project')return commands.registerVersion(input);
+      return commands.registerVersion({...input,owner_actor_id:input.owner_actor_id??previous.owner_actor_id,
+        scope:'team_project',team_share_authorized:true});
+    },
+    markUnavailable:commands.markUnavailable.bind(commands),
+    archiveVersion:commands.archiveVersion.bind(commands),
+  };
+  return { artifacts: { query: artifacts.query, commands: readDatabaseSpace(store.db)?.kind==='team' ? teamCommands : commands }, processItems: { query: processItems.query, commands: processItems.commands } };
 }

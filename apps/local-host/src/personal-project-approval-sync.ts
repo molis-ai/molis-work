@@ -11,7 +11,7 @@ import { forwardConflictPages, stableScopeConflictPages, readDatabaseSpace } fro
 import { LocalProjectDatabase } from "./project-database.js";
 import { PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection, type PlatformSyncCollection } from "./platform-sync-catalog.js";
 import type { SyncCatalogReader } from "./personal-runtime-sync-authority.js";
-import { projectSyncMap } from "./project-sync-catalog.js";
+import { projectSyncMap, teamProjectSyncMap } from "./project-sync-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 type Selected = () => { revision: number; selections: readonly SyncSelection[] };
@@ -26,10 +26,10 @@ export function createProjectApprovalSyncRegistration(home: string, spaceId: str
 
 /** A project's guidance (contract-design §9) has its own opt-in selection, whichever plugins the project enables. */
 export function createProjectGuidanceSyncRegistration(home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner,
-  readCatalog: SyncCatalogReader | undefined, selected: Selected): SyncRegistration {
+  readCatalog: SyncCatalogReader | undefined, selected: Selected, team = false): SyncRegistration {
   return projectPlatformSyncRegistration({ owner: "project-guidance", journal: PROJECT_GUIDANCE_JOURNAL, replica: projectGuidanceReplica,
     denied: "项目长期说明同步授权或原项目已变化", locate: project => "/projects/" + encodeURIComponent(project) + "/settings/guidance" },
-  home, spaceId, check, withCatalog, readCatalog, selected);
+  home, spaceId, check, withCatalog, readCatalog, selected, team);
 }
 
 /**
@@ -53,7 +53,7 @@ export function projectPlatformSyncRegistration(owner: {
   readonly onMutated?: (projectId: string) => void;
   replica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void, title: string): SqliteReplica;
 }, home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner, readCatalog: SyncCatalogReader | undefined,
-  selected: Selected): SyncRegistration {
+  selected: Selected, team = false): SyncRegistration {
   const denied = () => new ActionError("actions.forbidden", owner.denied);
   const { selection, title } = PLATFORM_SYNC_COLLECTIONS.find(row => row.owner === owner.owner)!;
   const namespace = syncNamespace(selection);
@@ -62,7 +62,7 @@ export function projectPlatformSyncRegistration(owner: {
   const catalog = () => {
     check();
     if (!readCatalog) throw denied();
-    return readCatalog(projectSyncMap);
+    return readCatalog(team ? teamProjectSyncMap : projectSyncMap);
   };
   const keyProject = (key: string) => {
     let found: unknown;

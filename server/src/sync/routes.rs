@@ -27,6 +27,12 @@ fn batch_items(input: &Value) -> ApiResult<Option<&[Value]>> {
 
 pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> ApiResult<Response> {
     let url = req.url()?;
+    if url.path() == "/internal/team/ai/access" {
+        return super::realtime::ai_access(&req, &env).await;
+    }
+    if url.path() == "/internal/realtime/access" {
+        return super::realtime::access(&req, &env, &url).await;
+    }
     if url.path() == "/health" && req.method() == Method::Get {
         return Ok(Response::from_json(&json!({"ok":true}))?);
     }
@@ -36,6 +42,7 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         cleanup,
         limit,
         include_round_quota,
+        team,
     } = access::authorize(&req, &url, &env, trace).await?;
     if url.path().starts_with("/v1/blobs/") {
         trace.enter("blobs");
@@ -43,12 +50,51 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
     }
     if url.path().starts_with("/v1/history") {
         trace.enter("history");
-        return history::handle(&mut req, &db, &space, cleanup, limit).await;
+        return history::handle(&mut req, &db, &space, cleanup, limit, team.as_ref()).await;
     }
     trace.enter("dispatch");
     let value = match (req.method(), url.path()) {
+        (Method::Post, "/v1/team/copy-access") => {
+            let team = team.as_ref().ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
+            team.grant("work.project.create")?;
+            let input = body(&mut req).await?;
+            fields(&input, &["bytes", "plugins"])?;
+            if input["plugins"]
+                .as_bool()
+                .ok_or(Failure(400, "INVALID_FIELD"))?
+            {
+                team.grant("work.plugin.manage")?;
+            }
+            let bytes = crate::validation::integer(&input, "bytes")?;
+            let mut quota = quota::read(&db, &space, limit).await?;
+            let used = quota["usedBytes"]
+                .as_i64()
+                .ok_or(Failure(503, "INVALID_STORAGE"))?;
+            require(bytes <= limit - used, 413, "SYNC_QUOTA_EXCEEDED")?;
+            quota["teamId"] = json!(team.id);
+            Ok(quota)
+        }
+        (Method::Get, "/v1/team/status") => {
+            let team = team.as_ref().ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
+            let bearer = req
+                .headers()
+                .get("Authorization")?
+                .ok_or(Failure(401, "UNAUTHORIZED"))?;
+            let credits = super::billing::credits(&env, &bearer, &team.id).await.ok();
+            Ok(team.status(
+                quota::read(&db, &space, limit).await?,
+                env.var("AUTH_ORIGIN")?.to_string(),
+                env.var("BILLING_ORIGIN")?.to_string(),
+                credits,
+            ))
+        }
         (Method::Get, "/v1/round") => {
-            round::read(&db, &space, include_round_quota.then_some(limit), trace).await
+            let mut snapshot =
+                round::read(&db, &space, include_round_quota.then_some(limit), trace).await?;
+            if let Some(team) = &team {
+                snapshot["readOnly"] = json!(team.entitlement.read_only());
+            }
+            Ok(snapshot)
         }
         (Method::Get, "/v1/policy") => {
             trace.enter("policy.read");
@@ -76,11 +122,11 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         }
         (Method::Post, "/v1/trash/restore") => {
             trace.enter("trash.restore");
-            retention::restore(&mut req, &db, &space, limit).await
+            retention::restore(&mut req, &db, &space, limit, team.as_ref()).await
         }
         (Method::Post, "/v1/trash/purge") => {
             trace.enter("trash.purge");
-            retention::purge(&mut req, &db, &space).await
+            retention::purge(&mut req, &db, &space, team.as_ref()).await
         }
         (Method::Post, "/v1/maintenance") => {
             let value = body(&mut req).await?;
@@ -91,6 +137,11 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         (Method::Put, "/v1/policy") => {
             trace.enter("policy.validate");
             let update = PolicyUpdate::parse(body(&mut req).await?, &space)?;
+            if team.is_some() {
+                for namespace in &update.namespaces {
+                    super::team_assets::collection(namespace)?;
+                }
+            }
             trace.enter("policy.save");
             policy_store::save(&db, &space, update).await
         }
@@ -123,6 +174,9 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             let (mut receipt, namespace) = if let Some(items) = batch_items(&input)? {
                 let mut mutations = Vec::with_capacity(items.len());
                 for item in items {
+                    if let Some(team) = &team {
+                        super::team_assets::validate_write(team, &db, &space, item).await?;
+                    }
                     mutations.push(mutation::Mutation::parse(item, "write", None).await?);
                 }
                 let namespace = mutations[0].namespace;
@@ -139,6 +193,9 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
                     namespace,
                 )
             } else {
+                if let Some(team) = &team {
+                    super::team_assets::validate_write(team, &db, &space, &input).await?;
+                }
                 let mutation = mutation::Mutation::parse(&input, "write", None).await?;
                 trace.enter("changes.commit");
                 (

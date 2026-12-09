@@ -3,7 +3,7 @@ import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/ac
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { connectorRecordActions } from "../connector-record-actions.js";
+import { connectorRecordActions } from "../connector-record-definition.js";
 import { accountQuestion, homeCategoryAccounts, isAccountQuestionId, withWorkSkillConnections } from "../agent-definitions/skill-connector-categories.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";

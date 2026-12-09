@@ -1,3 +1,7 @@
+// @requires-platform darwin
+// All three cases install and run an external package with the real Seatbelt-confined ExtensionHost.
+// The macOS security shards collect this file. security-invariants-plugin-install checks refusal off macOS.
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -180,4 +184,69 @@ test("PERM-T07 copies lasting grants only when the person selects the verified p
   assert.deepEqual(await grants(stale), []);
   const after = await f.web.get<typeof overview>(trustPath + "/overview");
   assert.equal(after.plugins.some(row => row.plugin_id === stale.payload.manifest.plugin_uuid), false);
+});
+
+test("PERM-T03 SUBJ-02 X-05 install consent persists across uninstall and reinstall never lifts an explicit deny", async t => {
+  const f = await openTestHome(t), project = await createPackageProject(f, "Consent");
+  const bundle = signedPackage(undefined, (_files, manifest) => ({ ...manifest,
+    local_access: { files: true, network: true, reason_text: { literal: "Import local documents and check links" } } }));
+  const service = f.host.permissions!.service;
+  const rows = async () => (await service.listGrants({ scopeKey: "home", subjectKey: "plugin:" + PACKAGE_PLUGIN_ID,
+    capabilityPrefix: "local:" })).items;
+  await project.install(bundle);
+  const initial = await rows();
+  assert.deepEqual(initial.map(row => row.capability).sort(), ["local:files", "local:network"]);
+  assert.ok(initial.every(row => row.origin === "action_as_grant" && row.source === "install_consent" && row.effect === "allow"));
+  await project.uninstall(PACKAGE_PLUGIN_ID);
+  assert.deepEqual(await rows(), initial);
+  await service.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null },
+    initial.find(row => row.capability === "local:files")!.grantId);
+  const revoked = await rows();
+  await project.install(bundle);
+  const after = await rows();
+  assert.deepEqual(after, revoked, "reinstall must not add a competing allow beside an explicit deny");
+  assert.equal(service.homeGrant("plugin:" + PACKAGE_PLUGIN_ID, "local:files")?.effect, "deny");
+  assert.equal(after.find(row => row.capability === "local:network")?.grantId, initial.find(row => row.capability === "local:network")!.grantId);
+  assert.ok(after.some(row => row.capability === "local:files" && row.effect === "deny"));
+});
+
+test("X-05 a removed plugin's retained file and network grants are visible and revocable in the browser", { timeout: 65000 }, async t => {
+  const f = await openTestHome(t), project = await createPackageProject(f, "Removed plugin");
+  const bundle = signedPackage(undefined, (_files, manifest) => ({ ...manifest,
+    local_access: { files: true, network: true, reason_text: { literal: "Read files and check links" } } }));
+  await project.install(bundle);
+  await project.uninstall(PACKAGE_PLUGIN_ID);
+  const grants = async () => (await f.host.permissions!.service.listGrants({
+    scopeKey: "home", subjectKey: "plugin:" + PACKAGE_PLUGIN_ID, capabilityPrefix: "local:",
+  })).items;
+  assert.equal((await grants()).filter(g => g.effect === "allow").length, 2);
+  const profile = join(f.home, "removed-plugin-browser");
+  await mkdir(profile);
+  const browser = await ChromeHarness.start(profile, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page(), detail = "[data-authorization-detail]";
+  await page.command("Page.navigate", { url: f.origin + "/settings/authorizations" });
+  await page.wait("!!document.querySelector('[data-authorization-owner] option[value=uninstalled-plugin]')");
+  await page.evaluate(`(() => {
+    document.querySelector('[data-authorization-project]').value = '';
+    const select = document.querySelector('[data-authorization-owner]');
+    select.value = 'uninstalled-plugin';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const row = "[data-authorization-list] .authorization-row";
+  await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && document.querySelectorAll('${row}').length === 1`);
+  await page.click(row);
+  await page.wait(`['local:files', 'local:network'].every(name => document.querySelector('${detail}')?.textContent.includes(name))`);
+  const revoke = detail + " button.mw-btn--danger-outline";
+  await page.click(revoke);
+  await page.wait(`[...document.querySelectorAll('${revoke}')].some(button => !button.hidden)`);
+  await page.click(revoke + ":not([hidden])");
+  // The manager retains the just-revoked receipt until reload. Verify both the receipt and the next list query.
+  await page.wait(`!document.querySelector('${revoke}') && !!document.querySelector('${detail}')?.textContent.trim()`);
+  assert.deepEqual((await grants()).filter(g => g.effect === "allow"), []);
+  await page.click("[data-authorization-reload]");
+  await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !document.querySelector('${row}')`);
+  assert.deepEqual((await grants()).filter(g => g.effect === "allow"), []);
+  await project.install(bundle);
+  assert.deepEqual((await grants()).filter(g => g.effect === "deny").map(g => g.capability).sort(), ["local:files", "local:network"]);
 });

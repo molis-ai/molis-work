@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionProviderRegistration, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, projectGuidanceActions as a, type ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
+import { createProjectGuidance, recordTeamGuidanceRevision } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { LocalSqliteJournal, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 /** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
 export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.values(a);
@@ -15,16 +16,20 @@ export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.
  * caller still replays.
  */
 export function projectGuidanceActionProvider(projectId: string, db: SqliteDatabase, now: () => Date = () => new Date()): ActionProviderRegistration {
-  const store = createProjectGuidance({ db, journal: new LocalSqliteJournal(db), now,
-    requestHash: value => createHash("sha256").update(canonicalJsonText(value)!).digest("hex") });
+  const ports = { db, journal: new LocalSqliteJournal(db), now,
+    requestHash: (value: unknown) => createHash("sha256").update(canonicalJsonText(value)!).digest("hex") };
+  const store = createProjectGuidance(ports);
+  const person = readDatabaseSpace(db)?.kind === "team" ? createProjectGuidance({...ports,
+    localRevision: (revision, project, actor) => recordTeamGuidanceRevision(db, revision, project, actor)}) : store;
+  const writer = (caller: ActionCallContext) => isDirectHuman(caller) && caller.audience === "user" ? person : store;
   const actor = (caller: ActionCallContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用不属于当前项目");
     return caller.audit_actor_id ?? caller.actor_id;
   };
   const handlers: ActionHandlerBinding[] = [
     bindActionHandler(a.read, (_input, caller) => { actor(caller); return store.read(projectId); }),
-    bindActionHandler(a.add, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.add(projectId, who, input); }),
-    bindActionHandler(a.update, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.update(projectId, who, input); }),
+    bindActionHandler(a.add, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return writer(caller).add(projectId, who, input); }),
+    bindActionHandler(a.update, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return writer(caller).update(projectId, who, input); }),
   ];
   return { provider: { provider_id: PROJECT_GUIDANCE_PROVIDER_ID, title: "项目长期说明", title_text: { owner: "workbench", key: "workbench.provider.project-guidance" }, kind: "system", project_id: projectId },
     definitions: PROJECT_GUIDANCE_DEFINITIONS, handlers };

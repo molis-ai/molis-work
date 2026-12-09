@@ -7,13 +7,18 @@ import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsC
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
-export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
+export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;team?:boolean;readOnly?():boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
   const {request,response,url}=input,query=url.searchParams,namespace=query.get('namespace')??'',key=query.get('key')??'';
   try{
     const body=request.method==='POST'||request.method==='PUT'?await readLocalWebBody(request):{};
     if(query.getAll('spaceId').some(spaceId=>spaceId!==input.spaceId)
       ||Object.hasOwn(body,'spaceId')&&body.spaceId!==input.spaceId){
       sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-changed')});return;
+    }
+    if(input.readOnly?.() && request.method!=='GET') {
+      const allowed=request.method==='POST' && (['/api/sync/run','/api/sync/wake','/api/sync/purge-trash','/api/sync/history/purge'].includes(url.pathname)
+        || url.pathname==='/api/sync/retry-item' && body.direction==='download');
+      if(!allowed){sendLocalWebJson(response,409,{code:'TEAM_SYNC_READ_ONLY',error:readErrorWord('common.error.sync-read-only')});return;}
     }
     if (url.pathname.startsWith('/api/sync/copy/')) {
       if (input.local) {
@@ -26,7 +31,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         return;
       }
       if(request.method==='GET'&&url.pathname==='/api/sync/copy/projects'){
-        sendLocalWebJson(response,200,{projects:await listCopyableLocalProjects(copyCtx.sourceHome,copyCtx.sourceWithCatalog,copyCtx.authorize)});return;
+        sendLocalWebJson(response,200,{projects:await listCopyableLocalProjects(copyCtx.sourceHome,copyCtx.sourceWithCatalog,copyCtx.authorize,copyCtx.team?.sourceSpaceId)});return;
       }
       if(request.method==='POST'&&url.pathname==='/api/sync/copy/preview'){
         const ids=Array.isArray(body.projectIds)?body.projectIds.filter((v):v is string=>typeof v==='string'):[];
@@ -56,7 +61,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         case '/api/sync':
           if(query.get('view')==='indicator'){value={available:true,...service.indicatorStatus()};break;}
           if(query.get('view')==='consent')await service.refreshConsentPolicy();
-          value={available:true,...await service.settingsStatus(),device_label:hostname()};break;
+          value={available:true,...await service.settingsStatus(),device_label:hostname(),teamCopy:input.team===true};break;
         case '/api/sync/conflicts': {
           const after = query.get('after');
           value = withConflictPartition(query.get('partition'), () => service.listConflicts(namespace, after === null ? undefined : { key: after, waiting: query.get('waiting') === 'true', snapshot: query.get('snapshot') ?? '' }));
@@ -101,7 +106,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       }
     }else{sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;}
     service.invalidateSettings();
-    sendLocalWebJson(response,200,{available:true,...service.status(),device_label:hostname()});
+    sendLocalWebJson(response,200,{available:true,...service.status(),device_label:hostname(),teamCopy:input.team===true});
   } catch (error) {
     if (!response.headersSent && !response.destroyed) {
       sendLocalWebJson(response, 409, { error: localizeWebErrorMessage(error, "common.error.sync-unavailable") });

@@ -1,3 +1,4 @@
+import { pendingTeamCopyProjects } from "./team-copy-stage.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
@@ -39,7 +40,9 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
     if (typeof body.expected_display_name !== "string") throw projectCatalogErrors.project_name_conflict(readErrorWord("common.error.project-rename-stale"));
     const expectedName = body.expected_display_name;
     await withCatalog({ homeDirectory }, async catalog => {
-      const project = await catalog.commit(() => catalog.renameProject(decodeURIComponent(projectId), displayName, LOCAL_PERSON_ACTOR_ID, expectedName));
+      const id = decodeURIComponent(projectId);
+      const project = await catalog.commit(() => catalog.renameProject(id, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
+        { principal: {kind: "human", entry: "workbench"}, project_id: id }));
       sendJson(response, 200, { project: settingsProject(project) });
     });
   } catch (error) {
@@ -52,11 +55,17 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   const handleProjectDeletion = createProjectDeletionHttp(withMolisWorkProjectCatalog);
   /** Every partition, the personal space first: what a settings or 能力 page resolves a `?project=` it was given against. */
   async function settingsProjects(homeDirectory: string | undefined): Promise<WebSettingsProject[]> {
-    return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => catalog.listPartitions().map(settingsProject));
+    return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => {
+      const pending=pendingTeamCopyProjects(catalog.homeDirectory);
+      return catalog.listPartitions().map(row=>({...settingsProject(row),...(pending.has(row.project_id)?{copy_pending:true}:{})}));
+    });
   }
   /** The person's projects, the list settings shows: the personal space cannot be renamed or deleted and is not among them. */
   async function personProjects(homeDirectory: string | undefined): Promise<WebSettingsProject[]> {
-    return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => catalog.listProjects().map(settingsProject));
+    return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => {
+      const pending=pendingTeamCopyProjects(catalog.homeDirectory);
+      return catalog.listProjects().map(row=>({...settingsProject(row),...(pending.has(row.project_id)?{copy_pending:true}:{})}));
+    });
   }
 
   /** `demoSamples` puts the demo's samples in Home plugins back through their own actions once the demo is made or rebuilt. */
@@ -76,7 +85,8 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       }
       try {
         await withMolisWorkProjectCatalog({ homeDirectory }, async (catalog) => {
-          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID });
+          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }, undefined,
+            { principal: {kind: "human", entry: "workbench"}, project_id: null });
           await catalog.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
             project.project_id, catalog.defaultOutputDirectoryId(project.project_id));
           sendJson(response, 201, {

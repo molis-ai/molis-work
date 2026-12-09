@@ -104,6 +104,7 @@ export class DraftStore {
    * Whether a reload now could lose what the person did: a write is on its way, or the latest write of some key was not made. A read
    * that failed loses nothing, so it does not count; a page asks before leaving only while this holds.
    */
+  get teamRecovery(): boolean { return this.#storage.teamRecovery === true; }
   get unsaved(): boolean { return this.#writing.size > 0 || [...this.#failures.values()].some(failure => failure.write); }
   #draw(): void { this.#changed(this.state, this.#failures.values().next().value?.reason ?? ""); }
   /** The entry of a key, at once: its value is what was read or last written, `null` before either. */
@@ -268,7 +269,7 @@ export function saveOnDraftFlush(document: EventTarget, save: () => Promise<unkn
 }
 
 type DraftField = HTMLInputElement | HTMLTextAreaElement;
-interface SavedForm { readonly at: string; readonly fields: Readonly<Record<string, string>> }
+interface SavedForm { readonly at: string; readonly original?: Readonly<Record<string,string>>; readonly fields: Readonly<Record<string, string>> }
 
 /** A form's draft lives under its own prefix, apart from the values a page keeps in the store under keys of its own. */
 const FORM_KEY = "form-draft:";
@@ -354,8 +355,11 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
   // `at` is when the words were written: putting a draft back keeps its time, so a later reload still says when they were typed.
   const keep = (at: string) => {
     const fields = current();
-    const value = fields.map(differs).includes(true)
-      ? { at, fields: Object.fromEntries(fields.map(field => [field.name, field.value])) }
+    const changed = fields.filter(differs);
+    const saved = store.teamRecovery ? changed : fields;
+    const value = changed.length
+      ? { at, fields: Object.fromEntries(saved.map(field => [field.name, field.value])),
+        ...(store.teamRecovery ? { original: Object.fromEntries(changed.map(field => [field.name, first.get(field.name)!])) } : {}) }
       : null;
     if (value || entry.value !== null) void write(value).catch(() => {});
   };
@@ -381,6 +385,7 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
         if (typeof value !== "string" || value === field.value) continue;
         // Only a field still at its baseline takes the draft: what the person typed since is theirs, even drawn again as its default.
         if (differs(field)) { passed = true; continue; }
+        if (store.teamRecovery && typeof saved.original?.[field.name] === 'string') first.set(field.name,saved.original[field.name]!);
         field.value = value;
         back.push(field);
       }

@@ -47,6 +47,8 @@ export interface SyncRegistration {
   withMutation?<T>(scope:SyncMutationScope,commit:()=>T):Promise<T>;
 }
 export interface SyncAuthority {
+  /** Bound by the host after tenant selection. Revocation fences the replica synchronously. */
+  readonly team?: { id: string; readOnly?(): void; revoke(code: import('@molis-ai/molis-work-contracts/platform/storage').TeamRevocationCode): Promise<void> | void };
   signal:AbortSignal;
   assertCurrent():void;
   /** On a 401, rotate only if the rejected credential is still current. */
@@ -124,13 +126,14 @@ export class PersonalSync {
     },
   });
   private request=this.transport.request;
+  private hintLifetime?: AbortController;
   private scheduler=syncScheduler(()=>void this.run('automatic'),()=>!!this.running,()=>this.backoff.delay(),()=>this.options.authority.signal.aborted);
   private writes=0;
   private pendingWrites=0;
   private device:ReturnType<typeof syncDevicePreference>;
   private registry:ReturnType<typeof syncRegistrations>;
   readonly history:ReturnType<typeof cloudHistory>;
-  constructor(private options:{home:string;spaceId:string;endpoint:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;inactive?:Parameters<typeof missingSyncSelections>[2];fetch?:typeof fetch}) {
+  constructor(private options:{subscribeChanges?(signal:AbortSignal, wake:()=>void):void;home:string;spaceId:string;endpoint:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;inactive?:Parameters<typeof missingSyncSelections>[2];fetch?:typeof fetch}) {
     validateSyncEndpoint(options.endpoint);
     this.db(()=>{});
     this.device=syncDevicePreference(options.home,options.spaceId);
@@ -260,20 +263,27 @@ export class PersonalSync {
   async refreshCatalog(){await this.registry.refresh();this.assert();}
   start(){
     this.assert();
-    if(this.device.read().automatic===true&&!this.changingDevice)this.scheduler.start();
+    if(this.device.read().automatic!==true || this.changingDevice)return;
+    this.scheduler.start();
+    if(this.options.subscribeChanges && !this.hintLifetime){
+      this.hintLifetime=new AbortController();
+      const signal=AbortSignal.any([this.options.authority.signal,this.hintLifetime.signal]);
+      this.options.subscribeChanges(signal,()=>{if(!signal.aborted)this.scheduler.notifyChange();});
+    }
   }
   notifyLocalChange(){
     try{this.assert();}catch{return;}
     this.localChangePending=true;
     this.indicatorDirty=true;
-    this.scheduler.notifyLocalChange();
+    this.scheduler.notifyChange();
   }
-  close(){this.closed=true;this.scheduler.stop();this.controller.abort();}
+  close(){this.hintLifetime?.abort();this.closed=true;this.scheduler.stop();this.controller.abort();}
   async setDevice(automatic:unknown){
     this.assert();
     if(typeof automatic!=='boolean')throw syncError('invalid','请选择是否自动同步');
     if(this.changingDevice)throw syncError('busy','同步设置正在保存，请稍后重试');
     this.changingDevice=true;
+    this.hintLifetime?.abort();this.hintLifetime=undefined;
     this.scheduler.stop();
     this.controller.abort();
     try{
@@ -354,7 +364,8 @@ export class PersonalSync {
     });
     const startedWrites=this.writes;
     const round=await this.transport.round(refreshQuota||this.quota===null||hasPendingUploads,!hasPendingUploads);
-    const summary=parseSyncRound(round.value,this.options.spaceId,round.includeQuota);
+    const summary=parseSyncRound(round.value,this.options.spaceId,round.includeQuota, !!this.options.authority.team);
+    if (summary.readOnly) this.options.authority.team?.readOnly?.();
     const policy=this.cache(summary.policy),quota=summary.quota;
     if(quota)this.quota=quota;
     let quotaAtWrite=startedWrites;
@@ -432,7 +443,7 @@ export class PersonalSync {
         progressed=true;
       },check,received,registration.downloadHold);
       hasMoreWork ||= moreDeferred;
-      const preparation=await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(registration.title+': '+(failed.error instanceof Error?failed.error.message:'内容导出暂不可用'));}
+      const preparation=summary.readOnly ? [] : await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(registration.title+': '+(failed.error instanceof Error?failed.error.message:'内容导出暂不可用'));}
       let drained=false;
       let prefetched:WriteFollowup|undefined;
       let pulls=40,pushes=40,first=true,more=false;
@@ -484,7 +495,7 @@ export class PersonalSync {
           continue;
         }
         await registration.refresh();check();await withSyncMutation(registration,{kind:'retry-waiting'},check,r=>r.retryWaiting?.());
-        if(quota===null){
+        if(summary.readOnly || quota===null){
           if(more&&pulls>0)continue;
           drained=!more;
           break;
@@ -607,7 +618,7 @@ export class PersonalSync {
       }
       check();registration.withReplica(r=>r.maintain?.());check();
       hasMoreWork ||= !drained;
-      if(quotaFull&&registration.withReplica(r=>r.counts().pending)>0)errors.push(registration.title+': '+syncResponseMessage('SYNC_QUOTA_EXCEEDED'));
+      if(!summary.readOnly&&quotaFull&&registration.withReplica(r=>r.counts().pending)>0)errors.push(registration.title+': '+syncResponseMessage('SYNC_QUOTA_EXCEEDED'));
       const failed=failures.deferredSummary(namespace);
       if(failed.count)errors.push(registration.title+': '+failed.count+' 项需要处理 · '+failed.reasons.join('；'));
       } catch(error) {

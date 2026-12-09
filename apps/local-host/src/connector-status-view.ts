@@ -4,7 +4,8 @@ import { withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorObservations } from "./connector-observations.js";
 import { withConnectorProtocols } from "./connector-protocol-store.js";
 import type { StoredMcpConfiguration } from "./connector-mcp-configuration.js";
-import { connectorRecordActions, supportsConnectorRecords } from "./connector-record-actions.js";
+import { connectorRecordActions } from "./connector-record-definition.js";
+import { supportsConnectorRecords } from "./connector-record-actions.js";
 import { connectorMcpProviderId } from "./connector-mcp-actions.js";
 import { projectConnectorStatus } from "./connector-status-projection.js";
 

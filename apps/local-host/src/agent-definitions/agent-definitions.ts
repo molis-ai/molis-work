@@ -1,4 +1,4 @@
-import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { readStorageSpace, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import path from "node:path";
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -104,7 +104,7 @@ export class AgentDefinitions {
   /** Each prompt's recent uses, kept per key. */
   readonly uses: PromptUses;
 
-  constructor(private readonly db: DatabaseSync, private readonly now = () => new Date()) {
+  constructor(private readonly db: DatabaseSync, private readonly now = () => new Date(), private readonly teamSpace = false) {
     applySqliteBaseline(db, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE);
     this.skills = new SkillSettingsStore(db, now);
     this.skillCases = new SkillCaseStore(db, now);
@@ -249,7 +249,7 @@ export class AgentDefinitions {
     const role = owner && offering(owner) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
     const prompt = role && ownPrompt(owner!, role);
     if (!prompt) throw agentDefinitionsErrors.not_found("这个角色已不再提供，请重新选择");
-    const edited = edition === "package" || isProtectedPrompt(prompt) ? null : this.override(keyOf(pluginId, prompt.prompt_id));
+    const edited = this.teamSpace || edition === "package" || isProtectedPrompt(prompt) ? null : this.override(keyOf(pluginId, prompt.prompt_id));
     return { plugin_id: pluginId, role_id: roleId, prompt_id: prompt.prompt_id, version: prompt.version, effective: edited ? "user" : "default",
       user_revision: edited?.revision ?? null, body: edited?.body ?? agentBodyIn(prompt, locale) };
   }
@@ -314,7 +314,7 @@ export class AgentDefinitions {
     const prompt = selectedBody(declaration, locale);
     const key = keyOf(ownerId, prompt.prompt_id);
     const { prompt: registered } = this.registered(key);
-    const edited = (isProtectedPrompt(declaration) || isProtectedPrompt(registered)) ? null : this.override(key);
+    const edited = (this.teamSpace || isProtectedPrompt(declaration) || isProtectedPrompt(registered)) ? null : this.override(key);
     this.uses.record({ key, version: prompt.version, user_revision: edited?.revision ?? null, caller: `agent:${ownerId}`, at: this.now().toISOString() });
     return edited ? { ...prompt, body: edited.body, user_revision: edited.revision } : prompt;
   }
@@ -334,7 +334,7 @@ export class AgentDefinitions {
     const key = keyOf(ownerId, prompt.prompt_id);
     const registered = this.owners.get(ownerId)?.prompts.find(item => item.prompt_id === prompt.prompt_id);
     const protectedPrompt = isProtectedPrompt(prompt) || Boolean(registered && isProtectedPrompt(registered));
-    const edited = protectedPrompt ? null : this.override(key);
+    const edited = this.teamSpace || protectedPrompt ? null : this.override(key);
     const selected = { body: edited?.body ?? agentBodyIn(prompt, locale), version: prompt.version, user_revision: edited?.revision ?? null };
     let recorded = false;
     const record = () => {
@@ -524,7 +524,7 @@ export function agentDefinitionsFor(homeDirectory: string, registrations: () => 
   const home = path.resolve(homeDirectory);
   let registry = registries.get(home);
   if (!registry) {
-    registry = new AgentDefinitions(openBaselineHomeSqlite(home, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE));
+    registry = new AgentDefinitions(openBaselineHomeSqlite(home, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE), undefined, readStorageSpace(home)?.kind === "team");
     registries.set(home, registry);
     for (const registration of registrations()) registry.register(registration);
     for (const kept of agentDeclarationsFor(home).all()) registry.register(notRunning(kept.registration), kept.install_id);

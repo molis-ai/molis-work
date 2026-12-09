@@ -100,8 +100,17 @@ async fn inspect(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value
     )
 }
 
-async fn archive(req: &mut Request, db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
+async fn archive(
+    req: &mut Request,
+    db: &D1Database,
+    space: &str,
+    limit: i64,
+    team: Option<&super::team::Team>,
+) -> ApiResult<Value> {
     let value = body(req).await?;
+    if let Some(team) = team {
+        super::team_assets::validate_write(team, db, space, &value).await?;
+    }
     string(&value, "namespace", 2500)?;
     string(&value["mutation"], "key", 500)?;
     let base = integer(&value["mutation"], "base")?;
@@ -145,7 +154,13 @@ async fn pin(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value
     Ok(json!({"accepted":true,"revision":revision,"retainedAt":row["retained_at"]}))
 }
 
-async fn restore(req: &mut Request, db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
+async fn restore(
+    req: &mut Request,
+    db: &D1Database,
+    space: &str,
+    limit: i64,
+    team: Option<&super::team::Team>,
+) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(
         &value,
@@ -194,7 +209,7 @@ async fn restore(req: &mut Request, db: &D1Database, space: &str, limit: i64) ->
     )?;
     require(source != base, 409, "SYNC_HISTORY_CURRENT")?;
     let row = version(db, space, namespace, key, source).await?;
-    super::mutation::restore(db, space, limit, &value, &row, base, Some(source)).await
+    super::mutation::restore(db, space, limit, &value, &row, Some(source), team).await
 }
 
 async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
@@ -233,15 +248,16 @@ pub(crate) async fn handle(
     space: &str,
     permanent_cleanup: bool,
     limit: i64,
+    team: Option<&super::team::Team>,
 ) -> ApiResult<Response> {
     let url = req.url()?;
     let mut value = match (req.method(), url.path()) {
         (Method::Get, "/v1/history") => list(req, db, space).await,
         (Method::Get, "/v1/history/keys") => keys(req, db, space).await,
         (Method::Get, "/v1/history/version") => inspect(req, db, space).await,
-        (Method::Post, "/v1/history/archive") => archive(req, db, space, limit).await,
+        (Method::Post, "/v1/history/archive") => archive(req, db, space, limit, team).await,
         (Method::Post, "/v1/history/pin") => pin(req, db, space).await,
-        (Method::Post, "/v1/history/restore") => restore(req, db, space, limit).await,
+        (Method::Post, "/v1/history/restore") => restore(req, db, space, limit, team).await,
         (Method::Post, "/v1/history/purge") => purge(req, db, space).await,
         _ => Err(Failure(404, "NOT_FOUND")),
     }?;

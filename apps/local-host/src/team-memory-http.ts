@@ -1,0 +1,86 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
+import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
+import type { PersonalAccountLease } from './personal-auth.js';
+import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from './web-http.js';
+
+interface MemoryAuthority {
+  lease: PersonalAccountLease;
+  teamId: string;
+  assertCurrent(): void;
+}
+
+const fields = new Map<string, readonly string[]>([
+  ['publish', ['clientId', 'confirmed', 'teamId', 'text']],
+  ['review', ['id', 'teamId']], ['edit', ['id', 'teamId', 'text']],
+  ['retract', ['id', 'teamId']], ['unpublish', ['id', 'teamId']],
+]);
+
+// This client deliberately has no reference to personal memory or the local sync
+// catalog. Validate the publication before forwarding even to the Work service.
+function validWrite(action: string, body: Record<string, unknown>, team: string) {
+  const expected = fields.get(action);
+  if (!expected || body.teamId !== team || Object.keys(body).length !== expected.length
+    || !expected.every(key => Object.hasOwn(body, key))) return false;
+  if (action === 'publish' && (body.confirmed !== true || typeof body.clientId !== 'string'
+    || !/^[A-Za-z0-9._-]{1,160}$/u.test(body.clientId))) return false;
+  if (action !== 'publish' && (typeof body.id !== 'string' || !/^[0-9a-f]{64}$/u.test(body.id))) return false;
+  if (!expected.includes('text')) return true;
+  const text = body.text;
+  if (typeof text !== 'string' || !text || text.trim() !== text || Buffer.byteLength(text) > 16_000
+    || /^(?:\/users\/|\/home\/|~\/|\/projects\/personal\/|[a-z]:\\)/iu.test(text)) return false;
+  const handle = text.slice(0, text.indexOf(':')).toLowerCase().replace(/^system\./u, '').replace(/[-_]/gu, '');
+  if (text.includes(':') && ['appearance','promptoverrides','blueprints','judgmentrules','personsettings','shelf',
+    'memory','personalmemory','directorygrant','localdirectorygrant','personalkey','apikey','credential','externalsession','file'].includes(handle)) return false;
+  try { const value: unknown = JSON.parse(text); return value === null || typeof value !== 'object'; }
+  catch { return true; }
+}
+
+export async function handleTeamMemoryHttp(req: IncomingMessage, res: ServerResponse, url: URL, authority: MemoryAuthority) {
+  const { lease, teamId, assertCurrent } = authority;
+  const control = requestAbortSignal(req, res);
+  try {
+    assertCurrent();
+    const origin = cloudServiceEndpoint();
+    if (!origin) throw new Error('TEAM_SERVICE_UNAVAILABLE');
+    const action = url.pathname.slice('/api/team-memory/'.length);
+    const read = req.method === 'GET' && url.pathname === '/api/team-memory';
+    if (!read && (req.method !== 'POST' || !fields.has(action))) {
+      sendLocalWebJson(res, 404, {error:'NOT_FOUND'});
+      return;
+    }
+    const dest = new URL('/v1/team-memory' + (read ? '' : '/' + action), origin);
+    const body = read ? undefined : await readLocalWebBody(req, 128 * 1024);
+    if (body && !validWrite(action, body, teamId)) {
+      sendLocalWebJson(res, 400, {error:'INVALID_TEAM_PUBLICATION'});
+      return;
+    }
+    if (read) {
+      if (url.searchParams.get('teamId') !== teamId) {
+        sendLocalWebJson(res, 409, {error:'TEAM_SPACE_CHANGED'});
+        return;
+      }
+      const after = url.searchParams.get('after') ?? '0';
+      if (!/^\d+$/u.test(after) || !Number.isSafeInteger(Number(after))) {
+        sendLocalWebJson(res, 400, {error:'INVALID_CURSOR'});
+        return;
+      }
+      dest.searchParams.set('after', after);
+    }
+    const signal = AbortSignal.any([lease.signal, control.signal, AbortSignal.timeout(15000)]);
+    const token = await lease.accessToken();
+    assertCurrent();
+    signal.throwIfAborted();
+    const response = await fetch(dest, {method: req.method, signal, redirect: 'error',
+      headers: {Authorization:'Bearer ' + token, [TEAM_ID_HEADER]:teamId, 'Content-Type':'application/json'},
+      ...(body && {body:JSON.stringify(body)})});
+    const value: unknown = await response.json();
+    assertCurrent();
+    signal.throwIfAborted();
+    sendLocalWebJson(res, response.status, value);
+  } catch (error) {
+    if (error instanceof ActionError) sendLocalWebRefusal(res, error);
+    else sendLocalWebJson(res, 503, {error:'TEAM_MEMORY_UNAVAILABLE'});
+  } finally { control.dispose(); }
+}

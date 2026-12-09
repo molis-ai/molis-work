@@ -16,7 +16,7 @@ export function createImStartup(base: ImBaseCtx, context: () => ImCtx): Pick<ImC
       await base.cloud.init();
       let result = await api<ImSessionState>('/session');
       // The authenticated host may recover its existing local project owner before asking for a new name.
-      if (projectId && parent !== window) {
+      if (projectId && parent !== window && !base.cloud.active()) {
         await connectProject();
         result = await api<ImSessionState>('/session');
       }

@@ -1,6 +1,7 @@
 import { blankLeaving, dropBlank, savedByPerson } from "./blank.js";
 import { markSelected, publishTools, reportFocus, sendPanel, syncEditorChrome } from "./context.js";
 import { createPage, openDocument, persist, queueSave } from "./document.js";
+import { materializeShared } from "./shared.js";
 import { renderList } from "./list.js";
 import { closeCreate, closeMore, closeMove } from "./menus.js";
 import { noteFailure, showNote } from "./notes.js";
@@ -116,6 +117,13 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
  */
 export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string, unknown>): Promise<PagesRecord> {
   const run = page.saveQueue.then(async () => {
+    if (page.roomKey && page.sel?.id === draft.id && page.editor) {
+      if (page.roomReadOnly || !await page.Editor.confirmedForSave(page.editor)) throw new Error(uiText.text("pages.realtime.waiting"));
+    }
+    if (page.sharedPreview?.id === draft.id) {
+      await materializeShared(page, page.sharedPreview);
+      page.sharedPreview = undefined;
+    }
     const sending = !patch && page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
     const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
       ...(patch || { title: sending.title, body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) }),
@@ -132,6 +140,9 @@ export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string
 /** Shows a record after its caller has saved the leaving draft; a blank one it was is taken back. */
 export function fillEditor(page: PagesPage, record: PagesRecord) {
   const { Editor, bench, workspace } = page;
+  const roomKey = page.host.realtime && JSON.stringify([page.host.projectId(), record.id]);
+  const sameRoom = Boolean(roomKey && page.roomKey === roomKey);
+  if (!sameRoom) leaveRoom(page);
   page.editorEpoch += 1; const switching = Boolean(page.sel && record && page.sel.id !== record.id);
   const left = switching ? blankLeaving(page) : null;
   clearTimeout(page.saveTimer);
@@ -147,19 +158,56 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   // keystroke would save that empty page over it. It stays read-only and unsaved until it is replaced or undone.
   page.unshowable = Boolean(record.body && !Editor.canShow(record.body));
   try {
-    ensureEditor(page, page.unshowable ? Editor.emptyDoc() : record.body || Editor.emptyDoc());
+    if (sameRoom && page.editor && !page.unshowable) {
+      Editor.absorb(page.editor, Editor.getDoc(page.editor), record.body);
+    } else {
+      ensureEditor(page, page.unshowable ? Editor.emptyDoc() : record.body || Editor.emptyDoc());
+    }
   } finally {
     page.filling = false;
   }
-  if (page.editor && page.editor.view) page.editor.view.setProps({ editable: () => !page.unshowable });
-  page.titleInput.disabled = page.unshowable;
+  if (page.editor?.view) page.editor.view.setProps({ editable: () => !page.unshowable && !page.roomReadOnly });
+  page.titleInput.disabled = page.unshowable || Boolean(page.roomReadOnly);
+  if (page.unshowable) leaveRoom(page);
+  else if (roomKey && !sameRoom && page.editor) {
+    page.roomKey = roomKey;
+    page.closeRoom = Editor.connectPageEditor(page.editor.view, page.host, record.id, locked => {
+      if (page.roomKey !== roomKey) return;
+      page.roomReadOnly = locked;
+      page.titleInput.disabled = locked || page.unshowable;
+      page.editor?.view.setProps({ editable: () => !page.unshowable && !page.roomReadOnly });
+      if (locked) {
+        clearTimeout(page.saveTimer);
+        page.saveTimer = 0;
+        page.statusEl.textContent = uiText.text("pages.realtime.read-only");
+      } else if (page.dirty) queueSave(page);
+      else page.statusEl.textContent = uiText.text("pages.status.saved");
+    }, record.body.room_checkpoint, {
+      title: () => page.titleInput.value,
+      receiveTitle(title) {
+        page.titleInput.value = page.titleEl.textContent = title;
+        if (!page.roomReadOnly) queueSave(page);
+      },
+      rejected: () => showNote(page, uiText.text("pages.realtime.rejected"), true),
+    });
+  }
+  const shareId = page.el<HTMLInputElement>("[data-pages-share-id]");
+  if (shareId) shareId.value = record.id;
   markSelected(page, record.id);
   syncEditorChrome(page);
   showNote(page, "", false);
   void dropBlank(page, left);
 }
 
+function leaveRoom(page: PagesPage) {
+  page.roomKey = undefined;
+  page.closeRoom?.();
+  page.closeRoom = undefined;
+  page.roomReadOnly = false;
+}
+
 export function closeEditor(page: PagesPage) {
+  leaveRoom(page);
   const { bench, workspace } = page;
   page.selectionSeq++; page.openingId = null;
   clearTimeout(page.saveTimer);

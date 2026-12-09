@@ -125,6 +125,7 @@ export function projectReviewPresentation(value: unknown, owner: Owner, fresh?: 
   if (!isRecord(value) || typeof value.summary !== "string" || !value.summary.trim() || value.summary.length > 20_000
     || !Array.isArray(value.choices) || !value.choices.length || value.choices.length > 30
     || !isRecord(value.approver) || value.approver.kind !== "person" || value.approver.actor_id !== undefined && !key(value.approver.actor_id)
+    || value.approver.minimum_people !== undefined && !(typeof value.approver.minimum_people === "number" && Number.isSafeInteger(value.approver.minimum_people) && value.approver.minimum_people > 0)
     || value.expires_at !== null && (typeof value.expires_at !== "string" || !Number.isFinite(Date.parse(value.expires_at)))) throw invalid();
   const requirements = readRequirements(value.requirements, owner, read, actorId);
   const ids = new Set(requirements.map(row => row.id));
@@ -134,6 +135,7 @@ export function projectReviewPresentation(value: unknown, owner: Owner, fresh?: 
     return new Set(selected).size !== selected.length || selected.some(id => !ids.has(id));
   })) throw invalid();
   return { summary: value.summary, requirements, approver: { kind: "person",
+    ...(typeof value.approver.minimum_people === "number" ? { minimum_people: value.approver.minimum_people } : {}),
     ...(typeof value.approver.actor_id === "string" ? { actor_id: value.approver.actor_id } : {}) }, choices, expires_at: value.expires_at };
 }
 

@@ -99,8 +99,10 @@ function respondAnonymousPersonalStatus(response: ServerResponse, cookie: string
 
 interface PersonalAccountEnvironment {
   ready(retry?:boolean):Promise<void>;
+  refreshTeam?(lease: ReturnType<PersonalAuth['accountLease']>): Promise<void>;
+  selectSpace?(lease: ReturnType<PersonalAuth['accountLease']>, teamId: string|null, assertPrepared:()=>void): Promise<void>;
   loginDelivered?():void;
-  status():{ready:boolean;switching:boolean;error?:string;viewScope?:string};
+  status():{ready:boolean;switching:boolean;teamSpace?:boolean;error?:string;viewScope?:string};
 }
 
 async function respondPersonalStatus({desktop,session,response,service,setupErrorKey,url,refreshPages,environment,nativeAttachment,navigation}:{
@@ -124,7 +126,7 @@ async function respondPersonalStatus({desktop,session,response,service,setupErro
   const lease=identity&&service?service.accountLease():null;
   const page=url.searchParams.get('page');
   const pageBinding=lease&&page?refreshPages.register(page,lease):undefined;
-  if(lease)try{await environment?.ready();}catch{ /* The environment status retains the cleanup or initialization failure. */ }
+  if(lease)try{await environment?.ready();await environment?.refreshTeam?.(lease);}catch{ /* The environment status retains the cleanup or initialization failure. */ }
   if(!statusCurrent())return;
   if(lease&&(lease.signal.aborted||generation!==service?.accountGeneration())){
     sendLocalWebJson(response,200,{configured:!!service,identity:null,accountChanged:true,ready:false,switching:false});return;
@@ -278,9 +280,20 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
       if(pageHttp(request,response,url,service,desktop||!!session?.authenticated))return true;
       if(request.method==='POST' && url.pathname==='/api/personal/space') {
         const kind=url.searchParams.get('kind');
-        if(kind!=='personal'){sendLocalWebJson(response,400,{error:readErrorWord('common.error.account-local-only-disabled')});return true;}
+        if(kind!=='personal' && kind!=='team'){sendLocalWebJson(response,400,{error:readErrorWord('common.error.account-local-only-disabled')});return true;}
         if(!service.identity()||!desktop&&!session?.authenticated){sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});return true;}
-        await environment?.ready(true);
+        if(kind==='team' || url.searchParams.has('preparation')) {
+          const page=url.searchParams.get('page')??'', prep=url.searchParams.get('preparation')??'', lease=service.accountLease();
+          const teamId=url.searchParams.get('teamId');
+          if(!environment?.selectSpace || kind==='team' && !teamId){sendLocalWebJson(response,400,{error:readErrorWord('common.error.invalid')});return true;}
+          refreshPages.requirePrepared(page,lease,prep,'switch');
+          try { await environment.selectSpace(lease,kind==='team'?teamId:null,()=>{
+            lease.assertCurrent();
+            if(refreshPages.snapshot(lease)?.id!==prep)throw new Error('SPACE_SWITCH_CANCELLED');
+          }); }
+          catch (error) { refreshPages.cancel(page,lease,prep); throw error; }
+          refreshPages.revokeSpace();
+        } else await environment?.ready(true);
         const current=desktop?nativeAttachment.session(service):session!;current.space='account';
         sendLocalWebJson(response,200,{redirectTo:'/'});return true;
       }
@@ -345,6 +358,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
   }
   return Object.assign(handle, {
     protocol,
+    revokeSpacePages:()=>refreshPages.revokeSpace(),
     cachedCapabilities:()=>auth?.cachedCapabilities(),
     // A desktop reload without a WebView cookie must recover the saved owner before showing any Home.
     hasStoredOwner(){return !!getAuth()?.sessions.localOwner();},

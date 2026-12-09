@@ -15,6 +15,20 @@ import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtur
 
 const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
 
+test("T6 D-45 excludes personal packs installed in a team project from the live skill catalog", async () => {
+  const h = await installedPackageHost({team:true});
+  try {
+    const publisher = newPublisher();
+    const personalId = "6e77cb78-ceae-47a2-846d-be7c4bf83de5";
+    await h.install(signedContentPackage(publisher, {scope:"project"}));
+    await h.install(signedContentPackage(publisher, {pluginId:personalId, scope:"home"}));
+    const person = {...h.person, permissions:[...h.person.permissions,...SKILLS_PERMISSIONS]};
+    const {skills} = await h.client.invoke(person, ref(skillCatalogActions.list), {}) as {skills:SkillCatalogEntry[]};
+    assert.ok(skills.some(skill => skill.ref.source.plugin_id === CONTENT_PLUGIN_ID && skill.pack.scope === "project"));
+    assert.equal(skills.some(skill => skill.pack.scope === "home" || skill.ref.source.plugin_id === personalId), false);
+  } finally { await h.close(); }
+});
+
 test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen naming and exact signed reads", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {

@@ -54,7 +54,7 @@ import { createWebStorageResources } from "./web-storage-resources.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { createWebCatalogAccess } from "./web-catalog-access.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { closeHostResourceSteps, retainHomeStorageResources, retainInitializationCleanup } from "./home-storage-lifetime.js";
+import { assertCurrentHomeStorageOwner, closeHostResourceSteps, retainHomeStorageResources, retainInitializationCleanup } from "./home-storage-lifetime.js";
 import { finishLeftOverDeletions } from "./web-deletion-sweep.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
 import { installationDiagnostics } from "./web-project-presentation.js";
@@ -128,14 +128,20 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     const catalogAvailability = projectActionAvailability(withCatalog, storageHome);
     // Explicit single-database mode predates project installation records. Its
     // configured board is the authority; other project callers still use catalog policy.
+    const tenantRefusal = (action: object) => serverOptions.teamReadOnly?.() && !('operation' in action && action.operation==='query')
+      ? {available:false as const,kind:'conflict' as const,code:'TEAM_SYNC_READ_ONLY',reason:readErrorWord('common.error.sync-read-only')} : undefined;
     const actionAvailability = Object.assign((...args: Parameters<typeof catalogAvailability>) => {
       const [caller, action] = args;
+      const refusal=tenantRefusal(action);
+      if(refusal)return refusal;
       return fixture && caller.project_id === fixture.projectId
         ? { available: true as const } : catalogAvailability(caller, action);
     }, {
-      snapshotForDiscovery: async (caller: Parameters<typeof catalogAvailability>[0]) =>
-      fixture && caller.project_id === fixture.projectId
-        ? () => ({ available: true as const }) : catalogAvailability.snapshotForDiscovery(caller),
+      snapshotForDiscovery: async (caller: Parameters<typeof catalogAvailability>[0]) => {
+        const judge=fixture && caller.project_id===fixture.projectId
+          ? () => ({available:true as const}) : await catalogAvailability.snapshotForDiscovery(caller);
+        return (...args:Parameters<typeof catalogAvailability>) => tenantRefusal(args[1]) ?? judge(...args);
+      },
     });
     const pty = nativeTerminal();
     const localHost = serverOptions.localHost ?? createMolisWorkLocalHost({
@@ -279,7 +285,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null), pages: installedPagesPort(withCatalog, storageHome) }).service;
     attachWebAssistant(server, storageHome, assistant, agents, periodic, appearance.locale.lastUsed);
     if (!fixture && catalogAccess) finishLeftOverDeletions(server, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
-    return Object.assign(runtimeSyncSurface(server, storageHome, localHost, withCatalog, operation=>{if(!catalogAccess)throw new Error('同步项目目录尚未就绪');return catalogAccess.read(operation);}), { matchesNativeAccountCallback: account.matchesNativeCallback, activeWorkCount, projectSyncLifecycle: new ProjectDeletionService(withCatalog, webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, projectSchedules, webViewCache, localHost })) });
+    return Object.assign(runtimeSyncSurface(server, storageHome, localHost, withCatalog, operation=>{if(!catalogAccess)throw new Error('同步项目目录尚未就绪');return catalogAccess.read(operation);}), { storageOwner:()=>assertCurrentHomeStorageOwner(localHost,storageHome), matchesNativeAccountCallback: account.matchesNativeCallback, activeWorkCount, projectSyncLifecycle: new ProjectDeletionService(withCatalog, webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, projectSchedules, webViewCache, localHost })) });
     } catch (error) {
       if (!ownsLocalHost && !releaseTransport) throw error;
       throw retainInitializationCleanup(error, () => ownsLocalHost ? localHost.close() : (async () => { await (shutdown ? shutdown() : cleanup()); releaseTransport?.(); })(), "web_initialization_cleanup_failed");

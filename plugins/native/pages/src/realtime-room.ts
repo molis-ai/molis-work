@@ -1,0 +1,225 @@
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
+import type { RealtimeEvent } from "@molis-ai/molis-work-contracts/platform/realtime";
+import { connectRealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
+import type { EditorView } from "prosemirror-view";
+import type { Node } from "prosemirror-model";
+import { applyPageEdits, pageEdits, patchRange, readSeed } from "./realtime-blocks.js";
+import { roomTitle } from "./realtime-join.js";
+import { cursorAt, peerCursors, readCursor, type PeerCursor } from "./realtime-presence.js";
+
+export class PageReplica {
+  private confirmed: Node | null = null;
+  private readonly pending = new Map<string, JsonValue>();
+  private opening = true;
+  private matched = false;
+  private ancestor: Node | null = null;
+  checkpoint?: string;
+  constructor(private readonly initial: Node, private readonly savedCheckpoint?: string) {}
+
+  get pendingWrites() { return this.pending.size > 0; }
+  get seeded() { return this.confirmed !== null || this.pending.size > 0; }
+  enqueue(id: string, value: JsonValue) { this.pending.set(id, value); }
+  reject(id: string) { this.pending.delete(id); }
+  receive(id: string, value: JsonValue) {
+    this.pending.delete(id);
+    this.confirmed = this.confirmed
+      ? applyPageEdits(this.confirmed, value, id)
+      : readSeed(value) ?? applyPageEdits(this.initial, value, id);
+    this.checkpoint = id;
+    if (this.opening) {
+      if (!this.ancestor || this.savedCheckpoint === id) {
+        this.ancestor = this.confirmed;
+        this.matched = false;
+      }
+      if (this.confirmed.eq(this.initial)) this.matched = true;
+    }
+  }
+  /** Recover an edit saved outside this room against the revision that external writer read. */
+  recover() {
+    if (!this.opening || !this.confirmed) return [];
+    this.opening = false;
+    const edits = this.ancestor && !this.matched ? pageEdits(this.ancestor, this.initial) : [];
+    this.ancestor = null;
+    // A first-time member has no evidence that a missing local block was deliberately removed.
+    return this.savedCheckpoint ? edits : edits.filter(edit => edit.next !== null);
+  }
+  document() {
+    let doc = this.confirmed ?? this.initial;
+    for (const [id, value] of this.pending) doc = applyPageEdits(doc, value, id);
+    return doc;
+  }
+}
+
+/** AI writes travel in block-sized operations; the final operation also removes any replaced source blocks. */
+export function pageOperations(before: Node, next: Node, ai: boolean): JsonValue[] {
+  const edits = pageEdits(before, next);
+  if (!edits.length) return [];
+  if (!ai) return [{ edits }];
+  const writes = edits.filter(edit => edit.next !== null).map(edit => [edit]);
+  if (!writes.length) return [{ edits }];
+  writes[writes.length - 1]!.push(...edits.filter(edit => edit.next === null));
+  return writes.map(chunk => ({ edits: chunk }));
+}
+
+type RoomFields = {
+  title(): string;
+  receiveTitle(value: string): void;
+  rejected(): void;
+};
+type PagesRoom = ReturnType<typeof joinRoom>;
+type RoomEditor = Pick<EditorView, "state" | "dispatch" | "isDestroyed">;
+const sessions = new WeakMap<RoomEditor, PagesRoom>();
+export const editorRoom = (view: RoomEditor) => sessions.get(view);
+
+export function connectPageEditor(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>[0], documentId: string, setReadOnly: (readOnly: boolean) => void, checkpoint?: string, fields?: RoomFields) {
+  const room = joinRoom(view, host, documentId, setReadOnly, checkpoint, fields);
+  sessions.set(view, room);
+  return () => {
+    if (sessions.get(view) === room) sessions.delete(view);
+    room.close();
+  };
+}
+
+function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>[0], documentId: string, setReadOnly: (readOnly: boolean) => void, checkpoint?: string, fields?: RoomFields) {
+  const replica = new PageReplica(view.state.doc, checkpoint);
+  const peers = new Map<string, PeerCursor>();
+  const titles = new Map<string, string>();
+  let confirmedTitle: string | undefined;
+  const waiters = new Set<(ok: boolean) => void>();
+  function settle(ok: boolean) {
+    if (ok && (replica.pendingWrites || titles.size)) return;
+    for (const waiter of waiters) waiter(ok);
+    waiters.clear();
+  }
+  function renderTitle() {
+    const title = [...titles.values()].at(-1) ?? confirmedTitle;
+    if (title !== undefined && fields && fields.title() !== title) fields.receiveTitle(title);
+  }
+  let own: string | undefined, aiActivities = 0;
+  let online = false, closed = false, applying = false, readOnly = true, aiAllowed = false;
+  setReadOnly(true);
+  const renderPeers = () => view.dispatch(view.state.tr.setMeta(peerCursors, [...peers.values()]));
+  const room = connectRealtimeRoom(host, documentId, receive);
+
+  function recover() {
+    if (readOnly) return;
+    const edits = replica.recover();
+    if (edits.length) {
+      const value = { edits };
+      replica.enqueue(room.submit(value), value);
+    }
+  }
+  function selection() {
+    const { doc, selection: { anchor, head } } = view.state;
+    return { anchor: cursorAt(doc, anchor), head: cursorAt(doc, head) };
+  }
+  function render() {
+    const next = replica.document();
+    const diff = patchRange(view.state.doc, next);
+    if (!diff) return;
+    applying = true;
+    try {
+      const transaction = view.state.tr.replace(diff.start, diff.fromEnd, next.slice(diff.start, diff.toEnd));
+      view.dispatch(transaction.setMeta("addToHistory", false).setMeta("pages-absorbed-blocks", true));
+    }
+    finally { applying = false; }
+  }
+  function receive(event: RealtimeEvent) {
+    if (closed || view.isDestroyed) return;
+    switch (event.type) {
+      case "ready":
+        online = true;
+        readOnly = event.readOnly;
+        aiAllowed = !readOnly && event.aiAllowed === true;
+        if (readOnly) settle(false);
+        if (!aiAllowed && aiActivities) room.presence(null, true);
+        own = event.participant?.id ?? own;
+        if (own) peers.delete(own);
+        setReadOnly(readOnly);
+        if (!readOnly && !replica.seeded) {
+          const seed = { seed: view.state.doc.toJSON(), title: fields?.title() ?? "" };
+          replica.enqueue(room.submit(seed), seed);
+        }
+        recover();
+        render();
+        renderTitle();
+        renderPeers();
+        room.presence(selection());
+        if (aiActivities && aiAllowed) room.presence(selection(), true);
+        break;
+      case "op":
+        replica.receive(event.id, event.value);
+        titles.delete(event.id);
+        confirmedTitle = roomTitle(event.value) ?? confirmedTitle;
+        if (online) { recover(); render(); renderTitle(); settle(true); }
+        break;
+      case "presence": {
+        if (event.participant.id === own) return;
+        const cursor = readCursor(event.participant, event.value);
+        if (cursor) peers.set(event.participant.id, cursor);
+        else peers.delete(event.participant.id);
+        if (online) renderPeers();
+        break;
+      }
+      case "leave":
+        peers.delete(event.participant.id);
+        if (online) renderPeers();
+        break;
+      case "disconnected":
+        online = false;
+        settle(false);
+        peers.clear();
+        renderPeers();
+        break;
+      case "error":
+        if (event.code === "TEAM_AI_DENIED" || event.code === "INVALID_REALTIME_FRAME") {
+          if (event.id) { replica.reject(event.id); titles.delete(event.id); }
+          render();
+          renderTitle();
+          if (event.code === "TEAM_AI_DENIED") aiAllowed = false;
+          settle(true);
+          fields?.rejected();
+        } else {
+          readOnly = true;
+          aiAllowed = false;
+          settle(false);
+          setReadOnly(true);
+        }
+        break;
+    }
+  }
+  return {
+    get checkpoint() { return replica.checkpoint; },
+    get writable() { return !readOnly; },
+    get canUseAi() { return online && !closed && aiAllowed; },
+    async confirm() {
+      if (closed || readOnly) return false;
+      if (!replica.pendingWrites && !titles.size) return true;
+      if (!online) return false;
+      return new Promise<boolean>(resolve => waiters.add(resolve));
+    },
+    get applying() { return applying; },
+    aiWriting: false,
+    setTitle(title: string) {
+      if (!readOnly && !closed) titles.set(room.submit({ title }), title);
+    },
+    aiPresence(active: boolean) {
+      aiActivities = Math.max(0, aiActivities + (active ? 1 : -1));
+      if (!closed && online && aiAllowed) room.presence(aiActivities ? selection() : null, true);
+    },
+    updated(before: Node, next: Node, selectionChanged: boolean) {
+      if (applying || closed) return;
+      if (!before.eq(next) && !readOnly && (!this.aiWriting || aiAllowed)) {
+        for (const value of pageOperations(before, next, this.aiWriting)) replica.enqueue(room.submit(value, this.aiWriting), value);
+      }
+      if (selectionChanged && online) room.presence(selection());
+    },
+    close() {
+      closed = true;
+      settle(false);
+      room.close();
+      peers.clear();
+      if (!view.isDestroyed) renderPeers();
+    },
+  };
+}

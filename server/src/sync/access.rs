@@ -1,4 +1,4 @@
-use super::{identity, maintenance, round, schema};
+use super::{identity, maintenance, round, schema, team::Team};
 use crate::error::{ApiResult, require};
 use crate::http::Trace;
 use crate::{admission, write_mode};
@@ -8,6 +8,7 @@ pub(super) struct Access {
     pub db: D1Database,
     pub space: String,
     pub limit: i64,
+    pub team: Option<Team>,
     pub cleanup: bool,
     pub include_round_quota: bool,
 }
@@ -26,9 +27,23 @@ pub(super) async fn authorize(
     trace.enter("auth");
     let credentials = crate::auth::Credentials::from_request(req, env)?;
     let subject = identity::identity(req, env, &credentials).await?;
-    let space = crate::auth::space_id(&credentials.origin, &credentials.application, &subject)?;
+    let user_space =
+        crate::auth::space_id(&credentials.origin, &credentials.application, &subject)?;
     trace.enter("account");
-    admission::account(env, &space).await?;
+    admission::account(env, &user_space).await?;
+    let team = match req.headers().get("X-Molis-Team-Id")? {
+        Some(id) => {
+            trace.enter("team");
+            let team = Team::load(env, &credentials, id, req.method(), url.path()).await?;
+            team.authorize(req.method(), url.path())?;
+            Some(team)
+        }
+        None => None,
+    };
+    let space = match &team {
+        Some(team) => team.space_id(&credentials)?,
+        None => user_space,
+    };
     trace.enter("write_mode");
     let writable = write_mode::writable(env)?;
     if req.method() != Method::Get {
@@ -61,7 +76,9 @@ pub(super) async fn authorize(
                         | "/v1/blobs/reserve",
                 )
         );
-    let limit = if needs_limit {
+    let limit = if let Some(team) = &team {
+        team.entitlement.limit
+    } else if needs_limit {
         trace.enter("billing");
         super::billing::limit(env, credentials.bearer(), &subject).await?
     } else {
@@ -70,6 +87,7 @@ pub(super) async fn authorize(
     Ok(Access {
         limit,
         db,
+        team,
         space,
         cleanup: writable && permanent_cleanup,
         include_round_quota,

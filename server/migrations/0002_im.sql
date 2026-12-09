@@ -12,6 +12,10 @@ CREATE TABLE im_rooms (
 );
 CREATE INDEX ix_im_rooms_tenant_updated ON im_rooms(tenant_id, updated_at DESC, id DESC);
 
+CREATE TABLE im_archived_rooms (
+  room_id TEXT PRIMARY KEY REFERENCES im_rooms(id) ON DELETE CASCADE
+);
+
 CREATE TABLE im_threads (
   id TEXT PRIMARY KEY,
   room_id TEXT NOT NULL REFERENCES im_rooms(id) ON DELETE CASCADE,

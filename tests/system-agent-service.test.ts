@@ -50,6 +50,8 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
     // The repository is the project's output: Git reads the output when no folder is named (batch 05).
     c.changeDirectories({ project_id: project.project_id, actor_id: "web-user", change: { kind: "set_output", target: { workspace_path: directory } },
       expected_revision: c.projectDirectories(project.project_id).revision });
+    await c.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+      project.project_id, c.outputDirectory(project.project_id).workspace_id);
     return project;
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,

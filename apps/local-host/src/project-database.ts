@@ -1,4 +1,4 @@
-import { projectReplicationTriggers } from './project-replication-triggers.js';
+import { projectReplicationTriggers, teamProjectQueueTriggers } from './project-replication-triggers.js';
 import type {ReplicaInputValue,ReplicaOutputValue} from "@molis-ai/molis-work-storage";
 import type {ReplicaDatabase} from "@molis-ai/molis-work-storage";
 import { catalogErrors } from "./project-catalog-contract.js";
@@ -47,7 +47,11 @@ export class LocalProjectDatabase extends LocalSqliteStorage {
       if (!options.existingOnly) applySqliteBaseline(this.db, path, PROJECT_DATABASE_BASELINE);
       projectReplicationTriggers(this.db);
       this.pluginDatabases = options.existingOnly ? new Map() : openProjectPluginDatabases(this.db, path);
-      if (home) bindDatabaseSpace(this.db, ensureStorageSpace(home));
+      if (home) {
+        const space = ensureStorageSpace(home);
+        bindDatabaseSpace(this.db, space);
+        if (space.kind === 'team') teamProjectQueueTriggers(this.db,path);
+      }
       if (project) {
         this.db.pragma("synchronous=EXTRA");
         // Leaving WAL needs the file to itself. While another connection still holds it (an independent Goals or catalog entry opened

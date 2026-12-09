@@ -1,5 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { managedTeamText } from "./team-ai.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
@@ -33,7 +34,7 @@ export type HostTextRequestOptions = HostTextRequestBase & ({ timeoutMs?: number
 export type HostCompleteText = (prompt: string, options?: HostTextRequestOptions) => Promise<string>;
 export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: string; prompt_includes_cache: boolean }>;
 /** `prompt_includes_cache` says how this call's protocol reports input (see `promptIncludesCache`); absent where no Host call stands behind it. */
-export type HostTextGenerationResult = PrologueTextResult & { validateResult(): void; prompt_includes_cache?: boolean };
+export type HostTextGenerationResult = PrologueTextResult & { validateResult(): void; prompt_includes_cache?: boolean; actorUserId?: string; label?: string };
 export type HostTextGenerationFailure = Error & { execution?: PrologueInferenceError["execution"]; validateResult?: () => void };
 export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextGenerationResult>;
 export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "validateResult">;
@@ -99,6 +100,7 @@ export function hostTextGeneration(options: HostTextOptions = {}): HostTextGener
 
 function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | undefined {
   const home = options.homeDirectory ?? resolveConfiguredHome();
+  if (readStorageSpace(home)?.kind === "team") return managedTeamText(home);
   if (options.env === undefined) {
     const opened = openConfiguredModels(home);
     if (opened) try {

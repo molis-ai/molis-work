@@ -16,7 +16,7 @@ export async function handleProjectRecycleHttp(request:IncomingMessage,response:
   }
  };
  try{
-  check();const space=ensureStorageSpace(home);if(request.headers['x-molis-sync-space']&&request.headers['x-molis-sync-space']!==space.spaceId)throw new ActionError('actions.forbidden','个人空间已变化，请重新打开');if(space.kind!=='personal')throw new ActionError('actions.forbidden','项目回收仅在个人空间中可用');
+  check();const space=ensureStorageSpace(home);if(request.headers['x-molis-sync-space']&&request.headers['x-molis-sync-space']!==space.spaceId)throw new ActionError('actions.forbidden','个人空间已变化，请重新打开');if(space.kind==='local')throw new ActionError('actions.forbidden','项目回收仅在云空间中可用');
   const unpublished=readUnpublishedCopyProjectIds(home,space.spaceId,check);
   if(request.method==='GET'){
    const items=await withCatalog({homeDirectory:home},catalog=>{

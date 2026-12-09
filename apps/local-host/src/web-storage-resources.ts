@@ -1,3 +1,4 @@
+import { readStorageSpace } from '@molis-ai/molis-work-storage';
 import { CloudImClient } from "./cloud-im-client.js";
 import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import type { Server } from "node:http";
@@ -47,7 +48,8 @@ export function createWebStorageResources(options: {
   // Stop new project rounds before waiting for all periodic tasks already in flight.
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
   const endpoint=options.cloudImLease && cloudServiceEndpoint();
-  const cloud=endpoint && options.cloudImLease ? new CloudImClient(home,endpoint,options.cloudImLease) : undefined;
+  const teamId = readStorageSpace(home)?.teamId ?? undefined;
+  const cloud=endpoint && options.cloudImLease ? new CloudImClient(home,endpoint,options.cloudImLease,teamId) : undefined;
   const im = createLocalImServer(home, async id => {
     if (fixture && id === fixture.projectId) return { id, title: fixture.project?.display_name ?? "Molis Work",
       reference: molisWorkHostProjectReference({ projectId: id, databasePath: fixture.databasePath }) };
@@ -56,7 +58,7 @@ export function createWebStorageResources(options: {
       return project ? { id: project.project_id, title: project.display_name,
         reference: molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) } : null;
     });
-  }, localHost,cloud);
+  }, localHost,cloud,Boolean(teamId));
   resources.push(["discussion", () => im.close()]);
   const browserHost = lazyBrowserHost(home, options.server);
   resources.push(["browser", () => browserHost.current()?.close()]);

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {basename,join} from 'node:path';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
-import {personalStorageSpace} from '@molis-ai/molis-work-storage';
+import {acquireStorageOwner,ensureStorageSpace,personalStorageSpace,teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
 
 test('ASR-01/02/03/08 account handoff keeps the public listener and waits for every old resource',async t=>{
@@ -228,7 +228,8 @@ test('WAS-10 installation page survives old Home revocation but its proof never 
     'x-molis-work-page-session':proof,'x-molis-account-login':nonce,'x-molis-work-idempotency-key':crypto.randomUUID(),...headers},
    ...(body===undefined?{}:{body:JSON.stringify(body)})});
   const input={purpose:'LOGIN',method:'EMAIL_PASSWORD'};
-  for(const headers of [{'x-molis-account-login':'another-attempt'},{Cookie:f.cookie}]){
+  const invalidHeaders: Record<string,string>[]=[{'x-molis-account-login':'another-attempt'},{Cookie:f.cookie}];
+  for(const headers of invalidHeaders){
    assert.equal((await request('/api/account/auth/transactions',input,headers)).status,403);
   }
   assert.equal((await request('/api/spaces')).status,409,'business stays frozen during account preparation');
@@ -327,4 +328,112 @@ test('WAS-10 idle forms have no login owner, and a late form cannot borrow anoth
   const fresh=await post(start,current);assert.equal(fresh.status,200);
   assert.notEqual(new URL((await fresh.json()).loginUrl).searchParams.get('accountLogin'),current);
  }finally{await f.close();}
+});
+
+
+test('team switch validates the seat, fences old credentials and returns to the member Home on revocation',async t=>{
+  const f=await accountRefreshFixture(t,accountProbeCore);
+  const syncOrigin='https://sync.example.test', previous=process.env.MOLIS_WORK_SYNC_ORIGIN;
+  process.env.MOLIS_WORK_SYNC_ORIGIN=syncOrigin;
+  const original=fetch, teamId='team-a';
+  let revoked=false,readOnly=false,seatUnconfirmed=true;
+  t.mock.method(globalThis,'fetch',(async(input,init)=>{
+    const url=new URL(String(input));
+    if(url.origin!==syncOrigin)return original(input,init);
+    assert.equal(url.pathname,'/v1/team/status');
+    assert.equal(new Headers(init?.headers).get('x-molis-team-id'),teamId);
+    if(seatUnconfirmed)return Response.json({error:'TEAM_SEAT_UNCONFIRMED'},{status:503});
+    return revoked
+      ? Response.json({error:'TEAM_SEAT_REVOKED'},{status:403})
+      : Response.json({teamId,role:'MEMBER',active:!readOnly,seatAssigned:true,syncEnabled:!readOnly,readOnly,usedBytes:100,limitBytes:1000,planCode:'team',creditBalance:5});
+  }) as typeof fetch);
+  try {
+    await f.login('alice');
+    const personal=personalStorageSpace(f.authOrigin,'work','alice'), team=teamStorageSpace(f.authOrigin,'work',teamId);
+    const directory=join(f.home,'teams',personal.spaceId,team.spaceId);
+    const firstAttempt=await f.prepare('switch');
+    assert.equal((await f.request('/api/personal/space?kind=team&teamId='+teamId+firstAttempt,'POST')).status,503);
+    assert.equal(existsSync(directory),false,'unconfirmed seat cannot open a new team Home');
+    seatUnconfirmed=false;
+    const prepared=await f.prepare('switch');
+    const switchResult=await f.request('/api/personal/space?kind=team&teamId='+teamId+prepared,'POST');
+    assert.equal(switchResult.status,200,await switchResult.text());
+    const teamToken=readFileSync(join(directory,'config','web-control-token'),'utf8').trim();
+    assert.equal((await f.request('/probe')).status,409);
+    assert.equal(await(await f.request('/probe','GET',{'x-molis-work-control-token':teamToken})).text(),directory);
+    readOnly=true;
+    const proof={'x-molis-work-control-token':teamToken};
+    assert.equal((await f.request('/api/personal/status','GET',proof)).status,200);
+    const declined=await f.request('/api/projects','POST',proof,{name:'cannot write'});
+    assert.equal(declined.status,409);
+    assert.equal((await declined.json()).code,'TEAM_SYNC_READ_ONLY');
+    assert.equal((await f.request('/api/search/query','POST',proof,{query:'retained'})).status,200);
+    readOnly=false;
+    assert.equal((await f.request('/api/personal/status','GET',proof)).status,200);
+    assert.equal((await f.request('/api/projects','POST',proof)).status,200);
+    seatUnconfirmed=true;
+    const uncertain=await f.request('/api/personal/status','GET',proof);
+    assert.equal((await uncertain.json()).teamSpace,true);
+    assert.equal(await(await f.request('/probe','GET',proof)).text(),directory);
+    const blocked=await f.request('/api/projects','POST',proof);
+    assert.equal(blocked.status,409);
+    assert.equal((await blocked.json()).code,'TEAM_SYNC_READ_ONLY');
+    seatUnconfirmed=false;
+    assert.equal((await f.request('/api/personal/status','GET',proof)).status,200);
+    assert.equal((await f.request('/api/projects','POST',proof)).status,200,'confirmed seat restores writes in the same Home');
+    revoked=true;
+    const status=await f.request('/api/personal/status','GET',{'x-molis-work-control-token':teamToken});
+    assert.equal(status.status,200);
+    assert.equal((await status.json()).teamSpace,false);
+    assert.equal(existsSync(directory),false);
+    assert.equal((await f.request('/probe','GET',{'x-molis-work-control-token':teamToken})).status,409);
+    assert.equal((await f.status()).identity.userId,'alice');
+    assert.equal(await(await f.request('/probe')).text(),join(f.home,'spaces',personal.spaceId));
+  } finally {
+    if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previous;
+    await f.close();
+  }
+});
+
+
+test('inactive team eviction runs with sync off and preserves the live personal Home and its page credential',async t=>{
+  let opens=0;
+  const f=await accountRefreshFixture(t,home=>{
+    opens++;
+    const core=accountProbeCore(home),owner=acquireStorageOwner(join(home,'agent-runtime'));
+    core.storageOwner=()=>owner;
+    core.once('close',()=>owner.release());
+    return core;
+  });
+  const previous=process.env.MOLIS_WORK_SYNC_ORIGIN, syncOrigin='https://sync.example.test';
+  process.env.MOLIS_WORK_SYNC_ORIGIN=syncOrigin;
+  const original=fetch, originalNow=Date.now;
+  let clockStep=0, reads=0;
+  t.mock.method(Date,'now',()=>originalNow()+clockStep);
+  t.mock.method(globalThis,'fetch',(async(input,init)=>{
+    const url=new URL(String(input));
+    if(url.origin!==syncOrigin)return original(input,init);
+    assert.equal(url.pathname,'/v1/team/status');
+    assert.equal(new Headers(init?.headers).get('x-molis-team-id'),'old-team');
+    reads++;
+    return reads===1?Response.json({error:'SYNC_BILLING_UNAVAILABLE'},{status:503})
+      :Response.json({error:'TEAM_MEMBERSHIP_REVOKED'},{status:403});
+  }) as typeof fetch);
+  try {
+    const state=await f.login('alice'), credential=f.control;
+    const personal=personalStorageSpace(f.authOrigin,'work','alice'),team=teamStorageSpace(f.authOrigin,'work','old-team');
+    const directory=join(f.home,'teams',personal.spaceId,team.spaceId);
+    ensureStorageSpace(directory,team);
+    clockStep+=60_000;
+    await t.waitFor(()=>assert.equal(reads,1),{timeout:7000});
+    assert.ok(existsSync(directory));
+    clockStep+=60_000;
+    await t.waitFor(()=>assert.equal(existsSync(directory),false),{timeout:7000});
+    assert.equal(opens,1);
+    assert.equal((await f.status()).viewScope,state.viewScope);
+    assert.equal(f.control,credential);
+  } finally {
+    if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previous;
+    await f.close();
+  }
 });

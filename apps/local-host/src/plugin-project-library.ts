@@ -1,5 +1,5 @@
 import { listProjectRoots } from "@molis-ai/molis-work-module-projects";
-import { projectReplicationTriggers } from './project-replication-triggers.js';
+import { projectReplicationTriggers, teamProjectQueueTriggers } from './project-replication-triggers.js';
 import { pluginSyncLibraryManifest, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
@@ -56,7 +56,7 @@ export function openPluginProjectLibrary(library: ProjectLibrary, manifest: Plug
   let closed = false;
   try {
     const reader: PluginDatabaseConnection = storage.db;
-    const triggers = new Map([...projectReplicationTriggers(library.db), ...replicaTriggerDefinitions(library.db), ...pluginSyncTriggers(library.db as ReplicaDatabase, pluginSyncDatabaseDeclaration(manifest, declaration), manifest, declaration.schema)]);
+    const triggers = new Map([...projectReplicationTriggers(library.db), ...teamProjectQueueTriggers(library.db,library.path), ...replicaTriggerDefinitions(library.db), ...pluginSyncTriggers(library.db as ReplicaDatabase, pluginSyncDatabaseDeclaration(manifest, declaration), manifest, declaration.schema)]);
     const projectId = library.journal?.project_id ?? listProjectRoots(library.db)[0]?.project_id;
     bindPluginSyncProject(library.db as ReplicaDatabase, pluginSyncLibraryManifest(manifest, declaration), projectId);
     const reads = pluginStatementGuard(reader, record, triggers), writes = pluginStatementGuard(library.db, record, triggers);

@@ -6,7 +6,7 @@ import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, assertDeclarationsFree, assertStartable, replacementRecord, assertInstalledDatabasesUnchanged, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, assertDeclarationsFree, assertStartable, replacementRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
@@ -237,14 +237,12 @@ export class PluginRuntime implements PluginRuntimeApi {
       assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
       assertPresentationAdmitted(target, this.options.assertPresentation);
       const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
-      const before = this.definitions.get(definitionKey(current));
       if (input.grants === undefined && current.grants.some(permission => !declaredPermissions.has(permission))) {
         throw pluginErrors.grant_denied("升级会丢失已有授权，目标 Manifest 未保留全部 grant");
       }
       const targetGrants = normalizeGrants(ceiling, input.grants ?? [...declaredPermissions]);
       const deployment = input.deployment ?? current.deployment;
       const entrypoint = selectedEntrypoint(target, deployment);
-      assertInstalledDatabasesUnchanged(current, target, input.previousManifest ?? before?.manifest);
 
       if (current.state === "running") await this.stopOnce(input.install_id);
       const stopped = requireInstall(this.repository, input.install_id);

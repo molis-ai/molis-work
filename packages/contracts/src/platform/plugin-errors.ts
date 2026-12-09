@@ -40,7 +40,6 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   /** An uninstall stopped the installation and wrote its tombstone but did not finish the Host's cleanup (BL-915): kept on the row, listed, retried with the first data choice; nothing installs, enables or upgrades over it. */
   uninstall_cleanup_pending: "unavailable",
   upgrade_required: "invalid",
-  upgrade_validation_failed: "invalid",
 });
 
 /**

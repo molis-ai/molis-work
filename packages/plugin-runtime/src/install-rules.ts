@@ -1,6 +1,6 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseDeclaration, PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { pluginManifestDigest } from "./identity.js";
 
@@ -247,22 +247,4 @@ export function followHostBuild(current: PluginInstanceRecord, deployment: Plugi
  */
 export function directlyUsable(manifest: PluginManifest, owner: boolean, installed: PluginInstanceRecord): boolean {
   return owner || installed.manifest_digest === pluginManifestDigest(manifest);
-}
-
-const sameDatabase = (old: PluginDatabaseDeclaration, next: PluginDatabaseDeclaration) => old.version === next.version && old.schema === next.schema;
-
-/**
- * A confirmed replacement of an installed (sandboxed) package keeps the libraries the installation has: there are no upgrade steps (decision 70),
- * so content whose tables differ is another plugin, with its own UUID. Shipped libraries are checked when the Host opens them.
- */
-export function assertInstalledDatabasesUnchanged(current: PluginInstanceRecord, target: PluginManifest, previous: PluginManifest | undefined): void {
-  if (current.execution !== "sandbox") return;
-  if (!target.databases && !previous?.databases) return;
-  if (!previous || pluginManifestDigest(previous) !== current.manifest_digest) {
-    throw pluginErrors.upgrade_validation_failed("缺少当前安装的已验证清单，不能核对插件库");
-  }
-  const old = previous.databases?.partition, next = target.databases?.partition;
-  if (old && !(next && sameDatabase(old, next))) {
-    throw pluginErrors.upgrade_validation_failed("新内容改变了已安装插件库的结构：插件库没有升级步骤，请把它作为新插件（新的 UUID）安装");
-  }
 }

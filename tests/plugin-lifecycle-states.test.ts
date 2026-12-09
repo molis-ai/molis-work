@@ -898,3 +898,54 @@ test("SKC-10 cancellation after candidate Runtime start releases it before resto
   } finally { await runtime.stop(id); }
   assert.equal(resources.size, 0);
 });
+
+test("D11 host-08 same-UUID sandboxed replacement with changed databases.partition schema and version upgrades cleanly", async () => {
+  const repository = new MemoryPluginRuntimeRepository();
+  const starts: string[] = [];
+  const makeDraft = (label: string, digest: string, version: number, schema: string): PluginDefinition => {
+    const base = probe(label, { sandbox: true });
+    return {
+      ...base,
+      execution: "sandbox",
+      package_digest: digest,
+      manifest: {
+        ...base.manifest,
+        permissions: [
+          { permission: "items:read", reason: "read draft items" },
+          { permission: "items:write", reason: "write draft items" },
+        ],
+        databases: { partition: { version, schema, read_permission: "items:read", write_permission: "items:write" } },
+      },
+      async start(context) { starts.push(label); return base.start(context); },
+    };
+  };
+  const v1 = makeDraft("draft-1", "a".repeat(64), 1, "CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY);");
+  const v2 = makeDraft("draft-2", "b".repeat(64), 2, "CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, note TEXT); CREATE TABLE IF NOT EXISTS item_tags (tag TEXT PRIMARY KEY);");
+  const v3 = makeDraft("draft-3", "c".repeat(64), 3, "CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, note TEXT, done INTEGER NOT NULL DEFAULT 0);");
+
+  const firstRuntime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const installed = firstRuntime.install({ definition: v1, deployment: "local" }).install;
+  await firstRuntime.start(installed.install_id);
+  assert.equal(firstRuntime.get(installed.install_id).execution, "sandbox");
+
+  // Same Runtime: changing both databases.partition version and schema on the same UUID succeeds (Decision 88 / Ruling 28 D11).
+  const upgraded = await firstRuntime.upgrade({ install_id: installed.install_id, definition: v2 });
+  assert.equal(upgraded.operation, "upgrade");
+  assert.equal(upgraded.install.state, "running");
+  assert.equal(upgraded.install.install_id, installed.install_id);
+  assert.equal(upgraded.install.installation_generation, installed.installation_generation);
+  assert.equal(upgraded.install.package_digest, v2.package_digest);
+  assert.equal(upgraded.install.manifest_digest, pluginManifestDigest(v2.manifest));
+  await firstRuntime.stop(installed.install_id);
+
+  // Fresh Runtime without the prior definition cached in memory: changing databases.partition again also succeeds cleanly.
+  const secondRuntime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const replacedWhileDisabled = await secondRuntime.upgrade({ install_id: installed.install_id, definition: v3 });
+  assert.equal(replacedWhileDisabled.install.state, "disabled");
+  assert.equal(replacedWhileDisabled.install.package_digest, v3.package_digest);
+  assert.equal(replacedWhileDisabled.install.manifest_digest, pluginManifestDigest(v3.manifest));
+  await secondRuntime.start(installed.install_id);
+  assert.equal(secondRuntime.get(installed.install_id).state, "running");
+  assert.deepEqual(starts, ["draft-1", "draft-2", "draft-3"]);
+  await secondRuntime.stop(installed.install_id);
+});

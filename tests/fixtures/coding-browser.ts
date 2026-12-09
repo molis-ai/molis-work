@@ -77,12 +77,6 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
     // The model is a row of 「本轮设置」 in the Coding frame (POLISH-28), drawn with the page: closed is its select's own `disabled`.
     model: await evaluate<boolean>(`document.querySelector(${JSON.stringify(CODING_MODEL)}).disabled === true`),
   });
-  /** Presses 发送, and ⌘↵ in the box past the button (the composer's own key); then gives the page a moment. */
-  const trySend = async () => {
-    await browser.evaluate(`(()=>{document.querySelector('${CODING_SEND}').click();
-      ${box}.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,ctrlKey:true,bubbles:true,cancelable:true}));})()`);
-    await new Promise(resolve => setTimeout(resolve, 500));
-  };
   /** Where requests that start or steer work carried these words (a draft is saved with PATCH, not counted). */
   const sentWith = (words: string) => evaluate<string[]>(`posts.filter(one=>one.body.includes(${JSON.stringify(words)})).map(one=>one.path)`);
   /** Opens a session with words in its box (a session holding nothing is reused by「新会话」) and returns its id. */
@@ -141,5 +135,5 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
     await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.dataset.uiClientState === 'ready'`, 30_000);
     await evaluate(interceptRequests);
   };
-  return { ...browser, ...frame, frame, owner: browser, box, type, current, closed, trySend, sentWith, start, comeBack, afterAStateRead, shut, press, offered, nextRound, saved, stored, openItem, intercept };
+  return { ...browser, ...frame, frame, owner: browser, box, type, current, closed, sentWith, start, comeBack, afterAStateRead, shut, press, offered, nextRound, saved, stored, openItem, intercept };
 }

@@ -212,22 +212,15 @@ function reviewPriority(row: AgentReviewRow): number {
   return ["pending", "approved", "reconcile"].includes(reviewPhase(row)) ? 0 : reviewPhase(row) === "failed" ? 1 : 2;
 }
 
-function isReviewFieldNamed(field: { key?: string; label: string }, key: string, localizedLabel: string, aliases: readonly string[]): boolean {
-  return field.key === key || field.label === localizedLabel || aliases.includes(field.label);
-}
-
 function reviewLabel(row: Pick<AgentReviewRow, "request">): string {
   const document = row.request.document, documentReadable = isReviewDocumentReadable(document);
   // The heading names the thing itself, so a history list reads without opening every row.
-  const roleField = document.kind === "tool-operation" && document.tool === "dispatch-subagent"
-    ? document.fields.find(field => isReviewFieldNamed(field, "subtask-role", uiText.text("workbench.assistant-review.field.subtask-role"), ["子任务角色", "Subtask role", "サブタスクの役割"]))
-    : undefined;
   return document.kind === "text-edit" ? document.target_path
     : document.kind === "command" && documentReadable ? [document.command, ...document.args].map(shellWord).join(" ")
     // A plugin's operation is named by the title its kind declared, in that plugin's words.
     : (document.kind === "file-changes" || document.kind === "operation") && documentReadable ? say.text(document.title_text)
     : document.kind === "rewind" ? uiText.text("workbench.agent-review.rewind") : row.request.kind === "command" ? uiText.text("workbench.agent-review.execute-command")
-    : document.kind === "tool-operation" && document.tool === "dispatch-subagent" ? uiText.text("workbench.agent-review.dispatch") + (roleField ? " · " + roleField.value : "")
+    : document.kind === "tool-operation" && document.tool === "dispatch-subagent" ? uiText.text("workbench.agent-review.dispatch")
     : document.kind === "tool-operation" && document.tool === "steer-subagent" ? uiText.text("workbench.agent-review.steer") : uiText.text("workbench.agent-review.tool");
 }
 
@@ -381,8 +374,8 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
       // Exact arguments stay reviewable, folded under the readable fields rather than in front of them.
       const registered = document.plugin_review;
       const ownerCard = registered ? `<section data-plugin-review-kind="${p.escape(registered.kind)}"><h4>${p.escape(registered.title)}</h4><dl class="agent-review-fields">${registered.fields.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl></section>` : "";
-      const exactLabel = uiText.text("workbench.assistant-review.field.exact-arguments");
-      const isExact = (field: { key?: string; label: string }) => isReviewFieldNamed(field, "exact-arguments", exactLabel, ["本次完整参数", "完整参数", "Full parameters", "Exact arguments", "今回の全パラメーター", "詳細な引数"]);
+      // The field says what it is by its key (a review field without one is never the exact arguments): no guessing from its label.
+      const isExact = (field: { key?: string }) => field.key === "exact-arguments";
       const exact = document.fields.filter(isExact), readable = document.fields.filter(field => !isExact(field));
       return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}<p class="agent-review-meta">${p.escape(document.summary)}</p>${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value)}</pre></details>`).join("")}</div>`;
     }

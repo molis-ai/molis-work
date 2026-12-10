@@ -6,7 +6,8 @@ import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
 import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
-import { AGENT_TEXT_MATERIAL_CHARS, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { parseExactActionReferences, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./character-import.js";
 import type {
@@ -264,122 +265,34 @@ export interface AgentStartAuthority {
 }
 
 /**
- * Agent Runtime registry and start authority.
- *
- * The Host decides what may run before any Runtime is asked: the role must be
- * declared, the Runtime must really support what that role needs, and the
- * directory must be one the Host authorized. An adapter reports facts and
- * executes approved work; it never widens its own authority.
+ * A material with a registered instruction prompt, as the runtime takes it: the prompt as the person left it (Settings ›
+ * prompts) ahead of the material's own text, both whole (decision 91). The material keeps its own title: nothing of the
+ * prompt is lifted into it. When they do not fit one material (`AGENT_TEXT_MATERIAL_CHARS`, the header
+ * `agentTextMaterialContent` writes included) they go as several, in order, cut only between whole characters, so the
+ * model reads them in parts; the parts joined are the text exactly.
  */
-const MAX_TEXT_MATERIAL_TITLE_CHARS = 2_000;
-
-/**
- * Fit a resolved instruction prompt + material payload within the material character budget
- * (`maxChars`, defaulting to `AGENT_TEXT_MATERIAL_CHARS`) without silent truncation: whenever
- * catalog items or text must be cut to fit, append an explicit `[omitted: ...]` notice so the
- * model knows what was omitted (ai-07 / P1-10).
- */
-export function fitInstructionMaterialText(
-  material: AgentTextMaterial,
-  resolvedBody: string,
-  maxChars = AGENT_TEXT_MATERIAL_CHARS,
-): { title: string; text: string; omitted_items?: number; omitted_chars?: number } {
-  const trimmed = resolvedBody.trim();
-  const nl = trimmed.indexOf("\n");
-  const firstLine = nl > 0 ? trimmed.slice(0, nl).trim() : "";
-  const useFirstLineAsTitle = nl > 0 && firstLine.length > 0 && firstLine.length <= MAX_TEXT_MATERIAL_TITLE_CHARS;
-  const title = (useFirstLineAsTitle ? firstLine : material.title).slice(0, MAX_TEXT_MATERIAL_TITLE_CHARS);
-  let instructions = useFirstLineAsTitle ? trimmed.slice(nl + 1).trimStart() : trimmed;
-  const sourced = "source_artifact_id" in material || "source_version" in material;
-  const headerLength = JSON.stringify(
-    sourced
-      ? { title, artifact_id: material.source_artifact_id, version: material.source_version }
-      : { title, material_id: material.material_id },
-  ).length;
-  const maxText = Math.max(0, maxChars - headerLength - 2);
-  let payload = material.text;
-  let omittedItems = 0;
-  let omittedChars = 0;
-  let cutNotice = "";
-  const joinParts = () => [instructions, cutNotice, payload].filter(part => part.length > 0).join("\n\n");
-  if (joinParts().length > maxText) {
-    // When payload is a JSON array (e.g. Coding's auto-skill catalog), trim trailing items cleanly and record exact omitted count.
-    if (payload.startsWith("[")) {
-      try {
-        const parsed: unknown = JSON.parse(payload);
-        if (Array.isArray(parsed)) {
-          const noticeFor = (omitted: number) =>
-            omitted > 0 ? `[omitted: ${omitted} of ${parsed.length} catalog entries were cut to fit the ${maxChars}-char context budget]` : "";
-          const worstNotice = noticeFor(parsed.length);
-          const reservedForInstructionsAndNotice = (instructions ? instructions.length + 2 : 0) + (worstNotice ? worstNotice.length + 2 : 0);
-          const availableForPayload = maxText - reservedForInstructionsAndNotice;
-          if (availableForPayload >= 2) {
-            const kept: unknown[] = [];
-            for (const item of parsed) {
-              const candidate = JSON.stringify([...kept, item]);
-              const nextNotice = noticeFor(parsed.length - (kept.length + 1));
-              const projected = (instructions ? instructions.length + 2 : 0) + (nextNotice ? nextNotice.length + 2 : 0) + candidate.length;
-              if (projected > maxText) break;
-              kept.push(item);
-            }
-            omittedItems = parsed.length - kept.length;
-            cutNotice = noticeFor(omittedItems);
-            payload = JSON.stringify(kept);
-          } else {
-            // Very long user override: keep at least the first catalog entry when it fits, noting both trimmed instructions and omitted entries.
-            const minimal = parsed.length > 0 ? JSON.stringify([parsed[0]]) : "[]";
-            omittedItems = Math.max(0, parsed.length - (parsed.length > 0 ? 1 : 0));
-            const baseNotice = `[omitted: instructions truncated and ${omittedItems} of ${parsed.length} catalog entries cut to fit the ${maxChars}-char context budget]`;
-            const overhead = baseNotice.length + 4 + minimal.length;
-            if (overhead < maxText) {
-              const keepInstr = maxText - overhead;
-              omittedChars = Math.max(0, instructions.length - keepInstr);
-              instructions = instructions.slice(0, keepInstr).trimEnd();
-              cutNotice = baseNotice;
-              payload = minimal;
-            } else {
-              const plainNotice = `[omitted: ${instructions.length} instruction chars and ${parsed.length} catalog entries cut to fit context budget]`;
-              const keepInstr = Math.max(0, maxText - plainNotice.length - 2);
-              omittedChars = Math.max(0, instructions.length - keepInstr);
-              omittedItems = parsed.length;
-              instructions = instructions.slice(0, keepInstr).trimEnd();
-              cutNotice = plainNotice.slice(0, Math.max(0, maxText - instructions.length - (instructions ? 2 : 0)));
-              payload = "";
-            }
-          }
-        }
-      } catch {
-        // Non-JSON payload falls through to explicit truncation below.
-      }
-    }
-    if (joinParts().length > maxText) {
-      const rawInstructions = instructions;
-      const rawPayload = payload;
-      const totalBefore = rawInstructions.length + rawPayload.length;
-      const noticeTemplate = (cut: number) => `[omitted: ${cut} characters were cut to fit the ${maxChars}-char context budget]`;
-      const reserve = noticeTemplate(totalBefore).length + 2;
-      const budgetForBody = Math.max(0, maxText - reserve);
-      if (rawInstructions.length >= budgetForBody) {
-        instructions = rawInstructions.slice(0, budgetForBody).trimEnd();
-        payload = "";
-      } else {
-        const remaining = budgetForBody - rawInstructions.length - (rawInstructions ? 2 : 0);
-        payload = remaining > 0 ? rawPayload.slice(0, remaining) : "";
-      }
-      omittedChars = Math.max(1, totalBefore - instructions.length - payload.length);
-      cutNotice = noticeTemplate(omittedChars);
-      if (joinParts().length > maxText) {
-        cutNotice = cutNotice.slice(0, Math.max(0, maxText - instructions.length - payload.length - 4));
-      }
-    }
+function instructionMaterials(material: AgentTextMaterial, body: string): AgentTextMaterial[] {
+  const text = [body.trim(), material.text].filter(part => part.length > 0).join("\n\n");
+  const room = (labelled: AgentTextMaterial) => AGENT_TEXT_MATERIAL_CHARS - agentTextMaterialContent({ ...labelled, text: "" }).length;
+  if (text.length <= room(material)) return [{ ...material, text }];
+  // The header grows with the part count; the last part's label is the longest, so every part fits once it does.
+  for (let count = 2; ;) {
+    const label = (index: number): AgentTextMaterial => ({ ...material, material_id: `${material.material_id}.${index}`, title: `${material.title} (${index}/${count})` });
+    const parts = wholeCharacterParts(text, room(label(count)));
+    if (parts.length === count) return parts.map((part, index) => ({ ...label(index + 1), text: part }));
+    count = parts.length;
   }
-  const combined = joinParts();
-  return {
-    title,
-    text: combined,
-    ...(omittedItems > 0 ? { omitted_items: omittedItems } : {}),
-    ...(omittedChars > 0 ? { omitted_chars: omittedChars } : {}),
-  };
+}
+
+/** `text` in parts of at most `size` UTF-16 units (`size` at least 2), a character never split across two; joined in order they are `text`. */
+function wholeCharacterParts(text: string, size: number): string[] {
+  const parts: string[] = [];
+  for (let at = 0; at < text.length;) {
+    const part = cutHead(text.slice(at, at + size + 1), size);
+    parts.push(part);
+    at += part.length;
+  }
+  return parts;
 }
 
 /** Looks up the text a registered prompt runs with now. Returns the prompt unchanged when the person has not edited it. */
@@ -389,6 +302,14 @@ export interface AgentPromptResolver {
   instruction?(ownerId: string, promptId: string, caller: string, locale?: string, deferUse?: (record: () => void) => void): { body: string; version: number; user_revision: number | null };
 }
 
+/**
+ * Agent Runtime registry and start authority.
+ *
+ * The Host decides what may run before any Runtime is asked: the role must be
+ * declared, the Runtime must really support what that role needs, and the
+ * directory must be one the Host authorized. An adapter reports facts and
+ * executes approved work; it never widens its own authority.
+ */
 export class AgentHost implements AgentHostApi {
   readonly #adapters = new Map<string, AgentRuntimeAdapter & { readonly delegations?: import("./delegations.js").WorkDelegationStore }>();
   readonly reviews: AgentReviewQueue;
@@ -514,8 +435,8 @@ export class AgentHost implements AgentHostApi {
     // default. Same id and version either way — the frozen record says which, and no text widens what the role may do.
     const locale = authority.reply_language?.locale, resolve = this.#prompts;
     const recordMaterialInstructionUses: Array<() => void> = [];
-    const resolvedTextMaterials = request.text_materials?.map(material => {
-      if (!material.instruction_prompt_id) return material;
+    const resolvedTextMaterials = request.text_materials?.flatMap(material => {
+      if (!material.instruction_prompt_id) return [material];
       const { instruction_prompt_id, ...rest } = material;
       if (!resolve?.instruction) {
         throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务，无法解析材料指令");
@@ -527,8 +448,7 @@ export class AgentHost implements AgentHostApi {
         locale,
         record => { recordMaterialInstructionUses.push(record); },
       );
-      const fitted = fitInstructionMaterialText(material, resolved.body);
-      return { ...rest, title: fitted.title, text: fitted.text };
+      return instructionMaterials(rest, resolved.body);
     });
     const promptAuthority = { manifest: authority.manifest, project_prompts: authority.project_prompts,
       reply_language: authority.reply_language, prompts: authority.prompts?.map(({ body_by_locale, ...prompt }) => {

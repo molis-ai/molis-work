@@ -99,6 +99,17 @@ test('RAC2874 cancellation, grant withdrawal and disable stop runs without late 
   assert.equal(existsSync(await r.ownerFile('cancel.txt')),false);assert.equal(readFileSync(await r.ownerFile('new.txt'),'utf8'),'done');
 });
 
+test('RAC2874 a grant switched off and straight back on ends the run at the withdrawal, and giving it back never lets that run write', sandboxTimeout,async t=>{
+  const r=await backgroundRig(t);await r.install(signedBackgroundPackage());
+  await r.launch('flicker','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='flicker'")[0]?.state==='running');
+  await r.set('owner-files:write',false);await r.set('owner-files:write',true);
+  await r.until(async()=> (await r.inspect()).running===0);
+  await r.call('release',{job_id:'flicker'});
+  await r.launch('after');await r.until(async()=> (await r.status('after')).state==='done');
+  assert.deepEqual(r.read("SELECT id FROM results ORDER BY id").map(row=>row.id),['after:a','after:b'],'the withdrawn run wrote nothing, even with the grant back');
+  assert.equal((await r.status('flicker')).state,'待核对');
+});
+
 test('RAC2874 cancelling one run or withdrawing its caller\'s authority leaves another executing run alone and permits the next', sandboxTimeout,async t=>{
   for(const reason of ['cancel','caller-authority'] as const)await t.test(reason,async s=>{
     const r=await backgroundRig(s);await r.install(signedBackgroundPackage());

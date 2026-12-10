@@ -25,6 +25,8 @@ import { codingFailure, codingText } from "./words.js";
  * The most of a note a delegation letter's history keeps: the Runtime's delivery record (the vendored SDK) holds no more of it. A longer
  * reason is refused, said in so many words, rather than sent on to be cut there (decision 91); the page itself never cuts what is typed.
  */
+// R8 上限依据：vendored `@prologue/sdk` 投递记录的 `MAX_NOTE_CHARS`（dist/delivery/core/envelope.js）会把说明静默截到 2000 字；
+// 这里明确拒收而不是让它被悄悄截掉。SDK 放开后一并去掉，见 specs/backlog/BL-decision-91-remaining-input-caps.md ⑥。
 const LETTER_NOTE_CHARS = 2000;
 /** A delegation's letters are the people's to answer, at their pace: they are kept a year before they lapse. */
 const DELEGATION_TTL_MS = 365 * 24 * 60 * 60 * 1000;

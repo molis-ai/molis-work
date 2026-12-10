@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,8 +109,8 @@ test("RAC-1046 the search index names the 成果库 by the same plugin id, and a
 });
 
 test("RAC-1048 the person's permissions over the 成果库 come from the module's actions, not from the built-in Manifest", () => {
-  const source = readFileSync(new URL("../apps/local-host/src/local-owner-permissions.ts", import.meta.url), "utf8");
-  assert.ok(source.includes("[ARTIFACTS_PROVIDER_ID, ARTIFACT_ACTION_PERMISSIONS]"), "an explicit row, so deleting the Manifest takes nothing with it");
+  assert.deepEqual([...localOwnerPermissionsOver(ARTIFACTS_PROVIDER_ID)].sort(), [...ARTIFACT_ACTION_PERMISSIONS].sort(),
+    "an explicit row, so deleting the Manifest takes nothing with it");
   assert.deepEqual([...new Set(ARTIFACT_ACTIONS.flatMap(row => row.action.permissions))].sort(), [...ARTIFACT_ACTION_PERMISSIONS].sort());
 });
 

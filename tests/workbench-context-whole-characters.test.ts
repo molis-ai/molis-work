@@ -1,7 +1,7 @@
 // RAC-2170–2174: what the workbench's context script hands on. The passage the person selected goes on whole, every paragraph of it
 // (决定 91); only the page's own headings above it are cut, on a whole character, at 120 UTF-16 units each. The text a card carries
-// to the Assistant goes whole; the Host's card check keeps the one rule for brought text (CONVERSATION_ATTACHMENT_LIMITS.material_text_chars):
-// past it the text brings its beginning, cut on a whole character, and its title says so. The shipped factory runs on a small page port, as
+// to the Assistant goes whole, and the Host's card keeps it whole past CONVERSATION_ATTACHMENT_LIMITS.material_text_chars too (决定 91;
+// the round splits it into parts on whole characters when it is sent). The shipped factory runs on a small page port, as
 // the host sends it (the same esbuild pass as served-page-text.ts); the plugin frame's own copy of the part is cut out of the script the host sends to frames.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -145,8 +145,8 @@ const HEADINGS = [
 const ONE = CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, HALF_ONE = ONE / 2;
 const FIRST = "字".repeat(HALF_ONE);
 const CARDS = [
-  { name: `unit ${ONE} is the first half of a pair`, second: "字".repeat(HALF_ONE - 3) + PAIR + "字".repeat(5), expected: "字".repeat(HALF_ONE - 3) },
-  { name: `a pair ends exactly at unit ${ONE}`, second: "字".repeat(HALF_ONE - 4) + PAIR + "字".repeat(5), expected: "字".repeat(HALF_ONE - 4) + PAIR },
+  { name: `unit ${ONE} is the first half of a pair`, second: "字".repeat(HALF_ONE - 3) + PAIR + "字".repeat(5) },
+  { name: `a pair ends exactly at unit ${ONE}`, second: "字".repeat(HALF_ONE - 4) + PAIR + "字".repeat(5) },
 ];
 type PlacedCard = { card: { materials?: Array<{ title: string; text: string }> } };
 const materialOf = (body: Record<string, unknown>) => (body.card as { materials: Array<{ title: string; text: string }> }).materials[0]!;
@@ -187,18 +187,18 @@ for (const label of ["存到项目资料", "Save to project knowledge"]) {
   }
 }
 
+// Decision 91: the placed card keeps the entire selection and its title, even past one material's inline budget.
 for (const { name, second } of CARDS) {
-  test(`RAC-2172 a card carries the entire passage into the Assistant: ${name}`, async t => {
+  test(`RAC-2172 a card carries the passage whole past one material's text, and the Assistant holds it whole, unmarked: ${name}`, async t => {
     const bodies = await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards([FIRST, second]);
     assert.equal(bodies.length, 1, "one card is asked for");
     const asked = materialOf(bodies[0]!);
     assert.equal(asked.text, FIRST + "\n\n" + second, "the page cuts nothing: the passage goes whole");
+    assert.ok(asked.text.length > ONE, `the passage is longer than one material's ${ONE} units`);
+    // The Host takes the card (an over-long passage is not refused, the whole card is not swallowed) and keeps it as it came.
     const { card } = await (await assistantHost(t))(bodies[0]!) as PlacedCard;
-    assert.equal(card.materials?.length, 1, "the card is placed with its passage");
-    const held = card.materials![0]!;
-    assert.equal(held.text, asked.text);
-    assert.equal(lone(held.text), false, "no half of a character is left");
-    assert.equal(held.title, asked.title);
+    assert.deepEqual(card.materials, [{ title: asked.title, text: FIRST + "\n\n" + second }], "the card holds the passage whole under its own title");
+    assert.equal(lone(card.materials![0]!.text), false, "no half of a character is left");
   });
 }
 

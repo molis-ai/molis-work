@@ -17,7 +17,7 @@ export const workspaceFileReader = (context: PluginStartContext): ReadFile => as
 };
 const SKIPPED = new Set(["node_modules", ".git", "dist", "build", "out", "coverage", ".next", ".nuxt", "target", "__pycache__", ".turbo", ".cache", ".venv", "venv", ".idea", ".vscode", ".molis-work"]);
 const FILE_LIMIT = 4_000, DIRECTORY_LIMIT = 400, DEPTH_LIMIT = 10;
-const PER_FILE = 24_000, TOTAL = 60_000, MENTION_LIMIT = 10;
+const PER_FILE = 24_000, TOTAL = 60_000;
 
 /**
  * Every file under the workspace a picker should offer, breadth first, without dependency or build folders. Folders
@@ -48,7 +48,8 @@ export async function workspaceFileIndex(read: ReadFile, workspaceId: string): P
 export function mentionedPaths(task: string): string[] {
   const found = [...task.matchAll(/(^|\s)@([\w.\-/]*[\w-])(#[A-Za-z_$][\w$]*)?/g)]
     .map(match => match[2]!.replace(/^\.\//, "") + (match[3] ?? "")).filter(path => !path.split("#")[0]!.split("/").includes(".."));
-  return [...new Set(found)].slice(0, MENTION_LIMIT);
+  // Every file named is tried: past the round's budget a file is named as not attached, never silently left out.
+  return [...new Set(found)];
 }
 
 interface WorkspaceSymbol { name: string; kind: string; line: number }

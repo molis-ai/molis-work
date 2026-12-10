@@ -31,7 +31,7 @@ async function resolveRuntimeContext(ports: McpRuntimeContextPorts, callContext:
   ports.connection.clear(false);
   return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
     return ports.presentResolution(
-      catalog.resolveRuntimeContext(host.runtimeContext, host.projectSuggestionClues),
+      catalog.resolveRuntimeContext(host.runtimeContext),
       host,
     );
   });
@@ -40,7 +40,7 @@ async function resolveRuntimeContext(ports: McpRuntimeContextPorts, callContext:
 async function listRuntimeProjects(ports: McpRuntimeContextPorts, callContext: McpToolCallContext): Promise<string> {
   const host = ports.requireHost(callContext);
   return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
-    const current = catalog.resolveRuntimeContext(host.runtimeContext, host.projectSuggestionClues);
+    const current = catalog.resolveRuntimeContext(host.runtimeContext);
     if (current.status !== "bound") {
       ports.connection.clear();
     }
@@ -87,7 +87,6 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         context: host.runtimeContext,
         project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : "",
         actor_id: actorId,
-        suggestion_clues: host.projectSuggestionClues ?? [],
       });
       // A rejection only applies while unbound. Do not let an earlier process
       // connection survive a new suggestion-first routing decision.
@@ -168,7 +167,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
       idempotency_key: typeof arguments_.idempotency_key === "string" ? arguments_.idempotency_key : "",
     }, host, callContext);
     await ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
-      if (catalog.resolveRuntimeContext(host.runtimeContext, host.projectSuggestionClues).status !== "bound") {
+      if (catalog.resolveRuntimeContext(host.runtimeContext).status !== "bound") {
         ports.connection.clear();
       }
     });

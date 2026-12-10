@@ -165,7 +165,7 @@ Assistant/Coding 跨主人回执与后续使用的本地接入已收束。人工
 - 重试停用（11-12）：同一个操作号重试暂停或停用时，SDK 发给 Authority 的请求不带原条目，形成开关关着时重试被拒。用户定改 Prologue；评审台指出只凭已提交条目推不出原状态（已暂停再暂停、已停用再停用、停用顶替暂停都不留痕迹），用户再选「存下准确状态」：暂停或停用在最后一次操作里记下调用前是否已暂停、已停用，重试时照原样带上，与第一次问的完全相同。推送、合入、换包各一步都先问用户。
 - Coding 会话绑定（11-12）：宿主里按 Coding 与助理开的记忆会话绑定（`apps/local-host/src/memory/memory-session-binding.ts`、合同 `packages/contracts/src/services/memory-session.ts` 把会话种类写成 `"coding" | "assistant"`），记为插件同等待遇的已批例外，不在本 PR 改；以后改成任何插件都能声明会话种类，见 BL-memory-session-kinds（第 44 批 44-5 与 #2209 已结清，见[已删除的 BL](../../docs/backlog-removed.md)）。
 - 留到 V0 之后的验收（11-12）：MEM-10、MEM-11、MEM-19（P1）与 MEM-43、MEM-44（§10.3 跨主人完整动线，归 BL-1075）描述的是 V0 之后的工作，移到 §10A，不算 #2020 的门；编号照旧占着。
-- BL-1076（11-13）：用户定「视作我通过吧，这个记录后续的 BL」。通过是用户的决定，不是本人走过一遍；代走用的是 dev Home，没动真实 Home。代走发现的问题按用户「不管是不是 Memory 带来的，链路要通」在本 PR 修掉：明说记住的也能撤销；首页说的事默认归个人；个人页可直接选项目改为项目记忆。余项见 BL-memory-own-app-walkthrough、BL-app-account-environment、BL-desktop-same-version-install、BL-blank-503-notice、BL-text-provider-conflict、BL-home-recent-coverage、BL-memory-session-residues。
+- BL-1076（11-13）：用户定「视作我通过吧，这个记录后续的 BL」。通过是用户的决定，不是本人走过一遍；代走用的是 dev Home，没动真实 Home。代走发现的问题按用户「不管是不是 Memory 带来的，链路要通」在本 PR 修掉：明说记住的也能撤销；首页说的事默认归个人；个人页可直接选项目改为项目记忆。余项见 BL-memory-own-app-walkthrough、BL-app-account-environment、BL-desktop-same-version-install、BL-blank-503-notice、BL-text-provider-conflict、BL-memory-session-residues。首页最近来源覆盖已落实，见[验证记录](../plugin-recent-and-artifact-read/validation.md)。
 
 ### BL-1072：配对测量结果，性能门未通过（2026-11-11）
 

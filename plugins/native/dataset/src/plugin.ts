@@ -31,7 +31,7 @@ export function createDatasetPlugin(): PluginDefinition {
     const ports: DatasetActionPorts = { ...stores,
       promote: (id, caller) => promoteDataset(database, artifacts, partition, id, caller),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-      ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal })).text } : {}) };
+      ...(model ? { complete: (prompt, { signal, output }) => model.complete(prompt, { signal, output }) } : {}) };
     return { kind: "app", sync: syncBindings(context), views: [datasetUiContribution],
       actions: [...createDatasetActionHandlers(ports), ...createDatasetContentHandlers(stores)],
       routes: datasetRoutes(context) };

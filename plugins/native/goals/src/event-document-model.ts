@@ -1,5 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_STATE_COPY } from "./goal-state-copy.js";
+import { workEventHeading } from "./event-title.js";
 import type {
   GoalEventStateView,
   GoalEventTimelineItem,
@@ -131,9 +132,10 @@ export function findHistoryIndexItem(
         journal_seq: event.journal_seq,
         received_at: event.received_at,
         title: event.title,
+        heading: workEventHeading(event),
         kind: event.kind,
         type_id: event.kind === "report" ? event.type?.type_id ?? null : null,
-        type_name: event.kind === "report" ? event.type?.name ?? null : event.kind === "configuration" ? "配置" : "系统",
+        type_name: event.kind === "report" ? event.type?.name ?? null : null,
         semantic_family: event.kind === "report" ? event.type?.semantic_family ?? null : null,
         system_operation: event.kind === "system" ? event.payload.operation : null,
         actor_id: event.actor_id,

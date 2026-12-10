@@ -2,8 +2,7 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import { pageFields, pageResult, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { createFormDrafting, FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema, type FormDraftRequest, type FormDraftResult } from "./drafting.js";
+import { createFormDrafting, FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema, type FormDraftRequest, type FormDraftResult, type FormModelCall } from "./drafting.js";
 import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, formContent, type FormRecord, type FormQuestionInput, type FormSubmissionRecord, type FormSubmissionSource, type FormQuestion } from "./contract.js";
 import type { promoteForm } from "./promote.js";
@@ -85,7 +84,7 @@ export const formActions = {
 export const FORM_ACTION_PERMISSIONS = [...new Set(Object.values(formActions).flatMap(d => d.action.permissions))];
 export interface FormActionPorts extends FormStores {
   modelAvailability(): ActionAvailability;
-  completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<string>;
+  complete?: FormModelCall;
   promote?(id: string, caller: ActionExecutionContext): ReturnType<typeof promoteForm>;
 }
 /**
@@ -107,7 +106,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   const changedWrite = notifyingWrite(ports);
   const answerWrite = notifyingWrite(ports, ["self"]);
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
-  const drafting = ports.completeText ? createFormDrafting({ completeText: ports.completeText }) : null;
+  const drafting = ports.complete ? createFormDrafting({ complete: ports.complete }) : null;
   return [
     formArtifactPreviewHandler,
     bind(formActions.list, (input, caller) => read(store => {

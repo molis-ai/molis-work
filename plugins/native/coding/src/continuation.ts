@@ -74,7 +74,7 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
   const outputs = new Map(input.commands.map(entry => [entry.call_id, entry.output]));
   for (const { request, receipt } of input.reviews) {
     const document = request.document;
-    const note = receipt?.note?.trim() ? `（意见：${clip(receipt.note.trim(), 300)}）` : "";
+    const note = receipt?.note?.trim() ? `（意见：${receipt.note.trim()}）` : "";
     const settled = receipt?.effect_settled === true, uncertain = Boolean(receipt?.effect_uncertain || receipt?.delivery_error);
     if (document.kind === "text-edit") {
       writes.push(uncertain ? `结果未知，请先核对：${document.target_path}`
@@ -121,7 +121,7 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
     const note = personNote(node);
     const label = node.unknown_outcome ? "需核对（结果未知）"
       : { "not-started": "未开始", ready: "可开始", running: "进行中", waiting: "在等", succeeded: "已回报完成", failed: "已回报失败", cancelled: "已取消", blocked: "受阻", "needs-reconciliation": "需核对" }[node.state];
-    return `${node.title ? `「${clip(node.title, 80)}」` : `步骤 ${index + 1}`}（${node.id}）：${label}${note ? `；${clip(note, 240)}` : ""}`;
+    return `${node.title ? `「${node.title}」` : `步骤 ${index + 1}`}（${node.id}）：${label}${note ? `；${note}` : ""}`;
   });
   // A round that only announced its next step and ended did nothing; replayed as it was, the model tends to do the
   // same again. The continuation says so plainly and asks for the first tool call straight away.
@@ -146,7 +146,7 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
       const changed = [...new Set((child.activity ?? []).filter(entry => ["edit", "write", "edit-file"].includes(entry.name) && entry.state === "completed" && entry.target).map(entry => entry.target))];
       const where = child.workspace_path ? `（独立目录 ${clip(child.workspace_path.split("/").at(-1) ?? child.workspace_path, 60)}）` : "";
       return `「${clip(child.role_name ?? child.role_id, 40)}」${where}：${SUBTASK_STATE[child.state] ?? child.state}；任务：${child.continuation_task?.status === "available"
-          ? clip(child.continuation_task.text.replace(/\s+/g, " "), 160)
+          ? child.continuation_task.text
           : "旧子任务开场无法核验，任务说明没有带入；请查看原记录并补充背景"}`
         + (changed.length ? `；改动：${changed.map(path => clip(path, 120)).join("、")}` : "")
         + (child.result ? `；结论：${clip(child.result.replace(/\s+/g, " "), 240)}` : child.error ? `；错误：${clip(child.error, 200)}` : "");

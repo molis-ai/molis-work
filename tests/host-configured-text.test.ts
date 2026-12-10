@@ -553,7 +553,7 @@ test("Dataset uses the configured model connection, keeps local columns offline 
   const { dataset } = await client.invoke(caller, datasetActions.create, { title: "Private table contents are not sent" });
   await client.invoke(caller, datasetActions.generate, { id: dataset.id, prompt: "Offline column" });
   assert.equal(f.requests.length, 0);
-  f.answer(async () => ({ choices: [{ message: { content: "截止日期" } }] }));
+  f.answer(async () => ({ choices: [{ message: { content: JSON.stringify({ name: "截止日期" }) } }] }));
   const generated = await client.invoke(caller, datasetActions.generateAi, { id: dataset.id, prompt: "计划的日期" });
   assert.equal(generated.dataset.columns.at(-1)!.name, "截止日期");
   assert.equal(f.requests.length, 1); assert.equal(f.requests[0]!.url, "/v1/chat/completions");
@@ -561,7 +561,7 @@ test("Dataset uses the configured model connection, keeps local columns offline 
   assert.match(f.requests[0]!.body.messages[0].content, /计划的日期/);
   assert.doesNotMatch(f.requests[0]!.body.messages[0].content, /Private table|Offline column/);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  f.answer(async () => { entered.resolve(); await release.promise; return { choices: [{ message: { content: "不得保存" } }] }; });
+  f.answer(async () => { entered.resolve(); await release.promise; return { choices: [{ message: { content: JSON.stringify({ name: "不得保存" }) } }] }; });
   const pending = client.invoke(caller, datasetActions.generateAi, { id: dataset.id, prompt: "被撤权的请求", expected_version: generated.dataset.version });
   const rejected = assert.rejects(pending, { code: "actions.configuration_changed" });
   await entered.promise;

@@ -80,16 +80,17 @@ export function text(value: unknown, label: string, maximum = 200, keepWhitespac
   return keepWhitespace ? value : value.trim();
 }
 
+/** Keep the whole nonblank field. Command prompts also keep the whitespace the command supplied. */
+export function filled(value: unknown, label: string, keepWhitespace = false): string {
+  if (typeof value !== "string" || !value.trim()) throw codingFailure("coding.server.field-empty", { label: { key: label } });
+  return keepWhitespace ? value : value.trim();
+}
+
 /**
  * The separate worktree the session's rounds run in, when the person chose one (「用这个」): named by the Host's worktree id, the one
  * thing a round is started with. Its path is kept only to show where; a round looks the worktree up again by id.
  */
 export interface CodingWorktreeChoice { readonly worktree_id: string; readonly canonical_path: string }
-
-export function personText(value: unknown, label: string, keepWhitespace = false): string {
-  if (typeof value !== "string" || !value.trim()) throw codingFailure("coding.server.field-required", { label: { key: label } });
-  return keepWhitespace ? value : value.trim();
-}
 
 function worktreeChoice(value: unknown): CodingWorktreeChoice {
   const tree = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
@@ -208,7 +209,7 @@ export function roundImages(value: unknown): AgentImageMaterial[] {
       throw codingFailure("coding.server.image-reference");
     const media_type = text(one.media_type, "coding.field.image", 100);
     if (!(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(media_type)) throw codingFailure("coding.server.image-only");
-    return { material_id: text(one.material_id, "coding.field.image", 200), title: personText(one.title, "coding.field.image"), media_type,
+    return { material_id: text(one.material_id, "coding.field.image", 200), title: filled(one.title, "coding.field.image"), media_type,
       attachment: { subject: { kind: attachment.subject.kind, id: attachment.subject.id }, pin: { mode: "current", read_revision: String(attachment.pin.read_revision) } } };
   });
 }

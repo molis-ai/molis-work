@@ -57,10 +57,14 @@ const footer = el("div", "skill-toolbar"); footer.append(button("workbench.setti
 const importPanel = (panel, project, reload) => {
 panel.hidden = false; panel.replaceChildren(el("h2", "", readText("workbench.characters.import-local")));
 const source = el("select", "mw-select"); source.setAttribute("aria-label", readText("workbench.picker.source")); source.append(panel.closest("[data-kit-settings]").querySelector("[data-sk-import-sources]").content.cloneNode(true));
+const directory = el("option", "", readText("workbench.settings-skills.project-directory")); directory.value = "project_directory"; source.append(directory);
 const stage = el("div"), fail = el("div"); fail.hidden = true;
 const close = () => { panel.hidden = true; panel.replaceChildren(); };
 const scan = button("workbench.settings-skills.find-skills", async () => { scan.disabled = true; fail.hidden = true;
-try { const found = await installApi(project, "skills/import/preview", { source: { kind: "runtime", runtime_id: source.value } }); stage.replaceChildren();
+try { stage.replaceChildren();
+let chosenSource = { kind: "runtime", runtime_id: source.value };
+if (source.value === "project_directory") { const picked = await installApi(project, "skills/import/directory", {}); if (picked.status === "cancelled") return; chosenSource = { kind: "project_directory", directory_id: picked.directory_id }; }
+const found = await installApi(project, "skills/import/preview", { source: chosenSource }); stage.replaceChildren();
 if (!found.candidates.length) { stage.append(el("p", "", readText("workbench.settings-skills.no-skills-found-in-this-source"))); return; }
 stage.append(el("p", "settings-muted", readText("workbench.settings-skills.import-a-snapshot-later-changes-to-the-source")));
 const list = (Array.isArray(found.scenes) ? found.scenes : scenes).filter(row => project || row.scope !== "project");

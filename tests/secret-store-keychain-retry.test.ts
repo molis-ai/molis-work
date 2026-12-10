@@ -162,7 +162,8 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     sealed.entries[typeSafe.ref] = sealed.entries.fixture;
     sealed.entries["model:text:api_key"] = sealed.entries.fixture;
     writeFileSync(file, JSON.stringify(sealed));
-    const connectors = openBaselineHomeSqlite(home, "connectors", CONNECTORS_BASELINE);
+    // The connectors tables live in `home/home.db` (SLIM-05), where the Host reads the Functions binding.
+    const connectors = openBaselineHomeSqlite(home, "home", CONNECTORS_BASELINE);
     try {
       const at = new Date().toISOString();
       connectors.prepare(`INSERT INTO connector_connections (connection_id,service_id,display_name,account_label,auth_method,credential_ref,

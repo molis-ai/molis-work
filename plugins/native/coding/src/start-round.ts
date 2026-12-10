@@ -5,7 +5,7 @@ import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingMemorySources } from "./memory-learning.js";
 import { parseExactActionReferences, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -14,7 +14,7 @@ import { codingDraft } from "./drafts.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
 import { WRITER_SPLIT_HEAD } from "./writer-split.js";
-import { nextHistoryMode, writeHistoryDigest, type HistoryDigest } from "./history-digest.js";
+import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
 import { autoSkillMaterial, autoSkillsOf, withSkillTools } from "./skill-tools.js";
 import { materialSelection, resolveMaterials, savedMaterials } from "./materials.js";
@@ -32,8 +32,8 @@ import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWr
 import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
-import { personText, roundImages, chosenEffort, text } from "./run-inputs.js";
-import { codingSessionTitleFrom, DEFAULT_SESSION_TITLE } from "./session-title.js";
+import { nameUntitledSession } from "./session-naming.js";
+import { filled, roundImages, chosenEffort, text } from "./run-inputs.js";
 import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { continuedBody } from "./waits.js";
 import { codingWriterAssignments } from "./writers.js";
@@ -45,7 +45,8 @@ import { codingFailure, codingText } from "./words.js";
 // call has recorded its receipt. It holds the installation's own authority, never the call's: a call cancelled or revoked once
 // its Run was accepted still has that Run followed (R-CODING-RECEIPT-02). One follower per session; a newer round's replaces
 // it, and the plugin stopping ends it (its signal ends the wait under way, and each write asks the job first).
-const follow = (a: CodingActivation, execution: CodingExecution, sessionId: string, session: { runtime_id: string; session_id: string }, workspaceId: string) => {
+const follow = (a: CodingActivation, execution: CodingExecution, sessionId: string, session: { runtime_id: string; session_id: string }, workspaceId: string,
+  model: { provider_id: string; model_id: string }) => {
   const { context, projectId, following } = a;
   if (!context.services?.background) throw new Error("宿主没有提供后台作业（services.background），跟不住这一轮，不开始");
   let begin!: (accepted: { run: { session_id: string; run_id: string }; receipted: boolean } | null) => void;
@@ -53,6 +54,12 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
   const job = context.services.background.keep("follow", async control => {
     const round = await accepted;
     if (!round) return;
+    // A session still untitled is named beside the following, from its first request, whoever started this round; only for a
+    // call that recorded its receipt, as nothing else is set off in the name of a refused one (session-naming.ts).
+    const naming = round.receipted ? nameUntitledSession(a, execution, sessionId, model, codingJobWrite(control)).catch(() => null) : null;
+    try { await followRound(control, round); } finally { await naming; }
+  });
+  async function followRound(control: PluginJobControl, round: NonNullable<Parameters<typeof begin>[0]>) {
     const api = context.services!.actions!, { run } = round;
     let since: string | null = null, shape = "";
     for (;;) {
@@ -95,7 +102,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       }
       return;
     }
-  });
+  }
   return {
     /** The Run was accepted: follow it from here. `receipted`: the call that asked for it recorded its receipt. */
     begin(run: { session_id: string; run_id: string }, receipted: boolean) {
@@ -217,7 +224,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (continueOf === undefined && body.plan_revision !== undefined && (!draft?.confirmed || draft.revision !== body.plan_revision || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.plan-confirm-first");
   const plan = continueOf !== undefined ? confirmedPlan(context, record.session_id, body.plan_revision as number) : draft ? confirmedPlan(context, record.session_id, draft.revision) : null;
   // 「请 AI 重新问」: the Host writes the round's words; the page names only the question.
-  let task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : personText(body.task, "coding.field.task", body.command_prompt === true);
+  let task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : filled(body.task, "coding.field.task", body.command_prompt === true);
   // What this round is asked, before the digest of earlier rounds or the files named with @ are put around it (rounds.ts).
   const request = task;
   // An explicit continuation is not a replay of the plan; the guard against starting the same plan twice stays for fresh starts.
@@ -319,30 +326,27 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     return earlier = await Promise.all(runs.map((ref, index) =>
       index === runs.length - 1 && latest ? Promise.resolve(latest) : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
   };
-  const priorRefs = record.runtime_session_id ? await sessionRuns() : [];
   let { history, reason: historyReason } = record.runtime_session_id ? nextHistoryMode(await latestRun(), context.services?.storage?.get(`compact-next:${record.session_id}`) === "1") : { history: "session" as const, reason: undefined };
-  // A session given its runtime session before it ran (a delegation's letters need one) still starts with its first round.
-  const firstRound = !record.runtime_session_id || !priorRefs.length;
   // The digest is written by the round's own model from the rounds' records, building on the one the latest digest
   // round carried; the call runs beside the project's other operations. If it cannot be written, the Host's own
   // record-based digest carries the round and the page says why. Either way it is written once per round.
   let digest: HistoryDigest | undefined;
   const digestFor = async () => digest ??= await writeHistoryDigest(await earlierRuns(), task,
-    material => codingDraft(context, { purpose: "整理前面的对话", prompt: CODING_HISTORY_SUMMARY.prompt_id, material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
+    material => codingDraft(context, { purpose: "Summarize the earlier rounds of this coding conversation", prompt: CODING_HISTORY_SUMMARY.prompt_id, material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
     usage => recordDigestUsage(context, record.session_id, usage));
-  const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory, task: mode === "digest" ? (await digestFor()).text : task, ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
+  const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory, task: mode === "digest" ? (await digestFor()).text : task, ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
     // A round queued behind another conversation takes over the cell that waited (named by its wait).
     ...(typeof body.queued_wait_id === "string" ? { queued_wait_id: body.queued_wait_id } : {}),
     // Listed in the project's work by the name the person sees (a new session is named from its first task).
-    session_title: firstRound && record.title === DEFAULT_SESSION_TITLE ? codingSessionTitleFrom(task) : record.title,
+    session_title: record.title,
     ...(mode === "digest" ? { history: "digest" as const } : {}),
     // What waits in the session comes in with the round: asked for the next round, or unread when its round ended (specs/ai-input-receipts §4.8).
     queued: "carry", ...(body.resume_answer ? { resume_answer: body.resume_answer as import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["resume_answer"] } : {}),
     budget: { max_turns: Math.max(60, plan ? 8 + plan.content.steps.length * 3 : 0) },
     model_selection: { provider_id: model.provider_id, model_id: model.model_id }, ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), action_tools, mcp_tools: chosenMcpTools, mcp_sources: chosenMcpSources }]);
-  const follower = follow(a, execution, record.session_id, session, workspace.workspace_id);
+  const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, { provider_id: model.provider_id, model_id: model.model_id });
   let run, receipted = false;
   try { run = await start(history).catch(async error => {
     if (history !== "session" || !record.runtime_session_id || (error as { code?: string }).code !== "CONTEXT_BUDGET_EXCEEDED") throw error;
@@ -360,10 +364,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     if (codeRevision) context.services!.storage!.set(`code-revision:${record.session_id}:${run.ref.run_id}`, codeRevision);
     pinCharacter?.();
     const cleared_input_revision=!plan&&savedInput.draft===body.task&&await execution.sessions.inputs.clearIfUnchanged(beforeWrite,record.session_id,savedInput.revision)?savedInput.revision+1:undefined;
-    // A session named by default takes its name from the first task, the way a person would label it.
-    // The name and the running state are one write: the directory never shows the new name beside the old state.
+    // An untitled session keeps its marker here; the round's follower asks the model for a title once it has started (session-naming.ts).
     const latest = execution.sessions.get(projectId, record.session_id);
-    await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), firstRound ? { from: DEFAULT_SESSION_TITLE, to: codingSessionTitleFrom(task) } : null);
+    await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), null);
     // How this round was started, so a round woken later (an answer arrived) starts the same way.
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
     // A round continued from a breakpoint goes on with the task it continues, not the continuation's own wording.

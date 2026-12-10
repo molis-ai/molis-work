@@ -5,7 +5,7 @@ import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS } f
 import { type CodingActivation, selected } from "./route-activation.js";
 import { bodyOf } from "./route-selections.js";
 import { codingActions } from "./route-entry.js";
-import { personText, text } from "./run-inputs.js";
+import { filled, text } from "./run-inputs.js";
 import { codingFailure } from "./words.js";
 
 /**
@@ -25,7 +25,7 @@ export const imageRoutes = (a: CodingActivation): PluginRouteBinding[] => [
     selected(a, request, execution);
     const body = bodyOf(request), attach = a.context.services?.materials?.attach;
     if (!attach) throw codingFailure("coding.server.images-unavailable");
-    const name = personText(body.name, "coding.field.image"), data = text(body.data, "coding.field.image", DATA_MAX);
+    const name = filled(body.name, "coding.field.image"), data = text(body.data, "coding.field.image", DATA_MAX);
     if (Math.floor(data.length * 3 / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0) > IMAGE_MAX_BYTES) throw codingFailure("coding.server.image-too-large", { mb: 5 });
     const signal = request.execution?.signal;
     const kept = await attach({ file_name: name, data_base64: data }, { signal, expected_kind: "image" });

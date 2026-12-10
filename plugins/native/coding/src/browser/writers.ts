@@ -26,6 +26,7 @@ export interface WriterPorts extends Pick<PagePorts, "lifetime" | "translate" | 
   /** Has the session's next rounds run in this worktree of `parent` (the Host's, named by its id): the folder stays the project's output. */
   readonly select: (owner: string, parent: string, worktree: { readonly worktree_id: string; readonly canonical_path: string }) => Promise<void>;
   /** The worktree the session's rounds run in now, if any: its row offers to bring its changes back. */
+  readonly removed: (owner: string, parent: string, worktreeId: string) => Promise<void>;
   readonly chosen: () => string | undefined;
   /** Opens the integration of what the session's rounds changed in that worktree, as a person reviews it file by file. */
   readonly integrate: (owner: string, worktreeId: string) => void;
@@ -63,6 +64,8 @@ interface Dialog {
   ticket: number;
   renderKey: string;
   assignments: Map<string, Draft>;
+  /** Feedback belongs only to this page's requested target; historic receipts reconcile silently. */
+  removal?: string;
 }
 
 const draftKey = (state: Dialog) => "molis-coding-writer-draft:" + state.owner + ":" + state.parent;
@@ -92,7 +95,6 @@ function assignmentFields(state: Dialog, row: HTMLElement, directory: WriterDire
   task.setAttribute("aria-label", uiText.text("coding.writers.task-label", { path: directory.canonical_path }));
   task.className = "mw-textarea";
   task.rows = 3;
-  task.maxLength = 8000;
   task.value = draft.task;
   task.disabled = !draft.selected;
   field.append(el("span", uiText.text("coding.writers.task")), task);
@@ -126,6 +128,21 @@ function directoryRow(state: Dialog, directory: WriterDirectory) {
   const draft = state.assignments.get(id) || { task: "", selected: false };
   state.assignments.set(id, draft);
   assignmentFields(state, row, directory, draft);
+  const remove = button(uiText.text("coding.worktrees.remove"));
+  lifetime.listen(remove, "click", async () => {
+    if (state.busy) return;
+    state.busy = true; remove.disabled = true;
+    try {
+      await state.ports.api(path(state) + "/" + encodeURIComponent(id) + "/remove", "POST", { operation_id: crypto.randomUUID() });
+      state.removal = id;
+      state.dialog.close();
+      await state.ports.reviews(state.ports.q("[data-coding-writer-directory-reviews]"), state.parent);
+      state.message.textContent = uiText.text("coding.worktrees.review-removal");
+      await refresh(state);
+    } catch (error) { if (lifetime.alive) state.message.textContent = errorMessage(error); }
+    finally { state.busy = false; remove.disabled = false; }
+  });
+  row.append(remove);
   // The worktree the session works in brings its changes back the way a writer's do: reviewed file by file, checked again when approved.
   if (state.ports.chosen() === id) {
     const integrate = button(uiText.text("coding.writers.integrate"));
@@ -172,13 +189,22 @@ function missingRow(state: Dialog, id: string, draft: Draft, again: () => void) 
 
 /** Reads the directories again and draws them, unless the dialog is closed or a read is under way. */
 async function refresh(state: Dialog) {
-  const { ports, dialog, list, message } = state, { lifetime, api, q } = ports;
-  if (!dialog.open || state.reading || !state.parent) return;
+  const { ports, dialog, list, message } = state, { lifetime, api } = ports;
+  if (state.reading || !state.parent || state.owner !== ports.current() || state.parent !== ports.workspace()) return;
   state.reading = true;
   const at = state.ticket;
   try {
-    const data = await api<{ directories: WriterDirectory[] }>(path(state));
-    if (at !== state.ticket || !dialog.open) return;
+    const data = await api<{ available: boolean; directories: WriterDirectory[]; removed: string[] }>(path(state));
+    if (at !== state.ticket || state.owner !== ports.current() || state.parent !== ports.workspace()) return;
+    for (const id of data.removed) {
+      if (ports.chosen() === id || ports.assignments().some(row => row.worktree_id === id)) await ports.removed(state.owner, state.parent, id);
+      state.assignments.delete(id); remember(state);
+      if (state.removal === id) {
+        state.removal = undefined;
+        message.textContent = uiText.text("coding.worktrees.removed");
+      }
+    }
+    if (!dialog.open) return;
     const key = JSON.stringify(data.directories);
     if (key !== state.renderKey) {
       state.renderKey = key;
@@ -189,7 +215,7 @@ async function refresh(state: Dialog) {
         if (draft.selected && !data.directories.some(item => item.worktree_id === id && !item.problem)) list.append(missingRow(state, id, draft, () => void refresh(state)));
       }
     }
-    await ports.reviews(q("[data-coding-writer-directory-reviews]"), state.parent);
+
   } catch (error) {
     if (!lifetime.alive) return;
     if (at === state.ticket && dialog.open) message.textContent = errorMessage(error);
@@ -206,7 +232,7 @@ function open(state: Dialog) {
     return;
   }
   const next = ports.workspace();
-  if (state.parent !== next) state.operation = "";
+  if (state.parent !== next) { state.operation = ""; }
   state.parent = next;
   state.owner = ports.current();
   state.assignments = new Map(ports.assignments().map(row => [row.worktree_id, { task: row.task, selected: true }]));
@@ -261,7 +287,8 @@ async function createDirectory(state: Dialog, create: HTMLButtonElement) {
     state.operation = "";
     if (at === state.ticket) {
       state.message.textContent = "";
-      await refresh(state);
+      state.dialog.close();
+      await state.ports.reviews(state.ports.q("[data-coding-writer-directory-reviews]"), state.parent);
     }
   } catch (error) {
     if (!state.ports.lifetime.alive) return;

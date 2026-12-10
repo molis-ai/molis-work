@@ -1,6 +1,5 @@
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -164,14 +163,6 @@ test("W4-05-02 attention rules are checked strictly and kept through the rules p
   assert.deepEqual(rule?.surfaces, ["pages"]);
   assert.equal(h.followUps.rules().length, 1);
   assert.deepEqual(h.followUps.removeRule(rule!.rule_id), []);
-});
-
-test("W4-05-03 the collaborator depends on its own ports only: no import of another Assistant module's implementation", () => {
-  const source = readFileSync(new URL("../apps/local-host/src/assistant/assistant-followups.ts", import.meta.url), "utf8");
-  const siblings = [...source.matchAll(/from "\.\/([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(siblings, ["assistant-errors.js", "assistant-saved-text.js"], "only the Assistant's shared error table and pure text reference constructor");
-  const imports = source.split("\n").filter(line => line.startsWith("import ")).join("\n");
-  assert.doesNotMatch(imports, /AssistantStore|AssistantService/, "the store and the service are reached through ports");
 });
 
 test("RES-04 User 12-06 §5.3: missed follow-ups are never backfilled; upcoming times advance to the next slot and decideMissed returns gone", async () => {

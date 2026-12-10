@@ -28,6 +28,8 @@ export interface BriefProgressItem {
 /** A thing Home would show, from whichever plugin offers it. */
 export interface BriefEvent {
   event_id: string;
+  /** The Host matched this event to its source declaration and the recent window. */
+  recent: boolean;
   title: string;
   summary: string;
   occurred_at: string;
@@ -116,7 +118,7 @@ export function composeProjectBrief(input: ProjectBriefInput): ProjectBriefModel
     .sort((a, b) => Number(b.needs_attention) - Number(a.needs_attention) || byNewest(a, b)).slice(0, NEXT_LIMIT);
   const aheadIds = new Set(ahead.map(event => event.event_id));
   const next = ahead.map(event => ({ title: event.title, caption: event.summary || event.source_title, attention: event.needs_attention, open: event.open }));
-  const recent = events.filter(event => !aheadIds.has(event.event_id) && event.placement === "occurred").sort(byNewest).slice(0, RECENT_LIMIT)
+  const recent = events.filter(event => !aheadIds.has(event.event_id) && event.recent).sort(byNewest).slice(0, RECENT_LIMIT)
     .map(event => ({ at: event.occurred_at, title: event.title }));
   return { ...input, progress, next, recent, issues };
 }

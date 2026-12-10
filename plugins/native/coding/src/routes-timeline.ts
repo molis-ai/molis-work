@@ -1,4 +1,4 @@
-import { personText } from "./run-inputs.js";
+import { withoutRemovedWriters } from "./removed-worktrees.js";
 import { sessionState } from "./projection.js";
 import { withRound } from "./rounds.js";
 import {codingSavedHistoryPage} from './saved-history-view.js';
@@ -11,7 +11,7 @@ import { savedMaterials } from "./materials.js";
 import { type CodingActivation, selected, savedBudget, priorityOf } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 import { bodyOf, savedActions, savedSkills, mcpSelection, mcpSources } from "./route-selections.js";
-import { nextConfiguration, text } from "./run-inputs.js";
+import { filled, nextConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, savedDigestUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
 import { codingTaskBoardPlans, stepVerdictKey } from "./taskboard.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -34,11 +34,11 @@ function origin(value: unknown): { origin?: string } {
 function stepAmendment(value: unknown): AgentStepAmendment {
   const entry = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const id = (key: string) => { const found = entry[key]; if (typeof found !== "string" || !/^(step|user)-\d{1,3}$/.test(found)) throw codingFailure("coding.server.step-ref"); return found; };
-  const words = (key: string, label: string) => personText(entry[key], label);
+  const words = (key: string, label: string) => filled(entry[key], label);
   const optionalWords = (key: string, label: string) => {
     const found = entry[key];
     if (found === undefined || found === null) return undefined;
-    if (typeof found !== "string") throw codingFailure("coding.server.field-required", { label: { key: label } });
+    if (typeof found !== "string") throw codingFailure("coding.server.field-empty", { label: { key: label } });
     const trimmed = found.trim();
     return trimmed || undefined;
   };
@@ -169,7 +169,6 @@ const ROUTES: RouteMaker[] = [
       if (body.taskboard_id !== board.taskboard_id || body.board_version !== board.version) throw codingFailure("coding.server.step-report-changed");
       if (!["accepted", "needs-work"].includes(String(body.action)) || body.action === "accepted" && (node.state !== "succeeded" || Boolean(node.unknown_outcome))) throw codingFailure("coding.server.accept-succeeded-only");
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-      if (notes.length > 4000) throw codingFailure("coding.server.rework-reason");
       await beforeWrite(); beforeWrite.assert_current();
       const key = stepVerdictKey(record.session_id, ref.run_id, node.id), saved = context.services!.storage!.get(key);
       const revision = typeof saved === "string" ? JSON.parse(saved).revision : 0;
@@ -190,7 +189,7 @@ const ROUTES: RouteMaker[] = [
       const plan_revision=execution.sessions.planRevision(projectId,record.session_id);
       const savedInputs=execution.sessions.inputs.read(record.session_id),draft=savedInputs.draft,input_revision=savedInputs.revision;
       const savedConfiguration = execution.sessions.configuration(record.session_id);
-      const configuration = savedConfiguration === null ? null : nextConfiguration(JSON.parse(savedConfiguration));
+      const configuration = savedConfiguration === null ? null : await withoutRemovedWriters(context, nextConfiguration(JSON.parse(savedConfiguration)), beforeWrite);
       const savedMcp = context.services?.storage?.get(`mcp:${record.session_id}`);
       const action_tools = savedActions(context, record.session_id);
       const mcp_tools = typeof savedMcp === "string" ? mcpSelection(JSON.parse(savedMcp)) : [];

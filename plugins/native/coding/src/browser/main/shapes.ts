@@ -161,6 +161,8 @@ export interface FrozenSetup {
 /** A round as the session read gives it: loaded in full, or a summary of the rounds the page has not opened. */
 export interface RunView {
   readonly ref: { readonly run_id: string };
+  /** How Coding put the round's text together, when Coding started it (rounds.ts). */
+  readonly round?: import("../../rounds.js").CodingRound;
   readonly phase: string;
   readonly stop_reason?: string;
   readonly turns: TurnView[];
@@ -361,6 +363,8 @@ export interface ContinuationRead {
   readonly plan_revision?: number;
   readonly continue_plan_of?: string;
   readonly continued_from?: { readonly session_id: string; readonly run_id: string };
+  /** What the continuation says it picks up, kept with the round it starts (rounds.ts). */
+  readonly line?: string;
 }
 
 export interface StartedRound {

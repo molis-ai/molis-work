@@ -1,4 +1,5 @@
 import { codingArtifacts, CODING_REPORT_TYPE, CODING_CHANGESET_TYPE } from "./artifacts.js";
+import { withRound } from "./rounds.js";
 import { codingChangeSetReference, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeFeedback, codingChangeStats } from "./changeset.js";
 import { codingOutputs } from "./outputs.js";
 import { COMMIT_DRAFT_ROUNDS, commitDraftMaterial, commitMessageFrom } from "./commit-draft.js";
@@ -38,7 +39,7 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
   const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
   const ref = snapshot.runs.find(entry => entry.run_id === runId);
   if (!ref) throw codingFailure("coding.server.run-elsewhere");
-  const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+  const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
   if (!isTerminalAgentPhase(run.phase)) throw codingFailure("coding.server.report-not-ready");
   const commands = await Promise.all((run.command_outputs ?? []).map(async command => {
     try {
@@ -92,7 +93,7 @@ const ROUTES: RouteMaker[] = [
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]), ref = snapshot.runs.find(run => run.run_id === runId);
       if (!ref) throw codingFailure("coding.server.run-elsewhere");
-      const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+      const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       const change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]), await integrationResults(a, beforeWrite));
       if (stats) return codingChangeStats(change);
       if (!save) return { change, reference: null, saved_at: null, output: context.services!.outputs!.reference("changeset") };
@@ -164,7 +165,7 @@ const ROUTES: RouteMaker[] = [
       const rounds: Array<{ number: number; run: AgentRunView; change: ReturnType<typeof createCodingChangeSet> }> = [];
       const integrations = await integrationResults(a, beforeWrite);
       for (let index = at; index >= 0 && rounds.length < COMMIT_DRAFT_ROUNDS; index--) {
-        const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+        const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
         if (!isTerminalAgentPhase(run.phase)) continue;
         let change: ReturnType<typeof createCodingChangeSet>;
         try { change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]), integrations); } catch { continue; }

@@ -1,7 +1,7 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createHash } from "node:crypto";
 import { isTerminalAgentPhase, type AgentRunUsage, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { originalTask } from "./continuation.js";
+import { roundTask, type CodingRunView } from "./rounds.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
@@ -29,8 +29,8 @@ export interface CodingRunSummary {
   stop_reason?: string;
 }
 
-export function codingRunSummary(run: AgentRunView): CodingRunSummary {
-  const task = originalTask(run).trim();
+export function codingRunSummary(run: CodingRunView): CodingRunSummary {
+  const task = roundTask(run).trim();
   return {
     light: true, ref: run.ref, phase: run.phase, started_at: run.started_at, ended_at: run.ended_at ?? null,
     task: task.length > 300 ? cutHead(task, 300) + "…" : task,
@@ -47,7 +47,7 @@ export function codingRunSummary(run: AgentRunView): CodingRunSummary {
 export function summaryCache() {
   const settled = new Map<string, CodingRunSummary>();
   return {
-    async read(session: string, refs: ReadonlyArray<AgentRunView["ref"]>, load: (ref: AgentRunView["ref"]) => Promise<AgentRunView>): Promise<CodingRunSummary[]> {
+    async read(session: string, refs: ReadonlyArray<AgentRunView["ref"]>, load: (ref: AgentRunView["ref"]) => Promise<CodingRunView>): Promise<CodingRunSummary[]> {
       return Promise.all(refs.map(async ref => {
         const key = `${session}:${ref.run_id}`, known = settled.get(key);
         if (known) return known;
@@ -115,7 +115,7 @@ const SHOWN_CHARS = 6_000;
  * A run as the conversation draws it: tool output cut to what the timeline shows, with the hidden count kept. The run
  * itself is untouched; this is only what travels to the page, fingerprinted so an unchanged one need not travel again.
  */
-export function codingRunForDisplay(run: AgentRunView): AgentRunView & { fingerprint: string } {
+export function codingRunForDisplay<Run extends AgentRunView>(run: Run): Run & { fingerprint: string } {
   const activity = run.activity.map(item => {
     if (!item.output) return item;
     const all = item.output.replace(/\n$/, "").split("\n"), limit = SHOWN_LINES[item.name] ?? 24;

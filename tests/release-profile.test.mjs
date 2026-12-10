@@ -32,7 +32,7 @@ test("26-9 C-1: development keeps its Tauri, Node, ad-hoc and local Auth setting
   assert.throws(() => workEnvironment("constructor", undefined, { publicOnly: true }), /Choose dev, test or prod/u);
   assert.deepEqual(connectorApplicationReferences("dev", "github"), { primary: "OAUTH_APP_GITHUB", fallback: "OAUTH_APPS" });
   assert.deepEqual(connectorApplicationReferences("test", "google-calendar"), { primary: "OAUTH_APP_GOOGLE_CALENDAR", fallback: "OAUTH_APPS" });
-  assert.deepEqual(connectorApplicationReferences("release", "github"), { primary: undefined, fallback: undefined });
+  assert.deepEqual(connectorApplicationReferences("release", "github"), { primary: "OAUTH_APP_GITHUB", fallback: "OAUTH_APPS" });
 });
 
 test("V2-03: source and installed Work use distinct loopback clients and validate sync targets", async t => {
@@ -71,7 +71,7 @@ test("V2-03: source and installed Work use distinct loopback clients and validat
 test("26-9 C-1: report identifies the unfilled production fields and a mismatched carrier", () => {
   assert.deepEqual(missingProfileValues("release"), [
     "signingIdentity", "notarization", "entitlements",
-    "connectors.brokerOrigin", "connectors.applicationRefs", "connectors.applications",
+    "connectors.brokerOrigin", "connectors.applicationRefs",
     "updateChannel", "symbolUploadTarget",
   ]);
   assert.deepEqual(carrierIssues("dev", path => {
@@ -114,6 +114,23 @@ test("26-9 S-bundled-packages: the build produces ordinary packages named for th
   for (const file of files) {
     const bundle = parsePluginPackage(JSON.parse(await readFile(join(output, file), "utf8")));
     assert.equal(file, bundle.payload.manifest.plugin_uuid + ".json");
+  }
+});
+
+test("C-04 a release sync origin never names this machine or a network public DNS does not reach", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-release-sync-origin-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const account = workSettings("prod", pathToFileURL(root), { publicOnly: true, installed: true }).account;
+  const payload = syncOrigin => createMolisWorkRuntimePayload({
+    sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"), nodeExecutablePath: process.execPath,
+    desktopDistribution: { profile: "release", account, syncOrigin },
+  });
+  // A public name passes the origin check and stops only at the missing source directory.
+  await assert.rejects(payload("https://sync.molis.example"), error => error instanceof Error && !/sync origin/u.test(error.message));
+  // Refused before the source is read.
+  for (const syncOrigin of ["https://localhost", "https://localhost.", "https://[::1]", "https://127.0.0.1", "https://sync.localhost", "https://sync.localhost.",
+    "https://sync.local", "https://sync.internal", "https://sync.home.arpa", "https://sync.lan", "https://sync.corp"]) {
+    await assert.rejects(payload(syncOrigin), /sync origin does not match its profile/u, syncOrigin);
   }
 });
 

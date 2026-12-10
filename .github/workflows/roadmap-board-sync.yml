@@ -40,15 +40,18 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24.15.0
-      - name: Read open pull requests
+      - name: Read open and merged pull requests
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" \
             --jq '.[] | {number,title,branch:.head.ref,login:.user.login,isDraft:.draft}' > "$RUNNER_TEMP/open-prs.jsonl"
+          # Every PR recorded in the delivery status table must really have reached main.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&per_page=100" \
+            --jq '.[] | select(.merged_at) | {number}' > "$RUNNER_TEMP/merged-prs.jsonl"
       - name: Generate and check the site
         run: |
-          sh tooling/roadmap-panorama/render.sh "$RUNNER_TEMP/open-prs.jsonl" "$RUNNER_TEMP/site"
+          sh tooling/roadmap-panorama/render.sh "$RUNNER_TEMP/open-prs.jsonl" "$RUNNER_TEMP/site" "$RUNNER_TEMP/merged-prs.jsonl"
           python3 -B -m unittest discover -s tooling/roadmap-panorama -p 'test_*.py'
           PANORAMA_HTML="$RUNNER_TEMP/site/index.html" node --test tooling/roadmap-panorama/status.test.cjs
       - uses: actions/upload-artifact@v4

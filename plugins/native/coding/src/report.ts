@@ -1,7 +1,7 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingReportStepsMarkdown, type CodingReportSteps } from "./report-steps.js";
 import { codingReportInputsMarkdown } from "./report-inputs.js";
-import { requestText } from "./continuation.js";
+import { roundRequest, type CodingRunView } from "./rounds.js";
 import { activeLeafSteps } from "./recovery-parts.js";
 import type { ArtifactReference, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -82,7 +82,7 @@ function literal(value: string): string {
 }
 
 export function createCodingExecutionReport(input: {
-  session_id: string; runtime_id: string; title: string; run: AgentRunView;
+  session_id: string; runtime_id: string; title: string; run: CodingRunView;
   commands: CodingExecutionReport["commands"];
   steps?: CodingReportSteps;
   goal?: CodingExecutionReport["goal"];
@@ -94,7 +94,8 @@ export function createCodingExecutionReport(input: {
   }
   const phase = (value: string) => codingText(REPORT_PHASE[value as keyof typeof REPORT_PHASE]);
   const joiner = codingText("coding.list.joiner");
-  const task = run.turns.filter(turn => turn.kind === "user" && !turn.steer).map(turn => requestText(turn.text)).join("\n\n");
+  // The round's own request as Coding recorded it (without the digest or the files it carried), then what was said after it.
+  const task = [roundRequest(run), ...run.turns.filter(turn => turn.kind === "user" && !turn.steer).slice(1).map(turn => turn.text)].join("\n\n");
   const modelAnswer = run.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n");
   const supplemental = codingReportInputsMarkdown(run, literal);
   const commandEvidence = input.commands.map(({ call_id, output }) => {

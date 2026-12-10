@@ -17,7 +17,7 @@ type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>
 
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath, readSecretsFileMeta, resetSecretStoreCache, resolveHomeSecurityDirectory, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import type { FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
+import { toFeedPublicError, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedConnectorSync, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
@@ -646,6 +646,39 @@ test("Connector failure commits Source and event together while retaining the Li
     const events = store.db.prepare("SELECT actor_id, reason, payload_json FROM events WHERE project_id = ? AND object_id = ? AND type = 'feed_connector.sync_failed'").all(DEMO_PROJECT_ID, source.source_id) as Array<{ actor_id: string; reason: string; payload_json: string }>;
     assert.deepEqual(events, [{ actor_id: "feed-connector-service", reason: 'feed.journal.connector-failed {"name":"GitHub","message":"Provider request failed safely"}', payload_json: JSON.stringify({ failure: "needs_auth", action: "Reconnect and retry" }) }]);
     assert.equal(service.feed.listInboxEntries(DEMO_PROJECT_ID).find((entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id)?.status, "open");
+  });
+});
+
+// BL-1008: the Host ends a pull refused for a private address as `configuration`; Feed stops there instead of retrying it.
+test("Connector configuration failure is terminal: replaying the key never pulls again and the person is asked to fix the source", async () => {
+  await withBoard(async (store, home) => {
+    let calls = 0;
+    const port: ConnectorPort = {
+      type: "github",
+      async health() { return { ok: true, status: "connected", message: "stub" }; },
+      async sync() { calls += 1; return { ok: false, mode: "live", failure: "configuration", message: "这个来源的地址解析到本机或内网，宿主不会访问", action: "请改用可从公网访问的地址" }; },
+    };
+    const service = connectorService(store, home, port);
+    const source = service.feed.sources.upsert({ ...service.accountSource("github"), status: "active", cursor: { trusted: "cursor" } });
+    let refused: unknown;
+    await assert.rejects(service.sync(source.source_id, { idempotencyKey: "connector-private-address-1" }), (error: unknown) => {
+      refused = error;
+      return providerFailure(error, "connector.configuration");
+    });
+    assert.deepEqual(
+      { category: toFeedPublicError(refused).category, retryable: toFeedPublicError(refused).retryable, user_action: toFeedPublicError(refused).user_action },
+      { category: "configuration", retryable: false, user_action: "fix_configuration" },
+    );
+    const run = service.feed.snapshot(DEMO_PROJECT_ID).runs[0]!;
+    assert.deepEqual({ phase: run.phase, outcome: run.outcome, error_code: run.error_code }, { phase: "terminal", outcome: "failed", error_code: "connector.configuration" });
+    const replay = await service.sync(source.source_id, { idempotencyKey: "connector-private-address-1" });
+    assert.equal(replay.replayed, true);
+    assert.equal(calls, 1);
+    const updated = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
+    assert.equal(updated.status, "error");
+    assert.deepEqual(updated.cursor, { trusted: "cursor" });
+    assert.equal(service.feed.listInboxEntries(DEMO_PROJECT_ID).find((entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id)?.status, "open");
+    assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM events WHERE project_id = ? AND object_id = ? AND type = 'feed_connector.sync_interrupted'").get(DEMO_PROJECT_ID, source.source_id) as { n: number }).n, 0);
   });
 });
 

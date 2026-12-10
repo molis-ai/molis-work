@@ -197,9 +197,9 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
   const f = await fixture(t, mode === "missing" ? null : async prompt => {
     calls++; assert.match(prompt, /计划截止日期/);
     if (mode === "failure") throw new Error("Fixture failure");
-    if (mode === "empty") return " ";
+    if (mode === "empty") return JSON.stringify({ name: " " });
     if (mode !== "success") { entered.resolve(); await released.promise; }
-    return "截止日期";
+    return JSON.stringify({ name: "截止日期" });
   });
   const { dataset } = await f.bound.invoke(actions.create, {});
   await f.bound.invoke(actions.generate, { id: dataset.id, prompt: "原列" }); assert.equal(calls, 0);
@@ -260,14 +260,32 @@ test("B-D2: Dataset keeps a title, column name, description and note whole, and 
 });
 
 test("B-D2: an AI column name of any length is the model's answer and is added; an empty one adds nothing", async t => {
-  let reply = "🟢".repeat(81);
+  let reply = JSON.stringify({ name: "🟢".repeat(81) });
   const f = await fixture(t, async () => reply);
   const { dataset } = await f.bound.invoke(actions.create, {});
   const added = (await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" })).dataset;
   assert.equal(added.columns.at(-1)!.name, "🟢".repeat(81));
-  reply = " ";
+  reply = JSON.stringify({ name: " " });
   await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" }), { code: "dataset.invalid", message: /没有返回有效列名/ });
   assert.equal((await f.bound.invoke(actions.get, { id: dataset.id })).dataset.columns.length, 1);
+});
+
+test("B5 (Q7): the AI column name comes only from the structured answer; prose is shown whole and adds no column", async t => {
+  let reply = "", asked: unknown;
+  const f = await fixture(t, async (_prompt, options) => { asked = options?.structured; return reply; });
+  const { dataset } = await f.bound.invoke(actions.create, {});
+  reply = JSON.stringify({ name: "截止日期" });
+  assert.equal((await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" })).dataset.columns.at(-1)!.name, "截止日期");
+  assert.equal((asked as { name?: string } | undefined)?.name, "column_name", "the model is asked for the structure, not for formatted text");
+  // A model that writes a name and then explains it: no first line is cut out as the name, and what it wrote reaches the person.
+  reply = "截止日期\n这个列名概括了请求里的计划截止时间。";
+  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), (error: Error & { code?: string }) =>
+    error.code === "dataset.invalid" && error.message.includes(reply));
+  const kept = (await f.bound.invoke(actions.get, { id: dataset.id })).dataset;
+  assert.deepEqual(kept.columns.map(column => column.name), [...dataset.columns.map(column => column.name), "截止日期"]);
+  // The person moves to a Japanese table: the structured name is added as the model gave it.
+  reply = JSON.stringify({ name: "締切日" });
+  assert.equal((await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "予定の締め切り日" })).dataset.columns.at(-1)!.name, "締切日");
 });
 
 test("B-D2: a table received from a workflow keeps its whole title", async t => {

@@ -1,5 +1,6 @@
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { text, count, array, object, nullable, enumeration } from "./goal-event-action-schemas.js";
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, count, object, enumeration } from "./goal-event-action-schemas.js";
 import { goalRecordSchema, goalDecompositionReviewSchema } from "./goal-record-action-schema.js";
 import { goalPolicySchema, goalRelationSchema } from "./goal-policy-action-schemas.js";
 import { treeProposalSchema } from "./goal-tree-action-schemas.js";

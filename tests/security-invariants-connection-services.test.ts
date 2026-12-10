@@ -77,6 +77,34 @@ test("S-69 RAC-346 a slot naming a service without Manifest request origins (app
   }
 });
 
+test("S-69 C-04 a Manifest-declared service names public hosts only: its origins, a tenant's domain and git hosts refuse this machine and local-only names", () => {
+  const declared = (service: Record<string, unknown>): PluginManifest => ({
+    plugin_uuid: "7d0c5f4e-2f8e-4b8a-9a43-4c1f2b6d9e10", name: "Local names", kind: "integration",
+    publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [{ permission: "connections:use", reason: "local names" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    connection_services: [{
+      service_id: "local-names", title: "Local names", group_id: "crm", summary: "Local names", auth_kind: "token",
+      auth: { methods: [{ kind: "token", label: "API Key" }] }, capabilities: [{ label: "Read", fulfillment: "live" }], ...service,
+    }],
+  } as PluginManifest);
+  const invalid = (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid";
+  assert.doesNotThrow(() => parsePluginManifest(declared({ origins: ["https://api.crm.example"], project_hints: { git_hosts: ["git.crm.example"] } })));
+  assert.doesNotThrow(() => parsePluginManifest(declared({ tenant: { domain: "crm.example", site_keys: ["site"] } })));
+  for (const host of ["localhost", "api.localhost", "printer.local", "metadata.google.internal", "router.home.arpa", "nas.lan", "box.home", "intranet.corp", "hidden.onion"]) {
+    assert.throws(() => parsePluginManifest(declared({ origins: [`https://${host}`] })), invalid, `origin ${host}`);
+    assert.throws(() => parsePluginManifest(declared({ tenant: { domain: host, site_keys: ["site"] } })), invalid, `tenant ${host}`);
+    assert.throws(() => parsePluginManifest(declared({ origins: ["https://api.crm.example"], project_hints: { git_hosts: [host] } })), invalid, `git host ${host}`);
+  }
+  // The parser writes the origin back lower-case, so a capital or a trailing dot is never the exact origin a service names.
+  for (const origin of ["https://[::1]", "https://API.LOCALHOST", "https://printer.local.", "https://LOCALHOST."]) {
+    assert.throws(() => parsePluginManifest(declared({ origins: [origin] })), invalid, origin);
+  }
+  for (const host of ["PRINTER.LOCAL", "printer.local.", "LOCALHOST."]) {
+    assert.throws(() => parsePluginManifest(declared({ tenant: { domain: host, site_keys: ["site"] } })), invalid, `tenant ${host}`);
+  }
+});
+
 test("S-69 Wave B2: a custom Manifest-declared connection service works through services.connections with C-04 origin enforcement", { timeout: 30_000 }, async t => {
   const CUSTOM_HOST = "api.custom-crm.example", CUSTOM_ORIGIN = `https://${CUSTOM_HOST}`;
   const { seen, testServer, lookup } = await standIn(t, [CUSTOM_HOST]);

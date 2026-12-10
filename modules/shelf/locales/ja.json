@@ -265,7 +265,7 @@
     "shelf.settings.accessibility-off": "アクセシビリティ：まだ許可されていません。最前面アプリのファイルを追加するときに macOS が確認します。",
     "shelf.settings.accessibility-on": "アクセシビリティ：許可済みです。",
     "shelf.settings.browsers-found": "検出したブラウザー：",
-    "shelf.settings.browsers-none": "Safari・Chrome・Edge が見つかりませんでした。",
+    "shelf.settings.browsers-none": "対応しているブラウザーが見つかりませんでした。",
     "shelf.settings.clipboard-blocked": "クリップボード：この Mac ではバックグラウンドアプリによる読み取りが許可されていません。Shelf パネルを開いて ⌘V を押せば現在のクリップボードを追加できます。",
     "shelf.settings.hotkey-occupied": "このショートカットはすでに使われています。",
     "shelf.settings.hotkey-recording": "キーを押してください…",

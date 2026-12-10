@@ -129,7 +129,7 @@ function drawRow(page: Page, row: HTMLElement, session: SessionRecord, visible: 
   link?.classList.toggle("is-selected", selected);
   const title = row.querySelector<HTMLElement>(".coding-session-title"), time = row.querySelector("time"), mark = row.querySelector<HTMLElement>(".coding-session-state");
   if (!title || !time || !mark) return;
-  const shown = sessionTitle(session.title);
+  const shown = sessionTitle(session);
   if (title.textContent !== shown) title.textContent = shown;
   title.title = shown;
   drawTime(time, session.updated_at);
@@ -171,7 +171,7 @@ function reorder(page: Page, visible: readonly SessionRecord[]) {
 }
 
 function matches(session: SessionRecord, needle: string, filter: string): boolean {
-  if (!sessionTitle(session.title).toLocaleLowerCase().includes(needle)) return false;
+  if (!sessionTitle(session).toLocaleLowerCase().includes(needle)) return false;
   return filter === "all" || filter === "running" && session.state === "running" || filter === "needs-you" && Boolean(session.checkpoint_busy || NEEDS_YOU.includes(session.state));
 }
 

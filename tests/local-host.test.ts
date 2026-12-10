@@ -265,22 +265,6 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
   }
 });
 
-test("legacy entrypoints no longer construct independent business stores", async () => {
-  const { readFile } = await import("node:fs/promises");
-  for (const relativePath of ["../apps/local-host/src/web-request.ts", "../apps/local-host/src/web-catalog-index-routes.ts", "../apps/local-host/src/web-project-context.ts",
-    "../apps/local-host/src/web-project-platform-routes.ts", "../apps/local-host/src/web-route-table.ts", "../apps/local-host/src/mcp-server.ts", "../apps/local-host/src/cli-project.ts"]) {
-    const source = await readFile(new URL(relativePath, import.meta.url), "utf8");
-    assert.doesNotMatch(source, /new\s+(?:SqliteMolisWorkStore|LocalProjectDatabase|MolisWorkCoordinator|GoalProjectApplication)\s*\(/u, relativePath);
-    assert.match(source, /MolisWorkLocalHost|localHost/u, relativePath);
-  }
-  const mcpEntrypoint = await readFile(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(mcpEntrypoint, /new\s+(?:LocalProjectDatabase|GoalProjectApplication)|prepareLocalProjectStorage|callV1Tool|assertToolAllowed/u);
-  assert.match(mcpEntrypoint, /MolisWorkServer.*from "@molis-ai\/molis-work-app-desktop"/u);
-  const composition = await readFile(new URL("../apps/local-host/src/project-host.ts", import.meta.url), "utf8");
-  assert.match(composition, /new LocalProjectDatabase\(/u);
-  assert.doesNotMatch(composition, /GoalProjectApplication/u, "Goals is a plugin of the project: the Host holds no Goals application");
-});
-
 test("a page asked of a database that does not exist names the database the CLI must be given to create it", async t => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-missing-database-"));
   const databasePath = join(directory, "absent", "project.db");

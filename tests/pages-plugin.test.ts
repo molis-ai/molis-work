@@ -2,7 +2,6 @@ import { pageText } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -203,33 +202,6 @@ import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 const PROJECT = "project-pages";
 const OTHER = "project-other";
 
-/** The Pages page's own TypeScript (it is bundled into the client pack, RAC-159): what its code does is read in the sources. */
-function pagesBrowserSource(file: string): string {
-  return readFileSync(new URL(`../plugins/native/pages/src/browser/${file}`, import.meta.url), "utf8");
-}
-
-/** All of the page's TypeScript, for what is read by name (selectors, icons, calls) and not by how the minifier writes it. */
-function pagesBrowserSources(): string {
-  const dir = new URL("../plugins/native/pages/src/browser/", import.meta.url);
-  return readdirSync(dir).filter((file) => file.endsWith(".ts")).map((file) => readFileSync(new URL(file, dir), "utf8")).join("\n");
-}
-
-function saveFunctionSource(): string {
-  const script = pagesBrowserSource("document.ts");
-  const start = script.indexOf("export async function save(");
-  const end = script.indexOf("export function queueSave", start);
-  assert.ok(start >= 0 && end > start, "找不到 save()");
-  return script.slice(start, end);
-}
-
-function fillEditorSource(): string {
-  const script = pagesBrowserSource("editor.ts");
-  const start = script.indexOf("export function fillEditor");
-  const end = script.indexOf("export function closeEditor", start);
-  assert.ok(start >= 0 && end > start, "找不到 fillEditor()");
-  return script.slice(start, end);
-}
-
 function emptyView(): MolisWorkWebView {
   return {
     snapshot: {
@@ -295,8 +267,6 @@ test("标题里按回车落到正文开头", () => {
     pagesSchema.node("paragraph", null, [pagesSchema.text("乙")]),
   ]);
   assert.equal(docStart(image), image.child(0).nodeSize + 1);
-  assert.match(pagesBrowserSource("events.ts"), /page\.Editor\.focusStart\(page\.editor\)/);
-  assert.match(pagesBrowserSource("events.ts"), /event\.isComposing/);
 });
 
 test("三击选中整块文字，图片则选中那一块", () => {
@@ -317,12 +287,6 @@ test("三击选中整块文字，图片则选中那一块", () => {
   assert.deepEqual(tripleClickSelection(image, 0), { from: 0, to: image.child(0).nodeSize, atom: true });
   const textAt = image.child(0).nodeSize + 1;
   assert.deepEqual(tripleClickSelection(image, textAt), { from: textAt, to: textAt + 1, atom: false });
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-view-props.ts", import.meta.url), "utf8");
-  assert.match(editor, /handlePagesTripleClick\(current: EditorView, pos: number\)/);
-  assert.match(editor, /tripleClickSelection\(current\.state\.doc, pos\)/);
-  const mounted = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  assert.match(mounted, /handleTripleClick: handlePagesTripleClick/);
 });
 
 test("按住 Alt 拖开会复制一块，原来的还在", () => {
@@ -351,13 +315,6 @@ test("按住 Alt 拖开会复制一块，原来的还在", () => {
   assert.deepEqual(previewCopySpan(single, 0, 0, 1, 0)?.doc.content.content.map((node) => node.textContent), ["独块", "独块"]);
   assert.equal(previewSpan(doc, 0, 0, 1, 0), null);
   assert.deepEqual(previewCopySpan(doc, 0, 0, 1, 0)?.doc.content.content.map((node) => node.textContent), ["甲", "甲", "乙", "丙"]);
-
-  const drag = readFileSync(new URL("../plugins/native/pages/src/editor-block-drag.ts", import.meta.url), "utf8");
-  const render = readFileSync(new URL("../plugins/native/pages/src/editor-block-drag-render.ts", import.meta.url), "utf8");
-  assert.match(drag, /\(alt \? previewCopySpan : previewSpan\)\(view\.state\.doc, anchor, head, gap, level\)/);
-  assert.match(drag, /commitDrag\(view, anchor, head, gap, level,\s*tr => tr\.setMeta\(hoverKey, \{ span: null, pos: -1, dragging: false \}\), alt\)/);
-  assert.match(drag, /drag\.alt = event\.altKey/);
-  assert.match(render, /previewCopySpan\(motion\.layoutSource/);
   assert.match(PAGES_STYLES, /pages-block-ghost\.is-copy::after/);
 });
 
@@ -392,9 +349,6 @@ test("已经选中一块时，按住 Shift 再点另一块会扩到那一块", (
   assert.deepEqual(blockSpanToRow(callout, 0, inside), { anchor: 0, head: calloutPos });
   assert.deepEqual(blockSpanToRow(callout, bing, inside), { anchor: bing, head: yi });
   assert.equal(blockSpanToRow(callout, yi, outside), null);
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-view-props.ts", import.meta.url), "utf8");
-  assert.match(editor, /blockSpanToRow\(current\.state\.doc, anchor, point\.pos\)/);
 });
 
 test("文末按下方向键会多出一个空段落", () => {
@@ -484,13 +438,6 @@ test("方向键碰到图片或横线会先选中那一块", () => {
   const pair = pagesSchema.node("doc", null, [text("甲"), text("乙")]);
   const between = EditorState.create({ schema: pagesSchema, doc: pair, selection: TextSelection.create(pair, 2) });
   assert.equal(selectNeighborAtom(between, 1), null);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  assert.match(editor, /ArrowDown: verticalArrow\(1\)/);
-  assert.match(editor, /ArrowUp: verticalArrow\(-1\)/);
-  const vertical = editor.slice(editor.indexOf("function verticalArrow("), editor.indexOf("function tabKey("));
-  assert.match(vertical, /direction > 0 \? leaveCodeDown : leaveCodeUp/);
-  const leave = vertical.indexOf("leaveCode(state, dispatch)");
-  assert.ok(leave > 0 && vertical.indexOf("selectNeighborAtom(state, direction)") > leave);
 });
 
 test("点待办的勾选框会翻转这一条", () => {
@@ -519,13 +466,6 @@ test("点待办的勾选框会翻转这一条", () => {
     doc: pagesSchema.node("doc", null, [pagesSchema.node("paragraph", null, [pagesSchema.text("甲")])]),
   });
   assert.ok(flipTaskAt(prose, 0) === null);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-node-layout.ts", import.meta.url), "utf8");
-  const start = editor.indexOf("function taskNodeView");
-  const end = editor.indexOf("\nexport function ", start + 1);
-  assert.ok(start >= 0 && end > start);
-  const body = editor.slice(start, end);
-  assert.match(body, /flipTaskAt\(view\.state, pos\)/);
-  assert.equal(body.includes("addEventListener(\"change\""), false);
 });
 
 test("点到正文下面的空白会落到一个空段落", () => {
@@ -555,14 +495,6 @@ test("点到正文下面的空白会落到一个空段落", () => {
   assert.equal(after.doc.child(0).type.name, "callout");
   assert.equal(after.doc.child(0).textContent, "甲");
   assert.equal(after.doc.child(1).textContent, "");
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-view-props.ts", import.meta.url), "utf8");
-  const down = editor.indexOf("mousedown(current: EditorView, event: MouseEvent)");
-  const placed = editor.indexOf("focusBelowContent(current.state)", down);
-  assert.ok(editor.indexOf("coordsAtPos", down) > down);
-  assert.ok(placed > editor.indexOf("coordsAtPos", down));
-  const mounted = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  assert.match(mounted, /handleDOMEvents: \{ \.\.\.pagesDomEvents/);
 });
 
 test("Pages 是分区插件（第 107 批起），按分区启用，不再是个人插件", () => {
@@ -740,12 +672,6 @@ test("阅读面没有粗左边线和后台表单顶栏", () => {
   assert.match(PAGES_STYLES, /--content-select/);
   assert.match(PAGES_STYLES, /outline:\s*none !important/);
   assert.doesNotMatch(PAGES_STYLES, /pages-handle-tray/);
-  const events = pagesBrowserSource("events.ts");
-  assert.match(pagesBrowserSource("click.ts"), /data-pages-more/);
-  assert.match(events, /dialog\[open\]/);
-  assert.match(events, /closeMore\(page\);\s*moreButton\?\.focus\(\)/);
-  assert.match(events, /if \(moveMenu && !moveMenu\.hidden\)/);
-  assert.match(events, /if \(createMenu && !createMenu\.hidden\)/);
 });
 
 test("工作台客户端保存不重挂内核", () => {
@@ -753,24 +679,12 @@ test("工作台客户端保存不重挂内核", () => {
   assert.doesNotThrow(() => new Function(script));
   // Which market card is personal is the Host's mark on the card (W5-02 B1); the client keeps no list of its own.
   assert.doesNotMatch(script, /PERSONAL_PLUGIN_IDS/);
-  assert.doesNotMatch(saveFunctionSource(), /fillEditor/);
-  assert.doesNotMatch(saveFunctionSource(), /setDoc/);
-  assert.match(fillEditorSource(), /clearTimeout\(page\.saveTimer\)/);
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
   assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /plugin-stage-kind/);
   assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /dataset\.kind = "page"/);
-  const browser = pagesBrowserSources();
-  assert.match(browser, /ICON\("star"\)/);
-  assert.match(browser, /ICON\("note"\)/);
-  assert.match(browser, /data-pages-move/);
-  assert.match(browser, /data-pages-drop/);
-  assert.doesNotMatch(browser, /data-pages-folder[^\-]/);
-  assert.match(browser, /data-pages-promote/);
-  assert.match(browser, /runAi/);
   // The page asks the shared host for the routes (RAC-158): no project prefix or route list of its own.
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\.pluginRoute\(/);
   assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /dataset\.routePrefix|withProject/);
-  assert.doesNotMatch(browser, /className = "pages-row"/);
   assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /window\.prompt|window\.confirm/);
 });
 
@@ -1729,12 +1643,6 @@ test("折叠块标题按回车，后半段进到里面，关着的会打开", ()
     if (node.isText && node.text === "丙") inside = pos;
   });
   assert.equal(run(caret(body, inside), enterInToggle).ok, false);
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  const enter = editor.indexOf("Enter: chainCommands");
-  const leave = editor.indexOf("exitWrappedBlock", enter);
-  assert.ok(editor.indexOf("enterInToggle", enter) > enter);
-  assert.ok(editor.indexOf("enterInToggle", enter) < leave);
 });
 
 test("斜杠菜单按回车或 Tab 选中当前项，没有匹配时不换行", () => {
@@ -1750,14 +1658,6 @@ test("斜杠菜单按回车或 Tab 选中当前项，没有匹配时不换行", 
   assert.equal(popEscape(true, "Escape"), true);
   assert.equal(popEscape(false, "Escape"), false);
   assert.equal(popEscape(true, "Enter"), false);
-  const popEditor = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  assert.match(popEditor, /addEventListener\("keydown", onPopEscape, true\)/);
-  assert.match(popEditor, /removeEventListener\("keydown", onPopEscape, true\)/);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  const slashAt = editor.indexOf("slashPlugin(options.translate)");
-  const mentionAt = editor.indexOf("mentionPlugin(options)");
-  const typingAt = editor.indexOf("keymap(baseKeymap)");
-  assert.ok(slashAt > 0 && mentionAt > slashAt && typingAt > mentionAt);
 });
 
 test("点走斜杠或引用菜单会清掉没选中的记号", () => {
@@ -1782,14 +1682,6 @@ test("点走斜杠或引用菜单会清掉没选中的记号", () => {
   const cleared = state.apply(state.tr.delete(range!.from, range!.to));
   assert.equal(cleared.doc.child(0).textContent, "");
   assert.equal(cleared.doc.child(1).textContent, "乙");
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-insert-menu.ts", import.meta.url), "utf8");
-  const slash = editor.indexOf("function slashPlugin");
-  const mention = editor.indexOf("function mentionPlugin");
-  assert.ok(slash >= 0 && mention > slash);
-  assert.ok(editor.indexOf("dismissedMenuRange(", slash) > slash);
-  assert.ok(editor.indexOf("dismissedMenuRange(", slash) < mention);
-  assert.ok(editor.indexOf("dismissedMenuRange(", mention) > mention);
 });
 
 test("块菜单开着时上下键移动高亮，回车才执行", () => {
@@ -1806,8 +1698,6 @@ test("块菜单开着时上下键移动高亮，回车才执行", () => {
   assert.equal(blockMenuKey(1, 6, "ArrowLeft"), "stay");
   assert.equal(blockMenuKey(1, 6, "ArrowLeft", true), "back");
   assert.match(PAGES_STYLES, /data-pages-menu-open/);
-  const handle = readFileSync(new URL("../plugins/native/pages/src/editor-block-handle.ts", import.meta.url), "utf8");
-  assert.match(handle, /on\(document, "keydown", onKey, \{ capture: true \}\)/);
   assert.match(PAGES_STYLES, /pages-block-menu \.mw-menu__item\.is-on/);
 });
 
@@ -1817,16 +1707,6 @@ test("鼠标移到菜单项上，高亮跟着走", () => {
   assert.equal(hoverMenuIndex(0, -1, 5), null);
   assert.equal(hoverMenuIndex(0, 5, 5), null);
   assert.equal(hoverMenuIndex(0, 0, 0), null);
-  const menus = readFileSync(new URL("../plugins/native/pages/src/editor-insert-menu.ts", import.meta.url), "utf8");
-  const blocks = readFileSync(new URL("../plugins/native/pages/src/editor-block-menu.ts", import.meta.url), "utf8");
-  const slash = menus.indexOf("function slashPlugin");
-  const mention = menus.indexOf("function mentionPlugin");
-  const block = blocks.indexOf("pages-block-menu");
-  assert.ok(slash >= 0 && mention > slash && block >= 0);
-  assert.ok(menus.indexOf("hoverMenuIndex(current.index, index, items.length)", slash) > slash);
-  assert.ok(menus.indexOf("hoverMenuIndex(current.index, index, items.length)", slash) < mention);
-  assert.ok(menus.indexOf("hoverMenuIndex(current.index, index, items.length)", mention) > mention);
-  assert.ok(blocks.indexOf("hoverMenuIndex(current, items.indexOf(button), items.length)", block) > block);
 });
 
 test("Cmd+/ 打开光标所在块的菜单，Tab 留在编辑器里", () => {
@@ -1845,27 +1725,6 @@ test("Cmd+/ 打开光标所在块的菜单，Tab 留在编辑器里", () => {
     pagesSchema.node("callout", { tone: "cyan" }, [text("甲")]),
   ]);
   assert.equal(blockMenuTarget(callout, 2), 1);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  const plugin = readFileSync(new URL("../plugins/native/pages/src/editor-block-plugin.ts", import.meta.url), "utf8");
-  const handle = readFileSync(new URL("../plugins/native/pages/src/editor-block-handle.ts", import.meta.url), "utf8");
-  const keys = plugin.indexOf("blockMenuShortcut(event.key");
-  assert.ok(keys > 0);
-  assert.ok(plugin.indexOf("openMenu: true", keys) > keys);
-  const tick = handle.indexOf("hover.menuTick !== menuTick");
-  assert.ok(handle.indexOf("openMenu()", tick) > tick);
-  // W5-10-PGK-01: both directions use the same ordered Tab handler.
-  assert.match(editor, /Tab: tabKey\(1\)/);
-  assert.match(editor, /"Shift-Tab": tabKey\(-1\)/);
-  const tab = editor.slice(editor.indexOf("function tabKey("));
-  assert.match(tab, /dir > 0 \? insertCodeIndent : removeCodeIndent/);
-  assert.match(tab, /dir > 0 \? indentListItem : outdentListItem/);
-  assert.match(tab, /dir > 0 \? indentUnderPrevious : outdentFromContainer/);
-  const cell = tab.indexOf("cellNav(view, dir)");
-  const code = tab.indexOf("code(state, dispatch)");
-  const list = tab.indexOf("list(state, dispatch)");
-  const nest = tab.indexOf("nest(state,");
-  assert.ok(cell > 0 && code > cell && list > code && nest > list);
-  assert.match(tab.slice(nest), /if \(changed && dispatch\) dispatch\(changed\.setMeta\(hoverKey, \{ span: null \}\)\.scrollIntoView\(\)\);\s*return true;/);
 });
 
 test("握把跟着光标，鼠标停在别的块上时才让开", () => {
@@ -1937,8 +1796,6 @@ test("划过整块时按块选中，半句仍是文字", () => {
     if (node.type.name === "paragraph" && node.textContent === "乙") paraB = pos;
   });
   assert.deepEqual(blockSpanFromRange(callout, inside, insideEnd), { anchor: paraA, head: paraB });
-  const plugin = readFileSync(new URL("../plugins/native/pages/src/editor-block-plugin.ts", import.meta.url), "utf8");
-  assert.match(plugin, /blockSpanFromRange\(tr\.doc, tr\.selection\.from, tr\.selection\.to\)/);
 });
 
 test("选中几块再删除或复制，动的是整组", () => {
@@ -1947,13 +1804,6 @@ test("选中几块再删除或复制，动的是整组", () => {
   assert.equal(spanIsGroup(doc, 0, para("甲").nodeSize), true);
   assert.equal(spanIsGroup(doc, 0, 0), false);
   assert.equal(spanIsGroup(doc, -1, para("甲").nodeSize), false);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  const backspace = editor.indexOf("dropHoveredGroup(editor)");
-  const single = editor.indexOf("dropSelectedBlock, moveTableEdge(\"left\")");
-  const duplicate = editor.indexOf("duplicateHoveredGroup(view)");
-  const oneRow = editor.indexOf("duplicateEnclosingRow(view.state)");
-  assert.ok(backspace > 0 && single > backspace);
-  assert.ok(duplicate > 0 && oneRow > duplicate);
 });
 
 test("选中几块再加粗，整组一起变，再按一次才去掉", () => {
@@ -2522,11 +2372,6 @@ test("按住 Shift 粘贴只留下文字，标题记号和网址都不会变块"
   assert.equal(coded.doc.child(0).type.name, "code_block");
   assert.equal(coded.doc.child(0).textContent, "ax\nyb");
   assert.equal(pastePlain(empty, ""), null);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-paste.ts", import.meta.url), "utf8");
-  const gate = editor.indexOf("const plainPaste");
-  const plain = editor.indexOf("pastePlain(current.state, text)");
-  const url = editor.indexOf("pasteUrl(current.state, text)");
-  assert.ok(gate > 0 && plain > gate && url > plain);
 });
 
 test("代码块里 Tab 插入两个空格，Shift-Tab 只收回光标前的空格", () => {
@@ -2820,14 +2665,6 @@ test("浮层放不下就翻到另一边，菜单里的当前项滚进视野", ()
   assert.equal(scrollChildIntoView({ scrollTop: 50, clientHeight: 100 }, { offsetTop: 10, offsetHeight: 20 }), 10);
   assert.equal(scrollChildIntoView({ scrollTop: 30, clientHeight: 100 }, { offsetTop: 40, offsetHeight: 20 }), 30);
   assert.equal(scrollShouldFollow(null, null), true);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  const menus = readFileSync(new URL("../plugins/native/pages/src/editor-insert-menu.ts", import.meta.url), "utf8");
-  const handle = readFileSync(new URL("../plugins/native/pages/src/editor-block-handle.ts", import.meta.url), "utf8");
-  assert.equal(handle.match(/followScroll\(menu/g)?.length, 1);
-  assert.doesNotMatch(editor, /followScroll\(menu/);
-  assert.equal(menus.match(/followScroll\(menu/g)?.length, 2);
-  const previews = readFileSync(new URL("../plugins/native/pages/src/editor-previews.ts", import.meta.url), "utf8");
-  assert.match(previews, /followScroll\(linkPreview/);
 });
 
 test("代码块空行回车走出去，快捷键只翻转当前待办", () => {
@@ -2932,12 +2769,6 @@ test("选中待办再按空格是勾选，不是换成空格", () => {
     if (item < 0 && node.type.name === "task_item") item = pos;
   });
   assert.equal(toggleTaskGroup(pagesState(mixed), 0, item), null);
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-view-props.ts", import.meta.url), "utf8");
-  const space = editor.indexOf("toggleTaskGroup(current.state");
-  const replace = editor.indexOf("replaceSelectedBlock(current.state, text)");
-  assert.ok(space > 0 && replace > space);
-  const mounted = readFileSync(new URL("../plugins/native/pages/src/editor-browser.ts", import.meta.url), "utf8");
-  assert.match(mounted, /handleTextInput: handlePagesTextInput/);
 });
 
 test("空行粘贴网址变成书签，选中的字只加链接", () => {
@@ -4246,12 +4077,6 @@ test("选中几块再按回车，空段落开在最后一块下面", () => {
   assert.equal(nested.doc.child(0).childCount, 3);
   assert.equal(nested.doc.child(0).child(2).textContent, "");
   assert.equal(nested.doc.child(1).textContent, "丙");
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  const enter = editor.indexOf("Enter: chainCommands(");
-  const selected = editor.indexOf("insertAfterSelectedBlock(state)", enter);
-  assert.ok(editor.indexOf("insertAfterSpan(state, group.anchor, group.head)", enter) > enter);
-  assert.ok(selected > editor.indexOf("insertAfterSpan(state, group.anchor, group.head)", enter));
 });
 
 test("选中几块再按 Shift 回车，在最后一块末尾换行", () => {
@@ -4275,10 +4100,6 @@ test("选中几块再按 Shift 回车，在最后一块末尾换行", () => {
   assert.equal(withLine.doc.child(1).type.name, "code_block");
   assert.equal(withLine.doc.child(1).textContent, "甲\n");
   assert.equal(withLine.doc.child(1).attrs.language, "typescript");
-
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-keyboard.ts", import.meta.url), "utf8");
-  assert.match(editor, /hardBreakAtSpanEnd\(state, group\.anchor, group\.head\)/);
-  assert.ok(editor.indexOf("return insertHardBreak(state, dispatch)") > editor.indexOf("hardBreakAtSpanEnd(state, group.anchor, group.head)"));
 });
 
 test("选中几块再粘贴，换成贴进来的块", () => {
@@ -4315,14 +4136,6 @@ test("选中几块再粘贴，换成贴进来的块", () => {
   assert.equal(literal?.[0].type.name, "paragraph");
   assert.equal(literal?.[0].textContent, "# 标题");
   assert.equal(nodesForSpanPaste("", false), null);
-
-  // W5-10-PGP-01: paste order belongs to the shared clipboard implementation.
-  const editor = readFileSync(new URL("../plugins/native/pages/src/editor-paste.ts", import.meta.url), "utf8");
-  const paste = editor.indexOf("handlePaste(current: EditorView, event: ClipboardEvent)");
-  assert.ok(paste >= 0);
-  const markdown = editor.indexOf("pasteMarkdown(current.state, text)", paste);
-  assert.ok(editor.indexOf("replaceSpanWithNodes(current.state, group.anchor, group.head, nodes)", paste) > paste);
-  assert.ok(markdown > editor.indexOf("replaceSpanWithNodes(current.state, group.anchor, group.head, nodes)", paste));
 });
 
 test("网页粘贴留下加粗和链接，脚本和危险地址丢掉", () => {

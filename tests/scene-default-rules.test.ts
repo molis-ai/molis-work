@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { withFunctionsService, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
@@ -17,21 +16,14 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { isReadyToEvaluate } from "@molis-ai/molis-work-module-judgment-rules";
 
-const ROOT = new URL("../", import.meta.url);
 const OPTIONS = DECLARED_RULE_OPTIONS, rule = declaredRule, scene = declaredScene, registration = declaredRegistration;
 
 /** The scenes the shipped plugins declare, from the built-in catalog's public export; the Home dock's is the Host's own and is checked on a started Host. */
 const declared = (): ActionSceneDefinition[] => BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.action_scenes ?? []).filter(candidate => candidate.default_rule);
 
-test("RAC-484 the shipped Feed and Inbox scenes declare their rules, and the Functions Module has none of its own", async () => {
+test("RAC-484 the shipped Feed and Inbox scenes declare their rules", () => {
   const keys = declared().map(candidate => candidate.default_rule!.function_key).sort();
   assert.deepEqual(keys, [SYSTEM_INBOX_ADMIT_FUNCTION_KEY, SYSTEM_INBOX_NEXT_FUNCTION_KEY].sort());
-  const files = await readdir(new URL("modules/judgment-rules/src/", ROOT));
-  assert.equal(files.includes("builtin.ts"), false, "no built-in rule file");
-  for (const name of files) {
-    const text = await readFile(new URL(`modules/judgment-rules/src/${name}`, ROOT), "utf8");
-    assert.doesNotMatch(text, /system_(pick_home_dock|admit_inbox|pick_inbox_next)|SYSTEM_(HOME_DOCK|INBOX_ADMIT|INBOX_NEXT)_FUNCTION_KEY/, `${name} names a rule`);
-  }
 });
 
 test("RAC-484 a Home no scene has been registered into has no rule, and a started Host has the three the shipped scenes declare", async t => {

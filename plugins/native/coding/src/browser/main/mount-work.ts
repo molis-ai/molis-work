@@ -23,7 +23,7 @@ import type { Page } from "./page.js";
 function mountWriterDirectories(page: Page) {
   const { readText, lifetime, q, refs, s } = page;
   refs.writerDirectories = writerDirectories({
-    lifetime, translate: readText, q, api: s.ports.api, reviews: (box, parent) => showReviews(page, box, [], null, parent), current: () => s.current, workspace: () => s.workspaceId,
+    lifetime, translate: readText, q, api: s.ports.api, reviews: (box, parent) => { page.root.dataset.codingResults = "true"; return showReviews(page, box, [], null, parent); }, current: () => s.current, workspace: () => s.workspaceId,
     workspaceLabel: () => s.state.workspaces.find(item => item.workspace_id === s.workspaceId)?.canonical_path || s.workspaceId, status: s.ports.status,
     assignments: () => s.configurations.get(s.current)?.writer_assignments || [],
     saveAssignments: async (owner, parent, assignments) => {
@@ -58,6 +58,15 @@ function mountWriterDirectories(page: Page) {
       }
       await refreshState(page);
       status(page, uiText.text("coding.worktrees.used-next"));
+    },
+    removed: async (owner, parent, id) => {
+      if (owner !== s.current || parent !== s.workspaceId) return;
+      if (s.worktree?.worktree_id === id) s.worktree = null;
+      const previous = s.configurations.get(owner);
+      s.configurations.set(owner, { ...previous, writer_assignments: (previous?.writer_assignments ?? []).filter(row => row.worktree_id !== id) });
+      rememberConfiguration(page);
+      await refs.draft.flush();
+      await refreshState(page);
     },
     chosen: () => s.worktree?.worktree_id,
     // Opened for the session it was asked on; the dialog reads where the session ran from the Host.

@@ -80,6 +80,12 @@ export function text(value: unknown, label: string, maximum = 200, keepWhitespac
   return keepWhitespace ? value : value.trim();
 }
 
+/** What the person wrote in a field with no length of its own (decision 91): present and not only spaces, kept whole with its ends trimmed. */
+export function filled(value: unknown, label: string): string {
+  if (typeof value !== "string" || !value.trim()) throw codingFailure("coding.server.field-empty", { label: { key: label } });
+  return value.trim();
+}
+
 /**
  * The separate worktree the session's rounds run in, when the person chose one (「用这个」): named by the Host's worktree id, the one
  * thing a round is started with. Its path is kept only to show where; a round looks the worktree up again by id.

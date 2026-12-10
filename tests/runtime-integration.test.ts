@@ -652,18 +652,13 @@ test("Runtime host keeps Session identity independent from the canonical workspa
     canonical_path: "/workspace/alpha",
     realpath_verified: false,
   });
-  assert.deepEqual(codex?.projectSuggestionClues, [{ kind: "workspace", value: "/workspace/alpha" }]);
 
   const claude = runtimeContextHostFromEnvironment({
     MOLIS_WORK_RUNTIME_ID: "claude-code",
     CLAUDE_CODE_SESSION_ID: "claude-session-456",
-    CLAUDE_CODE_SESSION_NAME: "Alpha launch",
   }, "/workspace/beta");
   assert.equal(claude?.runtimeContext.stable_work_context_id, "claude-session-456");
-  assert.deepEqual(claude?.projectSuggestionClues, [
-    { kind: "workspace", value: "/workspace/beta" },
-    { kind: "session_title", value: "Alpha launch" },
-  ]);
+  assert.equal(claude?.runtimeContext.workspace?.canonical_path, "/workspace/beta");
 
   const explicit = runtimeContextHostFromEnvironment({
     MOLIS_WORK_RUNTIME_ID: "codex",
@@ -679,7 +674,6 @@ test("Runtime host keeps Session identity independent from the canonical workspa
   assert.equal(unknown?.runtimeContext.stable_work_context_id, null);
   assert.equal(unknown?.runtimeContext.host_declares_stable, false);
   assert.equal(unknown?.runtimeContext.workspace?.canonical_path, "/workspace/delta");
-  assert.deepEqual(unknown?.projectSuggestionClues, [{ kind: "workspace", value: "/workspace/delta" }]);
 
   const legacyEnv = runtimeContextHostFromEnvironment({
     GOALBOARD_RUNTIME_ID: "codex",
@@ -702,7 +696,6 @@ test("Runtime host keeps Session identity independent from the canonical workspa
   assert.equal(codexFallback?.runtimeContext.stable_work_context_id, null);
   assert.equal(codexFallback?.runtimeContext.host_declares_stable, false);
   assert.equal(codexFallback?.runtimeContext.workspace?.canonical_path, "/workspace/epsilon");
-  assert.deepEqual(codexFallback?.projectSuggestionClues, [{ kind: "workspace", value: "/workspace/epsilon" }]);
 
   // No runtime ID and no usable workspace still means no identity at all.
   assert.equal(runtimeContextHostFromEnvironment({}, "/workspace/epsilon"), null);

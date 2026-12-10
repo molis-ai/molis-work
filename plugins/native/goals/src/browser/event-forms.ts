@@ -47,6 +47,7 @@ const concernPayload = (form: HTMLFormElement, text: (name: string) => string) =
   const action = text("action") || "open";
   const payload: Record<string, unknown> = { action, concern_id: text("concern_id") || undefined, title: text("title") || undefined, statement: text("statement") || undefined, reason: text("reason") || undefined, cited_decision_id: text("cited_decision_id") || undefined, blocks_closure: q<HTMLInputElement>(form, '[name="blocks_closure"]')?.checked === true };
   if (action === "open") {
+    payload.cited_subjects = [...form.querySelectorAll<HTMLElement>("[data-cited-selection]")].map(node => ({ kind: node.dataset.kind, id: node.dataset.id }));
     payload.scope = {
       requirement_ids: checkedValues(form, "requirement_ids"),
       event_ids: text("event_ids") ? words(text("event_ids")) : [],

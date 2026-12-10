@@ -2,7 +2,7 @@ import { defineWorkEventsAction, assertWorkEventWindow, type WorkEventWindow, ty
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { InboxBriefs, InboxContentPorts } from "./content-actions.js";
 
-export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"]);
+export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"], ["attention-created"]);
 export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf: (caller: ActionCallContext, entries: readonly ReturnType<InboxContentPorts["entries"]>[number][]) => Promise<InboxBriefs>) {
   return { ...inboxWorkEventsAction, handle: async (caller: ActionCallContext, value: unknown) => {
     assertWorkEventWindow(value as WorkEventWindow);
@@ -30,7 +30,7 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
       const target = sourceFault && source ? { kind: "group" as const, surface: "feed", id: source.source_id, title: source.name, label: "查看来源" }
         : related ? { kind: "item" as const, surface: entry.subject_type === "goal_decision" ? "goals" : "feed", id: entry.subject_id, title: related.title, label: "打开事项" }
         : { kind: "item" as const, surface: "inbox", id: key, title, label: "查看事项" };
-      return { event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
+      return { event_kind: "attention-created", event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
         category: sourceFault || ["github", "gmail", "youtube_channel"].includes(item?.source_kind || "") ? "organization" : "personal",
         title, summary: sourceFault ? "来源需要处理" : entry.subject_type === "goal_decision" ? "等待决定" : item?.summary || sourceLabel,
         content: sourceFault && typeof entry.detail?.user_action === "string" ? entry.detail.user_action

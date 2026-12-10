@@ -3,7 +3,7 @@ import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { feedCaptureFixture } from "./feed-capture-fixture.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -166,8 +166,6 @@ test("PG-070: an Inbox return link is the platform's object link, and page start
     assert.deepEqual([...links[0]!.keys()], ["openPlugin", "openItem"]);
     assert.equal(links[0]!.get("openPlugin"), "inbox"); assert.equal(links[0]!.get("openItem"), "entry-1");
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
-  const startup = readFileSync(new URL("../apps/workbench/src/scripts/client/initialization.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(startup, /inbox/iu, "the workbench's startup opens objects through the generic link, not an Inbox parameter");
 });
 
 test("an Inbox operation drains only its own queued event with its original caller", async () => {

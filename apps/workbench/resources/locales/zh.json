@@ -9215,6 +9215,20 @@
     "workbench.native-shelf.need-browser-automation": "辅助功能已开启，还需要允许控制 {browser}。点「去授权」即可完成。",
     "workbench.native-shelf.no-browser-press-shortcut": "没读到当前网页。把 Safari、Chrome 或 Edge 放到最前面，再按 {shortcut}。",
     "workbench.native-shelf.shortcut-in-use": "{shortcut} 已被其他程序占用，这次没能注册。",
-    "workbench.native-shelf.web-page-not-file": "当前窗口不是文件。要保存网页，请按 {shortcut}。"
+    "workbench.native-shelf.web-page-not-file": "当前窗口不是文件。要保存网页，请按 {shortcut}。",
+    "workbench.package-install-card.artifact-reads": "可读取这些成果与过程项的正文：{types}",
+    "workbench.home.recent-empty": "还没有最近的变化。",
+    "workbench.memory-events.title": "记忆事件",
+    "workbench.memory-events.description": "报告当前空间已授权可读的记忆写入。",
+    "workbench.memory-events.written": "记忆已写入",
+    "workbench.memory-events.open": "查看记忆",
+    "workbench.review.remove-directory": "移除目录",
+    "workbench.review.discard-worktree": "此工作树及其中未提交的内容将永久删除。分支保留。批准即确认丢弃这些内容。",
+    "workbench.review.clean-worktree": "移除此干净工作树，保留分支。",
+    "workbench.settings-skills.project-directory": "从目录导入",
+    "workbench.settings-skills.directory-prompt": "选择技能目录（仅本次导入可读取，五分钟内有效）",
+    "workbench.settings-skills.directory-expired": "目录授权已失效或已使用，请重新选择",
+    "workbench.settings-skills.directory-unavailable": "无法打开目录选择器，请稍后重试",
+    "workbench.settings-skills.directory-incomplete": "目录包含无法安全读取的文件或链接，请检查后重新导入"
   }
 }

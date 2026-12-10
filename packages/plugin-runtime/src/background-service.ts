@@ -1,7 +1,7 @@
 import { ActionError, requireSynchronous, type ActionExecutionContext, type ActionLocale, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginBackgroundClient, PluginExecutionControl, PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { currentPluginAction, inPluginInstance, onPluginActivationRevoked, pluginActionBeforeEffect, runInPluginAction, type PluginInstance } from "./action-scope.js";
+import { currentPluginAction, inPluginInstance, onPluginActivationRevoked, pluginActionBeforeEffect, pluginActivationOpen, runInPluginAction, type PluginInstance } from "./action-scope.js";
 import { backgroundErrors as errors, createActivationJobs, type ActivationJobGate } from "./activation-jobs.js";
 
 /**
@@ -61,7 +61,14 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
           monitor: { intervalMs: 200, check } });
         // A grant of the plugin revoked ends the run the moment the revocation is announced, as it ends the activation's calls and kept jobs
         // (C-09): the monitor alone would miss a grant switched off and back on between two of its ticks, and the run would write after it.
-        stopRevoked = onPluginActivationRevoked(scope.activation, () => { try { check(); } catch (error) { controller.abort(error); } });
+        // The activation itself ending (stopped, switched off, restarted) is announced the same way and ends the run as the instance stopping.
+        const activation = scope.activation;
+        stopRevoked = activation && onPluginActivationRevoked(activation, () => {
+          try {
+            if (!pluginActivationOpen(activation)) throw new ActionError("actions.plugin_unavailable", "插件实例已停止");
+            check();
+          } catch (error) { controller.abort(error); }
+        });
         control = { ...caller, signal: lifetime.signal, on_progress: undefined, original_input: undefined,
           retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined,
           assert_authority_current: () => { lifetime.assertActive(); check(); },

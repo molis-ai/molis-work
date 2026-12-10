@@ -127,4 +127,5 @@ test("a run that reads on-demand materials keeps only the reader tool, so its an
   const body = f.sent.at(-1)!;
   assert.equal(body.tools?.some(tool => tool.name === "submit_answer"), false, "no submit tool beside the reader");
   assert.notDeepEqual(body.tool_choice, { type: "any" }, "the model is not forced to call a tool");
+  assert.ok(JSON.stringify(body).includes("response_schema"), "the local check carries no schema on the wire, so the model is told it");
 }));

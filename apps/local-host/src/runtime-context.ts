@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { RuntimeWorkContext, RuntimeProjectSuggestionClue, RuntimeSessionHostSignals } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import type { RuntimeWorkContext, RuntimeSessionHostSignals } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import { packagedDesktopHome } from "./active-release-profile.js";
@@ -27,7 +27,6 @@ export function runtimeContextHostFromEnvironment(
     nativeRuntimeSessionId: signals.native_runtime_session_id,
     hostWorkContextId: readProductEnv("WORK_CONTEXT_ID", environment) || null,
     panelId: signals.surface_id,
-    projectSuggestionClues: signals.project_suggestion_clues,
   };
 }
 
@@ -40,13 +39,7 @@ export function runtimeSessionHostSignalsFromEnvironment(
   const molisWorkSessionId = readProductEnv("SESSION_ID", environment) || null;
   const hostWorkContextId = readProductEnv("WORK_CONTEXT_ID", environment) || null;
   const nativeRuntimeSessionId = stableRuntimeSessionId(runtimeId, environment);
-  const projectSuggestionClues: RuntimeProjectSuggestionClue[] = [];
   const workspace = environment.PWD?.trim() || currentWorkingDirectory.trim();
-  if (workspace && path.isAbsolute(workspace)) {
-    projectSuggestionClues.push({ kind: "workspace", value: workspace });
-  }
-  const sessionTitle = environment.CLAUDE_CODE_SESSION_NAME?.trim();
-  if (sessionTitle) projectSuggestionClues.push({ kind: "session_title", value: sessionTitle });
   return {
     runtime_id: runtimeId,
     molis_work_session_id: molisWorkSessionId,
@@ -62,7 +55,6 @@ export function runtimeSessionHostSignalsFromEnvironment(
         : nativeRuntimeSessionId != null,
       workspace: workspace && path.isAbsolute(workspace) ? canonicalWorkspaceContext(workspace) : null,
     },
-    project_suggestion_clues: projectSuggestionClues,
   };
 }
 

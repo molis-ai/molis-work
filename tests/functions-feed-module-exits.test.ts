@@ -30,6 +30,11 @@ async function withHome<T>(run: (home: string) => Promise<T> | T): Promise<T> {
 /** The provider the rules below are declared by: one stand-in for the Host and the shipped plugins, since these tests read what is seeded, not who declared it. */
 const DECLARING_PROVIDER = { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" } as const;
 const shippedScenes = (): ActionSceneDefinition[] => [...BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.action_scenes ?? []), HOME_DOCK];
+/** The subject offers the shipped plugins register on the Host, as `registeredSubjectOffers` reads them: each under its plugin as provider (BL-531). */
+const offerSources = (entries: readonly BuiltinPluginEntry[]): NonNullable<Parameters<typeof seedSceneRules>[4]> => entries.flatMap(entry => (entry.manifest.actions ?? [])
+  .filter(definition => definition.action.subject_offer_choices?.length)
+  .map(definition => ({ provider_id: entry.manifest.plugin_uuid, capability_id: definition.capability_id, action: definition.action })));
+const shippedOffers = () => offerSources(PLATFORM_PLUGIN_REGISTRATIONS as unknown as BuiltinPluginEntry[]);
 
 test("RAC-170 the Feed entry exports no Repository or Store, and no second evidence-content store", () => {
   assert.deepEqual(Object.keys(feedModule).filter(name => REPOSITORY_NAME.test(name)), []);
@@ -53,7 +58,7 @@ test("RAC-172 the Home rule is seeded with the targets the Inbox declaration giv
     // How the targets were written before they were found by declaration: the one Inbox provider, spelled out.
     const pinned = (offer_id: string) => subjectOfferChoiceKey({ capability_id: "inbox.actions.prepare", provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" },
       { offer_id, title: offer_id, action: { capability_id: "inbox.entry.status" } });
-    seedSceneRules(home, DECLARING_PROVIDER, shippedScenes(), { env: {}, credential: () => null });
+    seedSceneRules(home, DECLARING_PROVIDER, shippedScenes(), { env: {}, credential: () => null }, shippedOffers());
     withFunctionsService(home, service => {
       assert.deepEqual({ ...service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!.scene_map },
         { [INBOX_DONE_OPTION_ID]: pinned(INBOX_DONE_OPTION_ID), [INBOX_DISMISS_OPTION_ID]: pinned(INBOX_DISMISS_OPTION_ID) });
@@ -107,31 +112,20 @@ test("RAC-173 the resolver is given each rule's scene, subject kinds and option 
   });
 });
 
-/**
- * RAC-176: an offer id two declarations answer to is left unmapped rather than guessed (PG-010's ambiguity branch). The one
- * composition point the Host reads is its own registration list (`PLATFORM_PLUGIN_REGISTRATIONS`, W5-02 PR-B), so a second declaration of Inbox's offers is pushed
- * there for this test and removed in `finally`; no test-only entry point is added.
- */
+/** RAC-176: an offer id two registered declarations answer to is left unmapped rather than guessed (PG-010's ambiguity branch). */
 test("RAC-176 an offer id that two declarations answer to is left unmapped, not guessed", async () => {
-  const inbox = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
+  const inbox = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === "41df8c2c-f1c7-4cd6-8f20-e59848760bc1") as BuiltinPluginEntry | undefined;
   assert.ok(inbox, "the Inbox plugin is in the built-in catalog");
   const offers = inbox.manifest.actions?.find(definition => definition.capability_id === "inbox.actions.prepare");
   assert.ok(offers?.action.subject_offer_choices?.some(choice => choice.offer_id === INBOX_DONE_OPTION_ID), "Inbox declares the Home rule's done option");
   const second: BuiltinPluginEntry = { ...inbox, manifest: { ...inbox.manifest, plugin_uuid: "8763c28d-5a5a-4581-a8b0-caba05d683dd" } };
-  const declarations = PLATFORM_PLUGIN_REGISTRATIONS as unknown as BuiltinPluginEntry[];
-  declarations.push(second);
-  try {
-    await withHome(home => {
-      seedSceneRules(home, DECLARING_PROVIDER, [HOME_DOCK], { env: {}, credential: () => null });
-      withFunctionsService(home, service => {
-        assert.deepEqual({ ...service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!.scene_map }, {},
-          "the done and dismiss offers are declared twice, so neither target is picked");
-      }, { env: {}, credential: () => null });
-    });
-  } finally {
-    declarations.splice(declarations.indexOf(second), 1);
-  }
-  assert.equal(declarations.includes(second), false, "the added declaration is removed again");
+  await withHome(home => {
+    seedSceneRules(home, DECLARING_PROVIDER, [HOME_DOCK], { env: {}, credential: () => null }, offerSources([inbox, second]));
+    withFunctionsService(home, service => {
+      assert.deepEqual({ ...service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!.scene_map }, {},
+        "the done and dismiss offers are declared twice, so neither target is picked");
+    }, { env: {}, credential: () => null });
+  });
 });
 
 /**

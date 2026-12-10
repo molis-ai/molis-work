@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { actionGatewayHomeId, isGatewayCallId } from "./action-gateway.js";
+import { actionGatewayHomeId } from "./action-gateway.js";
 import { catalogManagementProject } from "./management-action-client.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { recordedCallIdField } from "./call-id-response.js";
@@ -18,7 +19,7 @@ export async function serveManagementAction(request: IncomingMessage, response: 
     const fields = ["operation", "home_id", "database_path", "project_id", "call_id", "capability", "input", "evidence"];
     if (Object.keys(body).some(key => !fields.includes(key))
       || typeof body.database_path !== "string" || typeof body.project_id !== "string" || !body.project_id.trim()
-      || !isGatewayCallId(body.call_id)) throw new ActionError("actions.input_invalid", "管理动作传输参数无效");
+      || !isUuid(body.call_id)) throw new ActionError("actions.input_invalid", "管理动作传输参数无效");
     if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "管理调用属于另一个 Home");
     const capability = body.capability;
     if (!capability || typeof capability !== "object" || Array.isArray(capability) || Object.keys(capability).some(key => !["capability_id"].includes(key))

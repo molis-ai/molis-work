@@ -37,41 +37,6 @@
     "goals.decision-common-ui.there-not-enough-evidence-reliable-recommendation": "信頼できるおすすめを示すには根拠がまだ足りません",
     "goals.decision-common-ui.what-happens-after-choose": "選択するとどうなるか",
     "goals.decision-common-ui.why-decide-now": "今決める理由",
-    "goals.decision-results-ui.latest-count": "直近 {count} 件",
-    "goals.decision-results-ui.reason-reason": "あなたの理由：{reason}",
-    "goals.decision-results-ui.recent-results": "最近の処理結果",
-    "goals.decision-results-ui.these-decisions-saved-molis-work-open-related-goal": "決定を保存しました。関連する目標を開いて最新の状態を確認できます。",
-    "goals.decision-results.applied": "適用済み",
-    "goals.decision-results.applied-count-change-s": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{count} 件の変更を適用しました。"
-      }
-    },
-    "goals.decision-results.count-item-s-need-be-revised": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{count} 件を見直す必要があります。"
-      }
-    },
-    "goals.decision-results.count-item-s-were-not-applied-because-current": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "現在の内容が変わったため、{count} 件は適用されませんでした。"
-      }
-    },
-    "goals.decision-results.decision-was-saved-did-not-produce-new-goal": "決定を保存しました。現在の目標リストに変更はありません。",
-    "goals.decision-results.goal-proposal": "目標プラン",
-    "goals.decision-results.handled": "処理済み",
-    "goals.decision-results.partially-handled": "一部処理済み",
-    "goals.decision-results.sent-back": "差し戻し済み",
-    "goals.decision-results.sent-back-count-change-s": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{count} 件の変更を差し戻しました。"
-      }
-    },
-    "goals.decision-results.view-title": "「{title}」を表示",
     "goals.dialogs-client.action-failed": "操作に失敗しました",
     "goals.dialogs-client.action-failed-check-try-again": "操作を完了できませんでした。入力内容はそのまま残っていますので、確認してもう一度お試しください。",
     "goals.dialogs-client.can-be-undone-goal-history-kept-currently-active": "ゴミ箱へ移動してもあとから復元できます。履歴はそのまま残り、有効な関係は一時停止します。未完了の活動がある場合は、先に処理すべき項目が表示されます。",

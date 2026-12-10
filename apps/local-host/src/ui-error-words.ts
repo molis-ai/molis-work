@@ -2,10 +2,10 @@ import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type A
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
-import { createTextReader, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
-import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web-locale.js";
+import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, WEB_LOCALES, webLanguage } from "./web-locale.js";
 
 // Centralized Host error localization & sanitization edge (single source: `apps/workbench/resources/locales/*.json`).
 // Layer 1 maps structured ActionError code / kind / HTTP status to `common.error.*`.
@@ -190,25 +190,16 @@ const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "agent.images_over_runtime_total",
 ]);
 
-function baseLanguageOf(locale: string | null | undefined): "zh" | "en" | "ja" {
-  const base = locale?.trim().toLowerCase().split("-")[0];
-  if (!base || base === "zh") return "zh";
-  if (base === "ja") return "ja";
-  return "en";
+/** The script heuristics below know these languages; no language is Chinese, any other is read as English. */
+const HEURISTIC_LANGUAGES = ["zh", "en", "ja"] as const;
+function baseLanguageOf(locale: string | null | undefined): (typeof HEURISTIC_LANGUAGES)[number] {
+  return locale?.trim() ? matchLocale(locale, HEURISTIC_LANGUAGES, "en") : "zh";
 }
 
 const fallbackReaders = new Map<string, ReturnType<typeof createTextReader>>();
 
 function resolveWorkbenchLocale(locale: string | null | undefined): string {
-  const candidate = locale?.trim();
-  if (candidate) {
-    if (workbenchPlatformText.pack(candidate)) return candidate;
-    const lowered = candidate.toLowerCase();
-    if (workbenchPlatformText.pack(lowered)) return lowered;
-    const base = lowered.split("-")[0];
-    if (base && workbenchPlatformText.pack(base)) return base;
-  }
-  return workbenchPlatformText.default;
+  return matchLocale(locale, WEB_LOCALES, workbenchPlatformText.default);
 }
 
 function fallbackReaderFor(locale: string) {
@@ -518,6 +509,10 @@ export function sharedRefusalWords(body: { readonly text_key?: unknown; readonly
  * language its files lack, answers null, and the caller falls back as before (the kind's shared words, never another language). Arguments
  * are plain strings and numbers, set in as text.
  */
+function canonicalLocale(tag: string): string {
+  try { return Intl.getCanonicalLocales(tag)[0] ?? tag; } catch { return tag; }
+}
+
 export function pluginRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, reader: PluginTextReader | null | undefined,
   localeOverride?: string | null): string | null {
   const key = typeof body.text_key === "string" ? body.text_key.trim() : "";
@@ -526,7 +521,9 @@ export function pluginRefusalWords(body: { readonly text_key?: unknown; readonly
   if (isSharedRefusalTextKey(key)) return workbenchHasKey(key) ? readWorkbenchText(key, localeOverride, args) : null;
   if (!reader) return null;
   const requested = (localeOverride ?? activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE).trim();
-  const tag = [requested, requested.toLowerCase(), requested.toLowerCase().split("-")[0]!].find(candidate => candidate && reader.pack(candidate));
+  // Language tags compare without case (sweep-20): `firstLocaleMatch` hands each candidate in lower case, and a plugin's pack is keyed as
+  // it declared it, so each candidate is also tried in its canonical spelling (`zh-cn` → `zh-CN`).
+  const tag = firstLocaleMatch([requested], candidate => [candidate, canonicalLocale(candidate)].find(spelling => reader.pack(spelling)));
   const pack = tag ? reader.pack(tag) : null;
   if (!tag || !pack || !Object.hasOwn(pack.messages, key)) return null;
   return createTextReader({ locale: tag, packs: [pack], intlLocale: (value) => webLanguage(value)?.intl })

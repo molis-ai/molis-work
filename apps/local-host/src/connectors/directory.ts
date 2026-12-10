@@ -1,5 +1,6 @@
 import { type ActionCallContext, ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type IntegrationKind, type PluginConnectionCardDeclaration, type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONNECTOR_USES, type ConnectorCardView, type ConnectorConnectionRecord, type ConnectorDirectoryEntry, type ConnectorUse, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
@@ -11,7 +12,7 @@ import { runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import { activeLocale } from "../web-locale.js";
 import { listConnectorConnectionViews } from "./access.js";
-import { CONNECTOR_CLIS } from "./cli.js";
+import { connectorCli } from "./cli.js";
 import type { StoredMcpConfiguration } from "./mcp-transport.js";
 import { connectorAuthorizationInitiator, connectorAuthorizationStatus } from "./oauth.js";
 import { connectorMcpProviderId } from "./outbound-mcp.js";
@@ -25,12 +26,12 @@ export const CONNECTOR_RECORDS_READ_CAPABILITY_ID = "connectors.records.read";
 
 /** Capability projection and execution use the same existing read adapter declaration. */
 export const supportsConnectorRecords = (connection: Pick<ConnectorConnectionRecord, "auth_method" | "service_id">): boolean =>
-  connection.auth_method === "cli" ? Boolean(Object.hasOwn(CONNECTOR_CLIS, connection.service_id) ? CONNECTOR_CLIS[connection.service_id]?.read : undefined)
+  connection.auth_method === "cli" ? Boolean(connectorCli(connection.service_id)?.read)
     : ["token", "oauth"].includes(connection.auth_method) && accountDriver(connection.service_id)?.source !== undefined;
 
 /** Whether some account of the service can be read by `connectors.records.read@1`: the same readers `supportsConnectorRecords` takes. */
 export const serviceHasRecordReader = (serviceId: string): boolean =>
-  Boolean(Object.hasOwn(CONNECTOR_CLIS, serviceId) && CONNECTOR_CLIS[serviceId]?.read)
+  Boolean(connectorCli(serviceId)?.read)
     || supportsConnectorRecords({ auth_method: "token", service_id: serviceId }) || supportsConnectorRecords({ auth_method: "oauth", service_id: serviceId });
 
 /** Where a card comes from: the plugin that declared the service and the name its Manifest gives it; null for the platform's own. */
@@ -181,7 +182,7 @@ export function connectorSetupChecker(home: string, authorize: (scope: Connector
     id: CONNECTOR_SETUP_CHECKER, version: "1", params,
     checkParams: input => {
       if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 1
-        || typeof idOf(input) !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOf(input))) return "需要本会话准备接入后得到的 authorization_id";
+        || !isUuid(idOf(input))) return "需要本会话准备接入后得到的 authorization_id";
       return undefined;
     },
     authorize: async (scope, input) => {

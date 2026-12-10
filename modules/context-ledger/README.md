@@ -46,7 +46,7 @@ node scripts/run-tests.mjs tests/context-ledger.test.ts
 
 ## 开发要求
 
-`createContextLedger` 默认准备原 schema；已完成 owner/schema 校验的 Host 可传 `initializeSchema: false`，只装配已有表，避免普通查询触发 DDL。该选项不省略引用或内容权限检查。
+`createContextLedger` 不建表，只核对 `context_edges` 已存在；建表归库的 owner，在打开或建库时显式调用 `createContextLedgerSchema(db)`（`CREATE TABLE IF NOT EXISTS`），普通查询不触发 DDL。
 
 `createContextHistoryReplication` 是同连接的被动同步端口，可信语义 owner 明确来源模块、分区和可携带关系/目标类型。它完整校验稳定键、来源、字段、逐键连续历史及归属，再在原事务内替换该来源的这些关系；不跨 owner 写 SQL，不借正常绑定命令重放历史，不授予被引用内容权限。外国来源/关系已占用的键和中途撤权均拒绝并回滚。普通 `commands` 仍只追加；显式选择同步分支后的保留与恢复由调用方的 replica 负责，不能用该端口绕过冲突确认或恢复执行。
 

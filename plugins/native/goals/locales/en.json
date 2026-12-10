@@ -37,45 +37,6 @@
     "goals.decision-common-ui.there-not-enough-evidence-reliable-recommendation": "There isn’t enough evidence for a reliable recommendation",
     "goals.decision-common-ui.what-happens-after-choose": "What happens after you choose",
     "goals.decision-common-ui.why-decide-now": "Why decide this now",
-    "goals.decision-results-ui.latest-count": "Latest {count}",
-    "goals.decision-results-ui.reason-reason": "Your reason: {reason}",
-    "goals.decision-results-ui.recent-results": "Recent results",
-    "goals.decision-results-ui.these-decisions-saved-molis-work-open-related-goal": "Your decisions are saved. Open the related Goal to check the updated state.",
-    "goals.decision-results.applied": "Applied",
-    "goals.decision-results.applied-count-change-s": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Applied {count} change.",
-        "other": "Applied {count} changes."
-      }
-    },
-    "goals.decision-results.count-item-s-need-be-revised": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} item needs to be revised.",
-        "other": "{count} items need to be revised."
-      }
-    },
-    "goals.decision-results.count-item-s-were-not-applied-because-current": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} item wasn’t applied because the current content changed.",
-        "other": "{count} items weren’t applied because the current content changed."
-      }
-    },
-    "goals.decision-results.decision-was-saved-did-not-produce-new-goal": "Decision saved with no changes to the current Goal tree.",
-    "goals.decision-results.goal-proposal": "Goal proposal",
-    "goals.decision-results.handled": "Handled",
-    "goals.decision-results.partially-handled": "Partially handled",
-    "goals.decision-results.sent-back": "Sent back",
-    "goals.decision-results.sent-back-count-change-s": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Sent back {count} change.",
-        "other": "Sent back {count} changes."
-      }
-    },
-    "goals.decision-results.view-title": "View “{title}”",
     "goals.dialogs-client.action-failed": "The action failed",
     "goals.dialogs-client.action-failed-check-try-again": "Couldn’t complete that action. Your input is safe — check it and try again.",
     "goals.dialogs-client.can-be-undone-goal-history-kept-currently-active": "This can be undone: history is kept and active relations pause. If unfinished activity blocks the move, Molis Work will list what to handle first.",

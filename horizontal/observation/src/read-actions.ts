@@ -10,6 +10,8 @@ import {
   type ObservationEvidenceGetInput,
   type ObservationEvidenceGetOutput,
   type ObservationEvidenceItemView,
+  type ObservationEvidenceListInput,
+  type ObservationEvidenceListOutput,
   type ObservationOutcome,
   type ObservationQueriedRecord,
   type ObservationQueryInput,
@@ -19,6 +21,7 @@ import {
   type ObservationSubject,
   type ObservationSubjectResolution,
   type ObservationSubjectResolutionStatus,
+  type ObservationUse,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import {
   authorizeObservationScope,
@@ -310,62 +313,87 @@ export async function handleEvidenceGet(
   caller: ActionCallContext,
   input: ObservationEvidenceGetInput,
 ): Promise<ObservationEvidenceGetOutput> {
-  // Check the use and read the record in one borrow, wait for the project check and the owners outside it, then borrow again for the snapshots.
-  const { effectiveUse, row } = deps.writer.withDatabaseForAction(db => {
+  const [record] = await readEvidence(deps, caller, [input.record_id], input.role, input.use);
+  return record!;
+}
+
+/** The batched read of BL-evaluation-read-cost: every record passes the same checks as `evidence.get`, and one refusal refuses the call. */
+export async function handleEvidenceList(
+  deps: ReadActionDeps,
+  caller: ActionCallContext,
+  input: ObservationEvidenceListInput,
+): Promise<ObservationEvidenceListOutput> {
+  return { records: await readEvidence(deps, caller, [...new Set(input.record_ids)], input.role, input.use) };
+}
+
+type EvidenceRow = { record_id: string; project_id: string | null; source_class: ObservationSourceClass; evidence: string };
+
+async function readEvidence(
+  deps: ReadActionDeps,
+  caller: ActionCallContext,
+  recordIds: readonly string[],
+  role: string | undefined,
+  use: ObservationUse | undefined,
+): Promise<ObservationEvidenceGetOutput[]> {
+  // Check the use and read the records in one borrow, wait for the project checks and the owners outside it, then borrow again for the snapshots.
+  const { effectiveUse, rows } = deps.writer.withDatabaseForAction(db => {
     const stored = readStoredSettings(db);
-    const effectiveUse = authorizeObservationUse(caller, input.use, stored);
+    const effectiveUse = authorizeObservationUse(caller, use, stored);
     const isPerson = caller.audience === "user" && caller.actor_id === LOCAL_PERSON_ACTOR_ID && !caller.delegated_by;
     if (!isPerson && caller.project_id === null) {
       throw observationErrors.forbidden("非项目上下文的调用不能读取工作记录证据");
     }
-    const row = db.prepare("SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id = ?")
-      .get(input.record_id) as { record_id: string; project_id: string | null; source_class: ObservationSourceClass; evidence: string } | undefined;
-    if (!row) {
-      throw observationErrors.not_found("找不到这条工作记录");
-    }
-    return { effectiveUse, row };
+    const found = new Map((db.prepare(`SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id IN (${recordIds.map(() => "?").join(", ")})`)
+      .all(...recordIds) as EvidenceRow[]).map(row => [row.record_id, row]));
+    const rows = recordIds.map(id => {
+      const row = found.get(id);
+      if (!row) throw observationErrors.not_found("找不到这条工作记录");
+      return row;
+    });
+    return { effectiveUse, rows };
   });
-  await authorizeRecordProject(deps.env, caller, row.project_id);
-
-  if (effectiveUse === "assistant" && (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class)) {
+  for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId);
+  if (effectiveUse === "assistant" && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
     throw observationErrors.forbidden("模拟、演示或回放记录的证据不供主动助理使用");
   }
 
-  const parsed = JSON.parse(row.evidence) as readonly ObservationEvidence[];
-  const filtered = input.role !== undefined ? parsed.filter((item) => item.role === input.role) : parsed;
   const resolve = subjectResolver(deps, caller);
-  const owners = new Map<number, Awaited<ReturnType<typeof resolve>>>();
-  for (const [index, item] of filtered.entries()) {
-    if (item.ref.kind === "owner") owners.set(index, await resolve(row.project_id, { kind: item.ref.owner, id: item.ref.id, version: item.ref.version }));
+  const records = rows.map(row => {
+    const parsed = JSON.parse(row.evidence) as readonly ObservationEvidence[];
+    return { row, evidence: role !== undefined ? parsed.filter((item) => item.role === role) : parsed };
+  });
+  const owners = new Map<ObservationEvidence, Awaited<ReturnType<typeof resolve>>>();
+  for (const { row, evidence } of records) {
+    for (const item of evidence) {
+      if (item.ref.kind === "owner") owners.set(item, await resolve(row.project_id, { kind: item.ref.owner, id: item.ref.id, version: item.ref.version }));
+    }
   }
 
-  const items = deps.writer.withDatabaseForAction((db, keys) => filtered.map((item, index): ObservationEvidenceItemView => {
-    if (item.ref.kind === "missing") return { role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref };
-    if (item.ref.kind === "owner") return { role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable: owners.get(index)! };
-    // `snapshot`:
-    const hasBlob = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?").get(item.ref.digest) !== undefined;
-    if (!hasBlob) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
-    try {
-      const text = snapshotText(db, keys, item.ref.digest);
-      if (text === undefined) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
-      return {
-        role: item.role,
-        status: "available",
-        ref: item.ref,
-        text,
-        media_type: item.ref.media_type,
-        bytes: item.ref.bytes,
-        ...(item.ref.redacted ? { redacted: true as const } : {}),
-      };
-    } catch {
-      return { role: item.role, status: "missing", reason: "not_obtained", ref: item.ref };
-    }
-  }), { flushPending: false });
-
-  return {
+  return deps.writer.withDatabaseForAction((db, keys) => records.map(({ row, evidence }) => ({
     record_id: row.record_id,
-    items,
-  };
+    items: evidence.map((item): ObservationEvidenceItemView => {
+      if (item.ref.kind === "missing") return { role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref };
+      if (item.ref.kind === "owner") return { role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable: owners.get(item)! };
+      // `snapshot`:
+      const hasBlob = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?").get(item.ref.digest) !== undefined;
+      if (!hasBlob) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
+      try {
+        const text = snapshotText(db, keys, item.ref.digest);
+        if (text === undefined) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
+        return {
+          role: item.role,
+          status: "available",
+          ref: item.ref,
+          text,
+          media_type: item.ref.media_type,
+          bytes: item.ref.bytes,
+          ...(item.ref.redacted ? { redacted: true as const } : {}),
+        };
+      } catch {
+        return { role: item.role, status: "missing", reason: "not_obtained", ref: item.ref };
+      }
+    }),
+  })), { flushPending: false });
 }
 
 function mergeCoverageEntries(

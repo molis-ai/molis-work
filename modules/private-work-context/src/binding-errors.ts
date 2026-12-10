@@ -8,7 +8,8 @@ export const bindingErrors = defineErrorCodes("work.context", {
   idempotency_conflict: "invalid",
   stable_identity_required: "invalid",
   idempotency_key_required: "invalid",
-  project_relation_missing: "invalid",
+  /** The entry exists but its stored project relation is gone or points elsewhere: our data is broken, not the caller's input (T-057). */
+  project_relation_missing: "internal",
   person_relation_kept: "invalid",
 });
 

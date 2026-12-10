@@ -3,7 +3,7 @@ import { createGoalsPlugin } from "./plugin.js";
 import { GOALS_CLIENT_FACTORY_SCRIPT } from "./client.js";
 import { GOALS_WORKBENCH_STYLESHEET } from "./workbench-styles.js";
 import { goalsStageUiContribution } from "./page/workbench-stage.js";
-import { GOALS_PROJECT_PLUGIN_ID, goalsManifest, goalsContextUiContribution, goalsDecisionResultsUiContribution, goalsDialogsUiContribution, goalsDocumentUiContribution, goalsFactorsUiContribution, goalsMomentumUiContribution, goalsPolicyUiContribution, goalsProposalUiContribution, goalsRelationUiContribution, goalsStatusUiContribution, goalsTreeUiContribution } from "./index.js";
+import { GOALS_PROJECT_PLUGIN_ID, goalsManifest, goalsContextUiContribution, goalsDialogsUiContribution, goalsDocumentUiContribution, goalsFactorsUiContribution, goalsMomentumUiContribution, goalsPolicyUiContribution, goalsProposalUiContribution, goalsRelationUiContribution, goalsStatusUiContribution, goalsTreeUiContribution } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -24,7 +24,6 @@ export const workbench: BuiltinPluginWorkbench = {
     goalsStageUiContribution,
     goalsPolicyUiContribution,
     goalsProposalUiContribution,
-    goalsDecisionResultsUiContribution,
     goalsRelationUiContribution,
     goalsTreeUiContribution,
     goalsMomentumUiContribution,

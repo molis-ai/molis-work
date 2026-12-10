@@ -432,7 +432,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const extra = endedRoundExtras(run, edited.size, commands.length, lastCommand, lastEnd, left, stalled, took);
     const { tone, title, ringState, digestGrid, quiet } = extra;
     const editedFact = edited.size ? editedPhrase(tally(KIND.edit!, edited.size), changeTally(run.ref.run_id)) : escapeHtml(uiText.text("coding.round.no-edits"));
-    const facts = [escapeHtml(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escape)].filter(Boolean);
+    const facts = [escapeHtml(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escapeHtml)].filter(Boolean);
     // A plain stop or cancel only restates the title, whatever words its reason has: the category says which it was.
     const stated = (run.stop_reason ?? "").trim(), restates = run.stop_category === "stopped" || run.stop_category === "cancelled";
     const explained = run.phase === "failed" && stated ? explainFailure(stated) : null;

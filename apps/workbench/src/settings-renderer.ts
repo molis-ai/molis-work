@@ -3,7 +3,7 @@ import { renderWebSearchSection } from "./settings-web-search.js";
 import { renderModelSettingsDocument } from "./settings-models.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge } from "./document-shell.js";
 import { renderLanguageHead } from "./language-resource.js";
-import { t as uiText, icon as modelIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, icon as modelIcon, matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBreadcrumb } from "@molis-ai/molis-work-design-system";
 import { SETTINGS_CLIENT_SCRIPT } from "./browser-assets.js";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
@@ -41,8 +41,7 @@ const NETWORK_DOC_HREF: Readonly<Record<string, string>> = {
 };
 
 function networkDocHrefFor(locale: string): string {
-  const normalized = locale.trim().toLowerCase();
-  return NETWORK_DOC_HREF[normalized] ?? NETWORK_DOC_HREF[normalized.split("-")[0] ?? ""] ?? NETWORK_DOC_HREF.en!;
+  return NETWORK_DOC_HREF[matchLocale(locale, Object.keys(NETWORK_DOC_HREF), "en")]!;
 }
 export interface SettingsRenderPrimitives {
   accountRegistration?: boolean;

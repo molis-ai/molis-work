@@ -248,9 +248,7 @@ test("W5-06 C-10 every surface a Workbench contribution declares names a slot th
 
 test("Workbench registers Native Plugin surfaces against stable slots", () => {
   const descriptors = createWorkbenchUiHost().list();
-  for (const id of ["io.molis.work.native.goals.proposal", "io.molis.work.native.goals.decision-results"]) {
-    assert.ok(descriptors.some(item => item.contribution_id === id), `${id} must be registered`);
-  }
+  assert.ok(descriptors.some(item => item.contribution_id === "io.molis.work.native.goals.proposal"), "the Goals proposal surface must be registered");
   const feed = descriptors.find((item) => item.contribution_id === "io.molis.work.native.feed.ui.v1");
   assert.ok(feed);
   assert.deepEqual(

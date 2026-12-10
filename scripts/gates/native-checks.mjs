@@ -6,8 +6,9 @@
 //
 //   node scripts/gates/native-checks.mjs rust     rustfmt --check on every tracked .rs file; cargo clippy --all-targets
 //                                                 -D warnings for apps/desktop/src-tauri (macOS), apps/sync-worker and server
-//                                                 (--target wasm32-unknown-unknown); each crate uses its own edition
-//                                                 Desktop Rust tests also run after clippy.
+//                                                 (--target wasm32-unknown-unknown); each crate uses its own edition.
+//                                                 Desktop Rust tests (`cargo test`) and server library unit tests
+//                                                 (`cargo test --lib`) also run after clippy (Decision 88 / D15 ②).
 //   node scripts/gates/native-checks.mjs swift    swiftc -typecheck of the standalone Swift file, and of the computer
 //                                                 helper's sources together (one executable, same frameworks as its build.sh)
 //   node scripts/gates/native-checks.mjs shell    shellcheck --severity=warning on every tracked .sh file and every tracked file
@@ -32,7 +33,7 @@ export const RUST_MANIFEST = "apps/desktop/src-tauri/Cargo.toml";
 export const RUST_CRATES = [
   { root: RUST_ROOT, manifest: RUST_MANIFEST },
   { root: "apps/sync-worker", manifest: "apps/sync-worker/Cargo.toml", target: "wasm32-unknown-unknown" },
-  { root: "server/src", manifest: "server/Cargo.toml", target: "wasm32-unknown-unknown" },
+  { root: "server/src", manifest: "server/Cargo.toml", target: "wasm32-unknown-unknown", testLib: true },
 ];
 /** The Swift files and what checks them: `typecheck` (a standalone file) or `executable` (sources typechecked together). */
 export const SWIFT_UNITS = [
@@ -91,8 +92,11 @@ export const checkRust = (root, files = trackedFiles(root)) => {
     const clippy = run("cargo", ["clippy", "--manifest-path", crate.manifest, ...target, "--all-targets", "--locked", "--", "-D", "warnings"], { cwd: root });
     if (clippy.status !== 0) problems.push(`cargo clippy -D warnings failed (${crate.manifest}):\n${tail(clippy.stderr + clippy.stdout)}`);
     if (!crate.target) {
-      const tests = run("cargo", ["test", "--manifest-path", crate.manifest, "--locked"], {cwd:root});
-      if (tests.status !== 0) problems.push(`cargo test failed:\n${tail(tests.stdout + tests.stderr)}`);
+      const tests = run("cargo", ["test", "--manifest-path", crate.manifest, "--locked"], { cwd: root });
+      if (tests.status !== 0) problems.push(`cargo test failed (${crate.manifest}):\n${tail(tests.stdout + tests.stderr)}`);
+    } else if (crate.testLib) {
+      const tests = run("cargo", ["test", "--manifest-path", crate.manifest, "--lib", "--locked"], { cwd: root });
+      if (tests.status !== 0) problems.push(`cargo test --lib failed (${crate.manifest}):\n${tail(tests.stdout + tests.stderr)}`);
     }
   }
   return { problems, summary: `${sources.length} Rust files formatted, clippy clean, tests pass` };

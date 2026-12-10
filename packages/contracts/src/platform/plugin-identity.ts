@@ -5,16 +5,13 @@
  *
  * This file only defines the spelling. Manifests, constants, grants, libraries and routes move onto it in the later steps of batch 113.
  */
+import { isUuid } from "./uuid.js";
+
 export type PluginUuid = string;
 
-/** A lowercase RFC 9562 UUID of version 1 to 8 with the standard variant. `mintPluginUuid()` in the SDK writes version 4. */
-export const PLUGIN_UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$";
-
-const PLUGIN_UUID = new RegExp(PLUGIN_UUID_PATTERN, "u");
-
-/** Whether a value is spelled as a plugin's UUID. Uppercase is refused, so one plugin has one spelling everywhere it is a key. */
+/** Whether a value is spelled as a plugin's UUID: the platform's one UUID spelling (`isUuid`). `mintPluginUuid()` in the SDK writes version 4. */
 export function isPluginUuid(value: unknown): value is PluginUuid {
-  return typeof value === "string" && PLUGIN_UUID.test(value);
+  return isUuid(value);
 }
 
 /** The plugin's subject key in the unified permission service: its grants are kept under this, so a reinstall keeps them. */

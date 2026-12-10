@@ -8,7 +8,7 @@ import test from "node:test";
 import { mkdtempSync, mkdirSync, existsSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COGNIA_ACTION_PERMISSIONS, cogniaActions as actions } from "@molis-ai/molis-work-plugin-cognia";
@@ -27,7 +27,7 @@ function fixture(t: test.TestContext, endpoint: string) {
   mkdirSync(join(home, "projects"));
   const db = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
   try {
-    createContextLedger(db.db, { initializeSchema: true, authorize: () => false });
+    createContextLedgerSchema(db.db);
     initializeCatalog(db);
   } finally { db.close(); }
   const secrets = runWithMolisWorkHome(home, () => createFileSecretStore());

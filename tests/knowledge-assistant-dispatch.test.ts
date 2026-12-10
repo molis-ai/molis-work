@@ -15,6 +15,14 @@ import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { isWorkTitle } from "./fixtures/work-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
+// These checks count every non-organizer request. Background memory learning uses the same provider.
+async function setLearningFromWork(f: Awaited<ReturnType<typeof codingProductHost>>, enabled: boolean) {
+  for (const scope of ["project", "personal"]) {
+    const saved = await f.call(f.project.project_id, "/api/memory/prefs", { scope, prefs: { learn_from_work: enabled } });
+    assert.equal(saved.status, 200);
+  }
+}
+
 // Original red evidence is retained in the frozen handoff. This exercises the same real dispatch boundary.
 // Real Coding HTTP/Action owner, real Assistant HTTP/service, one real Node SDK runtime and loopback SSE transport.
 test("A4-K selected Assistant knowledge must not reach a new provider request after its real Coding owner archives", { timeout: 90_000 }, async t => {
@@ -45,6 +53,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     catalog.models.upsert({ provider_id: "fixture", display_name: "A4 real loopback", base_url: endpoint, api_format: "anthropic-messages", credential_ref: connection.credential_ref!, models: [{ model_id: "fixture-model", enabled: true }] });
   }));
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  await setLearningFromWork(f, false);
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "普通来源工作" }); assert.equal(created.status, 200);
   const id = created.body.session.session_id, subject = { kind: "coding_session", id };
   const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${coding}/sessions/${id}/runs`, { task: "只生成普通回执", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
@@ -63,7 +72,10 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
   const lifecycle = agentHost.adapter("prologue").sessionLifecycle! as AgentSessionLifecycleCapability & Required<Pick<AgentSessionLifecycleCapability, "observeWrites">>, originalObserve = lifecycle.observeWrites.bind(lifecycle);
   let liveObservations = 0, acquiredObservations = 0, releasedObservations = 0;
   t.mock.method(lifecycle, "observeWrites", (sessions: Parameters<typeof originalObserve>[0]) => {
-    const held = originalObserve(sessions); let disposed = false;
+    const held = originalObserve(sessions);
+    // Completion can start memory learning on the Assistant's own session.
+    if (!sessions.some(session => session.session_id === started.body.run.ref.session_id)) return held;
+    let disposed = false;
     liveObservations++; acquiredObservations++;
     return { assert_current: held.assert_current, dispose: () => { if (!disposed) { disposed = true; liveObservations--; releasedObservations++; held.dispose(); } } };
   });
@@ -72,6 +84,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
   const control = await f.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "正控制：查看项目资料", request_id: crypto.randomUUID() }); await complete(control.work.work_id);
   const positive = received.slice(positiveAt).filter(row => !row.organize);
   assert.ok(positive.some(row => row.raw.includes(title) && row.raw.includes(brief)), "positive control actually sends both selected markers to the loopback provider");
+  assert.ok(acquiredObservations > 0, "the Run observed the selected Coding source");
   assert.equal(liveObservations, 0, "a completed real Run releases without an external Run subscription");
   const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let armed = true;
   t.mock.method(agentHost, "start", async (...args: Parameters<typeof originalStart>) => {
@@ -174,6 +187,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
 test("A4-K a real unbound Coding draft archives after selection and blocks dispatch without creating its SDK Session", { timeout: 90_000 }, async t => {
   const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。"));
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  await setLearningFromWork(f, false);
   const created = await f.call<{ session: { session_id: string; runtime_session_id: string | null } }>(project, coding + "/sessions", { title: "未运行的真实草稿" });
   assert.equal(created.status, 200); assert.equal(created.body.session.runtime_session_id, null);
   const subject = { kind: "coding_session", id: created.body.session.session_id }, title = "A4_DRAFT_SELECTED_TITLE", brief = "A4_DRAFT_SELECTED_BRIEF";
@@ -237,6 +251,7 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
     return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  await setLearningFromWork(f, false);
   const reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path }), client = f.host.actionClient(reference);
   const made: Array<{ id: string; session: { session_id: string }; marker: string }> = [];
   for (const marker of ["A4_MULTI_SOURCE_FIRST", "A4_MULTI_SOURCE_SECOND"]) {
@@ -252,9 +267,12 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
   await stable();
   for (const row of made) await f.web.post(prefix + "/api/knowledge/edit", { subject: { kind: "coding_session", id: row.id }, title: row.marker, brief: row.marker + "_BRIEF" });
   const host = ensureSystemAgentService(f.host, f.home).agentHost, adapter = host.adapter("prologue"), lifecycle = adapter.sessionLifecycle! as AgentSessionLifecycleCapability & Required<Pick<AgentSessionLifecycleCapability, "observeWrites">>, originalRead = lifecycle.read.bind(lifecycle), originalObserve = lifecycle.observeWrites.bind(lifecycle), originalStart = host.start.bind(host);
+  const sourceSessions = new Set(made.map(row => row.session.session_id));
   let live = 0, disposed = 0;
-  t.mock.method(lifecycle, "observeWrites", (...args: Parameters<typeof originalObserve>) => {
-    const held = originalObserve(...args); let closed = false; live++;
+  t.mock.method(lifecycle, "observeWrites", (sessions: Parameters<typeof originalObserve>[0]) => {
+    const held = originalObserve(sessions);
+    if (!sessions.some(session => sourceSessions.has(session.session_id))) return held;
+    let closed = false; live++;
     return { assert_current: held.assert_current, dispose: () => { if (!closed) { closed = true; live--; disposed++; held.dispose(); } } };
   });
   const archive = async (id: string, value: boolean) => client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: value });
@@ -337,6 +355,7 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  await setLearningFromWork(f, false);
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "authority await 原始来源" });
   assert.equal(created.status, 200);
   const id = created.body.session.session_id, subject = { kind: "coding_session", id };
@@ -350,8 +369,10 @@ test("A4-K an existing observation invalidated inside the next retained authorit
   await f.web.post(prefix + "/api/knowledge/edit", { subject, title, brief });
   const agentHost = ensureSystemAgentService(f.host, f.home).agentHost, adapter = agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle! as AgentSessionLifecycleCapability & Required<Pick<AgentSessionLifecycleCapability, "observeWrites">>, originalObserve = lifecycle.observeWrites.bind(lifecycle);
   let acquired = 0, released = 0, live = 0;
-  t.mock.method(lifecycle, "observeWrites", (...args: Parameters<typeof originalObserve>) => {
-    const observation = originalObserve(...args); let disposed = false;
+  t.mock.method(lifecycle, "observeWrites", (sessions: Parameters<typeof originalObserve>[0]) => {
+    const observation = originalObserve(sessions);
+    if (!sessions.some(session => session.session_id === started.body.run.ref.session_id)) return observation;
+    let disposed = false;
     acquired++; live++;
     return { assert_current: observation.assert_current, dispose: () => { if (!disposed) { disposed = true; released++; live--; observation.dispose(); } } };
   });
@@ -400,10 +421,13 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     assert.equal(count, 1, "an observation invalidated inside this retained authority await blocks the second Provider request without refreshing");
     assert.equal(actual.phase, "failed"); assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
     assert.equal(acquired, 1, "this failed dispatch never acquires a replacement observation"); assert.equal(live, 0); assert.equal(released, acquired);
-    const positiveAt = f.requests.length;
+    // The final normal Run must release its own sources even with background learning enabled.
+    await setLearningFromWork(f, true);
+    const positiveAt = f.requests.length, acquiredBeforeRestoreRun = acquired;
     const positive = await f.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "已明确恢复后的新调用", request_id: crypto.randomUUID() });
     await untilSetup(async () => { const value = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${positive.work.work_id}`); return value.work.state === "completed" ? true : undefined; }, "a new call after explicit restore succeeds", 20_000);
     assert.ok(f.requests.slice(positiveAt).some(request => JSON.stringify(request).includes(title) && JSON.stringify(request).includes(brief)));
+    assert.ok(acquired > acquiredBeforeRestoreRun, "the new Run observed the restored source");
     assert.equal(live, 0); assert.equal(released, acquired);
     t.diagnostic("A4_AUTHORITY_AWAIT_NEW_CALL " + JSON.stringify({ requests: f.requests.length - positiveAt, acquired, released, live }));
   } finally { gate.resolve(); await sending.catch(() => undefined); }

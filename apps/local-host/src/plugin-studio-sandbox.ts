@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAppContribution, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { readSnapshotFile } from "@molis-ai/molis-work-storage";
@@ -35,7 +36,6 @@ import { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 
 /** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
 export const STUDIO_SANDBOX_PARTITION = "studio-sandbox";
-const BUILD_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 export interface StudioSandboxOptions {
   /** The Home's ExtensionHost; tests may hand another. */
@@ -191,7 +191,7 @@ class StudioSandbox implements StudioSandboxPort {
 
   /** Where one draft's staged code and temporary partition are. The id is a UUID before it is a path segment (C-03). */
   folders(buildUuid: string): { code: string; data: string } {
-    if (!BUILD_UUID.test(buildUuid)) throw new ActionError("plugin_builder.draft_missing", "没有这份草稿", { kind: "not_found" });
+    if (!isUuid(buildUuid)) throw new ActionError("plugin_builder.draft_missing", "没有这份草稿", { kind: "not_found" });
     return { code: join(this.#codeRoot, buildUuid), data: join(this.#data(), buildUuid) };
   }
 
@@ -278,7 +278,7 @@ class StudioSandbox implements StudioSandboxPort {
   }
 
   readPreviewClient(buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null {
-    if (!BUILD_UUID.test(buildUuid) || !instanceId || !version || !key) return null;
+    if (!isUuid(buildUuid) || !instanceId || !version || !key) return null;
     const running = this.#running.get(buildUuid);
     if (!running || !running.active || running.instanceId !== instanceId || running.clientSha256 !== version) return null;
     if (!sameSecretHex(studioSandboxClientKey(buildUuid, instanceId, version), key)) return null;
@@ -291,7 +291,7 @@ class StudioSandbox implements StudioSandboxPort {
   }
 
   readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null {
-    if (!BUILD_UUID.test(buildUuid) || !instanceId || !key) return null;
+    if (!isUuid(buildUuid) || !instanceId || !key) return null;
     const running = this.#running.get(buildUuid);
     if (!running || !running.active || !running.contribution || running.instanceId !== instanceId) return null;
     if (!sameSecretHex(studioSandboxPreviewKey(buildUuid, instanceId), key)) return null;
@@ -318,7 +318,7 @@ class StudioSandbox implements StudioSandboxPort {
     call: { readonly capability_id: string; readonly input: unknown },
     signal?: AbortSignal,
   ): Promise<StudioSandboxCall | null> {
-    if (!BUILD_UUID.test(buildUuid) || !instanceId || !key) return Promise.resolve(null);
+    if (!isUuid(buildUuid) || !instanceId || !key) return Promise.resolve(null);
     if (!sameSecretHex(studioSandboxPreviewKey(buildUuid, instanceId), key)) return Promise.resolve(null);
     return raced(this.#queued(buildUuid, async () => {
       signal?.throwIfAborted();

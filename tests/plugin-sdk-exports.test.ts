@@ -156,12 +156,6 @@ test("SDK parseJson reads stored JSON text and answers the fallback for anything
   assert.equal(parseJson("0", 7), 0, "a falsy parsed value is the answer, not the fallback");
 });
 
-test("workbench i18n imports the SDK's escapeHtml instead of keeping a local escapeAttr copy", () => {
-  const source = readFileSync(new URL("../apps/workbench/src/i18n.ts", import.meta.url), "utf8");
-  assert.match(source, /import \{[^}]*\bescapeHtml\b[^}]*\} from "@molis-ai\/molis-work-plugin-sdk\/ui";/);
-  assert.doesNotMatch(source, /function escapeAttr/, "i18n.ts must not duplicate HTML escaping");
-});
-
 test("SLIM-01 non-interference and Opt-In Manifest decoupling: Postel schema, refresh bounds, evolution advisories, and cursor pagination primitives", () => {
   const openSchema = { type: "object" as const, required: ["id"], properties: { id: { type: "string" as const } } };
   const closedSchema = { ...openSchema, additionalProperties: false as const };

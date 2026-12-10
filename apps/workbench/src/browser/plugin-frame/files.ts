@@ -1,5 +1,4 @@
 import type { UiPageFiles, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameScope, FrameUp } from "./types.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";

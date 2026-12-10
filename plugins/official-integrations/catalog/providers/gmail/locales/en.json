@@ -23,6 +23,14 @@
     "gmail.mail.no-subject": "Untitled email",
     "gmail.mail.from": "From: ",
     "gmail.mail.date": "Date: ",
-    "gmail.mail.original": "Original email: "
+    "gmail.mail.original": "Original email: ",
+    "gmail.scope.unread-inbox": "Unread inbox",
+    "gmail.scope.unread-inbox-description": "Reads only mail still in the inbox and unread",
+    "gmail.scope.inbox": "Whole inbox",
+    "gmail.scope.inbox-description": "Reads recent mail in the inbox, read mail included",
+    "gmail.scope.starred": "Starred mail",
+    "gmail.scope.starred-description": "Reads only mail starred in Gmail",
+    "gmail.scope.important": "Important mail",
+    "gmail.scope.important-description": "Reads only mail Gmail marks as important"
   }
 }

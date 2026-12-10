@@ -268,6 +268,8 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     ...memorySettingHandlers(ledger, assertBusiness),
     { ...memoryWorkEventsAction, handle: async (context, value) => {
       const projectId = context.project_id!;
+      assertBusiness();
+      if (!ports.agentHost.descriptors().some(runtime => runtime.runtime_id === RUNTIME)) return memoryWorkEvents([], projectId, value as WorkEventWindow);
       const result = await forCall(context).list(caller(context), { scope: projectId === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project", states: ["active"] });
       return memoryWorkEvents(result.items, projectId, value as WorkEventWindow);
     } },

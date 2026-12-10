@@ -139,7 +139,7 @@ function issuedTo(caller: ActionCallContext): ReadonlySet<string> {
 
 /** Preserve exact installations across routing/delegation: neither a UUID nor a different Host's live instance can lend its Manifest. */
 export function artifactReadCallers(caller: ActionCallContext | undefined, current: HostPluginCaller): Pick<ActionCallContext, "artifact_read_callers"> {
-  return { artifact_read_callers: [...new Set([...(caller?.artifact_read_callers ?? []), ...(caller?.host_plugin ? [caller.host_plugin] : []), current])] };
+  return { artifact_read_callers: Object.freeze([...new Set([...(caller?.artifact_read_callers ?? []), ...(caller?.host_plugin ? [caller.host_plugin] : []), current])]) };
 }
 
 /** The original installation must still be issued, even if another activation with the same UUID is running. */

@@ -275,7 +275,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           const [display, events] = await Promise.all([
             projectHomeDisplay(sample, signal, displayValues(sample, client, caller, transport)),
             // A display read never prepares sources or recommendation scenes; only the inner, already-running directory is read.
-            createHomeEventReader(client)(caller, eventWindow),
+            createHomeEventReader(client, undefined, undefined, true)(caller, eventWindow),
           ]);
           display.recent = { window: eventWindow, events: events.events.filter(event => event.recent)
             .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || a.id.localeCompare(b.id))

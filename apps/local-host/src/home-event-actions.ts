@@ -26,13 +26,13 @@ export function homeEventWindow(now: Date): WorkEventWindow {
 }
 const same = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 /** `projectPlugins` asks whether the project reaches a provider's plugin: absent (old callers and tests) keeps the previous rule, turning off only `plugin_disabled`. */
-export function createHomeEventReader(client: HostActionClient, recommendations?: ActionReference, projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>) {
+export function createHomeEventReader(client: HostActionClient, recommendations?: ActionReference, projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>, recentOnly = false) {
   const isSource = ({ action }: Pick<ActionView, "action">) => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE;
   const collect = async (caller: ActionCallContext, window: WorkEventWindow, pinned?: ActionReference): Promise<HomeEventsResult> => {
     assertWorkEventWindow(window);
     const directory = await matchingActions(client, caller, definition => isSource(definition)
       || !pinned && !!recommendations && definition.capability_id === recommendations.capability_id);
-    const sources = directory.filter(view => isSource(view)
+    const sources = directory.filter(view => isSource(view) && (!recentOnly || !!view.action.recent_event_kinds?.length)
       && (!pinned || same(pinned, { ...view, provider_id: view.provider.provider_id })));
     if (pinned && sources.length !== 1) throw new ActionError("actions.event_source_changed", "原事项提供方已不可访问，请重新读取首页");
     const events: HomeEventView[] = [], issues: string[] = [];

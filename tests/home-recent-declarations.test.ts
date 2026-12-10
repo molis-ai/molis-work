@@ -3,7 +3,7 @@ import test from "node:test";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { defineWorkEventsAction, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
-import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
+import { createHomeEventReader, createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
 import { memoryWorkEvents } from "../apps/local-host/dist/memory/memory-work-events.js";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 
@@ -36,4 +36,23 @@ test("memory events contain only active current-space entries in the window and 
   assert.deepEqual(project.map(event => [event.subject.id, event.event_kind, event.title, event.open?.surface]),
     [["current", "entry-written", "Keep the original wording", "project-settings"]]);
   assert.deepEqual(memoryWorkEvents(items, PERSONAL_SPACE_PROJECT_ID, window).events.map(event => [event.subject.id, event.open?.surface]), [["personal", "settings"]]);
+});
+
+
+test("Recent never invokes an undeclared slow work-line source, while the complete reader still does", async () => {
+  const recent = defineWorkEventsAction("fast.events", ["note"], "Fast", [], ["saved"]);
+  const slow = defineWorkEventsAction("slow.events", ["note"], "Slow", []);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let slowReads = 0;
+  const empty = { source: { surface: "notes", title: "Notes", icon: "note" }, events: [] };
+  const rig = createIsolatedPluginHarness({ defaultCaller: caller, plugins: [
+    { id: "fast", actions: [{ ...recent, provider: { provider_id: "fast", plugin_id: "fast", kind: "plugin", title: "Fast" }, availability: { available: true } }], invoke: () => empty },
+    { id: "slow", actions: [{ ...slow, provider: { provider_id: "slow", plugin_id: "slow", kind: "plugin", title: "Slow" }, availability: { available: true } }], invoke: async () => { slowReads++; entered.resolve(); await release.promise; return empty; } },
+  ] });
+  try {
+    const result = await createHomeEventReader(rig.actions, undefined, undefined, true)(caller, window);
+    assert.deepEqual(result.issues, []); assert.equal(slowReads, 0);
+    const complete = createHomeEventReader(rig.actions)(caller, window);
+    await entered.promise; assert.equal(slowReads, 1); release.resolve(); await complete;
+  } finally { release.resolve(); }
 });

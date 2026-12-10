@@ -14,7 +14,7 @@ import type { ProjectVersionStores } from "./project-version-stores.js";
  * Preview roles convert a payload already read by the artifact client; they do not fetch a body and keep that client's type check.
  */
 export function artifactDocumentAuthority(stores: (projectId: string) => ProjectVersionStores | undefined) {
-  return (caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): void => {
+  return (caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): (() => void) | undefined => {
     if (!isArtifactDocumentAction(definition.action)) return;
     const consumers = [...new Set([caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined,
       ...(caller.artifact_read_callers ?? []).map(installation => installation.plugin_id), caller.delegated_by, setOffByPluginPage(caller), ...(caller.enclosing_plugins ?? [])])].filter(isPluginUuid);
@@ -24,23 +24,27 @@ export function artifactDocumentAuthority(stores: (projectId: string) => Project
       throw new ActionError("actions.input_invalid", "正文读取需要确切的成果版本");
     }
     const ref: ArtifactReference = { artifact_id: value.artifact_id, version: value.version! };
-    const projectId = caller.project_id, open = projectId ? stores(projectId) : undefined;
-    const artifact = projectId && open?.artifacts.query.getArtifactVersion(projectId, ref);
-    const record = artifact || projectId && open?.processItems.query.getArtifactVersion(projectId, ref);
-    if (!record || record.project_id !== projectId || record.producer_plugin_id !== provider.plugin_id
-      || record.lifecycle_state !== "active" || record.availability !== "available") {
-      throw pluginArtifactErrors.plugin_denied("原成果在当前项目不可读取，或提供方不属于这份成果");
-    }
-    for (const pluginId of consumers) {
-      if (pluginId === record.producer_plugin_id) continue;
-      const installations = [...new Set([...(caller.artifact_read_callers ?? []), ...(caller.host_plugin ? [caller.host_plugin] : [])])]
-        .filter(installation => installation.plugin_id === pluginId);
-      if (!installations.length) throw pluginArtifactErrors.plugin_denied("成果读取缺少原插件安装身份");
-      for (const installation of installations) assertIssuedArtifactReader(installation, projectId!);
-      if (installations.some(({ declaration: { manifest } }) => !(artifact ? manifest.artifacts.consumes : manifest.process_items?.consumes)
-        ?.some(type => type.artifact_type_id === record.artifact_type_id && type.schema_version === record.schema_version))) {
-        throw pluginArtifactErrors.plugin_denied("插件未声明消费这份成果的类型与版本");
+    // The provider receives input and can edit it. The final check stays bound to the originally requested fixed version.
+    const projectId = caller.project_id;
+    return () => {
+      const open = projectId ? stores(projectId) : undefined;
+      const artifact = projectId && open?.artifacts.query.getArtifactVersion(projectId, ref);
+      const record = artifact || projectId && open?.processItems.query.getArtifactVersion(projectId, ref);
+      if (!record || record.project_id !== projectId || record.producer_plugin_id !== provider.plugin_id
+        || record.lifecycle_state !== "active" || record.availability !== "available") {
+        throw pluginArtifactErrors.plugin_denied("原成果在当前项目不可读取，或提供方不属于这份成果");
       }
-    }
+      for (const pluginId of consumers) {
+        if (pluginId === record.producer_plugin_id) continue;
+        const installations = [...new Set([...(caller.artifact_read_callers ?? []), ...(caller.host_plugin ? [caller.host_plugin] : [])])]
+          .filter(installation => installation.plugin_id === pluginId);
+        if (!installations.length) throw pluginArtifactErrors.plugin_denied("成果读取缺少原插件安装身份");
+        for (const installation of installations) assertIssuedArtifactReader(installation, projectId!);
+        if (installations.some(({ declaration: { manifest } }) => !(artifact ? manifest.artifacts.consumes : manifest.process_items?.consumes)
+          ?.some(type => type.artifact_type_id === record.artifact_type_id && type.schema_version === record.schema_version))) {
+          throw pluginArtifactErrors.plugin_denied("插件未声明消费这份成果的类型与版本");
+        }
+      }
+    };
   };
 }

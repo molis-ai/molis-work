@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineWorkEventsAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -65,14 +65,17 @@ async function removedInbox(f: Fixture) {
   return enable;
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, slowEvents = false) {
   const dual = probePlugin("surface-dual", true);
   // The overview's start is the project action, so it declares a starting point on its intake (contract-design §2.4); with no form it is called as it is.
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
   const overview = definePresentationOverviewAction("surface-dual.overview", "Project overview", [dual.read]);
   const start = { capability_id: dual.actions.project.capability_id };
-  dual.manifest.actions = [...dual.manifest.actions ?? [], overview];
+  const slow = defineWorkEventsAction("surface-dual.events", ["surface-dual-item"], "Slow work line", [dual.read]);
+  dual.manifest.actions = [...dual.manifest.actions ?? [], overview, ...(slowEvents ? [slow] : [])];
+  let eventReads = 0;
+  const eventRelease = deferred(); t.after(() => eventRelease.resolve());
   dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, 
     note: { key: `${dual.id}.note` }, start: [start] } };
   let reads = 0, starts = 0, modelCalls = 0;
@@ -82,7 +85,8 @@ async function fixture(t: TestContext) {
     const paused = wait;
     if (paused) { paused.entered.resolve(); await paused.release.promise; }
     return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text" as const, text: caller.project_id! }] }, items: [], next_cursor: null, start: [start] };
-  })] }));
+  }), ...(slowEvents ? [bindActionHandler(slow, async () => { eventReads++; await eventRelease.promise;
+    return { source: { surface: "slow", title: "Slow", icon: "note" }, events: [] }; })] : [])] }));
   const counted: PluginDefinition = { ...projectHalf, start(context) { starts++; return projectHalf.start(context); } };
   const crashing = probePlugin("surface-crashing");
   const crashed: PluginDefinition = { manifest: { ...crashing.manifest, actions: [], ports: undefined, events: undefined, routes: [],
@@ -96,7 +100,7 @@ async function fixture(t: TestContext) {
   const click = (owner_plugin_id: string, target: unknown) => post(route + "/click", { owner_plugin_id, target });
   const warm = async () => { await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, project.reference); };
   return { ...f, project, prefix, post, read, click, warm, dual, crashing, counts: () => ({ reads, starts, modelCalls }),
-    holdOverview() { return wait = { entered: deferred(), release: deferred() }; } };
+    eventReads: () => eventReads, holdOverview() { return wait = { entered: deferred(), release: deferred() }; } };
 }
 
 test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold project, a plugin or a model; the plugin's partition instance supplies one card", { timeout: 60_000 }, async t => {
@@ -358,4 +362,12 @@ test("S-surface-composition SCS-12 a restore saved before its Runtime switch fai
   const { record } = await inboxRecords(f);
   assert.equal(record().state, "running", "reopening the project page repairs only the Runtime");
   assert.deepEqual(await members(f), saved);
+});
+
+
+test("Recent excludes an undeclared blocked source before HTTP gathering so the other Home slices render", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, true); await f.warm();
+  const home = await f.read();
+  assert.equal(findCard(home, f.dual.id)?.state, "ok");
+  assert.equal(f.eventReads(), 0, "the work-line-only promise is never entered by Home");
 });

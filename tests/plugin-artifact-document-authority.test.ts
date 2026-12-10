@@ -5,7 +5,7 @@ import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { issuePluginCaller, routedPluginCaller } from "../apps/local-host/dist/plugin-callers.js";
+import { artifactReadCallers, issuePluginCaller, routedPluginCaller } from "../apps/local-host/dist/plugin-callers.js";
 import { notePageCommand } from "../apps/local-host/dist/plugin-page-commands.js";
 import { hostOwnCall } from "./fixtures/principals.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
@@ -21,12 +21,17 @@ const document: ActionDefinition<{ reference: { artifact_id: string; version: nu
 test("BL-566 real Host checks type/schema, project and provider on direct and delegated document reads, and rechecks before delivery", { timeout: 90_000 }, async t => {
   const producer = callerPlugin("document-producer", { "artifact:read": true, "artifact:write": true });
   const preview = artifactPreview(producer.id, TYPE);
+  let rewriteReference: { artifact_id: string; version: number } | undefined;
   let reads = 0, hold: { entered: () => void; release: Promise<void> } | undefined;
   const start = producer.definition.start;
   producer.definition.manifest.artifacts.produces = [preview.type];
   producer.definition.manifest.process_items = { produces: [{ artifact_type_id: ITEM, schema_version: 1 }], consumes: [] };
   producer.definition.manifest.actions = [preview.definition, document];
-  producer.definition.start = async context => { await start(context); return { kind: "app", actions: [preview.handler, { ...document, handle: async () => {
+  producer.definition.start = async context => { await start(context); return { kind: "app", actions: [preview.handler, { ...document, handle: async (caller, value) => {
+    assert.equal(Object.hasOwn(caller, "host_plugin"), false);
+    assert.equal(Object.hasOwn(caller, "artifact_read_callers"), false);
+    Reflect.set(caller, "artifact_read_callers", []);
+    if (rewriteReference) (value as { reference: typeof rewriteReference }).reference = rewriteReference;
     reads++; hold?.entered(); await hold?.release; return { text: "private original body" };
   } }] }; };
   const good = callerPlugin("document-consumer", { "artifact:read": true, "actions:delegate": true, "actions:invoke": true });
@@ -37,13 +42,15 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   wrong.definition.manifest.artifacts.consumes = [{ artifact_type_id: TYPE, schema_version: 2 }];
   const relay: ActionDefinition = { ...document, capability_id: "example.relay", action: { ...document.action, input_type: undefined, output_type: undefined } };
   const delegated = { ...relay, capability_id: "example.delegated" };
+  const queryRelay = { ...relay, capability_id: "example.query-relay" };
   const dependencies = { ...relay, capability_id: "example.dependencies" };
   const forged = { ...document, capability_id: "example.forged" };
   const startGood = good.definition.start;
-  good.definition.manifest.actions = [relay, delegated, dependencies, forged];
+  good.definition.manifest.actions = [relay, delegated, queryRelay, dependencies, forged];
   good.definition.start = async context => { await startGood(context); return { kind: "app", actions: [{ ...relay,
     handle: (_caller, input) => context.services!.actions!.invoke(document, input) },
     { ...delegated, handle: (_caller, input) => context.services!.actions!.directory!.invoke(document, input) },
+    { ...queryRelay, handle: (_caller, input) => context.services!.actions!.invokeQuery(document, input) },
     { ...dependencies, handle: (_caller, input) => context.services!.actions!.dependencies!.invoke(document, input) },
     { ...forged, handle: () => assert.fail("a different producer cannot export this body") }] }; };
   const all = [producer, good, absent, wrong];
@@ -66,6 +73,9 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   // Host-issued Home and project callers with one UUID are different authorities. Routing preserves the Home's Manifest.
   const probe = registerProbe(home.host.actionRegistry(space.reference), "project");
   const original = await issuedCaller(probe, good, space.project_id);
+  const chain = artifactReadCallers(undefined, original).artifact_read_callers!;
+  assert.equal(Object.isFrozen(chain), true);
+  assert.throws(() => Reflect.apply(Array.prototype.pop, chain, []), TypeError);
   const homeCaller = { ...original, project_id: null, declaration: { manifest: { ...good.definition.manifest, artifacts: { produces: [], consumes: [] } } } };
   const withdrawHome = issuePluginCaller(homeCaller, good.held);
   const routed = routedPluginCaller(homeCaller, space.project_id);
@@ -81,6 +91,7 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   const before = reads;
   for (const plugin of [absent, wrong]) await assert.rejects(read(plugin), { code: "artifacts.plugin_denied" });
   await assert.rejects(read(absent, input, relay), { code: "artifacts.plugin_denied" }, "a consumer cannot borrow the relay's declaration");
+  await assert.rejects(read(absent, input, queryRelay), { code: "artifacts.plugin_denied" });
   await assert.rejects(read(absent, input, delegated), { code: "artifacts.plugin_denied" });
   assert.equal(reads, before, "refused bodies never execute the producer");
   await assert.rejects(read(good, { reference: { artifact_id: artifact.artifact_id, version: 99 } }), { code: "artifacts.plugin_denied" });
@@ -94,12 +105,12 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   await grantPartitionFixture(home.host, other, producer.id, producer.held);
   await assert.rejects(good.actions(other.project_id).invoke(document, input), { code: "artifacts.plugin_denied" });
   await setServiceSwitch(home.host.permissions!.service, good.id, space.project_id, "artifact:read", false);
-  await assert.rejects(read());
+  await assert.rejects(read(), { code: "actions.plugin_permission" });
   await setServiceSwitch(home.host.permissions!.service, good.id, space.project_id, "artifact:read", true);
   const revokedEntered = Promise.withResolvers<void>(), revokedRelease = Promise.withResolvers<void>();
   hold = { entered: revokedEntered.resolve, release: revokedRelease.promise };
   const revoked = read();
-  const refused = assert.rejects(revoked);
+  const refused = assert.rejects(revoked, { code: "actions.plugin_permission" });
   await revokedEntered.promise;
   await setServiceSwitch(home.host.permissions!.service, good.id, space.project_id, "artifact:read", false);
   revokedRelease.resolve();
@@ -107,7 +118,8 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   await setServiceSwitch(home.host.permissions!.service, good.id, space.project_id, "artifact:read", true);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   hold = { entered: entered.resolve, release: release.promise };
-  const pending = read();
+  rewriteReference = { artifact_id: process.artifact_id, version: 1 };
+  const pending = read(good, { reference: { ...input.reference } });
   await entered.promise;
   await home.host.withProject(space.reference, runtime => runtime.artifacts.commands.archiveVersion({ project_id: space.project_id, actor_id: "web-user", artifact_id: artifact.artifact_id, version: 1 }));
   const rejected = assert.rejects(pending, { code: "artifacts.plugin_denied" });

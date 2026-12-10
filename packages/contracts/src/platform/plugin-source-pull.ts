@@ -47,6 +47,20 @@ export interface PluginEvidenceClient {
 /** What a plugin holds to pull an account source (GitHub, Gmail, a directory connector) through the person's bound account (`services.sourcePull.connector`). */
 export const PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION = "sources:pull_connector";
 
+/**
+ * How far one public-feed pull may go, each a positive integer. The request's own value wins; one it leaves out is the plugin's Manifest
+ * default (`limits.public_feed_pull`); one left out of both is no limit of the platform's, and only the physical floors remain (the feed
+ * transport's bounded read, the search layer's own ceilings).
+ */
+export interface PublicFeedPullLimits {
+  /** The most materials the pull keeps. */
+  readonly max_items?: number;
+  /** The most bytes of evidence bodies the pull keeps. */
+  readonly max_bytes?: number;
+  /** How long the pull may run, in milliseconds. */
+  readonly deadline_ms?: number;
+}
+
 interface SourcePullBase {
   /** The pull's identity: the same id is the same pull (the platform's search record is kept under it). */
   readonly operation_id: string;
@@ -61,7 +75,7 @@ interface SourcePullBase {
  * default web search source, whose key the plugin never sees (M10: the kinds and the vocabulary are the integration's declarations).
  */
 export type SourcePullRequest =
-  | (SourcePullBase & { readonly kind: "public_feed"; readonly definition_id: string; readonly address?: string; readonly cursor?: unknown })
+  | (SourcePullBase & PublicFeedPullLimits & { readonly kind: "public_feed"; readonly definition_id: string; readonly address?: string; readonly cursor?: unknown })
   | (SourcePullBase & {
     readonly kind: "web_query";
     readonly query: string;

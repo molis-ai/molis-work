@@ -24,7 +24,7 @@
 | 条目 / 出处 | 现行长期口径或例外 |
 | --- | --- |
 | **`#117` & `A2`（`C-09` 四条封闭例外）** | 取消/撤权/停用后零业务写盘，全仓仅限 `S-35`（跨分区移动被拒回退）、`S-95`（共用 OAuth 刷新写回）、`S-18`（起步被拒回写当次任务板格状态与原因码）、`S-subtask-stop-record`（本人停止的一轮只记「被停止了」状态，用户 2026-12-09 裁定）四条封闭例外；`S-52` 与 `S-account-refresh` 按 `A2` 收紧为严格零写（[口径二十八补充](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。 |
-| **`#90` & `D6`（本机保存不阻断）** | 仅「授予权限」与「验收决定」核精确版本；其余本机并发保存一律成功（可合并则三方合并，不可合并则两版都留 + 一键撤销），等待模型/外部服务后先过 `beforeEffect()` 守 `C-09`（[口径二十八 D6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
+| **`#90` & `D6`（本机保存不阻断）** | 仅「授予权限」（含凭据落在哪条连接上：服务连接的换密钥、OAuth 授权与本机 MCP 接入只在所读连接的 `updated_at` 未变时写入，免得凭据落到已删除、已改指别的站点或已换过密钥的连接上，守 `C-02`/`C-11`）与「验收决定」核精确版本；其余本机并发保存一律成功（可合并则三方合并，不可合并则两版都留 + 一键撤销），等待模型/外部服务后先过 `beforeEffect()` 守 `C-09`（[口径二十八 D6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#38` & `D5`（关联仓库凭据文件）** | 关联项目目录内的真实 `.env`、私钥与 `~/.ssh` 对 AI、工作流、插件与外部 MCP 一律以 `C-03` 拒绝；本人亲手打开照常（[口径二十八 D5](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#122` & `D4`（个人空间未勾选对 AI 例外）** | 个人空间跨空间勾选未开时，助理、工作流与外部 MCP 工具仍可按既有权限读个人空间资产，只拦插件调用方（[口径二十八 D4](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#127` & `D17`（页面插件框区无上限）** | 页面不设插件框区数量上限、只挂可见框区，并移除 `KEPT_PANE_FRAMES` 不回收隐藏插件框（[口径二十八 D17](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
@@ -56,6 +56,8 @@
 | **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | `mutationKeys <= 4096` 幂等环表 + `O_NOFOLLOW`/令牌长/DNS 64 KiB | 宿主有界环表与安全解析护栏 |
 | **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts` | 64 MiB 磁盘容量 + 90 天滚动清理（无每日条数顶） | 共享观测库磁盘防爆 |
 | **`L5-16`** | `apps/local-host/src/native-plugin-http.ts` 及同步 JSON 路由 | 本地同步缓冲 JSON 请求体 256 KiB | 宿主派发前整包缓冲内存护栏 |
+| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计 8 MiB | 子进程输出整块缓冲在宿主内存里再交回插件；超出即停进程并抛 `vcs.output_too_large`，从不截断。调用方可按次给更大的 `output_limit`；无墙钟，只随调用方取消停止 |
+| **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |
 
 下列常量不属于 `C-*` / `L5-*`，依据是外部预算或主人自有的有界缓冲，照实登记；它们都以结构化错误明确拒绝，从不静默截断：
 

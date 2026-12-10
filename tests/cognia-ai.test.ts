@@ -13,10 +13,30 @@ test("AI uses only selected snapshots, persists review before explicit idempoten
   assert.equal(store.materials().length,2);assert.equal(draft.references[0]?.revision,1);assert.ok(draft.references[0]?.body.includes("Original evidence"));assert.equal(store.drafts().length,1);
   const saved=store.saveDraft(draft.id);assert.equal(store.saveDraft(draft.id).id,saved.id);assert.equal(store.materials().length,3);assert.equal(store.detail(saved.id).references[0]?.revision,1);assert.ok(store.read(source.id,1).body.includes("Original evidence"));
 }));
-test("natural Chinese questions retrieve relevant evidence and respect domain; empty evidence avoids model",()=>run(async store=>{
-  const domain=store.createDomain("Knowledge"),other=store.createDomain("Other");store.createMaterial({title:"知识导入",body:"用户希望保留已有笔记，只把选择的资料导入新系统。单向导入应保留原文和来源。",domain_id:domain.id});store.createMaterial({title:"知识导入秘密",body:"OTHER_DOMAIN_SECRET",domain_id:other.id});let calls=0;
-  const draft=await generateCogniaDraft(ownCogniaStores(run => run(store)),{mode:"query",question:"知识导入有什么原则？",domain_id:domain.id},{completeText:async input=>{const prompt=modelPromptText(input);calls++;assert.ok(!prompt.includes("OTHER_DOMAIN_SECRET"));return "# 原则\n保留原文与来源 [S1]";}});assert.equal(calls,1);assert.equal(draft.references.length,1);
-  await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),{mode:"query",question:"火星河流"},{completeText:async()=>{throw Error("must not call");}}),/没有找到相关资料/);
+test("a question's materials are the ones the model picks from its domain's catalog; none picked, or a label it was not shown, asks again without answering", () => run(async store => {
+  const domain = store.createDomain("Knowledge"), other = store.createDomain("Other");
+  store.createMaterial({ title: "知识导入", body: "用户希望保留已有笔记，只把选择的资料导入新系统。单向导入应保留原文和来源。", domain_id: domain.id });
+  store.createMaterial({ title: "Unrelated", body: "No shared words with the question at all.", domain_id: domain.id });
+  store.createMaterial({ title: "知识导入秘密", body: "OTHER_DOMAIN_SECRET", domain_id: other.id });
+  const stores = ownCogniaStores(run => run(store));
+  const prompts: string[] = [];
+  // The second material shares no word with the question: whether it is used is the model's choice, not a word match.
+  const draft = await generateCogniaDraft(stores, { mode: "query", question: "What should an import keep?", domain_id: domain.id }, { completeText: async input => {
+    const prompt = modelPromptText(input); prompts.push(prompt);
+    const labelOf = (title: string) => new RegExp(`"label":"(M\\d+)","title":${JSON.stringify(title)}`).exec(prompt)?.[1];
+    return typeof input !== "string" && input.instruction.prompt_id === "cognia.pick" ? JSON.stringify({ labels: [labelOf("Unrelated"), labelOf("知识导入")] }) : "# 原则\n保留原文与来源 [S1] [S2]";
+  } });
+  assert.equal(prompts.length, 2);
+  assert.ok(prompts.every(prompt => !prompt.includes("OTHER_DOMAIN_SECRET") && !prompt.includes("知识导入秘密")), "another domain is neither listed nor read");
+  assert.deepEqual(draft.references.map(reference => reference.title), ["Unrelated", "知识导入"], "the model's order is kept");
+  for (const reply of ['{"labels": []}', '{"labels": ["M9"]}', "M1 looks relevant"]) {
+    let answered = false;
+    await assert.rejects(generateCogniaDraft(stores, { mode: "query", question: "火星河流", domain_id: domain.id }, { completeText: async input => {
+      if (typeof input !== "string" && input.instruction.prompt_id === "cognia.pick") return reply;
+      answered = true; return "# x\n[S1]";
+    } }), /没有找到相关资料/);
+    assert.equal(answered, false, `no answer is paid for after ${reply}`);
+  }
 }));
 test("missing provider, failure, an empty answer and cancellation never create knowledge",()=>run(async store=>{
   const source=store.createMaterial({title:"source",body:"evidence"}), input={mode:"synthesize",material_ids:[source.id]};

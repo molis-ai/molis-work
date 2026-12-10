@@ -53,7 +53,7 @@ export async function handleScheduleTaskWakeup(
   onSaved?: (turn: ScheduleConversationTurnRecord) => Promise<void>,
 ): Promise<{ detail?: string }> {
   const task = getScheduleConversationTask(db, objectRef);
-  if (!task || !task.enabled) return { detail: "任务已停" };
+  if (!task || !task.enabled) return { detail: "task_stopped" };
   const history = task.turns.map((turn) => ({ kind: turn.kind, text: turn.text }));
   // Only a pause or a deleted task stops the round's answer from being saved (C-09). An edit made while the round ran (its
   // title, instructions, time, subject) does not: the answer was paid for and is kept, and the edit applies from the next round on

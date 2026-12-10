@@ -221,6 +221,22 @@
     "schedule.actions.runs-overview.description": "Lists upcoming automatic runs and missed runs waiting for your choice. Read-only.",
     "schedule.actions.runs-decide.title": "Handle missed scheduled run",
     "schedule.actions.runs-decide.description": "Runs a missed scheduled task once now, or skips it.",
-    "schedule.project-deletion.data": "Scheduled tasks and reminders"
+    "schedule.project-deletion.data": "Scheduled tasks and reminders",
+    "schedule.wakeup.ok": "Ran",
+    "schedule.wakeup.already-handled": "This run was already handled",
+    "schedule.wakeup.operation-cancelled": "The scheduled run was cancelled",
+    "schedule.wakeup.operation-inactive": "The scheduled run is paused or finished",
+    "schedule.wakeup.delivered-to-inbox": "Put in the Inbox",
+    "schedule.wakeup.executor-not-ready": "The installation’s entry point is not ready; this run is still waiting",
+    "schedule.wakeup.important": "Ran, with an important result",
+    "schedule.wakeup.missed": "Missed its time; noted",
+    "schedule.wakeup.plugin-not-running": "Its plugin is not running; the record is kept and this run is still waiting",
+    "schedule.wakeup.reminder-cancelled": "The reminder was cancelled",
+    "schedule.wakeup.ran-to-inbox": "Ran; the result is in the Inbox",
+    "schedule.wakeup.ran": "Ran",
+    "schedule.wakeup.result-unknown": "This run’s result is unknown; later runs are stopped",
+    "schedule.wakeup.run-failed": "The run failed",
+    "schedule.wakeup.skipped": "This run was skipped on purpose",
+    "schedule.wakeup.task-stopped": "The task is stopped"
   }
 }

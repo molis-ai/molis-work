@@ -196,12 +196,12 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
 }): Promise<ScheduleWakeupReply> {
   const write = ports.write ?? (async (operation: () => void) => { db.transaction(operation).immediate(); });
   const run = scheduledOperationForJob(db, input.job_id);
-  if (!run || run.jobOwner !== input.plugin_id) return { detail: "定时执行已取消" };
-  if (run.state !== "enabled") return { status: "plugin_unavailable", detail: "定时执行已暂停或完成" };
+  if (!run || run.jobOwner !== input.plugin_id) return { detail: "operation_cancelled" };
+  if (run.state !== "enabled") return { status: "plugin_unavailable", detail: "operation_inactive" };
   const occurrence = occurrenceAt(db, run, input.due_at);
   if (!occurrence) throw new Error("定时执行尚未登记本次持久记录");
-  if (occurrence.state === "succeeded" || occurrence.state === "failed") return { status: occurrence.state === "succeeded" ? "ok" : "failed", detail: occurrence.detail?.result ?? "本次已处理" };
-  if (occurrence.state === "skipped") return { detail: "本次已明确跳过" };
+  if (occurrence.state === "succeeded" || occurrence.state === "failed") return { status: occurrence.state === "succeeded" ? "ok" : "failed", detail: "already_handled" };
+  if (occurrence.state === "skipped") return { detail: "skipped" };
   if (occurrence.state !== "pending") throw new Error("本次执行结果未知，不能自动重跑");
   const original = JSON.stringify(run), now = ports.now ?? (() => new Date());
   const assertCurrent = () => {
@@ -209,10 +209,10 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
     if (JSON.stringify(getScheduledOperation(db, run.id)) !== original) throw new Error("定时操作已暂停、取消或改变");
   };
   if (!ports.currentInstallation(run)) {
-    return { status: "plugin_unavailable", detail: "定时操作的所属插件当前未运行，本次仍在等待" };
+    return { status: "plugin_unavailable", detail: "plugin_not_running" };
   }
   const executor = ports.executor(run);
-  if (!executor) return { status: "plugin_unavailable", detail: "安装执行入口尚未就绪，本次仍在等待" };
+  if (!executor) return { status: "plugin_unavailable", detail: "executor_not_ready" };
   const signal = AbortSignal.any([wakeup.signal, executor.signal]);
   const control: ScheduleWakeupControl = { signal, beforeEffect() {
     signal.throwIfAborted(); assertCurrent(); executor.beforeEffect();
@@ -239,7 +239,7 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
       saveScheduledOperation(db, { ...run, state: "completed", detail: { code: "result", result: text } });
     }
   });
-  return { status: outcome.state === "succeeded" ? "ok" : "failed", detail: outcome.state === "unknown" ? "本次结果未知，已停止后续排期" : outcome.state === "failed" ? "运行失败：" + text : run.inbox ? "已运行，结果放进收件箱" : "已运行" };
+  return { status: outcome.state === "succeeded" ? "ok" : "failed", detail: outcome.state === "unknown" ? "result_unknown" : outcome.state === "failed" ? "run_failed" : run.inbox ? "ran_to_inbox" : "ran" };
 }
 
 function operationResultText(value: unknown): string {

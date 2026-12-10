@@ -10,6 +10,8 @@ import type { ScheduleConversationTaskView } from "./tasks.js";
 import type { ScheduleJobView } from "./reminder-management.js";
 import type { ScheduledOperationView } from "./operation-management.js";
 import { renderOperationRow, renderOperationDetail, renderOperationRecoveryDialog } from "./operation-ui.js";
+import { scheduleWakeupNoteText } from "./wakeup-notes.js";
+import { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
 
 export const SCHEDULE_UI_CONTRIBUTION_ID = "io.molis.work.native.schedule.ui.v1";
 
@@ -231,7 +233,7 @@ function renderScheduleDetail(job: ScheduleJobView, p: ScheduleUiPrimitives): st
       <div><dt>${reminder?.skipped ? uiText("schedule.label.was-due") : uiText("schedule.label.next")}</dt><dd data-schedule-detail-next>${p.escape(p.formatDate(job.next_due_at))}</dd></div>
       <div><dt>${uiText("schedule.label.last")}</dt><dd data-schedule-detail-last>${p.escape(lastAt)}</dd></div>
       <div><dt>${uiText("schedule.job.last-wake")}</dt><dd data-schedule-detail-receipt>${p.escape(receipt)}</dd></div>
-      ${job.last_wakeup?.detail ? `<div><dt>${uiText("schedule.job.note")}</dt><dd>${p.escape(job.last_wakeup.detail)}</dd></div>` : ""}
+      ${job.last_wakeup?.detail ? `<div><dt>${uiText("schedule.job.note")}</dt><dd>${p.escape(job.plugin_id === SCHEDULE_PLUGIN_ID ? scheduleWakeupNoteText(job.last_wakeup.detail) : job.last_wakeup.detail)}</dd></div>` : ""}
     </dl></section></div>
   </article>`;
 }

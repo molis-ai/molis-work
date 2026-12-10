@@ -221,6 +221,22 @@
     "schedule.actions.runs-overview.description": "查看接下来要自动运行的任务，以及还没处理的错过运行；只读。",
     "schedule.actions.runs-decide.title": "处理错过的定时任务",
     "schedule.actions.runs-decide.description": "决定对一次错过的定时运行立即补跑一次，或直接跳过。",
-    "schedule.project-deletion.data": "定时任务与提醒"
+    "schedule.project-deletion.data": "定时任务与提醒",
+    "schedule.wakeup.ok": "已运行",
+    "schedule.wakeup.already-handled": "本次已处理",
+    "schedule.wakeup.operation-cancelled": "定时执行已取消",
+    "schedule.wakeup.operation-inactive": "定时执行已暂停或完成",
+    "schedule.wakeup.delivered-to-inbox": "已放进收件箱",
+    "schedule.wakeup.executor-not-ready": "安装执行入口还没就绪，本次仍在等待",
+    "schedule.wakeup.important": "已运行，有重要结果",
+    "schedule.wakeup.missed": "错过了时间，已记下",
+    "schedule.wakeup.plugin-not-running": "所属插件当前未运行，记录已保留，本次仍在等待",
+    "schedule.wakeup.reminder-cancelled": "提醒已取消",
+    "schedule.wakeup.ran-to-inbox": "已运行，结果放进收件箱",
+    "schedule.wakeup.ran": "已运行",
+    "schedule.wakeup.result-unknown": "本次结果未知，已停止后续排期",
+    "schedule.wakeup.run-failed": "运行失败",
+    "schedule.wakeup.skipped": "本次已明确跳过",
+    "schedule.wakeup.task-stopped": "任务已停"
   }
 }

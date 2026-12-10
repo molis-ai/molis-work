@@ -394,7 +394,7 @@ test("对话任务编辑会重新排期；删除后永久移除任务和对话�
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM schedule_conversation_turns WHERE task_id = ?").get(id) as { n: number }).n, 0);
   await assert.rejects(call(`/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks/${id}/delete`, {}), { code: "schedule.task_not_found" });
   let runs = 0;
-  assert.deepEqual(await handleScheduleTaskWakeup(db, id, { run: async () => { runs++; return { text: "不应运行", important: false }; } }, now), { detail: "任务已停" });
+  assert.deepEqual(await handleScheduleTaskWakeup(db, id, { run: async () => { runs++; return { text: "不应运行", important: false }; } }, now), { detail: "task_stopped" });
   assert.equal(runs, 0);
   db.close();
 });

@@ -221,6 +221,22 @@
     "schedule.actions.runs-overview.description": "これから自動実行される予定と、未対応の見逃し実行を一覧表示します。読み取り専用です。",
     "schedule.actions.runs-decide.title": "見逃した定期タスクを処理",
     "schedule.actions.runs-decide.description": "見逃した定期実行を今すぐ 1 回実行するか、スキップするかを決めます。",
-    "schedule.project-deletion.data": "定期タスクとリマインダー"
+    "schedule.project-deletion.data": "定期タスクとリマインダー",
+    "schedule.wakeup.ok": "実行しました",
+    "schedule.wakeup.already-handled": "今回の実行は処理済みです",
+    "schedule.wakeup.operation-cancelled": "定期実行はキャンセルされました",
+    "schedule.wakeup.operation-inactive": "定期実行は一時停止中か完了しています",
+    "schedule.wakeup.delivered-to-inbox": "受信トレイに入れました",
+    "schedule.wakeup.executor-not-ready": "インストールの実行入口がまだ準備できていないため、今回の実行は待機中です",
+    "schedule.wakeup.important": "実行しました。重要な結果があります",
+    "schedule.wakeup.missed": "実行時刻を逃したため記録しました",
+    "schedule.wakeup.plugin-not-running": "所属プラグインが実行されていません。記録は保持され、今回の実行は待機中です",
+    "schedule.wakeup.reminder-cancelled": "リマインダーはキャンセルされました",
+    "schedule.wakeup.ran-to-inbox": "実行しました。結果は受信トレイにあります",
+    "schedule.wakeup.ran": "実行しました",
+    "schedule.wakeup.result-unknown": "今回の結果は不明のため、以降の予定を停止しました",
+    "schedule.wakeup.run-failed": "実行に失敗しました",
+    "schedule.wakeup.skipped": "今回の実行は明示的にスキップされました",
+    "schedule.wakeup.task-stopped": "タスクは停止しています"
   }
 }

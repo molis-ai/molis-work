@@ -1,7 +1,7 @@
 import type { PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { portableColumns, type PortableImage } from "./portable-record.js";
-import type { ImageJob, ImageJobStatus, GeneratedImage } from "./contract.js";
+import { imageJobFailure, type ImageJob, type ImageJobFailure, type ImageJobStatus, type GeneratedImage } from "./contract.js";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { imagesErrors } from "./error.js";
 import { IMAGES_DATABASE } from "./database.js";
@@ -10,7 +10,7 @@ import { IMAGES_PAGE_SIZE } from "./limits.js";
 export { IMAGES_DATABASE };
 
 export type { StoredConnection } from "./connections.js";
-export const INTERRUPTED = "本机执行已中断，未自动重新生成。请先检查厂商用量，再决定是否重试。";
+export const INTERRUPTED: ImageJobFailure = "interrupted";
 type Row = Record<string, unknown>;
 
 export function pagePosition(cursor: string): [string, string] {
@@ -114,7 +114,7 @@ export class ImagesStore {
     return null;
   }
 
-  finish(id: string, status: Exclude<ImageJobStatus, "running">, images: GeneratedImage[], error: string, finishedAt = new Date().toISOString()): void {
+  finish(id: string, status: Exclude<ImageJobStatus, "running">, images: GeneratedImage[], error: ImageJobFailure | "", finishedAt = new Date().toISOString()): void {
     const result = this.db.run(`UPDATE jobs SET status = ?, images_json = ?, error = ?, finished_at = ?
       WHERE id = ? AND status = 'running'`, [status, JSON.stringify(images), error, finishedAt, id]);
     const job = Number(result.changes) === 1 ? this.findJob(id) : null;
@@ -132,7 +132,7 @@ export class ImagesStore {
       connection_id: String(row.connection_id), connection_name: String(row.connection_name),
       api_format: row.api_format as ImageJob["api_format"], model: String(row.model), prompt: String(row.prompt),
       size: String(row.size), aspect_ratio: String(row.aspect_ratio), status: row.status as ImageJob["status"],
-      images: JSON.parse(String(row.images_json)) as GeneratedImage[], error: String(row.error),
+      images: JSON.parse(String(row.images_json)) as GeneratedImage[], error: imageJobFailure(row.error),
       created_at: String(row.created_at), finished_at: row.finished_at === null ? null : String(row.finished_at),
     };
   }

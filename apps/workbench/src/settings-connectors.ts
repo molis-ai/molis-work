@@ -3,7 +3,7 @@ import { renderFunctionsSettings } from "./judgment-rules/settings-ui.js";
 import { CONNECTOR_USES, type ConnectorConnectionView, type ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { renderToggleGroup } from "@molis-ai/molis-work-design-system";
-import { connectorCardText, CONNECTOR_NAME_MAX_CHARS, CONNECTOR_SOURCE_MAX_CHARS, CONNECTOR_SUMMARY_MAX_CHARS, connectorPurpose, recommendedMethod, renderConnectorConnect, renderConnectorWays } from "./settings-connector-guide.js";
+import { connectorCardText, connectorName, CONNECTOR_SOURCE_MAX_CHARS, CONNECTOR_SUMMARY_MAX_CHARS, connectorPurpose, recommendedMethod, renderConnectorConnect, renderConnectorWays } from "./settings-connector-guide.js";
 import { connectionOrder, renderConnectionAccount, renderConnectionManage, serviceState } from "./settings-connector-account.js";
 import { connectorMark } from "./connector-marks.js";
 import { renderConnectionItem, renderConnectionProgress, renderConnectionUseMatrix, type ConnectionUseCell } from "./service-connection-parts.js";
@@ -118,7 +118,7 @@ function renderUseView(cards: readonly ConnectorSettingsCardView[], escapeHtml: 
   const rows = cards.map((card, index) => ({ card, index })).filter(({ card }) => card.uses?.length && card.availability !== "placeholder")
     .sort((a, b) => Number(Boolean(b.card.ready_uses?.length)) - Number(Boolean(a.card.ready_uses?.length)) || order(a.card) - order(b.card) || a.index - b.index)
     .map(({ card }) => {
-      return { id: card.connector_id, mark: renderConnectorMark(card.connector_id, escapeHtml), name: connectorCardText(card.title, CONNECTOR_NAME_MAX_CHARS),
+      return { id: card.connector_id, mark: renderConnectorMark(card.connector_id, escapeHtml), name: connectorName(card),
         cells: Object.fromEntries<ConnectionUseCell>(card.uses!.map(use => [use, card.ready_uses?.includes(use) ? "ready" : "connect"])) };
     });
   if (!rows.length) return "";
@@ -145,7 +145,7 @@ export function renderConnectorsSettings(
     return renderConnectionItem({
       id: `connector-${card.connector_id}`, mark: renderConnectorMark(card.connector_id, escapeHtml),
       // A package writes the row's words: the row shows them within their limits, cut in whole characters; the search reads them whole.
-      name: connectorCardText(card.title, CONNECTOR_NAME_MAX_CHARS), caption: connectorCardText(purpose, CONNECTOR_SUMMARY_MAX_CHARS),
+      name: connectorName(card), caption: connectorCardText(purpose, CONNECTOR_SUMMARY_MAX_CHARS),
       state: serviceState(card, of(card.connector_id), primitives), body: renderServiceBody(card, of(card.connector_id), view, plugins, primitives),
       attrs: { "data-connector-item": card.connector_id, "data-connector-search": `${card.title} ${card.connector_id} ${purpose}`.toLowerCase() },
     }, readText);

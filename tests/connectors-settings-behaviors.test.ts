@@ -27,6 +27,8 @@ import { connectorAccountActions, readConnectorAccount } from "../apps/local-hos
 import { connectorDirectory, listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
 import { builtinConnectorMarks } from "../apps/local-host/dist/builtin-drivers.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
+import { renderConnectorRequest } from "../apps/workbench/dist/settings-connector-request.js";
+import { renderConnectionAccount } from "../apps/workbench/dist/settings-connector-account.js";
 import { installConnectorMarks } from "@molis-ai/molis-work-app-workbench";
 import { bindLocalFeedSourceAccount, createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -305,6 +307,22 @@ test("RAC-2440: a card's source line cuts a package name to whole characters", (
   assert.equal(shown, expected, "the package name is cut to 120 whole characters, the last one an ellipsis");
   assert.equal([...shown].length, 120);
   assert.ok(shown.isWellFormed(), "no half of a two-unit character is left over");
+});
+
+test("BL-987: views outside the card cut a package's declared name and source to the card's limit", () => {
+  const wide = (count: number) => "🟢".repeat(count);
+  const cut = `${wide(119)}…`, past = wide(121);
+  const primitives = { readText: (text: string) => text, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
+  const card = { connector_id: "example", title: wide(200), summary: "Short.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
+    method_options: [{ kind: "oauth", oauth: { device: { login_ready: true } } }] } as never;
+  const request = renderConnectorRequest({ id: "setup", status: "pending", connection_id: "connection", expires_at: Date.now() + 60_000,
+    setup: { service_id: "example", method: "oauth", display_name: "Work" }, presentation: { user_code: "ABCD-EFGH" } }, [card], primitives);
+  assert.ok(request.includes(cut), "the request page names the service by the card's cut name");
+  assert.equal(request.includes(past), false, "no part of the request page shows the name past its limit");
+  const account = renderConnectionAccount({ connection_id: "connection", service_id: "example", display_name: "Work", auth_method: "oauth", source: "user", enabled: true,
+    state: "connected", declared_by: { plugin_id: "c5f24a5a-fb3d-469c-a958-a36c2434a267", title: wide(200) } } as never, card, primitives as never);
+  assert.ok(account.includes(cut), "the connection details say who made it by the cut package name");
+  assert.equal(account.includes(past), false, "the connection details never show the package name past its limit");
 });
 
 test("RAC-2441: a card without a declaring package shows no source line, while null still reads as the platform's own", () => {

@@ -54,7 +54,7 @@ test("images: only HTTPS endpoints are accepted, with no credentials or secret-b
   assert.deepEqual(await client.invoke(actions.connections, {}), before);
 });
 
-// The public job stores the provider failure's message. Observe the real error factory as well to retain the exact code check.
+// The public job stores the provider failure's reason code, never its words. Observe the real error factory as well to retain the exact code check.
 async function expectProviderFailure(t: TestContext, f: Awaited<ReturnType<typeof providerFixture>>, reason: "no_image" | "invalid_image") {
   const before = f.files.list("assets");
   const raise = t.mock.method(imagesErrors, reason);
@@ -64,7 +64,7 @@ async function expectProviderFailure(t: TestContext, f: Awaited<ReturnType<typeo
     const error = raise.mock.calls[0]?.result;
     assert.ok(error);
     assert.equal(error.code, `images.${reason}`);
-    assert.equal(failed.error, error.message);
+    assert.equal(failed.error, reason);
     assert.deepEqual(failed.images, []);
     assert.deepEqual(f.files.list("assets"), before);
   } finally { raise.mock.restore(); }

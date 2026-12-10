@@ -34,19 +34,21 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       ...(input.shortcut_prompt ? { user_instruction: input.shortcut_prompt } : {}), materials: text, images: images.map(image => image.label), coverage },
       "SHELF_" + randomUUID().replaceAll("-", ""));
     if (data.length > 180_000) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
-    const json = input.recipe === "extract_structure" && optionId === "json";
+    // The extracted fields depend on the materials. Only the top-level object is fixed.
+    const output = input.recipe === "extract_structure" && optionId === "json"
+      ? { schema: { type: "object" }, name: "shelf_extract_structure" }
+      : "text";
     let execution: BoundedInferenceReceipt | undefined;
     try {
       const result = await model.complete(instructed(shelfInstruction(input.recipe, optionId), data), { selection: input.selection,
-        signal: control.signal, images, output: json ? "json" : "text" });
+        signal: control.signal, images, output });
       execution = result.execution;
       // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).
       await check();
       const notes = result.truncated || result.stop_reason === "max_tokens"
         ? [...coverage, "模型输出达到长度上限，末尾内容可能不完整，请按需分段或继续生成"]
         : coverage;
-      const output = finalizeShelfRecipeResult(input.recipe, optionId, result.text, () => result.json_invalid ? { ok: false } : { ok: true, value: result.value }, notes);
-      return { text: output, ...(execution ? { execution } : {}), coverage: notes };
+      return { text: finalizeShelfRecipeResult(result, notes), ...(execution ? { execution } : {}), coverage: notes };
     } catch (error) {
       // The Host withholds the answer when the model or its connection was switched off or changed during the call: a withdrawal, passed on as is.
       if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;

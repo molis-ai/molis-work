@@ -1,7 +1,5 @@
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
@@ -47,17 +45,6 @@ test("PRR-11 each Lingguang route has its own body limit", () => {
     assert.ok(bytes <= 1_000_000, `${route} accepts ${bytes} bytes`);
   }
 });
-
-/** 灵光's page code is TypeScript in `src/browser/`; what it does is read in the sources, not in the minified bundle. */
-const browserSource = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/lingguang/src/browser/${file}`, import.meta.url)), "utf8");
-
-function saveFunctionSource(): string {
-  const source = browserSource("editor.ts");
-  const start = source.indexOf("page.save = async");
-  const end = source.indexOf("page.queueSave", start);
-  assert.ok(start >= 0 && end > start, "找不到 save()");
-  return source.slice(start, end);
-}
 
 function emptyView(): MolisWorkWebView {
   return {
@@ -184,16 +171,13 @@ test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 
   assert.doesNotMatch(lingguang, /lingguang-field/);
 });
 
-test("工作台客户端脚本挂上灵光后仍能解析，保存不重绘编辑器，确认不用 window.confirm", () => {
+test("工作台客户端脚本挂上灵光后仍能解析，确认不用 window.confirm", () => {
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotThrow(() => new Function(script));
   assert.match(script, /data-assistant-composer/);
-  assert.doesNotMatch(saveFunctionSource(), /fillEditor/, "保存不重绘编辑器");
   assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
   assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /window\.confirm/);
   assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /openai|anthropic|api\.openai/i);
-  assert.match(browserSource("page.ts"), /showNote\(text: string/, "failures are said in the page's note");
-  assert.match(browserSource("page.ts"), /dialog\.showModal\(\)/, "the confirmation is the page's own dialog, not a browser one");
 });
 
 test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表", async t => {

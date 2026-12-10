@@ -25,6 +25,8 @@ const RULE = "OWNER_RULE_PNPM：本项目始终使用 pnpm 安装依赖。";
 const PREF = "OWNER_PREF_CONCISE：回答先给简短结论。";
 const BACKGROUND = "OWNER_REF_STUDIO：项目主要服务小型设计工作室。";
 const OLD_BACKGROUND = "OWNER_REF_STUDIO：项目主要服务独立设计师。";
+/** The person's correction as they typed it: a `remember` of the background line in it keeps this whole message (spoken.ts, decisions 90/91, #2798). */
+const CORRECTION = "纠正背景为：" + BACKGROUND + "\n将旧规矩移到项目长期说明，并停用记忆副本。";
 const METHOD = "OWNER_METHOD_RESEARCH：竞品研究依次收集来源、核对、比较。";
 const ONCE = "OWNER_ONCE_NPM：今天只试一次 npm。";
 /** The project's guidance is the platform's since batch 44 (contract-design §9). */
@@ -148,36 +150,40 @@ function actionTool(request: ModelRequest, title: string, input: unknown) {
   assert.ok(tool, `${title} is offered by the real Coding grant directory`); return { name: tool.name, input };
 }
 
-async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, expectedReference: string, absentReference?: string) {
+async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wanted: string, absent?: string) {
+  // A request is read as JSON text, and a recalled memory is a JSON line inside it: a reference is looked for as it is written at either
+  // depth (a line break as \n or \\n).
+  const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
+  const carries = (seen: string, text: string) => [text, inJson(text), inJson(inJson(text))].some(form => seen.includes(form));
   const own = await f.assistant("核对本项目约定与参考资料。", [() => ({ name: "list-memories", input: {} }), request => {
     assert.match(instructionText(request), new RegExp(RULE));
-    assert.ok(materialText(request).includes(expectedReference)); assert.ok(materialText(request).includes("memory-recall"));
+    assert.ok(carries(materialText(request), wanted)); assert.ok(materialText(request).includes("memory-recall"));
     assert.ok(!materialText(request).includes(RULE), "project instructions have no live Memory duplicate");
-    assert.ok(!instructionText(request).includes(expectedReference), "reference memory is data, never a project instruction");
-    if (absentReference) assert.ok(!materialText(request).includes(absentReference));
+    assert.ok(!carries(instructionText(request), wanted), "reference memory is data, never a project instruction");
+    if (absent) assert.ok(!carries(materialText(request), absent));
     return "已核对当前项目规则和参考资料。";
   }]);
-  assert.ok(own.view.rounds.at(-1)?.memories_used?.used.some(item => item.text === expectedReference));
+  assert.ok(own.view.rounds.at(-1)?.memories_used?.used.some(item => item.text === wanted));
   for (const project of [f.other, null]) await f.assistant("核对当前范围资料。", [() => ({ name: "list-memories", input: {} }), request => {
     assert.ok(!instructionText(request).includes(RULE)); assert.ok(!materialText(request).includes(RULE));
     // All references passed to this helper are project-scoped. Personal preferences are checked separately.
-    assert.ok(!materialText(request).includes(expectedReference)); return "这个范围没有该项目的资料。";
+    assert.ok(!carries(materialText(request), wanted)); return "这个范围没有该项目的资料。";
   }], { project });
-  const reference = (await f.person().invoke(memoryActions.list, { scope: "project" })).items.find(item => item.state === "active" && item.text === expectedReference);
+  const reference = (await f.person().invoke(memoryActions.list, { scope: "project" })).items.find(item => item.state === "active" && item.text === wanted);
   assert.ok(reference);
   // A real task asks about the topic, without supplying the stored answer, marker or ID. Coding's production recall supplies it.
   const task = "为本项目准备介绍，先核对服务对象与长期约定。";
   assert.doesNotMatch(task, /OWNER_/);
-  for (const answer of [expectedReference, absentReference, reference.memory_id]) if (answer) assert.ok(!task.includes(answer));
+  for (const answer of [wanted, absent, reference.memory_id]) if (answer) assert.ok(!task.includes(answer));
   const codingRun = await f.codingRound([request => {
-    assert.ok(instructionText(request).includes(RULE)); assert.ok(materialText(request).includes(expectedReference));
+    assert.ok(instructionText(request).includes(RULE)); assert.ok(carries(materialText(request), wanted));
     assert.ok(!materialText(request).includes(RULE), "Coding receives rules only from the Goals project layer");
-    assert.ok(materialText(request).includes("memory-recall")); assert.ok(!instructionText(request).includes(expectedReference));
-    if (absentReference) assert.ok(!materialText(request).includes(absentReference));
+    assert.ok(materialText(request).includes("memory-recall")); assert.ok(!carries(instructionText(request), wanted));
+    if (absent) assert.ok(!carries(materialText(request), absent));
     const recalled = request.messages.flatMap(message => {
       const texts = typeof message.content === "string" ? [message.content] : message.content.filter(block => block.type === "text").map(block => block.text ?? "");
       return texts.flatMap(text => text.split("\n").filter(line => line.startsWith('{"source":"memory-recall"')).map(line => JSON.parse(line)));
-    }).filter(item => item.text === expectedReference);
+    }).filter(item => item.text === wanted);
     assert.equal(recalled.length, 1, "one canonical reference supplies this background fact");
     // This round has no Memory Action to address it with, so the value arrives without an identity (BL-1073); the receipts below
     // tie it to the canonical ID and version.
@@ -205,8 +211,10 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     const mixed = await f.assistant(original, [
       () => ({ name: "find-capabilities", input: { query: "Goals 长期说明" } }),
       () => guidanceCall("projects.guidance.read", {}),
-      () => ({ name: "remember", input: { scope: "personal", text: PREF, said: original, kind: "preference" } }),
-      request => { assert.equal(toolField(request.messages, "memory_id"), ""); assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return proposeCall(input); },
+      // The message mixes four things and asks to keep none of them, so the Assistant suggests the preference rather than keeping it: a
+      // `remember` of a line found in the person's message keeps that whole message as theirs (spoken.ts, decisions 90/91, #2798).
+      () => ({ name: "suggest-memory", input: { scope: "personal", text: PREF, why: "用户在这条消息里说了回答方式", applies: "回答用户的问题时" } }),
+      request => { assert.equal(toolField(request.messages, "memory_id"), undefined, "nothing was kept"); assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return proposeCall(input); },
       request => {
         assert.equal(typeof toolField(request.messages, "proposal_id"), "string", "the rule waits as a proposal");
         return { name: "find-capabilities", input: { query: "Skill" } };
@@ -289,10 +297,10 @@ test("existing owners: correction reports partial success, refuses revoked memor
       assert.equal(f.providerCalls - callsAtRevocation, allowed, "the complete Provider total includes exactly the independently allowed requests");
       t.diagnostic(JSON.stringify({ provider_total: f.providerCalls, at_revocation: callsAtRevocation, allowed_knowledge: allowed, with_goals_rule: withGoalsRule }));
     };
-    const partial = await f.assistant("纠正背景为：" + BACKGROUND + "\n将旧规矩移到项目长期说明，并停用记忆副本。", [
+    const partial = await f.assistant(CORRECTION, [
       () => ({ name: "list-memories", input: {} }), request => {
         assert.ok(materialText(request).includes(oldId) && materialText(request).includes(OLD_BACKGROUND));
-        return { name: "remember", input: { scope: "project", text: BACKGROUND, said: "纠正背景为：" + BACKGROUND + "\n将旧规矩移到项目长期说明，并停用记忆副本。", kind: "fact", replaces: oldId } };
+        return { name: "remember", input: { scope: "project", text: BACKGROUND, said: CORRECTION, kind: "fact", replaces: oldId } };
       },
       request => { assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return guidanceCall("projects.guidance.read", {}); },
       () => proposeCall(input),
@@ -326,10 +334,10 @@ test("existing owners: correction reports partial success, refuses revoked memor
     assert.deepEqual([unchangedRule.state, unchangedRule.version, unchangedRule.text], ["active", mistake.memory.version, RULE]);
     assert.deepEqual([unchangedBackground.state, unchangedBackground.version, unchangedBackground.text], ["active", background.memory.version, OLD_BACKGROUND]);
     const candidate = (await manager.invoke(memoryActions.candidates, {})).candidates.find(item => item.candidate_id === held.candidate_id); assert.ok(candidate);
-    assert.equal(candidate.text, BACKGROUND); assert.equal(candidate.state, "pending");
+    assert.equal(candidate.text, CORRECTION, "the replacement waits as the person's whole message"); assert.equal(candidate.state, "pending");
     assertRevokedWindow();
     const correction = await manager.invoke(memoryActions.accept, { candidate_id: candidate.candidate_id, expected_version: candidate.version });
-    assert.equal(correction.memory?.text, BACKGROUND);
+    assert.equal(correction.memory?.text, CORRECTION);
     assertRevokedWindow();
     await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: prefs.consumers } });
     assertRevokedWindow();
@@ -347,12 +355,12 @@ test("existing owners: correction reports partial success, refuses revoked memor
     assert.deepEqual(await manager.invoke(projectGuidanceActions.read, {}), beforeRetry, "the same idempotency key replays the original proposal and adds no new one");
     const items = (await manager.invoke(memoryActions.list, {})).items;
     assert.equal(items.find(item => item.memory_id === wrongId)?.state, "disabled");
-    assert.equal(items.filter(item => item.state === "active" && item.text === BACKGROUND).length, 1);
+    assert.equal(items.filter(item => item.state === "active" && item.text === CORRECTION).length, 1);
     assert.equal(items.filter(item => item.state === "active" && item.text === RULE).length, 0);
     await f.reopen();
     assert.deepEqual(await f.person().invoke(projectGuidanceActions.read, {}), beforeRetry);
     assert.equal((await f.person().invoke(memoryActions.list, {})).items.find(item => item.memory_id === wrongId)?.state, "disabled");
     // Compare the actual repeated body, not RULE itself: RULE belongs exactly once in the project layer now.
-    await assertConsumption(f, BACKGROUND, OLD_BACKGROUND);
+    await assertConsumption(f, CORRECTION, OLD_BACKGROUND);
   } finally { await f.closeCurrent(); }
 });

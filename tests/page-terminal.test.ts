@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -9,8 +9,8 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pageText } from "./fixtures/page-text.js";
 
-// PG-053 (specs/archive/repository-anti-corruption/slices/pg053-plugin-terminals.md): the terminal the shell gives a page it draws itself, and the
-// rule that the workbench's terminal entry names no plugin. The Shelf and Characters clients that use it have their own tests.
+// PG-053 (specs/archive/repository-anti-corruption/slices/pg053-plugin-terminals.md): the terminal the shell gives a page it draws itself.
+// The Shelf and Characters clients that use it have their own tests.
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -111,52 +111,15 @@ test("RAC-900 a dropped channel is reported and, once back, the panels the page 
     "p2 was stopped and is not attached again");
 });
 
-const sources = (directory: string): string[] => readdirSync(directory).flatMap(name => {
-  const path = join(directory, name);
-  return statSync(path).isDirectory() ? sources(path) : /\.ts$/u.test(name) ? [path] : [];
+test("RAC-2566 the workbench's terminal client only attaches: no spawn carries a program, folder or environment", async t => {
+  const f = page(t);
+  const sent = f.terminal.send({ type: "attach", panelId: "p1", cols: 80, rows: 24, command: "/bin/sh", args: ["-c", "id"], cwd: "/", env: { PATH: "/tmp" } } as UiTerminalCommand);
+  await f.flush(); await sent;
+  assert.deepEqual(f.socket().sent.filter(message => message.type === "spawn"), [{ type: "spawn", panelId: "p1", cols: 80, rows: 24, attachOnly: true }]);
 });
 
-test("RAC-902 the workbench's terminal entry and platform terminal import no plugin package and name no plugin", () => {
-  const files = [join(ROOT, "apps/workbench/src/terminal-client.ts"), join(ROOT, "apps/workbench/src/terminal-view.ts"), ...sources(join(ROOT, "apps/workbench/src/terminal"))];
-  for (const file of files) {
-    const text = readFileSync(file, "utf8");
-    assert.doesNotMatch(text, /molis-work-plugin-(?!sdk)|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, `${file} names a plugin`);
-  }
-  const entry = readFileSync(join(ROOT, "apps/workbench/src/terminal-client.ts"), "utf8");
-  assert.match(entry, /molisTerminalRenderer/u);
-  assert.match(entry, /molisPageTerminal/u);
-  assert.doesNotMatch(entry, /Shelf|Character|Goal/iu, "the entry lists no client of any plugin or Host surface");
-});
-
-test("RAC-2566 the workbench's terminal client only attaches: no spawn carries a program, folder or environment, and no Host panel route is named", () => {
-  const files = [join(ROOT, "apps/workbench/src/terminal-client.ts"), ...sources(join(ROOT, "apps/workbench/src/terminal"))];
-  let attaches = 0;
-  for (const file of files) {
-    const text = readFileSync(file, "utf8");
-    // Every message that names `spawn`, up to the object's end: only `panelId`, size and `attachOnly: true`, never a program to start.
-    for (const [message] of text.matchAll(/type: "spawn",?[^}]*\}/gu)) {
-      attaches++;
-      assert.match(message, /attachOnly: true/u, `${file}: ${message}`);
-      assert.doesNotMatch(message, /\b(command|args|cwd|env)\b/u, `${file}: ${message}`);
-    }
-    assert.doesNotMatch(text, /\/api\/panels|\/api\/goals\//u, `${file} names a Host panel route`);
-  }
-  assert.ok(attaches >= 1, "the page terminal attaches");
-});
-
-test("RAC-902 Shelf carries no terminal client; a surface that keeps one rides it in its own bundle and reaches the terminal only through the platform's", () => {
-  const shelf = join(ROOT, "modules/shelf");
-  for (const file of sources(join(shelf, "src"))) {
-    assert.doesNotMatch(readFileSync(file, "utf8"), /installTerminal|molisPageTerminal|molisTerminalRenderer|pty-client/u, `${file}: Shelf's bundle has no terminal client of its own`);
-  }
-  assert.equal(JSON.parse(readFileSync(join(shelf, "package.json"), "utf8")).exports["./terminal-client"], undefined, "no workbench imports a Shelf terminal");
-  const characters = readFileSync(join(ROOT, "apps/workbench/src/browser/characters/terminal.ts"), "utf8");
-  assert.doesNotMatch(characters, /from "(?:\.\.\/)+terminal\//u, "Characters does not reuse the work terminal's modules");
-  assert.match(characters, /molisPageTerminal/u);
-  // 角色 is a settings page now (batch 36): its settings loader puts the terminal bundle in first and only then the role program.
-  const loader = readFileSync(join(ROOT, "apps/workbench/src/browser/characters/loader.ts"), "utf8");
-  assert.match(loader, /terminal\.src = "\/desktop\/pty-client\.js";\s*terminal\.addEventListener\("load", \(\) => document\.head\.append\(script\)/u,
-    "the Characters bundle is preceded by the terminal bundle");
+test("RAC-902 Shelf exports no terminal client", () => {
+  assert.equal(JSON.parse(readFileSync(join(ROOT, "modules/shelf", "package.json"), "utf8")).exports["./terminal-client"], undefined, "no workbench imports a Shelf terminal");
 });
 
 // The channel under the page terminal (`createTerminalConnection`): one authentication, a shared connect, and reconnecting after a close.

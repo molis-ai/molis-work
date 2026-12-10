@@ -1,4 +1,5 @@
 import type {
+  GoalAgreementMissingPart,
   GoalEventAgreementView,
   GoalEventStateOwnerView,
   GoalEventWorkStatus,
@@ -105,9 +106,9 @@ export function agreementView(
   goalOutcome: string,
 ): GoalEventAgreementView {
   const outcome = agreement?.outcome?.trim() || goalOutcome.trim();
-  const missing: string[] = [];
-  if (!outcome) missing.push("具体结果约定");
-  if (requirementCount < 1) missing.push("至少一项有效结果要求");
+  const missing: GoalAgreementMissingPart[] = [];
+  if (!outcome) missing.push("outcome");
+  if (requirementCount < 1) missing.push("requirement");
   return {
     version: agreement?.version ?? 0,
     outcome,

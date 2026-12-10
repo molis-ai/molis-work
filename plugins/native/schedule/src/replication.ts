@@ -49,7 +49,7 @@ function validateTurns(value: unknown, taskId: string): Row[] {
     exact(turn, TURN_COLUMNS);
     if (!str(turn.turn_id, 100) || !String(turn.turn_id) || ids.has(String(turn.turn_id))
       || turn.task_id !== taskId || !["user", "assistant", "system"].includes(String(turn.kind))
-      || typeof turn.text !== "string" || !turn.text.trim()
+      || typeof turn.text !== "string" || turn.kind === "user" && !turn.text.trim()
       || (turn.important !== 0 && turn.important !== 1) || !date(turn.created_at)) invalid();
     ids.add(String(turn.turn_id));
     return turn;

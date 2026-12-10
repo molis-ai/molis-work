@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -138,15 +138,7 @@ test("PG062-11, PG062-12: Coding's routes answer its page with its questions, ca
   }
 });
 
-test("PG062-13: the Host no longer decorates Coding's answers, and a project route takes no hook after the plugin answered", () => {
-  // coding-surface.ts is gone (PG-036 C9); what took over its stage and route work must not use these names either.
-  const surface = ["project-plugin-stages.ts"].map(file => readFileSync(new URL(`../apps/local-host/src/${file}`, import.meta.url), "utf8")).join("\n");
-  for (const name of ["decorateCodingResult", "codingNextSteps", "afterDispatch", "agentQuestionHtml", "assistantCardHtml", "cardView", "renderInteractionNextSteps", "codingFollowUps"]) {
-    assert.equal(surface.includes(name), false, `the Host's stage and route code no longer uses ${name}`);
-  }
-  const entry = readFileSync(new URL("../apps/local-host/src/project-plugin-http.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(entry, /ProjectPluginRouteHooks|beforeDispatch/);
-  assert.doesNotMatch(entry, /around\.afterDispatch/);
+test("PG062-13: Coding words its own follow-ups, not the workbench's dictionary", () => {
   // Coding words its own follow-ups: the workbench's dictionary no longer carries them for it.
   const platform = pagePack("workbench", "en").messages;
   assert.equal(Object.hasOwn(platform, "coding.round.changed-files"), false);

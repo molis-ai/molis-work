@@ -69,7 +69,8 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
     capability_id, 
     get [copied]() { copies++; return true; },
   }));
-  const scoped = { ...caller, allowed_actions: source };
+  const identities = Object.freeze([{ install_id: "host-only-secret" }]) as unknown as NonNullable<ActionCallContext["artifact_read_callers"]>;
+  const scoped = { ...caller, allowed_actions: source, artifact_read_callers: identities };
 
   for (const [name, invoke] of Object.entries(callbacks)) {
     const view = async (input: ActionExecutionContext): Promise<ActionCallContext> => {
@@ -81,6 +82,10 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
     copies = 0;
     const first = await view(scoped), second = await view(scoped), overwritten = await view(scoped);
     assert.ok(Object.keys(first).includes("allowed_actions"), name);
+    assert.equal(Object.hasOwn(first, "artifact_read_callers"), false, `${name}: Host installations are not plugin data`);
+    Reflect.set(first, "artifact_read_callers", []);
+    assert.equal(scoped.artifact_read_callers, identities);
+    assert.equal(scoped.artifact_read_callers.length, 1, `${name}: editing the view cannot remove original authority`);
     assert.equal(copies, 0, `${name} must hand the plugin its view without copying references`);
 
     assert.ok(Reflect.set(overwritten, "allowed_actions", undefined));
@@ -99,6 +104,7 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
     assert.deepEqual(source.map(reference => reference.capability_id), [action.capability_id, binding.function.capability_id]);
 
     const serialized = JSON.parse(JSON.stringify(second));
+    assert.equal(JSON.stringify(serialized).includes("host-only-secret"), false, name);
     assert.deepEqual(serialized.allowed_actions, source.map(({ capability_id }) => ({ capability_id })));
     const expanded = { ...second };
     assert.equal(expanded.allowed_actions, second.allowed_actions);

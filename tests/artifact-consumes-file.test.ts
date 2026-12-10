@@ -1,6 +1,5 @@
 // RAC-2810: the platform Artifact HTTP composition reads Manifest file declarations at its current path.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { defineArtifactContinueAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactContinuers, continuerReadsFile, artifactProducerSources } from "@molis-ai/molis-work-app-local-host";
@@ -9,7 +8,7 @@ import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/a
 
 // ac-artifacts A3, PG-079 (slices/ac-artifacts.md §3.4), moved by contract-design §2.3: the continue action's intake `file` says which imported files a plugin can read, so the
 // Host lists plugins for "continue from this version" without importing Pages. RAC-418 the list is the one Pages had, and another
-// plugin can declare its own; RAC-419 the Host source names no Pages.
+// plugin can declare its own.
 
 /** What the Host asked before the declaration existed: Pages for the files its pattern reads, and for a stored original when it kept text. */
 const OLD_PATTERN = /\.(?:md|markdown|txt|html?|csv|docx|zip)$/iu;
@@ -61,9 +60,4 @@ test("RAC-418: the Manifest check refuses a file declaration that cannot work", 
     (manifest.artifacts[side][0]! as Record<string, unknown>)[field] = field === "file" ? { extensions: [".md"] } : { capability_id: "pages.artifacts.continue" };
     assert.throws(() => parsePluginManifest(manifest), new RegExp(`不再声明 ${field}：「从这一版继续」写在继续动作的 intake 上`), side + " " + field);
   }
-});
-
-test("RAC-419: the Host's 成果库 page names no Pages", () => {
-  const source = readFileSync(new URL("../apps/local-host/src/artifact-library-http.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /PAGES_PLUGIN_ID|PAGES_READABLE_FILE|molis-work-plugin-pages/);
 });

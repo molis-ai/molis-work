@@ -100,15 +100,6 @@ export type MolisWorkWorkspaceDirectoryRecord = ProjectWorkspaceDirectoryRecord;
 export type { AddWorkspaceProjectInput, ChangeDirectoriesInput };
 export type MolisWorkProjectSelection = ProjectSelection;
 
-/**
- * A non-authoritative, host-owned clue that can rank existing projects for a
- * fresh Session. It is never an identity and is never accepted from a Runtime
- * MCP tool argument.
- */
-export type RuntimeProjectSuggestionClueKind = import("@molis-ai/molis-work-contracts/modules/private-work-context").RuntimeProjectSuggestionClueKind;
-
-export type RuntimeProjectSuggestionClue = import("@molis-ai/molis-work-contracts/modules/private-work-context").RuntimeProjectSuggestionClue;
-
 export type MolisWorkProjectSuggestion = import("@molis-ai/molis-work-contracts/modules/private-work-context").MolisWorkProjectSuggestion;
 
 export type MolisWorkRuntimeContextBinding = RuntimeContextBindingRecord;
@@ -417,8 +408,8 @@ export class MolisWorkProjectCatalog {
   getProject(projectId: string): MolisWorkProjectRecord {
     return this.projects.query.getProject(projectId);
   }
-  resolveRuntimeContext(context: RuntimeWorkContext, suggestionClues: readonly RuntimeProjectSuggestionClue[] = []): MolisWorkRuntimeContextResolution {
-    return this.runtimeContexts.commands.resolveRuntimeContext(context, suggestionClues);
+  resolveRuntimeContext(context: RuntimeWorkContext): MolisWorkRuntimeContextResolution {
+    return this.runtimeContexts.commands.resolveRuntimeContext(context);
   }
   rejectRuntimeContextSuggestion(
     input: RejectRuntimeContextSuggestionInput,

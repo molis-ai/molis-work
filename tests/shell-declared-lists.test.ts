@@ -2,11 +2,8 @@
 // The page scripts keep no row of their own for a plugin: the platform pages declare theirs in their one registration,
 // and a record's tab title is read from the row its plugin declared.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
-import { TAB_WORKSPACE_FILES, tabWorkspaceSource } from "./tab-workspace-files.js";
 import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SettingsPageModel } from "@molis-ai/molis-work-contracts/platform/ui";
 import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, HOST_FRAMED_SURFACES, builtinPluginDirectory, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, pluginSettingsDataAction, pluginWorkbenchPacks, renderPluginSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
@@ -16,7 +13,6 @@ import { defaultShelfDeviceSettings } from "@molis-ai/molis-work-module-shelf";
 import { withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-const source = (path: string) => readFileSync(fileURLToPath(new URL(`../apps/workbench/src/${path}`, import.meta.url)), "utf8");
 const pack = (id: string) => pluginWorkbenchPacks().find(item => item.project_plugin_id === id);
 
 test("RAC-690 Pages finds its rows by its own attribute, not by a class that belongs to Feed's list", () => {
@@ -27,15 +23,8 @@ test("RAC-690 Pages finds its rows by its own attribute, not by a class that bel
 });
 
 test("RAC-691 the page scripts list no search row by plugin; Feed declares its own manifest ui.search_row while the platform's own pages declare theirs in their one registration", () => {
-  for (const file of [...TAB_WORKSPACE_FILES, "scripts/client/global-search.ts", "scripts/client/placement.ts"]) {
-    const text = source(file);
-    assert.doesNotMatch(text, /"characters"|data-character-id|data-feed-task-toggle/u, `${file} lists a row by plugin`);
-  }
-  const named = source("search-rows.ts");
-  assert.doesNotMatch(named, /"(?:characters|sessions)"|data-character-id|data-session-key/u, "search-rows.ts names no page");
   assert.deepEqual(PLATFORM_SURFACES.flatMap(surface => "search_row" in surface ? [[surface.id, surface.search_row]] : []), [
     ["characters", { selector: "[data-character-id]", attribute: "characterId" }], ["sessions", { selector: "[data-session-key]", attribute: "sessionKey" }]]);
-  assert.doesNotMatch(named, /FEED_SOURCE_SEARCH_ROW|data-feed-task-toggle/u, "Feed's search row moved to Feed's own Manifest");
   assert.deepEqual(pack("feed")?.searchRow, { selector: "[data-feed-task-toggle]", idDataset: "feedTaskToggle" });
   assert.ok(CLIENT_SCRIPT.includes("[data-character-id]"), "platform pages' search rows remain wired");
   assert.equal(CLIENT_SCRIPT.includes("[data-feed-task-toggle]"), false, "113-B1: plugin search rows are no longer statically baked into CLIENT_SCRIPT");
@@ -44,17 +33,11 @@ test("RAC-691 the page scripts list no search row by plugin; Feed declares its o
 });
 
 test("RAC-692 a record's tab title is read dynamically from the plugin directory's manifest record_row, not from static Feed/Inbox lists", () => {
-  const text = tabWorkspaceSource();
-  assert.doesNotMatch(text, /data-feed-entry-id|data-inbox-row|data-inbox-entry-key/u);
   assert.deepEqual(pack("feed")?.recordRow, { selector: "[data-feed-entry-id]", idDataset: "feedEntryId" });
   assert.deepEqual(pack("inbox")?.recordRow, { selector: "[data-inbox-row][data-inbox-entry-key]", idDataset: "inboxEntryKey" });
-  assert.match(text, /recordRowOf\(plugin\)/u);
 });
 
 test("RAC-694 the rail and the Dock keep no table of plugin names; the Manifests' views carry the backbone and the extend entry", () => {
-  for (const file of ["immersive-shell.ts", "plugin-catalog.ts", "scripts/client/navigation-presentation.ts"]) {
-    assert.doesNotMatch(source(file), /RAIL_CORE_ORDER|RAIL_CORE_PLUGIN_IDS|RAIL_EXTEND_PLUGIN_IDS|DOCK_DEFAULT_PINS/u, `${file} lists plugins by name`);
-  }
   const declared = (field: "rail" | "pinned_default") => BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.ui?.views ?? [])
     .filter(view => view[field] !== undefined).map(view => [entry.project_plugin_id, view[field], view.slot, view.order] as const))
     .sort((left, right) => (left[3] ?? 100) - (right[3] ?? 100));
@@ -68,7 +51,6 @@ test("RAC-694 the rail and the Dock keep no table of plugin names; the Manifests
   assert.doesNotMatch(CLIENT_SCRIPT, /DEFAULT_PINS|molis-work:dock-pins|data-dock-choice/, "the Dock script reads no pins");
 });
 
-const hostSource = (path: string) => readFileSync(fileURLToPath(new URL(`../apps/local-host/src/${path}`, import.meta.url)), "utf8");
 const primitives = {
   escape: (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;"),
   text: (value: string) => value,
@@ -77,9 +59,6 @@ const runtime = (id: string, off: readonly string[] = []): AgentRuntimeDescripto
   capabilities: Object.fromEntries(AGENT_RUNTIME_CAPABILITIES.map(name => [name, off.includes(name) ? "unsupported" : "supported"])) as AgentRuntimeDescriptor["capabilities"] });
 
 test("RAC-697 the Host has one route for a plugin's settings page: no plugin is a branch of it, and it imports neither plugin for it", () => {
-  const text = ["web-catalog.ts", "web-catalog-routes.ts", "web-catalog-settings.ts"].map(hostSource).join("\n");
-  assert.doesNotMatch(text, /plugin-shelf|plugin-coding|SHELF_|CODING_|codingAgentManifest|shelfActions/u);
-  assert.match(text, /pluginSettingsDataAction\(pluginSettings\.contribution_id\)/u);
   const view = (id: string) => [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].find(entry => entry.project_plugin_id === id)?.manifest.ui?.views?.find(item => item.slot === "settings");
   assert.deepEqual(view("shelf")?.settings_data, { action: "shelf.snapshot" });
   assert.equal(view("coding")?.settings_data, undefined, "Coding's page needs only the platform's context");

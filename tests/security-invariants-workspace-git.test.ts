@@ -89,6 +89,10 @@ test("S-53 a writer's work tree holding an initialized submodule is not removed,
   await writeFile(path.join(inner, "inner.txt"), "INNER\n");
   // The Host's status no longer opens the submodule; Git itself refuses to remove a work tree that holds one.
   await assert.rejects(port.remove(created), /submodules cannot be moved or removed/);
+  const approved = port.vcs.writer({ remove_derived: { name: created.worktree_id, discard_changes: true } });
+  await writeFile(path.join(directory, "outer.txt"), "dirty parent\n");
+  assert.ok((await port.removalStatus(created)).includes("outer.txt"));
+  await assert.rejects(port.remove(created, approved, true), /submodules cannot be moved or removed/);
   assert.equal(await readFile(path.join(inner, "inner.txt"), "utf8"), "INNER\n", "the submodule's uncommitted change is still there");
   assert.equal((await port.list()).length, 1);
   assert.deepEqual(await readdir(f.ran), [], "the submodule's filter did not run");

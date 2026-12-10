@@ -282,6 +282,8 @@ export interface SessionRecord {
   readonly execution_state?: "active" | "archived" | null;
   readonly session_id: string;
   readonly title: string;
+  /** Made to take on another session's delegation: the page draws the delegation mark beside the title. */
+  readonly delegated?: boolean;
   readonly runtime_id?: string;
   readonly goal_id?: string | null;
   readonly goal_title?: string;

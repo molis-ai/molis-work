@@ -51,14 +51,14 @@ export function createScheduledOperationManagement(options: {
         const count = listScheduledOperations(db).filter(item => item.id !== run.id && item.pluginId === run.pluginId && item.state !== 'completed').length;
         if (count >= OPERATIONS_PER_INSTALLATION) throw scheduleErrors.job_invalid('这个插件的定时执行已经太多了，先取消一些', undefined, { key: "schedule.error.operation-too-many" });
         saveScheduledOperationOccurrence(db, { ...unknown, state: input.decision === 'retry' ? 'pending' : 'skipped',
-          detail: input.decision === 'retry' ? '已明确选择重试，等待下一次唤醒' : '已明确跳过本次',
+          detail: { code: input.decision === 'retry' ? 'retry_chosen' : 'skip_chosen' },
           startedAt: input.decision === 'retry' ? null : unknown.startedAt, finishedAt: input.decision === 'retry' ? null : now().toISOString(),
           decisions: [...(unknown.decisions ?? []), { decision: input.decision, at: now().toISOString(), previousDetail: unknown.detail }] });
         const occurrences = listScheduledOperationOccurrences(db, run.id), pending = occurrences.find(item => item.state === 'pending');
         const needsReview = occurrences.some(item => item.state === 'unknown');
         const completed = run.repeat === 'none' && occurrences.length > 0 && !pending && !needsReview;
         const next: ScheduledOperation = { ...run, installationId: target.installationId,
-          state: needsReview ? 'needs_review' : completed ? 'completed' : 'enabled', detail: needsReview ? '还有结果未知的调用，请逐次核对' : completed ? '已跳过本次，不再运行' : null };
+          state: needsReview ? 'needs_review' : completed ? 'completed' : 'enabled', detail: needsReview ? { code: 'unknown_remaining' } : completed ? { code: 'skipped_done' } : null };
         saveScheduledOperation(db, next);
         if (needsReview || completed) schedule.setEnabled(job.job_id, false, job.plugin_id);
         else {

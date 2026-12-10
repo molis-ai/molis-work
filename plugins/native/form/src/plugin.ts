@@ -33,7 +33,7 @@ export function createFormPlugin(): PluginDefinition {
     const ports: FormActionPorts = { ...stores,
       promote: (id, caller) => promoteForm(database, artifacts, partition, id, caller),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-      ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal })).text } : {}) };
+      ...(model ? { complete: (prompt, request) => model.complete(prompt, { output: request.output, ...(request.signal ? { signal: request.signal } : {}) }) } : {}) };
     return { kind: "app", sync: syncBindings(context), views: [formUiContribution],
       actions: [...createFormActionHandlers(ports), ...createFormContentHandlers(stores)],
       routes: formRoutes(context) };

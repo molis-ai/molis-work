@@ -24,7 +24,7 @@ import { codingText } from "./words.js";
 import { startCodingObservation } from "./observation-job.js";
 
 export { planContinuesAfterTalk } from "./routes-timeline.js";
-export { codingSessionTitleFrom, DEFAULT_SESSION_TITLE } from "./session-title.js";
+export { DEFAULT_SESSION_TITLE } from "./session-title.js";
 
 export type { CodingModelChoice } from "./models.js";
 

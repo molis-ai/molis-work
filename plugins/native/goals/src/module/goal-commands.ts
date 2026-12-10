@@ -67,7 +67,8 @@ export class GoalCommands {
         type: "goal.created",
         objectType: "goal",
         objectId: goalId,
-        reason: write.reason ?? "创建新 Goal",
+        // A journal reason is someone's own words; Goals' own records leave it empty and are named by their type when read (plugins-10).
+        reason: write.reason ?? "",
         payload: { definition_state: definitionState, decomposition_state: decompositionState },
         at,
       });

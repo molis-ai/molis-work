@@ -50,13 +50,14 @@ const entry: SkillCatalogEntry = {
 };
 const setInput = { scope: "project", install_id: "inst-1", skill_id: "meeting-notes", state: "manual", expected_revision: 3 };
 
-test("the six declarations are complete, version 1, none waits for a model, and they are the ones the design names", () => {
+test("the catalog and import declarations match the design and do not wait for a model", () => {
   assert.deepEqual(inspectActionDeclarations(declared, undefined), []);
   assert.deepEqual(declared.map(definition => `${definition.capability_id}:${definition.operation}:${definition.action.effect}`), [
     "skills.catalog.list:query:read",
     "skills.body.read:query:read",
     "skills.resource.read:query:read",
     "skills.settings.set:command:local_write",
+    "skills.import.directory.select:command:local_write",
     "skills.import.preview:command:local_write",
     "skills.import.confirm:command:local_write",
   ]);
@@ -73,6 +74,17 @@ test("who may call each: the catalog and its reads are the person's, a plugin's 
   assert.deepEqual(offered(agent), reads);
   assert.deepEqual(offered(context("mcp")), []);
   assert.deepEqual(offered(context("workflow")), []);
+});
+
+test("only the person with skill management permission may open the directory picker", async () => {
+  const { service, calls } = serving(() => ({ status: "cancelled" }));
+  const select = reference(skillImportActions.selectDirectory);
+  for (const caller of [context("agent"), context("plugin"), context("mcp"), context("workflow"), context("user", [SKILLS_READ_PERMISSION])]) {
+    await assert.rejects(service.invoke(caller, select, {}), code("actions.forbidden"));
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await service.invoke(person, select, {}), { status: "cancelled" });
+  assert.deepEqual(calls, ["skills.import.directory.select"]);
 });
 
 test("SKC-05: an Agent or a plugin cannot change a state or import, whatever permission it holds; the same input from the person reaches the provider", async () => {

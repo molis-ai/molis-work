@@ -96,7 +96,7 @@ async function createDelegation(coop: Coop, dialog: Dialog, reading: Reading, ev
     const result = await api<{ delivery_unconfirmed?: boolean; session: { title: string } }>("/sessions/" + encodeURIComponent(id) + "/delegations", "POST", { task, ...(title ? { title } : {}), materials });
     dialog.node.close();
     await ports.refreshSessions();
-    status(result.delivery_unconfirmed ? uiText.text("coding.coop.unconfirmed") : uiText.text("coding.coop.created", { title: sessionTitle(result.session.title) }), Boolean(result.delivery_unconfirmed));
+    status(result.delivery_unconfirmed ? uiText.text("coding.coop.unconfirmed") : uiText.text("coding.coop.created", { title: sessionTitle(result.session) }), Boolean(result.delivery_unconfirmed));
     await refresh(coop, reading, true);
   } catch (error) {
     if (!lifetime.alive) return;

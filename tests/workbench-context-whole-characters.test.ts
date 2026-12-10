@@ -13,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 // The Host marks a passage it brings only the beginning of in its own words.
@@ -264,7 +264,7 @@ async function assistantHost(t: { after(fn: () => unknown): void }) {
     handlers: [{ ...pagesDefinition, async handle() { return { saved: true }; } }] });
   const store = new AssistantStore(db);
   const assistant = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   return async (body: Record<string, unknown>) => {
     const placed = await assistant.offers.offerFromPage(body as never, { project_ref: project });
     return { work_id: placed.work_id, card: store.card(placed.work_id, placed.card.card_id) };

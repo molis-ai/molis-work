@@ -14,7 +14,7 @@ import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } from "@molis-ai/molis-work-se
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-owner-permissions.js";
-import { assistantAuthority, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -235,7 +235,7 @@ test("memory is one system.memory provider in the shared directory: the person m
     "the copy's first version is the Assistant's, as its change is");
   assert.ok((await asPerson.invoke(memoryActions.list, {})).items.every(item => !item.text.includes("8812-0365")));
   // The Assistant keeps and reads memories only through its own tools, under its own switches: its gateway never offers these.
-  const assistant = assistantAuthority(host, { work_id: "work-1", session_id: null, project_ref: null } as never, () => new Set());
+  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, project_ref: null } as never, () => new Set());
   const gateway = await (await assistant.actions!("prologue")).discover();
   assert.ok(gateway.length > 0);
   assert.equal(gateway.some(view => view.provider.provider_id === MEMORY_PROVIDER_ID), false);

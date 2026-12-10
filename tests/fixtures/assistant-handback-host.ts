@@ -8,7 +8,7 @@ installHostUiText();
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { reply } from "./fixture-replies.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -44,7 +44,7 @@ const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions
 host.register(adapter);
 const store = new AssistantStore(new DatabaseSync(database));
 const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-  authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+  authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
 const sent = await service.send({ text: "把开头分给子任务起草，做完汇总", request_id: "req-handback-restart" }, { project_ref: { project_id: "board", storage_key: "memory:project" } });
 // The work's round is over once its root waits (the SDK has closed the round's attempt on it): no graph write is left of it.
 const rootWaits = async () => (await adapter.collaboration!.boards!.read(store.get("web-user", sent.work.work_id).taskboard_id!)).find(node => node.node_id === "work")?.state === "waiting";

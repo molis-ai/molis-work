@@ -12,7 +12,7 @@ import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { SEARCH_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/search";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -75,7 +75,7 @@ test("an Assistant round on the real Host finds the capability, searches unopene
   agentHost.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => agentHost,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user")),
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")),
     projectTitle: async () => project.display_name, timeZone: "Asia/Shanghai" }, "web-user");
   try {
     const sent = await service.send({ text: "帮我找一下哪里提到了营业执照", request_id: "req-search-0001" }, { project_ref: reference });

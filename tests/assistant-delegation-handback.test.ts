@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { reply } from "./fixtures/fixture-replies.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -77,7 +77,7 @@ async function fixture(t: TestContext, name: string, children: string[], options
     const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
       authority: async work => {
         if (!work.delegated_by) await hooks.beforeAuthority?.();
-        const refused = options.refuse?.(); if (refused) throw new Error(refused); return assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)); },
+        const refused = options.refuse?.(); if (refused) throw new Error(refused); return assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)); },
       projectTitle: async () => "项目" }, "web-user");
     services.push(service);
     return service;
@@ -284,7 +284,7 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
   host.register(adapter);
   const db = new DatabaseSync(database), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); });
   const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.boards!.read(parent.taskboard_id!);
   const part = await until(async () => (await graph()).find(node => node.parent === "work" && node.state === "succeeded"), "the part's step ended after the restart");

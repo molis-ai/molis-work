@@ -9,11 +9,13 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installHostUiText, pluginImageNamespace, registeredBuiltinText, withConnectorConnections, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance,
-  type PartitionPluginInstance, type PartitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+  type PartitionPluginInstance, type PartitionPluginScope, recordInstallConsent, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./plugin-actions.js";
 import { httpsImageProvider } from "./https-image-provider.js";
+import { runsOutsideSupervisors } from "./outside-supervisors.js";
+import { setServiceSwitch } from "./runtime-grants.js";
 import { createImagesPlugin, imagesManifest, IMAGES_ACTION_PERMISSIONS,
   imagesActions, type ImageJob } from "@molis-ai/molis-work-plugin-images";
 
@@ -47,6 +49,8 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     return options.definition?.(definition) ?? definition;
   };
   const running = new Map<string, Promise<{ store: LocalProjectDatabase; registry: ActionService; instance: PartitionPluginInstance; scope: PartitionPluginScope }>>();
+  /** Each partition's instance counted enabled in the Host's permission service, as its supervisors would (`runsOutsideSupervisors`). */
+  const beside: Array<() => void> = [];
   const partition = (id: string) => {
     let started = running.get(id);
     if (!started) {
@@ -54,9 +58,16 @@ export async function imageRuntimeFixture(t: TestContext, options: {
         mkdirSync(partitionRoot(home, id), { recursive: true });
         const store = new LocalProjectDatabase(join(partitionRoot(home, id), "molis-work.db")), definition = definitionFor();
         const actions = pluginActions(store, id);
-        const ports = { store, ...openProjectVersionStores(store), projectId: id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions };
+        // What Images may use is the Host's permission service's answer, as the product's per-partition Runtime asks it (perm-11b); without a
+        // resident Host (the test binds its own inference) the Runtime answers from its installation.
+        const ports = { store, ...openProjectVersionStores(store), projectId: id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions,
+          ...(inferenceOwner ? { servicePermits: servicePermission(() => inferenceOwner.permissions?.service, id) } : {}) };
         const scope = partitionPluginScope(home, id, imagesManifest.plugin_uuid, installIdentity(definition.manifest));
+        // The person's agreement on the install sheet to the held services Images declares (sending out), kept in the permission service.
+        const permissions = inferenceOwner?.permissions?.service;
+        if (permissions) await recordInstallConsent(permissions, imagesManifest, id, { principal: { kind: "human", entry: "workbench" }, project_id: id });
         const instance = await startPartitionPluginInstance(ports, scope, [{ definition: registerHostCode(definition), localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
+        if (inferenceOwner) beside.push(runsOutsideSupervisors(inferenceOwner, id, instance.platform.runtime));
         return { store, registry: actions.registry, instance, scope };
       })();
       running.set(id, started);
@@ -68,7 +79,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     running.clear();
   };
   t.after(async () => {
-    try { await stopAll(); installs.db.close(); } finally {
+    try { await stopAll(); for (const release of beside.splice(0)) release(); installs.db.close(); } finally {
       try { await inferenceOwner?.close(); } finally { await rm(home, { recursive: true, force: true }); }
     }
   });
@@ -103,6 +114,11 @@ export async function imageRuntimeFixture(t: TestContext, options: {
   const input = { name: "受控生图服务", api_format: "openai-images" as const, base_url: `${provider.origin}/v1`, model: "fixture-image" };
   const scopeOf = (projectId: string) => partitionPluginScope(home, projectId, imagesManifest.plugin_uuid, first.scope.install_id);
   return { home, contexts, calls, provider, supervisor, platform, registry: first.registry, caller, client, input,
+    /** The person switching one of Images' permissions off or back on in a partition, in the Host's permission service (`setServiceSwitch`). */
+    setService: (permission: string, enabled: boolean, projectId = "project-a") => {
+      assert.ok(inferenceOwner?.permissions, "the switch is the resident Host's permission service");
+      return setServiceSwitch(inferenceOwner.permissions.service, imagesManifest.plugin_uuid, projectId, permission, enabled);
+    },
     /** Starts (or returns) the partition's instance, as the Host does when the partition is opened. */
     start: partition,
     /** The partition's Images library file. */

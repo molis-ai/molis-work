@@ -148,9 +148,10 @@ export async function dispatchRuntimePluginRoute(
   if (active.status !== "running") { sendLocalWebJson(response, 503, { error: active.message ?? "插件未能启动" }); return true; }
   const installId = active.install_id;
   return answerPluginRoute({ ...(installId ? { install_id: installId } : {}), router: platform.router(),
-    // A route's own permission is the installation's, read now, whoever calls and whatever else they hold: built in or not, a grant
-    // revoked from this installation closes its routes. What the caller may do through the route is the action layer's to check.
-    granted: () => installId ? platform.runtime.get(installId).grants : [],
+    // A route's own permission is the installation's, asked of the permission service now, whoever calls and whatever else they hold:
+    // built in or not, the person switching it off for this plugin closes its routes. What the caller may do through the route is the
+    // action layer's to check.
+    holds: permission => !!installId && platform.runtime.holds(installId, permission),
     // The plugin whose route this is refuses in its own words: the reader is this installation's running activation, found from the route
     // the Host called, never from what the answer says (`withPluginRefusalWords`).
     words: () => runningPluginText(platform, { plugin_id: pluginId, ...(installId ? { install_id: installId } : {}) })?.reader },
@@ -161,8 +162,8 @@ export async function dispatchRuntimePluginRoute(
 export interface RoutedInstallation {
   readonly install_id?: string;
   readonly router: Pick<PluginRouteRouter, "match" | "dispatch">;
-  /** The installation's grants, read as the route is dispatched. */
-  granted(): readonly string[];
+  /** Whether the installation holds a permission, asked of the permission service as the route is dispatched. */
+  holds(permission: string): boolean;
   words(): PluginTextReader | null | undefined;
 }
 
@@ -198,9 +199,8 @@ export async function answerPluginRoute(target: RoutedInstallation, pluginId: st
       return true;
     }
   }
-  const granted = target.granted();
   const input = { method: request.method ?? "GET", pathname: url.pathname, actor_id: actorId,
-    query: Object.fromEntries(url.searchParams), body, granted, execution: controls.execution };
+    query: Object.fromEntries(url.searchParams), body, holds: (permission: string) => target.holds(permission), execution: controls.execution };
   const stop = () => controls.stop?.();
   const words = () => target.words();
   if (match.stream) return answerPluginRouteStream(response, async emit => {

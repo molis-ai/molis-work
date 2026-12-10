@@ -166,6 +166,7 @@
     "images.permission.images-generate.reason": "新しい画像生成タスクを開始、またはこのパソコンでの待機を停止します",
     "images.permission.images-read.reason": "現在のプロジェクトの画像生成タスク・履歴・生成済み画像を読み取ります",
     "images.permission.model-invoke.reason": "画像生成を明示的に実行したとき、選択した画像生成サービスを呼び出します",
-    "images.permission.storage-private.reason": "画像生成サービスの設定・プロジェクトの生成履歴・画像ファイルをこのパソコンに保存します"
+    "images.permission.storage-private.reason": "画像生成サービスの設定・プロジェクトの生成履歴・画像ファイルをこのパソコンに保存します",
+    "images.service.delete-action": "サービスを削除"
   }
 }

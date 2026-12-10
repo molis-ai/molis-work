@@ -10,6 +10,7 @@ import type {
   AgentSubagentRetrySource,
   AgentSubagentView,
   AgentStartExecution,
+  AgentUsageCoverage,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { applyRunEvent, emptyPrologueStreamState } from "./prologue-stream.js";
 import { subagentConversation } from "./prologue-subagent-conversation.js";
@@ -123,8 +124,10 @@ async function projectSubagentView(
   const latestRunId = attemptRefs[attemptRefs.length - 1]!.id;
   const latestRetrySource = usedAttempts > 1 ? (provenance.attempt_sources?.[latestRunId] ?? "user-requested") : undefined;
   const latestRetryReason = usedAttempts > 1 ? provenance.attempt_reasons?.[latestRunId] : undefined;
-  const usedTokens = latestStream.usage
-    ? (latestStream.usage.tokens.input ?? 0) + (latestStream.usage.tokens.output ?? 0)
+  // A number only when the receipts report input and output in full: an unknown or partial count is never shown as one (PROLOGUE-AI §6).
+  const whole = (coverage: AgentUsageCoverage | undefined) => coverage === "reported" || coverage === "estimated";
+  const usedTokens = latestStream.usage && whole(latestStream.usage.coverage?.input) && whole(latestStream.usage.coverage?.output)
+    ? latestStream.usage.tokens.input + latestStream.usage.tokens.output
     : undefined;
   const effectiveState = attemptSummaries.at(-1)?.state ?? child.state;
   const exhausted = usedAttempts >= maxAttempts && effectiveState !== "running" && effectiveState !== "completed";

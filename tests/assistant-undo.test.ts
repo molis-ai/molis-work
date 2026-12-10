@@ -14,7 +14,7 @@ import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { actionKey, assistantAuthority } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
@@ -91,7 +91,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
       undefined, undefined, undefined, () => store.confirmAlways("web-user")),
     // The person's own actions, for taking a change back by their click.
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
@@ -176,7 +176,7 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
       undefined, undefined, undefined, () => store.confirmAlways("web-user")),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),

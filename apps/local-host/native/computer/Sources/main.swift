@@ -126,7 +126,7 @@ func handle(_ request: [String: Any]) {
             case "observe.screenshot":
                 return try params.capture { try Observe.screenshot(pid: $0.pid, rect: params.rect("rect"), scale: params.optionalDouble("scale") ?? 1, expected: $0) }
             case "observe.ocr":
-                return try params.capture { try Observe.ocr(pid: $0.pid, rect: params.rect("rect"), scale: params.optionalDouble("scale") ?? 2, expected: $0) }
+                return try params.capture { try Observe.ocr(pid: $0.pid, rect: params.rect("rect"), scale: params.optionalDouble("scale") ?? 2, languages: params.optionalStrings("languages") ?? [], expected: $0) }
             case "observe.menus": return try params.capture { try Observe.menus(pid: $0.pid, path: params.optionalStrings("path") ?? []) }
             case "probe.point": return try params.capture { _ in try Observe.probe(params.point("point")) }
             case "focused.field": return try Observe.focusedField(params.originalWindow(), selfPids: Input.selfPids(from: params))

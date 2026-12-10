@@ -7,18 +7,31 @@ import type { SessionIndexStore } from "./prologue-session-index.js";
 
 /**
  * Timed work the runtime keeps across restarts. Its runner is attached once, when the runtime is made; the Host registers
- * what each kind does later, so a task that falls due while the Host is still starting waits for its runner instead of
- * failing.
+ * what each kind does later, so a task that falls due while the Host is still starting waits for its runner, however long,
+ * instead of failing; the queue's own cancellation ends that wait.
  */
 export function createPrologueSchedule() {
   const runners = new Map<string, (task: AgentScheduledTask) => Promise<void>>();
+  /** Due tasks waiting for their kind's runner: told when `handle` registers one (Decision 88 D8: no fixed wait, no timer). */
+  const waiting = new Map<string, Set<() => void>>();
+  const runnerFor = (kind: string, signal: AbortSignal | undefined) => new Promise<(task: AgentScheduledTask) => Promise<void>>((resolve, reject) => {
+    const found = runners.get(kind);
+    if (found) { resolve(found); return; }
+    if (signal?.aborted) { reject(signal.reason); return; }
+    const listeners = waiting.get(kind) ?? new Set<() => void>();
+    waiting.set(kind, listeners);
+    const stop = () => { listeners.delete(ready); if (!listeners.size && waiting.get(kind) === listeners) waiting.delete(kind); signal?.removeEventListener("abort", cancelled); };
+    const ready = () => { const runner = runners.get(kind); if (!runner) return; stop(); resolve(runner); };
+    const cancelled = () => { stop(); reject(signal!.reason); };
+    listeners.add(ready);
+    signal?.addEventListener("abort", cancelled, { once: true });
+  });
   const view = (task: QueuedTask): AgentScheduledTask => ({
     task_id: task.ref.id, key: task.key, session_id: task.sessionRef.id, kind: task.work.kind, payload: { ...task.work.payload },
     due_at: new Date(task.dueAtMs).toISOString(), state: task.state, attempts: task.attempts, runs: task.runs, ...(task.lastFailure ? { last_failure: task.lastFailure } : {}) });
-  const run = async (task: QueuedTask): Promise<void> => {
-    for (let waited = 0; !runners.has(task.work.kind) && waited < 120_000; waited += 500) await new Promise(resolve => setTimeout(resolve, 500));
-    const runner = runners.get(task.work.kind);
-    if (!runner) throw new Error(`没有处理「${task.work.kind}」的执行者`);
+  /** A task that falls due before its kind's runner is registered waits for it until the queue cancels this run (`signal`). */
+  const run = async (task: QueuedTask, signal?: AbortSignal): Promise<void> => {
+    const runner = await runnerFor(task.work.kind, signal);
     await runner(view(task));
   };
   /** The schedule port, once the runtime and the session index exist. */
@@ -41,7 +54,11 @@ export function createPrologueSchedule() {
     },
     find: key => { const task = runtime.queue.find(key); return task ? view(task) : null; },
     list: kind => runtime.queue.list().filter(task => !kind || task.work.kind === kind).map(view),
-    handle: (kind, runner) => { runners.set(kind, runner); return () => { if (runners.get(kind) === runner) runners.delete(kind); }; },
+    handle: (kind, runner) => {
+      runners.set(kind, runner);
+      for (const ready of [...waiting.get(kind) ?? []]) ready();
+      return () => { if (runners.get(kind) === runner) runners.delete(kind); };
+    },
   });
   return { run, port };
 }

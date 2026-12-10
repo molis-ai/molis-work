@@ -139,8 +139,12 @@ export interface AssistantPluginMessage {
   object?: { kind: string; id: string; title?: string; version?: number | string | null };
   /** For suggest/delegate: the request in the person's words. For background: what the page shows now. */
   text?: string;
-  /** Text the request brings along: as with every material, past `CONVERSATION_ATTACHMENT_LIMITS.material_text_chars` the shell keeps its beginning and says so in its title. */
-  materials?: Array<{ title: string; text: string }>;
+  /**
+   * Text the request brings along: as with every material, past `CONVERSATION_ATTACHMENT_LIMITS.material_text_chars` the shell keeps its
+   * beginning and says so in its title. `url`: for a web page, where it came from (http or https), kept as a field so the person can open
+   * it again; the text's own words about it are never read back for it.
+   */
+  materials?: Array<{ title: string; text: string; url?: string }>;
   /** For reply (and to continue a work on delegate): the work it belongs to. */
   work_id?: string;
   /** For suggest, after a real user gesture on the page: an action the page already prepared exactly (the capability and
@@ -256,6 +260,8 @@ export interface AssistantMaterial {
   object?: AssistantObjectRef;
   /** Verbatim text the model may read, bounded. */
   text?: string;
+  /** For a web page brought along: where it came from (an http or https address), stored when it was brought, to open it again. */
+  url?: string;
   /** From unsaved edits: the saved object says something else. */
   draft?: boolean;
 }
@@ -483,9 +489,10 @@ export interface AssistantWorkView {
   jobs?: AssistantBackgroundJob[];
   /**
    * What this work used, as the runtime reported its finished rounds (input plus output tokens; its sub-tasks counted
-   * with it, and a sub-task shows its delegating work's total), and the cap that applies.
+   * with it, and a sub-task shows its delegating work's total), and the cap that applies. `unreported_rounds` of the
+   * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, so it is a floor.
    */
-  usage?: { tokens: number; rounds: number; budget_tokens: number | null; budget_of?: { work_id: string; title: string } };
+  usage?: { tokens: number; rounds: number; unreported_rounds: number; budget_tokens: number | null; budget_of?: { work_id: string; title: string } };
   /** Why the work cannot run now, when it cannot (no model, a busy session…), with one next step. */
   problem?: { message: string; action?: string; action_kind?: AssistantProblemActionKind };
   /**
@@ -625,8 +632,12 @@ export interface AssistantBackgroundJob {
 
 /** What the Assistant's own rounds used today (as the runtime reported them), and the person's daily cap. */
 export interface AssistantUsage {
-  /** Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted. */
-  today: { input: number; output: number; cached_input: number; rounds: number };
+  /**
+   * Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted.
+   * `unreported_rounds` of the `rounds` were not fully reported by the provider, so the sums are a floor, never a 0 in
+   * place of an unknown.
+   */
+  today: { input: number; output: number; cached_input: number; rounds: number; unreported_rounds: number };
   /** Input plus output tokens per day, or null for no cap. */
   daily_tokens: number | null;
 }
@@ -681,8 +692,11 @@ export interface AssistantNotice {
   settings_path?: string;
   /** For a reminder: where the person opens the item (its project, or null for the personal space). */
   open?: { surface: string; id: string; title: string; project_id: string | null };
-  /** Held by one of the person's rules while its condition holds (shown once it no longer does). */
-  held?: { rule_id: string; reason: string };
+  /**
+   * Held by one of the person's rules while its condition holds (shown once it no longer does): which rule, what kind it is, and
+   * how the person put it when they did (`label`); a page names a rule without one by its kind.
+   */
+  held?: { rule_id: string; kind: AssistantRule["kind"]; label?: string };
 }
 
 /**
@@ -697,8 +711,12 @@ export interface AssistantRule {
   except: AssistantNoticeKind[];
   /** When it ends (required for a pause; optional for a quiet rule). */
   until?: string;
-  /** How the person put it, shown back to them. */
-  label: string;
+  /**
+   * How the person put it, when they did (a rule the Assistant added from their words keeps them), shown back to them as its name.
+   * Display only: a rule is told apart by `kind`, never by this. Absent for a rule made from the settings form, which the page
+   * names from `kind`, `surfaces` and `except`.
+   */
+  label?: string;
   enabled: boolean;
   created_at: string;
 }

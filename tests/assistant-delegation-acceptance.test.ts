@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, LocalMcpServer, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, LocalMcpServer, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -78,7 +78,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, undefined, undefined, undefined, undefined, undefined, [], service.delivery(work)),
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, undefined, undefined, undefined, undefined, undefined, [], service.delivery(work)),
     projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { released.resolve(); service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
 
@@ -195,7 +195,7 @@ test("PWA-145 S-assistant-delivery-own-object: in a personal work the requiremen
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, undefined, undefined, undefined, undefined, undefined, [], service.delivery(work)),
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, undefined, undefined, undefined, undefined, undefined, [], service.delivery(work)),
     projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
   const sent = await service.send({ text: "把清单交给子任务", request_id: "req-personal" }, {});

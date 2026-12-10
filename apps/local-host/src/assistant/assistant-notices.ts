@@ -91,7 +91,7 @@ export class AssistantNotices {
       const count = notice.kind === "material" ? open.filter(item => item.kind === "material" && item.work_id === notice.work_id && Date.parse(item.created_at) >= stale).length : 1;
       const shown = count > 1 ? { ...view, additional_count: count - 1 } : view;
       const rule = holdingRule(rules, notice.kind, surface);
-      return [rule ? { ...shown, held: { rule_id: rule.rule_id, reason: rule.label } } : shown];
+      return [rule ? { ...shown, held: { rule_id: rule.rule_id, kind: rule.kind, ...(rule.label ? { label: rule.label } : {}) } } : shown];
     });
   }
 

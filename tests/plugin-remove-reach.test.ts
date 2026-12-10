@@ -5,7 +5,7 @@ import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { assistantAuthority, assistantServiceFor, BUILTIN_PLUGIN_IDS, ensureSystemAgentService, LocalMcpServer, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions, assistantServiceFor, BUILTIN_PLUGIN_IDS, ensureSystemAgentService, LocalMcpServer, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
@@ -158,7 +158,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
   const work = store.create({ actor_id: person.actor_id, title: "Removal verification", origin: null,
     scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference });
   const callAsAgent = async (ref: { capability_id: string; provider_id: string }, args: object) => {
-    const authority = assistantAuthority(home.host, work, () => store.disabledActions(person.actor_id));
+    const authority = assistantRoundActions(home.host, work, () => store.disabledActions(person.actor_id));
     const actions = await authority.actions!("prologue");
     return actions.invoke(ref, args);
   };

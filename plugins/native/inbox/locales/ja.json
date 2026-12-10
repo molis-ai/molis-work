@@ -160,6 +160,18 @@
     "inbox.actions.search-entries.description": "検索インデックスの作成・更新のために Inbox 項目を分割して一覧表示します。読み取り専用です。",
     "inbox.actions.events.title": "Inbox の動き",
     "inbox.actions.events.description": "指定期間内に注目すべき Inbox の動きと開く先を読み取り、ホームやブリーフに表示します。操作は実行しません。",
-    "inbox.project-deletion.data": "Inbox の次の一手ルール設定と処理履歴"
+    "inbox.project-deletion.data": "Inbox の次の一手ルール設定と処理履歴",
+    "inbox.work-event.attached-home": "ホーム",
+    "inbox.work-event.untitled": "対応が必要な項目",
+    "inbox.work-event.source": "ソース",
+    "inbox.work-event.view-source": "ソースを表示",
+    "inbox.work-event.open-item": "項目を開く",
+    "inbox.work-event.view-item": "項目を表示",
+    "inbox.work-event.source-needs-attention": "ソースの対応が必要です",
+    "inbox.work-event.waiting-decision": "あなたの判断を待っています",
+    "inbox.work-event.original-unavailable": "元の項目を今は読み込めません。この記録は残っているので、元の項目で確認できます。",
+    "inbox.work-event.fact-from": "出典",
+    "inbox.work-event.fact-state": "状態",
+    "inbox.work-event.fact-attached": "関連先"
   }
 }

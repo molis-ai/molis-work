@@ -84,7 +84,7 @@ test("Coding 起来时 Agent 服务还没接上：它的状态路由按没人提
       const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
       assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
       const install = platform.supervisor.installation(CODING_PLUGIN_ID)!;
-      const invokeState = () => platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${CODING_PLUGIN_ID}/state`, actor_id: "tester", query: {}, granted: install.grants });
+      const invokeState = () => platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${CODING_PLUGIN_ID}/state`, actor_id: "tester", query: {}, holds: install.holds });
       // Before the Agent service is attached: the first call, to its runtime directory, is the one that fails, as an action nobody provides.
       // Coding has no `ready` gate of its own to answer first, and the Agent actions initialize themselves when called.
       let agentCalls = 0;
@@ -126,7 +126,9 @@ test("装上即授予：声明了 artifact:write 的插件起来时就持有它�
     const report = await platform.start([{ definition: needsWrite }]);
     assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
     assert.deepEqual(report.running, ["beb15c18-4a1a-40a8-91b3-9a11f660e003"], "装上即授予，起得来");
-    assert.deepEqual(platform.supervisor.installation("beb15c18-4a1a-40a8-91b3-9a11f660e003")?.grants, ["artifact:write"], "起来时就持有声明的 artifact:write");
+    const started = platform.runtime.list().find(record => record.plugin_id === "beb15c18-4a1a-40a8-91b3-9a11f660e003");
+    assert.deepEqual(started?.grants, ["artifact:write"], "装上时记下声明的 artifact:write");
+    assert.equal(platform.supervisor.installation("beb15c18-4a1a-40a8-91b3-9a11f660e003")?.holds("artifact:write"), true, "起来时就持有它");
     store.close();
   } finally {
     rmSync(directory, { recursive: true, force: true });

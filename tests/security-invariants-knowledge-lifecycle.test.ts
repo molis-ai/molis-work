@@ -4,7 +4,6 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { setTimeout } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { homeSqlitePath, openKnowledgeCards } from "@molis-ai/molis-work-storage";
 import { knowledgeLocateData } from "@molis-ai/molis-work-service-knowledge";
@@ -161,16 +160,18 @@ for (const stoppedBeforeOrganize of [false, true]) test(stoppedBeforeOrganize
   const logs: HostLogEntry[] = []; t.after(captureHostLog(logs));
   const model = await heldModel(t, home.home, home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog);
   const cards = openKnowledgeCards({ homeDirectory: home.home });
+  const search = home.host.search; assert.ok(search, "the real Host runs project knowledge");
+  const knowledgeSettled = () => search.knowledgeSettled(project.project_id);
   try {
     if (stoppedBeforeOrganize) {
       await platform.runtime.stop(install.install_id);
       model.release(); // A regression must fail its count assertion, not hang on the model stand-in.
       await home.web.get(prefix + "/api/knowledge/overview");
-      // The real Host schedules automatic organizing two seconds after a listing change.
-      await setTimeout(2_300);
+      // The real Host schedules automatic organizing shortly after a listing change: wait until that timer fired and its work ended.
+      await knowledgeSettled();
       assert.deepEqual(model.sent, [], "automatic organizing sends no pre-indexed disabled content");
       await home.web.post(prefix + "/api/knowledge/organize", {});
-      await setTimeout(2_300);
+      await knowledgeSettled();
       assert.deepEqual(model.sent, [], "explicit organizing sends no pre-indexed disabled content");
       assert.ok(!["ready", "failed"].includes(cards.get(project.project_id, subject)?.state ?? "missing"));
       await platform.supervisor.restart(id);

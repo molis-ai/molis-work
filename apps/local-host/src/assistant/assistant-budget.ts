@@ -42,8 +42,16 @@ export class AssistantBudget {
       if (!work?.session_id) continue;
       const view = await adapter.read({ session_id: work.session_id, run_id: round.run_id }).catch(() => null);
       if (!view || !isTerminalAgentPhase(view.phase) || !view.usage) continue;
+      const usage = view.usage;
+      // A count is kept only as far as the receipts say it was reported (PROLOGUE-AI §6): an unknown one is kept as unknown,
+      // never as 0, and a partial one keeps its reported subtotal while the round counts as not fully reported.
+      const reported = (field: "input" | "output" | "cached_input") => {
+        const coverage = usage.coverage?.[field];
+        return !coverage || coverage === "unknown" ? null : usage.tokens[field] ?? null;
+      };
+      const whole = (field: "input" | "output") => usage.coverage?.[field] === "reported" || usage.coverage?.[field] === "estimated";
       this.store.usage.record(this.actorId, { work_id, run_id: round.run_id, ended_at: view.ended_at ?? this.now().toISOString(),
-        input: view.usage.tokens.input ?? 0, output: view.usage.tokens.output ?? 0, cached: view.usage.tokens.cached_input ?? 0 });
+        input: reported("input"), output: reported("output"), cached: reported("cached_input"), complete: whole("input") && whole("output") });
     }
   }
 
@@ -56,7 +64,7 @@ export class AssistantBudget {
     const ids = [owner.work_id, ...this.store.delegatedBy(this.actorId, owner, "any").map(child => child.work_id)];
     await this.settleUsage(ids.flatMap(id => this.store.rounds(id).map(round => ({ work_id: id, round }))));
     const used = this.store.usage.of(this.actorId, ids);
-    return { tokens: used.input + used.output, rounds: used.rounds, budget_tokens: owner.budget_tokens ?? null,
+    return { tokens: used.input + used.output, rounds: used.rounds, unreported_rounds: used.unreported_rounds, budget_tokens: owner.budget_tokens ?? null,
       ...(owner.work_id !== work.work_id ? { budget_of: { work_id: owner.work_id, title: owner.title } } : {}) };
   }
 
@@ -73,7 +81,10 @@ export class AssistantBudget {
     return this.link.read(workId);
   }
 
-  /** A round does not start once today's cap is reached; what already ran stays, and the person is told why. */
+  /**
+   * A round does not start once today's cap is reached; what already ran stays, and the person is told why. Rounds the
+   * provider did not report count only for what they did report: the usage shown says how many those are.
+   */
   async assertBudget(): Promise<void> {
     const usage = await this.usage();
     if (usage.daily_tokens === null) return;

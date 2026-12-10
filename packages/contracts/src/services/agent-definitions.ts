@@ -158,15 +158,12 @@ export interface AgentDefinitionsDiagnostics {
   }>;
 }
 
-/** Most rows one prompt overrides file carries; a longer file is refused whole at preview (specs/capability-pack/contract-design.md §4.9). */
-export const PROMPT_OVERRIDES_FILE_MAX_ROWS = 200;
-
 /** The person's own edits of prompts, never a package and never installed. Also the `prompt_overrides` part of a kit pack file. */
 export interface PromptOverridesFile {
   format: "molis.prompt-overrides";
   format_version: 1;
   exported_at: string;
-  /** At most `PROMPT_OVERRIDES_FILE_MAX_ROWS`. `title` is a reminder only. */
+  /** Every edited prompt, however many, each `body` whole. `title` is a reminder only. */
   overrides: Array<{ owner_id: string; prompt_id: string; title: string; base_version: number; body: string }>;
 }
 

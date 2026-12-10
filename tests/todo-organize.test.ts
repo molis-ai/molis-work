@@ -12,6 +12,11 @@ import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TOD
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+
+/** Todo's words in Chinese for one test; the returned function puts the previous text context back. */
+const inChinese = () => installTextForTest({ locale: "zh", packs: chinesePagePacks("todo") });
 const TODAY = "2026-09-28";
 
 // W2-18-TODO-DATE-01: assertions below exercise extraction, protected-field adoption and owner readback.
@@ -112,6 +117,7 @@ test("W2-18-TODO-DATE-01: a date-only phrase adds no invented clock time; unprot
 });
 
 test("W2-18-TODO-DATE-01: missing or ambiguous date evidence cannot overwrite an existing deadline", async t => {
+  t.after(inChinese()); // the notes on a candidate are Todo's words, read here in Chinese
   for (const phrase of ["周五前", "下次会前", "模型编造的日期"]) {
     let answer = "";
     const f = fixture(t, () => answer);
@@ -136,6 +142,7 @@ test("passages must really be in the material; small spacing and punctuation dif
 });
 
 test("organizing the spec example: BP todo unverified candidates listed and unselected, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
+  t.after(inChinese());
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.agent.invoke(organize.extract, { materials: [MAIL], request: "帮我整理这些材料里需要我做的事" });
   assert.equal(f.prompts.length, 1);
@@ -426,6 +433,7 @@ test("the time a phrase was written comes from the material itself: the chat lin
 });
 
 test("a phrase no rule can read (“这周”) never becomes a due date on the model's word", async t => {
+  t.after(inChinese());
   const f = fixture(t, () => JSON.stringify({ candidates: [{ ref: "c1", kind: "waiting", title: "等阿杰给报价", owner: { who: "阿杰", stated: true },
     due: { date: "2026-09-28", phrase: "这周" }, evidence: [{ material: 1, excerpt: "报价我这周搞定" }] }] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "群聊", text: "[2026-09-28 09:41] 阿杰: 报价我这周搞定" }] });

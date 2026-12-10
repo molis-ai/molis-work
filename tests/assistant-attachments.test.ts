@@ -14,7 +14,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAttachmentImage, assistantAttachments, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -81,7 +81,7 @@ test("B35-R5 a PDF the person brings is kept as a conversation attachment and re
   host.register(adapter);
   const attachments = assistantAttachments(home);
   const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { pages: async () => ["home"], host: async () => host, attachments,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) }, "web-user");
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) }, "web-user");
   try {
     const brief = pdf(["Q4 plan brief", "Weekly sync moves to Wednesday"]);
     const material = await service.materialAccess.readAttachment({ name: "brief.pdf", data: brief.toString("base64") });
@@ -118,7 +118,7 @@ test("a picture the person brings is kept by the platform's attachments and show
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const attachments = assistantAttachments(home);
   const ports = { pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
-    authority: async (work: Parameters<typeof assistantAuthority>[1]) => ({ ...assistantAuthority(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) };
+    authority: async (work: Parameters<typeof assistantRoundActions>[1]) => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) };
   const service = new AssistantService(store, ports, "web-user");
   try {
     const image = png(), bytes = image.toString("base64");

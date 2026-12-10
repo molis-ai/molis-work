@@ -13,7 +13,8 @@ import { LOCAL_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owne
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { matchingActions } from "./local-host-types.js";
-import { actionPermission } from "./permission-host.js";
+import { actionPermission, servicePermission } from "./permission-host.js";
+import { carries } from "./plugin-service-permissions.js";
 import { spaceOf } from "./personal-space.js";
 
 type LocalActionMetadata = ReturnType<MolisWorkLocalHost["inspectActionMetadata"]>[number];
@@ -153,11 +154,15 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     : (inProject(provider) ? projectRecords : homeRecords).get(provider.plugin_install_id);
   // The person's own permissions reach only what the Host registers itself, and over each such provider only what the person holds
   // over that provider (PG-007): a permission held over Characters is not held over another Host action that asks for it. A
-  // provider the Plugin Runtime registered, built in or not, names its installation, and is reached through its grants alone.
+  // provider the Plugin Runtime registered, built in or not, names its installation, and is reached only through what that installation
+  // declares and holds now: for each of its own permissions the permission service's answer (`servicePermission`, the same one the plugin's
+  // own services read, in the space its Runtime runs for), so the person switching one off closes its actions here at once (S-15, C-09); a
+  // platform service it declares is answered at the action's door instead (`carries`: `actions.plugin_permission`, 统筹 12-05 ruling A).
   const scopeMatches = (provider: ActionProvider, scope: "home" | "project") =>
     (!provider.project_id || provider.project_id === reference?.project_id) && (scope === "home" || !!reference);
-  // Consult UnifiedPermissionService for explicit `deny` overrides on a plugin's action/scene (`C-09`, `P1-06`), while preserving
-  // `S-15` installation grant checks (`install.grants.includes`) without legacy `installation_generation` locks.
+  const holds = (provider: ActionProvider, install: PluginInstanceRecord, permission: string) => install.grants.includes(permission)
+    && carries(permission, held => servicePermission(() => host.permissions?.service, provider.project_id ?? null)(install, held));
+  // Consult UnifiedPermissionService for explicit `deny` overrides on a plugin's action/scene (`C-09`, `P1-06`).
   const deniedByPermissions = (provider: ActionProvider, cap: string): boolean => {
     const permissions = host.permissions?.service;
     if (!permissions || !provider.plugin_id) return false;
@@ -180,12 +185,12 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     const install = installOf(view.provider);
     return view.provider.kind === "plugin"
       && !!install && install.plugin_id === view.provider.plugin_id
-      && view.action.permissions.every(permission => install.grants.includes(permission))
+      && view.action.permissions.every(permission => holds(view.provider, install, permission))
       && !deniedByPermissions(view.provider, capability.action(view.capability_id));
   };
   const accepted = catalog.filter(view => accept(view, builtinPermissions));
-  // Scene-only plugins have no action from which to infer their local-user permissions.
-  // Inspect actual registrations using installed grants, then accept only the matching running owner.
+  // Scene-only plugins have no action from which to infer their local-user permissions. Inspect actual registrations using what the
+  // installations declare, then accept only the matching running owner and only what it holds now.
   const candidates = [...new Set([...builtinPermissions, ...[...projectRecords.values(), ...homeRecords.values()].flatMap(row => row.grants)])];
   const scenes = host.inspectSceneMetadata({ ...base, permissions: candidates }, reference);
   signal?.throwIfAborted();
@@ -194,7 +199,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     if (!scopeMatches(view.provider, view.definition.scope) || view.provider.kind !== "plugin"
       || !install || install.plugin_id !== view.provider.plugin_id
       || deniedByPermissions(view.provider, capability.action(`scene:${view.definition.scene_id}`))) return [];
-    return [...view.definition.permissions, ...view.definition.configuration_permissions ?? []].filter(permission => install.grants.includes(permission));
+    return [...view.definition.permissions, ...view.definition.configuration_permissions ?? []].filter(permission => holds(view.provider, install, permission));
   });
   const owner = entry.stage_read;
   owner?.assertCurrent();
@@ -236,7 +241,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
       : host.shelf?.installation(installId) ?? undefined;
     const held = original && installOf(original.provider);
     if (!original || !install || !held || install.state !== "running" || install.plugin_id !== original.provider.plugin_id
-      || !original.action.permissions.every(permission => install.grants.includes(permission))
+      || !original.action.permissions.every(permission => holds(original.provider, install, permission))
       || deniedByPermissions(original.provider, capability.action(original.capability_id))) {
       throw localAuthorityRefused();
     }
@@ -299,7 +304,7 @@ export function bindLocalWebProjectAiActions(host: MolisWorkLocalHost, reference
 /**
  * The person's client for one action a page reads by itself (a plugin's declared stage data, T-133): the same snapshot as
  * `bindLocalWebActions`, narrowed to that action. Its call carries only the permissions the action declares, of those the person's
- * local authority reaches, and reaches no other action; the installation's grants, its generation and its running state are checked
+ * local authority reaches, and reaches no other action; what the installation holds in the permission service, its generation and its running state are checked
  * as for any local call (`validate_authority`, and the dispatcher's own checks).
  */
 export function bindLocalWebAction(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined,

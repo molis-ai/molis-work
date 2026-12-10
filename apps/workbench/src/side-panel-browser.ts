@@ -374,13 +374,14 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
         const capture=(await post('capture',{})).capture;
         const at=globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: capture.captured_at, style: "datetime-with-seconds" } });
         const title=(capture.selection?globalThis.t.text("workbench.side-panel-browser.selection-page"):globalThis.t.text("workbench.side-panel-browser.web-page-2"))+' · '+(capture.title||capture.origin);
-        // Where and when stay whole; only the page's words are cut, to one material's text, and the head says so.
+        // Where and when stay whole; only the page's words are cut, to one material's text, and the head says so. The address also
+        // goes as the material's own url field, which is what the Assistant keeps to open the page again; the head is for the model to read.
         const head=globalThis.t.text("workbench.side-panel-browser.source-url",{url:capture.url})+'\n'+globalThis.t.text("workbench.side-panel-browser.taken-side-panel-browser",{at});
         const note='\n'+globalThis.t.text("workbench.side-panel-browser.page-long-only-its-beginning-was-taken");
         const body=cutWhole(capture.text,Math.max(0,${CONVERSATION_ATTACHMENT_LIMITS.material_text_chars}-head.length-note.length-2));
         const text=head+(capture.truncated||body.length<capture.text.length?note:'')+'\n\n'+body;
         window.dispatchEvent(new CustomEvent('molis:assistant-message',{detail:{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:'browser',title:globalThis.t.text("workbench.side-panel-browser.side-panel-browser")},
-          text:'',materials:[{title,text}]}}));
+          text:'',materials:[{title,text,url:capture.url}]}}));
         say(globalThis.t.text("workbench.side-panel-browser.handed-page-assistant-confirm-above-bar-put-input"));
       }catch(error){fail(error);}
       return;

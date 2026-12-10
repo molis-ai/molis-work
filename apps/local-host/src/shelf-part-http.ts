@@ -115,7 +115,8 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
       const found = await routeProject(prefixed[1]!, pluginId, projectPlugins);
       if (found instanceof ActionError) throw found;
     }, caller, { id: randomUUID() }, pageAuthority);
-    const handled = await answerPluginRoute({ install_id: shelf.record.install_id, router: shelf.router(), granted: () => shelf.record.grants,
+    const handled = await answerPluginRoute({ install_id: shelf.record.install_id, router: shelf.router(),
+      holds: permission => shelf.lifecycle.installation(pluginId)?.holds(permission) === true,
       // Shelf refuses in its own words: the reader is its running activation, never what the answer says (`withPluginRefusalWords`).
       words: () => { const source = shelf.lifecycle.activeInstance?.(pluginId)?.source?.(); return source ? pluginTextReader(source.activation) : null; } },
     pluginId, request, response, url, LOCAL_PERSON_ACTOR_ID, {}, {

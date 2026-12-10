@@ -200,6 +200,8 @@
     "cognia.permission.cognia-write.reason": "导入、新建、修改或删除 Cognia 知识库中的领域、来源、资料和草稿",
     "cognia.permission.directory-read.reason": "只读扫描你明确授权的本地文件夹，用于预览和导入知识资料",
     "cognia.permission.model-invoke.reason": "调用已配置的文字模型，根据选定资料整理知识或回答问题",
-    "cognia.permission.storage-private.reason": "在本地保存你的 Cognia 知识库资料、固定版本和审阅草稿"
+    "cognia.permission.storage-private.reason": "在本地保存你的 Cognia 知识库资料、固定版本和审阅草稿",
+    "cognia.confirm.delete-domain-action": "删除领域",
+    "cognia.confirm.delete-source-action": "删除来源"
   }
 }

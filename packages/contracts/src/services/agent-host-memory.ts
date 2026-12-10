@@ -98,9 +98,9 @@ export interface AgentMemoryRecallFact {
   omitted: Array<{ memory_id: string; version: number }>;
   /** Named, but deleted, switched off or expired by the time the run started. */
   unavailable: string[];
-  /** Retrieved/prepared references are not proof that a Provider received them. Older records may lack these facts. */
-  selected?: Array<{ memory_id: string; version: number }>;
-  retrievals?: Array<{ receipt_id: string; outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled"; error_code?: string;
+  /** Retrieved/prepared references are not proof that a Provider received them. */
+  selected: Array<{ memory_id: string; version: number }>;
+  retrievals: Array<{ receipt_id: string; outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled"; error_code?: string;
     /** Ordered retrieval attempts, including an unavailable/failed primary before an explicitly allowed fallback. */
     attempts?: Array<{ algorithm: string; outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
       fallback_from?: string; error_code?: string }>;
@@ -111,8 +111,8 @@ export interface AgentMemoryRecallFact {
       candidates_exposed: number; complete: boolean;
       /** Measured on this machine: only a Run read while its events are live has it; a saved Run does not keep it (Prologue `serializeEvents`). */
       elapsed_ms?: number } }>;
-  /** Latest disposition of each prepared model call, measured with its complete memory wrapper. */
-  contexts?: Array<{ call_id: string; status: "prepared" | "not-dispatched" | "dispatched-or-unknown" | "response-observed";
+  /** Latest disposition of each prepared model call, measured with its complete memory wrapper; `[]` until a call is prepared. */
+  contexts: Array<{ call_id: string; status: "prepared" | "not-dispatched" | "dispatched-or-unknown" | "response-observed";
     tokens: number; budget_tokens: number; basis: "conservative-estimate" | "provider-reported";
     references: Array<{ receipt_id: string; memory_id: string; version: number }>;
     parts: Array<{ index: number; tokens: number; form: "entry" | "excerpt" | "summary" }> }>;

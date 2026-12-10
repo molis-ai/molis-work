@@ -6,21 +6,21 @@ import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, assertStartable, replacementRecord, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, assertStartable, replacementRecord, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
 import { pluginActionProvider, type PluginRuntimeActions } from "./action-provider.js";
 export { registerPluginOffHere } from "./action-provider.js";
 export { platformRefusal, refusingActivation } from "./plugin-refusal-door.js";
-import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.js";
+import { outsidePluginAction } from "./action-scope.js";
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 import { NativePluginExecutor } from "./native-executor.js";
 import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeVersionDetails, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
 import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded, type PluginServicePermits } from "./activation-context.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-context.js";
-export { requirePluginReadGrant } from "./activation-context.js";
+export { pluginHoldsNow, requirePluginReadGrant } from "./activation-context.js";
 import type { PluginContributionSource } from "./lifecycle.js";
 
 export * from "./public-api.js";
@@ -257,21 +257,10 @@ export class PluginRuntime implements PluginRuntimeApi {
     });
   }
 
-  grant(installId: string, permissions: string[]): PluginLifecycleReceipt {
-    const current = requireInstall(this.repository, installId);
-    assertMutable(current);
-    const definition = requireDefinition(this.definitions, current);
-    const grants = normalizeGrants(definition.manifest, permissions);
-    if (sameStrings(current.grants, grants)) return this.receipt("grant", current, true);
-    if (current.state === "running") {
-      throw pluginErrors.state_invalid("运行中的 Plugin 必须先停止，不能静默改变 grant");
-    }
-    const updated = { ...current, grants, updated_at: this.now() };
-    this.repository.save(updated); advanceReadCheckGeneration();
-    return this.receipt("grant", updated, false);
+  holds(installId: string, permission: string): boolean {
+    const record = this.repository.get(installId);
+    return record !== null && ["installed", "starting", "running"].includes(record.state) && this.permits(record, permission);
   }
-
-
 
   start(installId: string, control?: Parameters<PluginRuntimeApi["start"]>[1]): Promise<PluginLifecycleReceipt> {
     control?.assertCurrent?.();

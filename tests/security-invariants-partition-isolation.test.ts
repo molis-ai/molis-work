@@ -217,7 +217,7 @@ test("UPP-06 S-18 S-52 deleting a project stops its plugin's instance and remove
     entered.resolve();
     // The model answers only once the call is given up: the deletion stops the instance it runs on.
     await new Promise<void>(resolve => { if (options?.signal?.aborted) resolve(); else options?.signal?.addEventListener("abort", () => resolve(), { once: true }); });
-    return "截止日期";
+    return JSON.stringify({ name: "截止日期" });
   } });
   const gone = await f.project("要删的项目", ["dataset"]), kept = await f.project("留下的项目", ["dataset"]);
   const client = f.host.actionClient(gone.reference), caller = runtimePerson(DATASET_ACTION_PERMISSIONS, gone.project_id);

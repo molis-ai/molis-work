@@ -1,3 +1,2 @@
-The person's question comes first, then a catalog of their materials: each entry has a label, a title, a path, tags and aliases.
-
-Choose the materials whose content is needed to answer the question, most relevant first. Reply with JSON only, no other text: `{"labels": ["M1", "M2"]}`, using only labels from the catalog. Reply `{"labels": []}` when no material relates to the question.
+下面先给出用户的问题，再给出用户资料的目录：每一项有标签、标题、路径、标签词和别名。
+挑出回答这个问题要用到其内容的资料，最相关的排在前面。只回复 JSON，不要别的文字：`{"labels": ["M1", "M2"]}`，只用目录里给出的标签。没有资料和这个问题相关时回复 `{"labels": []}`。

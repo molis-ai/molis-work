@@ -1432,7 +1432,8 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   await host.assembly.stopPlugin(todoManifest.plugin_uuid);
   assert.deepEqual(host.assembly.instances(), [], "no plugin instance running before sync arrival");
   const todoInstall = installIdentity(todoManifest);
-  const remindAt = "2026-12-10T09:00:00.000Z";
+  // A future reminder: B2R-03 below re-enables Todo and expects the same reminder to still be due, so it must not be a fixed calendar date that runs out.
+  const remindAt = new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 7 * 86_400_000).toISOString();
   const todoLib = openPartitionPluginLibrary(partitionPluginScope(f.home, a.project_id, todoManifest.plugin_uuid, todoInstall), f.home, todoManifest.databases!.partition!);
   try {
     const db = todoLib.writer;

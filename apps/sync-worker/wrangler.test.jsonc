@@ -11,6 +11,10 @@
   "preview_urls": false,
   "ratelimits": [{"name": "SYNC_RATE_LIMIT", "namespace_id": "471982702", "simple": {"limit": 600, "period": 60}}],
   "routes": [{"pattern": "work.test.molis.ai", "custom_domain": true}],
+  "services": [
+    {"binding": "AuthInternal", "service": "molis-auth-test", "entrypoint": "AuthInternal"},
+    {"binding": "BillingInternal", "service": "molis-billing-test", "entrypoint": "BillingInternal"}
+  ],
   "vars": {
     "BILLING_ORIGIN": "https://billing.test.molis.ai",
     "AUTH_ORIGIN": "https://auth.test.molis.ai",

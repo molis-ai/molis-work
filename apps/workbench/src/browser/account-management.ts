@@ -31,7 +31,7 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
   function profile() {
     discard(); reset("workbench.account-management.profile");
     if(user.avatarUrl) { const image=node('img'); image.src=user.avatarUrl; image.width=72; image.height=72; image.alt=uiText.text("workbench.account-management.current-avatar"); image.referrerPolicy='no-referrer'; form.append(image); }
-    const name=field('workbench.account.display-name','name','text','name'); name.value=user.displayName; name.maxLength=80;
+    const name=field('workbench.account.display-name','name','text','name'); name.value=user.displayName;
     const avatar=field('workbench.account.avatar','avatar','file','off'); avatar.accept='image/png'; avatar.required=false;
     if(user.avatarUrl) button('workbench.account.remove-avatar',()=>perform(async()=>{await request('/profile',{avatarDataUrl:null,expectedVersion:user.version},{'Idempotency-Key':crypto.randomUUID()},'PATCH');await refresh();if(current()){profile();message.textContent=uiText.text("workbench.account-management.profile-saved");}}));
     const submit=button('workbench.account.save-profile',()=>{});submit.type='submit';submit.className='mw-btn mw-btn--primary';

@@ -1,5 +1,5 @@
 /** The agent-host contract (`services/agent-host`): a started run's handle and controls, and what a run and a session show. */
-import type { AgentRunRef, AgentRunPhase, AgentSessionRef } from "./agent-host-runtime.js";
+import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory } from "./agent-host-runtime.js";
 import type { AgentFrozenStart, AgentSessionOwner } from "./agent-host-start.js";
 import type { AgentAnswerControl, AgentPendingQuestion } from "./agent-interaction.js";
 import type { AgentStepBoard } from "./agent-host-session.js";
@@ -205,6 +205,13 @@ export interface AgentRunView {
   awaiting_input: readonly AgentPendingQuestion[];
   /** Content-free reason when the Run stopped, failed or needs reconciliation. */
   stop_reason?: string;
+  /** What kind of end `stop_reason` describes, when the Host knows it from a code or event rather than from words. */
+  stop_category?: AgentStopCategory;
+  /**
+   * The round ended only saying what it would do: the Host held that ending (its review read it as a promise), let it
+   * go on once, and it still called nothing. Set by the Host from the round's facts, never from the reply's words.
+   */
+  ended_without_acting?: true;
   /** What the Run took from memory at its start (references only), when it was given memory. */
   memory_recalled?: AgentMemoryRecallFact;
   /** The steps this Run keeps for itself (the runtime's todo list), the latest list as a whole; absent when it keeps none. */

@@ -93,7 +93,7 @@ test("kanban CSS shares status columns on desktop and stacks groups when the pan
   assert.match(GOAL_CANVAS_STYLES, /\[data-board-view="kanban"\] > \[data-goal-kanban\] \{ display: block;/);
   assert.doesNotMatch(GOAL_CANVAS_STYLES, /@container goal-board \(max-width: 839px\)[\s\S]*\.goal-canvas-shell \.goal-kanban,/);
   assert.match(GOAL_CANVAS_STYLES, /data-board-view="list"/);
-  assert.match(GOAL_CANVAS_STYLES, /grid-template-columns: var\(--tree-width, var\(--immersive-sidebar-width\)\) minmax\(0, 1fr\)/);
+  assert.match(GOAL_CANVAS_STYLES, /grid-template-columns: var\(--tree-width\) minmax\(0, 1fr\)/);
   // D0014/D0015: the longer canonical state gets a shared responsive column; rings remain aligned across rows.
   assert.match(GOAL_CANVAS_STYLES, /grid-template-columns: minmax\(12rem, 1fr\) minmax\(6\.25rem, \.3fr\) 4\.75rem 8\.5rem auto/);
   assert.match(GOAL_CANVAS_STYLES, /body\.immersive-workbench \.goal-canvas-shell \.goal-stage-list \.tree-children/);

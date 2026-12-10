@@ -106,8 +106,10 @@ export type AgentTextMaterial = {
   text: string;
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
-   * Host resolves the effective prompt (user override or localized default) at run start, prepends it ahead of `text`
-   * (taking the first line as `title` when multi-line), and records one prompt use once the run is accepted.
+   * Host resolves the effective prompt (user override or localized default) at run start, prepends it whole ahead of `text`
+   * (the material keeps its own `title`), and records one prompt use once the run is accepted. Prompt and text are never cut:
+   * past one material (`AGENT_TEXT_MATERIAL_CHARS`) they go as several parts in order, `<material_id>.<n>` titled
+   * `<title> (<n>/<count>)`, split only between whole characters.
    */
   instruction_prompt_id?: string;
 } & AgentMaterialSource & AgentMaterialOrigin;

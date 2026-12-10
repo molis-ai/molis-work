@@ -145,7 +145,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     ? "gmail.googleapis.com · gmail.readonly"
     : uiKind === "github"
       ? "api.github.com · notifications"
-      : String(source.config.repository ?? source.config.url ?? source.config.feed_url ?? catalogFeedUrl ?? source.config.query ?? source.account_label ?? source.kind);
+      : String(source.config.repository_input ?? source.config.url ?? source.config.feed_url_input ?? source.config.feed_url ?? catalogFeedUrl ?? source.config.query ?? source.config.channel_input ?? source.account_label ?? source.kind);
   const scope = typeof source.config.scope === "string" && source.config.scope
     ? source.config.scope
     : uiKind === "github" ? uiText.text("feed.stage-ui.notifications-prs-review-requests") : uiKind === "gmail" ? uiText.text("feed.stage-ui.selected-labels-unread-mail") : uiKind === "connector" ? uiText.text("feed.stage-ui.account-inbound-updates") : uiText.text("feed.stage-ui.public-feed-updates");

@@ -29,6 +29,15 @@ test("Coding A2 front matter gives only a description and an argument hint; a br
   assert.equal((at("nul.md", "a\u0000b") as { unreadable?: string }).unreadable, "not-text");
 });
 
+test("Coding A2 the description and argument hint the author wrote are kept whole (decision 91)", () => {
+  const long = `${"写 🟢 描述，".repeat(1_500)}完`;
+  const command = at("long.md", `---\ndescription: ${long}\nargument-hint: ${long}\n---\nDo it.\n`) as { description?: string; argument_hint?: string | null };
+  assert.equal(command.description, long);
+  assert.equal(command.argument_hint, long);
+  const firstLine = `Run ${"every check ".repeat(200)}now`;
+  assert.equal((at("first.md", `${firstLine}\nThen report.`) as { description?: string }).description, firstLine);
+});
+
 test("Coding A2 $ARGUMENTS is replaced as typed, every time; a command that names none gets the words after a blank line", () => {
   assert.equal(fillPromptCommand({ text: "Fix $ARGUMENTS, then test $ARGUMENTS.", takes_arguments: true }, "  src/a.ts \"quoted\"  "), "Fix   src/a.ts \"quoted\"  , then test   src/a.ts \"quoted\"  .");
   assert.equal(fillPromptCommand({ text: "<$ARGUMENTS>/$ARGUMENTS", takes_arguments: true }, " $&\n  line  "), "< $&\n  line  >/ $&\n  line  ");

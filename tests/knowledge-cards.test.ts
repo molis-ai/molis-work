@@ -5,7 +5,7 @@ import test from "node:test";
 import { ActionError, defineSearchEntriesAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece } from "@molis-ai/molis-work-service-knowledge";
+import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, cardFor, cardSeen, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece } from "@molis-ai/molis-work-service-knowledge";
 import { KNOWLEDGE_HOME_TABLES, forgetHomeProject, homeSqlitePath, openKnowledgeCards, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { knowledgeModelWriter } from "../apps/local-host/dist/knowledge-actions.js";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
@@ -229,6 +229,21 @@ test("PMAT-07 a field the person edited is not overwritten when the text changes
   f.manage.edit(owner, { subject: { kind: "page", id: "p1" }, title, brief, keywords });
   const stored = card(f, "p1");
   assert.deepEqual([stored.title, stored.brief, stored.keywords], [title, brief, keywords]);
+  // Decision 91: what the person writes is stored as written: line breaks, inner spacing, emoji and length stay; only the outer blank goes.
+  const typed = `  第一行  两个空格\n\n${"😀 内容\t制表\r\n".repeat(6000)}结尾  `;
+  f.manage.edit(owner, { subject: { kind: "page", id: "p1" }, title: typed, brief: typed, keywords: [typed, "  词  一  ", "词  一"] });
+  const verbatim = card(f, "p1");
+  assert.deepEqual([verbatim.title, verbatim.brief, verbatim.keywords], [typed.trim(), typed.trim(), [typed.trim(), "词  一"]]);
+});
+
+test("decision 91: a card starts from the owner's own title and summary as written, and keeps following them", () => {
+  const typed = `  计划\n\n第二行  两个空格 😀  `;
+  const piece: KnowledgePiece = { subject: { kind: "page", id: "p9" }, source_key: "pages", provider_id: "pages", plugin_id: "pages", plugin_title: "Pages",
+    revision: "1", title: typed, summary: typed, content: "", content_policy: "summary", updated_at: null, open: null };
+  const listed = cardFor("a", piece);
+  assert.deepEqual([listed.state, listed.title, listed.brief], ["listed", typed.trim(), typed.trim()]);
+  const renamed = cardSeen(listed, { ...piece, revision: "2", title: `${typed}又一行\n` });
+  assert.equal(renamed.title, `${typed}又一行`.trim());
 });
 
 for (const change of ["exclude", "remove-source", "summary-only"] as const) {

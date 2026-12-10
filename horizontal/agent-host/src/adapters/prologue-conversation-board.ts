@@ -173,7 +173,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         for (let tries = 0; ; tries++) {
           try {
             await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: mine.id,
-              title: title.slice(0, 120) || "对话", dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+              title: title || "对话", dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
             return;
           } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }
         }
@@ -216,7 +216,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const held = await scopesOf(projectId), before = held[session];
         stillCurrent();
         const title = round.title ?? before?.title;
-        held[session] = { run_id: round.run_id, ...(title ? { title } : {}), task: round.task.slice(0, 200), directory: round.directory, paths: round.paths.slice(0, MAX_PATHS),
+        held[session] = { run_id: round.run_id, ...(title ? { title } : {}), task: round.task, directory: round.directory, paths: round.paths.slice(0, MAX_PATHS),
           touched: before?.directory === round.directory ? before.touched : [] };
         await persist(projectId, held);
       });
@@ -248,12 +248,12 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("要等待的那段对话手上的事已经办完，可以直接开始");
       const ref = await conversation(session), cell = `queue-${randomUUID().slice(0, 12)}`;
       await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: cell,
-        title: `等「${target.title.slice(0, 40)}」办完后再开始：${input.task.split("\n")[0]!.slice(0, 70)}`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+        title: `等「${target.title}」办完后再开始`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
       await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined, human: { kind: "human", id: input.person }, override: true,
-        note: `你决定等「${target.title.slice(0, 40)}」办完后再开始`, atMs: Date.now() });
+        note: `你决定等「${target.title}」办完后再开始`, atMs: Date.now() });
       await serial(projectId, async () => {
         const held = await scopesOf(projectId);
-        held[session] = { task: input.task.slice(0, 200), directory: input.directory, paths: input.paths.slice(0, MAX_PATHS), touched: held[session]?.touched ?? [],
+        held[session] = { task: input.task, directory: input.directory, paths: input.paths.slice(0, MAX_PATHS), touched: held[session]?.touched ?? [],
           queue: { cell, after: input.after } };
         await persist(projectId, held);
       });

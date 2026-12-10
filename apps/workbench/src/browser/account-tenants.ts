@@ -22,7 +22,7 @@ export function openAccountTenants(ui: AccountUi, account: Extract<AccountView, 
       const select = panel.select('workbench.account.current-space', 'accountScope', [['', uiText.text("workbench.account-tenants.personal-space")], ...tenants.map(t => [t.tenantId, t.name + ' · ' + uiText.text(t.status === 'DISABLED' ? "workbench.account-tenants.switched-off" : tenantRoleLabels[t.myRole])] as [string, string])]); select.required = false;
       select.onchange = () => { const tenant = tenants.find(t => t.tenantId === select.value); if (tenant) void perform(() => renderTenantMembers(panel, tenant, account.user.userId)); };
       if(policy.mode==='SELF_SERVICE')button('workbench.account-tenants.create',()=>{
-        panel.begin('workbench.account-tenants.create');const name=ui.field('workbench.account.tenant-name','name','text','organization');name.maxLength=120;
+        panel.begin('workbench.account-tenants.create');const name=ui.field('workbench.account.tenant-name','name','text','organization');
         panel.submit('workbench.account-tenants.create',()=>panel.change('/tenants',{name:name.value.trim()},'workbench.account-tenants.created'));button('common.control.back',()=>perform(load));
       });
       // Authenticated AccountView.issuer has already been checked against the pinned Auth origin.

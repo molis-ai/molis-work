@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GUARDED_TOOL_NAMES, actedThisRound, emptyRoundFacts, endingClaims, hasStructuredWriteClaimSignal, memoryHeld, mentionsInternalIds, noteRoundEvent, sanitizeInternalIds, writesToolCallAsText } from "../horizontal/agent-host/src/adapters/announce-guard.js";
+import { reviewEnding } from "../horizontal/agent-host/src/adapters/ending-review.js";
 
 test("a reply that writes a tool call out as text is recognised; talking about capabilities in words is not", () => {
   // Seen from MiniMax-M3 when asked for buttons: our own call syntax, which the Host can see by itself.
@@ -94,6 +95,20 @@ test("the review's answer is read only for what it was asked: how the ending rea
   // The shape of an earlier draft, or no JSON at all, finds nothing: the ending is let through.
   assert.deepEqual(endingClaims('{"claims":["kept"]}'), []);
   assert.deepEqual(endingClaims("没有发现问题"), []);
+});
+
+// Decision 91: the person's request reaches the review whole, however long.
+test("the ending review is sent the person's request exactly as they asked it", async () => {
+  const sent: string[] = [];
+  const runtime = { sessions: { create: async () => ({
+    startRun: async (input: { messages: Array<{ role: string; text: string }> }) => { sent.push(input.messages.at(-1)!.text); throw new Error("not run in this test"); },
+    archive: async () => {},
+  }) } };
+  const model = { instructions: "Review.", protocol: "anthropic-compatible", endpoint: "http://127.0.0.1:1", model: "fixture", credentialRef: undefined, dispatch: <T>(operation: () => Promise<T>) => operation() };
+  const request = "  第一行\n" + Array.from({ length: 6_000 }, (_, i) => `要做的第${i}件事🟢\n`).join("").padEnd(60_000, "🙂") + "  ";
+  assert.deepEqual(await reviewEnding(runtime as never, model, { reply: "好的。", facts: emptyRoundFacts(), materials: [], request }, new AbortController().signal), []);
+  const fenced = sent[0]!, data = JSON.parse(fenced.slice(fenced.indexOf("{"), fenced.lastIndexOf("}") + 1)) as { request: string };
+  assert.equal(data.request, request);
 });
 
 test("the guards know every tool a business round can be given, the side panel's browser and the runtime's own included", () => {

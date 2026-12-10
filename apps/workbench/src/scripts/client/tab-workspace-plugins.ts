@@ -148,9 +148,12 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     const pane = ops.focused(state);
     const current = () => !state.exclusive && ops.focused(state) === pane && pane.viewPlugin === plugin && !pane.activeTabId;
     let done = false;
+    // Withdraws the ask from the plugin's page as well: a quiet reopen still waiting there must not undo the person's choice.
+    const asking = new AbortController();
     const finish = () => {
       done = true;
       if (cancelRecordJump === finish) cancelRecordJump = null;
+      asking.abort();
     };
     cancelRecordJump = finish;
     const reply = (shown) => {
@@ -162,7 +165,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       else if (stillCurrent) showToast?.(globalThis.t.text("workbench.tab-workspace-plugins.could-not-open-item-try-again-select-list"), true);
     };
     const request = { id: itemId, reason: quiet ? "restore" : "link" };
-    if (!document.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: plugin, request, reply } }))) return;
+    if (!document.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: plugin, request, reply, signal: asking.signal } }))) return;
     finish();
     paneSurface(pane, plugin)?.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
   };

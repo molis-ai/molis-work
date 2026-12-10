@@ -156,7 +156,7 @@ test("RAC-1762 the security list is test:security with its globs expanded over t
 });
 
 // ---- end to end ------------------------------------------------------------------------------------------------------------------
-const SCRIPTS = ["scripts/run-tests/shard.mjs", "scripts/run-tests/strata.mjs", "scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs", "scripts/affected-tests.mjs", "scripts/affected-tests", "scripts/ci-product-subset/plan.mjs", "scripts/ci-linux-probe/select.mjs", "scripts/package-dev-requirements.mjs", "scripts/script-paths.mjs"];
+const SCRIPTS = ["scripts/run-tests/shard.mjs", "scripts/run-tests/strata.mjs", "scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs", "scripts/affected-tests.mjs", "scripts/affected-tests", "scripts/ci-product-subset/plan.mjs", "scripts/ci-linux-probe/select.mjs", "scripts/package-dev-requirements.mjs", "scripts/script-paths.mjs", "scripts/machine-slot.mjs"];
 function scratch() {
   const root = mkdtempSync(path.join(tmpdir(), "molis-test-selection-"));
   directories.push(root);

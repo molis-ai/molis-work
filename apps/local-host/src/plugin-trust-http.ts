@@ -7,7 +7,7 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp, matchesNativePluginPrefix } from "./native-plugin-http.js";
-import { withPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
+import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -59,7 +59,7 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人写或删技能");
         if (route.endsWith("/remove")) {
           const { capability_id } = skillAuthoringActions.remove, entered = await personContext();
-          return { status: 200, body: await withPluginPermissionSettingsEntry(entered, entry =>
+          return { status: 200, body: await pluginPermissionSettingsDoor.enter(entered, null, entry =>
             client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
         }
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, route.endsWith("/save") ? skillAuthoringActions.save : skillAuthoringActions.draft, body) };
@@ -77,7 +77,7 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人恢复或卸载插件");
         const caller = await installCaller();
         const { capability_id } = route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
-        return { status: 200, body: await withPluginPermissionSettingsEntry(caller, entry =>
+        return { status: 200, body: await pluginPermissionSettingsDoor.enter(caller, null, entry =>
           client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
       }
       return null;

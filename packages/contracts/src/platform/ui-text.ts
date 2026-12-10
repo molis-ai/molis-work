@@ -45,7 +45,7 @@ export interface PluginLocalesDeclaration {
   readonly text_prefix?: string;
 }
 
-const TEXT_ARG_SCHEMA: JsonSchema = {
+const TEXT_ARG_SCHEMA = {
   type: "object", required: ["name", "kind"], additionalProperties: false,
   properties: {
     name: { type: "string", minLength: 1 },
@@ -56,13 +56,13 @@ const TEXT_ARG_SCHEMA: JsonSchema = {
     time_zone: { type: "string", minLength: 1 },
     style: { type: "string", enum: [...TEXT_NUMBER_STYLES, ...TEXT_DATE_STYLES] },
   },
-};
+} satisfies JsonSchema;
 
 /**
  * Flat fields, because `JsonSchema` has no union, no map and no least property count: which fields go together is checked in code.
  * An output that names its own `owner` is refused where the platform binds it (`tryOwnedTextRef`). A sandboxed plugin's action output can use it too.
  */
-export const TEXT_REF_SCHEMA: JsonSchema = {
+export const TEXT_REF_SCHEMA = {
   type: "object", required: [], additionalProperties: false,
   properties: {
     key: { type: "string", minLength: 3 },
@@ -70,13 +70,13 @@ export const TEXT_REF_SCHEMA: JsonSchema = {
     fallback: { type: "string" },
     literal: { type: "string" },
   },
-};
+} satisfies JsonSchema;
 
 /** `owner` is optional because a bound `literal` has none. */
-export const OWNED_TEXT_REF_SCHEMA: JsonSchema = {
+export const OWNED_TEXT_REF_SCHEMA = {
   ...TEXT_REF_SCHEMA,
   properties: { ...TEXT_REF_SCHEMA.properties, owner: { type: "string", minLength: 1 } },
-};
+} satisfies JsonSchema;
 
 /** What business code writes as one argument. Spelled out by branch: `Omit<TextArg, "name">` flattens the union, and `{ kind: "number" }` without a value would pass. */
 export type TextArgValue =

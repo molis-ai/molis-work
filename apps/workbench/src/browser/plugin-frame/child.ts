@@ -296,6 +296,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     }
     else if (message.type === "select") { itemTab = message.itemTab; void select(message.detail); }
     else if (message.type === "open-record") records.receive(message);
+    else if (message.type === "open-record-cancel") records.cancel(message);
     else if (message.type === "locate-text") records.locate(message);
     else if (message.type === "collapse") collapsePage(root);
     else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));

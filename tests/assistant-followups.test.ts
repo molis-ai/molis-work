@@ -201,11 +201,13 @@ test("archiving a work puts its timed rounds away: queued times are cancelled, a
     const straggler: AssistantFollowUp = { followup_id: "fu-straggler-1", work_id: workId, label: "漏网的一次", text: "不该运行", repeat: "daily", next_at: new Date(Date.now() + 300).toISOString(),
       time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() };
     store.followUps.save("web-user", straggler);
-    await schedule.enqueue({ key: `fu-${straggler.followup_id}-${Date.parse(straggler.next_at!)}`, session_id: sent.work.session_id ?? store.get("web-user", workId).session_id!, kind: "assistant.follow-up",
+    const stragglerKey = `fu-${straggler.followup_id}-${Date.parse(straggler.next_at!)}`;
+    await schedule.enqueue({ key: stragglerKey, session_id: sent.work.session_id ?? store.get("web-user", workId).session_id!, kind: "assistant.follow-up",
       payload: { followup_id: straggler.followup_id }, due_at: straggler.next_at!, max_attempts: 1 });
     const settled = await until(() => service.followUps.list(workId).find(item => item.followup_id === straggler.followup_id && item.last), "the straggler is decided");
     assert.deepEqual([settled.last!.outcome, settled.enabled, settled.next_at ?? null], ["skipped", false, null]);
-    await new Promise(resolve => setTimeout(resolve, 1800));
+    // The decision is saved last in the run: once the queue holds the task as finished, nothing of it is left to start a round.
+    await until(() => !["queued", "running"].includes(schedule.find(stragglerKey)?.state ?? "queued") || undefined, "the straggler's run has ended");
     assert.equal((await service.read(workId)).rounds.length, 2, "no timed round ran for the archived work");
     assert.equal(requests.length, 2);
   } finally { hold = null; release?.(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }

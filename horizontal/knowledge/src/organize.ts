@@ -263,6 +263,11 @@ export class KnowledgeOrganizer {
     return pass;
   }
 
+  /** Resolves once no pass runs for the project, including a pass a `kick` folded in while it waited. */
+  async idle(projectId: string): Promise<void> {
+    for (let pass = this.running.get(projectId); pass; pass = this.running.get(projectId)) await pass.catch(() => undefined);
+  }
+
   /**
    * Cards for every piece in the catalog; a card whose piece left a completely listed source goes, unless the person edited or
    * kept it back. A source not completely listed now says nothing about what left it, so its cards stay as they are.

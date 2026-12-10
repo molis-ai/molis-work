@@ -2,7 +2,7 @@ import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-
 import type { PluginAppContribution, PluginDefinition, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import {
-  assertContributionMatchesManifest, assertPluginActionCurrent, createActivationContext, currentPluginInvocation, offeredManifest, outsidePluginAction,
+  assertContributionMatchesManifest, assertPluginActionCurrent, createActivationContext, currentPluginInvocation, offeredManifest, onPluginActivationRevoked, outsidePluginAction, pluginActivationOpen,
   pluginActionProvider, pluginLocaleReader, pluginManifestDigest, PluginRouteRouter, resolveActionProviderId, StoppedServiceCalls,
   type PluginActiveInstance, type PluginHostLifecycle, type PluginServicePermits,
 } from "@molis-ai/molis-work-plugin-runtime";
@@ -213,7 +213,17 @@ export class ShelfPart {
       releases.push(this.options.registry.registerProvider(pluginActionProvider(offeredManifest(manifest, contribution), contribution, context, context.provider_id, undefined, {
         record: () => this.installation(record.install_id), live: () => active && this.live(), checkGrant: authorize, ownerActorId: actorId })));
       const source = Object.freeze({ manifest, activation: context });
-      const instance: PluginActiveInstance = { install_id: record.install_id, active: () => active && this.live(), contribution, source: () => active ? source : undefined };
+      const instanceActive = () => active && this.live();
+      // Stopping the Shelf (its own stop, its Home closing) ends this activation first: a watcher hears it then, with no timer.
+      const watch = (stopped: () => void) => {
+        let open = true;
+        const end = onPluginActivationRevoked(context, () => {
+          if (!open || instanceActive() && pluginActivationOpen(context)) return;
+          open = false; end(); stopped();
+        });
+        return () => { if (open) { open = false; end(); } };
+      };
+      const instance: PluginActiveInstance = { install_id: record.install_id, active: instanceActive, watch, contribution, source: () => active ? source : undefined };
       return { context, contribution, instance, release };
     } catch (error) {
       try { release(); } catch (cleanup) { throw new AggregateError([error, cleanup], "置物架启动与服务释放失败"); }

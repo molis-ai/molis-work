@@ -1,6 +1,6 @@
 import { strToU8, zipSync, type Zippable } from "fflate";
 import type { PptRecord } from "./contract.js";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * A real PowerPoint file (Office Open XML) from a saved deck: one 16:9 slide per page with its title, bullets and
@@ -27,25 +27,31 @@ const clean = (value: string): string => value.replace(/[\u0000-\u0008\u000b\u00
 const esc = (value: string): string => escapeHtml(clean(value));
 const hex = (color: string, fallback: string): string => /^#[0-9a-f]{6}$/iu.test(color) ? color.slice(1).toUpperCase() : fallback;
 
+/**
+ * The language the text is marked in (`lang` on a run): the active one, so PowerPoint spell-checks and picks fonts for the language the deck
+ * was written in. Where no language is in scope the attribute is left out and the application decides.
+ */
+const lang = (): string => { const tag = activeUiIntlLocale(); return tag ? ` lang="${esc(tag)}"` : ""; };
+
 function rels(entries: readonly { id: string; type: string; target: string }[]): string {
   return XML + `<Relationships xmlns="${NS.rel}">` + entries.map(entry => `<Relationship Id="${entry.id}" Type="${NS.officeRel}/${entry.type}" Target="${entry.target}"/>`).join("") + "</Relationships>";
 }
 
 const run = (text: string, size: number, color: string, bold = false) =>
-  `<a:r><a:rPr lang="zh-CN" altLang="en-US" sz="${size}"${bold ? ' b="1"' : ""} dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:rPr><a:t>${esc(text)}</a:t></a:r>`;
+  `<a:r><a:rPr${lang()} altLang="en-US" sz="${size}"${bold ? ' b="1"' : ""} dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:rPr><a:t>${esc(text)}</a:t></a:r>`;
 
 function slideXml(deck: Deck, index: number): string {
   const slide = deck.slides[index]!;
   const primary = hex(deck.color_primary, "5E6AD2"), background = hex(deck.color_background, "FCFCFB"), text = hex(deck.color_text, "292A2E");
   const title = slide.title || (index === 0 ? deck.title : "");
   const bullets = slide.bullets.length ? slide.bullets.map(bullet => `<a:p><a:pPr marL="342900" indent="-342900"><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>${run(bullet, 2400, text)}</a:p>`).join("")
-    : index === 0 && deck.description ? `<a:p><a:pPr marL="0" indent="0"><a:buNone/></a:pPr>${run(deck.description, 2400, text)}</a:p>` : `<a:p><a:endParaRPr lang="zh-CN" sz="2400"/></a:p>`;
+    : index === 0 && deck.description ? `<a:p><a:pPr marL="0" indent="0"><a:buNone/></a:pPr>${run(deck.description, 2400, text)}</a:p>` : `<a:p><a:endParaRPr${lang()} sz="2400"/></a:p>`;
   return XML + `<p:sld xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"><p:cSld>`
     + `<p:bg><p:bgPr><a:solidFill><a:srgbClr val="${background}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`
     + `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>`
-    + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Accent"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(W * 0.006)}" cy="${H}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${primary}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="zh-CN"/></a:p></p:txBody></p:sp>`
+    + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Accent"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(W * 0.006)}" cy="${H}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${primary}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${lang()}/></a:p></p:txBody></p:sp>`
     + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Title ${index + 1}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="838200" y="457200"/><a:ext cx="10515600" cy="1143000"/></a:xfrm></p:spPr>`
-    + `<p:txBody><a:bodyPr anchor="b"><a:normAutofit/></a:bodyPr><a:lstStyle/><a:p>${title ? run(title, 4000, text, true) : '<a:endParaRPr lang="zh-CN" sz="4000"/>'}</a:p></p:txBody></p:sp>`
+    + `<p:txBody><a:bodyPr anchor="b"><a:normAutofit/></a:bodyPr><a:lstStyle/><a:p>${title ? run(title, 4000, text, true) : `<a:endParaRPr${lang()} sz="4000"/>`}</a:p></p:txBody></p:sp>`
     + `<p:sp><p:nvSpPr><p:cNvPr id="4" name="Content ${index + 1}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="838200" y="1828800"/><a:ext cx="10515600" cy="4351338"/></a:xfrm></p:spPr>`
     + `<p:txBody><a:bodyPr><a:normAutofit/></a:bodyPr><a:lstStyle/>${bullets}</p:txBody></p:sp>`
     + `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
@@ -53,7 +59,7 @@ function slideXml(deck: Deck, index: number): string {
 
 function notesXml(deck: Deck, index: number): string {
   const notes = deck.slides[index]!.notes;
-  const paragraphs = notes ? notes.split(/\r?\n/u).map(line => `<a:p>${line ? `<a:r><a:rPr lang="zh-CN" dirty="0"/><a:t>${esc(line)}</a:t></a:r>` : '<a:endParaRPr lang="zh-CN"/>'}</a:p>`).join("") : '<a:p><a:endParaRPr lang="zh-CN"/></a:p>';
+  const paragraphs = notes ? notes.split(/\r?\n/u).map(line => `<a:p>${line ? `<a:r><a:rPr${lang()} dirty="0"/><a:t>${esc(line)}</a:t></a:r>` : `<a:endParaRPr${lang()}/>`}</a:p>`).join("") : `<a:p><a:endParaRPr${lang()}/></a:p>`;
   return XML + `<p:notes xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`
     + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>`
     + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`
@@ -75,8 +81,8 @@ function theme(name: string, primary: string, text: string, background: string):
 
 const level = (size: number, bullet: boolean) => `<a:lvl1pPr marL="${bullet ? 342900 : 0}" indent="${bullet ? -342900 : 0}" algn="l" rtl="0">${bullet ? '<a:buFont typeface="Arial"/><a:buChar char="•"/>' : "<a:buNone/>"}<a:defRPr sz="${size}" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr>`;
 const placeholders = (withText: boolean) => `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>`
-  + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="838200" y="457200"/><a:ext cx="10515600" cy="1143000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${withText ? '<p:txBody><a:bodyPr anchor="b"/><a:lstStyle/><a:p><a:endParaRPr lang="zh-CN"/></a:p></p:txBody>' : ""}</p:sp>`
-  + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Content Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="838200" y="1828800"/><a:ext cx="10515600" cy="4351338"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${withText ? '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="zh-CN"/></a:p></p:txBody>' : ""}</p:sp>`
+  + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="838200" y="457200"/><a:ext cx="10515600" cy="1143000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${withText ? `<p:txBody><a:bodyPr anchor="b"/><a:lstStyle/><a:p><a:endParaRPr${lang()}/></a:p></p:txBody>` : ""}</p:sp>`
+  + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Content Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="838200" y="1828800"/><a:ext cx="10515600" cy="4351338"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${withText ? `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${lang()}/></a:p></p:txBody>` : ""}</p:sp>`
   + `</p:spTree>`;
 
 function master(): string {
@@ -93,7 +99,7 @@ function layout(): string {
 function notesMaster(): string {
   return XML + `<p:notesMaster xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`
     + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg" idx="2"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="381000" y="685800"/><a:ext cx="6096000" cy="3429000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln w="12700"><a:solidFill><a:prstClr val="black"/></a:solidFill></a:ln></p:spPr></p:sp>`
-    + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" sz="quarter" idx="3"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="4343400"/><a:ext cx="5486400" cy="4114800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="zh-CN"/></a:p></p:txBody></p:sp>`
+    + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" sz="quarter" idx="3"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="4343400"/><a:ext cx="5486400" cy="4114800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${lang()}/></a:p></p:txBody></p:sp>`
     + `</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>`
     + `<p:notesStyle>${level(1200, false)}</p:notesStyle></p:notesMaster>`;
 }

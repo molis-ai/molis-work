@@ -17,6 +17,7 @@ import { createGithubProvider } from "./services/github/provider.js";
 import { gmailAccountPresentation } from "./services/gmail/account-presentation.js";
 import { createGmailProvider } from "./services/gmail/provider.js";
 import { GMAIL_SCOPE_PRESETS } from "./services/gmail/scope.js";
+import { gmailSays } from "./services/gmail/words.js";
 import { readRssHttpState } from "./services/rss/http-state.js";
 
 const RSS_PLUGIN_UUID = "92a2b080-d770-485a-b695-0bac9e9c0c46";
@@ -74,7 +75,7 @@ function presentRss({ cursor }: SourcePresentationInput): SourcePresentation {
 }
 
 function presentGmail(): SourcePresentation {
-  return { scope_options: GMAIL_SCOPE_PRESETS.map(({ value, label }) => ({ value, label })) };
+  return { scope_options: GMAIL_SCOPE_PRESETS.map(({ value, label_key }) => ({ value, label: gmailSays(label_key) })) };
 }
 
 const UUID_TO_CATALOG_ID = new Map<string, string>(

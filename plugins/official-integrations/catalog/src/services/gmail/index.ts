@@ -9,9 +9,10 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { gmailAccountPresentation } from "./account-presentation.js";
 import { GMAIL_SCOPE_PRESETS } from "./scope.js";
+import { gmailSays } from "./words.js";
 import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
-export const gmailSourcePresentation = (): SourcePresentation => ({ scope_options: GMAIL_SCOPE_PRESETS.map(({ value, label }) => ({ value, label })) });
+export const gmailSourcePresentation = (): SourcePresentation => ({ scope_options: GMAIL_SCOPE_PRESETS.map(({ value, label_key }) => ({ value, label: gmailSays(label_key) })) });
 
 export {
   classifyGmailForbiddenPayload,

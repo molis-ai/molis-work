@@ -53,7 +53,7 @@ for (const fault of ["send-after-flush", "deliver"] as const) test(`delegation $
 test("a known pre-send SDK refusal archives its prepared target and produces no letter", async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); body(await fixture.call("/sessions/A", { configuration }, "PATCH"));
   const create = fixture.adapter.createSession.bind(fixture.adapter);
-  t.mock.method(fixture.adapter, "createSession", async (...args: Parameters<typeof create>) => { if (args[0].title.startsWith("委派：")) throw new Error("target session unavailable before send"); return create(...args); });
+  t.mock.method(fixture.adapter, "createSession", async (...args: Parameters<typeof create>) => { if (args[0].title.includes("Known refusal")) throw new Error("target session unavailable before send"); return create(...args); });
   const result = await fixture.call("/sessions/A/delegations", { title: "Known refusal", task: "Never sent." }); assert.ok(result && result.status >= 400);
   assert.deepEqual(await fixture.adapter.messages!.read(DEMO_PROJECT_ID), []);
   assert.deepEqual(fixture.sessions.list(DEMO_PROJECT_ID).map(record => record.session_id), ["A"], "the unaccepted draft is archived, not an active receiver");
@@ -174,9 +174,10 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
   const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
   body(await fixture.call(evaluation, { action: "accepted", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
-  const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board } }; reference: ArtifactReference }>(await fixture.call(path, {}));
+  const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board; verdicts: Record<string, { status: string }> } }; reference: ArtifactReference }>(await fixture.call(path, {}));
   assert.deepEqual(saved.report.steps.board, board); assert.match(saved.report.body_markdown, /Inserted test/); assert.match(saved.report.body_markdown, /New evidence is recorded/);
-  assert.match(saved.report.body_markdown, /用户已通过此步骤/); assert.doesNotMatch(saved.report.body_markdown, /步骤回报与原计划不一致/);
+  // The report is worded in the reader's language; the verdict it fixes is read from its saved evidence.
+  assert.equal(saved.report.steps.verdicts["user-1"]?.status, "accepted"); assert.equal(Object.hasOwn(saved.report.steps, "unavailable_reason"), false);
   body(await fixture.call(evaluation, { action: "needs-work", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));
   await fixture.reopenSdk(); assert.deepEqual(body(await fixture.call(path)), saved, "fixed report preserves its original graph, verdict, Markdown and version");
 });

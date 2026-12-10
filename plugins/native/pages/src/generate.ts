@@ -2,12 +2,17 @@ import { randomBytes } from "node:crypto";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PAGES_GENERATE_FROM_MATERIALS } from "./prompts.js";
 import type { PagesBody, PagesGenerationRecord } from "./contract.js";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PagesStores } from "./store.js";
 import { pagesErrors } from "./error.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { pagesNodeJSON } from "./schema.js";
+
+/** One of the appendix's words in the asker's language; where no language is in scope, the key, which names it in every language. */
+const appendixWord = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? key;
 
 function isConfigurationChanged(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "actions.configuration_changed";
@@ -58,14 +63,16 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     const output = result.text.trim();
     // However long, the document the model wrote is kept (113-6 ③ C5): only an empty answer has nothing to keep.
     if (!output) throw pagesErrors.invalid("模型返回的文稿是空的");
+    // The appendix after the model's text is Pages' own words, in the language of the person who asked; the materials' titles, labels and
+    // bodies are put in as they are (decision 91).
     const appendix = request.inputs.map((item, index) => {
-      const link = item.url && /^https?:\/\//.test(item.url) ? `\n[打开研究包](${item.url.replaceAll("(", "%28").replaceAll(")", "%29")})` : "";
+      const link = item.url && /^https?:\/\//.test(item.url) ? `\n[${appendixWord("pages.generate.appendix.open-package")}](${item.url.replaceAll("(", "%28").replaceAll(")", "%29")})` : "";
       const page = item.provenance.find(ref => ref.kind === "pages_document" && typeof ref.id === "string" && item.entry_id === `pages:${ref.id}`);
       const back = objectLink(request.project_id, page ? { surface: "pages", id: String(page.id) } : { surface: "inbox", id: item.entry_id });
-      const boundary = item.provenance.some(ref => ref.truncated === true) ? "\n材料范围：已截断的节选，并非完整原文。" : "";
-      return `### 材料 ${index + 1}：${item.title}\n来源：${item.source_label} · 采用版本 ${item.revision}${boundary}${link}\n[${page ? "返回 Pages 原文" : "返回 Inbox 材料"}](${back})\n\n${item.body}`;
+      const boundary = item.provenance.some(ref => ref.truncated === true) ? `\n${appendixWord("pages.generate.appendix.excerpt")}` : "";
+      return `### ${appendixWord("pages.generate.appendix.material", { index: index + 1 })}${item.title}\n${appendixWord("pages.generate.appendix.source", { source: item.source_label, revision: String(item.revision) })}${boundary}${link}\n[${appendixWord(page ? "pages.generate.appendix.back-pages" : "pages.generate.appendix.back-inbox")}](${back})\n\n${item.body}`;
     }).join("\n\n");
-    const markdown = `${output}\n\n---\n\n## 采用材料与原始边界\n\n以下为本次采用的材料快照，正文整理不改变其证据等级。\n\n${appendix}`;
+    const markdown = `${output}\n\n---\n\n## ${appendixWord("pages.generate.appendix.heading")}\n\n${appendixWord("pages.generate.appendix.lead")}\n\n${appendix}`;
     const blocks = blocksFromMarkdown(markdown);
     body = { type: "doc", content: blocks
       ? blocks.map(pagesNodeJSON)

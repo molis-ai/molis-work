@@ -1,4 +1,4 @@
-import { isRecord } from "./json-value.js";
+import { canonicalJsonText, isRecord } from "./json-value.js";
 import {
   DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA,
   WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA,
@@ -56,7 +56,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
-    ...composerSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
+    ...composerSourceDeclarationProblems(key, action, raw.operation, canonicalSchema),
     ...fragmentOfferDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...fileSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...placementDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
@@ -399,6 +399,11 @@ function isCompleteScene(s: Record<string, unknown>): boolean {
 }
 
 // ---- small guards -----------------------------------------------------------------------------------------------------------
+
+/** The same schema written with its keys in another order is the same schema. */
+function canonicalSchema(value: unknown): string {
+  return canonicalJsonText(value)!;
+}
 
 export function isText(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0; }
 export function isId(v: unknown): v is string { return isText(v) && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(v); }

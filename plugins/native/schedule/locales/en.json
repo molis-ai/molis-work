@@ -212,6 +212,8 @@
     "schedule.actions.schedules-cancel.title": "Cancel scheduled action",
     "schedule.actions.schedules-cancel.description": "Cancels a scheduled action created by the current plugin. Other plugins’ jobs or finished one-time runs aren’t affected.",
     "schedule.actions.task-wakeup.title": "Run scheduled conversation task",
+    "schedule.actions.round-report.title": "Report round importance",
+    "schedule.actions.round-report.description": "Record whether this scheduled result needs attention and why.",
     "schedule.actions.task-wakeup.description": "Wakes and runs this project’s scheduled conversation task when due.",
     "schedule.actions.reminder-wakeup.title": "Deliver due reminder",
     "schedule.actions.reminder-wakeup.description": "Delivers a due reminder to your inbox.",

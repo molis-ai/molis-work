@@ -23,7 +23,8 @@ export function pluginReadOnlyCallback<T>(instance: PluginInstance, definition: 
     caller.signal?.throwIfAborted();
     requireSynchronous(caller.assert_authority_current?.(), "可用性读取授权检查必须同步完成");
   };
-  const context = { ...caller, query_only: true as const, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
+  // A read-only callback never carries a round's report binding: only the report command itself may write (S-task-grant-subjects).
+  const context = { ...caller, plugin_round_report: undefined, query_only: true as const, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
     retain_background_authority: undefined, assert_authority_current: check,
     beforeEffect: async () => { throw new ActionError("actions.forbidden", "可用性检查不能执行动作或写入"); } };
   try {
@@ -41,7 +42,8 @@ export async function pluginReadOnlyCallbackAsync<T>(instance: PluginInstance, d
     caller.signal?.throwIfAborted();
     requireSynchronous(caller.assert_authority_current?.(), "可用性读取授权检查必须同步完成");
   };
-  const context = { ...caller, query_only: true as const, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
+  // A read-only callback never carries a round's report binding: only the report command itself may write (S-task-grant-subjects).
+  const context = { ...caller, plugin_round_report: undefined, query_only: true as const, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
     retain_background_authority: undefined, assert_authority_current: check,
     beforeEffect: async () => { throw new ActionError("actions.forbidden", "可用性检查不能执行动作或写入"); } };
   try {

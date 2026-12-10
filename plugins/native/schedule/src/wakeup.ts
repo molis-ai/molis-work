@@ -3,7 +3,7 @@ import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupControl } 
 import { nextDailyLocalDue } from "./calendar.js";
 import { isScheduleJobNotFound } from "./error.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./manifest.js";
-import { parseScheduledAgentReply } from "./reply.js";
+import type { ScheduleRoundReport } from "./background-actions.js";
 import {
   appendScheduleConversationTurn,
   bindScheduleConversationJob,
@@ -23,7 +23,7 @@ export interface ScheduledTaskRunner {
     history: readonly { kind: string; text: string }[];
     /** The object the task is about, named in the round's words. */
     subject?: { kind: string; id: string } | null;
-  }, control?: ScheduleWakeupControl): Promise<{ text: string; important: boolean }>;
+  }, control?: ScheduleWakeupControl): Promise<{ text: string } & ScheduleRoundReport>;
 }
 
 export interface ScheduleJobPort {
@@ -74,17 +74,13 @@ export async function handleScheduleTaskWakeup(
   };
   try {
     assertCurrent();
-    const raw = await runner.run({
+    const { text, important, why } = await runner.run({
       task_id: task.task_id,
       title: task.title,
       instructions: task.instructions,
       history,
       subject: task.subject,
     }, control);
-    const parsed = parseScheduledAgentReply(raw.text);
-    // A round that wrote no body is kept as an empty answer; the page says so in the reader's language (plugins-10).
-    const text = parsed.text;
-    const important = parsed.marked ? parsed.important : raw.important;
     await writeTurn(() => {
       const current = assertCurrent();
       const turn = appendScheduleConversationTurn(db, {
@@ -92,6 +88,7 @@ export async function handleScheduleTaskWakeup(
         kind: "assistant",
         text,
         important,
+        why,
         mark_unread: important && current.notify_important,
       }, now);
       // A one-off task has run its one time; it stops in the same write as its answer unless it was rescheduled to a future time while the round ran.

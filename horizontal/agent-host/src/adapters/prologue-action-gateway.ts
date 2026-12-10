@@ -27,6 +27,8 @@ export function businessChildTools(parentNames: readonly string[], execution: st
 export const DELEGATION_TOOLS = { start: "delegate-work", check: "check-delegated-work", follow: "follow-up-delegated-work", stop: "stop-delegated-work" } as const;
 /** A delegated work's report of what it delivers against its requirements, present only where it was handed some. */
 export const DELIVERY_TOOLS = { report: "report-delivery" } as const;
+/** This tool has exactly one target, fixed by the plugin that started the read-only round. */
+const ROUND_REPORT_TOOL = "report-round";
 /** The person's memory, present only where the caller lets this round form memories. */
 export const MEMORY_TOOLS = { remember: "remember", list: "list-memories", forget: "forget-memory", erase: "erase-from-memory", propose: "suggest-memory" } as const;
 const PACK_ID = "molis-action-gateway";
@@ -36,7 +38,7 @@ const PACK_ID = "molis-action-gateway";
  * speaking and may later fold its old output into "call it again", and neither is right for something that happened.
  * The Runtime lets exactly these run with an allow rule (prologue-node.ts); every capability change still asks.
  */
-export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report,
+export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report, ROUND_REPORT_TOOL,
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.erase, MEMORY_TOOLS.propose];
 function lookupPage(args: Record<string, unknown>): PageRequest {
   if (args.cursor != null && typeof args.cursor !== "string") throw new ActionError("actions.input_invalid", "cursor");
@@ -535,8 +537,17 @@ export function prologueActionGateway(
     }),
   };
   const tools = gatewayToolDefinitions(timeoutMs);
-  // The runtime keeps one declaration per pack and one per tool name, so every session declares the same full set;
-  // what a round may call is its own list of names (and a tool outside it refuses in its executor anyway).
+  const report = gateway.report;
+  if (report) {
+    const { input_schema, description, execution } = report.view.action;
+    const wrapped = input_schema.type !== "object";
+    tools.push({ executor: ROUND_REPORT_TOOL, registration: { name: ROUND_REPORT_TOOL, description: `${report.view.capability_id}: ${description}`,
+      parameters: wrapped ? { type: "object", properties: { input: input_schema }, required: ["input"] } : structuredClone(input_schema),
+      effectKind: "external_send", timeoutMs: Math.min(timeoutMs, execution?.timeout_ms ?? timeoutMs) } });
+    executors[ROUND_REPORT_TOOL] = guarded(async (args, { signal, dispatchWrite }) =>
+      JSON.stringify(await dispatchWrite(ROUND_REPORT_TOOL, () => report.submit(wrapped ? args.input : args, signal))) ?? "null");
+  }
+  // Dynamic tools belong to this session. Its read and change gateway tools still enforce their own role restrictions.
   const all = tools.map(one => one.registration.name);
   const names = all.filter(name => toolOffered(name, gateway));
   const pack: ScenarioPack = { id: PACK_ID, source: { kind: "inline" }, needs: { hostCapabilities: [] },

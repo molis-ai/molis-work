@@ -44,7 +44,7 @@ import { workAuthorityCheck } from "./agent-work-authority.js";
 import { currentNamedSkills, ownSkillSource, roundSkillCatalog } from "./agent-round-skills.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { servicePermission } from "./permission-host.js";
-import { carriedPermissions } from "./plugin-service-permissions.js";
+import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-service-permissions.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
@@ -81,13 +81,20 @@ export interface AgentHostCompositionOptions {
   prologue?: Omit<PrologueNodeAdapterOptions, "app" | "permissions"> & { permissions?: UnifiedPermissionService };
 }
 
+interface PluginRoundReport {
+  reference: ExactActionReference;
+  beforeEffect(): Promise<void>;
+  assertCurrent(): void;
+  accept(output: unknown): void;
+}
+
 export interface AgentHostComposition {
   /**
    * Resolves only this live installation's declarations and the project's verified workspaces. `reads` is a read-only business round (a
-   * task's round, say): its action calls read what the project's enabled parts offer, and nothing else (batch 113 P3a, D-23: a task holds
-   * the space's default, no grant of its own).
+   * task's round, say): its gateway reads what the project's enabled parts offer. An optional report is bound separately to a single
+   * command of the launching installation for the lifetime of its call (2026-12-10).
    */
-  preparePlugin(caller: HostPluginCaller, reads?: boolean): Promise<{ authority: AgentStartAuthority; workspaces: readonly ProjectWorkspaceRef[]; output: ProjectWorkspaceRef | null }>;
+  preparePlugin(caller: HostPluginCaller, reads?: boolean, report?: PluginRoundReport): Promise<{ authority: AgentStartAuthority; workspaces: readonly ProjectWorkspaceRef[]; output: ProjectWorkspaceRef | null }>;
   readonly inference: PrologueInferenceClient;
   readonly savedHistory: Awaited<ReturnType<typeof createPrologueNodeAdapter>>["savedHistory"];
   mcpLibrary(): Promise<AgentMcpLibrary | undefined>;
@@ -224,7 +231,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const reference = await options.projectReference(owner.project_id); await initialize();
     if (prologue?.mcpLibrary) await externalMcp.refresh(reference, "prologue", prologue.mcpLibrary, owner);
   };
-  return { preparePlugin: (caller, reads) => preparePluginAgent(options, caller, reads), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     offSiteRevoked?.();
@@ -297,11 +304,11 @@ function derivedWorktrees(host: Pick<MolisWorkLocalHost, "projectPluginInstalls"
 
 type RoundHost = Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient"> & Partial<Pick<MolisWorkLocalHost, "permissions">>;
 
-/** What a read-only business round sees: the project's read queries only, nothing Home-wide and nothing that writes (batch 113 P3a). */
-function readOnlyHost(host: RoundHost): RoundHost {
+/** Filter the live catalog at discovery, invocation and every authority recheck. */
+function scopedRoundHost(host: RoundHost, accepts: (view: ActionView) => boolean): RoundHost {
   return {
     inspectActions: async (caller, reference) => reference
-      ? (await host.inspectActions(caller, reference)).filter(view => view.operation === "query" && view.action.effect === "read" && view.action.scope === "project")
+      ? (await host.inspectActions(caller, reference)).filter(accepts)
       : [],
     actionClient: (reference, preparePlugins) => host.actionClient(reference, preparePlugins),
     homeActionClient: () => host.homeActionClient(),
@@ -309,13 +316,54 @@ function readOnlyHost(host: RoundHost): RoundHost {
   };
 }
 
-async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, reads?: boolean) {
+/** A project command on the provider's own data. External work can also be declared on a local_write via its services. */
+function isLocalReport(view: Pick<ActionView, "operation" | "action">): boolean {
+  const action = view.action;
+  return view.operation === "command" && action.effect === "local_write" && action.scope === "project" && !action.space && !action.external
+    && action.audiences.includes("agent") && !action.required_actions?.length && !action.required_roles?.length && !action.required_scene
+    && !action.agent_scenario?.review && !action.requires_trusted_decision && action.execution?.cost !== "metered"
+    && action.permissions.every(permission => {
+      const service = hostServiceEffect(permission);
+      return permission === "storage:private" || service === "read"
+        || (service === undefined && permission !== "actions:invoke" && permission !== ACTIONS_DELEGATE_PERMISSION);
+    });
+}
+
+/** The report has its own one-action catalog. The round's ordinary gateway and child rounds cannot use it. */
+async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project: LocalHostProjectReference, actor: ActionCallContext, report: PluginRoundReport) {
+  const ref = report.reference;
+  const source = scopedRoundHost(host, view => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id
+    && view.provider.kind === "plugin" && view.provider.plugin_id === owner.plugin_id && view.provider.plugin_install_id === owner.install_id
+    && view.provider.project_id === project.project_id && isLocalReport(view));
+  const authorize = (signal?: AbortSignal) => authorizeMcpAction(source, { ...actor, signal }, ref, project, report.beforeEffect, report.assertCurrent);
+  const { service, context } = await authorize();
+  const view = await service.discoverOne(context, ref);
+  if (!view) throw new ActionError("actions.forbidden", "报告动作必须是本安装在本项目内获准的本地写入命令");
+  if (!view.availability.available) throw new ActionError(view.availability.code, view.availability.reason);
+  return { view, async submit(input: unknown, signal: AbortSignal) {
+    await report.beforeEffect();
+    const live = await authorize(signal);
+    const output = await live.service.invoke({ ...live.context, plugin_round_report: ref }, ref, input);
+    live.context.assert_authority_current?.(ref);
+    report.accept(output);
+    return output;
+  } };
+}
+
+async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, reads?: boolean, report?: PluginRoundReport) {
   caller.assertActive();
   if (!caller.project_id || !options.projectReference) throw new ActionError("actions.connection_required", "Agent 需要项目连接目录");
+  if (report) {
+    const manifest = caller.declaration.manifest;
+    const declared = manifest.actions?.find(action => action.capability_id === report.reference.capability_id);
+    if (!declared || !isLocalReport(declared) || manifest.local_access?.files || manifest.local_access?.network) {
+      throw new ActionError("actions.forbidden", "报告动作必须是本安装声明的、只写本插件数据的项目命令");
+    }
+  }
   const reference = await options.projectReference(caller.project_id);
   caller.assertActive();
   const authority = await options.localHost.withProject(reference, runtime =>
-    startAuthority(runtime, caller.plugin_id, options, caller, reads));
+    startAuthority(runtime, caller.plugin_id, options, caller, reads, report));
   const workspaces = await workspaceGrants(options, caller.project_id), output = await options.workspaceFor(caller.project_id);
   caller.assertActive();
   return { authority, workspaces, output };
@@ -360,6 +408,7 @@ async function startAuthority(
   options: AgentHostCompositionOptions,
   caller?: HostPluginCaller,
   reads?: boolean,
+  report?: PluginRoundReport,
 ): Promise<AgentStartAuthority> {
   const { localHost, homeDirectory } = options;
   const locale = currentCallLocale(caller) ?? modelRoundLocale(homeDirectory);
@@ -424,7 +473,8 @@ async function startAuthority(
       // (the space's default for reads and ordinary writes, the person's allow for a send or a deletion). A read-only business round (a task's)
       // sees only the project's read queries. The session is the one the Host checked against the Runtime's own record when it started the round,
       // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
-      const source = reads ? readOnlyHost(localHost) : localHost;
+      const source = reads || report ? scopedRoundHost(localHost, view => reads === true && view.operation === "query"
+        && view.action.effect === "read" && view.action.scope === "project") : localHost;
       // `skill_round` is the Host's word about this round (§2.3): the grant resolution gets it, so the round's own reads of `system.skills` need
       // no separate 对外接入 grant, and the handler context gets it only on those calls. A tool call into any other
       // plugin's action never carries it, and nothing in the tool input can set it (S-skill-delegation §2.6). The round's memory scene and
@@ -452,6 +502,9 @@ async function startAuthority(
         return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
       return {
+        ...(report && caller && session ? { bindRoundReport: () => bindRoundReport(localHost, caller, reference,
+          { ...withoutSkillRound(baseCaller()), assert_authority_current: checkSync() },
+          { ...report, beforeEffect: async () => { await checkBefore(); await report.beforeEffect(); } }) } : {}),
         budgetSkills: chars => { autoChars = chars; },
         discover: async () => { const authorized = await current(); return authorized.service.discover(authorized.context); },
         discoverOne: async action => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); },

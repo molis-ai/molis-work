@@ -212,6 +212,8 @@
     "schedule.actions.schedules-cancel.title": "取消定时",
     "schedule.actions.schedules-cancel.description": "取消当前插件创建的定时操作；其他插件的或已完成的一次性操作不会被取消。",
     "schedule.actions.task-wakeup.title": "运行每日对话任务",
+    "schedule.actions.round-report.title": "报告本轮重要性",
+    "schedule.actions.round-report.description": "记录这轮定时任务的结果是否需要及时关注，以及原因。",
     "schedule.actions.task-wakeup.description": "到点唤醒并运行这个项目的定时对话任务。",
     "schedule.actions.reminder-wakeup.title": "投递到期提醒",
     "schedule.actions.reminder-wakeup.description": "把到点的提醒投递到你的收件箱。",

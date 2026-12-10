@@ -21,7 +21,7 @@ export const scheduleAgentManifest: AgentManifest = {
   ],
   prompts: [
     { prompt_id: "schedule-base", version: 2, layer: "base" },
-    { prompt_id: "schedule-reader", version: 2 },
+    { prompt_id: "schedule-reader", version: 3 },
   ],
 };
 
@@ -34,7 +34,7 @@ export const schedulePrompts: readonly AgentPromptText[] = [
   },
   {
     prompt_id: "schedule-reader",
-    version: 2,
+    version: 3,
     ...promptBody("schedule-reader"),
   },
 ];

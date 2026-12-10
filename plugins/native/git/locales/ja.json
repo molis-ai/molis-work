@@ -544,6 +544,8 @@
     "git.review.git-worktree-remove.title": "ワークツリーを削除",
     "git.review.remove-worktree.action": "ワークツリーを削除",
     "git.review.remove-worktree.dirty": "未コミットまたは未追跡の内容（無視されたファイルを含む）があります。承認すると永久に削除されます。コミット済みブランチは残ります。",
-    "git.review.remove-worktree.clean": "ワークツリーのディレクトリを削除し、コミット済みブランチを残します。"
+    "git.review.remove-worktree.clean": "ワークツリーのディレクトリを削除し、コミット済みブランチを残します。",
+    "git.error.worktree-gone": "この独立ワークツリーは存在しないか、このインストールのものではありません",
+    "git.error.worktree-remove-changed": "ワークツリーの内容が変わりました。削除をもう一度確認してください"
   }
 }

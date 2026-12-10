@@ -575,6 +575,8 @@
     "git.review.git-worktree-remove.title": "Remove worktree",
     "git.review.remove-worktree.action": "Remove worktree",
     "git.review.remove-worktree.dirty": "This worktree has uncommitted or untracked content, including ignored files. Approval permanently deletes that content. The committed branch remains.",
-    "git.review.remove-worktree.clean": "Delete the worktree directory and retain the committed branch."
+    "git.review.remove-worktree.clean": "Delete the worktree directory and retain the committed branch.",
+    "git.error.worktree-gone": "This separate worktree no longer exists or doesn't belong to this installation",
+    "git.error.worktree-remove-changed": "The worktree's contents changed; review the removal again"
   }
 }

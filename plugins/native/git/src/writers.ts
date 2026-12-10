@@ -73,12 +73,12 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: { works
   const { client } = await platform.writableFolder(input.workspace_id);
   const port = createGitWorktreePort(client, input.workspace_id);
   const tree = (await port.list()).find(row => row.worktree_id === input.worktree_id);
-  if (!tree) throw gitWriterErrors.workspace_unavailable("这个独立工作树已不存在或不属于当前安装");
+  if (!tree) throw gitRefusal("git.error.worktree-gone", undefined, gitWriterErrors.workspace_unavailable);
   const status = await port.removalStatus(tree);
   const check = async (given?: PluginVcsClient) => {
     const current = await platform.writableFolder(input.workspace_id, given);
     const now = createGitWorktreePort(current.client, input.workspace_id);
-    if (await now.removalStatus(tree) !== status) throw gitWriterErrors.changed("工作树内容状态已改变，请重新审查移除操作");
+    if (await now.removalStatus(tree) !== status) throw gitRefusal("git.error.worktree-remove-changed", undefined, gitWriterErrors.changed);
   };
   await beforeWrite();
   const ticket = await platform.reviews().prepare({ kind: "git-worktree-remove", operation_id: input.operation_id, workspace_id: input.workspace_id,
@@ -89,7 +89,7 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: { works
         ...(status ? [{ label_text: gitText("git.review.field.uncommitted"), value: status.replaceAll("\0", "\n") }] : [])] } }, {
     check: ({ vcs }) => check(vcs),
     async execute({ vcs }) {
-      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
       await check(vcs);
       await createGitWorktreePort(vcs, input.workspace_id).remove(vcs, tree, Boolean(status));
     },

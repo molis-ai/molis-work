@@ -494,6 +494,8 @@
     "git.review.git-worktree-remove.title": "移除独立工作树",
     "git.review.remove-worktree.action": "移除工作树",
     "git.review.remove-worktree.dirty": "这个工作树有未提交或未跟踪的内容（包括忽略的文件）。批准后这些内容将永久删除；已提交分支保留。",
-    "git.review.remove-worktree.clean": "删除工作树目录，保留已提交分支。"
+    "git.review.remove-worktree.clean": "删除工作树目录，保留已提交分支。",
+    "git.error.worktree-gone": "这个独立工作树已不存在或不属于当前安装",
+    "git.error.worktree-remove-changed": "工作树内容状态已改变，请重新审查移除操作"
   }
 }

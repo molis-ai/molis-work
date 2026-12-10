@@ -89,7 +89,8 @@ export class GoalEventConfiguration {
         kind: "configuration",
         type_id: null,
         type_version: null,
-        title: addedTypes.length === 1 ? `新增记录方式：${addedTypes[0]!.name}` : "更新当前 Goal 的事件配置",
+        // Named from what it registered when read, in the reader's language (`event-title.ts`, plugins-10).
+        title: "",
         payload,
         actor_id: input.actor_id,
         actor_kind: actorKind,

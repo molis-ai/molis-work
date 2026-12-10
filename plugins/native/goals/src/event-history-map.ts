@@ -2,6 +2,7 @@ import type { GoalEventTimelineItem, GoalEventTimelinePage, GoalHistoryLane } fr
 import type { GoalsDecisionEvent } from "./decision-view.js";
 import type { BoardSnapshot } from "./goal-entry-contract.js";
 import { GOALS_RELATION_LABELS } from "./relation-presentation.js";
+import { shownTitle } from "./event-title.js";
 
 const NEW_WORK_JOURNAL_PREFIXES = ["goal.event_config.", "goal.work_event.", "goal.event_state."] as const;
 
@@ -54,7 +55,8 @@ export function indexItemFromTimeline(item: GoalEventTimelineItem): GoalHistoryI
     event_id: item.event_id,
     journal_seq: item.journal_seq,
     received_at: item.received_at,
-    title: item.title,
+    // A record Goals wrote is named here, in the reader's language, from its heading code (plugins-10).
+    title: shownTitle(item.title, item.heading),
     type_label: workTypeLabel(item),
     ...(typeKey ? { type_key: typeKey } : {}),
     lane: item.lane ?? workLane(item),

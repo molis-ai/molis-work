@@ -2,6 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalEventAcknowledgementBy, GoalEventAcknowledgementCategory, GoalEventAcknowledgementTreatment, GoalEventSystemPayload } from "./contract/goals.js";
 import { RUNTIME_DISPLAY_NAMES } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { GoalsDocumentUiPrimitives } from "./document-ui-model.js";
+import { acknowledgementReferenceTitle } from "./event-title.js";
 
 type Acknowledgement = Extract<GoalEventSystemPayload, { operation: "input_acknowledged" }>;
 type Translate = GoalsDocumentUiPrimitives["translate"];
@@ -38,7 +39,7 @@ export function renderAcknowledgementBody(
     who: whoRead(payload.by, context.actorId, readText),
     cursor: String(payload.read_cursor),
     what: whatRead(payload.reference.category, context.acknowledgedActorKind === "user", readText),
-    title: payload.reference.title,
+    title: acknowledgementReferenceTitle(payload.reference),
   });
   const treatment = uiText.text("goals.event-acknowledgement-body.how-will-be-handled-treatment", {
     treatment: uiText.text(TREATMENT_WORDS[payload.treatment]),

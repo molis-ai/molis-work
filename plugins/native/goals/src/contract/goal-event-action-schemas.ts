@@ -1,7 +1,7 @@
 import { nullableSchema as nullable, arraySchema as array, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernStatuses, GOAL_CONCERN_CITED_SUBJECT_LIMIT, goalEventDecisionEffectKinds, goalEventDecisionPurposes,
-  goalEventDecisionRequestStatuses, goalEventFieldFormats, goalEventSemanticFamilies,
+  goalEventDecisionRequestStatuses, goalEventFieldFormats, goalEventHeadingCodes, goalEventReopenCauses, goalEventSemanticFamilies,
   goalEventTrustedAuthoritySources, goalEventTypeSourceKinds, goalEventWorkStatuses,
   goalIntentSourceKinds, goalDecisionMethods, goalDecompositionReviewStatuses } from "./goals.js";
 
@@ -90,14 +90,16 @@ const systemPayload: ActionSchema = { anyOf: [
   operation("decision_cited", { decision_id: text, scope }),
   operation("agreement_set", { outcome: text, version: count, config_version: count, change }),
   operation("closure_submitted", { ...closureFields, config_version: count, agreement_version: count }),
-  operation("completion_reopened", { requirement_ids: strings, reason: text, previous_work_status: workStatus }),
+  operation("completion_reopened", { cause: enumeration(goalEventReopenCauses), requirement_ids: strings, reason: text, previous_work_status: workStatus }),
   operation("work_resumed", { reason: text, previous_work_status: workStatus }),
   operation("event_owner_continued", { previous_fulfillment: enumeration(["unmet", "satisfied"]), reopened: boolean, previous_work_status: nullable(workStatus) }),
   operation("observation_note", { body: text }), operation("intent_created", { source_kind: enumeration(goalIntentSourceKinds) }),
   operation("input_acknowledged", { reference: acknowledgementReference, treatment: enumeration(goalEventAcknowledgementTreatments),
     note: text, read_cursor: count, by: acknowledgementBy }),
 ] };
-const eventBase = { event_id: text, project_id: text, goal_id: text, title: text, actor_id: text, actor_kind: actorKind, received_at: text,
+// What a record Goals wrote about an operation is called: a code and the one piece of author words it quotes (plugins-10).
+const heading = nullable(object({ code: enumeration(goalEventHeadingCodes), words: text }, ["code"]));
+const eventBase = { event_id: text, project_id: text, goal_id: text, title: text, heading, actor_id: text, actor_kind: actorKind, received_at: text,
   journal_seq: count, config_version: maybeCount };
 export const goalReportEventSchema = object({ ...eventBase, kind: { const: "report" }, type: nullable(eventType), payload: { type: "object", additionalProperties: text } });
 // Always one event object, so tools return it as is rather than under `result`.
@@ -109,7 +111,7 @@ export const goalEventSchema: ActionSchema = { type: "object", anyOf: [
 export const goalEventPageSchema = object({ events: array(goalEventSchema), next_cursor: maybeCount, observed_event_cursor: count });
 const timelineFields = { event_id: text, journal_seq: count, received_at: text, title: text, kind: enumeration(["configuration", "report", "system"]),
   type_id: maybeText, type_name: maybeText, semantic_family: nullable(enumeration(goalEventSemanticFamilies)), actor_id: text, actor_kind: actorKind };
-export const goalTimelineSchema = object({ items: array(object({ ...timelineFields, system_operation: maybeText, lane: enumeration(["result", "decision", "problem", "other"]) },
+export const goalTimelineSchema = object({ items: array(object({ ...timelineFields, heading, system_operation: maybeText, lane: enumeration(["result", "decision", "problem", "other"]) },
   Object.keys(timelineFields))), next_cursor: maybeCount, observed_event_cursor: count });
 export const goalDirectoryItemSchema = object({ goal_id: text, title: text, work_status: workStatus, completion_effect: boolean, can_record: boolean, next_hint: text,
   pending_decision_count: count, blocking_concern_count: count, updated_at: text });

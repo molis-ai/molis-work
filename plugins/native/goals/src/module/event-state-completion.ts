@@ -160,16 +160,17 @@ export function reopenCompletion(
   actorId: string,
   actorKind: "user" | "runtime" | null,
   requirementIds: string[],
-  reason: string,
 ): void {
   const previous = records.owner.workStatus(goal.goal_id);
   const at = context.now().toISOString();
-  records.outcomes.supersedeAppliedClosures(goal.goal_id, reason);
+  // Why is the cause, put into words when read (`goals.event-reason.decision-rejected`); no sentence of Goals' own is stored (plugins-10).
+  records.outcomes.supersedeAppliedClosures(goal.goal_id, null);
   syncClosedState(records, goal, "open", at);
-  core.insertSystem(goal, actorId, actorKind, "相关事实使完成效果不再成立", {
+  core.insertSystem(goal, actorId, actorKind, {
     operation: "completion_reopened",
+    cause: "decision_rejected",
     requirement_ids: requirementIds,
-    reason,
+    reason: "",
     previous_work_status: previous,
   });
 }

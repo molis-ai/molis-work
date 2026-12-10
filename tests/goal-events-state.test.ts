@@ -11,6 +11,12 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalEventTypeDefinitionInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import { readFileSync } from "node:fs";
+import { goalsManifest, mergeGoalHistoryItems } from "@molis-ai/molis-work-plugin-goals";
+import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+
+const packMessages = (locale: string): Record<string, string> =>
+  (JSON.parse(readFileSync(join(import.meta.dirname, `../plugins/native/goals/locales/${locale}.json`), "utf8")) as { messages: Record<string, string> }).messages;
 
 const BOARD = "board-state";
 
@@ -795,6 +801,53 @@ test("complete then cancel then resume stays consistent; invalid kind has no wri
     assert.equal((bad as { code: string }).code, "goals.event_closure.invalid_kind");
     assert.equal(data.app.goalEvents.listEvents(BOARD, invalid.goal.goal_id, { limit: 100 }).events.length, before);
     assert.equal(data.app.goalEvents.readState(BOARD, invalid.goal.goal_id).work_status, "open");
+  } finally {
+    close(data);
+  }
+});
+
+test("plugins-10 Goals' own records keep no sentence of Goals': they are named when read, in the reader's language, and its refusals name their words", () => {
+  installHostUiText();
+  const data = fixture();
+  const words = registeredBuiltinText(goalsManifest);
+  assert.ok(words);
+  const read = <T>(locale: string, operation: () => T): T => runWithLocale(locale, () => runWithRegisteredText(words, operation));
+  try {
+    const created = data.app.goalEvents.createIntent({
+      project_id: BOARD, title: "读出时命名", outcome: "可回读", actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "intent-named",
+    });
+    const goalId = created.goal.goal_id;
+    configure(data.app, goalId, "cfg-named", { new_requirements: [{ requirement_id: "named-req", statement: "可回读" }] });
+    data.app.goalEvents.submitClosure({
+      project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "cancel-named",
+      kind: "cancel", reason: "用户取消本次目标", ...versions(data.app, goalId),
+    });
+    const stored = data.store.db.prepare("SELECT kind, title FROM goal_work_events WHERE goal_id = ? AND kind != 'report' ORDER BY journal_seq").all(goalId) as { kind: string; title: string }[];
+    assert.ok(stored.length >= 3);
+    assert.deepEqual(stored.map(row => row.title), stored.map(() => ""), "no record Goals wrote about an operation stores a sentence");
+    const timeline = data.app.goalEvents.listLatestTimeline(BOARD, goalId, { limit: 100 }).items.filter(item => item.kind !== "report").reverse();
+    assert.deepEqual(timeline.map(item => item.heading), [{ code: "intent_created" }, { code: "record_type_added", words: "交付" }, { code: "goal_cancelled" }],
+      "a record Goals wrote is a heading code and the author's words it quotes");
+    const titles = (locale: string) => read(locale, () => mergeGoalHistoryItems({ work: { items: timeline, observed_event_cursor: 0 }, journal: [] })
+      .sort((a, b) => a.journal_seq - b.journal_seq).map(item => item.title));
+    assert.deepEqual(titles("zh"), ["保存原始意图", "新增记录方式：交付", "取消当前 Goal"]);
+    assert.deepEqual(titles("en"), ["Saved the original intent", "Added a record type: 交付", "Cancelled this Goal"]);
+    assert.deepEqual(titles("ja"), ["元の意図を保存", "記録方式を追加：交付", "この Goal をキャンセル"]);
+
+    const resumed = attempt(() => data.app.goalEvents.resumeWork({
+      project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "resume-cancelled", reason: "",
+    }));
+    assert.equal(resumed.accepted, true, "a cancelled Goal continues");
+    let failure: unknown;
+    try {
+      data.app.goalEvents.resumeWork({ project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "resume-open", reason: "" });
+    } catch (error) { failure = error; }
+    assert.ok(failure instanceof ActionError);
+    assert.equal(failure.code, "goals.event_resume.already_open");
+    assert.equal(failure.text_key, "goals.error.event-resume.already-open");
+    for (const locale of ["zh", "en", "ja"]) {
+      assert.ok(Object.hasOwn(packMessages(locale), failure.text_key!), `${locale} names the refusal`);
+    }
   } finally {
     close(data);
   }

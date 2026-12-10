@@ -62,6 +62,9 @@ export const goalEventSystemOperations = [
   "input_acknowledged",
 ] as const;
 export type GoalEventSystemOperation = (typeof goalEventSystemOperations)[number];
+/** Why a completed Goal was opened again: the person continued it, or a later decision of theirs rejected what completed it. */
+export const goalEventReopenCauses = ["resumed", "decision_rejected"] as const;
+export type GoalEventReopenCause = (typeof goalEventReopenCauses)[number];
 
 /**
  * How an AI session says it will treat a note, requirement or decision it read on a Goal. Goals owns this closed set: it is what the
@@ -535,6 +538,8 @@ export type GoalEventSystemPayload =
     }
   | {
       operation: "completion_reopened";
+      /** Why: the person continued the completed Goal (`reason` is then their own words), or a later decision of theirs rejected it. */
+      cause: GoalEventReopenCause;
       requirement_ids: string[];
       reason: string;
       previous_work_status: GoalEventWorkStatus;

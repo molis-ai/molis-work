@@ -84,17 +84,20 @@ test("all five runtimes retain project scope and conditional rules, and shared S
   for (const runtime of ["codex", "cursor", "opencode"]) assert.ok(candidates.find(candidate => candidate.snapshot.runtime_id === runtime)!.snapshot.skills.some(skill => skill.path.endsWith(".agents/skills/shared")));
 });
 
-test("manual directories, credentials, traversal, symlink escapes and oversize files cannot silently enter the snapshot", t => {
+test("manual import excludes credentials and dependencies, and reports unreadable or oversized resources", t => {
   const { home, discover } = fixture(t), root = join(home, "custom"), skill = join(root, "skills/safe");
   put(join(root, "AGENTS.md"), "safe"); put(join(skill, "SKILL.md"), "Read references.");
   put(join(skill, ".env"), "PRIVATE"); put(join(skill, "node_modules/pkg/file.md"), "DEPENDENCY");
+  const clean = discover.discover({ runtime_id: "codex", config_root: root })[0]!;
+  assert.deepEqual(clean.snapshot.skills[0]!.files.map(file => file.path), ["SKILL.md"]);
+  assert.equal(clean.snapshot.skills[0]!.incomplete, undefined, "intentionally excluded files do not make a skill incomplete");
   put(join(home, "outside.txt"), "OUTSIDE"); symlinkSync(join(home, "outside.txt"), join(skill, "leak.txt"));
   put(join(skill, "too-big.txt"), "x".repeat(CHARACTER_IMPORT_LIMITS.fileBytes + 1));
   const candidate = discover.discover({ runtime_id: "codex", config_root: root })[0]!;
   assert.deepEqual(candidate.snapshot.skills[0]!.files.map(file => file.path), ["SKILL.md"]);
   assert.equal(candidate.snapshot.skills[0]!.compatibility, "native-only");
   assert.equal(candidate.snapshot.skills[0]!.incomplete, true, "the scan marks the package whose resources it left out");
-  assert.ok(candidate.warnings.some(warning => warning.includes(".env"))); assert.ok(candidate.warnings.some(warning => warning.includes("leak.txt")));
+  assert.ok(candidate.warnings.some(warning => warning.includes("leak.txt")));
   assert.ok(candidate.warnings.some(warning => warning.includes("too-big")));
   assert.throws(() => discover.discover({ config_root: root }), { code: "characters.invalid" }); assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }), { code: "characters.invalid" });
   const snapshot = candidate.snapshot;

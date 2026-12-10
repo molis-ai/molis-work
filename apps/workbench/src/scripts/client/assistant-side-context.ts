@@ -154,9 +154,9 @@ export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText
  *   Always the latest round: one with no report yet reads 进行中 (or 暂不可用 once ended) with its own model, never the
  *   numbers of a round before it.
  * - The account's quota and reset have no source here, so they read 暂不可用.
- * - 这项工作: the work's own total and its cap, as before.
+ * - 这项工作: the reported total for the delegating work and its parts.
  */
-export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ readText, el, progress, api, toast, box, current, adopt }) => {
+export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ el, progress, box, current }) => {
   const number = (value) => Number(value).toLocaleString(document.documentElement.lang || undefined);
   const MARK = { estimated: "workbench.assistant-side-context.estimated", partial: "workbench.assistant-side-context.partial", "partial-estimated": "workbench.assistant-side-context.partly-estimated" };
   const tag = (coverage) => MARK[coverage] ? globalThis.t.text("workbench.assistant-side-context.coverage-mark", { mark: globalThis.t.text(MARK[coverage]) }) : "", marked = (value, coverage) => coverage === "unknown" ? globalThis.t.text("workbench.assistant-side-context.unavailable") : globalThis.t.text("workbench.assistant-side-context.marked-value", { value: number(value), mark: tag(coverage) });
@@ -166,18 +166,21 @@ export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ readText, el, p
     const node = box(), view = current();
     if (!node) return;
     const usage = work && view && view.usage ? view.usage : null, last = work && view ? view.rounds[view.rounds.length - 1] : null, round = last || null;
-    const signature = JSON.stringify([typeof document !== "undefined" ? document.documentElement?.lang : "", work && work.work_id, usage, round && [round.run_id, round.usage, round.model, round.ended_at]]);
+    const signature = JSON.stringify([typeof document !== "undefined" ? document.documentElement?.lang : "", work && work.work_id, work?.delegated_by?.title, usage, round && [round.run_id, round.usage, round.model, round.ended_at]]);
     if (node.dataset.signature === signature) return;
     const wasOpen = node.querySelector("details")?.open;
     node.dataset.signature = signature;
-    const over = Boolean(usage && usage.budget_tokens !== null && usage.tokens >= usage.budget_tokens);
     node.hidden = !usage && !round;
     if (node.hidden) { node.replaceChildren(); return; }
     const details = el("details", "assistant-usage");
-    details.open = wasOpen === undefined ? over : wasOpen || over;
-    details.append(el("summary", "", globalThis.t.text("workbench.assistant-side-context.usage") + (usage ? " · " + number(usage.tokens) + " tokens" + (usage.budget_tokens !== null ? " / " + number(usage.budget_tokens) : "") : "") + (over ? " · " + globalThis.t.text("workbench.assistant-side-context.cap-reached") : "")));
-    // What the provider did not report is not in the sum: say so rather than let the number pass for the whole.
-    if (usage && usage.unreported_rounds) details.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-side-context.unreported-rounds", { count: usage.unreported_rounds })));
+    details.open = wasOpen ?? false;
+    const title = globalThis.t.text("workbench.assistant-side-context.usage");
+    details.append(el("summary", "", usage ? title + " · " + globalThis.t.text("workbench.assistant-usage.tokens", { count: usage.tokens }) : title));
+    if (usage) {
+      details.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-usage.rounds", { count: usage.rounds })));
+      if (usage.unreported_rounds) details.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-usage.unreported-rounds", { count: usage.unreported_rounds })));
+      if (work.delegated_by) details.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-side-context.delegated-work-named", { title: work.delegated_by.title })));
+    }
     if (round) {
       const report = round.usage, wait = round.ended_at ? globalThis.t.text("workbench.assistant-side-context.unavailable") : globalThis.t.text("workbench.assistant-side-context.progress");
       const tokens = report ? report.tokens : {}, coverage = report && report.coverage || {}, model = round.model, context = report && report.context, windowSize = model && model.window_tokens;
@@ -192,22 +195,6 @@ export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ readText, el, p
         row(globalThis.t.text("workbench.assistant-side-context.cost"), typeof report.cost_usd === "number" && coverage.cost_usd !== "unknown" ? "$" + report.cost_usd.toFixed(4) + tag(coverage.cost_usd) : globalThis.t.text("workbench.assistant-side-context.unavailable"), typeof report.cost_usd !== "number"),
         report.unavailable_reason ? el("p", "assistant-material-origin", report.unavailable_reason) : null));
       details.append(section(globalThis.t.text("workbench.assistant-side-context.account-quota"), row(globalThis.t.text("workbench.assistant-side-context.quota-reset"), globalThis.t.text("workbench.assistant-side-context.unavailable"), true)));
-    }
-    if (usage && usage.budget_of) details.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-side-context.delegated-work-named", { title: usage.budget_of.title })));
-    else if (usage) {
-      const form = el("form", "assistant-usage-form");
-      const field = el("input", "assistant-usage-input"); field.type = "number"; field.min = "1000"; field.step = "1000"; field.inputMode = "numeric";
-      field.placeholder = globalThis.t.text("workbench.assistant-side-context.no-cap-its-own"); field.value = usage.budget_tokens !== null ? String(usage.budget_tokens) : "";
-      field.setAttribute("aria-label", globalThis.t.text("workbench.assistant-side-context.work-s-usage-cap-tokens-sub-tasks-included"));
-      const save = el("button", "assistant-side-action", globalThis.t.text("workbench.assistant-side-context.save-cap")); save.type = "submit";
-      form.append(el("span", "assistant-material-origin", globalThis.t.text("workbench.assistant-side-context.cap-tokens-sub-tasks-included")), field, save);
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault(); save.disabled = true;
-        try { adopt(await api("/works/" + encodeURIComponent(work.work_id) + "/budget", "POST", { budget_tokens: field.value.trim() === "" ? null : Number(field.value) })); }
-        catch (error) { toast(error); }
-        finally { save.disabled = false; }
-      });
-      details.append(section(globalThis.t.text("workbench.assistant-side-context.work") + " · " + number(usage.rounds) + " " + globalThis.t.text("workbench.assistant-side-context.turns"), form));
     }
     node.replaceChildren(details);
   };

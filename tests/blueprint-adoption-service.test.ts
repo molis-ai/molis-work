@@ -316,22 +316,31 @@ test("ONB-28/30: an unknown runtime leaves the project usable and the other adop
     const project = await running.web.createProject("Editing");
     const caller = await running.host.localPersonContext(project.reference);
     const person = bindActionClient(running.host.actionClient(project.reference), () => caller);
+    const key = "assistant.lookback";
+    const layers = () => {
+      const snapshot = running.host.assistantStore!().preferences.read(caller.actor_id, [key])[0]!;
+      assert.ok(snapshot.state === "ok");
+      return snapshot.layers;
+    };
+    const original = layers();
+    const lookback = { count: 2, unit: "weeks" };
     const { draft } = await person.invoke(a.draftSave, { expected_revision: null, blueprint: { ...body, parts: [
       { part_id: "engine", layer: "project", required: true, proposal: { kind: "setting", key: "projects.runtime", value: "missing-runtime" } },
-      { part_id: "cap", layer: "personal", required: true, proposal: { kind: "setting", key: "assistant.daily_tokens", value: 3000 } }, body.parts[1]!,
+      { part_id: "lookback", layer: "personal", required: true, proposal: { kind: "setting", key, value: lookback } }, body.parts[1]!,
     ] } });
-    const part_ids = ["engine", "cap"];
+    const part_ids = ["engine", "lookback"];
     const preview = await person.invoke(a.preview, { source: draft.source, target: { kind: "current_project" }, part_ids });
     const accepted = await person.invoke(a.apply, { preview_id: preview.preview_id, part_ids, request_id: "new-project-engine" });
     const engine = accepted.steps.find(step => step.part_id === "engine");
     assert.ok(engine?.state === "failed" && engine.error.code.endsWith(".setting_invalid"));
-    assert.equal(accepted.steps.find(step => step.part_id === "cap")?.state, "applied");
+    assert.equal(accepted.steps.find(step => step.part_id === "lookback")?.state, "applied");
+    assert.deepEqual(layers().personal, lookback);
     assert.equal(await person.invoke(projectSettingsCapabilities.runtime, []), null);
     const db = new DatabaseSync(project.database_path, { readOnly: true });
     try { assert.equal(db.prepare("SELECT count(*) AS n FROM project_runtime_setting_receipts").get()!.n, 0); } finally { db.close(); }
-    const reverted = await person.invoke(a.revert, { adoption_id: accepted.adoption_id, request_id: "restore-cap" });
-    assert.equal(reverted.undo.steps.find(step => step.part_id === "cap")?.state, "restored");
-    assert.equal(running.host.assistantStore!().setting(caller.actor_id, "daily_tokens"), "");
+    const reverted = await person.invoke(a.revert, { adoption_id: accepted.adoption_id, request_id: "restore-lookback" });
+    assert.equal(reverted.undo.steps.find(step => step.part_id === "lookback")?.state, "restored");
+    assert.deepEqual(layers(), original);
   } finally { await running.close(); await rm(home, { recursive: true, force: true }); }
 });
 

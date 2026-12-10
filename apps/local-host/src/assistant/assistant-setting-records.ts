@@ -3,10 +3,10 @@ import type { SettingSnapshot, SettingsOwnerScope, SettingsRequestIdentity, Sett
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { OverviewIndexRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantErrors } from "./assistant-errors.js";
-import { DAILY_CAP_KEY, LOOKBACK_DEFAULT, LOOKBACK_KEY, dailyTokenLimit, lookbackHours } from "./assistant-setting-values.js";
+import { LOOKBACK_DEFAULT, LOOKBACK_KEY, lookbackHours } from "./assistant-setting-values.js";
 import { defaultReportSchedule, REPORT_SCHEDULE_KEY, validateReportSchedule } from "./assistant-report-preference.js";
 
-const names = new Map([[LOOKBACK_KEY, "lookback"], [DAILY_CAP_KEY, "daily_tokens"], [REPORT_SCHEDULE_KEY, "report_schedule"]]);
+const names = new Map([[LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"]]);
 
 export const assistantReceiptPrefix = (projectId: string | null) => "preferences/receipt/" + JSON.stringify(projectId) + "/";
 
@@ -46,10 +46,10 @@ export class AssistantSettingRecords {
     if (!name) throw assistantErrors.setting_invalid("助理没有声明这项偏好");
     const row = this.row(actor, name), revision = String(row?.revision ?? 0);
     const observed = { key, revision, layer_revisions: { personal: revision } };
-    const fallback = key === REPORT_SCHEDULE_KEY ? defaultReportSchedule() : key === LOOKBACK_KEY ? LOOKBACK_DEFAULT : 0;
+    const fallback = key === REPORT_SCHEDULE_KEY ? defaultReportSchedule() : LOOKBACK_DEFAULT;
     if (!row || this.get(actor, "inherited/" + name) === revision) return { ...observed, state: "ok", layers: { provider_default: fallback } };
     try {
-      const value: JsonValue = key === DAILY_CAP_KEY ? dailyTokenLimit(row.value) ?? 0 : JSON.parse(String(row.value));
+      const value: JsonValue = JSON.parse(String(row.value));
       if (key === LOOKBACK_KEY) lookbackHours(value);
       if (key === REPORT_SCHEDULE_KEY) validateReportSchedule(value);
       return { ...observed, state: "ok", layers: { provider_default: fallback, personal: value } };
@@ -74,12 +74,9 @@ export class AssistantSettingRecords {
         if (key === REPORT_SCHEDULE_KEY) {
           if ("set" in change) validateReportSchedule(value);
           encoded = JSON.stringify(value ?? defaultReportSchedule());
-        } else if (key === LOOKBACK_KEY) {
+        } else {
           if ("set" in change) lookbackHours(value);
           encoded = JSON.stringify(value ?? LOOKBACK_DEFAULT);
-        } else {
-          if ("set" in change && typeof value !== "number") throw assistantErrors.setting_invalid("每日用量上限需要整数");
-          encoded = String(dailyTokenLimit(value === 0 ? null : value) ?? "");
         }
         this.set(actor, name, encoded);
         if ("inherit" in change) this.set(actor, "inherited/" + name, String(this.row(actor, name)!.revision));

@@ -50,7 +50,6 @@
     "workbench.settings-assistant.use-default": "Use default",
     "workbench.settings-assistant.provider-default": "Using the Assistant default",
     "workbench.settings-assistant.my-preference": "Using your personal setting",
-    "workbench.settings-assistant.cap-range": "Use 0 for unlimited, or set a cap of at least 1,000 tokens.",
     "workbench.scene.title": "Apply scene settings",
     "workbench.scene.memory-personal": "Personal memory preferences",
     "workbench.settings-memory.follow-default": "Use the default settings",
@@ -1581,7 +1580,6 @@
     "workbench.assistant-island.not-finished": "Not finished",
     "workbench.assistant-island.not-started": "Not started",
     "workbench.assistant-island.open": "Open it",
-    "workbench.assistant-island.open-assistant-settings": "Open Assistant settings",
     "workbench.assistant-island.open-model-settings": "Open model settings",
     "workbench.assistant-island.outcome-unknown-check-where-would-have-happened": "outcome unknown — check where it would have happened",
     "workbench.assistant-island.output": "Output",
@@ -1591,7 +1589,6 @@
     "workbench.assistant-island.progress": "In progress",
     "workbench.assistant-island.project": "This project",
     "workbench.assistant-island.put": "Put in",
-    "workbench.assistant-island.raise-work-budget": "Raise this work’s cap",
     "workbench.assistant-island.replaced-older-one": "replaced an older one",
     "workbench.assistant-island.replaced-older-one-its-own": "replaced an older one on its own",
     "workbench.assistant-island.return-original-comment-continue": "Return to the original comment to continue",
@@ -2021,8 +2018,6 @@
     "workbench.assistant-side-context.cache-write": "Cache write",
     "workbench.assistant-side-context.cached-reads": "cached reads",
     "workbench.assistant-side-context.can-call": "Can call",
-    "workbench.assistant-side-context.cap-reached": "cap reached",
-    "workbench.assistant-side-context.cap-tokens-sub-tasks-included": "Usage limit (in tokens, sub-tasks included)",
     "workbench.assistant-side-context.carried-next-message": "Carried with the next message",
     "workbench.assistant-side-context.changed": "changed",
     "workbench.assistant-side-context.connected": "Connected",
@@ -2045,7 +2040,6 @@
     "workbench.assistant-side-context.n-available": "{n} available",
     "workbench.assistant-side-context.n-handle": "{n} to handle",
     "workbench.assistant-side-context.needs-sign": "Needs sign-in",
-    "workbench.assistant-side-context.no-cap-its-own": "No cap of its own",
     "workbench.assistant-side-context.no-longer-valid": "No longer valid",
     "workbench.assistant-side-context.no-tools-found-yet": "No tools found yet",
     "workbench.assistant-side-context.no-working-directory-yet": "No project folder linked yet",
@@ -2063,7 +2057,6 @@
     "workbench.assistant-side-context.quota-reset": "Quota and reset",
     "workbench.assistant-side-context.quote": "Quote",
     "workbench.assistant-side-context.reasoning": "Reasoning",
-    "workbench.assistant-side-context.save-cap": "Save cap",
     "workbench.assistant-side-context.send": "To send",
     "workbench.assistant-side-context.send-2": "to send",
     "workbench.assistant-side-context.setup-not-finished": "Setup not finished",
@@ -2074,24 +2067,35 @@
     "workbench.assistant-side-context.tools-cannot-be-called": "Tools cannot be called",
     "workbench.assistant-side-context.turn": "This turn",
     "workbench.assistant-side-context.turn-n": "Turn {n}",
-    "workbench.assistant-side-context.turns": "turns",
     "workbench.assistant-side-context.unavailable": "Unavailable",
-    "workbench.assistant-side-context.unreported-rounds": {
+    "workbench.assistant-side-context.updated": "Updated",
+    "workbench.assistant-usage.tokens": {
       "plural_arg": "count",
       "forms": {
-        "one": "{count} turn was not fully reported by the provider; this total and the cap count only what was reported",
-        "other": "{count} turns were not fully reported by the provider; this total and the cap count only what was reported"
+        "one": "{count} token",
+        "other": "{count} tokens"
       }
     },
-    "workbench.assistant-side-context.updated": "Updated",
+    "workbench.assistant-usage.rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} turn",
+        "other": "{count} turns"
+      }
+    },
+    "workbench.assistant-usage.unreported-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The provider reported incomplete usage for {count} turn. The total includes only reported tokens.",
+        "other": "The provider reported incomplete usage for {count} turns. The total includes only reported tokens."
+      }
+    },
     "workbench.assistant-side-context.usage": "Usage",
     "workbench.assistant-side-context.used": "Used",
     "workbench.assistant-side-context.used-before": "Used before",
     "workbench.assistant-side-context.used-turn": "Used this turn",
     "workbench.assistant-side-context.where-runs": "Where it runs",
     "workbench.assistant-side-context.window-size-not-available": "window size not available",
-    "workbench.assistant-side-context.work": "This work",
-    "workbench.assistant-side-context.work-s-usage-cap-tokens-sub-tasks-included": "AI usage limit for this work (in tokens, sub-tasks included)",
     "workbench.assistant-side-kit.another-project": "In another project",
     "workbench.assistant-side-kit.cannot-be-read-now": "Cannot be read now",
     "workbench.assistant-side-kit.changed-since": "Changed since",
@@ -2133,13 +2137,6 @@
       "forms": {
         "one": "This turn reached its {count}-step limit; completed changes are kept. Say “Continue” to resume.",
         "other": "This turn reached its {count}-step limit; completed changes are kept. Say “Continue” to resume."
-      }
-    },
-    "workbench.assistant-stop.work-budget": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Reached this work’s AI usage limit ({count} token); completed changes are kept. Raise the limit under Usage to continue.",
-        "other": "Reached this work’s AI usage limit ({count} tokens); completed changes are kept. Raise the limit under Usage to continue."
       }
     },
     "workbench.assistant-strip.actions-waiting": "actions waiting for you",
@@ -5355,10 +5352,7 @@
     "workbench.settings-assistant.apps-assistant-never-even-looks-system-settings-keychain": "Apps the Assistant never views or operates. System Settings, Keychain, password and payment apps, and Molis Work itself are permanently blocked; you can add more.",
     "workbench.settings-assistant.ask-me-before-each-run-can-be-undone": "Ask me before each run (it can be undone; by default it runs directly when you ask for it)",
     "workbench.settings-assistant.assistant": "Assistant",
-    "workbench.settings-assistant.assistant-tokens-per-day-input-plus-output-empty": "Daily AI usage limit (in tokens, input plus output; leave blank for no limit)",
     "workbench.settings-assistant.attention-rules": "Attention rules",
-    "workbench.settings-assistant.cached-reads": "cached reads",
-    "workbench.settings-assistant.cap": "cap",
     "workbench.settings-assistant.capabilities": "Capabilities",
     "workbench.settings-assistant.capabilities-in-use": "What the Assistant may use",
     "workbench.settings-assistant.capability-descriptions": "Capability descriptions",
@@ -5369,7 +5363,6 @@
     "workbench.settings-assistant.computer-helper": "Computer helper: ",
     "workbench.settings-assistant.computer-helper-not-ready-yet": "The computer helper is not ready yet.",
     "workbench.settings-assistant.current-project": "current project",
-    "workbench.settings-assistant.daily-cap": "Daily cap",
     "workbench.settings-assistant.decision-needed": "decision needed",
     "workbench.settings-assistant.done": "done",
     "workbench.settings-assistant.enable-rule": "Enable {label}",
@@ -5379,7 +5372,6 @@
     "workbench.settings-assistant.grant-them-side-panels-computer-tab": ". Grant them in the side panel’s Computer tab.",
     "workbench.settings-assistant.how-long": "How long",
     "workbench.settings-assistant.input-monitoring": "Input Monitoring",
-    "workbench.settings-assistant.inputs": "Inputs",
     "workbench.settings-assistant.irreversible": "irreversible",
     "workbench.settings-assistant.label": "In",
     "workbench.settings-assistant.let-assistant-use-computer": "Let the Assistant use the computer",
@@ -5389,7 +5381,6 @@
     "workbench.settings-assistant.memory": "Memory",
     "workbench.settings-assistant.memory-in-use": "Memories the Assistant uses",
     "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly": "Memory is not ready yet; look again shortly",
-    "workbench.settings-assistant.no-cap": "no cap",
     "workbench.settings-assistant.no-capabilities-open-assistant-here": "No capabilities are open to the Assistant here",
     "workbench.settings-assistant.no-matching-capabilities": "No matching capabilities",
     "workbench.settings-assistant.no-plugin-opens-capabilities-assistant-here": "No plugin opens capabilities to the Assistant here",
@@ -5400,7 +5391,6 @@
     "workbench.settings-assistant.off-limits-apps": "Off-limits apps",
     "workbench.settings-assistant.open-personal-memories": "Open personal memories",
     "workbench.settings-assistant.open-project-memories": "Open project memories",
-    "workbench.settings-assistant.output": "output",
     "workbench.settings-assistant.pause": "Pause",
     "workbench.settings-assistant.pause-notices": "Pause notices",
     "workbench.settings-assistant.pause-notices-hint": "No notices for this long, then they come back on their own; the exceptions still reach you.",
@@ -5441,17 +5431,10 @@
     "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me": "Still tell me when a service connection needs me",
     "workbench.settings-assistant.switched-off": "switched off",
     "workbench.settings-assistant.turned-off-assistant-s-use-personal-memories": "you turned off the Assistant’s use of personal memories",
-    "workbench.settings-assistant.turns": "turns",
-    "workbench.settings-assistant.unreported-rounds": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} turn was not fully reported by the provider; this total and the cap count only what was reported",
-        "other": "{count} turns were not fully reported by the provider; this total and the cap count only what was reported"
-      }
-    },
     "workbench.settings-assistant.until": "until",
     "workbench.settings-assistant.until-end-today": "Until end of today",
-    "workbench.settings-assistant.usage-cap": "Usage and cap",
+    "workbench.settings-assistant.token-breakdown": "Input {input}, output {output}",
+    "workbench.settings-assistant.cached-count": "Cached input {count}",
     "workbench.settings-assistant.used-today": "Used today",
     "workbench.settings-assistant.using-computer": "Using the computer",
     "workbench.settings-assistant.value-1-hour": "1 hour",
@@ -8896,14 +8879,6 @@
     "workbench.settings-prompts.edit-here-title": "Edit prompt",
     "workbench.settings-prompts.permission-unchanged-note": "Editing this text changes tone and approach only — it never changes role permissions or available tools.",
     "workbench.settings-prompts.restored-default-toast": "Restored to default; takes effect on the next turn.",
-    "workbench.settings-assistant.budget-tier-label": "Daily usage tier",
-    "workbench.settings-assistant.budget-tier-hint": "Pick a daily limit; the assistant pauses and tells you when reached. Billed by your model provider — this controls volume without fabricating price estimates.",
-    "workbench.settings-assistant.budget-tier-unlimited": "Unlimited",
-    "workbench.settings-assistant.budget-tier-light": "Light (100k)",
-    "workbench.settings-assistant.budget-tier-daily": "Daily (500k)",
-    "workbench.settings-assistant.budget-tier-heavy": "Heavy (2M)",
-    "workbench.settings-assistant.budget-tier-custom": "Custom",
-    "workbench.settings-assistant.budget-custom-summary": "Advanced · set exact daily cap",
     "workbench.settings-assistant.computer-facts-heading": "Before turning this on",
     "workbench.settings-assistant.computer-fact-scope": "While off, the assistant never views your screen or controls other apps; while on, macOS permissions still apply",
     "workbench.settings-assistant.computer-fact-scope-detail": "Turn it off here anytime, or press Esc to take back control during a run",
@@ -8933,8 +8908,8 @@
     "workbench.settings-help.runtimes.how": "Check status cards and review the config diff before confirming changes.",
     "workbench.settings-help.runtimes.scope": "Works without external tools; every external config change shows a diff for confirmation first.",
     "workbench.settings-help.assistant.title": "Assistant",
-    "workbench.settings-help.assistant.what": "Manage notice rules, daily caps, capabilities, memory links, and computer use.",
-    "workbench.settings-help.assistant.how": "Set a daily cap or toggle capabilities; computer use starts off—enable when needed and add off-limits apps.",
+    "workbench.settings-help.assistant.what": "View today’s usage and manage notifications, capabilities, memory, and computer use.",
+    "workbench.settings-help.assistant.how": "Open a work’s details to see its usage. You can turn off individual capabilities or enable computer use and choose off-limits apps.",
     "workbench.settings-help.assistant.scope": "Restricts only the assistant; System Settings, Keychain, and password apps stay off-limits and revocable.",
     "workbench.settings-help.authorizations.title": "Authorizations and approvals",
     "workbench.settings-help.authorizations.what": "Review and revoke standing permissions and approval rules granted to the assistant, plugins, or external tools.",
@@ -9308,14 +9283,6 @@
     "workbench.assistant-stop.room-full": "This personal space is handling too much at once, so this turn stopped. Completed changes are kept — say “Continue” once the other work in progress finishes.",
     "workbench.assistant-error.close-other-service": "Close the other running Molis service and try again",
     "workbench.assistant-error.session-busy": "This work is still running. Wait for the current turn to finish before sending a new message.",
-    "workbench.assistant-error.daily-budget-reached": "Today’s assistant usage reached {used} of your {limit} daily limit. This turn didn’t start and your work is safe. Continue tomorrow or raise the limit in Settings.",
-    "workbench.assistant-error.open-settings": "Open settings",
-    "workbench.assistant-error.work-budget-reached": "This work has used {used} of its {limit} token limit. This turn didn’t start and your work is safe. Raise this work’s limit to continue.",
-    "workbench.assistant-error.parent-work-budget-reached": "The parent work “{title}” and its delegated tasks have used {used} of their {limit} token limit. This turn didn’t start and your work is safe. Raise that work’s limit to continue.",
-    "workbench.assistant-error.raise-work-budget": "Raise this work’s limit",
-    "workbench.assistant-error.work-budget-min": "Set a limit of at least 1,000 tokens, or leave it blank for no separate limit.",
-    "workbench.assistant-error.work-budget-delegated": "Delegated tasks share the limit of “{title}”. Update the limit in that work instead.",
-    "workbench.assistant-error.work-budget-plugin": "This work is run by its plugin, so usage is managed in that plugin’s session.",
     "workbench.assistant-notice.handoff-auto-limit": {
       "plural_arg": "count",
       "forms": {

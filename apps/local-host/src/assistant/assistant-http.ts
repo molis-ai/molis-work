@@ -427,8 +427,6 @@ export const assistantPanelActions = {
     (entry, input, caller) => of(entry).service.takeBack(input.work_id, assistantPermissionCaller(caller, entry.page))),
   undo: panel("works.undo", "local_write", "撤销一项已做的操作", ofItem,
     (entry, input, caller) => of(entry).service.outcomes.undo(input.work_id, input.item, cardDecision(entry, caller))),
-  budget: panel("works.budget", "local_write", "设定工作用量上限", ofWork,
-    (entry, input) => of(entry).service.budget.saveWorkBudget(input.work_id, input.body.budget_tokens)),
   askEachStep: panel("works.ask_each_step", "local_write", "设定每步先问我", ofWork,
     async (entry, input) => { await of(entry).service.continuations.stepGate.set(input.work_id, input.body.on); return of(entry).service.read(input.work_id); }),
   results: panel("works.results", "local_write", "交回页面里的结果", ofWork, (entry, input) => of(entry).service.outcomes.receiveResult(input.work_id, input.body)),
@@ -488,7 +486,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   if (parts[0] !== "works" || !parts[1]) return undefined;
   const work_id = parts[1];
   if (parts.length === 3) {
-    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, rename: a.rename, mode: a.mode, "take-back": a.takeBack, budget: a.budget, "ask-each-step": a.askEachStep,
+    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, rename: a.rename, mode: a.mode, "take-back": a.takeBack, "ask-each-step": a.askEachStep,
       results: a.results, handover: a.handover, recovery: a.recovery, archive: a.archive, answer: a.answer, "resume-answer": a.resumeAnswer, "question-draft": a.questionDraft }, parts[2]);
     return own && run(own.definition, { work_id, body });
   }
@@ -586,8 +584,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       // Which object kind each surface's tab items are, and each kind's icon, from the plugins' search source declarations.
       if (method === "GET" && parts.length === 1 && parts[0] === "surface-kinds") return { status: 200, body: await service.reads.surfaceKinds(ports.projectRef ? { project_ref: ports.projectRef } : {}) };
       // What the Assistant's own rounds used today, and the person's daily cap.
-      if (method === "GET" && parts.length === 1 && parts[0] === "usage") return { status: 200, body: await service.budget.usage() };
-      if (method === "POST" && parts.length === 1 && parts[0] === "budget") { policyControl.assertCurrent(); throw assistantErrors.setting_invalid("请从 /api/assistant/preferences 读取每日用量上限，再带上所见版本和请求号保存"); }
+      if (method === "GET" && parts.length === 1 && parts[0] === "usage") return { status: 200, body: { today: await service.usage.today() } };
       // What the person asked the Assistant to keep: personal, and this project's when on a project's page.
       if (method === "GET" && parts.length === 1 && parts[0] === "memories") {
         return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null), prefs: service.memory.memoryPrefs() } };
@@ -676,7 +673,7 @@ async function handleThreadHttp(parts: string[], method: "GET" | "POST", url: UR
 async function threadWorkRoute(workId: string, parts: string[], body: Record<string, unknown>, ports: AssistantHttpPorts): Promise<NativePluginJsonResult | null> {
   const { service, store } = assistantServiceFor(ports);
   const bound = store.get(WEB_ACTOR, workId);
-  if (!bound.reply_target || ["rename", "archive", "recovery", "budget"].includes(parts[2] ?? "")) return null;
+  if (!bound.reply_target || ["rename", "archive", "recovery"].includes(parts[2] ?? "")) return null;
   if (parts[2] !== "control" || body.kind !== "stop" || !bound.project_ref) throw assistantErrors.scope("请回到原评论继续这项回复");
   await ports.localHost.actionClient(bound.project_ref).invoke(await threadCaller(ports.localHost, bound.project_ref), assistantThreadActions.stop, { work_id: workId });
   return { status: 200, body: await service.read(workId) };

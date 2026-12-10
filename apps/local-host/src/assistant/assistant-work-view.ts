@@ -14,7 +14,7 @@ import type { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
-import type { AssistantBudget } from "./assistant-budget.js";
+import type { AssistantUsageStats } from "./assistant-budget.js";
 import type { AssistantOffers } from "./assistant-offers.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 import type { AssistantRound, AssistantWork, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -36,7 +36,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
     session_id: work.session_id, draft: work.draft, draft_revision: work.draft_revision, created_at: work.created_at, updated_at: work.updated_at, archived: work.archived,
   };
   const optional: { [K in OptionalOf<AssistantWork>]-?: AssistantWork[K] | undefined } = {
-    reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, budget_tokens: work.budget_tokens, ask_each_step: work.ask_each_step,
+    reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, ask_each_step: work.ask_each_step,
     character: undefined, character_selection_required: undefined, ...characterSelectionView(work.character, work.executor),
     work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event,
   };
@@ -61,7 +61,7 @@ type WorkViewLinks = {
   followUps: Pick<AssistantFollowUps<StoredWork>, "list" | "claim">;
   jobs: Pick<AssistantJobs, "views">;
   memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail">;
-  budget: Pick<AssistantBudget, "workUsage">;
+  usage: Pick<AssistantUsageStats, "forWork">;
   offers: Pick<AssistantOffers, "sweep">;
 };
 
@@ -100,12 +100,12 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const undoable = store.undos(actorId, work.work_id).slice(-10).map(({ work_id: _work, reference, input: _input, told: _told, ...view }) => ({ ...view, capability_id: reference.capability_id }));
     const memory_candidates = await link.memory.memoryCandidates(work.work_id).catch(() => null);
     const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, store.rounds(work.work_id), assistant?.memory ?? new Map()).catch(() => ({ changes: [] as MemoryChange[] }));
-    const usage = work.executor.kind === "plugin" ? null : await link.budget.workUsage(work).catch(() => null);
+    const usage = work.executor.kind === "plugin" ? null : await link.usage.forWork(work).catch(() => null);
     const sweepFailed = await swept;
     if (sweepFailed) throw sweepFailed.error;
     return { work: link.reads.publicWork(shown, state), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
       cards: store.cards(work.work_id).map(card => cardView(card)), objects: await link.reads.workObjects(work), ...(delegated.length ? { delegated } : {}),
       ...(scheduled.length ? { scheduled } : {}), ...(claim ? { schedule_survives_close: claim.survives_window_close } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
-      ...(usage && (usage.rounds || usage.budget_tokens !== null) ? { usage } : {}), ...(problem ? { problem } : {}),
+      ...(usage?.rounds ? { usage } : {}), ...(problem ? { problem } : {}),
       ...assistant?.queued, ...(plugin?.queued_inputs ? { queued_inputs: plugin.queued_inputs } : {}) };
   }

@@ -56,16 +56,11 @@ test("Memory's scope keeps its owner code, a stale selection applies to the live
 
   const prompt = await answer(home, "/api/agent-definitions/prompt?key=not-registered");
   assert.deepEqual([prompt.status, prompt.body.code], [404, "agent_definitions.not_found"]);
-  const daily = (await answer(home, "/api/assistant/usage")).body.daily_tokens;
-  const oldBudget = await answer(home, "/api/assistant/budget", { daily_tokens: 5000 });
-  assert.deepEqual([oldBudget.status, oldBudget.body.code], [400, "assistant.setting_invalid"]);
-  assert.match(String(oldBudget.body.error), /\/api\/assistant\/preferences/);
-  assert.equal((await answer(home, "/api/assistant/usage")).body.daily_tokens, daily);
-  for (const path of ["/api/assistant/budget", "/api/memory/items", "/api/agent-definitions/prompt"]) {
+  for (const path of ["/api/assistant/preferences", "/api/memory/items", "/api/agent-definitions/prompt"]) {
     const malformed = await answer(home, path, "{");
     assert.deepEqual([malformed.status, malformed.body.code, malformed.body.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
   }
-  for (const [path, limit] of [["/api/assistant/budget", 400_000], ["/api/memory/items", 400_000], ["/api/agent-definitions/prompt", 200_000]] as const) {
+  for (const [path, limit] of [["/api/assistant/preferences", 400_000], ["/api/memory/items", 400_000], ["/api/agent-definitions/prompt", 200_000]] as const) {
     const large = await answer(home, path, "x".repeat(limit + 1));
     assert.deepEqual([large.status, large.body.code, large.body.error], [413, "actions.input_too_large", "请求内容过大"]);
   }

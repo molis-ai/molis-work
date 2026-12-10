@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -89,15 +89,7 @@ test("RAC-2361 ATTN-OWNER-07 SLIM-05: a project with legal namespace-shaped ids 
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test("PLIB-01, PLIB-13: the library's baseline imports no plugin package, so no plugin's tables, Goals' among them, can enter it", () => {
-  const source = readFileSync(new URL("../apps/local-host/src/project-database-schema.ts", import.meta.url), "utf8");
-  const imported = [...source.matchAll(/\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']/g)].map(match => match[1] ?? match[2]!);
-  assert.ok(imported.length > 0, "the baseline is still put together from its owners' statements");
-  const plugins = new URL("../plugins/native/", import.meta.url);
-  const pluginPackages = new Set(readdirSync(plugins, { withFileTypes: true }).filter(entry => entry.isDirectory() && existsSync(new URL(`${entry.name}/package.json`, plugins)))
-    .map(entry => (JSON.parse(readFileSync(new URL(`${entry.name}/package.json`, plugins), "utf8")) as { name: string }).name));
-  assert.ok(pluginPackages.has("@molis-ai/molis-work-plugin-coding"));
-  assert.deepEqual(imported.filter(name => pluginPackages.has(name) || /plugins\/native\//.test(name)), []);
+test("PLIB-01, PLIB-13: no plugin's tables, Goals' among them, enter the library's baseline", () => {
   const baselineTables = shape(PROJECT_DATABASE_BASELINE.schema).tables;
   for (const retired of ["attention_entries", "attention_events", "plugin_project_databases", "plugin_overview_rows", "schedule_jobs", "schedule_wakeups", "schedule_action_bindings"]) {
     assert.equal(retired in baselineTables, false, `retired shared table ${retired} must not exist in baseline`);

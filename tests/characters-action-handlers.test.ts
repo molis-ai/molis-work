@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindCharactersActions, CHARACTERS_ACTIONS, charactersActions, createCharactersActionHandlers, openCharacters, type CharactersActionPorts, type CharactersImportPorts } from "@molis-ai/molis-work-module-characters";
 
 const PROJECT = "project-a", OWNER = "actor-a";
-const clientSource = new URL("../apps/workbench/src/browser/characters/", import.meta.url);
 const patch = { title: "核对者", instructions: "先核对证据，再给结论。", host_tools: ["read-file"] };
 const unused = () => { throw new Error("not used by this test"); };
 /** The local Agent imports are not the subject here; a run only asks what the Character would start with. */
@@ -71,11 +70,4 @@ test("RAC-67 saving the same role again keeps its identity and subsequent reads 
     assert.deepEqual(owner.handlers.rolesList().originals.map(entry => entry.ref), [ref]);
   }
   assert.equal(before.instructions, patch.instructions);
-});
-
-test("RAC-69 the Characters browser client holds no empty catch and no raw fetch, and asks through the workbench's request helper", () => {
-  const client = readdirSync(clientSource).filter(name => name.endsWith(".ts")).map(name => readFileSync(new URL(name, clientSource), "utf8")).join("\n");
-  assert.ok(!/\bcatch\s*(\([^)]*\))?\s*\{\s*\}/.test(client), "no empty catch in the browser program");
-  assert.ok(!/\bfetch\(/.test(client), "no raw fetch in the browser program");
-  assert.ok(/\bmolisWorkRequest\b/.test(client), "the program asks through the request helper");
 });

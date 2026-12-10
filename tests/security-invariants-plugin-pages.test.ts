@@ -757,7 +757,6 @@ import {
   SETTINGS_DIRECTORY_FACTORY_SCRIPT,
 } from "@molis-ai/molis-work-app-workbench";
 import vm from "node:vm";
-import { readFileSync } from "node:fs";
 
 /** The `table` a script injected: `const NAME = {…};` read back out of its source. */
 function injectedTable(script: string, name: string): unknown {
@@ -869,20 +868,16 @@ test("RAC-2412 S-47 the Home model dialog keeps only the parameters its page rea
   assert.equal(connectors.searchParams.get("x"), null);
 });
 
-test("RAC-2412 S-47 the access declaration lists exactly what the access page reader reads", () => {
+test("RAC-2412 S-47 the access declaration lists exactly what the access page reader reads", async () => {
   // Tie the declaration to the real reader instead of a second copy: every parameter mcpAccessPageModel reads (after the defaults every
-  // page gets) must be declared, so a new read there without a new declaration turns this red.
-  const source = readFileSync(new URL("../apps/local-host/src/mcp-action-access.ts", import.meta.url), "utf8");
-  const start = source.indexOf("export async function mcpAccessPageModel");
-  assert.ok(start > 0, "the access page reader is found");
-  const bodyStart = source.indexOf("{", source.indexOf("Promise<", start));
-  let depth = 0, end = -1;
-  for (let at = bodyStart; at < source.length; at += 1) {
-    if (source[at] === "{") depth += 1;
-    else if (source[at] === "}" && --depth === 0) { end = at; break; }
+  // page gets) must be declared, so a new read there without a new declaration turns this red. The reader runs on an address that records
+  // each parameter it asks for; once with no client, once with a blank custom one, so it asks for every parameter without opening a grant.
+  const { mcpAccessPageModel } = await import("../apps/local-host/dist/mcp-action-access.js");
+  const read = new Set<string>();
+  for (const values of [{}, { client: "custom", client_custom: " " }] as Array<Record<string, string>>) {
+    const url = { searchParams: { get: (key: string) => { read.add(key); return values[key] ?? null; } } } as unknown as URL;
+    await mcpAccessPageModel({ host: {} as never, url, clients: [], projects: [], withCatalog: (() => assert.fail("no project is opened")) as never, home: "" });
   }
-  assert.ok(end > bodyStart, "the reader's body is found");
-  const read = new Set([...source.slice(bodyStart, end).matchAll(/url\.searchParams\.get\("([A-Za-z_]+)"\)/gu)].map(match => match[1]!));
   assert.ok(read.has("client") && read.has("client_custom"), "the reader reads the client selector");
   const shared = new Set(SETTINGS_ADDRESS_DEFAULTS.global.split(" "));
   const expected = [...read].filter(key => !shared.has(key)).sort();

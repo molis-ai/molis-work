@@ -4,6 +4,7 @@ import { installerErrors } from "./errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -54,7 +55,7 @@ export class WebServiceEnvironment {
   }
 
   plistSource(): string {
-    const args = this.command().map((value) => `      <string>${escapeXml(value)}</string>`).join("\n");
+    const args = this.command().map((value) => `      <string>${escapeHtml(value)}</string>`).join("\n");
     const servicePath = [
       path.dirname(this.nodeExecutablePath),
       path.join(this.userHomeDirectory, ".local", "bin"),
@@ -79,10 +80,10 @@ ${args}
   <key>ThrottleInterval</key><integer>5</integer>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>${escapeXml(servicePath)}</string>
+    <key>PATH</key><string>${escapeHtml(servicePath)}</string>
   </dict>
-  <key>StandardOutPath</key><string>${escapeXml(this.stdoutLog)}</string>
-  <key>StandardErrorPath</key><string>${escapeXml(this.stderrLog)}</string>
+  <key>StandardOutPath</key><string>${escapeHtml(this.stdoutLog)}</string>
+  <key>StandardErrorPath</key><string>${escapeHtml(this.stderrLog)}</string>
 </dict>
 </plist>
 `;
@@ -210,6 +211,3 @@ export async function writeAtomic(filePath: string, content: string, authority: 
 }
 
 export function digest(value: string): string { return createHash("sha256").update(value).digest("hex"); }
-function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!);
-}

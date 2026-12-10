@@ -1,4 +1,5 @@
 import type { ActionAudience, ActionDefinition, ActionMetadata, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createActionDefinition, defineAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -203,7 +204,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       caller.signal?.throwIfAborted();
       // Everything of the draft goes with it: its builder round is stopped and its conversation archived, and its sandbox is stopped and
       // emptied, so nothing of a deleted draft keeps running or keeps data. Neither waits on a round or a call that does not return.
-      const sessionId = /^[0-9a-f-]{36}$/u.test(input.build_uuid) ? drafts.session(input.build_uuid) : null;
+      const sessionId = isUuid(input.build_uuid) ? drafts.session(input.build_uuid) : null;
       if (sessionId) await ports.agent?.()?.end(sessionId).catch(() => undefined);
       await ports.sandbox?.()?.reset(input.build_uuid).catch(() => undefined);
       return drafts.remove(input.build_uuid);

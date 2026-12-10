@@ -1,8 +1,8 @@
 import { codingArtifacts } from "./artifacts.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { CONTINUATION_MARKER, originalTask, requestText } from "./continuation.js";
+import { roundRequest, roundTask, type CodingRunView } from "./rounds.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentTextMaterialContent, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import { parseCodingPlan, parseCodingPlanAnswer, type CodingPlanContent } from "./plan-content.js";
 import { codingLocalFailure } from "./words.js";
@@ -27,14 +27,12 @@ export function portableCodingPlan(draft: CodingPlanDraft): CodingFixedPlan {
  * (specs/ai-input-receipts G14). A resumed round adds nothing of its own. `chain` runs oldest first and ends with the
  * round the proposal came from.
  */
-export function planTask(chain: readonly AgentRunView[]): string {
+export function planTask(chain: readonly CodingRunView[]): string {
   const [root, ...later] = chain;
-  const asked = (run: AgentRunView) => run.turns.filter(turn => turn.kind === "user" && !turn.steer).map(turn => requestText(turn.text).trim()).filter(Boolean);
-  const first = asked(root!)[0]?.startsWith(CONTINUATION_MARKER) ? [originalTask(root!).trim()] : asked(root!);
-  const notes = later.flatMap(asked).filter(text => !text.startsWith(CONTINUATION_MARKER));
-  return first.join("\n\n") + (notes.length ? "\n\n规划时补充的意见（没有逐条核对是否已写进计划；以确认的计划为准）：\n" + notes.map(text => "- " + text).join("\n") : "");
+  const notes = later.filter(run => !run.round?.continues).map(run => roundRequest(run).trim()).filter(Boolean);
+  return roundTask(root!).trim() + (notes.length ? "\n\n规划时补充的意见（没有逐条核对是否已写进计划；以确认的计划为准）：\n" + notes.map(text => "- " + text).join("\n") : "");
 }
-export function planFromRun(sessionId: string, run: AgentRunView, earlier: readonly AgentRunView[] = []): Omit<CodingPlanDraft, "revision" | "confirmed"> {
+export function planFromRun(sessionId: string, run: CodingRunView, earlier: readonly CodingRunView[] = []): Omit<CodingPlanDraft, "revision" | "confirmed"> {
   if (run.phase !== "completed" || run.frozen.role_id !== "planner") throw codingLocalFailure("coding.server.plan-wait-turn", "请等待规划轮次完成，再查看提案");
   if (!run.frozen.directory) throw codingLocalFailure("coding.server.plan-need-workspace", "代码计划需要原授权工作区");
   const answer = run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text.trim() ?? "";

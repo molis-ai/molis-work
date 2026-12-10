@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { LocalHost, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
-import { HISTORY_DIGEST_MARKER, digestTask } from "@molis-ai/molis-work-plugin-coding";
+import { HISTORY_DIGEST_MARKER } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, type AgentDraftTextRequest, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -81,7 +81,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     assert.ok(task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 2 轮的摘要由模型根据执行记录整理"), task.slice(0, 80));
     assert.match(task, /\n\n1\. 目标与要求：给习惯加归档并让周报跳过已归档的习惯。\n\n宿主核实的事实：/, "the model's fence is dropped and the Host's facts follow the summary");
     assert.match(task, /前 2 轮改动过的文件：src\/f1\.ts、src\/f2\.ts/);
-    assert.equal(digestTask(task), "把 unarchiveHabit 也补上", "the round's own request is recoverable exactly");
+    assert.ok(task.endsWith("把 unarchiveHabit 也补上"), "the round's own request comes last");
 
     // The next digest round builds on the summary that round carried instead of rereading every round.
     earlier.push(run(3, task, { frozen: { role_id: "builder", model_id: "m", text_materials: [], history: "digest", model_context: { window_tokens: 100_000, prompt_includes_cache: false } } }));

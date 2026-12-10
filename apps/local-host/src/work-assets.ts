@@ -8,6 +8,7 @@ import { LocalProjectDatabase } from "./project-database.js";
 import { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDataSectionSnapshot } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ImError } from "@molis-ai/molis-work-module-local-collab";
 
 type Asset = Omit<RegisterArtifactVersionInput,"project_id"|"actor_id"|"team_share_authorized"> & {
@@ -54,7 +55,7 @@ export async function restoreWorkAssets(value: unknown, directory: string) {
     try{writeFileSync(snapshotPath,JSON.stringify(initial,null,2),{flag:"wx",mode:0o600});}
     catch(error){if(!(error && typeof error === "object" && "code" in error && error.code === "EEXIST"))throw error;}
     const snapshot=JSON.parse(readFileSync(snapshotPath,"utf8")) as typeof initial;
-    if(snapshot.source_project_id!==bundle.source_project_id || !/^project-onboarding-[0-9a-f]{8}-[0-9a-f-]{27}$/u.test(snapshot.project_id))throw new ImError("assets.invalid_destination","目标目录的恢复记录无效");
+    if(snapshot.source_project_id!==bundle.source_project_id || !isPrefixedUuid(snapshot.project_id,"project-onboarding-"))throw new ImError("assets.invalid_destination","目标目录的恢复记录无效");
     const project=await catalog.createProject({project_id:snapshot.project_id,display_name:bundle.title,actor_id:WORK_ASSET_RESTORE_ACTOR_ID});
     return {project,snapshot,snapshotPath};
   });

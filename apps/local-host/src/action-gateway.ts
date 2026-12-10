@@ -12,13 +12,6 @@ import { postToResidentHost, residentHostOrigin, type ResidentHostAnswer } from 
 export const ACTION_GATEWAY_PATH = "/api/internal/action-service";
 export { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, actionGatewayHomeId, type ActionGatewayOperation } from "./action-gateway-identity.js";
 
-const CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/**
- * The one shape of an operation's number the gateway takes: a UUID as `newCallId` writes it. An invocation carries the number of the
- * forwarding process's operation (a tool call); a discovery is no operation and carries none. The number names no one and grants nothing.
- */
-export const isGatewayCallId = (value: unknown): value is string => typeof value === "string" && CALL_ID.test(value);
-
 /**
  * A transport, not an execution fallback. Invocation failures are never retried here. The request itself is the one POST
  * every process that forwards to the resident Host makes (`postToResidentHost`); this class keeps what is the action

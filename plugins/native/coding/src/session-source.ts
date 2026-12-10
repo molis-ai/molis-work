@@ -1,4 +1,5 @@
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { roundRequest, withRound } from "./rounds.js";
 import { defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -38,9 +39,9 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   if (record.runtime_session_id) {
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, actions = codingActions(a.context, beforeWrite);
     const snapshot = await actions.invoke(agent.readSession, [session]);
-    const runs = await Promise.all(snapshot.runs.slice(-3).map(ref => actions.invoke(agent.readRun, [session, ref])));
+    const runs = await Promise.all(snapshot.runs.slice(-3).map(ref => actions.invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
     for (const run of runs) {
-      const task = run.turns.find(turn => turn.kind === "user")?.text ?? "";
+      const task = roundRequest(run);
       const reply = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
       const changed = [...new Set(run.activity.filter(item => ["write", "edit", "edit-file"].includes(item.name) && item.state === "completed").map(item => item.target))];
       lines.push("", `一轮（${run.phase}）：${task.slice(0, 600)}`, ...(changed.length ? [`改动的文件：${changed.join("、")}`] : []), ...(reply ? [`结果：${reply.slice(0, 1200)}`] : []));

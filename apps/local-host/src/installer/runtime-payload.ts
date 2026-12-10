@@ -1,5 +1,5 @@
 import { lstatOrNull } from "../file-reads.js";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { parseAccountEnvironment } from "@molis-ai/molis-work-service-account";
 import { installerErrors } from "./errors.js";
 import { createHash } from "node:crypto";
@@ -37,8 +37,7 @@ function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected
     parsed.origin !== syncOrigin
     || parsed.protocol !== "https:"
     || parsed.origin === authOrigin
-    || isLoopbackHostname(parsed.hostname)
-    || parsed.hostname.endsWith(".localhost")
+    || isLocalOnlyHostname(parsed.hostname)
     || testDomain !== (expected === "test")
   ) {
     throw new Error("Release sync origin does not match its profile");

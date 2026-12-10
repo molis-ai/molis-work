@@ -1,11 +1,11 @@
 import { ActionError, bindActionHandler, inputSchemaFor, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE };
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROJECT_INSTALLATION } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { assertPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
+import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
 import type { BundledPluginList, PluginInstallConfirmInput, PluginInstallConfirmResult, PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallService, ProjectPackageControl } from "./plugin-install-service.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { saveOwnSkill, type SkillAuthoringService } from "./skill-authoring.js";
@@ -47,7 +47,7 @@ export const pluginInstallActions = {
     title: "预览插件包的安装", description: "检查一个插件包（带代码的代码包，或只有声明的内容包）：包的完整性、ID 有没有被占用、包的格式，并说明装上它意味着什么（它要的权限、它带的技能与依赖、升级时每个技能变了什么）；不安装。包可以整个交进来（`bundle`），也可以是这个安装包随带的一个（`bundled`：plugins.bundled.list 列出的 ID 和内容摘要），两者使用同一个预览入口。包不合格在这里就被拒，什么也不写。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: { type: "object", properties: { bundle: { type: "object" },
-      bundled: { type: "object", properties: { plugin_id: { type: "string", pattern: PLUGIN_UUID_PATTERN }, package_digest: { type: "string", minLength: 64, maxLength: 64 } }, required: ["plugin_id", "package_digest"] } },
+      bundled: { type: "object", properties: { plugin_id: { type: "string", pattern: UUID_PATTERN }, package_digest: { type: "string", minLength: 64, maxLength: 64 } }, required: ["plugin_id", "package_digest"] } },
     oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] },
     output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "already_installed", "already_installed_here", "replacing"], properties: { already_installed: { type: "boolean" }, already_installed_here: { type: "boolean" }, replacing: { type: "boolean" }, replacing_author: text,
       takes_over_uninstalled: { type: "object", required: ["data_kept", "agreements_kept"], properties: { data_kept: { type: "boolean" }, agreements_kept: { type: "boolean" } } },
@@ -105,7 +105,7 @@ const controlOutput = { type: "object", required: ["plugin_id", "state"], proper
 const retainedItem = { type: "object", required: ["kind", "reason"], properties: {
   kind: { enum: [...PLUGIN_RETAINED_KINDS] }, reason: { enum: [...PLUGIN_RETAINED_REASONS] }, label: { type: "string", maxLength: 200 } } };
 const uninstallOutput = { ...controlOutput, properties: { ...controlOutput.properties, retained: { type: "array", minItems: 1, items: retainedItem } } };
-const controlInput = { plugin_id: { type: "string", pattern: PLUGIN_UUID_PATTERN } } as const;
+const controlInput = { plugin_id: { type: "string", pattern: UUID_PATTERN } } as const;
 type EnableInput = Pick<Extract<ProjectPackageControl, { action: "enable" }>, "plugin_id" | "expected_installation">;
 const controlled = (title: string, description: string) => ({ ...metadata, scope: "project", title, description, kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE] }) as const;
 
@@ -117,7 +117,7 @@ const controlled = (title: string, description: string) => ({ ...metadata, scope
  */
 const repairContract = {
   input_schema: { type: "object", required: ["plugin_id", "target"],
-    properties: { plugin_id: { type: "string", pattern: PLUGIN_UUID_PATTERN }, target: uninstallTarget, bundle: { type: "object" } } },
+    properties: { plugin_id: { type: "string", pattern: UUID_PATTERN }, target: uninstallTarget, bundle: { type: "object" } } },
   output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } },
 } as const;
 type RepairAction = ActionDefinition<InferActionInput<typeof repairContract.input_schema>, { plugin_id: string }>;
@@ -177,13 +177,13 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
     } },
     ...(["disable", "uninstall"] as const).map((action): ActionHandlerBinding => ({ capability_id: pluginControlActions[action].capability_id, handle: async (caller, input) => {
       // Taking a plugin off is the project settings door's alone (S-94, BL-915); switching it off and on stays the person's act in the project.
-      if (action === "uninstall") assertPluginPermissionSettingsEntry(caller);
+      if (action === "uninstall") pluginPermissionSettingsDoor.entryOf(caller);
       const who = pluginInstallPerson(caller); await caller.beforeEffect();
       const { plugin_id, keep_data, target } = input as { plugin_id: string; keep_data?: boolean; target?: PluginUninstallTarget };
       return { plugin_id, ...await service.control({ action, plugin_id, keep_data: keep_data === true, ...target ? { target } : {} }, who, caller) };
     } })),
     bindActionHandler(pluginControlActions.repair, async ({ plugin_id, target, bundle }, caller) => {
-      assertPluginPermissionSettingsEntry(caller);
+      pluginPermissionSettingsDoor.entryOf(caller);
       return service.repair({ plugin_id, expected_installation: { scope: "project", ...target }, bundle }, caller);
     }),
     bindActionHandler(pluginControlActions.enable, async (input, caller) => {
@@ -214,7 +214,7 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       }),
       bindActionHandler(skillAuthoringActions.remove, async (input, caller) => {
         // Removing the last one takes the package off, which is the project settings door's alone (S-94); so every removal asks that door.
-        assertPluginPermissionSettingsEntry(caller);
+        pluginPermissionSettingsDoor.entryOf(caller);
         const who = pluginInstallPerson(caller); await caller.beforeEffect();
         const removed = await authoring.service.remove(input, who, caller);
         authoring.cases.forgetSkill(input.scope === "home" ? "home" : who.project_id, input.skill_id);

@@ -20,7 +20,7 @@ import { agentPromptInstallPreviews, type AgentPromptInstallPreview } from './ag
 import type { PluginPackageStore } from './plugin-package-store.js';
 import { HOST_CODE_OWNERS } from './host-code-owners.js';
 import { releasePackagesFor } from './host-plugin-ids.js';
-import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
+import { installedPluginViews, artifactReadViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
 import { assertConnectorText, connectorWords } from "./connectors/store.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
@@ -334,7 +334,7 @@ export class PluginInstallService {
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}), ...(local_access ? { local_access } : {}), ...(predecessor ? { predecessor } : {}),
       publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
       preview: { plugin_id: manifest.plugin_uuid,
-        permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) } };
+        permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) } };
     if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
     this.held.set(preview_id, { bundle, pkg, view, digest, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id });
     return structuredClone(view);

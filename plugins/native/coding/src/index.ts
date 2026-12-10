@@ -8,13 +8,14 @@ export { codingResultDocumentHandler } from "./results-document.js";
 export { codingOutputReferences, codingOutputs } from "./outputs.js";
 export { codingFollowUps, CODING_NEXT_STEP, type CodingFollowUpRun } from "./next-steps.js";
 export { codingInteractionHtml } from "./interaction-html.js";
-export { codingContinuation, originalTask, requestText, CONTINUATION_MARKER, MENTIONS_MARKER } from "./continuation.js";
+export { codingContinuation, CONTINUATION_MARKER, MENTIONS_MARKER } from "./continuation.js";
+export { roundRequest, roundTask, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
 export { createCodingCodePaint } from "./code-paint-client.js";
 export { commitDraftMaterial, commitMessageFrom } from "./commit-draft.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./plan-content.js";
 export { mentionedPaths, attachMentions, workspaceFileIndex, symbolsIn, symbolBlock } from "./mentions.js";
-export { codingHistoryDigest, historySummaryMaterial, summaryDigest, nextHistoryMode, digestTask, HISTORY_DIGEST_MARKER, HISTORY_DIGEST_RATIO, MODEL_DIGEST_HEAD } from "./history-digest.js";
+export { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, HISTORY_DIGEST_MARKER, HISTORY_DIGEST_RATIO } from "./history-digest.js";
 export { writeCheckCache, type CodingWriteCheck } from "./write-checks.js";
 export { MAX_DELEGATION_HOPS, DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
 export { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "./subtask-follow.js";
@@ -121,7 +122,7 @@ export { runControl } from "./run-inputs.js";
 export { reaskMaterial as codingReaskMaterial, codingReaskErrors } from "./reask.js";
 export type { CodingExecution } from "./routes.js";
 export type { CodingModelChoice } from "./models.js";
-export { codingSessionTitleFrom, DEFAULT_SESSION_TITLE, planContinuesAfterTalk } from "./routes.js";
+export { DEFAULT_SESSION_TITLE, planContinuesAfterTalk } from "./routes.js";
 export {
   projectCheckpoints,
   projectSubagents,

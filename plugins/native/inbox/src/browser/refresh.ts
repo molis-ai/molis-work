@@ -51,6 +51,12 @@ export function patchInboxEntries(root: HTMLElement, routePrefix: string, keys: 
   }
 }
 
+/** What a row says: the attributes it is drawn from (`renderInboxStageRow`), on the row and its entry; the page's own decorations are not among them. */
+function rowFacts(wrap: Element): string {
+  return JSON.stringify([wrap, wrap.querySelector("[data-inbox-row]")].map(node =>
+    node ? [...node.attributes].filter(attribute => attribute.name.startsWith("data-")).map(attribute => [attribute.name, attribute.value]) : null));
+}
+
 export function replaceInboxStage(root: HTMLElement, html: string): void {
   const next = new DOMParser().parseFromString(html, "text/html");
   const list = root.querySelector<HTMLElement>("[data-inbox-list]"), nextList = next.querySelector<HTMLElement>("[data-inbox-list]");
@@ -68,6 +74,12 @@ export function replaceInboxStage(root: HTMLElement, html: string): void {
   }
   const status = list.querySelector("[data-inbox-evaluate-status]");
   if (status) nextList.querySelector("[data-inbox-evaluate-status]")?.replaceWith(status);
+  // A row the new read draws as it already stands keeps its element (the page's decorations of it included): a row being pressed while
+  // the list is read again is still the row that is released, so the person's click reaches it.
+  for (const fresh of nextList.querySelectorAll<HTMLElement>("[data-inbox-item-wrap]")) {
+    const live = list.querySelector<HTMLElement>(`[data-inbox-item-wrap="${CSS.escape(fresh.dataset.inboxItemWrap ?? "")}"]`);
+    if (live && rowFacts(live) === rowFacts(fresh)) fresh.replaceWith(live);
+  }
   list.replaceChildren(...nextList.childNodes);
   workspace.replaceChildren(...nextWorkspace.childNodes);
 }

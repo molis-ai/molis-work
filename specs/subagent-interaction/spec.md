@@ -667,7 +667,7 @@ C 轨代码前合审补充两条实施边界：Host 重试必须同时有已核�
 
 `subtask-conversation.e2e.test.ts` 首次在关闭按钮聚焦后，PageDown 的稳定位置断言得到 11 与 27。用例在复位滚动的同一轮订阅 `scrollend`，可能先接到复位事件。复测将准备动作与 PageDown 分开，待键盘实际滚动结束后再兑现延迟草稿，保留关闭和返回两个入口的同一位置断言。
 
-本机另有两处既有安装插件回归。[BL-installed-plugin-mac-fixtures](../backlog/BL-installed-plugin-mac-fixtures.md) 记录用 Node 24.15 在干净 `dbcf562a67` 原样复现的 `installed-plugin-policy` 403 与超时（0/11），及 `installed-plugin-host` 同一个 Feed 重启断言（39/40）。两处沿原权限断言和夹具保留首败。
+本机另有两处既有安装插件回归。[BL-installed-plugin-mac-fixtures](../../docs/backlog-removed.md) 记录用 Node 24.15 在干净 `dbcf562a67` 原样复现的 `installed-plugin-policy` 403 与超时（0/11），及 `installed-plugin-host` 同一个 Feed 重启断言（39/40）。两处沿原权限断言和夹具保留首败。
 
 候选 `e6e9dfbbc9` 的统一回归首轮跑完 380 文件，376 个文件通过。修正 `aa243ba6f8` 用仓库规定的 Node 24.15 重建，六个受影响套件共 144 项通过。角色套件 11/11，子对话浏览器套件 17/17，PageDown 另一次整文件复跑 17/17。其余四个套件核对 SDK 业务授权、中英文设置、提示词登记和能力包实物。加上先前通过且不受窄屏或本次修正影响的 18 文件，本批范围为 398 文件。其中两文件按上段保留主线同样失败，另有一个需主动开启的独立实网测试按默认跳过。清单、首败与复验留在 `/tmp/molis-b59-e6-validation-files.txt`、`/tmp/molis-b59-e6-reused-list.txt`、统一日志及 `/tmp/molis-b59-role-keyboard-targets.log`、`/tmp/molis-b59-role-keyboard-second.log`。
 

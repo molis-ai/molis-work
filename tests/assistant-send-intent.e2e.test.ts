@@ -7,6 +7,7 @@ import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 const chrome = sharedGoalChrome();
 import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
+import { WORK_TITLE } from "./fixtures/work-title.js";
 
 // W2-18-SEND-01: a real draft HTTP request holds Send while the person chooses B and prepares B's next message.
 test("W2-18-SEND-01: waiting for A's draft sends A's intent and preserves B's selection, draft and materials", { timeout: 90_000 }, async t => {
@@ -689,12 +690,13 @@ test("PWA-130: viewing a background task's progress does not change where the co
   const post = (body: object) => browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/send`)}, { method: 'POST', headers: molisWorkControlHeaders(),
     body: JSON.stringify(${JSON.stringify({ ...body, scope: { kind: "project", project_id: projectId } })}) }).then(r => r.json())`);
   const talk = (await post({ text: "你好", request_id: crypto.randomUUID() })).work.work_id;
-  await waitWork(browser, talk, view => view.work.state === "completed");
+  // A new work is named by the model in the background (decision 91 ④): 「发给」 names it by that title once it is written.
+  await waitWork(browser, talk, view => view.work.state === "completed" && view.work.title === WORK_TITLE);
   // From here every Assistant call is held, so the task stays under way and stands in the task table.
   let release!: () => void;
   behavior.held = new Promise<void>(resolve => { release = resolve; }); t.after(() => release());
   const TASK = "整理季度预算对比表", task = (await post({ text: TASK, request_id: crypto.randomUUID() })).work.work_id;
-  await waitWork(browser, task, view => view.rounds.at(-1)?.phase === "running");
+  await waitWork(browser, task, view => view.rounds.at(-1)?.phase === "running" && view.work.title === WORK_TITLE);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/` }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')");
   await openWork(browser, talk);
@@ -702,7 +704,7 @@ test("PWA-130: viewing a background task's progress does not change where the co
   const receiver = () => browser.evaluate<{ about: string; current: string; to: string; leave: boolean }>(`({ about: document.querySelector('[data-assistant-head]')?.dataset.about,
     current: ${CURRENT_WORK}, to: ${TO}.textContent.trim(), leave: Boolean(${TO}.querySelector('[data-tag-remove]')) })`);
   const before = await receiver();
-  assert.deepEqual({ ...before, to: before.to.includes("你好") }, { about: talk, current: talk, to: true, leave: true }, "the conversation is in front, sending to it");
+  assert.deepEqual({ ...before, to: before.to.includes(WORK_TITLE) }, { about: talk, current: talk, to: true, leave: true }, "the conversation is in front, sending to it");
   const SAID = "PWA-130 对话的补充：预算按季度拆开";
   await putInput(browser, SAID);
 
@@ -737,7 +739,7 @@ test("PWA-130: viewing a background task's progress does not change where the co
     // The contrast: 「打开」 on the same card enters the task's conversation, and only then does the task receive what is sent.
     await browser.waitFor(REACH, 20_000);
     await browser.click("[data-work-task-float] [data-task-go]");
-    await browser.waitFor(`${CURRENT_WORK} === ${JSON.stringify(task)} && Boolean(${TO}?.querySelector('[data-tag-remove]')) && ${TO}.textContent.includes(${JSON.stringify(TASK)})`, 15_000);
+    await browser.waitFor(`${CURRENT_WORK} === ${JSON.stringify(task)} && Boolean(${TO}?.querySelector('[data-tag-remove]')) && ${TO}.textContent.includes(${JSON.stringify(WORK_TITLE)})`, 15_000);
     const TOLD = "PWA-130 给任务的补充：只看第三季度";
     await putInput(browser, TOLD);
     assert.equal((await sendFromInput()).work_id, task, "entered explicitly, the task is the receiver");

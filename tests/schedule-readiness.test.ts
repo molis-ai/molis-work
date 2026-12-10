@@ -1,7 +1,6 @@
 import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -145,10 +144,6 @@ test("each hint says where to fix it with a plain link: the model settings, and 
     assert.match(hint(kind), /<a [^>]*style="white-space:nowrap"/, `${kind}: a narrow form moves the whole link to the next line instead of breaking its words`);
   }
   assert.doesNotMatch(html, /<p[^>]*data-schedule-hint/, "the hints are divs, like the design system's alert");
-});
-
-test("the client reads readiness when the form opens, and a failed read stays silent (the behaviour itself is in plugin-small-ux.e2e.test.ts)", () => {
-  assert.match(readFileSync("plugins/native/schedule/src/browser/form.ts", "utf8"), /read<Readiness>\(page\.host, "\/readiness"\)[\s\S]{0,300}\.catch\(/);
 });
 
 // The form asks the Host each time it opens for a new task. The answer belongs to that opening: if the person has since left the

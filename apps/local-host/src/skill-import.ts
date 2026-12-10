@@ -8,6 +8,8 @@
  * Who a Skill is for (`applies_to`) is its SKILL.md's when it writes one, kept and never overridden; otherwise the person's, chosen at
  * the confirmation, the preview only pre-selecting it from the source (spec §9, 2026-11-08 用户定). The Host never fills it in itself.
  */
+import { SkillImportDirectories } from "./skill-import-directory.js";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { externalTool } from '@molis-ai/molis-work-contracts/platform/external-tools';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
@@ -35,6 +37,7 @@ export function suggestedAppliesTo(_source: SkillImportSource): SkillAppliesTo {
 
 export interface SkillImportPorts {
   /** The Skills one local Runtime's folders hold, read by Character import's scan, and the folder it was read from; `null` when there is none here. */
+  directories?: SkillImportDirectories;
   scan(runtime: CharacterImportRuntimeId): { root: string; skills: CharacterImportSkill[] } | null;
   /** The package of `pluginId` installed in the scope, as kept and checked again; the one an import of the same source upgrades. */
   installed(pluginId: string, scope: SkillScope, projectId: string): Promise<InstalledRelease['packaged'] | undefined>;
@@ -82,17 +85,20 @@ function folderSkill(skill: CharacterImportSkill, suggested: SkillAppliesTo): He
 }
 
 export class SkillImportService {
+  private readonly directories: SkillImportDirectories;
+  selectDirectory(who: Who, beforeEffect: () => Promise<void>, signal?: AbortSignal) { return this.directories.select(who, beforeEffect, signal); }
   private readonly held = new Map<string, Held>();
-  constructor(private readonly ports: SkillImportPorts) {}
+  constructor(private readonly ports: SkillImportPorts) { this.directories = ports.directories ?? new SkillImportDirectories(); }
 
   /** Reads the source and says what importing it would make, with the 「给谁用」 it pre-selects; performs no writes. */
   async preview(input: SkillImportPreviewRequest, who: Who, locale?: string): Promise<SkillImportPreview> {
-    if (input.source.kind !== 'runtime') throw skillErrors.import_source_unavailable('暂不支持直接从项目文件夹导入技能，请从外部 AI 工具的技能文件夹导入');
-    const runtime = input.source.runtime_id, found = this.ports.scan(runtime);
-    if (!found) throw skillErrors.import_source_unavailable(`这台电脑上没有 ${externalTool(runtime).display_name} 的技能目录`);
+    const source = input.source;
+    const found = source.kind === "runtime" ? this.ports.scan(source.runtime_id) : this.directories.read(source.directory_id, who);
+    const sourceName = source.kind === "runtime" ? externalTool(source.runtime_id).display_name : readWorkbenchText("workbench.settings-skills.project-directory");
+    if (!found) throw skillErrors.import_source_unavailable(readWorkbenchText("workbench.settings-skills.no-skills-found-in-this-source"));
     // The source's kind and root name the plugin, so importing the same source again is its upgrade: its UUID is derived from them
     // (an RFC 9562 version 8 UUID over their SHA-256), not minted.
-    const plugin_id = sourcePluginUuid(createHash('sha256').update(`runtime\0${runtime}\0${found.root}`).digest('hex'));
+    const plugin_id = sourcePluginUuid(createHash('sha256').update(`${source.kind}\0${source.kind === "runtime" ? source.runtime_id : ""}\0${found.root}`).digest('hex'));
     const isPersonal = who.project_id === PERSONAL_SPACE_PROJECT_ID;
     const installed = (isPersonal ? undefined : await this.ports.installed(plugin_id, 'project', who.project_id)) ?? await this.ports.installed(plugin_id, 'home', who.project_id);
     const active = this.ports.activeScenes ? await this.ports.activeScenes(isPersonal ? 'home' : 'project', who.project_id, locale) : builtinActiveSkillScenes();
@@ -111,7 +117,7 @@ export class SkillImportService {
     }
     const preview_id = randomUUID();
     if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
-    this.held.set(preview_id, { who, plugin_id, name: `从 ${externalTool(runtime).display_name} 导入的技能`, skills });
+    this.held.set(preview_id, { who, plugin_id, name: source.kind === "runtime" ? `从 ${sourceName} 导入的技能` : sourceName, skills });
     return { preview_id, package: { plugin_id, installed: installed !== undefined && installed !== null }, applies_to, candidates, scenes: skillSceneChoicesOf(active) };
   }
 

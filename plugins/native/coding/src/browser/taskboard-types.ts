@@ -31,6 +31,8 @@ export interface BoardRun {
   readonly task?: string;
   readonly started_at?: string | number | null;
   readonly turns?: readonly { readonly kind: string; readonly text: string; readonly steer?: unknown }[];
+  /** The round's own request as Coding recorded it when the round started (rounds.ts). */
+  readonly round?: { readonly request: string };
   readonly frozen?: {
     readonly role_id?: string;
     readonly model_id?: string;
@@ -129,8 +131,6 @@ export interface TaskboardPorts extends Pick<PagePorts, "lifetime" | "translate"
   /** The directory column's outline of the same tree. */
   readonly outline?: HTMLElement | null;
   readonly navigate: (owner: string, target: BoardTarget) => Promise<void>;
-  /** The person's own task, read out of the text a round was sent. */
-  readonly ownTask: (text: string) => string;
   readonly amend: (runId: string, version: number, amendment: Amendment, live: boolean) => Promise<void>;
   readonly roleName: (id: string | undefined) => string;
   /** The receipt link of a step the person's words started, when there is one. */
@@ -146,7 +146,7 @@ export interface TreeInput {
   readonly data: BoardData;
   readonly translate: Translate;
   readonly words: Words;
-  readonly ports: Pick<TaskboardPorts, "roleName" | "ownTask">;
+  readonly ports: Pick<TaskboardPorts, "roleName">;
 }
 
 /** What the board's rows draw with. */

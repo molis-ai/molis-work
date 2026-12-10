@@ -13,8 +13,8 @@
       "fallbackMapRef": "OAUTH_APPS"
     },
     "release": {
-      "secretPrefix": null,
-      "fallbackMapRef": null
+      "secretPrefix": "OAUTH_APP_",
+      "fallbackMapRef": "OAUTH_APPS"
     }
   },
   "macOS": {
@@ -78,7 +78,7 @@
       "connectors": {
         "brokerOrigin": null,
         "applicationRefs": {},
-        "applications": null
+        "applications": "release"
       },
       "updateChannel": null,
       "symbolUploadTarget": null,

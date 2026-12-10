@@ -1,5 +1,5 @@
 import {
-  servicesEvaluationContract,
+  EVALUATION_RULES_REVISION,
   type EvaluationDeterministicRule,
   type EvaluationEvaluatorRule,
   type EvaluationEvidencePointer,
@@ -669,7 +669,7 @@ function applyRequiredEvidenceGuard(expectation: EvaluationExpectation, raw: Raw
 }
 
 export function evaluateExpectation(expectation: EvaluationExpectation, ctx: RuleEvaluationContext): EvaluationExpectationResult {
-  const schemaRevision = String(servicesEvaluationContract.schemaVersion);
+  const rulesRevision = String(EVALUATION_RULES_REVISION);
   if (expectation.source === "human_reference") {
     const pointers = pointersFor(ctx.records, ctx.evidenceByRecord);
     const reasons: readonly EvaluationUnknownReason[] = expectation.required_evidence && !hasResolvedEvidence(pointers)
@@ -680,7 +680,7 @@ export function evaluateExpectation(expectation: EvaluationExpectation, ctx: Rul
       stage: expectation.stage,
       source: "human_reference",
       rule_id: expectation.rule.reference_id,
-      rule_version: schemaRevision,
+      rule_version: rulesRevision,
       automated_verdict: "unknown",
       effective_verdict: "unknown",
       verdict_source: "automated",
@@ -711,7 +711,7 @@ export function evaluateExpectation(expectation: EvaluationExpectation, ctx: Rul
     stage: expectation.stage,
     source: "deterministic",
     rule_id: `deterministic.${expectation.rule.check}`,
-    rule_version: schemaRevision,
+    rule_version: rulesRevision,
     automated_verdict: raw.verdict,
     effective_verdict: raw.verdict,
     verdict_source: "automated",

@@ -1,7 +1,7 @@
 import type { GoalMomentumGoalInput, GoalMomentumCadence, GoalMomentumCadenceBucket } from "./momentum-model.js";
+import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk";
 import { isAppliedGoalCompletion } from "./decision-view.js";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const PROGRESS_EVENT_PREFIXES = ["goal.work_event.", "goal.event_state.", "goal.event_config.", "contract_", "relation."];
 const WORK_EVENT_PREFIX = "goal.work_event.";
 export function time(value: string | null | undefined): number | null {
@@ -9,12 +9,9 @@ export function time(value: string | null | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function utcDateKey(timestamp: number): string {
-  return new Date(timestamp).toISOString().slice(0, 10);
-}
-
+/** Start of the person's local day `days - 1` days before `now`, so the window ends with their today. */
 export function windowStart(now: Date, days: 7 | 30): number {
-  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days + 1);
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).getTime();
 }
 
 function isProgressEvent(type: string): boolean {
@@ -54,9 +51,10 @@ export function cadenceFor(
 ): GoalMomentumCadence {
   const start = windowStart(now, days);
   const end = now.getTime();
+  const firstDate = localDate(new Date(start));
   const bucketMap = new Map<string, GoalMomentumCadenceBucket>();
   for (let index = 0; index < days; index += 1) {
-    const date = utcDateKey(start + index * DAY_MS);
+    const date = addLocalDays(firstDate, index);
     bucketMap.set(date, { date, started: 0, completed: 0 });
   }
   const within = (value: number | null): value is number => value !== null && value >= start && value <= end;
@@ -68,13 +66,13 @@ export function cadenceFor(
     const startedAt = firstWorkStart(goal);
     if (within(startedAt)) {
       started += 1;
-      const bucket = bucketMap.get(utcDateKey(startedAt));
+      const bucket = bucketMap.get(localDate(new Date(startedAt)));
       if (bucket) bucket.started += 1;
     }
     const satisfiedAt = firstSatisfiedAt(goal);
     if (within(satisfiedAt)) {
       completed += 1;
-      const bucket = bucketMap.get(utcDateKey(satisfiedAt));
+      const bucket = bucketMap.get(localDate(new Date(satisfiedAt)));
       if (bucket) bucket.completed += 1;
     }
     if (goal.completed) continue;

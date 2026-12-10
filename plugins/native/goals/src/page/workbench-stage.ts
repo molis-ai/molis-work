@@ -34,7 +34,7 @@ export function goalsPagePorts(model: Pick<StagePageModel, "drawing" | "primitiv
 
 /** The actual Runtime and catalog register this same owner; shell publication exists only on the matched page render. */
 export const goalsStageUiContribution: UiContribution<StagePageModel<GoalsStageData>> = {
-  descriptor: { contribution_id: GOALS_STAGE_CONTRIBUTION_ID, kind: "primary-page", label: "Goals", slots: [], surfaces: [
+  descriptor: { contribution_id: GOALS_STAGE_CONTRIBUTION_ID, kind: "primary-page", label: "Goals", slots: [{ slot_id: "goals.cited", accepts: [], accepts_forms: ["card"], max: 1 }], surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "create-dialog", target_slot_id: "workbench.overlay", format: "declarative-html" },
     ...["board-refresh", "board-momentum", "goal-document"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),

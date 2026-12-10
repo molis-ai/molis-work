@@ -309,7 +309,7 @@ export class LocalMcpServer {
     if (this.runtimeConnection && observed === "current") return;
     if (this.actionServiceUrl) { await this.forwardContext("restore", callContext); return; }
     const resolution = await this.withCatalog({ homeDirectory: host.homeDirectory }, (catalog) =>
-      catalog.resolveRuntimeContext(host.runtimeContext, host.projectSuggestionClues ?? []),
+      catalog.resolveRuntimeContext(host.runtimeContext),
     );
     if (resolution.status !== "bound" || !resolution.connection) return;
     this.catalogCache = undefined;

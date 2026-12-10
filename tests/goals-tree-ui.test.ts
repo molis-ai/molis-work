@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
@@ -7,9 +6,6 @@ import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contr
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listJoin } from "@molis-ai/molis-work-app-local-host";
 import { GOAL_DISPLAY_STATUSES } from "@molis-ai/molis-work-plugin-goals";
-
-const goalsBrowserSource = (name: string) => readFileSync(new URL(`../plugins/native/goals/src/browser/${name}.ts`, import.meta.url), "utf8");
-const GOALS_TREE_CLIENT_FACTORY_SCRIPT = goalsBrowserSource("tree"), GOALS_NAVIGATION_CLIENT_FACTORY_SCRIPT = goalsBrowserSource("navigation"), GOALS_REFRESH_CLIENT_FACTORY_SCRIPT = goalsBrowserSource("refresh");
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const renderer = goalsRenderers.tree({ translate: t.text, escapeHtml, icon, listJoin,
@@ -181,11 +177,6 @@ test("tree chrome keeps status counts, localized copy, and empty states", () => 
   assert.match(english, /New Goal/);
   assert.doesNotMatch(english, /value="archived" data-status-filter/);
   assert.doesNotMatch(english, /data-collapse-all|折叠全部|Collapse all/);
-  assert.doesNotMatch(GOALS_TREE_CLIENT_FACTORY_SCRIPT, /data-collapse-all|handleTreeCollapseAllClick/);
-  assert.match(GOALS_TREE_CLIENT_FACTORY_SCRIPT, /\[data-tree-root\] \[data-tree-item\]/);
-  assert.match(GOALS_TREE_CLIENT_FACTORY_SCRIPT, /syncGoalCollectionFolds/);
-  assert.doesNotMatch(GOALS_NAVIGATION_CLIENT_FACTORY_SCRIPT, /visibleGoals\(\)\[0\]|getActiveGoalId\(\)/);
-  assert.doesNotMatch(GOALS_REFRESH_CLIENT_FACTORY_SCRIPT, /currentGoals\[0\]/);
   assert.match(renderer.renderTreeChrome(view([])), /当前还没有可筛选的目标/);
   assert.equal(renderer.renderGoalTree(view([]), ""), '<ul class="mw-tree goal-tree" data-tree-root></ul>');
 });

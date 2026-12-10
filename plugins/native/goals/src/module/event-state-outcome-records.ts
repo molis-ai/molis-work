@@ -114,7 +114,8 @@ export class GoalEventOutcomeRecords {
     return row ? mapClosure(row) : null;
   }
 
-  supersedeAppliedClosures(goalId: string, reason: string): void {
+  /** `reason` is the person's own words for reopening; null when a later decision of theirs, not a sentence, is why. */
+  supersedeAppliedClosures(goalId: string, reason: string | null): void {
     this.db.prepare(`
       UPDATE goal_event_closures SET superseded = 1, superseded_reason = ?
       WHERE goal_id = ? AND completion_applied = 1 AND superseded = 0

@@ -15,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 
-/** One registered action that offers behaviors on a subject (`molis.subject-offers`): where a subject-offers rule's targets come from. */
+/** One registered action that offers options on a subject (`molis.subject-offers`): where a subject-offers rule's targets come from. */
 export interface SubjectOfferSource {
   readonly provider_id: string;
   readonly capability_id: string;

@@ -208,10 +208,11 @@ test("MEM-40: accepted pending cleanup hides formal and candidate bodies from pu
   assert.equal(prompts.length, 1, "the actual registered extractor receives current context");
   assert.equal(prompts[0]!.includes("独有旧正文甲"), false);
   assert.equal(prompts[0]!.includes("独有待审正文乙"), false);
-  await assert.rejects(service.change(caller("forget"), { ...request, expected_version: request.expected_version + 1 }), { code: "memory.conflict" });
+  await assert.rejects(service.change(caller("forget"), { ...request, memory_id: survivor.memory!.memory_id }), { code: "memory.conflict" });
   assert.equal(fs.readFileSync(join(f.home, "memory-forgetting.json"), "utf8"), accepted);
-  const completed = await service.change(caller("forget"), request);
+  const completed = await service.change(caller("forget"), { ...request, expected_version: request.expected_version + 1 });
   assert.equal(completed.memory, null);
+  assert.deepEqual(await service.change(caller("forget"), request), completed);
   assert.equal((await f.raw().list(where.scope, where.owner)).some(one => one.memory_id === request.memory_id), false);
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === candidate.candidate_id), false);

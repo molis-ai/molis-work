@@ -179,7 +179,7 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
   assert.equal(after.status, 200, JSON.stringify(after.body)); assert.deepEqual(after.body.items, []);
 });
 
-test("bound single remove replays the same complete HTTP body and refuses other Session, new operation and changed version", { timeout: 60_000 }, async t => {
+test("bound single remove replays the original operation despite a different observed version and refuses other sessions and operations", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const open = async (title: string) => {
@@ -195,12 +195,14 @@ test("bound single remove replays the same complete HTTP body and refuses other 
   const body = { action: "remove", memory_id: memory.memory_id, expected_version: memory.version, operation_id: crypto.randomUUID() };
   const first = await f.call(project, own + "/change", body); assert.equal(first.status, 200, JSON.stringify(first.body));
   const repeated = await f.call(project, own + "/change", body); assert.equal(repeated.status, 200, JSON.stringify(repeated.body)); assert.deepEqual(repeated.body, first.body);
-  for (const [url, input] of [[other + "/change", body], [own + "/change", { ...body, operation_id: crypto.randomUUID() }],
-    [own + "/change", { ...body, expected_version: body.expected_version + 1 }]] as const)
+  for (const [url, input] of [[other + "/change", body], [own + "/change", { ...body, operation_id: crypto.randomUUID() }]] as const)
     assert.notEqual((await f.call(project, url, input)).status, 200);
+  const changedVersion = await f.call(project, own + "/change", { ...body, expected_version: body.expected_version + 1 });
+  assert.equal(changedVersion.status, 200); assert.deepEqual(changedVersion.body, first.body);
   const global = await f.call(project, "/api/memory/change", body); assert.equal(global.status, 200, JSON.stringify(global.body)); assert.deepEqual(global.body, first.body);
   const { expected_version: _missing, ...missingVersion } = body;
-  assert.notEqual((await f.call(project, "/api/memory/change", missingVersion)).status, 200);
+  const replay = await f.call(project, "/api/memory/change", missingVersion);
+  assert.equal(replay.status, 200); assert.deepEqual(replay.body, first.body);
 });
 
 for (const failure of ["accepted-before-sdk-cleanup", "ledger-closed-before-response"] as const)
@@ -280,7 +282,7 @@ test("accepted bound removal is discoverable on its bound page and the reopened 
   assert.equal((await read<{ items: unknown[] }>(prefix + "/api/memory/operations?scope=project")).items.length, 0);
   assert.deepEqual((await web.post<{ memory: unknown }>(prefix + base + "/change", body)).memory, null);
   const { expected_version: _version, ...missing } = body;
-  await assert.rejects(web.post(prefix + "/api/memory/change", missing), { code: "memory.conflict" });
+  assert.deepEqual(await web.post(prefix + "/api/memory/change", missing), continued);
   } finally { await close(); }
 });
 

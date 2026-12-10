@@ -229,6 +229,18 @@ test("a Runtime reports what it really supports, and roles it cannot carry say s
   assert.match(degraded[1]?.reason ?? "", /不支持 text-edit、command/u);
 });
 
+test("BL-371 letters between sessions are reported from what the adapter wired, never wider than its own descriptor", () => {
+  const host = new AgentHost({ permissions: testPermissionService() });
+  const letters = { async sendForPeople() { throw new Error("not called"); }, async act() { throw new Error("not called"); } };
+  host.register({ ...adapterFor({ runtimeId: "wired", supported: ["session.message"] }), messages: letters as never });
+  host.register(adapterFor({ runtimeId: "claims-only", supported: ["session.message"] }));
+  host.register({ ...adapterFor({ runtimeId: "half-wired", supported: ["session.message"] }), messages: { sendForPeople: letters.sendForPeople } as never });
+  host.register({ ...adapterFor({ runtimeId: "declines" }), messages: letters as never });
+  const reported = Object.fromEntries(host.descriptors().map(entry => [entry.runtime_id, entry.capabilities["session.message"]]));
+  assert.deepEqual(reported, { "claims-only": "unsupported", declines: "unsupported", "half-wired": "unsupported", wired: "supported" });
+  assert.deepEqual(host.matrix(["claims-only", "wired"]).map(entry => entry.capabilities["session.message"]), ["unsupported", "supported"]);
+});
+
 test("a role the Plugin never declared cannot start", async () => {
   const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));

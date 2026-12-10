@@ -6,7 +6,7 @@ import { syncError } from "./sync-errors.js";
 
 /** The declaration's fields. Anything else is ignored at install and named by `manifestAdvisories`. */
 export const SYNC_DECLARATION_FIELDS = { protocol_version: true, collections: true } satisfies Record<keyof PluginSyncDeclaration, true>;
-export const SYNC_COLLECTION_FIELDS = { id: true, title: true, schema_version: true, database: true, requires: true, tracking: true,
+export const SYNC_COLLECTION_FIELDS = { id: true, title: true, schema_version: true, requires: true, tracking: true,
   sections: true, aggregates: true, approval_outcomes: true } satisfies Record<keyof PluginSyncCollection, true>;
 
 /** The author's declaration with unknown keys removed at the top level and in each collection; known values are kept as written. */
@@ -38,10 +38,9 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
       || row.requires.some(id => typeof id !== "string") || new Set(row.requires).size !== row.requires.length) {
       fail("同步集合的身份、版本或依赖不合法");
     }
-    if (row.database !== undefined && row.database !== "home" && row.database !== "partition") fail("同步集合的数据库归属无效");
     ids.add(row.id);
     const sections = row.sections !== undefined ? parseSyncSections(row.sections) : undefined;
-    return Object.freeze({ ...(row.database !== undefined ? {database: row.database as "home" | "partition"} : {}), id: row.id, title: row.title, schema_version: Number(row.schema_version), requires: Object.freeze([...row.requires]) as readonly string[], ...(sections ? {sections} : {}), ...(row.tracking !== undefined ? {tracking: parseSyncTracking(row.tracking)} : {}), ...(row.aggregates !== undefined ? {aggregates: parseSyncAggregates(row.aggregates)} : {}), ...(row.approval_outcomes !== undefined ? {approval_outcomes: parseApprovalOutcomes(row.approval_outcomes, sections)} : {}) });
+    return Object.freeze({ id: row.id, title: row.title, schema_version: Number(row.schema_version), requires: Object.freeze([...row.requires]) as readonly string[], ...(sections ? {sections} : {}), ...(row.tracking !== undefined ? {tracking: parseSyncTracking(row.tracking)} : {}), ...(row.aggregates !== undefined ? {aggregates: parseSyncAggregates(row.aggregates)} : {}), ...(row.approval_outcomes !== undefined ? {approval_outcomes: parseApprovalOutcomes(row.approval_outcomes, sections)} : {}) });
   });
   const result = Object.freeze({ protocol_version: 1, collections: Object.freeze(collections) });
   // Validate every node, including currently unselected collections.

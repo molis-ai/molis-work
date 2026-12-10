@@ -154,7 +154,7 @@ test('Shelf bounded collection advances beyond a large retained prefix across pa
  const f=fixture(t,true),s=f.open(),item=(await s.admit({filename:'current.md',bytes:Buffer.from('Keep current complete bytes')})),directory=join(s.root,'files'),unknown=join(directory,'aaaa_unknown');mkdirSync(unknown);
  for(let index=0;index<5100;index++)writeFileSync(join(unknown,String(index).padStart(5,'0')),'unknown owner path');
  const orphanDirectory=join(directory,'item_zzzzzz_aaaaaaaa');mkdirSync(orphanDirectory);const orphan=join(orphanDirectory,'orphan.bin');writeFileSync(orphan,'old unreferenced bytes');const aged=new Date(Date.now()-172800000);utimesSync(orphan,aged,aged);
- const registration=createPersonalPluginRegistrations(f.home,f.options.spaceId,'alice',f.options.authorize,async()=>{throw new Error('DISCOVERY_MUST_NOT_OPEN_CATALOG');},()=>false,()=>false).find(row=>row.selection.collection_id==='copies')!;assert.ok(registration);
+ const registration=createPersonalPluginRegistrations(f.home,f.options.spaceId,'alice',f.options.authorize).find(row=>row.selection.collection_id==='copies')!;assert.ok(registration);
  registration.withReplica(replica=>replica.maintain!());assert.equal(existsSync(orphan),true,'first bounded pass stops before the suffix');
  registration.withReplica(replica=>replica.maintain!());assert.equal(existsSync(orphan),false,'real Host calls reuse the same owner traversal cursor');
  assert.equal(readFileSync(join(unknown,'00000'),'utf8'),'unknown owner path');assert.equal(readFileSync(join(unknown,'05099'),'utf8'),'unknown owner path');assert.equal(s.readFile(item.item_id).bytes.toString(),'Keep current complete bytes');

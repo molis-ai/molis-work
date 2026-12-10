@@ -168,14 +168,14 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
         },
       }));
     },
+    // Validates the complete content, then waits: only the catalog collection creates a partition (110-2 ①), so content for one that is not
+    // here yet is a temporary owner refusal the engine keeps and retries after the catalog lands.
     async prepare(event) {
       check(); const [id] = decode(event.key);
-      const parsed = parseEnvelope(event.key, event.value, id, true);
-      await withCatalog({ homeDirectory: home }, async catalog => {
-        check(); if (catalog.listPartitions().some(project => project.project_id === id)) return;
-        await catalog.ensureSyncedProject({ project_id: id, display_name: parsed.project.title, actor_id: userId }, check);
-        check();
-      }); check();
+      parseEnvelope(event.key, event.value, id, true);
+      const present = await withCatalog({ homeDirectory: home }, async catalog => { check(); return catalog.listPartitions().some(project => project.project_id === id); });
+      check();
+      if (!present) throw errors.version_sync_unavailable('项目分区尚未就绪，收到的内容等目录同步建好后再接收');
     },
   };
   return {

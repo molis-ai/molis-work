@@ -156,8 +156,8 @@ export function combinePluginSyncLibraries(manifest: PluginManifest, library?: P
   if (!library) return undefined;
   const select = (id: string) => {
     const collection = manifest.sync?.collections.find(row => row.id === id);
-    const scope = collection?.database ?? (manifest.databases?.partition ? 'partition' : undefined);
-    const client = scope === 'partition' ? library : undefined;
+    // Every sync collection lives in the plugin's own partition library (110-2 ①).
+    const client = manifest.databases?.partition ? library : undefined;
     if (!collection || !client) throw new ActionError('actions.forbidden', '当前实例没有这个同步集合所属的库');
     return client;
   };

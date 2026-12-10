@@ -99,7 +99,7 @@ export const goalsManifest: PluginManifest = {
   databases: { partition: GOALS_DATABASE },
   background: { jobs: [{ job_id: GOALS_CATCH_UP_JOB, reason: "项目打开时补开目标板，补齐待决定的提醒", permissions: ["storage:private", "attention:read", "attention:write", "journal:project"] }] },
   routes: GOALS_ROUTES,
-  sync: { protocol_version: 1, collections: [{ id: 'project_goals', database: 'partition', title: '目标、关系与工作记录', schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes }, ATTENTION_SYNC_COLLECTION] },
+  sync: { protocol_version: 1, collections: [{ id: 'project_goals', title: '目标、关系与工作记录', schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes }, ATTENTION_SYNC_COLLECTION] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: GOALS_TEXT_PREFIX },
     help: GOALS_UI_HELP,
     contributions: [GOALS_TREE_UI_CONTRIBUTION_ID, GOALS_STAGE_CONTRIBUTION_ID],

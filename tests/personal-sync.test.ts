@@ -205,7 +205,7 @@ test('T5 Artifact Host exposes the selected project journal through bounded conf
   assert.throws(()=>sync.listConflicts(namespace), /owner revoked/);
 });
 
-test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any target project',async t=>{
+test('S-140 PCSYNC-14 Host refuses malformed fixed content and never creates the target project; valid content waits for the catalog',async t=>{
   const f=fixture(t),check=()=>{};
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},c=>c.createProject({display_name:'Validated before creation',actor_id:'alice'}));
   const source=new LocalProjectDatabase(project.database_path);t.after(()=>source.close());
@@ -223,8 +223,10 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any t
   const wrong=structuredClone(event);wrong.value.artifact.identity.artifact_id='another-report';
   await assert.rejects(()=>target.prepare!(wrong), { code: "artifacts.sync_invalid" });
   assert.deepEqual(await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects()),[]);
+  await assert.rejects(()=>target.prepare!(event),{code:'host.version_sync_unavailable'},'valid content for an absent partition waits');
+  assert.deepEqual(await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects()),[],'only the catalog collection creates a partition');
+  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check));
   await target.prepare!(event);
-  assert.equal((await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects())).length,1,'valid complete content may provision its target');
 });
 
 test('P1-09 data-11 & data-12: personal artifact replica preserves unknown fields via replica_extras and resolves conflicts via remote replace', async t => {
@@ -252,6 +254,7 @@ test('P1-09 data-11 & data-12: personal artifact replica preserves unknown field
     },
   };
   const remoteEvent = { key, operationId: 'op-ext-1', deviceId: 'dev-a', base: 0, revision: 1, value: extendedValue };
+  await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1] }, c => c.ensureSyncedProject({ project_id: projectA.project_id, display_name: projectA.display_name, actor_id: 'alice' }, check));
   await target.prepare!(remoteEvent);
   await target.refresh();
   // Create a conflicting local version on device B before receiving device A's event.

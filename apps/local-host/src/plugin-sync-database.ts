@@ -17,8 +17,7 @@ export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration:
   const partition = manifest.databases?.partition;
   const matches = partition !== undefined && (partition === declaration || (partition.version === declaration.version && partition.schema === declaration.schema));
   if (!matches) throw new Error('SYNC_LIBRARY_NOT_DECLARED');
-  const collections = (manifest.sync?.collections ?? []).filter(collection => (collection.database ?? 'partition') === 'partition');
-  return {...manifest, ...(manifest.sync ? {sync: {...manifest.sync, collections}} : {})};
+  return manifest;
 }
 
 /** Platform technical tables are part of the whole current library baseline, never created by an adapter. */

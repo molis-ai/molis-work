@@ -68,7 +68,7 @@ export const scheduleManifest: PluginManifest = {
   ],
   artifacts: { produces: [], consumes: [] },
   agent: scheduleAgentManifest,
-  sync: { protocol_version: 1, collections: [{ id: "conversation_tasks", database: "partition", tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
+  sync: { protocol_version: 1, collections: [{ id: "conversation_tasks", tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
   databases: { partition: SCHEDULE_DATABASE },
   // Its upcoming runs, written to `molis_overview_rows` inside Schedule's own WAL partition DB.
   overview_projection: { kinds: ["scheduled_run"] },

@@ -81,7 +81,7 @@ export function pluginDataSectionsFromManifest(
   if (collections.length === 0) return fallbackDataSections(manifest, files);
   return collections.map(collection => ({
     plugin_id: manifest.plugin_uuid, section_id: collection.id, title: collection.title,
-    scope: collection.database === "partition" ? "project" : collection.database ?? defaultScope(manifest), schema_version: collection.schema_version,
+    scope: defaultScope(manifest), schema_version: collection.schema_version,
     tables: collectionTables(collection), files,
   }));
 }

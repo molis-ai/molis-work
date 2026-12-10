@@ -10,7 +10,8 @@ import type {
   ShelfItemRecord,
   ShelfMaterialPorts,
 } from "./contract.js";
-import { clipTitleFor, isHttpUrl } from "./clipboard.js";
+import { isHttpUrl } from "./clipboard.js";
+import { clipLabel } from "./clip-label.js";
 import { now, publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
 import { newId } from "./ids.js";
 import { within } from "./copy-tree.js";
@@ -203,7 +204,7 @@ export class ShelfAdmissions {
     assertCurrent?.();
     if (isHttpUrl(text) && !capture) {
       return this.admit({
-        filename: `${clipTitleFor("url", text)}.url`,
+        filename: `${clipLabel({ kind: "url", body: text })}.url`,
         bytes: Buffer.from(text, "utf8"),
         mime: "text/uri-list",
       });

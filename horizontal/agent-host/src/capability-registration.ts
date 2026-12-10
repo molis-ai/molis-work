@@ -1,7 +1,6 @@
 import { agentErrors } from "./errors.js";
 import { requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withAgentEffect } from "./invocation-effects.js";
-import { installationWaits } from "./run-wait.js";
 import type { AgentCallPorts } from "./capability-ports.js";
 import { registerLibraryActions } from "./library-actions.js";
 import { registerMessageActions } from "./message-actions.js";
@@ -64,7 +63,6 @@ export function registerAgentHostCapabilities<Context>(
 ): () => void {
   type Call = { source: Context; invocation: HostCapabilityInvocation };
   const denied = () => agentErrors.session_unknown("调用身份与插件或会话归属不一致");
-  const waits = installationWaits(8);
   // The Host-issued caller itself, never a copy: the Host knows its own issued callers by identity, so a round's reads as the plugin
   // (`skills:read`, specs/capability-pack §3.1) carry the very one this call was admitted with.
   const pluginFor = (call: Call): (HostPluginCaller & { readonly project_id: string }) | undefined => {
@@ -132,7 +130,7 @@ export function registerAgentHostCapabilities<Context>(
     }
     return view;
   };
-  const calls: AgentCallPorts<Call> = { ...ports, pluginFor, denied, readScopedSession, requireRun, waits };
+  const calls: AgentCallPorts<Call> = { ...ports, pluginFor, denied, readScopedSession, requireRun };
   const disposers = [
     register(agentHostCapabilities.listActions, async (context, [runtimeId]) => {
       const authority = await ports.authority(context);

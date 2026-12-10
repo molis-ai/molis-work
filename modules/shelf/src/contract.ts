@@ -196,7 +196,7 @@ export interface ShelfJobRecord {
 export interface ShelfClipboardRecord {
   readonly clip_id: string;
   readonly kind: "text" | "url";
-  readonly title: string;
+  /** The copied text, whole; lists name it by `clipLabel` and store no title (decision 91). */
   readonly body: string;
   readonly created_at: string;
   readonly fingerprint: string;

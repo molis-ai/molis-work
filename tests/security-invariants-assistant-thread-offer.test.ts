@@ -118,6 +118,9 @@ test("RAC-916 S-47: the reply goes to the plugin the shell named, for that objec
   for (const raw of [null, "t1", { thread_id: "t1" }, { thread_id: "", message_id: "m1" }, { thread_id: "t".repeat(161), message_id: "m1" },
     { ...THREAD, draft: { text: "x", revision: "" } }, { ...THREAD, draft: "x" }])
     assert.equal(tidyThread(raw), null, `not a reply: ${JSON.stringify(raw).slice(0, 80)}`);
+  // Decision 91: a long draft is the person's words, kept whole, never a reason to drop the thread.
+  const long = "长".repeat(150000) + "尾";
+  assert.equal((JSON.parse(JSON.stringify(tidyThread({ ...THREAD, draft: { text: long, revision: "7" } }))) as { draft: { text: string } }).draft.text, long);
 });
 
 class CommentNode {
@@ -187,31 +190,32 @@ async function commentSide() {
     send: async () => { node("form").fire("submit");await tick(); } };
 }
 
-test("RAC-916: a long comment and unsaved draft reach the trusted offer whole; the person starts the reply", async () => {
-  for (const text of ["草稿开头" + "🟢".repeat(56_000) + "草稿末尾", '"\n'.repeat(55_000)]) {
-    const side = await commentSide();
-    const comment = "原评论  \n" + "字".repeat(20_000) + "末尾";
-    side.ai(); side.body(comment); side.draft(text);
-    await side.send();
-    assert.deepEqual([side.saves, side.raw.length, side.framed.sent.length], [1, 1, 1]);
-    const offer = side.framed.sent[0]!;
-    assert.equal(offer.text, comment);
-    assert.equal(offer.source!.plugin_id, PAGES);
-    assert.deepEqual(offer.object, { kind: "pages_document", id: "doc-1", title: '周报"\n草稿' });
-    assert.deepEqual(offer.thread, { thread_id: side.threads[0]!.thread_id, message_id: side.threads[0]!.messages[0]!.message_id, draft: { text, revision: "7" } });
-    assert.equal(side.pending(), undefined);
-    assert.equal(side.node("run").textContent, HANDED);
-    assert.equal(side.assistant.replied.length, 0);
-    side.assistant.steps[0]!.click();
-    assert.equal(side.assistant.replied.length, 1);
-  }
+test("RAC-916-L1 decision 91: a long comment with a long unsaved draft is saved once and handed to the Assistant whole", async () => {
+  // Past what the frame bridge once capped (100000 serialized units), with characters JSON escapes.
+  const body = "c".repeat(19000) + "尾", draft = '"\n'.repeat(60000) + "x".repeat(85000) + "末";
+  const side = await commentSide();side.ai();side.body(body);side.draft(draft);
+  await side.send();
+  assert.equal(side.saves, 1, "the comment is saved once");
+  assert.equal(side.framed.sent.length, 1, "the offer crosses the bridge");
+  const offer = side.framed.sent[0]!;
+  assert.equal(offer.source!.plugin_id, PAGES);
+  assert.deepEqual(offer.object, { kind: "pages_document", id: "doc-1", title: '周报"\n草稿' });
+  assert.equal(offer.text, body, "the comment is handed as written");
+  assert.deepEqual(offer.thread, { thread_id: side.threads[0]!.thread_id, message_id: side.threads[0]!.messages[0]!.message_id, draft: { text: draft, revision: "7" } }, "the draft is handed whole");
+  assert.equal(side.threads[0]!.messages[0]!.body, body, "the saved comment is whole");
+  assert.equal(side.pending(), undefined, "successful forwarding clears only the pending draft");
+  assert.equal(side.node("error").hidden, true);
+  assert.equal(side.node("run").textContent, HANDED);
+  assert.deepEqual([side.assistant.steps.length, side.assistant.replied.length], [1, 0], "the real Assistant row still waits for a human press");
+  side.assistant.steps[0]!.click();
+  assert.equal(side.assistant.replied.length, 1);
 });
 
-test("an ordinary comment leaves the unsaved draft in the editor", async () => {
-  const side = await commentSide();
-  side.body("一条普通评论"); side.draft("草稿".repeat(60_000)); await side.send();
-  assert.deepEqual([side.saves, side.draftReads, side.raw.length], [0, 0, 0]);
-  side.savedDocument(); await side.send();
+test("RAC-916-L2: an ordinary comment beside a long draft reads no draft and offers nothing", async () => {
+  const side = await commentSide();side.savedDocument();side.body("c".repeat(20000));side.draft('"\n'.repeat(50000));await side.send();
   assert.deepEqual([side.saves, side.draftReads, side.raw.length], [1, 0, 0]);
   assert.equal(side.node("run").textContent, "");
+  side.ai();side.body("请助理回复");await side.send();
+  assert.equal(side.node("run").textContent, HANDED);
+  assert.equal(side.draftReads, 0, "a saved document has no draft to attach");
 });

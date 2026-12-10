@@ -29,8 +29,8 @@ export const pagesCommentActions = {
     body: { type: "string", minLength: 1 }, reply_to: id,
     anchor: object({ kind: { enum: ["document", "text"] }, mark_id: id, excerpt: text }, ["kind"]) }, ["page_id", "thread_id", "request_id", "body"]), object({ thread }), true),
   context: define<{ subject_id: string; thread_id: string; message_id: string; draft?: AssistantThreadDraft }, AssistantThreadContext>("context", "读取评论的回复上下文",
-    object({ ...target, message_id: id, draft: object({ text: { type: "string" }, revision: id }) }, ["subject_id", "thread_id", "message_id"]),
-    object({ title: text, revision: text, text, truncated: { type: "boolean" }, message: object({ message_id: id, body: text, request_id: id }) }), false, "context"),
+    object({ ...target, message_id: id, draft: object({ text, revision: id }) }, ["subject_id", "thread_id", "message_id"]),
+    object({ title: text, revision: text, text, message: object({ message_id: id, body: text, request_id: id }) }), false, "context"),
   reply: define<{ subject_id: string; thread_id: string }, { thread: PagesCommentThread }>("reply", "接收助理在原评论的回复", object(target), object({ thread }), true, "reply"),
 };
 
@@ -49,8 +49,9 @@ export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBi
       if (input.draft && input.draft.revision !== String(page.version)) throw pagesErrors.conflict("正文已改变，请保存后重新发起评论");
       const document = input.draft?.text ?? nodesToMarkdown(nodeFromUnknown(page.body).content.content);
       const messages = found.messages.map(message => `${message.author} [${message.message_id}]${message.reply_to ? ` 回复 ${message.reply_to}` : ""}: ${message.body}`).join("\n\n");
+      // The document and the whole thread go as written (decision 91): the Host makes long context available by range.
       const text = `Page: ${page.title}\n版本: ${page.version}${input.draft ? "（用户明确附上的未保存草稿）" : ""}\n引用: ${found.anchor.excerpt}\n${found.detached ? "原文已变更，保留引用。\n" : ""}正文:\n${document}\n\n本评论线程:\n${messages}`;
-      return { title: page.title, revision: String(page.version), truncated: false, text,
+      return { title: page.title, revision: String(page.version), text,
         message: { message_id: request.message_id, body: request.body, request_id: request.request_id } };
     })),
     bind(pagesCommentActions.reply, async (input, caller) => {

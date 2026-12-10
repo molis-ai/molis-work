@@ -302,7 +302,7 @@ test("decision 91 an over-long comment context is kept whole and is offered to t
   const view = (role: "context" | "reply") => ({ capability_id: `pages.comments.${role}`, provider, availability: { available: true }, action: { thread_source: { role, subject_kind: "pages_document" } } });
   const text = `Page: 长文档\n正文:\n${"正文一段 🟢\n".repeat(16_000)}\n\n本评论线程:\n${"user [m]: 评论 🟢\n".repeat(4_000)}`;
   assert.ok(text.length > 150_000);
-  const context = { title: "长文档", revision: "1", text, truncated: false, message: { message_id: "m1", body: "请看一下", request_id: "r1" } };
+  const context = { title: "长文档", revision: "1", text, message: { message_id: "m1", body: "请看一下", request_id: "r1" } };
   const project = { project_id: "project", storage_key: "memory:project" };
   const threads = new AssistantThreads(store, service, { actorId: "web-user", host: async () => { throw new Error("no runtime in this test"); }, project: async () => project,
     client: () => ({ discover: async () => [view("context"), view("reply")], invoke: async () => structuredClone(context) }) as never, caller: async () => ({}) as never, alive: () => false });

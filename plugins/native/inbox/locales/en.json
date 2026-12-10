@@ -160,6 +160,18 @@
     "inbox.actions.search-entries.description": "Lists Inbox items in batches for search indexing. Read-only and doesn’t modify data.",
     "inbox.actions.events.title": "Inbox activity",
     "inbox.actions.events.description": "Reads notable Inbox activity and links for the current window to show on Home and in briefs, without running any actions.",
-    "inbox.project-deletion.data": "Inbox next-step rule bindings and handling history"
+    "inbox.project-deletion.data": "Inbox next-step rule bindings and handling history",
+    "inbox.work-event.attached-home": "Home",
+    "inbox.work-event.untitled": "Item to handle",
+    "inbox.work-event.source": "Source",
+    "inbox.work-event.view-source": "View source",
+    "inbox.work-event.open-item": "Open item",
+    "inbox.work-event.view-item": "View item",
+    "inbox.work-event.source-needs-attention": "Source needs attention",
+    "inbox.work-event.waiting-decision": "Waiting for your decision",
+    "inbox.work-event.original-unavailable": "The original item can’t be read right now. This entry is still here, so you can check the original item.",
+    "inbox.work-event.fact-from": "From",
+    "inbox.work-event.fact-state": "Status",
+    "inbox.work-event.fact-attached": "Attached to"
   }
 }

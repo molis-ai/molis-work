@@ -17,14 +17,14 @@ export function summaryText(page: TodoPage): string {
     const waitingDue = dueToday.filter((item) => item.status === "waiting").length;
     const parts: string[] = [];
     if (overdue) parts.push(uiText.text("todo.summary.overdue", { count: overdue }));
-    if (dueToday.length) parts.push(uiText.text("todo.summary.due-today", { count: dueToday.length }) + (waitingDue ? uiText.text("todo.summary.waiting-of-due", { count: waitingDue }) : ""));
+    if (dueToday.length) parts.push(waitingDue ? uiText.text("todo.summary.due-today-waiting", { count: dueToday.length, waiting: waitingDue }) : uiText.text("todo.summary.due-today", { count: dueToday.length }));
     const rest = items.length - overdue - dueToday.length;
     if (rest > 0) parts.push(uiText.text("todo.summary.planned-or-doing", { count: rest }));
-    return parts.join("；");
+    return parts.join(uiText.text("common.punctuation.semicolon"));
   }
   if (view === "waiting") {
     const due = items.filter((item) => item.waiting && item.waiting.follow_up_on && item.waiting.follow_up_on <= today).length;
-    return uiText.text("todo.summary.waiting", { count: items.length }) + (due ? uiText.text("todo.summary.follow-up-reached", { count: due }) : "");
+    return due ? uiText.text("todo.summary.waiting-follow-up", { count: items.length, due }) : uiText.text("todo.summary.waiting", { count: items.length });
   }
   if (view === "unscheduled") return uiText.text("todo.summary.unscheduled", { count: items.length });
   if (view === "upcoming") return uiText.text("todo.summary.upcoming", { count: items.length });

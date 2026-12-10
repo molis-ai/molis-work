@@ -332,6 +332,19 @@
     "workflows.actions.search-entries.title": "List searchable workflows",
     "workflows.actions.search-entries.description": "Lists workflows in batches for search indexing. Read-only and doesn’t modify data.",
     "workflows.actions.subject-read.title": "Read workflow details and links",
-    "workflows.actions.subject-read.description": "Reads a workflow’s current details, version, and links for accurate reference."
+    "workflows.actions.subject-read.description": "Reads a workflow’s current details, version, and links for accurate reference.",
+    "workflows.usage.step": "Workflow “{workflow}”, step {step}",
+    "workflows.usage.station": "Workflow “{workflow}”, station {station}",
+    "workflows.usage.handoff": "Workflow “{workflow}”, handoff from step {from} to {to}",
+    "workflows.usage.field-from": "{name} ← {source}",
+    "workflows.usage.field-value": "{name} = {value}",
+    "workflows.usage.runs-with-fields": "Runs this action; {fields}",
+    "workflows.usage.runs-without-fields": "Runs this action without passing any fields",
+    "workflows.usage.station-lists": "This station uses it to list content",
+    "workflows.usage.station-reads": "This station uses it to read content",
+    "workflows.usage.station-receives": "This station uses it to receive content",
+    "workflows.usage.station-creates": "This station uses it to create blank content",
+    "workflows.usage.handoff-passes": "Hands over to the next station when the result is {results}",
+    "workflows.usage.handoff-none": "No results chosen to hand over yet"
   }
 }

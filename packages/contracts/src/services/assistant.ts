@@ -829,9 +829,8 @@ export interface AssistantThreadDraft {
 export interface AssistantThreadContext {
   title: string;
   revision: string;
-  /** The document and its comment thread as the owner reads them, whole: the Host hands them to the round in parts, never cut (decision 91). */
+  /** The document and its comment thread as the owner reads them, whole: long text is available to the round by range (decision 91). */
   text: string;
-  truncated: boolean;
   message: { message_id: string; body: string; request_id: string };
 }
 /** Set only by the Host after reading this work's completed run; not an action input. */

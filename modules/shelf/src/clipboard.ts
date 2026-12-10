@@ -16,15 +16,3 @@ export function isHttpUrl(text: string): boolean {
 export function clipFingerprint(kind: "text" | "url", body: string): string {
   return kind === "url" ? `u:${body}` : `t:${createHash("sha256").update(body, "utf8").digest("hex")}`;
 }
-
-export function clipTitleFor(kind: "text" | "url", body: string): string {
-  if (kind === "url") {
-    try {
-      const host = new URL(body).hostname;
-      if (host) return host;
-    } catch {
-      /* fall through to text title */
-    }
-  }
-  return body.trim() || "文本";
-}

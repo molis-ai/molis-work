@@ -2,7 +2,6 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentMcpLibrary, AgentRunRef, AgentSessionRef, AgentSessionView, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
-import type { installationWaits } from "./run-wait.js";
 
 export type Call = { invocation: HostCapabilityInvocation };
 /** The registration helper, for actions only: each of these is in the action directory, never a typed-only capability. */
@@ -27,6 +26,4 @@ export interface AgentCallPorts<C extends Call> {
   readScopedSession(call: C, session: AgentSessionRef): Promise<AgentSessionView>;
   /** As readScopedSession, and the round is one of that session's own. */
   requireRun(call: C, session: AgentSessionRef, run: AgentRunRef): Promise<AgentSessionView>;
-  /** Places one installation may wait at once (run-wait.ts). */
-  waits: ReturnType<typeof installationWaits>;
 }

@@ -119,6 +119,18 @@ test("RAC-1690: a comment mark's quoted text is every word the mark covers, acro
   assert.equal(marks.get("m2")!.excerpt, wide(2000));
 });
 
+// RAC-1970 to RAC-1973 (decision 91): what the assistant is handed for a comment is the document and the whole thread as written,
+// never cut; the Host hands a long context to the round in parts. One 🟢 is one character but two UTF-16 units.
+const emoji = (count: number) => "🟢".repeat(count);
+/** A long string in a few words, for a failure message: how many units it has, and how it starts and ends. */
+const shape = (value: string) => `${value.length} units, starts ${JSON.stringify(value.slice(0, 4))}, ends ${JSON.stringify(value.slice(-4))}`;
+const same = (actual: string, expected: string, what: string) => assert.ok(actual === expected, `${what}: got ${shape(actual)}, wanted ${shape(expected)}`);
+/** The two parts of a context text. */
+function contextParts(text: string) {
+  const match = /\n正文:\n([\s\S]*?)\n\n本评论线程:\n([\s\S]*)$/.exec(text);
+  assert.ok(match, "the context text has a document part and a thread part");
+  return { document: match[1]!, thread: match[2]! };
+}
 /** A temp Home with the Pages store and the real action dispatcher, and a thread of `comments`. `use` is handed a reader of what the assistant is given for the last comment, with its argument as the document, and that comment's id. */
 async function withThread<T>(options: { comments: string[]; body?: PagesBody; anchor?: { kind: "document" } | { kind: "text"; mark_id: string } },
   use: (context: (draft: string) => Promise<AssistantThreadContext>, messageId: string) => Promise<T>): Promise<T> {
@@ -139,19 +151,49 @@ async function withThread<T>(options: { comments: string[]; body?: PagesBody; an
   } finally { store.close();await rm(home, { recursive: true, force: true }); }
 }
 
-test("the assistant receives the whole draft, source quote and thread in order", async () => {
-  const draft = "草稿  开头\n\n" + "🟢".repeat(60_000) + "草稿末尾";
-  const first = "首条：" + "旧".repeat(31_000), last = "请看最后一段";
-  const excerpt = "引用首段\n" + "摘".repeat(36_000) + "引用末尾";
-  const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: excerpt,
-    marks: [{ type: "comment", attrs: { id: "m1" } }] }] }] } as PagesBody;
-  await withThread({ body, anchor: { kind: "text", mark_id: "m1" }, comments: [first, last] }, async (context, messageId) => {
+test("RAC-1970 decision 91: a long unsaved draft is the document part whole, to its last character", async () => {
+  await withThread({ comments: ["请看这一段"] }, async context => {
+    const draft = "评" + emoji(60000) + "尾";
     const handed = await context(draft);
-    assert.equal(handed.truncated, false);
-    assert.ok(handed.text.includes("引用: " + excerpt + "\n"));
-    assert.ok(handed.text.includes("正文:\n" + draft + "\n\n本评论线程:"));
-    assert.ok(handed.text.indexOf(first) >= 0 && handed.text.indexOf(first) < handed.text.indexOf(last));
-    assert.equal(handed.message.body, last);
-    assert.equal(handed.message.message_id, messageId);
+    same(contextParts(handed.text).document, draft, "120002 units are handed whole");
+    assert.equal("truncated" in handed, false, "nothing is cut, so nothing says so");
+  });
+});
+
+test("RAC-1971 decision 91: a long thread is the thread part whole, its first comment included", async () => {
+  const first = "开头" + emoji(40000), second = emoji(20000) + "尾";
+  const split = await withThread({ comments: [first, second] }, async (context, messageId) => ({ messageId, parts: contextParts((await context("草稿")).text) }));
+  assert.ok(split.parts.thread.startsWith("user [") && split.parts.thread.includes(`]: ${first}\n\n`), "the earliest comment is kept whole");
+  assert.ok(split.parts.thread.endsWith(`user [${split.messageId}]: ${second}`), "the latest comment is kept whole");
+});
+
+test("RAC-1972: a short context reads exactly as written; without a draft the saved document is the document part (not a draft)", async () => {
+  await withThread({ comments: ["请看"] }, async (context, messageId) => {
+    const plain = await context("短草稿");
+    assert.equal(plain.text, `Page: 长文档\n版本: ${plain.revision}（用户明确附上的未保存草稿）\n引用: 长文档\n正文:\n短草稿\n\n本评论线程:\nuser [${messageId}]: 请看`);
+  });
+  // Looks like a draft but is not one: no draft given, so the saved body is read and nothing claims an unsaved draft.
+  const home = await mkdtemp(join(tmpdir(), "pages-comments-saved-")), store = openPagesStore(home, "a");
+  const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
+  try {
+    const page = store.create({ title: "已保存", body: body(false) });
+    const thread = (await service.invoke(caller, pagesCommentActions.append, { page_id: page.id, thread_id: "saved", request_id: "send-1", body: "看看", anchor: { kind: "document" } }) as { thread: PagesCommentThread }).thread;
+    const saved = await service.invoke(caller, pagesCommentActions.context, { subject_id: page.id, thread_id: "saved", message_id: thread.messages.at(-1)!.message_id }) as AssistantThreadContext;
+    assert.ok(!saved.text.includes("未保存草稿"), "no unsaved draft is claimed");
+    assert.match(contextParts(saved.text).document, /可定位的原文/u, "the saved document is the document part");
+  } finally { store.close();await rm(home, { recursive: true, force: true }); }
+});
+
+test("RAC-1973 decision 91: a long quote with a long draft and thread is handed whole, not refused", async () => {
+  const quote = `开头\n${emoji(60000)}\n结尾`;
+  const marked: PagesBody = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: quote, marks: [{ type: "comment", attrs: { id: "m1", text: "" } }] }] }] };
+  await withThread({ body: marked, anchor: { kind: "text", mark_id: "m1" }, comments: [emoji(20000), emoji(20000)] }, async context => {
+    const draft = emoji(40000);
+    const handed = await context(draft);
+    assert.ok(handed.text.includes("引用: " + quote + "\n"), "the quoted words are whole");
+    same(contextParts(handed.text).document, draft, "the draft is whole");
+    assert.ok(handed.text.length > 200000, `past what the Host once refused: ${handed.text.length} units`);
   });
 });

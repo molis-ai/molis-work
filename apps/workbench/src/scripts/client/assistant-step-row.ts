@@ -118,8 +118,8 @@ export const ASSISTANT_STEP_ROW_FACTORY_SCRIPT = String.raw`(input) => {
 
 /**
  * Fragment of the Assistant island's script (it shares that closure: api, loadWorks, switchTo, setPanel, showError). A plugin
- * page's suggestion that names a comment thread (`thread`, PG-057) keeps it, checked: a draft is kept whole within the Host's
- * limits or the thread is dropped, never cut. `replyToThread` runs only from the step's
+ * page's suggestion that names a comment thread (`thread`, PG-057) keeps it, checked: a draft is kept whole, never cut (decision 91).
+ * `replyToThread` runs only from the step's
  * press: the reply starts as the person (`/api/assistant/threads/start`, `assistant.threads.start@1`) for the plugin the shell
  * read from the frame (`source.plugin_id`), and the panel opens on the work that carries it, where it is followed, retried or stopped.
  */

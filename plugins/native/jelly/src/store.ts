@@ -49,9 +49,9 @@ export function validateJellyRow<K extends JellyRowKind>(kind: K, row: JellyRows
   else if (kind === "category") {
     const category = row as JellyCategory;
     jellyAssert(typeof category.id === "string" && category.id.length > 0 && category.id.length <= 200, "jelly.error.category-id-invalid");
-    jellyAssert(typeof category.name === "string" && category.name.trim().length > 0, "jelly.error.category-name-length");
+    jellyAssert(typeof category.name === "string" && category.name.trim().length > 0, "jelly.error.category-name-empty");
     jellyAssert(/^#[\da-fA-F]{6}$/.test(category.color) && Number.isSafeInteger(category.sort_index) && Number.isSafeInteger(category.revision) && category.revision >= 0, "jelly.error.category-style-invalid");
-    jellyAssert(category.other_name === null || (typeof category.other_name === "string" && category.other_name.length <= 100), "jelly.error.category-name-too-long");
+    jellyAssert(category.other_name === null || typeof category.other_name === "string", "jelly.error.category-other-name-invalid");
   } else {
     const note = row as JellyNote;
     jellyAssert(typeof note.id === "string" && note.id.length > 0 && note.id.length <= 200, "jelly.error.note-id-invalid");

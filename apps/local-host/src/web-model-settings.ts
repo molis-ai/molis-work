@@ -1,12 +1,19 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { testConfiguredModel } from "./model-provider-test.js";
 import { commitModelProvider, modelCheckProblem, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
 import { fetchModelsForSettings, modelListKey, readModelListBody } from "./model-provider-list.js";
 import { modelCheckReason, modelCheckTarget, rememberModelCheck, withModelChecks } from "./model-provider-checks.js";
+
+/** What the settings page itself gets wrong: each refusal carries its code and its words, in the page's language. */
+const modelSettingsErrors = defineErrorCodes("model_provider", {
+  settings_not_saved: "invalid", settings_invalid: "invalid", settings_unsupported: "invalid",
+});
+const refuse = (reason: keyof typeof modelSettingsErrors, key: string) => modelSettingsErrors[reason](uiText.text(key), undefined, { key });
 
 /** Global settings reuse the catalog's configuration and Host-owned secret store. */
 export async function handleModelSettingsHttp(
@@ -41,7 +48,7 @@ export async function handleModelSettingsHttp(
       const selection = await withCatalog({ homeDirectory }, (catalog) => catalog.models.resolveConfiguration({
         provider_id: providerId, model_id: typeof body.model_id === "string" ? body.model_id : "",
       }));
-      if (!selection) throw new Error("请先保存供应商、密钥和启用的模型");
+      if (!selection) throw refuse("settings_not_saved", "workbench.model-settings-http.save-provider-first");
       const target = homeDirectory ? modelCheckTarget(homeDirectory, selection.provider) : undefined;
       const closed = new AbortController();
       response.once("close", () => { if (!response.writableFinished) closed.abort(); });
@@ -64,14 +71,14 @@ export async function handleModelSettingsHttp(
         || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
         || (body.connection_id !== undefined && typeof body.connection_id !== "string")
         || (body.check_connection !== undefined && typeof body.check_connection !== "boolean")
-        || (body.api_key !== undefined && typeof body.api_key !== "string")) throw new Error("供应商配置格式无效");
+        || (body.api_key !== undefined && typeof body.api_key !== "string")) throw refuse("settings_invalid", "workbench.model-settings-http.provider-form-invalid");
       const models: ModelRecord[] = body.models.map((entry: unknown) => {
         if (!entry || typeof entry !== "object" || !("model_id" in entry) || typeof entry.model_id !== "string"
-          || !("enabled" in entry) || typeof entry.enabled !== "boolean") throw new Error("模型配置格式无效");
+          || !("enabled" in entry) || typeof entry.enabled !== "boolean") throw refuse("settings_invalid", "workbench.model-settings-http.model-list-invalid");
         if (("display_name" in entry && typeof entry.display_name !== "string")
           || ("context_tokens" in entry && typeof entry.context_tokens !== "number")
           || ("vision" in entry && typeof entry.vision !== "boolean")
-          || ("reasoning_effort" in entry && typeof entry.reasoning_effort !== "boolean")) throw new Error("模型元数据格式无效");
+          || ("reasoning_effort" in entry && typeof entry.reasoning_effort !== "boolean")) throw refuse("settings_invalid", "workbench.model-settings-http.model-details-invalid");
         return { model_id: entry.model_id.trim(), enabled: entry.enabled,
           ...("display_name" in entry ? { display_name: entry.display_name as string } : {}),
           ...("context_tokens" in entry ? { context_tokens: entry.context_tokens as number } : {}),
@@ -109,12 +116,15 @@ export async function handleModelSettingsHttp(
       sendLocalWebJson(response, 200, { ...result, ...(health ? { health } : {}), checked: selection !== null });
     } else if (request.method === "DELETE" && providerId && !match[2]) {
       sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, (catalog) => removeModelProvider(catalog, homeDirectory, providerId)));
-    } else sendLocalWebJson(response, 405, { error: "不支持的模型设置操作" });
+    } else {
+      const unsupported = refuse("settings_unsupported", "workbench.model-settings-http.operation-unsupported");
+      sendLocalWebJson(response, 405, { error: unsupported.message, code: unsupported.code });
+    }
   } catch (error) {
-    // A failed check says why with its `model_provider.*` code: the page puts a refused key under its field and a rate limit with
-    // when it checks again. Other refusals carry their words only.
+    // A failed check or a refused form says why with its `model_provider.*` code: the page puts a refused key under its field and a
+    // rate limit with when it checks again. Other refusals carry their words only.
     const code = error instanceof ActionError && error.code.startsWith("model_provider.") ? { code: error.code } : {};
-    sendLocalWebJson(response, 400, { error: error instanceof Error ? error.message : "模型设置操作失败", ...code });
+    sendLocalWebJson(response, 400, { error: error instanceof Error ? error.message : uiText.text("workbench.settings-models.model-settings-operation-failed"), ...code });
   }
   return true;
 }

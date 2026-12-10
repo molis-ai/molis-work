@@ -39,7 +39,7 @@ export type InteractionControl =
   | { kind: "choice"; options: InteractionOption[]; multiple?: boolean; recommendedLabel?: string;
       /** A free "other" answer beside the options (the SDK's `allowOther`). Its text is the person's, never an option. */
       other?: { label: string; value: string; placeholder?: string } }
-  | { kind: "text"; value: string; multiline?: boolean; placeholder?: string; maxLength?: number }
+  | { kind: "text"; value: string; multiline?: boolean; placeholder?: string }
   | { kind: "number"; value: string; unit?: string; step?: number; min?: number; max?: number; integer?: boolean; placeholder?: string; stepLabels?: [string, string] }
   | { kind: "date"; value: string; weekday?: string; placeholder?: string; calendar?: InteractionCalendar; calendarLabel?: string }
   | { kind: "datetime"; date: string; time: string; zone: string; weekday?: string; calendar?: InteractionCalendar; calendarLabel?: string; dateLabel?: string; timeLabel?: string }

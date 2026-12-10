@@ -47,6 +47,8 @@ const delegationOf = async (a: CodingActivation, record: CodingSessionRecord, ex
   return { letter, letters, view, mine: record.runtime_session_id! };
 };
 /** After the delegation ended, an action is kept on its history as late, and changes nothing. */
+/** The person's optional note, kept whole as typed (decision 91); one with nothing but spaces is no note. */
+const personalNote = (value: unknown): string => typeof value === "string" && value.trim() ? value : "";
 const lateOnly = async (actions: PluginActionClient, runtimeId: string, letter: AgentSessionMessage, state: DelegationState, event: string, note?: string): Promise<never> => {
   await actions.invoke(agent.actOnPeopleMessage, [runtimeId, letter.message_id, "record", { event, ...(note ? { note } : {}) }]);
   throw Object.assign(codingFailure("coding.server.delegation-ended", { state: { key: DELEGATION_STATE_KEY[state] } }), { code: "coding.cooperation_ended" });
@@ -114,8 +116,7 @@ const ROUTES: RouteMaker[] = [
       const actions = codingActions(a.context, beforeWrite);
       const record = selected(a, request, execution), body = bodyOf(request);
       const { letter, view, mine } = await delegationOf(a, record, execution, text(request.params.delegationId, "coding.field.delegation"), body.expected_revision, actions);
-      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-      if (reason.length > 2000) throw codingFailure("coding.server.note-2000");
+      const reason = personalNote(body.reason);
       const act = (action: AgentPeopleMessageAction, detail: { event?: string; note?: string } = {}) => actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, letter.message_id, action, detail]);
       const ended = DELEGATION_ENDED.includes(view.state);
       let next: AgentSessionMessage;
@@ -149,7 +150,7 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), body = bodyOf(request);
       const { letter, view, mine } = await delegationOf(a, record, execution, text(request.params.delegationId, "coding.field.delegation"), body.expected_revision, actions);
       if (letter.to_session !== mine) throw codingFailure("coding.server.receiver-only-deliver");
-      const runId = text(body.run_id, "coding.field.delivery-run", 200), note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
+      const runId = text(body.run_id, "coding.field.delivery-run", 200), note = personalNote(body.note);
       const kind: "report" | "changeset" = body.kind === "changeset" ? "changeset" : body.kind === "report" ? "report" : (() => { throw codingFailure("coding.server.deliver-kind"); })();
       if (["received", "delivered", "accepted"].includes(view.state)) throw codingFailure("coding.server.deliver-run-first");
       if (DELEGATION_ENDED.includes(view.state)) return lateOnly(actions, record.runtime_id, letter, view.state, "delivery-sent", note);
@@ -178,8 +179,7 @@ const ROUTES: RouteMaker[] = [
       const reply = letters.find(one => one.message_id === request.params.deliveryId);
       if (!delivery || !reply) throw codingFailure("coding.server.delivery-missing");
       if (delivery.state !== "sent") throw codingFailure("coding.server.delivery-handled");
-      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-      if (reason.length > 2000) throw codingFailure("coding.server.note-2000");
+      const reason = personalNote(body.reason);
       if (body.decision !== "accept" && body.decision !== "reject") throw codingFailure("coding.server.delivery-decision");
       if (DELEGATION_ENDED.includes(view.state)) return lateOnly(actions, record.runtime_id, letter, view.state, body.decision === "accept" ? "delivery-accepted" : "delivery-rejected", reason);
       const on = (id: string, action: AgentPeopleMessageAction, detail: { event?: string; note?: string; attachments?: AgentMessageAttachment[] } = {}) =>

@@ -1334,7 +1334,6 @@
     "coding.server.no-saved-edits": "本轮之前没有已保存的文件改动可供起草",
     "coding.server.no-subtasks": "当前会话没有可合并的子任务",
     "coding.server.not-waiting": "这个会话没有在等待",
-    "coding.server.note-2000": "说明最多 2000 字",
     "coding.server.page-size": "一次读取的轮次必须为 1–50",
     "coding.server.parallel-only": "独立写入分工只用于并行写入方式",
     "coding.server.pick-intent": "请选择讨论、规划、修改文件、执行或评审",

@@ -1412,7 +1412,6 @@
     "coding.server.no-saved-edits": "No saved file changes before this turn to draft from",
     "coding.server.no-subtasks": "This session has no sub-tasks to combine",
     "coding.server.not-waiting": "This session isn’t waiting",
-    "coding.server.note-2000": "A note can be at most 2000 characters",
     "coding.server.page-size": "Read between 1 and 50 turns at a time",
     "coding.server.parallel-only": "Separate writing parts are only for Parallel mode",
     "coding.server.pick-intent": "Choose Discuss, Plan, Edit files, Execute or Review",

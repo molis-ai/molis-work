@@ -100,14 +100,13 @@ const sessionLink = (coop: Coop, side: Side | null | undefined) => side?.title
 function reasonForm(coop: Coop, label: string, confirm: string, handler: (reason: string) => unknown) {
   const form = el("form", "", "coding-coop-reason"), input = el("textarea", "", "mw-textarea"), send = el("button", confirm, "mw-btn mw-btn--secondary");
   input.rows = 2;
-  input.maxLength = 2000;
   input.setAttribute("aria-label", label);
   input.placeholder = label;
   send.type = "submit";
   form.append(input, send);
   coop.ports.lifetime.listen(form, "submit", event => {
     event.preventDefault();
-    void handler(input.value.trim());
+    void handler(input.value);
   });
   return form;
 }
@@ -155,7 +154,6 @@ function deliverForm(coop: Coop, incoming: Delegation, path: string) {
   choice.setAttribute("aria-label", uiText.text("coding.coop.which-turn"));
   kind.setAttribute("aria-label", uiText.text("coding.coop.which-result"));
   note.placeholder = uiText.text("coding.coop.note-optional");
-  note.maxLength = 2000;
   note.setAttribute("aria-label", uiText.text("coding.coop.note"));
   send.type = "submit";
   form.append(choice, kind, note, send);

@@ -1399,7 +1399,6 @@
     "coding.server.no-saved-edits": "このターンより前に、下書きに使える保存済みのファイル変更がありません。",
     "coding.server.no-subtasks": "現在のセッションには統合できるサブタスクがありません。",
     "coding.server.not-waiting": "このセッションは待機状態ではありません。",
-    "coding.server.note-2000": "説明は最大 2,000 文字までです。",
     "coding.server.page-size": "1 回に読み込むターン数は 1〜50 の範囲で指定してください。",
     "coding.server.parallel-only": "独立書き込みの分担は並列書き込みモードでのみ使用できます。",
     "coding.server.pick-intent": "「議論」「計画」「ファイル編集」「実行」「レビュー」のいずれかを選択してください。",

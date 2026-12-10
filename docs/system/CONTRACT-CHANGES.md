@@ -63,6 +63,14 @@
 
 **开发前阶段已停用（决定 69 / 决定 70）。** 全部持久化 SQLite 库采用 Clean v1 幂等建表（`CREATE TABLE IF NOT EXISTS`），改结构直接原地修改基线，不再维护中央版本表或 `store-versions.mjs` 门禁。现行各库参考清单见 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)。
 
+### C-06 名单变更登记
+
+`@molis-ai/molis-work-contracts/platform/local-process` 的名单（`startupCodeGroup`）是平台的判断，随 C-06 收紧而变，不是给插件的稳定承诺；每次改动在这里记一行（2026-12-06 以前的在[历史归档](../archive/contract-changes-prerelease-log.md)）。
+
+| 日期 | 改动 | 对调用方 |
+| --- | --- | --- |
+| 2026-12-09 | 按 Yarn Berry 与 Bun 的官方文档补名单（BL-startup-names-yarn-bun）。`launch` 加 `YARN_PLUGINS`（启动时加载列出的插件）、`YARN_INJECT_ENVIRONMENT_FILES`（每个脚本都带上的 `.env`，能写 `NODE_OPTIONS`）、`BUN_OPTIONS`（每次启动前置的参数，含 `--preload`）、`BUN_BE_BUN`（让独立可执行文件变成 `bun` 命令行）、`BUN_RUNTIME_TRANSPILER_CACHE_PATH`（从那里加载转译后的模块）；`redirect` 加 `YARN_GLOBAL_FOLDER`、`YARN_CACHE_FOLDER`、`YARN_PNP_UNPLUGGED_FOLDER`、`BUN_INSTALL`、`BUN_INSTALL_CACHE_DIR`、`BUN_INSTALL_GLOBAL_DIR`、`BUN_INSTALL_BIN`。Bun 没有指定 bunfig 的变量（全局 bunfig 跟着已在名单上的 `XDG_CONFIG_HOME`、`HOME`）。函数与类型不变 | 只收紧：调用方（本机 MCP 声明、官方 stdio 驱动、终端调用方）给这些名字一律按名拒；继承来的 `launch` 组去掉、`redirect` 组照传。仓内没有调用方传这些名字 |
+
 ## 4. 阶段二：起点之后，读取兼容
 
 > **状态：暂缓至 1.0.0 正式对外发布启用（开发前阶段不适用）。** 开发前阶段一律执行第 3 节（Clean v1 原地修改、零迁移、零读时兼容）。

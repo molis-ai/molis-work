@@ -315,6 +315,22 @@ test("S-95 C7: an undeclared origin, a loopback or address literal, and a name t
   assert.deepEqual(p.seen, []);
 });
 
+test("S-95 C7 BL-1008: a pull whose declared origin resolves to a private address ends as the source's configuration, once, with nothing sent; another driver failure stays the provider's", { timeout: 60_000 }, async t => {
+  const p = await rig(t, { privateAddresses: true });
+  // The driver lets the refusal escape, as a provider that does not catch its request's error does.
+  p.setSync(async control => control.account!.request({ url: `${ORIGIN}/feed` }));
+  for (const pulls of [1, 2]) {
+    const { result } = await p.pull();
+    assert.equal(result.ok, false);
+    assert.equal(result.ok ? undefined : result.failure, "configuration");
+    assert.equal(p.synced(), pulls, "each pull calls the driver once; the Host does not try again by itself");
+  }
+  assert.deepEqual(p.seen, []);
+  const f = await rig(t);
+  f.setSync(async () => { throw new Error("socket closed"); });
+  await assert.rejects(f.pull(), code("connector.source_pull.provider_failed"));
+});
+
 test("S-95 C7: a redirect to an origin the request may not reach (another host, another port, plain http) is not followed with the credential", { timeout: 60_000 }, async t => {
   const f = await rig(t);
   for (const to of ["https://other.example-feed.com/stolen", `https://${HOST}:8443/stolen`, `http://${HOST}/stolen`]) {

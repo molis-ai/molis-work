@@ -403,9 +403,9 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
     if (!permissions) return false;
     const effect = hostServiceEffect(permission);
     if (effect === undefined) {
-      // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions) still check `record.grants`
-      // (preserving in-place grant narrowing `S-15`) and flow through UPS so disabled/revoked plugins (`C-09`) and explicit denies
-      // are never bypassed.
+      // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions): only what the installation was
+      // installed with (what its Manifest declares; nothing changes it between installs), and then the permission service, so a
+      // disabled or revoked plugin (`C-09`) and the person's switch (an explicit deny) are never bypassed.
       if (!record.grants.includes(permission)) return false;
       const principal = { kind: "plugin", plugin_uuid: record.plugin_id } as const;
       const ask = (scope: PermissionScope) => permissions.check({

@@ -79,12 +79,14 @@ export class ShelfPart {
       grants: Object.freeze(manifest.permissions.map(item => item.permission)) as string[], execution: "host" as const,
       state: "running" as const, recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true });
     const own = (pluginId: string) => pluginId === manifest.plugin_uuid;
+    // What it holds is the permission service's answer (`servicePermits`), the same its services read; a Host given none, what it declares.
+    const holds = (permission: string) => this.options.servicePermits ? this.options.servicePermits(this.record, permission) : this.record.grants.includes(permission);
     this.lifecycle = {
       manifest: pluginId => own(pluginId) ? manifest : undefined,
       contract: () => undefined,
       generation: pluginId => own(pluginId) && this.live() ? 1 : undefined,
       installation: pluginId => own(pluginId) && this.live()
-        ? { install_id: this.record.install_id, installation_generation: this.record.installation_generation, manifest_digest: this.record.manifest_digest, running: true, grants: this.record.grants }
+        ? { install_id: this.record.install_id, installation_generation: this.record.installation_generation, manifest_digest: this.record.manifest_digest, running: true, holds }
         : undefined,
       enabledPluginIds: () => this.active() ? [manifest.plugin_uuid] : [],
       activeInstance: pluginId => own(pluginId) && this.live() ? this.run?.instance : undefined,

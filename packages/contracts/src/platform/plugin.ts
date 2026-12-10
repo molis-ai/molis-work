@@ -238,7 +238,7 @@ export interface PluginRuntimeRepository {
 
 export interface PluginLifecycleReceipt {
   receipt_id: string;
-  operation: "install" | "grant" | "start" | "upgrade" | "stop" | "crash" | "recover" | "uninstall";
+  operation: "install" | "start" | "upgrade" | "stop" | "crash" | "recover" | "uninstall";
   install: PluginInstanceRecord;
   at: string;
   replayed: boolean;
@@ -255,10 +255,11 @@ export interface PluginRuntimeApi {
   /** Explicit, user-triggered replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. */
   upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
   /**
-   * Replaces what a stopped installation holds, within what its Manifest declares. Install means grant (user decision 2026-11-28): an
-   * install already holds every declared permission and the person has no switch after installing; this is the Runtime's own step.
+   * Whether the installation, installed and not stopped, holds `permission` now: the Host's one permission service answers (its
+   * `servicePermits`, the same answer every service the plugin uses reads), so the person's switch takes effect at once (perm-11b).
+   * A test's bare Runtime, given no permission service, answers from what the installation was installed with.
    */
-  grant(installId: string, permissions: string[]): PluginLifecycleReceipt;
+  holds(installId: string, permission: string): boolean;
   /** A controlled start rechecks the caller under the installation lock and after redemption before saving. */
   start(installId: string, control?: { beforeEffect?: () => Promise<void>; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
   /**

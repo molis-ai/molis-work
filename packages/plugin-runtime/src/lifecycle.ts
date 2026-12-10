@@ -36,8 +36,11 @@ export interface PluginHostLifecycle {
    * `undefined` means the Plugin is not enabled and must receive nothing.
    */
   generation(pluginId: string): number | undefined;
-  /** Durable identity from Runtime; unlike generation(), it survives Host restart. `grants` are the permissions the owner granted it. */
-  installation(pluginId: string): { install_id: string; installation_generation: string; manifest_digest: string; running: boolean; grants: readonly string[] } | undefined;
+  /**
+   * Durable identity from Runtime; unlike generation(), it survives Host restart. `holds` answers, at the moment it is asked, whether the
+   * installation holds a permission: the Host's permission service decides (`PluginRuntimeApi.holds`), never a list kept on the record.
+   */
+  installation(pluginId: string): { install_id: string; installation_generation: string; manifest_digest: string; running: boolean; holds(permission: string): boolean } | undefined;
   enabledPluginIds(): readonly string[];
   /** Passive observation: never starts, enables, recovers or creates an owner store. */
   activeInstance?(pluginId: string): PluginActiveInstance | undefined;

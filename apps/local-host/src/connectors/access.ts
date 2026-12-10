@@ -774,13 +774,15 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
         const accountClient = sourceAccountClientForScope(home, scope, account.connection_id, call, options.requests);
         // The Host refusing the declared origin because it resolves to this computer or a private network is the source's setup, not a
         // passing fault: noted here, on the Host's own side of the account, however the driver then fails (BL-1008).
-        let privateAddress = false;
+        let addressRefusal: Extract<ConnectorPullReceipt["result"], { ok: false }> | undefined;
         const control = { ...call, account: Object.freeze({ ...accountClient,
           async request(input: Parameters<SourceAccountClient["request"]>[0]) {
             try {
               return await accountClient.request(input);
             } catch (error) {
-              if (error instanceof Error && privateAddressRefusals.has(error)) privateAddress = true;
+              if (error instanceof Error && privateAddressRefusals.has(error)) {
+                addressRefusal = { ok: false, mode: "live", failure: "configuration", message: "这个来源的地址解析到本机或内网，宿主不会访问", action: "请改用可从公网访问的地址" };
+              }
               throw error;
             }
           } }) };
@@ -794,16 +796,17 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
           if (signal.aborted) throw signal.reason;
           if (error && typeof error === "object" && ours.has(error)) throw error;
           if (!scope.live()) throw stopped();
-          if (!privateAddress) {
+          if (!addressRefusal) {
             hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
             throw connectorSourcePullErrors.provider_failed("来源没有取得可信结果，这次拉取没有采用");
           }
-          // Pulling again would be refused the same way, so the pull ends as the source's configuration and the caller stops (BL-1008).
-          result = { ok: false, mode: "live", failure: "configuration", message: "这个来源的地址解析到本机或内网，宿主不会访问", action: "请改用可从公网访问的地址" };
+          result = addressRefusal;
         }
         await run.beforeEffect(); current();
         if (!scope.live()) throw stopped();
         assertProviderEvents(result);
+        // Providers may return a failed result instead of throwing the account error. Keep the Host's reason in either case.
+        if (!result.ok && addressRefusal) result = addressRefusal;
         const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
           result: structuredClone(result) };
         recordPull(home, target, account.connection_id, request.integration_id, source, receipt);

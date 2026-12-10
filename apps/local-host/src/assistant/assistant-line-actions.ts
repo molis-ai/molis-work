@@ -1,3 +1,4 @@
+import { withinWorkEventWindow, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler, defineBackgroundTasksAction, inputSchemaFor, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous,
   type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget,
@@ -34,7 +35,7 @@ interface AssistantStopInput { work_id: string }
 interface AssistantDecideInput { work_id: string; review_id: string; version: string; decision: "approve" | "reject"; note?: string }
 
 export const ASSISTANT_LINE_ACTIONS = {
-  events: own(defineWorkEventsAction("assistant.events", [ASSISTANT_WORK_KIND], "助理事件", [])),
+  events: own(defineWorkEventsAction("assistant.events", [ASSISTANT_WORK_KIND], "助理事件", [], ["work-finished"])),
   tasks: own(defineBackgroundTasksAction("assistant.background.tasks", [ASSISTANT_WORK_KIND], "助理后台任务", [])),
   stop: own({ capability_id: "assistant.background.stop", operation: "command", action: { title: "停止助理的后台任务",
     description: "停止一项在办的助理工作：它正在跑的一轮停下，已做出的保留。", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
@@ -119,13 +120,13 @@ export const eventBehind = (parent: StoredWork): StoredWork["serves"] =>
   parent.reply_target || parent.delegated_by ? undefined : parent.serves?.length ? parent.serves.map(one => ({ ...one })) : [{ kind: ASSISTANT_WORK_KIND, id: parent.work_id }];
 const servesOf = (work: StoredWork): ActionSubject[] => isEvent(work) ? [subjectOf(work)] : (work.serves ?? []).map(one => ({ kind: one.kind, id: one.id }));
 
-export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState }>): WorkEvent[] {
+export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState }>, window?: WorkEventWindow): WorkEvent[] {
   // A part still going keeps the event it is done for on the line, though the conversation itself has paused.
   const partsGoing = new Set(works.filter(({ work, state }) => !isEvent(work) && assistantUnderWay(state))
     .flatMap(({ work }) => (work.serves ?? []).filter(one => one.kind === ASSISTANT_WORK_KIND).map(one => one.id)));
-  return works.filter(({ work, state }) => isEvent(work) && (assistantUnderWay(state) || partsGoing.has(work.work_id))).map(({ work, state }): WorkEvent => ({
-    event_id: work.work_id, subject: subjectOf(work), title: nameOf(work), summary: words(state), content: "", facts: [], category: "personal",
-    placement: "active", occurred_at: work.updated_at, state: RING[state],
+  return works.filter(({ work, state }) => isEvent(work) && (assistantUnderWay(state) || partsGoing.has(work.work_id) || state === "completed" && !!window && withinWorkEventWindow(work.updated_at, window))).map(({ work, state }): WorkEvent => ({
+    event_id: work.work_id, ...(state === "completed" ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: words(state), content: "", facts: [], category: "personal",
+    placement: state === "completed" && !partsGoing.has(work.work_id) ? "occurred" : "active", occurred_at: work.updated_at, state: RING[state],
     // What waits on the person is said by the task table's row for the same work, so the line counts it once.
     needs_attention: false, open: openOf(work) }));
 }
@@ -204,7 +205,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
   return { definitions, handlers: [
     bindActionHandler(A.events, async (window, caller): Promise<WorkEventCollection> => {
       assertWorkEventWindow(window);
-      return { source: sourceNamed(), events: assistantWorkEvents(await source().works(project(caller), caller)) };
+      return { source: sourceNamed(), events: assistantWorkEvents(await source().works(project(caller), caller), window) };
     }),
     bindActionHandler(A.tasks, async (_input, caller): Promise<BackgroundTaskCollection> => ({ source: sourceNamed(), tasks: assistantBackgroundTasks(await source().works(project(caller), caller)) })),
     bindActionHandler(A.stop, async (input, caller) => {

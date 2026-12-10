@@ -70,7 +70,7 @@ export class GoalEventStateAgreement {
       }
       const nextOutcome = change.outcome ?? currentOutcome;
       const nextVersion = (current?.version ?? 0) + 1;
-      const event = this.core.insertSystem(goal, input.actor_id, actorKind, "更新当前结果约定", {
+      const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
         operation: "agreement_set",
         outcome: nextOutcome,
         version: nextVersion,

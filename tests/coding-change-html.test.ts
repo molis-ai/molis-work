@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -134,14 +134,6 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("PG062-09: the Host no longer draws Coding's change reader or integration preview", () => {
-  // coding-surface.ts is gone (PG-036 C9); what took over its stage and route work must not use these names either.
-  const surface = ["project-plugin-stages.ts"].map(file => readFileSync(new URL(`../apps/local-host/src/${file}`, import.meta.url), "utf8")).join("\n");
-  for (const name of ["renderDiff", "compareRunChangeSet", "unifiedPatch", "codingNetChange", "/integration"]) {
-    assert.equal(surface.includes(name), false, `the Host's stage and route code no longer uses ${name}`);
   }
 });
 

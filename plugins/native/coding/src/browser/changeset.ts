@@ -141,7 +141,6 @@ function remarkRow(r: Reader, remark: Remark, n: number) {
   const input = el("textarea", "", "mw-textarea"), remove = el("button", "", "mw-btn mw-btn--ghost coding-feedback-remove");
   input.rows = 2;
   input.value = remark.comment;
-  input.maxLength = 5000;
   input.placeholder = uiText.text("coding.change.comment-placeholder");
   input.setAttribute("aria-label", uiText.text("coding.change.comment-label", { where: where.textContent ?? "" }));
   lifetime.listen(input, "input", () => {

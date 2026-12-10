@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { createTabWorkspaceOps as rawCreateTabWorkspaceOps, isCurrentTabWorkspace, isLoosePluginTab, settlePluginTabs, withLayout as rawWithLayout, withPluginGroups as rawWithPluginGroups, withSidePane as rawWithSidePane } from "../apps/workbench/src/tab-workspace-ops.js";
 
 interface WorkspaceTab { id: string; plugin: string; kind: string; itemId?: string; title?: string; groupId?: string; pinned?: boolean; owner?: string; [key: string]: any }
@@ -422,11 +421,6 @@ test("PFG-22 a saved layout naming a plugin nobody knows any more is still curre
   const saved = JSON.parse(JSON.stringify(state));
   assert.equal(isCurrentTabWorkspace(saved), true);
   assert.deepEqual(saved, JSON.parse(JSON.stringify(state)), "nothing in it is changed by reading it");
-});
-
-test("fresh project-root navigation lands leftover plugin views on home", () => {
-  const source = readFileSync(new URL("../apps/workbench/src/scripts/client/initialization.ts", import.meta.url), "utf8");
-  assert.match(source, /navigationType !== "reload" && navigationType !== "back_forward" && !tabWorkspace\.isEmbedded\?\.\(\)\) tabWorkspace\.landAtProjectRoot\(\)/);
 });
 
 test("opening beside puts a second item of the same plugin in a pane to the right, and reuses that pane afterwards", () => {

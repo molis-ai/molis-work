@@ -62,7 +62,7 @@ export class GoalEventAcknowledgements implements GoalEventAcknowledgementsApi {
       const note = requiredText(input.note, "goals.event_note.body_required", "处理说明需要原文").trim();
       const reference = this.reference(goal.goal_id, input.event_id);
       this.assertCursor(goal.project_id, input.read_cursor, reference);
-      const event = insertGoalSystemEvent(this.context, this.facts, goal, input.actor_id, actorKind, note, {
+      const event = insertGoalSystemEvent(this.context, this.facts, goal, input.actor_id, actorKind, {
         operation: "input_acknowledged",
         reference,
         treatment: input.treatment,
@@ -80,7 +80,11 @@ export class GoalEventAcknowledgements implements GoalEventAcknowledgementsApi {
     if (!event) throw goalErrors["goals.event_acknowledgement.reference_missing"]("这个 Goal 上没有这条记录");
     const kind = acknowledgeable(event);
     if (!kind) throw goalErrors["goals.event_acknowledgement.reference_kind"]("只能对笔记、要求或本人的决定说明处理方式");
-    return { event_id: event.event_id, category: kind.category, operation: kind.operation, title: event.title, journal_seq: event.journal_seq };
+    // The record's own heading as stored (its author's words), or for a configuration record the one type it added: never Goals' words
+    // about an operation, which are put into the reader's language when shown (`acknowledgementReferenceTitle`, plugins-10).
+    const types = event.kind === "configuration" && Array.isArray(event.payload.types) ? event.payload.types as { name?: unknown }[] : [];
+    const title = event.title || (types.length === 1 && typeof types[0]!.name === "string" ? types[0]!.name : "");
+    return { event_id: event.event_id, category: kind.category, operation: kind.operation, title, journal_seq: event.journal_seq };
   }
 
   /** The cursor is the session's own word for how far it had read: it only has to exist, and not be before the record it answers. */

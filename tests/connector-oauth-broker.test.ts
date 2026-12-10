@@ -1,10 +1,11 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import ts from "typescript";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { catalogOAuthMethod } from "@molis-ai/molis-work-integration-catalog";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
@@ -18,8 +19,11 @@ const returnUri = `${local}/api/settings/connectors/methods/oauth/callback`;
 const verifier = randomBytes(32).toString("base64url");
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 const localState = randomBytes(32).toString("base64url");
+// The broker tests run under the profile the real deployment names, so they show what that deployment serves.
+const deployedVars = (ts.parseConfigFileTextToJson("wrangler.jsonc", readFileSync(new URL("../apps/local-host/cloudflare/wrangler.jsonc", import.meta.url), "utf8")).config as { vars: Record<string, string> }).vars;
+const deployedProfile = deployedVars.MOLIS_WORK_RELEASE_PROFILE!;
 function setup(providerFailure?: Record<string, unknown>) {
-  const env: BrokerEnv = { PUBLIC_ORIGIN: base, ENVELOPE_KEY: randomBytes(32).toString("base64url"), AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) }, OAUTH_APPS: JSON.stringify({
+  const env: BrokerEnv = { PUBLIC_ORIGIN: base, MOLIS_WORK_RELEASE_PROFILE: deployedProfile, ENVELOPE_KEY: randomBytes(32).toString("base64url"), AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) }, OAUTH_APPS: JSON.stringify({
     asana: { clientId: "molis-asana", clientSecret: "server-only-secret" },
     linear: { clientId: "molis-linear", clientSecret: "other-secret" },
   }) };
@@ -92,6 +96,22 @@ test("broker rejects unsafe callbacks, expiry, tampering and hides provider fail
   assert.equal(f.calls.length, 1);
   f.advance(600_000);
   assert.equal((await f.request(`/callback?state=${encodeURIComponent(authorize.searchParams.get("state")!)}&code=provider-code`)).status, 400);
+});
+
+test("R7 a broker deployed without a known release profile serves nothing and names what is missing; the deployed profile serves its apps", async () => {
+  const f = setup();
+  assert.deepEqual(((await (await f.request("/providers")).json()) as { services: string[] }).services.sort(), ["asana", "linear"]);
+  for (const profile of [undefined, "", "staging"]) {
+    f.env.MOLIS_WORK_RELEASE_PROFILE = profile as string;
+    for (const path of ["/health", "/providers"]) {
+      const response = await f.request(path);
+      assert.equal(response.status, 503, `${path} ${profile}`);
+      assert.deepEqual(await response.json(), { error: "not_configured", missing: "MOLIS_WORK_RELEASE_PROFILE" });
+    }
+    const started = await f.request("/start", { service_id: "asana", return_uri: returnUri, state: localState, code_challenge: challenge });
+    assert.equal(started.status, 503);
+  }
+  assert.equal(f.calls.length, 0);
 });
 
 test("broker enforces request limits before any upstream authorization exchange", async () => {

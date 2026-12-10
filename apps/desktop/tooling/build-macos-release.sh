@@ -9,6 +9,8 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 VERSION="$(node -p 'require(process.argv[1]).version' "$REPO_ROOT/package.json")"
+# R8 (R7 exception): an unset profile is a local developer build. The release workflow always passes one, and the scripts this one runs
+# (prepare-macos-runtime.sh, prepare-runtime-payload.mjs) and start-/install-macos-app.sh share the same local default.
 PROFILE="${MOLIS_WORK_RELEASE_PROFILE:-dev}"
 PROFILE_READER="$REPO_ROOT/tooling/release/profile.mjs"
 APP_NAME="$(node "$PROFILE_READER" --profile "$PROFILE" --app-name)"

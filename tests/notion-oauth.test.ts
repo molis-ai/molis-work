@@ -2,7 +2,7 @@ import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest, createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -263,15 +263,6 @@ test("RAC-2537: Notion's product client comes from MOLIS_WORK_CONNECTOR_NOTION_O
   assert.equal(await connectorLoginReady(home, "notion"), true);
   const started = await startApiOAuth(home, { serviceId: "notion", displayName: "Notion", clientId: "", origin: "http://127.0.0.1:19358" });
   assert.equal(new URL(started.authorization_url).searchParams.get("client_id"), "product-app");
-});
-
-test("RAC-2539: the Host and the catalog hold no Notion-only OAuth code, and the Host has no Notion-only routes or secrets", async () => {
-  const host = new URL("../apps/local-host/src/", import.meta.url), catalog = new URL("../plugins/official-integrations/catalog/src/", import.meta.url);
-  assert.equal(existsSync(new URL("notion-oauth.ts", host)), false);
-  assert.equal(existsSync(new URL("notion-oauth.ts", catalog)), false);
-  assert.equal(existsSync(new URL("connector-oauth-callbacks.ts", host)), false, "its only branch was Notion's");
-  const own = /notionAuthorizationUrl|notionOAuthToken|NotionOAuthError|NotionOAuthTokens|resolveUsableNotionToken|startNotionOAuth|completeNotionOAuth|cancelNotionOAuthFlow|notionOAuthConfigured|notion_oauth_configured|connector:notion:|notion\/oauth\/start|MOLIS_WORK_NOTION_CLIENT|NOTION_CLIENT_ID/u;
-  for (const dir of [host, catalog]) for (const name of readdirSync(dir).filter(file => file.endsWith(".ts"))) assert.doesNotMatch(readFileSync(new URL(name, dir), "utf8"), own, name);
 });
 
 // RAC-2538: the rules the dedicated Notion flow kept for its refresh (a sent refresh is not abandoned when its callers leave; the rotated

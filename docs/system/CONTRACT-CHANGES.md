@@ -19,7 +19,7 @@
 | 动作（能力）的身份、输入输出 schema | `packages/contracts/src/platform/actions.ts`；各插件 Manifest 的动作声明；规则见 `specs/action-architecture/spec.md` §3 | 以 `action_id` 与提供方（`provider_id` / `plugin_uuid`）识别，**无 `@1` 版本后缀**，无运行期 `output_schema` 拒收。变化写进 PR「公开合同与 API 影响」一栏 |
 | 插件 Manifest 的格式与身份声明 | 类型在 `packages/contracts/src/platform/plugin-manifest.ts` 与 `platform/plugin-identity`，校验在 `packages/plugin-sdk/src/manifest.ts`；替换与自迁移见 `docs/platform/PLUGIN-DEVELOPMENT.md` | 插件、Skill、Character 均**没有版本号**与 `upgrade_compatibility`：按唯一 `plugin_uuid` 加内容摘要认，升级视作安装新 UUID 插件（确需承接旧数据时声明可选 `supersedes` 前代 UUID 并调用 `services.predecessor` 轻迁移）。Manifest 安全块（`databases`/`owner_files`/`permissions`/`local_access`）对未知键 fail-closed 硬拒；演进块（`agent`/`sync`/`refresh`/动作输入）宽容忽略未知键并在开发期给非阻断提醒 |
 | MCP 工具名与参数 | `apps/mcp`；`docs/mcp.md` | 工具名即身份；手册随它改 |
-| 跨设备同步表与副本协议 | `modules/sync-replication`、`server/src/sync/`、`skills/molis-plugin-dev/sync.md` | **Postel 宽容读 + additive-only**：同步表与列仅允许增量添加（新列必可空或带 `DEFAULT`），旧设备原样保留不认识的字段并在回传时完整带回；远端缺可选列保本机值（必填无默认值才转冲突）；严禁经同步传输密钥或凭据（`C-02`） |
+| 跨设备同步表与副本协议 | `modules/sync-replication`、`server/src/sync/` | **Postel 宽容读 + additive-only**：同步表与列仅允许增量添加（新列必可空或带 `DEFAULT`），旧设备原样保留不认识的字段并在回传时完整带回；远端缺可选列保本机值（必填无默认值才转冲突）；严禁经同步传输密钥或凭据（`C-02`） |
 | 对外合同 id | 现在没有（以后出现新的对外合同 id，就在这里登记） | 合同 id 自身 |
 | Home 与分区里存的数据 | Home 4 块存储与 `<partition>/libraries/<plugin_uuid>.db`，清单见 `docs/system/HOME-DATA.md` | 经 `packages/storage/src/sqlite-baseline.ts` 的 `applySqliteBaseline` 按 Clean v1 幂等建表（`CREATE TABLE IF NOT EXISTS`，WAL + `synchronous=NORMAL`），守单 Home 独占写锁与多端真并发冲突出口（`C-12`），不按旧库版本升级引擎或开发金样拒开 |
 
@@ -37,8 +37,8 @@
 4. **Home 库、分区库与配置文件保持 Clean v1 幂等建表，零升级段、零金样。** 改表结构一律直接原地更新基线（`CREATE TABLE IF NOT EXISTS`），不写 `n → n+1` 升级步骤、不维护开发金样；旧本机开发 Home 直接删除并干净重建。休眠期全量升级连续性/回滚引擎（Plan A）已彻底删除，只守单 Home 独占写锁、`CREATE TABLE IF NOT EXISTS` 与多端真并发冲突出口等最小 `C-12` 底线。
 5. **跨设备同步遵循 Postel 宽容读与 additive-only（永久原则）**：同步集合表/列仅增量添加（新列可空或带 `DEFAULT`），旧端接收未知字段必须原样保留并在回传时带回，严禁经同步中转密钥或连接凭据（`C-02`）。
 6. **外部已经在用的名字**（Runtime 用的 MCP 工具名）：改动是产品决定，先问用户，PR 里列新旧名，外部插件同步。
-7. **评审守着**（`113-2` 起不再机器核对，决定 70）：
-   - 源码里不加兼容标记（`legacy`、`compat`、`@deprecated`、`backfill`），不写 `ALTER TABLE` 补列；
+7. **评审守着**（`113-2` 起不再机器核对，决定 70；声明名一项除外，见下）：
+   - 源码里不加兼容标记（`legacy`、`compat`、`@deprecated`、`backfill`），不写 `ALTER TABLE` 补列。其中以 `legacy`、`compat`、`backfill` 开头的声明名（变量、属性、私有成员，不分大小写）由 `pnpm lint:ci` 的 `no-compat-name` 规则机器挡住（决定 89，见 [`tooling/gates/README.md`](../../tooling/gates/README.md) 的 Static checks）；注释里的标记、`@deprecated` 与 `ALTER TABLE` 仍靠评审；
    - 有意改 `packages/contracts` 子路径、`packages/plugin-sdk`、动作契约或包的 `./contract` 的 PR，在「公开合同与 API 影响」一栏写明对插件与调用方的影响，仓库内调用方同 PR 改完；
    - 严禁向 `contracts` 塞过渡布尔/标志或用全局 `Map`/`WeakMap` 绕路拼装临时脚手架。
 8. **非迁移类现行机制**见下节「当前保留机制」：它们仅记录不属于数据迁移/历史兼容的现行产品能力或第三方依赖路径，不是申请迁移或读时兼容的例外通道。

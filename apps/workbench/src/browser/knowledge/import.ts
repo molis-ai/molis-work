@@ -1,4 +1,4 @@
-import { WORKSPACE_SKIPPED_FOLDERS } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ArtifactImportResult as Imported } from "@molis-ai/molis-work-module-artifacts";
 import type { DropMark } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { el, request } from "./common.js";
@@ -7,15 +7,15 @@ const uiText = globalThis.t;
 
 /** What one request carries inline; a bigger file that is not text goes as its raw body (`/import/original`), any size. */
 const MAX_BYTES = 6 * 1024 * 1024;
-const TEXT_FILE = /\.(md|markdown|txt|html|htm)$/iu;
+/** Words and web pages, which the import takes as the version's own text. */
+const textFile = (name: string) => { const type = materialTypeOf(name); return type === "text" || type === "html"; };
 /** Files the Host recognizes while the import waits (a scanned PDF too), which take seconds to minutes. */
-const SLOW_FILE = /\.(pdf|png|jpe?g|webp|heic|heif|tiff?|bmp|gif)$/iu;
-const skipped = new Set<string>(WORKSPACE_SKIPPED_FOLDERS);
+const slowFile = (name: string) => { const type = materialTypeOf(name); return type === "pdf" || type === "image"; };
 interface Picked { file: File; path: string }
 interface ImportSources { offered: Array<{ source: string; service_id: string; title: string }>; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
 
-/** A folder's files keep their path inside it; hidden ones and build or dependency folders are left out, as the workspace listing does. */
-const wanted = (path: string) => !path.split("/").some((segment, index, all) => segment.startsWith(".") || (index < all.length - 1 && skipped.has(segment)));
+/** A folder's files keep their path inside it; hidden files and the folders never walked for material (`isSkippedFolder`) are left out. */
+const wanted = (path: string) => !path.split("/").some((segment, index, all) => index < all.length - 1 ? isSkippedFolder(segment) : segment.startsWith("."));
 
 async function dropped(items: DataTransferItemList): Promise<Picked[]> {
   const out: Picked[] = [];
@@ -41,7 +41,7 @@ async function dropped(items: DataTransferItemList): Promise<Picked[]> {
 
 async function bodyOf(file: File): Promise<Record<string, unknown>> {
   const bytes = await file.arrayBuffer();
-  if (TEXT_FILE.test(file.name)) {
+  if (textFile(file.name)) {
     try { return { source: "file", filename: file.name, content: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }; }
     catch { throw new Error(uiText.text("workbench.import.file-cannot-be-read-save-text-files-utf")); }
   }
@@ -52,7 +52,7 @@ async function bodyOf(file: File): Promise<Record<string, unknown>> {
 }
 
 /** A file too big to carry inline that the 成果库 keeps as its original: its raw bytes, its name in a header. */
-const rawOriginal = (file: File) => !TEXT_FILE.test(file.name) && file.size > MAX_BYTES;
+const rawOriginal = (file: File) => !textFile(file.name) && file.size > MAX_BYTES;
 const originalRoute = (base: string) => base + "/import/original";
 const originalHeaders = (file: File): Record<string, string> => ({ "x-molis-work-filename": encodeURIComponent(file.name) });
 
@@ -132,7 +132,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     const selection = document.createDocumentFragment();
     for (const item of picked) {
       const row = el("li");
-      row.append(el("span", "", item.path), el("small", "", item.file.size > MAX_BYTES && TEXT_FILE.test(item.path) ? uiText.text("workbench.import.over-6-mb") : ""));
+      row.append(el("span", "", item.path), el("small", "", item.file.size > MAX_BYTES && textFile(item.path) ? uiText.text("workbench.import.over-6-mb") : ""));
       selection.append(row);
     }
     pickedList.replaceChildren(selection);
@@ -179,7 +179,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
       if (stopping(batch)) break;
       attempted++;
       const mark = rows[index]?.querySelector("small");
-      status.textContent = SLOW_FILE.test(item.path) ? uiText.text("workbench.import.importing-count-name-recognizing-text-takes-moment", { at: index + 1, count: queue.length, name: item.path })
+      status.textContent = slowFile(item.path) ? uiText.text("workbench.import.importing-count-name-recognizing-text-takes-moment", { at: index + 1, count: queue.length, name: item.path })
         : uiText.text("workbench.import.importing-count-name", { at: index + 1, count: queue.length, name: item.path });
       try {
         if (item.file.size > MAX_BYTES && !rawOriginal(item.file)) throw new Error(uiText.text("workbench.import.over-6-mb"));

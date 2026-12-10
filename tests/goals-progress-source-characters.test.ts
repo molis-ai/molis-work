@@ -21,6 +21,8 @@ const INVALID_SOURCE = "goals.event_progress.invalid_source";
 type Source = { artifact_id: string; version: number; title: string; origin: { plugin_id: string; item_id: string } };
 type Field = "artifact_id" | "title" | "item_id";
 const FIELDS: readonly Field[] = ["artifact_id", "title", "item_id"];
+// A plugin is named only by its UUID (plugin-identity.ts), and a UUID may start with a digit, as this one does.
+const PLUGIN_UUID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 /** A source that holds up, with `text` in the one field under test. */
 function sourceWith(field: Field, text: string): Source {
@@ -28,7 +30,7 @@ function sourceWith(field: Field, text: string): Source {
     artifact_id: field === "artifact_id" ? text : "artifact-1",
     version: 1,
     title: field === "title" ? text : "一份固定成果",
-    origin: { plugin_id: "coding", item_id: field === "item_id" ? text : "item-1" },
+    origin: { plugin_id: PLUGIN_UUID, item_id: field === "item_id" ? text : "item-1" },
   };
 }
 
@@ -168,8 +170,9 @@ for (const { name, source } of [
   { name: "an artifact_id that is not a string", source: broken({ artifact_id: 5 }) },
   { name: "version 0", source: broken({ version: 0 }) },
   { name: "version 1.5", source: broken({ version: 1.5 }) },
-  { name: "a plugin_id with a capital letter", source: broken({ origin: { plugin_id: "Coding", item_id: "item-1" } }) },
-  { name: "a plugin_id of 101 characters", source: broken({ origin: { plugin_id: "a".repeat(101), item_id: "item-1" } }) },
+  { name: "a plugin_id in capitals", source: broken({ origin: { plugin_id: PLUGIN_UUID.toUpperCase(), item_id: "item-1" } }) },
+  { name: "a plugin_id that is a short name, not a UUID", source: broken({ origin: { plugin_id: "coding", item_id: "item-1" } }) },
+  { name: "a plugin_id with text around the UUID", source: broken({ origin: { plugin_id: `x${PLUGIN_UUID}`, item_id: "item-1" } }) },
 ]) {
   test(`RAC-1963 a source with ${name} is still refused`, () => {
     withGoal((data, goal) => assertRefused(data, goal, source));
@@ -177,5 +180,10 @@ for (const { name, source } of [
 }
 
 test("RAC-1963 an ordinary source is still accepted and kept whole", () => {
+  withGoal((data, goal) => assertKeptWhole(data, goal, sourceWith("title", "一份固定成果")));
+});
+
+test("BL-plugin-id-length-limit a source whose plugin UUID starts with a digit is accepted and kept whole", () => {
+  assert.match(PLUGIN_UUID, /^[0-9]/u);
   withGoal((data, goal) => assertKeptWhole(data, goal, sourceWith("title", "一份固定成果")));
 });

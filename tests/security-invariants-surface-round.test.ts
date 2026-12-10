@@ -238,7 +238,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
   const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Read this page." };
   await assert.rejects(adapter.start(request), /credential temporarily unreadable/);
-  assert.equal(modelCalls, 0); assert.equal(page.releases.length, 1); assert.throws(() => page.releases[0]!.assertCurrent());
+  assert.equal(modelCalls, 0); assert.equal(page.releases.length, 1); assert.throws(() => page.releases[0]!.assertCurrent(), { code: "agent.review_not_permitted" });
   fail = false;
   const started = await adapter.start(request);
   await until(async () => { const view = await adapter.read(started.ref); return view.phase === "completed" ? view : undefined; }, "fresh round did not finish");

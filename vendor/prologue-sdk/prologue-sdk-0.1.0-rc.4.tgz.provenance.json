@@ -9,29 +9,29 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "cd6db35d22e23e2c3635c0e83c260aa2128d5e9d",
+    "commit": "8f9ce6495785f32ce271c0bea2abaf8881489911",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit cd6db35d22 (Prologue PR #240, tree 5dc2a6b310aa061a1ff84162136f7cbfaac4a0be), two first-parent commits after the previous package source 16d157178c (PR #238): #239 (docs-only Window B3 compaction spec) and #240 (Decision 70 / Molis Work 2026-12-06 §5.2: release hardcoded memory formation caps of 16 drafts, 1000 draft chars, and 200 quote chars to optional caller configuration while keeping L5 contentLimits; structured non-quote metadata retains its 4096-char budget). Version stays 0.1.0-rc.4. No vendor patch."
+    "note": "Official main commit 8f9ce64957 (Prologue PR #244, tree f98b47e96f810654608262b0b0ffd79886f3f4bc). The three first-parent commits after #240 are #241 (documentation), #242 (Wave 1 hardening) and #244 (follow-up fixes for authorization, reconciliation and cancellation)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1803522,
-    "sha256": "5d8aad9c32078f2fbfe62327cdfc827f684d2d7898fce73cf1d18ee8072f1464",
-    "integrity": "sha512-Ix+N26skbCOZQuukBZC7HZ4qQWNNCRCtrYabaSbsSDZ5mtnwjsE9p3243vldOdgwePhciLFTIK90sSu9Zg8yQw=="
+    "bytes": 1829226,
+    "sha256": "98bd042ecd1a6371d4bb022b64c02d6d5ffa460a33d0950f7548b3571bb320f9",
+    "integrity": "sha512-uunIqOpjvpME2DOS4Jy+SOY6MBEFjlSXzkDehZkDHhPLhWGxpsdeq5rPXh3LAYm46u5QmWa+EMoz1wYgbpsSzg=="
   },
   "build": {
-    "node": "24.15.0",
+    "node": "24.14.0",
     "pnpm": "11.9.0",
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract two independent clean archives from official main commit cd6db35d22e23e2c3635c0e83c260aa2128d5e9d (Prologue PR #240) via git archive.",
-      "Run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in both clean archives using Node 24.15.0 and pnpm 11.9.0.",
-      "Confirm both produced prologue-sdk-0.1.0-rc.4.tgz tarballs are byte-identical via cmp -s and record exact bytes, SHA-256, and SHA-512 integrity."
+      "Extract git archive 8f9ce6495785f32ce271c0bea2abaf8881489911 into two clean source directories.",
+      "With upstream Node 24.14.0 and pnpm 11.9.0, run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in each directory.",
+      "Compare both tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-06",
-    "note": "Packed with Work's locked toolchain (Node 24.15.0, pnpm 11.9.0); the two packs are byte-identical. Upstream GitHub Actions Quality run 47681998978 on PR #240 (squash-merged to cd6db35d22) completed with success. The user confirmed releasing the upstream memory caps and swapping to the resulting official main commit on 2026-12-06, replacing 16d157178c."
+    "packedOn": "2026-12-09",
+    "note": "Both builds matched the archive used in the Work credential acceptance tests. The Work consumer uses Node 24.15.0 and pnpm 11.9.0."
   }
 }

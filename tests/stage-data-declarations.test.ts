@@ -290,7 +290,7 @@ test("QEA-112 the Goal collection projection keeps navigation without reading or
   assert.equal(timelines, 0, "neither the stage nor the Host reads the document internally");
   assert.equal(reads.filter(id => id === "artifacts.subject.embeds").length, 0, "a collection fragment does not decorate a hidden document's artifacts");
   await assert.rejects(client.invoke({ ...caller, permissions: [] }, goalsActions.stage, input), (cause: unknown) => cause instanceof ActionError && cause.code === "actions.forbidden");
-  await assert.rejects(client.invoke(caller, goalsActions.stage, { projection: "unknown" }));
+  await assert.rejects(client.invoke(caller, goalsActions.stage, { projection: "unknown" }), { code: "actions.input_invalid" });
   const invalid = await fetch(base(scheduled.project_id) + "/api/board/refresh?projection=unknown");
   assert.equal(invalid.status, 400);
 });

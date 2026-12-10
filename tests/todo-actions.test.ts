@@ -401,23 +401,20 @@ test("search entries and the object reader read this partition's todos", async t
 /** What a model would answer for one quick-entry line: the date words it found and what they mean. */
 const datesReply = (...dates: Record<string, unknown>[]) => JSON.stringify({ dates });
 
-test("quick entry: the model says what the date words mean in any language, Todo counts the day and keeps the rest of the line", () => {
+test("quick entry: the model says what the date words mean in any language and Todo counts the day; the line itself is left as typed", () => {
   const now = new Date(2026, 8, 28, 10, 30); // Monday 2026-09-28 10:30 on the person's wall clock
   const read = (line: string, ...dates: Record<string, unknown>[]) => readQuickDates(datesReply(...dates), line, now);
   const zh = read("周四前给王总回电话", { phrase: "周四前", when: { kind: "weekday", weekday: 4, time: null }, by: true });
-  assert.equal(zh.title, "给王总回电话");
-  assert.deepEqual(zh.parts, [{ field: "due_date", phrase: "周四前", remains: "", date: "2026-10-01", time: null, note: null }]);
-  const en = read("Call Lee back by next Friday 3pm", { phrase: "by next Friday 3pm", time_words: "3pm", when: { kind: "week", offset: 1, weekday: 5, time: "15:00" }, by: true });
-  assert.deepEqual([en.title, en.parts[0]!.field, en.parts[0]!.date, en.parts[0]!.time], ["Call Lee back", "due_date", "2026-10-09", "15:00"]);
+  assert.deepEqual(zh, { parts: [{ field: "due_date", phrase: "周四前", date: "2026-10-01", time: null, note: null }] }, "only the dates come back: nothing to rewrite the line with");
+  const en = read("Call Lee back by next Friday 3pm", { phrase: "by next Friday 3pm", when: { kind: "week", offset: 1, weekday: 5, time: "15:00" }, by: true });
+  assert.deepEqual([en.parts[0]!.field, en.parts[0]!.date, en.parts[0]!.time], ["due_date", "2026-10-09", "15:00"]);
   const ja = read("明日 経費精算を出す", { phrase: "明日", when: { kind: "days", offset: 1, time: null } });
-  assert.deepEqual([ja.title, ja.parts[0]!.field, ja.parts[0]!.date], ["経費精算を出す", "planned_date", "2026-09-29"]);
+  assert.deepEqual([ja.parts[0]!.field, ja.parts[0]!.date], ["planned_date", "2026-09-29"]);
   // A time alone is a reminder's: the next time the clock shows it (09:00 has passed today).
   const remind = read("9時にリマインドして 定例会議", { phrase: "9時にリマインドして", when: { kind: "time", time: "09:00" }, remind: true });
-  assert.deepEqual([remind.title, remind.parts[0]!.field, remind.parts[0]!.date, remind.parts[0]!.time], ["定例会議", "remind_at", "2026-09-29", "09:00"]);
-  // A reminder without a time rings in the morning; a planned day's time has no field, so its words stay in the title.
+  assert.deepEqual([remind.parts[0]!.field, remind.parts[0]!.date, remind.parts[0]!.time], ["remind_at", "2026-09-29", "09:00"]);
+  // A reminder without a time rings in the morning.
   assert.equal(read("明天提醒我交报销单", { phrase: "明天提醒我", when: { kind: "days", offset: 1, time: null }, remind: true }).parts[0]!.time, "09:00");
-  const planned = read("明天下午3点开会", { phrase: "明天下午3点", time_words: "下午3点", when: { kind: "days", offset: 1, time: "15:00" } });
-  assert.deepEqual([planned.title, planned.parts[0]!.date], ["下午3点开会", "2026-09-29"]);
   // The model's ambiguity note goes with the chip, as it said it.
   assert.equal(read("next Monday review", { phrase: "next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity: "Could also be the 5th." }).parts[0]!.note, "Could also be the 5th.");
 });
@@ -425,7 +422,7 @@ test("quick entry: the model says what the date words mean in any language, Todo
 test("quick entry keeps only dates that hold up: words really in the line, a day that exists, one per field; an unreadable answer gives none", () => {
   const now = new Date(2026, 8, 28, 10, 30);
   const line = "2月30日前交材料";
-  const none = (raw: string, text = line) => assert.deepEqual(readQuickDates(raw, text, now), { title: text, parts: [] }, raw);
+  const none = (raw: string, text = line) => assert.deepEqual(readQuickDates(raw, text, now), { parts: [] }, raw);
   none(datesReply({ phrase: "2月30日前", when: { kind: "date", year: null, month: 2, day: 30, time: null }, by: true }));
   none(datesReply({ phrase: "周四前", when: { kind: "weekday", weekday: 4, time: null }, by: true }), "给王总回电话");
   none(datesReply({ phrase: "35号", when: { kind: "month_day", day: 35, time: null } }), "35号会议室开会");
@@ -436,7 +433,6 @@ test("quick entry keeps only dates that hold up: words really in the line, a day
     { phrase: "周五", when: { kind: "weekday", weekday: 5, time: null }, by: true }) + "\n```";
   const read = readQuickDates(fenced, "10月2日截止 发新版方案 周五", now);
   assert.deepEqual(read.parts.map(part => [part.field, part.date]), [["due_date", "2026-10-02"]]);
-  assert.equal(read.title, "发新版方案 周五");
 });
 
 test("date arithmetic: each kind of expression counted from the anchor's wall clock, with no calendar overflow", () => {
@@ -483,7 +479,7 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
     return bindActionClient(value, () => ({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: simulatedPrincipal("user"), permissions: TODO_ACTION_PERMISSIONS }));
   };
   const read = await service(true).invoke(todoDateActions.read, { text: "tomorrow send the deck", now: "2026-12-31T23:10" });
-  assert.deepEqual([read.title, read.parts[0]!.field, read.parts[0]!.date], ["send the deck", "planned_date", "2027-01-01"]);
+  assert.deepEqual([read.parts[0]!.field, read.parts[0]!.date], ["planned_date", "2027-01-01"]);
   assert.equal(asked[0]!.prompt_id, "todo.dates.read");
   assert.deepEqual(JSON.parse(asked[0]!.data), { now: "2026-12-31 23:10", weekday: "Thursday", text: "tomorrow send the deck" });
   assert.equal(store.list({ actor: "user", actorId: "web-user" }).length, 0);
@@ -584,7 +580,7 @@ test("placement carries a todo between partitions: a move keeps its id, dates an
   await assert.rejects(f.me.invoke(actions.placementPut, { kind: "todo_item", record: { title: "缺字段" }, request_id: "bad" }), { code: "todo.invalid" });
   await assert.rejects(f.me.invoke(actions.placementPut, { kind: "page", record: exported.record, request_id: "bad-kind" }), { code: "todo.invalid" });
   // Placement is the person's: an Agent does not carry todos.
-  await assert.rejects(f.agent.invoke(actions.placementExport, { subject }));
+  await assert.rejects(f.agent.invoke(actions.placementExport, { subject }), { code: "actions.forbidden" });
 });
 
 test("every change the Assistant may make without asking says how it is undone, from its own output; delete stays confirmed each time", () => {
@@ -645,14 +641,15 @@ test("choices a card may show carry the names a person reads, and still validate
   await assert.rejects(f.inA.invoke(actions.create, { title: "不认识的值", status: "进行中" as never }), { code: "actions.input_invalid" });
 });
 test("RAC-1655: a todo keeps full titles and waiting content past the former 200-character cap (decision 70)", async t => {
-  // Decision 70: title and waiting.what have no 200-character cap; notes still allow 10000 Unicode characters and waiting.who 80.
+  // Decisions 70 and 90: title, notes and waiting.what are kept whole, however long; waiting.who allows 80.
   const f = fixture(t);
   const wide = (count: number) => "🟢".repeat(count);
   const longTitle = wide(250), longerTitle = wide(260), longWhat = wide(240);
   const { item } = await f.me.invoke(actions.create, { title: longTitle });
   assert.equal(item.title, longTitle, "create keeps a title longer than 200 characters");
-  const noted = (await f.me.invoke(actions.update, { id: item.id, notes: wide(10_000) })).item;
-  assert.equal(noted.notes, wide(10_000), "update keeps 10000 characters of notes");
+  const longNotes = `第一行\n\n  缩进的第二行\t带制表符\n${wide(30_000)}`;
+  const noted = (await f.me.invoke(actions.update, { id: item.id, notes: longNotes })).item;
+  assert.equal(noted.notes, longNotes, "update keeps notes far past the former 10000 cap, line breaks and inner spaces as typed");
   const waited = (await f.me.invoke(actions.update, { id: item.id, waiting: { who: wide(80), what: longWhat, follow_up_on: null } })).item;
   assert.deepEqual(waited.waiting, { who: wide(80), what: longWhat, follow_up_on: null }, "update keeps an 80-character who and >200-character what");
   const renamed = (await f.me.invoke(actions.update, { id: item.id, title: longerTitle })).item;
@@ -668,13 +665,17 @@ test("RAC-1655: a todo keeps full titles and waiting content past the former 200
   assert.equal(moved.other_title, longerTitle);
 });
 
-test("RAC-1656: a todo's sources keep names, excerpts and reasons up to their schema lengths in Unicode characters", async t => {
-  // sourceInput in src/actions.ts allows a 200-character name, a 2000-character excerpt and a 500-character reason.
+test("RAC-1656: a todo's sources keep names, excerpts and reasons whole, however long (decision 91)", async t => {
   const f = fixture(t);
   const wide = (count: number) => "🟢".repeat(count);
-  const { item } = await f.me.invoke(actions.create, { title: "有来源", sources: [{ kind: "material", title: wide(200), excerpt: wide(2000), reason: wide(500) }] as never });
-  assert.deepEqual(item.sources.map(source => [source.title, source.excerpt, source.reason]), [[wide(200), wide(2000), wide(500)]], "create keeps the source as given");
-  await assert.rejects(f.me.invoke(actions.create, { title: "来源名太长", sources: [{ kind: "material", title: wide(201) }] as never }), { code: "actions.input_invalid" }, "201 characters is still past the schema");
+  const { item } = await f.me.invoke(actions.create, { title: "有来源", sources: [{ kind: "material", title: wide(300), excerpt: `摘录\n${wide(5000)}`, reason: wide(800) }] as never });
+  assert.deepEqual(item.sources.map(source => [source.title, source.excerpt, source.reason]), [[wide(300), `摘录\n${wide(5000)}`, wide(800)]], "create keeps the source as given");
+});
+
+test("a typed title is kept as typed: line breaks and inner spaces stay, only the edges are trimmed (decision 91)", async t => {
+  const f = fixture(t);
+  const { item } = await f.me.invoke(actions.create, { title: "  周四前，给王总回电话\n  问  报价  " });
+  assert.equal(item.title, "周四前，给王总回电话\n  问  报价");
 });
 
 test("RAC-1657: a link's name keeps full todo titles past 200 characters (decision 70)", async t => {

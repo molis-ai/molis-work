@@ -189,7 +189,7 @@ test("S-sessions-read-only-commands 1: unknown executable, disallowed subcommand
       () => ports.commands.run("claude-code", ["--version"], AbortSignal.any([])),
       (err: unknown) => err instanceof ActionError && err.code === "sessions.not_allowed",
     );
-    await assert.rejects(() => realpath(markerFile));
+    await assert.rejects(() => realpath(markerFile), { code: "ENOENT" });
   });
 });
 
@@ -531,7 +531,7 @@ test("S-sessions-untrusted-text 1: prompt-injection, HTML, script and tool paylo
   });
 });
 
-test("S-sessions-untrusted-text 2: binary attachments stay unread markers and oversized entries and pages stop cleanly at byte caps", async () => {
+test("S-sessions-untrusted-text 2: binary attachments stay unread markers, oversized tool entries and pages stop cleanly at byte caps, and the person's messages stay whole", async () => {
   await withSandbox(async root => {
     const homeDir = path.join(root, "home");
     const userHome = path.join(root, "user");
@@ -571,7 +571,9 @@ test("S-sessions-untrusted-text 2: binary attachments stay unread markers and ov
       let totalBytes = 0;
       for (const entry of page.entries) {
         const bytes = Buffer.byteLength(entry.text, "utf8");
-        assert.ok(bytes <= 64 * 1024, "each entry obeys 64 KiB cap");
+        // Decision 91: what the person said is read whole; the tool's and model's text keeps the per-entry cap.
+        if (entry.role === "you") assert.ok(/^Chunk-\d-Z{70000}$/.test(entry.text) && !entry.truncated, "the person's message is whole");
+        else assert.ok(bytes <= 64 * 1024, "each tool or model entry obeys 64 KiB cap");
         totalBytes += bytes;
         assert.equal(entry.text.includes("JVBERi0xLjQK"), false, "base64 document bytes are never returned");
       }
@@ -1410,7 +1412,7 @@ test("S-sessions-untrusted-text 4 F-horiz-runtime-45: non-person history.read qu
   });
 });
 
-test("S-sessions-untrusted-text 3: attribution suggest redacts secrets before truncating strings so truncated token prefixes never leak", async () => {
+test("S-sessions-untrusted-text 3: attribution suggest redacts secrets in the whole strings it sends so no token or token prefix leaks", async () => {
   await withSandbox(async root => {
     const homeDir = path.join(root, "home");
     const userHome = path.join(root, "user");

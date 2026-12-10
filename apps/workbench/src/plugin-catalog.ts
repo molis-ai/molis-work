@@ -3,10 +3,10 @@ import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-proj
 import { directoryRegistry as registryFor, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView, type UiPlacedView } from "@molis-ai/molis-work-ui-host";
 import { browserSiteDeclarations, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiViewGroup, UiViewRail } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { BUILTIN_PLUGIN_CATALOG } from "./builtin-plugins.js";
 import { HOST_FRAMED_SURFACES, SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
-export type {PluginRegistration as BuiltinPluginEntry} from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+export type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { PLATFORM_NAVIGATION, platformNavigationLabel } from "./platform-surfaces.js";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { sanitizePluginDirectory, type PluginDirectory, type PluginDirectoryEntry } from "./plugin-directory.js";
@@ -55,18 +55,7 @@ export interface PluginCreatableKind {
   readonly label?: string;
 }
 
-/** One way to start something from the project home, as the plugin's view declares it (`start`); it opens that plugin. */
-export interface PluginHomeStart {
-  readonly id: ProjectPluginId;
-  /** The plugin (its Manifest `plugin_id`) whose words translate `title` and `hint`. */
-  readonly plugin_id: string;
-  readonly title: string;
-  readonly hint: string;
-  readonly glyph: string;
-  readonly icon_svg_data_uri?: string;
-}
-
-function entryFor(projectPluginId: ProjectPluginId): PluginRegistration | undefined {
+function entryFor(projectPluginId: ProjectPluginId): BuiltinPluginEntry | undefined {
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.project_plugin_id === projectPluginId);
 }
 
@@ -233,13 +222,6 @@ export function creatableKinds(enabled: readonly ProjectPluginId[], directory: P
       const create = entry.ui.views.find(item => item.view_id === view.view_id)?.creates;
       return create ? [{ id, plugin_id: entry.plugin_id, ...create }] : [];
     });
-}
-
-/** The project home's ways to start with the enabled plugins (their views' `start`), in the same order as `creatableKinds`. */
-export function homeStarts(enabled: readonly ProjectPluginId[], directory: PluginDirectory = builtinPluginDirectory()): PluginHomeStart[] {
-  return launchViews(enabled, directory).flatMap(({ id, entry, view }) => view.start
-    ? [{ id, plugin_id: entry.plugin_id, title: view.start.title, hint: view.start.hint, glyph: view.start.icon ?? view.icon ?? "package",
-      ...(!view.start.icon && view.icon_svg_data_uri ? { icon_svg_data_uri: view.icon_svg_data_uri } : {}) }] : []);
 }
 
 /**

@@ -76,8 +76,8 @@ test("Character payload validation distinguishes inherited tools from no tools a
   assert.deepEqual(input.host_tools, patch.host_tools);
   assert.equal(parseCharacterTools(null), null);
   assert.deepEqual(parseCharacterTools([]), []);
-  for (const tools of [undefined, "inherit", ["read-file", "read-file"], ["mcp:*"], [42]]) assert.throws(() => parseCharacterTools(tools));
-  for (const value of [null, {}, { ...input, instructions: 2 }]) assert.throws(() => parseCharacterContent(value));
+  for (const tools of [undefined, "inherit", ["read-file", "read-file"], ["mcp:*"], [42]]) assert.throws(() => parseCharacterTools(tools), { message: /工具范围无效或重复/ });
+  for (const [value, message] of [[null, /内容无效/], [{}, /正文或来源不完整/], [{ ...input, instructions: 2 }, /正文或来源不完整/]] as const) assert.throws(() => parseCharacterContent(value), { message });
 });
 
 

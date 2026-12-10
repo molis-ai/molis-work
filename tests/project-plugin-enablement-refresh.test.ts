@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PLATFORM_PLUGIN_REGISTRATIONS, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordShippedEnabledConsentAtHome, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { registration as feed } from "@molis-ai/molis-work-plugin-feed/registration";
 import { createSchedulePlugin, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
@@ -110,7 +110,7 @@ async function projectRefreshFixture(t: TestContext, title: string) {
 
 const startHooks = new WeakMap<TestContext, Map<string, (context: PluginStartContext) => void | Promise<void>>>();
 
-function beforeStart(t: TestContext, entry: PluginRegistration, before: (context: PluginStartContext) => void | Promise<void>) {
+function beforeStart(t: TestContext, entry: Pick<BuiltinPluginEntry, "manifest">, before: (context: PluginStartContext) => void | Promise<void>) {
   let hooks = startHooks.get(t);
   if (!hooks) {
     hooks = new Map();
@@ -281,7 +281,7 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
 }
 
 test("SPC-C08 a blocked plugin stays unavailable and is reported without failing the project page", async t => {
-  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as unknown as PluginRegistration[];
+  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as unknown as BuiltinPluginEntry[];
   const index = registrations.findIndex(item => item.manifest.plugin_uuid === SCHEDULE_PLUGIN_ID);
   const original = registrations[index]!;
   registrations[index] = {

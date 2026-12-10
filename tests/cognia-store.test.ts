@@ -38,7 +38,7 @@ test("Obsidian metadata, URL encoded relative links, aliases, attachments and am
 test("import validation handles 8MB attachments, UTF-8 failures, unsupported files and traversal", fixture((store) => {
   const binary = Buffer.alloc(8_000_000, 65); const p = preview(store, [{ path: "large.pdf", data: binary.toString("base64") }, { path: "invalid.md", data: Buffer.from([0xff]).toString("base64") }, text("unsafe.html", "<script>1</script>"), text(".obsidian/config.md", "secret")]);
   assert.equal(p.entries[0]?.status, "new"); assert.equal(p.entries.filter(e => e.status === "skipped").length, 3); store.commit(p.id); assert.equal(store.download(store.materials()[0]!.id).bytes.length, 8_000_000);
-  for (const path of ["../outside.md", "/root.md", "a/../b.md", "C:/bad.md", "a\\b.md"]) assert.throws(() => preview(store, [text(path, "x")]));
+  for (const path of ["../outside.md", "/root.md", "a/../b.md", "C:/bad.md", "a\\b.md"]) assert.throws(() => preview(store, [text(path, "x")]), { code: "cognia.invalid" });
   assert.throws(() => preview(store, [text("a.md", "x"), text("a.md", "y")]), /重复路径/);
   assert.equal(preview(store, [{ path: "bad.md", data: "a===" }]).entries[0]?.status, "skipped");
 }));

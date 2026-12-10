@@ -21,10 +21,14 @@ import * as ppt from "@molis-ai/molis-work-plugin-ppt/contract";
 import * as todo from "@molis-ai/molis-work-plugin-todo/contract";
 
 test("RAC-620: Images exposes its own public contract", () => {
-  assert.deepEqual({ ...images }, {
+  const { IMAGE_JOB_FAILURES, imageJobFailure, ...ids } = images;
+  assert.deepEqual(ids, {
     IMAGES_PLUGIN_ID: "9be7b865-e8f0-45b5-9a69-56d79237ad94",
     IMAGES_PROJECT_PLUGIN_ID: "images",
   });
+  // A failed job's reason is a code from the contract's own list, never words; anything else reads as no reason.
+  for (const reason of IMAGE_JOB_FAILURES) assert.equal(imageJobFailure(reason), reason);
+  assert.equal(imageJobFailure("生成失败"), "");
 });
 
 test("RAC-621: Jelly exposes its own public contract", () => {
@@ -90,7 +94,6 @@ test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", (
   assert.deepEqual({ ...todo }, {
     TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
     TODO_PROJECT_PLUGIN_ID: "todo",
-    TODO_ORGANIZE_MATERIAL_CHARS: 60_000,
     TODO_SUBJECT_KIND: "todo_item",
     TODO_STATUSES: ["open", "doing", "waiting", "done", "cancelled"],
   });

@@ -11,7 +11,7 @@ import { promoteForm } from "./promote.js";
 import { FORM_INSTRUCTIONS } from "./prompts.js";
 
 /**
- * Forms as a Plugin Runtime plugin, one instance per partition (docs/system/RUNTIME-MIGRATION.md 5.1). Its library is that
+ * Forms as a Plugin Runtime plugin, one instance per partition. Its library is that
  * partition's own `form` library (`databases.partition`); the 成果 it pins, the model and the actions it routes come from the Runtime's services.
  */
 export function createFormPlugin(): PluginDefinition {

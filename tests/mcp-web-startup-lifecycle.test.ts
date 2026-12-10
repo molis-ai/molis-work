@@ -94,7 +94,7 @@ test("RAC-628-S1 RAC-628-S2 RAC-628-S3: installed startup diagnostics end while 
     assert.equal(status.code, "actions.service_unavailable"); assert.equal(status.kind, "unavailable");
     await child.closed;
     // Shutdown may finish successfully after refusing startup; only authenticated health can authorize reuse.
-    await assert.rejects(f.health());
+    await assert.rejects(f.health(), { name: "TimeoutError" });
   });
   t.signal.throwIfAborted();
   await t.test("RAC-628-S3: an ordinary Web caller retains its own fd3", async st => {

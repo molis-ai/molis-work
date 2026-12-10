@@ -71,7 +71,7 @@ test("S-60 RAC-231 a stopped installation, a taken-back grant and a cancelled ca
   r.state.active = true;
   await assert.rejects(r.read({ caller: { beforeEffect: async () => { throw new ActionError("actions.forbidden", "这次调用已被撤销"); } } }), code("actions.forbidden"));
   const cancelled = new AbortController(); cancelled.abort();
-  await assert.rejects(r.read({ caller: { signal: cancelled.signal } }));
+  await assert.rejects(r.read({ caller: { signal: cancelled.signal } }), { name: "AbortError" });
   assert.equal(r.reads.length, 0, "nothing was read");
   // And once nothing is taken back it reads.
   assert.equal((await r.read() as { text: string }).text, "正文");

@@ -1,7 +1,8 @@
 use serde_json::Value;
 use std::{env, fs, path::Path};
 
-/// Compile the shell's finite startup and tray words from the Workbench's language files. The native shell can show these before the Host starts.
+/// Compile the shell's finite startup, tray and native words from the Workbench's language files. The native shell can show these before the Host starts,
+/// in every registered language.
 fn tray_words() {
     let workspace = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory");
     let workbench = Path::new(&workspace).join("../../workbench/resources");
@@ -37,6 +38,29 @@ fn tray_words() {
         "folder-desktop",
         "folder-custom",
     ];
+    // Every other word the shell shows (errors, menus, notices): one key per word, all keys of these families in the default language.
+    let word_families = [
+        "workbench.native-app.",
+        "workbench.native-files.",
+        "workbench.native-folder-files.",
+        "workbench.native-folders.",
+        "workbench.native-language.",
+        "workbench.native-links.",
+        "workbench.native-service.",
+        "workbench.native-session.",
+        "workbench.native-shelf.",
+    ];
+    let default_tag = catalog["default"].as_str().expect("default language tag");
+    let default_pack = design_resource(&languages, &format!("{default_tag}.json"));
+    let mut word_keys = default_pack["messages"]
+        .as_object()
+        .expect("default locale messages")
+        .keys()
+        .filter(|key| word_families.iter().any(|family| key.starts_with(family)))
+        .cloned()
+        .collect::<Vec<_>>();
+    word_keys.sort();
+    let mut word_rows = Vec::new();
     let mut tray = Vec::new();
     let mut views = Vec::new();
     for descriptor in catalog["languages"]
@@ -61,6 +85,18 @@ fn tray_words() {
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| panic!("Missing native locale word {key} for {tag}"))
         };
+        let row = word_keys
+            .iter()
+            .map(|key| {
+                pack["messages"][key]
+                    .as_str()
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| panic!("Missing native locale word {key} for {tag}"))
+            })
+            .map(|word| format!("{word:?}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        word_rows.push(format!("&[{row}]"));
         let words = fields
             .into_iter()
             .map(|field| {
@@ -106,6 +142,21 @@ fn tray_words() {
     let boot_view =
         serde_json::json!({ "default": catalog["default"], "locales": views }).to_string();
     let mut code = format!("const BOOTSTRAP_TRAY: &str = {boot_tray:?};\nconst BOOTSTRAP_VIEW: &str = {boot_view:?};\n");
+    // One row per compiled language, in the order of BOOTSTRAP_TRAY's locales; `words::*` index a row.
+    code.push_str(&format!(
+        "const NATIVE_WORDS: &[&[&str]] = &[{}];\n",
+        word_rows.join(", ")
+    ));
+    code.push_str("/// The shell's words, one per `workbench.native-*` key; macOS-only and test-only words are unused elsewhere.\n#[allow(dead_code)]\npub(crate) mod words {\n    use super::Word;\n");
+    for (index, key) in word_keys.iter().enumerate() {
+        let name = key["workbench.native-".len()..]
+            .replace(['.', '-'], "_")
+            .to_uppercase();
+        code.push_str(&format!(
+            "    /// `{key}`\n    pub(crate) const {name}: Word = Word({index});\n"
+        ));
+    }
+    code.push_str("}\n");
     let resources = Path::new(&workspace).join("../../../packages/design-system/resources");
     let soft = design_resource(&resources, "skins/soft-workbench.json");
     let font = design_resource(&resources, "fonts/system-sans.json");

@@ -5,7 +5,7 @@ import { ActionError, type ActionCallContext, type SearchEntriesPage } from "@mo
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
-import { registration as workBriefRegistration } from "@molis-ai/molis-work-plugin-work-brief/registration";
+import { workbench as workBriefWorkbench } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
@@ -187,7 +187,7 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   // A key naming another partition is refused before anything is read or written, whatever the value says.
   const forged = a.withReplica(replica => replica.next())!, foreign = forged.key.replace(source.project().project_id, "proj-elsewhere");
   assert.notEqual(foreign, forged.key);
-  assert.throws(() => b.withReplica(replica => replica.receive({ ...forged, key: foreign, revision: 99 })));
+  assert.throws(() => b.withReplica(replica => replica.receive({ ...forged, key: foreign, revision: 99 })), { code: "actions.plugin_unavailable" });
   assert.equal(count("SELECT COUNT(*) AS n FROM briefs"), 0, "a brief keyed to another partition writes nothing here");
   assert.equal(overview(), undefined);
   const first = await syncOne();
@@ -909,7 +909,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
       },
     },
   };
-  const clientFactory = workBriefRegistration.workbench!.clientFactory!;
+  const clientFactory = workBriefWorkbench.clientFactory!;
   (vm.runInContext(`(${clientFactory})`, wbCtx) as (host: typeof wbHost) => void)(wbHost);
   const waitUntil = async (ready: () => boolean, label: string, inspect: () => string) => {
     for (let i = 0; i < 200; i++) {

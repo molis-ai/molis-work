@@ -50,6 +50,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   const real = options.feed ? await realFeed(t, home) : undefined;
   const actions = new ActionService();
   let authorized = true, permitted = true, dispatches = 0, clock = 0;
+  const prompts: string[] = [];
   const entry: InboxActionEntry = { entry_id: "entry", entry_key: attentionEntryKey({ owner_plugin_uuid: feedId, entry_id: "entry" }), owner_plugin_uuid: feedId, project_id: "board", subject_type: "feed_item", subject_id: "item",
     reason: "manual", status: "open", revision: 1, incarnation: "incarnation-1", detail: {}, created_at: "2026-09-26T00:00:00Z", updated_at: "2026-09-26T00:00:00Z", completed_at: null };
   const material: PagesInputSnapshot = { entry_id: entry.entry_key, item_id: "item", revision: 3, title: "原观察", body: "仅为作者自述，效果尚未复现。",
@@ -61,7 +62,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   actions.registerProvider({ provider: { provider_id: pagesId, kind: "plugin", title: "Pages", project_id: "project" }, definitions: PAGES_ACTIONS,
     handlers: createPagesActionHandlers({ prepareImport: async (files, caller) => preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal })),
       ...ownPagesStores(run => run(store)), modelAvailability: () => ({ available: true }),
-      async complete(_prompt, options) { await beforeRequest(options.beforeDispatch); dispatches++; return { text: "有边界的整理。[材料 1]", validateResult: () => {} }; } }) });
+      async complete(prompt, options) { await beforeRequest(options.beforeDispatch); dispatches++; prompts.push(typeof prompt === "string" ? prompt : prompt.data); return { text: "有边界的整理。[材料 1]", validateResult: () => {} }; } }) });
   const notices: { keys: readonly string[]; statuses: string[] }[] = [];
   const pages = createInboxPagesHandlers({
     resultsChanged: keys => notices.push({ keys, statuses: allGenerations(store).map(record => record.status) }),
@@ -104,7 +105,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   const execute = (offer: HomeActionOffers["offers"][number]) => actions.invoke(caller, homeOfferActions.execute,
     { ...request, offer: Object.fromEntries(Object.entries(offer).filter(([key]) => key !== "availability")) } as unknown as HomeOfferExecutionInput);
   return { actions, store, caller, entry, material, prepare, execute, notices, withdrawInbox, feed: real,
-    dispatches: () => dispatches, setAuthorized(value: boolean) { authorized = value; }, revoke() { permitted = false; },
+    dispatches: () => dispatches, prompts, setAuthorized(value: boolean) { authorized = value; }, revoke() { permitted = false; },
     beforeRequest(callback: typeof beforeRequest) { beforeRequest = callback; },
     beforeRead(callback: typeof beforeRead) { beforeRead = callback; } };
 }
@@ -195,7 +196,7 @@ for (const mode of ["source", "permission", "provider"] as const) test(`${mode} 
   t.after(() => release.resolve());
   f.beforeRequest(async guard => { entered.resolve(); await release.promise; assert.equal(typeof guard, "function"); await guard!(); });
   const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
-  const pending = f.execute(offer), rejected = assert.rejects(pending);
+  const pending = f.execute(offer), rejected = assert.rejects(pending, { code: { source: "actions.source_unavailable", permission: "actions.forbidden", provider: "actions.provider_changed" }[mode] });
   await entered.promise;
   if (mode === "source") f.setAuthorized(false);
   if (mode === "permission") f.revoke();
@@ -215,7 +216,7 @@ for (const mode of ["permission", "provider"] as const) test(`${mode} withdrawal
     await guard!();
   });
   const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
-  const pending = f.execute(offer), rejected = assert.rejects(pending);
+  const pending = f.execute(offer), rejected = assert.rejects(pending, { code: mode === "permission" ? "actions.forbidden" : "actions.provider_changed" });
   await entered.promise;
   if (mode === "permission") f.revoke(); else f.withdrawInbox();
   release.resolve(); await rejected;
@@ -238,7 +239,7 @@ test("113-6 a committed Pages failure refreshes its materials and the retry refr
   const f = await fixture(t);
   const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
   f.beforeRequest(async () => { throw new Error("fixture model unavailable"); });
-  await assert.rejects(f.execute(offer));
+  await assert.rejects(f.execute(offer), { message: "fixture model unavailable" });
   assert.deepEqual(f.notices, [{ keys: [f.entry.entry_key], statuses: ["failed"] }]);
   f.beforeRequest(async guard => { await guard?.(); });
   await f.execute(offer);
@@ -247,100 +248,57 @@ test("113-6 a committed Pages failure refreshes its materials and the retry refr
   ]);
 });
 
-// T-252: the whole limit on the materials one generation adopts counts characters, as the action's schemas and the model port do,
-// not UTF-16 units: an emoji is one character and two units.
-test("RAC-2280 materials of 120000 UTF-16 units but 60000 characters (all emoji) are accepted", async t => {
-  const f = await fixture(t);
-  const body = "😀".repeat(60_000);
-  assert.equal(body.length, 120_000, "2 units a character: the old unit-counted check refused this");
-  const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
-    { request_id: "rac-2280-materials", request_hash: "rac-2280", title: "材料整理", instructions: "按要求整理。",
-      inputs: [{ entry_id: "entry-1", item_id: "item-1", revision: 1, title: "材料 1", body, url: null, source_label: "来源", captured_at: "initial", provenance: [] }] }) as { document: { title: string } };
-  assert.equal(made.document.title, "材料整理", "the generation ran and saved its document");
-  assert.equal(f.store.generation("rac-2280-materials")!.inputs[0]!.body.length, 120_000, "and kept the material as it came");
-});
-
-test("RAC-2281 materials of 100001 characters are refused, and exactly 100000 are accepted", async t => {
-  const f = await fixture(t);
-  const materials = (body: string) => ({ request_id: `rac-2281-${body.length}`, request_hash: "rac-2281", title: "材料整理", instructions: "按要求整理。",
-    inputs: [{ entry_id: "entry-1", item_id: "item-1", revision: 1, title: "材料 1", body, url: null, source_label: "来源", captured_at: "initial", provenance: [] }] });
-  await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, materials("a".repeat(100_001))),
-    { code: "pages.invalid", message: /材料过长/ }, "one character over the limit is refused");
-  const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, materials("a".repeat(100_000))) as { document: { title: string } };
-  assert.equal(made.document.title, "材料整理", "exactly the limit is accepted");
-  // Exactly 100,000 characters of two-unit characters: 200,000 units, so the middle band is counted, and the count is at the limit.
-  const twoUnits = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, materials("😀".repeat(100_000))) as { document: { title: string } };
-  assert.equal(twoUnits.document.title, "材料整理", "exactly 100000 two-unit characters are accepted");
-});
-
-test("RAC-2282 materials over 200000 UTF-16 units are refused before any character count of them", async t => {
-  const f = await fixture(t);
-  const body = "a".repeat(200_001);
-  await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
-    { request_id: "rac-2282-materials", request_hash: "rac-2282", title: "材料整理", instructions: "按要求整理。",
-      inputs: [{ entry_id: "entry-1", item_id: "item-1", revision: 1, title: "材料 1", body, url: null, source_label: "来源", captured_at: "initial", provenance: [] }] }),
-    { code: "pages.invalid", message: /材料过长/ });
-  assert.equal(allGenerations(f.store).length, 0, "nothing of a refused generation is recorded");
-});
-
-// T-254: what the model port measures is the whole prompt, in characters. The materials' JSON sits inside it, so its length is
-// checked here, before the request is taken and a generation record is written (the Host's own refusal used to come one step late).
+// Decision 91: the plugin text model has no size limit of its own, so Pages takes every material whole, sends it whole and keeps it whole
+// in the document. The one real limit is what one document can hold (MAX_BODY_CHARS, 1,500,000): materials past it are refused, with the
+// reason, before the request is taken or the model is asked.
 const material = (body: string) => ({ entry_id: "entry-1", item_id: "item-1", revision: 1, title: "材料 1", body, url: null,
   source_label: "来源", captured_at: "initial", provenance: [] });
 const generationInput = (g: number, inputs: ReturnType<typeof material>[]) => ({ request_id: `rac-${g}`, request_hash: `rac-${g}`,
   title: "材料整理", instructions: "按要求整理。", inputs });
 
-test("RAC-2285 materials whose JSON exceeds the prompt budget are refused before the request is taken, and nothing is recorded", async t => {
-  const f = await fixture(t), body = "\"".repeat(100_000), json = JSON.stringify([material(body)]);
-  assert.ok(json.length > 175_700 && json.length < 351_400, "each quote costs two characters in JSON: inside the band that is counted");
-  await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2285, [material(body)])),
-    { code: "pages.invalid", message: /材料过长/ });
+test("RAC-2280 materials of two-unit characters are taken as they came", async t => {
+  const f = await fixture(t);
+  const body = "😀".repeat(60_000);
+  const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2280, [material(body)])) as { document: { title: string } };
+  assert.equal(made.document.title, "材料整理", "the generation ran and saved its document");
+  assert.equal(f.store.generation("rac-2280")!.inputs[0]!.body, body, "and kept the material as it came");
+});
+
+test("RAC-2281 materials far past the old 100000-character and prompt budgets reach the model and the document whole", async t => {
+  const f = await fixture(t);
+  const inputs = [{ ...material(`第一段 "引号"  两个空格\n\n${"😀材料".repeat(80_000)}\n最后一行`), entry_id: "entry-a", item_id: "item-a" },
+    { ...material("\"".repeat(150_000) + "乙".repeat(100_000)), entry_id: "entry-b", item_id: "item-b" }];
+  const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2281, inputs)) as { document: { body: unknown } };
+  assert.equal(f.dispatches(), 1);
+  assert.ok(f.prompts[0]!.includes(JSON.stringify(inputs)), "the prompt carries every material whole");
+  assert.deepEqual(f.store.generation("rac-2281")!.inputs.map(item => item.body), inputs.map(item => item.body), "the record keeps them whole");
+  assert.ok(JSON.stringify(made.document.body).includes("😀材料".repeat(80_000)), "and so does the document");
+});
+
+test("RAC-2282 materials one document cannot hold are refused with the reason, before the request is taken, and nothing is recorded", async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
+    generationInput(2282, [material("a".repeat(800_000)), material("b".repeat(800_000))])),
+    { code: "pages.body_too_large", message: /超过一篇文档能存的大小/u });
   assert.equal(allGenerations(f.store).length, 0, "nothing of a refused generation is recorded");
   assert.equal(f.dispatches(), 0, "and the model is never asked");
 });
 
-test("RAC-2286 exactly the prompt budget of materials JSON is accepted and one more character is refused", async t => {
-  const f = await fixture(t), overhead = JSON.stringify([material("")]).length;
-  // The bodies are held to 100,000 characters by the check above this one: reach the JSON budget with quotes, two characters each in JSON.
-  const body = (quotes: number) => "\"".repeat(quotes) + "a".repeat(100_000 - quotes);
-  const quotes = 175_700 - overhead - 100_000;
-  assert.equal(JSON.stringify([material(body(quotes))]).length, 175_700, "the materials JSON is exactly the budget");
-  const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2286, [material(body(quotes))])) as { document: { title: string } };
-  assert.equal(made.document.title, "材料整理", "exactly the budget is accepted");
-  assert.equal(f.store.generation("rac-2286")!.status, "completed");
-  assert.equal(JSON.stringify([material(body(quotes + 1))]).length, 175_701, "one more quote is one more JSON character");
-  await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
-    { ...generationInput(2286, [material(body(quotes + 1))]), request_id: "rac-2286-over", request_hash: "rac-2286-over" }),
-    { code: "pages.invalid", message: /材料过长/ }, "one character over the budget is refused");
-  assert.equal(allGenerations(f.store).length, 1, "and the refused one leaves no record");
-});
-
-test("RAC-2287 materials JSON over the budget in units but under it in characters (all emoji) is accepted", async t => {
-  const f = await fixture(t), body = "😀".repeat(100_000), json = JSON.stringify([material(body)]);
-  assert.ok(json.length > 175_700, "units alone would refuse it");
-  assert.ok([...json].length < 175_700, "its characters are under the budget");
-  const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2287, [material(body)])) as { document: { title: string } };
-  assert.equal(made.document.title, "材料整理", "the generation ran, counted in characters as the Host counts");
-});
-
-test("RAC-2289 a failed request whose stored snapshot is over the JSON budget is refused before it is taken over, and its record is not rewritten", async t => {
+test("RAC-2289 a failed request with a long stored snapshot is taken over and generates from that snapshot", async t => {
   const f = await fixture(t);
-  // A failed attempt keeps its snapshot: beginGeneration reuses it for the same request_id and request_hash, and the prompt is built from
-  // that snapshot, not from the shorter materials this retry carries.
+  // A failed attempt keeps its snapshot: beginGeneration reuses it for the same request_id and request_hash, and the prompt is built from it.
+  const long = material("\"".repeat(100_000) + "😀".repeat(50_000));
   const record = { request_id: "rac-2289-failed", request_hash: "rac-2289", project_id: "project", status: "running" as const, document_id: null,
-    error: null, updated_at: new Date().toISOString(), title: "材料整理", instructions: "按要求整理。", inputs: [material("\"".repeat(100_000))] };
+    error: null, updated_at: new Date().toISOString(), title: "材料整理", instructions: "按要求整理。", inputs: [long] };
   f.store.failGeneration(f.store.beginGeneration(record), "模型端口拒绝");
-  const before = f.store.generation(record.request_id);
-  assert.ok(JSON.stringify(before!.inputs).length > 175_700, "the stored snapshot alone is over the budget");
-  await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
-    { request_id: record.request_id, request_hash: record.request_hash, title: "材料整理", instructions: "按要求整理。", inputs: [material("短材料")] }),
-    { code: "pages.invalid", message: /材料过长/ }, "refused before the request is taken over");
-  assert.deepEqual(f.store.generation(record.request_id), before, "the earlier failed record is as it was");
-  assert.equal(f.dispatches(), 0, "the model is never asked");
-  assert.equal(f.store.list().length, 0, "and no document is written");
+  await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
+    { request_id: record.request_id, request_hash: record.request_hash, title: "材料整理", instructions: "按要求整理。", inputs: [material("短材料")] });
+  assert.equal(f.dispatches(), 1, "the model is asked once");
+  assert.ok(f.prompts[0]!.includes(JSON.stringify([long])), "with the stored snapshot, whole");
+  assert.equal(f.store.generation(record.request_id)!.status, "completed");
 });
 
-test("RAC-2289 a completed request still replays without a prompt, even when the retry carries materials over the budget", async t => {
+test("RAC-2289 a completed request still replays without a prompt, even when the retry carries long materials", async t => {
   const f = await fixture(t);
   const first = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2289, [material("短材料")])) as { document: { id: string }; replayed: boolean };
   assert.equal(first.replayed, false);
@@ -353,7 +311,7 @@ test("RAC-2289 a completed request still replays without a prompt, even when the
   assert.deepEqual(f.store.generation("rac-2289"), stored, "the completed record is unchanged");
 });
 
-test("RAC-2288 ordinary materials well under the budget still generate the document", async t => {
+test("RAC-2288 ordinary materials still generate the document", async t => {
   const f = await fixture(t);
   const inputs = [{ ...material("甲".repeat(3_000)), entry_id: "entry-a", item_id: "item-a" }, { ...material("乙".repeat(3_000)), entry_id: "entry-b", item_id: "item-b" }];
   const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2288, inputs)) as { document: { title: string } };
@@ -361,32 +319,10 @@ test("RAC-2288 ordinary materials well under the budget still generate the docum
   assert.equal(f.store.generation("rac-2288")!.status, "completed");
 });
 
-// T-274: the budget in characters, at the boundary, on materials that hold two-unit characters: 175,700 code points pass even
-// though their UTF-16 units are over the budget, and one more code point is refused. 175_700 is the value of the file-internal
-// PAGES_MATERIALS_JSON_MAX_CHARS (plugins/native/pages/src/actions.ts:38), written here because the constant is not exported.
-test("RAC-2405 materials JSON at the code-point budget with two-unit characters is accepted, and one more code point is refused", async t => {
-  const f = await fixture(t), overhead = JSON.stringify([material("")]).length;
-  // A 100,000-character body (the limit the action checks first): mostly `"` (two JSON characters each) and `😀` (two UTF-16 units, one code point).
-  const body = (quotes: number) => "\"".repeat(quotes) + "😀".repeat(1_000) + "a".repeat(100_000 - quotes - 1_000);
-  const quotes = 175_700 - overhead - 100_000;
-  const exact = [material(body(quotes))], over = [material(body(quotes + 1))];
-  const json = JSON.stringify(exact);
-  assert.equal([...json].length, 175_700, "exactly the budget in code points");
-  assert.ok(json.length > 175_700, "and its UTF-16 units are over the budget");
-  const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2405, exact)) as { document: { title: string } };
-  assert.equal(made.document.title, "材料整理", "the boundary in code points is accepted");
-  assert.equal([...JSON.stringify(over)].length, 175_701, "one more quote is one more code point");
-  await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
-    { ...generationInput(2405, over), request_id: "rac-2405-over", request_hash: "rac-2405-over" }),
-    { code: "pages.invalid", message: /材料过长/ }, "one code point over the budget is refused");
-  assert.equal(allGenerations(f.store).length, 1, "the refused one leaves no record");
-});
-
 test("RAC-2405 a completed generation replays without checking the materials the retry carries", async t => {
   const f = await fixture(t);
   // A completed record, written the way the store writes one; a prompt for it would carry its own snapshot, but a replay carries none.
-  // Its stored snapshot is over the JSON budget, as a record completed before the budget existed could be: the replay sends no prompt,
-  // so neither that snapshot nor the retry's materials may be length-checked on the way to the stored document.
+  // The replay sends no prompt, so neither the stored snapshot nor the retry's materials are checked on the way to the stored document.
   const record = { request_id: "rac-2405-done", request_hash: "rac-2405", project_id: "project", status: "running" as const,
     document_id: null, error: null, updated_at: new Date().toISOString(), title: "材料整理", instructions: "按要求整理。", inputs: [material("\"".repeat(100_000))] };
   const document = f.store.completeGeneration(f.store.beginGeneration(record), { type: "doc", content: [] });

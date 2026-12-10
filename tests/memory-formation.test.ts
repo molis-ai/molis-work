@@ -207,7 +207,7 @@ test("MEM-FORM later edit and deletion never rebase a replacement or turn its ac
     if (mode === "edit") await env.memory.change(person, { memory_id: target.memory_id, expected_version: target.version, action: "update", text: "本人后来的不同要求" });
     else await env.raw(person).remove({ scope: "project", owner: "project-a", memory_id: target.memory_id, expected_version: target.version, operation_id: "external-removal" });
     const before = await env.raw(person).list("project", "project-a");
-    await assert.rejects(env.memory.accept({ ...person, operation_id: `accept-${mode}` }, id, { expected_version: 1 }));
+    await assert.rejects(env.memory.accept({ ...person, operation_id: `accept-${mode}` }, id, { expected_version: 1 }), { code: mode === "edit" ? "STORAGE_CONFLICT" : "memory.conflict" });
     assert.deepEqual(await env.raw(person).list("project", "project-a"), before);
   }
 });

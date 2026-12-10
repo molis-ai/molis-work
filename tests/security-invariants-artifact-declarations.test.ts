@@ -364,6 +364,22 @@ test("RAC-416 S-81 a project rebuilt from a bundle takes a producer it has not i
   assert.throws(() => restoreArtifactVersions(p.store, p.projectId, [asset(OTHER, "example.note", "restored"), own]), undeclared, "an installed producer is held to its Manifest in a restore too");
 });
 
+test("RAC-416 S-81 a restored version stays its producer's when another plugin declaring the same type name is installed first (BL-647)", { timeout: 180_000 }, async t => {
+  const p = project(t, bareHome(t));
+  const asset = { ...restored(p.projectId, OTHER, "example.note", "restored"), owner_actor_id: "web-user", availability: "available" as const, lifecycle_state: "active" as const };
+  restoreArtifactVersions(p.store, p.projectId, [asset]);
+  const version = () => p.versions.artifacts.query.getArtifactVersion(p.projectId, { artifact_id: "restored", version: 1 })!;
+  const next = (producerId: string) => p.versions.artifacts.commands.registerVersion({ ...restored(p.projectId, producerId, "example.note", "restored"),
+    project_id: p.projectId, actor_id: "web-user", version: 2, supersedes_version: 1 });
+  await p.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
+  assert.equal(projectArtifactDeclaration(p.store.db, version()), undefined, "the restored version has no declaration to preview by while its producer is not installed, though another plugin declares the type name");
+  assert.throws(() => next(PRODUCER), { code: "artifacts.artifact.producer_mismatch" }, "the plugin that declares the same type name cannot continue the restored line");
+  assert.equal(projectArtifactDeclaration(p.store.db, p.write(PRODUCER, "example.note", "own").artifact)?.plugin_id, PRODUCER, "it still writes and previews its own");
+  await p.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"])), entry(plugin(OTHER, "1.0.0", ["example.note"]))]);
+  assert.equal(projectArtifactDeclaration(p.store.db, version())?.plugin_id, OTHER, "once the recorded producer is installed, the restored version previews by its declaration");
+  assert.equal(next(OTHER).artifact.version, 2, "and the recorded producer continues the line");
+});
+
 test("RAC-416 S-81 only the restore from a work-assets bundle calls the restore entry", () => {
   // The entry that takes a version from an uninstalled producer: defined with the stores, exported by the Host, called by the restore.
   const allowed = new Set(["apps/local-host/src/project-version-stores.ts", "apps/local-host/src/index.ts", "apps/local-host/src/work-assets.ts", "modules/artifacts/src/index.ts"]);
@@ -468,7 +484,7 @@ test("F-hc-14: artifactProducerSources isolates project views and artifactAction
   assert.ok(linksHandler, "artifacts.links handler exists");
 
   const scope = { kind: "personal" as const, id: p.projectId };
-  const ledger = createContextLedger(p.store.db, { initializeSchema: false, authorize: () => true });
+  const ledger = createContextLedger(p.store.db, { authorize: () => true });
   ledger.commands.put({ actor_id: LOCAL_PERSON_ACTOR_ID, scope }, {
     key: "dyn-edge-a",
     source: { module: "plugins", plugin_id: pluginA.plugin_uuid, object_type: "item", id: "item-a", version: null, scope, project_id: p.projectId },

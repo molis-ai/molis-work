@@ -4,7 +4,7 @@ import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissio
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { IMAGES_PLUGIN_ID, type ImageConnection, ImageConnectionInput, ImageGenerateInput, ImageJob } from "./contract.js";
+import { IMAGE_JOB_FAILURES, IMAGES_PLUGIN_ID, type ImageConnection, ImageConnectionInput, ImageGenerateInput, ImageJob } from "./contract.js";
 import type { ImagesService } from "./service.js";
 import { createImagesSearchHandlers, imagesSearchActions } from "./search.js";
 import { IMAGES_FILES_WRITE } from "./owner-files.js";
@@ -17,7 +17,7 @@ const connection=object({...connectionFields,auth_connection_id:id,available:{ty
 const image=object({id,mime_type:mime,byte_length:{type:"integer",minimum:0},filename:text});
 // A restored terminal record has no local service binding; active execution still requires one.
 const job={...object({id,project_id:id,request_id:id,connection_id:{anyOf:[id,{const:""}]},connection_name:text,api_format:format,model:text,prompt:text,size:text,aspect_ratio:text,
-  status:{enum:["running","succeeded","failed","cancelled","interrupted"]},images:array(image),error:text,created_at:text,finished_at:{type:["string","null"]}}),
+  status:{enum:["running","succeeded","failed","cancelled","interrupted"]},images:array(image),error:{enum:["",...IMAGE_JOB_FAILURES]},created_at:text,finished_at:{type:["string","null"]}}),
   if:{properties:{status:{const:"running"}}},then:{properties:{connection_id:id}}};
 const changed=object({job});
 const pageRequest = object({ cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } }, []);

@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor } from "@molis-ai/molis-work-service-placement";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
@@ -135,6 +135,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
     handlers: [{ ...homeReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const title = clips.get(id);
       if (!title) throw new ActionError("clips.not_found", "已删除"); return subjectContext({ subject: { kind: "clip", id }, revision: "1", title, content: title, open: { surface: "clips", id } }); } }] });
   const db = new DatabaseSync(":memory:");
+  createContextLedgerSchema(ledgerDatabase(db));
   const ledger = createContextLedger(ledgerDatabase(db), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
   if (hooks?.failPut) {
     const put = ledger.commands.put.bind(ledger.commands);
@@ -665,7 +666,6 @@ test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in 
   const db = new DatabaseSync(join(home, "home", "home.db"));
   try {
     const ledger = createContextLedger(ledgerDatabase(db), {
-      initializeSchema: false,
       authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id,
     });
     ledger.commands.put(PLACEMENT_LEDGER_ACCESS, {

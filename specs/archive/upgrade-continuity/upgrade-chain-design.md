@@ -111,7 +111,7 @@ export interface SqliteBaseline {
 | Prologue 的存储 `agent-runtime/records` | - | 上游 | 不进链（spec §4.5），靠金样回放 |
 | 账号 Home `spaces/<spaceId>/` | 每个登录过的账号 1 | 同上面各行 | 一个完整的 Home，上面每一行都有一份，记录和戳记也各有一份（在它自己的 `upgrade/` 下）。怎样进升级过程见 §4.1、§4.2 |
 
-**库从构建里消失时（删掉描述符，或把它改名成新库）没有门禁，也没有运行期兜底（2026-11-11 复审）。** `scripts/gates/store-schemas.mjs` 明说「一个不在构建里的库从这一条过，它意味着什么归另一个门禁」，而那个门禁今天不存在；`home-upgrade.ts` 的扫描只看当前描述符，指纹也只由当前 pattern 与版本算出，删掉的库不再被扫描、不会升级、不会提示，旧 Home 里的文件就留在那里。现在能做的只有两处人工检查：发布检查单第 4 节（对照真实 Home 的库清单）和评审时看 `docs/system/HOME-DATA.md` 的库行有没有在同一 PR 里被删。补门禁要另立规则（用户 2026-11-11 只批了 inline 版本门禁），处置与候选见 [`BL-storage-removed-library`](../../backlog/BL-storage-removed-library.md)。
+**库从构建里消失时（删掉描述符，或把它改名成新库）没有门禁，也没有运行期兜底（2026-11-11 复审）。** `scripts/gates/store-schemas.mjs` 明说「一个不在构建里的库从这一条过，它意味着什么归另一个门禁」，而那个门禁今天不存在；`home-upgrade.ts` 的扫描只看当前描述符，指纹也只由当前 pattern 与版本算出，删掉的库不再被扫描、不会升级、不会提示，旧 Home 里的文件就留在那里。现在能做的只有两处人工检查：发布检查单第 4 节（对照真实 Home 的库清单）和评审时看 `docs/system/HOME-DATA.md` 的库行有没有在同一 PR 里被删。补门禁要另立规则（用户 2026-11-11 只批了 inline 版本门禁），处置与候选见 [`BL-storage-removed-library`](../../../docs/backlog-removed.md)。
 
 ### 2.4 插件的表
 

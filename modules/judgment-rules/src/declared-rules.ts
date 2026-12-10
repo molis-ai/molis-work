@@ -73,6 +73,30 @@ export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredScen
   }
 }
 
+/**
+ * Fills in the option targets a declared rule still lacks, as the composition root can name them now: a scene whose recommendations
+ * are other plugins' offers may be registered before those plugins are, so a target found later is added then. Only the declared row
+ * (its declarer's id) is touched, only option keys it still has and has no target for, and a target already written is never changed:
+ * a declared rule is fixed, so there is no person's edit to keep. Returns the keys of the rules that changed.
+ */
+export function completeDeclaredRuleTargets(db: DatabaseSync, rules: readonly DeclaredSceneRule[], sceneMap: (rule: DeclaredRuleSubject) => JudgmentRuleSceneMap): string[] {
+  const changed: string[] = [];
+  for (const { declarer, scene_id, recommendation_source, rule } of rules) {
+    const row = db.prepare("SELECT id, criteria_json, subject_kinds_json, scene_map_json FROM functions WHERE function_key = ?").get(rule.function_key) as
+      { id: string; criteria_json: string; subject_kinds_json: string | null; scene_map_json: string | null } | undefined;
+    if (!row || row.id !== declaredRuleId(declarer, rule.function_key)) continue;
+    const option_keys = (JSON.parse(row.criteria_json) as { key: string }[]).map(criterion => criterion.key);
+    const current = (row.scene_map_json ? JSON.parse(row.scene_map_json) : {}) as Record<string, string>;
+    const subject: DeclaredRuleSubject = { function_key: rule.function_key, scene_id, subject_kinds: row.subject_kinds_json ? JSON.parse(row.subject_kinds_json) as string[] : rule.subject_kinds,
+      option_keys, ...(recommendation_source ? { recommendation_source } : {}) };
+    const added = Object.entries(sceneMap(subject)).filter(([key]) => option_keys.includes(key) && !Object.hasOwn(current, key));
+    if (!added.length) continue;
+    db.prepare("UPDATE functions SET scene_map_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ ...current, ...Object.fromEntries(added) }), new Date().toISOString(), row.id);
+    changed.push(rule.function_key);
+  }
+  return changed;
+}
+
 /** What leaving a declarer behind removed: the rules it declared, those kept because another installation or project's binding still uses them, and the bindings removed. */
 export interface ForgottenDeclaredRules {
   readonly removed: readonly string[];

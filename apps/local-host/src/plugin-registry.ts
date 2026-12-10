@@ -1,6 +1,6 @@
 import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { HostSurfaceRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { HostSurfaceRegistration, BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.generated.js";
 import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { ARTIFACTS_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
@@ -15,7 +15,7 @@ import { platformSurface } from "@molis-ai/molis-work-ui-host";
 export { PLATFORM_PLUGIN_REGISTRATIONS };
 
 /** A declaration the build ships: a catalog plugin's registration, or the platform part the Host mounts (Shelf, 44B, 113-4). */
-export type ShippedPart = PluginRegistration | HostSurface;
+export type ShippedPart = BuiltinPluginEntry | HostSurface;
 
 /**
  * Everything this build ships that runs and whose declaration the platform reads (stores, upgrades, routes, words, owners,
@@ -39,7 +39,7 @@ export function shippedPartByManifestId(pluginId: string): ShippedPart | undefin
  * own framed surfaces (`host-surfaces.ts`, 47-1 C) are passed beside the catalog via `hostSurfaces` and checked for no shared key or Manifest id.
  */
 export function catalogProblems(
-  catalog: readonly PluginRegistration[],
+  catalog: readonly BuiltinPluginEntry[],
   hostSurfaces: readonly HostSurfaceRegistration[] = [],
 ): string[] {
   const problems: string[] = [];
@@ -73,17 +73,17 @@ export function catalogProblems(
 const CATALOG_PROBLEMS = catalogProblems(PLATFORM_PLUGIN_REGISTRATIONS);
 if (CATALOG_PROBLEMS.length > 0) throw new Error(`Built-in plugin catalog: ${CATALOG_PROBLEMS.join("; ")}`);
 
-const byManifestId = new Map<string, PluginRegistration>(), byProjectKey = new Map<ProjectPluginId, PluginRegistration>();
+const byManifestId = new Map<string, BuiltinPluginEntry>(), byProjectKey = new Map<ProjectPluginId, BuiltinPluginEntry>();
 for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
   byManifestId.set(entry.manifest.plugin_uuid, entry);
   byProjectKey.set(entry.project_plugin_id, entry);
 }
 
-export function builtinPluginByManifestId(pluginId: string): PluginRegistration | undefined {
+export function builtinPluginByManifestId(pluginId: string): BuiltinPluginEntry | undefined {
   return byManifestId.get(pluginId);
 }
 
-export function builtinPluginByProjectKey(projectKey: ProjectPluginId): PluginRegistration | undefined {
+export function builtinPluginByProjectKey(projectKey: ProjectPluginId): BuiltinPluginEntry | undefined {
   return byProjectKey.get(projectKey);
 }
 
@@ -98,7 +98,7 @@ export const BUILTIN_PLUGIN_IDS: readonly ProjectPluginId[] = PLATFORM_PLUGIN_RE
  * No installation or grant mutation.
  */
 export function availableProjectPluginIds(
-  shown: readonly string[], catalog: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS,
+  shown: readonly string[], catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS,
 ): ReadonlySet<string> {
   const builtin = catalog === PLATFORM_PLUGIN_REGISTRATIONS;
   const projectKeys = builtin ? byProjectKey : new Map(catalog.map(entry => [entry.project_plugin_id, entry]));
@@ -118,9 +118,10 @@ export interface ProjectRuntimeDeclaration {
   readonly factory_export: string;
 }
 
-/** Each project's built-in start list, in catalog order: every registration that declares a project instance. */
+/** Each project's built-in start list, in catalog order: every registration's project instance. */
 export function projectRuntimeDeclarations(): ProjectRuntimeDeclaration[] {
-  return PLATFORM_PLUGIN_REGISTRATIONS.flatMap(entry => entry.project_runtime ? [{ ...entry.project_runtime, key: entry.project_plugin_id, manifest: entry.manifest }] : []);
+  return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ key: entry.project_plugin_id, manifest: entry.manifest,
+    create: entry.create, package_name: entry.package_name, factory_export: entry.factory_export }));
 }
 
 /**
@@ -129,7 +130,7 @@ export function projectRuntimeDeclarations(): ProjectRuntimeDeclaration[] {
  * computed here because the Projects service applies companions one level deep: it enables what this returns, not what that in
  * turn needs.
  */
-export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS): ProjectPluginId[] {
+export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS): ProjectPluginId[] {
   const producers = new Map<string, ProjectPluginId>();
   const manifestOf = (key: ProjectPluginId) => catalog === PLATFORM_PLUGIN_REGISTRATIONS ? builtinPluginByProjectKey(key)?.manifest : catalog.find(entry => entry.project_plugin_id === key)?.manifest;
   for (const entry of catalog) {
@@ -160,7 +161,7 @@ export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: re
  * The plugins a Manifest turns on with it (`dependencies` with `enable_with`, V9): the same declaration for every plugin, in place of the
  * registration's old hard-coded companions. Each names a plugin by its Manifest id; what this build does not ship is left out.
  */
-export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS,
+export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS,
   only: "all" | "required" = "all"): ProjectPluginId[] {
   const manifest = catalog.find(entry => entry.project_plugin_id === projectPluginId)?.manifest;
   return (manifest?.dependencies ?? []).flatMap(dependency => {

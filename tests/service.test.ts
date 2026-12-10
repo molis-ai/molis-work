@@ -168,7 +168,7 @@ test("macOS LaunchAgent preview is read-only and confirmed install is persistent
   try {
     const before = await item.manager.prepare("install");
     assert.equal(before.status, "ready");
-    await assert.rejects(stat(item.manager.plistPath));
+    await assert.rejects(stat(item.manager.plistPath), { code: "ENOENT" });
     assert.deepEqual(before.changes.map((change) => change.operation), ["create", "start"]);
 
     const installed = await item.manager.confirm({ plan_id: before.plan_id, decision: "confirmed" });
@@ -236,8 +236,8 @@ test("start waits for the Web health endpoint and never reports a process-only s
         && /健康检查仍未通过/.test(error.message),
     );
     assert.equal(unavailable.healthCheckCount(), 25);
-    await assert.rejects(stat(unavailable.manager.plistPath));
-    await assert.rejects(stat(unavailable.manager.receiptPath));
+    await assert.rejects(stat(unavailable.manager.plistPath), { code: "ENOENT" });
+    await assert.rejects(stat(unavailable.manager.receiptPath), { code: "ENOENT" });
   } finally {
     await rm(unavailable.directory, { recursive: true, force: true });
   }
@@ -601,8 +601,8 @@ test("IMETA-05 stop, start, restart, and remove keep their owned behavior indepe
     const removed = await item.manager.confirm({ plan_id: remove.plan_id, decision: "confirmed" });
     assert.equal(removed.status, "removed");
     assert.equal(removed.detection.state, "absent");
-    await assert.rejects(stat(item.manager.plistPath));
-    await assert.rejects(stat(item.manager.receiptPath));
+    await assert.rejects(stat(item.manager.plistPath), { code: "ENOENT" });
+    await assert.rejects(stat(item.manager.receiptPath), { code: "ENOENT" });
     assert.ok(item.commands.some((command) => command.includes("bootout")));
     assert.equal(await readFile(installationPath, "utf8"), unsupported);
   } finally {
@@ -625,8 +625,8 @@ test("an owned service can be removed safely after its launcher disappears", asy
     const remove = await item.manager.prepare("remove");
     assert.equal(remove.status, "ready");
     assert.equal((await item.manager.confirm({ plan_id: remove.plan_id, decision: "confirmed" })).status, "removed");
-    await assert.rejects(stat(item.manager.plistPath));
-    await assert.rejects(stat(item.manager.receiptPath));
+    await assert.rejects(stat(item.manager.plistPath), { code: "ENOENT" });
+    await assert.rejects(stat(item.manager.receiptPath), { code: "ENOENT" });
   } finally {
     await rm(item.directory, { recursive: true, force: true });
   }
@@ -695,8 +695,8 @@ test("stale plans and failed launchctl installs leave no owned service files", a
       () => manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" }),
       (error: unknown) => (error instanceof ActionError && ["installer.service.unsupported","installer.service.conflict","installer.service.plan_missing","installer.service.plan_stale","installer.service.command_failed"].includes(error.code)) && error.code === "installer.service.command_failed",
     );
-    await assert.rejects(stat(manager.plistPath));
-    await assert.rejects(stat(manager.receiptPath));
+    await assert.rejects(stat(manager.plistPath), { code: "ENOENT" });
+    await assert.rejects(stat(manager.receiptPath), { code: "ENOENT" });
   } finally {
     await rm(failed.directory, { recursive: true, force: true });
   }

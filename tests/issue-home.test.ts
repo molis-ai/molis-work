@@ -185,7 +185,7 @@ test("RAC-1662 decision 91: an issue's title, description and image name are kep
   const short = await store.create(original, caller);
   const updated = await store.update({ id: short.id, expected_version: 1, title: title + "!", description: description + "!", images: [{ ...picture, name: name + "!" }] }, caller);
   assert.deepEqual([updated.title, updated.description, updated.images[0]!.name], [title + "!", description + "!", name + "!"], "update keeps all three whole");
-  await assert.rejects(store.update({ id: updated.id, expected_version: 2, title: "   " }, caller), { code: "actions.input_invalid", message: "标题格式不正确" });
+  await assert.rejects(store.update({ id: updated.id, expected_version: 2, title: "   " }, caller), { code: "actions.input_invalid", text_key: "issues.error.title-invalid" });
   assert.deepEqual(store.read(updated.id), updated, "the refused update changed nothing");
 });
 

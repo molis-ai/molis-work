@@ -7,7 +7,7 @@ import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoRawRepl
 import { TODO_SUBJECT_KIND } from "./contract.js";
 import { isTodoDate, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
-import { materialReadText, normalizeForMatch, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
+import { normalizeForMatch, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
 import { todoRequestKey, type TodoAccess, type TodoFields, type TodoSql, type TodoStore } from "./store.js";
 
 /** What the person chose for one candidate in the review. */
@@ -134,9 +134,9 @@ export class TodoOrganizer {
     }
     const at = this.store.clock().toISOString();
     const materials: StoredMaterial[] = input.materials.map((material, index) => ({
-      index: index + 1, title: cutCharacters(material.title, 200) || `材料 ${index + 1}`, subject: material.subject ?? null, open: material.open ?? null,
+      index: index + 1, title: material.title.trim() || `材料 ${index + 1}`, subject: material.subject ?? null, open: material.open ?? null,
       received_at: material.received_at ?? null,
-      read: material.read === "failed" ? "failed" : material.read === "truncated" || materialReadText(material.text) !== material.text ? "truncated" : "read",
+      read: material.read ?? "read",
       note: material.note ?? "", failure: material.failure ?? null,
       source_key: materialSourceKey(material),
     }));
@@ -178,7 +178,7 @@ export class TodoOrganizer {
       ...(input.raw_replies?.length ? [`有 ${input.raw_replies.length} 段回答没能整理成条目，原文保留在这份整理结果里`] : []),
       ...materials.filter(material => material.read !== "read").map(material => `「${material.title}」${material.read === "failed" ? "没读成" : "没读完"}${material.note ? "：" + material.note : ""}`),
     ];
-    const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: cutCharacters(input.title, 120) || `整理 ${materials.length} 份材料`, origin: input.origin,
+    const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: input.title.trim() || `整理 ${materials.length} 份材料`, origin: input.origin,
       method: input.method, materials: materials.map(strip), candidates, reference_only: input.reference_only, notes,
       ...(input.raw_replies?.length ? { raw_replies: input.raw_replies } : {}),
       // An answer that could not be organized is still the person's to read: the batch stays open until they close it.
@@ -291,7 +291,7 @@ export class TodoOrganizer {
           }
           outcome = decision.action === "merge" ? "merged" : "updated";
         }
-        const reason = cutCharacters(decision.ignore_reason ?? "", 100);
+        const reason = (decision.ignore_reason ?? "").trim();
         for (const key of keys) {
           this.db.run(`INSERT INTO todo_source_memory (source_key, fingerprint, decision, item_id, reason, at) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (source_key, fingerprint) DO UPDATE SET decision = excluded.decision, item_id = excluded.item_id, reason = excluded.reason, at = excluded.at`, [key, fingerprint(candidate.title), outcome === "ignored" ? "ignored" : "handled", itemId, reason, at]);

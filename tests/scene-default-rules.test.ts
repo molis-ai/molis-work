@@ -6,8 +6,9 @@ import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
-import type { ActionSceneDefaultRule, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionDefinition, ActionProviderRegistration, ActionSceneDefaultRule, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
+import { defineSubjectOffersAction, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
@@ -132,6 +133,35 @@ test("RAC-487 a malformed default rule is refused with the scene, and nothing is
   assert.deepEqual(inspectActionDeclarations([], [scene("example.ok", rule("example_fine"))]), []);
 
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
-  assert.throws(() => home.host.actionRegistry().registerProvider(registration("50cd2840-b5a9-4aa6-abaa-268755bd3892", [scene("example.bad", bad[0]![1])])));
+  assert.throws(() => home.host.actionRegistry().registerProvider(registration("50cd2840-b5a9-4aa6-abaa-268755bd3892", [scene("example.bad", bad[0]![1])])), { code: "actions.definition_invalid" });
   assert.equal(withFunctionsService(home.home, service => service.getByKey("example_one"), OPTIONS), null);
+});
+
+test("BL-531 a subject-offers rule takes its targets from the offers registered on the Host, and gains those a plugin registers later", async t => {
+  const home = await openTestHome(t, { host: { functions: OPTIONS } });
+  const registry = home.host.actionRegistry();
+  const DONE = "example.done", LATER = "example.later";
+  const dock: ActionSceneDefinition = { ...scene("example.dock", rule("example_dock_pick", { options: [{ key: DONE, description: "做完了" }, { key: LATER, description: "稍后" }] })),
+    recommendation_source: "subject-offers", result_type: "molis.behavior-recommendation.v1" };
+  /** An installed plugin that offers `offerIds` on the rule's subjects, each running its own action. */
+  const offering = (pluginId: string, offerIds: readonly string[]): ActionProviderRegistration => {
+    const target: ActionDefinition = { capability_id: `${pluginId}.item.handle`, operation: "command", action: { title: "处理", description: "处理这一项", kind: "operation",
+      effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["fixture_item"],
+      input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
+    const offers = defineSubjectOffersAction(`${pluginId}.item.offers`, ["fixture_item"], "可用动作", [], offerIds.map(offer_id => ({ offer_id, title: offer_id, action: { capability_id: target.capability_id } })));
+    return { provider: { provider_id: pluginId, plugin_id: pluginId, title: "已安装的插件", kind: "plugin" }, definitions: [target, offers],
+      handlers: [{ ...target, handle: () => ({}) }, { ...offers, handle: () => ({ offers: [] }) }] };
+  };
+  const key = (pluginId: string, offer_id: string) => subjectOfferChoiceKey({ capability_id: `${pluginId}.item.offers`, provider_id: pluginId },
+    { offer_id, title: offer_id, action: { capability_id: `${pluginId}.item.handle` } });
+  const targets = () => ({ ...withFunctionsService(home.home, service => service.getByKey("example_dock_pick"), OPTIONS)!.scene_map });
+  const [first, second] = [testPluginUuid("com.example.first-offers"), testPluginUuid("com.example.second-offers")];
+  const disposers = [registry.registerProvider(registration(testPluginUuid("com.example.dock"), [dock]))];
+  try {
+    assert.deepEqual(targets(), {}, "no plugin offers the rule's options yet");
+    disposers.push(registry.registerProvider(offering(first, [DONE])));
+    assert.deepEqual(targets(), { [DONE]: key(first, DONE) }, "an installed plugin registered after the rule gives it its target");
+    disposers.push(registry.registerProvider(offering(second, [DONE, LATER])));
+    assert.deepEqual(targets(), { [DONE]: key(first, DONE), [LATER]: key(second, LATER) }, "a target already written stays; one only the new plugin offers is added");
+  } finally { for (const dispose of disposers.reverse()) dispose(); }
 });

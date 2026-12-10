@@ -115,7 +115,7 @@ for (const operation of ["preview", "invoke", "published"] as const) {
       const ref = operation === "preview" ? authoring.preview : operation === "invoke" ? functionsActions.invoke : ruleFunctionAction(record);
       const input = operation === "preview" ? { id: record.id, input: "Pending" } : operation === "invoke" ? { function_key: record.function_key, input: "Pending" } : { content: "Pending" };
       const pending = service.invoke(caller, ref, input);
-      const rejected = assert.rejects(pending);
+      const rejected = assert.rejects(pending, { replaced: { code: "actions.provider_changed" }, revoked: { code: "fixture.revoked" }, cancelled: { name: "AbortError" } }[reason]);
       await entered.promise;
       if (reason === "replaced") { dispose(); dispose = service.registerProvider(operation === "published" ? ruleFunctionProvider(record, ports) : functionsActionProvider(ports)); }
       else if (reason === "revoked") allowed = false;

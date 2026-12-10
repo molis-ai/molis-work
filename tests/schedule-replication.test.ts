@@ -67,7 +67,7 @@ test("malformed payload cannot replace a task, and an active local task cannot b
     b.replica.receive({ ...mutation, value: bad, revision: 1 });
     assert.equal(b.replica.conflicts().length, 1);
     assert.equal(b.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_tasks").get()?.n, 0);
-    assert.throws(() => b.replica.resolve(key, "remote"));
+    assert.throws(() => b.replica.resolve(key, "remote"), { code: "schedule.sync_invalid" });
 
     const c = fixture();
     try {

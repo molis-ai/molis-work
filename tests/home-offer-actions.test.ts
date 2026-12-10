@@ -60,7 +60,7 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
     assert.equal(denied.offers[0]!.availability.available, false);
     const deniedChoices = await service.invoke({ ...caller, permissions: ["home:read", "note:read"] }, homeOfferActions.choices, {}) as typeof choices;
     assert.equal(deniedChoices.choices[0]!.key, choices.choices[0]!.key); assert.equal(deniedChoices.choices[0]!.availability.available, false);
-    await assert.rejects(service.invoke({ ...caller, project_id: "foreign" }, homeOfferActions.execute, original));
+    await assert.rejects(service.invoke({ ...caller, project_id: "foreign" }, homeOfferActions.execute, original), { code: "actions.missing" });
     mode = "invalid"; assert.equal((await prepare()).offers[0]!.availability.available, false); assert.equal(writes, 1);
     for (const invalid of ["cross", "duplicate", "retarget"] as const) { mode = invalid; const result = await prepare(); assert.equal(result.offers.length, 0); assert.equal(result.sources.length, 0); assert.equal(result.issues.length, 1); }
     mode = "normal";

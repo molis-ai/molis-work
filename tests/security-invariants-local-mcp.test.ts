@@ -232,16 +232,16 @@ test("ASC-15 ASC-17 ASC-19: a failed local update preserves the working configur
   await home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "old remains usable" });
   withConnectorConnections(home.home, store => store.rename(result.connectionId, "Renamed"));
   let dispatched = false;
-  await assert.rejects(connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, expectedRevision: original.updated_at }, { beforeDispatch() { dispatched = true; } }));
+  await assert.rejects(connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, expectedRevision: original.updated_at }, { beforeDispatch() { dispatched = true; } }), { code: "connector.connection.invalid" });
   assert.equal(dispatched, false); assert.deepEqual(calls(home.home), [{ text: "old remains usable" }]);
 });
 
 test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled connections stop their actual child", async t => {
   const home = await openTestHome(t), plan = input(home.home);
-  await assert.rejects(connectLocalMcp(home.home, plan, { beforeDispatch() { throw new ActionError("actions.forbidden", "Revoked"); } }));
+  await assert.rejects(connectLocalMcp(home.home, plan, { beforeDispatch() { throw new ActionError("actions.forbidden", "Revoked"); } }), { code: "actions.forbidden" });
   assert.equal(existsSync(join(home.home, "child-pid")), false);
   const controller = new AbortController(); let checks = 0;
-  await assert.rejects(connectLocalMcp(home.home, plan, { signal: controller.signal, beforeDispatch() { if (++checks === 2) controller.abort(); } }));
+  await assert.rejects(connectLocalMcp(home.home, plan, { signal: controller.signal, beforeDispatch() { if (++checks === 2) controller.abort(); } }), { name: "AbortError" });
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 0); assert.deepEqual(calls(home.home), []);
   const result = await connectLocalMcp(home.home, plan, { beforeDispatch() {} });
   await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
@@ -251,7 +251,7 @@ test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled 
   const pid = Number(readFileSync(join(home.home, "child-pid"), "utf8"));
   withConnectorConnections(home.home, store => store.setEnabled(result.connectionId, false));
   await refused; await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 10_000);
-  await assert.rejects(home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "must not run" }));
+  await assert.rejects(home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "must not run" }), { code: "actions.connection_unavailable" });
   assert.deepEqual(calls(home.home), [{ text: "hold" }]);
 });
 

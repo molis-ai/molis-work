@@ -16,7 +16,8 @@ import { knowledgeErrors } from "./errors.js";
 import type { KnowledgeOrganizer } from "./organize.js";
 
 const DEFAULT_PAGE = 50;
-const words = (values: readonly string[]) => [...new Set(values.map(value => value.replace(/\s+/gu, " ").trim()).filter(Boolean))];
+/** The person's keywords as typed: only the outer blank of each is trimmed, and an empty or repeated one is not kept twice. */
+const words = (values: readonly string[]) => [...new Set(values.map(value => value.trim()).filter(Boolean))];
 
 /**
  * The person's management of a project's cards (spec §8.3). What the person writes on a card is theirs: the edited fields
@@ -36,8 +37,9 @@ export class KnowledgeCards {
     const card = this.card(caller, input);
     const next: KnowledgeCardRecord = { ...card, edited: [...card.edited] };
     const mark = (field: KnowledgeEditableField) => { if (!next.edited.includes(field)) next.edited.push(field); };
-    if (input.title !== undefined) { next.title = input.title.replace(/\s+/gu, " ").trim(); mark("title"); }
-    if (input.brief !== undefined) { next.brief = input.brief.replace(/\s+/gu, " ").trim(); mark("brief"); }
+    // What the person writes is stored as written (decision 91): only the outer blank is trimmed, line breaks and spacing stay.
+    if (input.title !== undefined) { next.title = input.title.trim(); mark("title"); }
+    if (input.brief !== undefined) { next.brief = input.brief.trim(); mark("brief"); }
     if (input.keywords !== undefined) { next.keywords = words(input.keywords); mark("keywords"); }
     if (!next.title) throw knowledgeErrors.invalid("卡片的标题不能为空");
     // Adopting gives the field back to organizing: its suggestion becomes the field, and later organizing may change it again.

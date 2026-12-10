@@ -11,6 +11,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { createPluginMaterialsClient } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, grantPartitionFixture, holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantMaterials, materialsProbe } from "./fixtures/materials-runtime.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -214,7 +215,8 @@ for (const method of ["extract", "readDocuments"] as const) for (const invalidat
         await platform.runtime.upgrade({ install_id: install.install_id, definition: replacement.definition, grants: probe.permissions });
       } else {
         await platform.runtime.stop(install.install_id);
-        if (invalidation === "revoke") platform.runtime.grant(install.install_id, ["storage:private"]);
+        // Revoked: the person switches off everything but its private storage in the permission service (perm-11b).
+        if (invalidation === "revoke") await switchServicesTo(host.permissions!.service, probe.id, space.project_id, probe.permissions, ["storage:private"]);
       }
     } finally { release.resolve(); }
     await over.promise; await refused;
@@ -242,7 +244,7 @@ for (const invalidation of ["cancel", "stop", "revoke", "upgrade"] as const) {
       } finally { over.resolve(); }
     };
     const pending = client.invoke({ ...as(probe.permissions), signal: abort.signal }, probe.read, {});
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, invalidation === "cancel" ? { name: "AbortError" } : { code: "actions.forbidden" });
     let replacement = probe;
     try {
       await Promise.race([entered.promise, pending]);
@@ -254,7 +256,8 @@ for (const invalidation of ["cancel", "stop", "revoke", "upgrade"] as const) {
         await platform.runtime.upgrade({ install_id: install.install_id, definition: replacement.definition, grants: probe.permissions });
       } else {
         await platform.runtime.stop(install.install_id);
-        if (invalidation === "revoke") platform.runtime.grant(install.install_id, ["storage:private"]);
+        // Revoked: the person switches off everything but its private storage in the permission service (perm-11b).
+        if (invalidation === "revoke") await switchServicesTo(host.permissions!.service, probe.id, space.project_id, probe.permissions, ["storage:private"]);
       }
     } finally { writeFileSync(release, "continue"); }
     await over.promise; await refused; assert.equal(handed, false);

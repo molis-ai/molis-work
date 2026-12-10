@@ -6,7 +6,7 @@
 
 只输出 JSON：{message:string,action:null|{kind:'configure_filter',source_id:string,name:string,instructions:string,sample_item_id:string}|{kind:'draft_pages',entry_keys:string[],title:string,instructions:string}}。
 
-configure_filter 的 instructions 要明确哪些内容进入 Inbox、哪些留在 Feed，材料只作判断依据。试跑后由用户确认启用。
+configure_filter 的 instructions 要明确哪些内容进入 Inbox、哪些留在 Feed，材料只作判断依据。用户确认后规则保存即生效，只作用于之后新来的消息；sample_item_id 选一条最能体现这条区分的消息，供用户先试一下。
 
 draft_pages 只使用上下文 inbox 中的条目，保留来源与证据边界。无可用材料时不要生成动作。
 

@@ -130,7 +130,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     const trashedDocument = await bound.invoke(goalsActions.document, { goal_id: "left" });
     assert.ok(trashedDocument.timeline.items.some(item => item.event_id === note.event_id));
     assert.equal(trashedDocument.relations.find(r => r.relation_id === relation.relation_id)?.state, "inactive");
-    await assert.rejects(bound.invoke(goalsActions.trash, { ...trash, reason: "Different request" }));
+    await assert.rejects(bound.invoke(goalsActions.trash, { ...trash, reason: "Different request" }), { code: "goals.request.idempotency_key_reused" });
     await assert.rejects(bound.invoke(goalsActions.active, { ...active, idempotency_key: "active-trashed" }), { code: "goals.goal.trashed" });
     await bound.invoke(goalsActions.trash, { ...trash, goal_id: "right", idempotency_key: "trash-right" });
     const leftRestored = await bound.invoke(goalsActions.trash, { ...trash, trashed: false, reason: "Restore left", idempotency_key: "restore-left" });
@@ -154,7 +154,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     assert.equal(archived.goal.fulfillment_state, "satisfied"); assert.ok(archived.goal.archived_at);
     const archivedDocument = await bound.invoke(goalsActions.document, { goal_id: "done" });
     assert.equal(archivedDocument.state.work_status, "completed"); assert.equal(archivedDocument.transfer.kind, "reopen_event_completed");
-    await assert.rejects(bound.invoke(goalsActions.active, { ...active, goal_id: "done", idempotency_key: "active-archived" }));
+    await assert.rejects(bound.invoke(goalsActions.active, { ...active, goal_id: "done", idempotency_key: "active-archived" }), { code: "goals.goal.archived" });
     const restored = await bound.invoke(goalsActions.archive, { goal_id: "done", archived: false, reason: "Show completed work", idempotency_key: "unarchive" });
     assert.equal(restored.goal.archived_at, null); assert.equal(restored.goal.fulfillment_state, "satisfied");
 

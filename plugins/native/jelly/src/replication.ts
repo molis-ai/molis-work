@@ -14,7 +14,7 @@ function parse(key: string): { kind: JellyRowKind; id: string } {
   if (!Array.isArray(parts) || parts.length !== 3 || parts[0] !== "jelly" || !KINDS.includes(parts[1]) || typeof parts[2] !== "string" || !parts[2] || parts[2].length > 200) invalid();
   return { kind: parts[1] as JellyRowKind, id: parts[2] };
 }
-function invalid(message = "Jelly 同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never { throw syncError(code, message); }
+function invalid(key = "jelly.error.sync-invalid", code: Parameters<typeof syncError>[0] = "invalid"): never { throw syncError(code, key); }
 
 /** Only the row travels; the platform's tracking observes owner writes. An arriving row is a new revision here: a page that then saves a note or category from the old one merges by line (roadmap item 75), other edits land field by field. */
 export const jellyCollection: PluginSyncCollectionDefinition = {
@@ -42,15 +42,15 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
           updateJellyOverview(overview, kind, id, null);
           return;
         }
-        if (Buffer.byteLength(JSON.stringify(value)) > LIMIT) invalid("Jelly 的一条记录超过同步上限，原记录仍保留在本机", "limit");
+        if (Buffer.byteLength(JSON.stringify(value)) > LIMIT) invalid("jelly.error.sync-limit", "limit");
         if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
         const wire = value as Record<string, unknown>;
         if (Object.keys(wire).sort().join(",") !== "format,kind,record,spaceId" || wire.format !== 1 || wire.kind !== kind) invalid();
-        if (wire.spaceId !== context.spaceId) invalid("同步空间不匹配", "scope");
+        if (wire.spaceId !== context.spaceId) invalid("jelly.error.sync-scope", "scope");
         const record = wire.record as JellyRows[typeof kind];
         const columns = jellyRowColumns(kind);
         if (!record || typeof record !== "object" || Object.keys(record).sort().join(",") !== [...columns].sort().join(",") || record.id !== id) invalid();
-        try { validateJellyRow(kind, record); } catch { invalid("Jelly 同步记录无效"); }
+        try { validateJellyRow(kind, record); } catch { invalid("jelly.error.sync-record-invalid"); }
         const previous = local(kind, id);
         const revision = Math.max(Number(previous?.revision ?? 0), record.revision) + 1;
         const values = encodeJellyRow(kind, { ...record, revision } as JellyRows[typeof kind]);

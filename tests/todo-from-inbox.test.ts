@@ -9,9 +9,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { renderInboxWorkbench, type InboxUiEntry } from "@molis-ai/molis-work-plugin-inbox";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores, type TodoCreateInput } from "@molis-ai/molis-work-plugin-todo";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
-import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
+import { pageText, withPageText } from "./fixtures/page-text.js";
 
 const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/gu, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
 const entry = (status: InboxUiEntry["status"]): InboxUiEntry => ({
@@ -61,7 +60,7 @@ test("a todo made from an Inbox entry or a 灵光 keeps it as its source; conver
   const spark = await inA.invoke(todoActions.create, { title: "给新人写一页入门", request_id: "lingguang:spark-1",
     sources: [{ kind: "lingguang", title: "给新人写一页入门", excerpt: "先列常见问题", reason: "你从灵光转为待办", subject: { kind: "lingguang_spark", id: "spark-1" }, open: { surface: "lingguang", id: "spark-1" } }] });
   assert.equal(spark.item.sources[0]!.kind, "lingguang");
-  await assert.rejects(inA.invoke(todoActions.create, { title: "x", sources: [{ kind: "mail" as never, title: "x" } as never] }));
+  await assert.rejects(inA.invoke(todoActions.create, { title: "x", sources: [{ kind: "mail" as never, title: "x" } as never] }), { code: "actions.input_invalid" });
   // Deleting it lets the entry be converted afresh.
   await inA.invoke(todoActions.remove, { id: first.item.id });
   const afresh = await inA.invoke(todoActions.create, fromInbox);
@@ -87,9 +86,8 @@ test("RAC-135 a whole object or a passage made into a todo lands in the partitio
     assert.equal((await from(project).invoke(todoActions.create, input as Partial<TodoCreateInput> as TodoCreateInput)).item.title, "回复报价");
   }
 });
-test("RAC-1668 a selection made into a todo is cut in whole Unicode characters to the lengths todo.items.create counts, and todo.items.create takes it as offered", async t => {
-  // fieldInput and sourceInput in src/actions.ts count characters: a 200-character title, 10000 characters of notes, a 200-character source name and
-  // a 2000-character excerpt; a fragment's object name is 200 characters and each passage 4000. One 🟢 is one character but two UTF-16 units.
+test("RAC-1668 a selection made into a todo loses nothing: the title is its whole first line, the notes and the excerpt are the whole selection, and todo.items.create takes it as offered (decision 91)", async t => {
+  // One 🟢 is one character but two UTF-16 units; every length here is far past the caps there used to be (80, 200, 2000, 10000).
   const home = mkdtempSync(join(tmpdir(), "todo-offers-wide-"));
   const store = openTodoStore(home);
   const service = new ActionService();
@@ -99,30 +97,20 @@ test("RAC-1668 a selection made into a todo is cut in whole Unicode characters t
   const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
   const wide = (count: number) => "🟢".repeat(count);
   const offered = (request_id: string, texts: string[]) => inA.invoke(todoActions.fragmentOffers, { request_id, fragment: {
-    object: { kind: "inbox_entry", id: "entry-w", title: wide(200) }, granularity: "range", targets: texts.map(text => ({ kind: "text_range" as const, text })) } })
+    object: { kind: "inbox_entry", id: "entry-w", title: wide(300) }, granularity: "range", targets: texts.map(text => ({ kind: "text_range" as const, text })) } })
     .then(out => out.offers[0]!.input as TodoCreateInput);
-  const long = await offered("wide-1", [wide(80), wide(4000), wide(4000), wide(4000)]);
-  assert.equal(long.title, wide(80), "an 80-character first sentence is the whole title");
-  assert.equal(long.notes, [wide(80), wide(4000), wide(4000), wide(1917)].join("\n"), "the notes keep the first 10000 characters");
-  assert.equal(long.sources![0]!.title, wide(200), "the source keeps the object's 200-character name");
-  assert.equal(long.sources![0]!.excerpt, `${wide(80)}\n${wide(1919)}`, "the excerpt keeps the first 2000 characters");
+  const firstLine = `周四前回复。${wide(300)}！还要附上报价`;
+  const texts = [`${firstLine}\n第二行`, wide(6000), wide(6000)];
+  const long = await offered("wide-1", texts);
+  const whole = texts.join("\n");
+  assert.equal(long.title, firstLine, "the title is the whole first line, not its first sentence or first 80 characters");
+  assert.equal(long.notes, whole, "the notes are the whole selection");
+  assert.equal(long.sources![0]!.title, wide(300), "the source keeps the object's whole name");
+  assert.equal(long.sources![0]!.excerpt, whole, "the excerpt is the whole selection");
   const { item } = await inA.invoke(todoActions.create, long);
-  assert.deepEqual([item.title, item.notes, item.sources[0]!.title, item.sources[0]!.excerpt], [wide(80), long.notes, wide(200), long.sources![0]!.excerpt],
+  assert.deepEqual([item.title, item.notes, item.sources[0]!.title, item.sources[0]!.excerpt], [firstLine, whole, wide(300), whole],
     "todo.items.create takes the offer as it is");
-  const cut = await offered("wide-2", [wide(81)]);
-  assert.equal(cut.title, `${wide(80)}…（还有 1 字）`, "an 81-character first sentence shows an explicit remaining character count");
-  assert.equal(cut.notes, wide(81), "the whole selection goes to the notes");
-  assert.equal((await inA.invoke(todoActions.create, cut)).item.title, cut.title, "todo.items.create accepts the preview title with explicit indicator");
-  for (const [locale, expected] of [
-    ["zh", `${wide(80)}…（还有 40 字）`],
-    ["en", `${wide(80)}… (40 more characters)`],
-    ["ja", `${wide(80)}…（残り 40 文字）`],
-  ] as const) {
-    const restore = installTextForTest({ locale, packs: [pagePack("workbench", locale), pagePack("todo", locale)] });
-    try {
-      const localizedCut = await offered(`wide-${locale}`, [wide(120)]);
-      assert.equal(localizedCut.title, expected, `${locale} locale shows explicit remaining character count`);
-      assert.equal(localizedCut.notes, wide(120));
-    } finally { restore(); }
-  }
+  const one = await offered("wide-2", [wide(500)]);
+  assert.equal(one.title, wide(500), "a one-line selection is the whole title");
+  assert.equal("notes" in one, false, "and needs no notes");
 });

@@ -157,7 +157,8 @@ export function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerB
       const risk = ports.read(store => store.get(risk_id));
       if (risk.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能安排复查");
       const words = focus?.trim() || risk.statement.trim() || risk.title;
-      const fields = { title: [...risk.title].slice(0, 80).join(""), instructions: words, repeat: "none", at, subject: { kind: RISK_KIND, id: risk_id } };
+      // The review task carries the risk's whole title; Schedule shortens it only where it shows it.
+      const fields = { title: risk.title, instructions: words, repeat: "none", at, subject: { kind: RISK_KIND, id: risk_id } };
       const task = await reviewTask(ports, risk_id);
       await beforeEffect(caller);
       if (task) await ask(ports, SCHEDULE_TASKS.update, { task_id: task.task_id, ...fields });

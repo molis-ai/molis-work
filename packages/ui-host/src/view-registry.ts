@@ -6,9 +6,9 @@ import type {
   UiViewGroup,
   UiViewRail,
   UiViewSlot,
-  UiViewStartEntry,
   UiViewIntakeEntries,
 } from "@molis-ai/molis-work-contracts/platform/ui";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 /**
  * Where the shell should place one Plugin view. The Host owns the regions and
@@ -32,7 +32,6 @@ export interface UiPlacedView {
   rail?: UiViewRail;
   pinned_default?: true;
   creates?: UiViewCreateEntry;
-  start?: UiViewStartEntry;
 }
 
 /** What the registry reads of a Manifest: who it is and where its views are placed. */
@@ -104,7 +103,6 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
           ...(view.rail ? { rail: view.rail } : {}),
           ...(view.pinned_default === true ? { pinned_default: true as const } : {}),
           ...(view.creates ? { creates: { ...view.creates } } : {}),
-          ...(view.start ? { start: { ...view.start } } : {}),
         });
       }
     }
@@ -113,11 +111,11 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
     // which says nothing a person reads, so it only settles two plugins alike in every one of those.
     this.#views = views.sort((left, right) =>
       left.order - right.order
-      || (left.plugin_id === right.plugin_id ? compareText(left.view_id, right.view_id)
-        : compareText(left.title, right.title)
-          || compareText(left.plugin_title, right.plugin_title)
-          || compareText(left.view_id, right.view_id)
-          || compareText(left.plugin_id, right.plugin_id)));
+      || (left.plugin_id === right.plugin_id ? compareCodeUnits(left.view_id, right.view_id)
+        : compareCodeUnits(left.title, right.title)
+          || compareCodeUnits(left.plugin_title, right.plugin_title)
+          || compareCodeUnits(left.view_id, right.view_id)
+          || compareCodeUnits(left.plugin_id, right.plugin_id)));
   }
 
   /** Views for one region, already in the order the shell should render them. */
@@ -138,9 +136,4 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
     const found = this.#views.find((item) => item.plugin_id === pluginId && item.view_id === viewId);
     return found ? detachedView(found) : null;
   }
-}
-
-/** The same order on every machine: by UTF-16 code units, never by the runtime's locale. */
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }

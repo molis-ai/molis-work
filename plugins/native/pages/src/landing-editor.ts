@@ -54,7 +54,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     shown = { key, doc, from, to };
     const text = position === "selection" ? doc.textBetween(from, to, "\n") : "";
     send({ pane_id: "", plugin_id: PLUGIN_ID, object: { kind: "pages_document", id: open.id, title: open.title }, position, version: open.version,
-      targets: [{ kind: "text_range", role: "paragraph", text: wholeEnds(text.slice(0, 4000)), ...(text.length > 4000 ? { truncated: true } : {}), anchor: from, head: to }],
+      targets: [{ kind: "text_range", role: "paragraph", text, anchor: from, head: to }],
       surroundings: { heading_path: headingPath(doc, from), before: wholeEnds(doc.textBetween(Math.max(0, from - AROUND), from, "\n")), after: wholeEnds(doc.textBetween(to, Math.min(doc.content.size, to + AROUND), "\n")) } });
   };
 

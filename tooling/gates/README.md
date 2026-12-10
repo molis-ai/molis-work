@@ -48,12 +48,19 @@ successful change selection (`scripts/ci-test-selection.mjs`).
 | Job | What it runs |
 | --- | --- |
 | `build` | `pnpm build` once on Linux; every Linux job unpacks the same outputs |
-| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); the blocking lint rules (`pnpm lint:ci`); package boundaries; the product launchers' `tsc`; the product contract tests; `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
+| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); the blocking lint rules (`pnpm lint:ci`); package boundaries; the product launchers' `tsc`; the product contract tests (step "Build product contracts hold": `storage-baseline`, `home-store-baselines`, `release-assets`, `installer-symlink-dependencies`, `shell-page-gate`, `artifact-type-gate`, `artifact-declaration-gate`, `secret-scan`); `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
 | `native-checks` | rustfmt, clippy and `cargo test`, the Swift type check (macOS; only when native inputs changed) |
 | `security-invariants` | `pnpm test:security` (with Linux Chrome hard preflight + `--no-sandbox` and `--fail-on-all-skipped`), 5 shards (was 8) |
 | `security-invariants-macos` | `pnpm test:security:macos --with-macos-cases`, 2 shards (skipped on pull requests and `merge_group`; runs nightly on `main`, on unverified pushes and on manual runs) |
 | `product-subset` | `tests/ci-product-subset.txt`, 3 shards (was 6); the runner itself refuses a broken list or quarantine file |
 | `account-login` | the P1 login contract and regression against the pinned Auth revision |
+
+No CI step runs a test that scans source text with a pattern or counts occurrences per file against a recorded number. The rules such
+tests once held (the Host registers no 成果 version for a plugin, platform code holds no plugin's internal objects, a new whole-page
+producer needs a shell-page exception, interface words are not glued to Chinese punctuation) are norms in
+[`docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md`](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md) §5, checked in review
+(user 2026-12-09, sweep-11). The behaviour behind them stays tested where it can be observed: `artifact-declaration-gate` refuses an
+undeclared 成果 write, and `shell-page-gate` crawls a seeded workbench.
 
 The full suite (`.github/workflows/full-suite.yml`, the `full-suite` label, nightly and manual) runs every test file on 14
 shards (ratified by Decision 87 A4-1; was 30/60). The full-screen visual crawl tests run there too and are informative only; the separate visual-audit workflow
@@ -68,7 +75,7 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 | `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases; empty today), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
 | `page-asset-budgets.json` | Reference sizes for routes, total payloads and the four first-screen routes' cold and warm ceilings, read by the on-demand tools `pnpm page-assets:check` and `node scripts/gates/first-screen.mjs`. Not a CI gate; raising a ceiling or moving an asset off a route is explained in the PR | People, in review |
 | `first-screen.json` | The fixed project and requests the first-screen sampler measures (`scripts/first-screen/manifest.mjs`) | With the change that needs it |
-| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
+| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit`, `no-hardcoded-locale-format.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
 
 ## On-demand tools
 
@@ -142,8 +149,9 @@ text. A Biome version cannot select one plugin with `--only`, which is why the s
 | --- | --- |
 | `no-window-dialog` (`lint/no-window-dialog.grit`) | `window` / `globalThis` / `self` `.confirm` / `.alert` / `.prompt` calls; use `pageConfirm()` in workbench pages, `host.confirm` / `host.prompt` in plugin pages |
 | `no-compat-name` (`lint/no-compat-name.grit`) | A declared name (binding, property, private member) starting `legacy`, `compat` or `backfill` in either case; pre-1.0 changes a contract or store in place and keeps no compatibility path (`AGENTS.md`) |
+| `no-hardcoded-locale-format` (`lint/no-hardcoded-locale-format.grit`) | An `Intl.*Format` / `Intl.Collator` given a hardcoded `zh` / `ja` / `ko` locale literal, or `.toLocale*String()` given a hardcoded BCP-47 literal; format with the active locale or the SDK locale helpers instead |
 
-The reminder rule set of the root `biome.jsonc` (it also lists the two blocking rules, so the editor shows them):
+The reminder rule set of the root `biome.jsonc` (it also lists the three blocking rules, so the editor shows them):
 
 | Rule | What it flags |
 | --- | --- |
@@ -184,7 +192,8 @@ authors and reviewers:
 - Register every page-level DOM `CustomEvent` in `packages/contracts/src/platform/dom-events.ts`, in the same change as the code
   that dispatches it ([UI Platform](../../docs/platform/UI-PLATFORM.md#页面里的事件与状态归属)).
 - No compatibility markers or historical-format readers (`legacy`, `compat`, `backfill`): the pre-release stage keeps no
-  migrations (`AGENTS.md`).
+  migrations (`AGENTS.md`). Declared names starting with these words are blocked again by the `no-compat-name` lint rule
+  (see "Static checks"); comments, `@deprecated` and `ALTER TABLE` stay with review.
 - A change to a public API (contracts subpaths, the plugin SDK, a package's `./contract`) says in the PR what it means for
   callers; there are no API snapshots to refresh.
 - The kernel core does not import contextual ranking, and contextual ranking stays pure (`packages/kernel/README.md`).

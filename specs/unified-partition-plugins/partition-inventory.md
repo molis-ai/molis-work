@@ -22,7 +22,7 @@
 | `apps/local-host/src/web-request.ts`、`web-catalog-routes.ts`、`web-catalog-index-routes.ts`、`web-catalog.ts` | 改读 `projectCount` | 引导、项目设置、健康页、项目索引判断「有没有项目」时不算个人空间 |
 | `apps/local-host/src/personal-project-copy.ts`、`web-project-recycle.ts` | `listProjects` | 整项目复制和回收站只对用户项目；原来各自写的个人空间过滤删掉了 |
 | `apps/local-host/src/web-project-deletion.ts`、`cli-project-maintenance.ts` | `listProjects` | 删除和维护只对用户项目（个人空间另有守卫拒绝） |
-| `apps/local-host/src/demo-project-lifecycle.ts`、`plugin-demo-seed.ts`、`examples/seed-demo.mts` | `listProjects` | 示例项目查找 |
+| `apps/local-host/src/demo-project-lifecycle.ts`、`plugin-demo-seed.ts` | `listProjects` | 示例项目查找 |
 | `apps/local-host/src/mcp-context-gateway.ts` | 两个都转发 | 网关原样转出目录 |
 | `apps/local-host/src/project-catalog.ts` | 两个都提供；`ensurePersonalPartition` 读 `listPartitions` | 目录本身 |
 | `apps/mcp/src/runtime-context-tools.ts` | `listProjects` | 外部工具绑到个人空间随 110 批的 `S-mcp-personal-binding` 一起放开，本批不变 |

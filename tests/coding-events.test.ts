@@ -62,8 +62,8 @@ test("工作区失效事件带上评审与它对应的内容版本", () => {
 });
 
 test("内容版本不是整数就拒——它是用来比对的，不能是浮点或缺失", () => {
-  for (const review of [{ review_id: "r" }, { review_id: "r", content_version: 1.5 }, { review_id: "", content_version: 1 }]) {
-    assert.throws(() => parseCodingWorkspaceInvalidated({ project_id: "p", run_id: "r", review }));
+  for (const [review, expected] of [[{ review_id: "r" }, /content_version 无效/], [{ review_id: "r", content_version: 1.5 }, /content_version 无效/], [{ review_id: "", content_version: 1 }, /review_id 无效/]] as const) {
+    assert.throws(() => parseCodingWorkspaceInvalidated({ project_id: "p", run_id: "r", review }), expected);
   }
   assert.throws(() => parseCodingWorkspaceInvalidated({ project_id: "p", run_id: "r" }), /review 无效/);
 });

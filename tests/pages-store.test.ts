@@ -36,7 +36,7 @@ test("113-6 Pages sends only the committed document or discussion, including acr
   });
   const request = { request_id: randomUUID(), request_hash: "two-documents", documents: [{ title: "A", body: body("a") }, { title: "B", body: body("b") }] };
   database.exec("CREATE TRIGGER reject_import BEFORE INSERT ON page_imports BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
-  await assert.rejects(pages.bound.invoke(pagesActions.importDocuments, request));
+  await assert.rejects(pages.bound.invoke(pagesActions.importDocuments, request), { code: "ERR_SQLITE_ERROR", message: "not authorized" });
   assert.deepEqual([count("pages"), observed], [0, []], "the receipt rolled both rows back before a reader could be notified");
   database.exec("DROP TRIGGER reject_import");
   const { documents } = await pages.bound.invoke(pagesActions.importDocuments, request);
@@ -52,7 +52,7 @@ test("113-6 Pages sends only the committed document or discussion, including acr
   await pages.http("/" + first.id + "/comments", comment);
   assert.deepEqual(observed.splice(0), [{ target: { topics: ["view:comments"], subjects: [subjects[0]] }, documents: 2, threads: 1 }]);
   await pages.http("/" + first.id + "/comments", comment);
-  await assert.rejects(pages.client.invoke({ ...pages.caller, permissions: ["pages:read"] }, pagesActions.update, { id: first.id, title: "denied" }));
+  await assert.rejects(pages.client.invoke({ ...pages.caller, permissions: ["pages:read"] }, pagesActions.update, { id: first.id, title: "denied" }), { code: "actions.forbidden" });
   assert.equal((await pages.bound.invoke(pagesActions.get, { id: first.id })).document.title, first.title);
   assert.equal(observed.length, 0, "the duplicate comment and denied edit send no notice");
 
@@ -215,12 +215,13 @@ function openPagesSyncPair(t: { after(fn: () => void): void }, homeRoot: string)
   return { a, b, source: a.replica(context), target: b.replica(context) };
 }
 
-test("F-pm3-12: Pages sync counts document titles and folder names by Unicode code points, matching store limits", async t => {
+test("F-pm3-12: Pages sync carries a document title of any length whole, and counts folder names by Unicode code points as the store does", async t => {
   const root = await mkdtemp(join(tmpdir(), "pages-sync-unicode-"));
   t.after(async () => { await rm(root, { recursive: true, force: true }); });
   const { a, b, source, target } = openPagesSyncPair(t, root);
   const folderTitle = "🟢".repeat(40);
   const pageTitle = "🟢".repeat(80);
+  const longTitle = `长标题 ${"🟢".repeat(5000)} 结尾`;
   const folder = a.createFolder({ title: folderTitle });
   const page = a.create({ folder_id: folder.id, title: pageTitle, body: body("非 BMP 标题正文") });
   let revision = 1;
@@ -240,11 +241,10 @@ test("F-pm3-12: Pages sync counts document titles and folder names by Unicode co
   assert.equal(b.get(page.id).title, pageTitle);
   assert.ok(lastPageEvent);
   const envelope = lastPageEvent.value as { project: unknown; record: Record<string, unknown> };
-  target.receive({ ...lastPageEvent, base: pageRevision, operationId: "too-long-title", revision: revision++,
-    value: { ...envelope, record: { ...envelope.record, title: "🟢".repeat(81) } } });
-  assert.equal(target.conflicts().length, 1);
-  assert.equal(target.conflicts()[0]!.waiting, false);
-  assert.equal(b.get(page.id).title, pageTitle);
+  target.receive({ ...lastPageEvent, base: pageRevision, operationId: "long-title", revision: revision++,
+    value: { ...envelope, record: { ...envelope.record, title: longTitle } } });
+  assert.deepEqual(target.conflicts(), []);
+  assert.equal(b.get(page.id).title, longTitle);
 });
 
 test("F-pm3-13: Pages sync allows same-project portable object links and refuses cross-project or unsafe links", async t => {

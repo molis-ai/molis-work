@@ -85,7 +85,7 @@ test("W2-18-GMAIL-01: page-boundary progress does not skip the 26th message; fai
     await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-page-first" });
     const progress = chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor;
     assert.equal((progress as { historyId: string }).historyId, "101");
-    await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-page-fail" }));
+    await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-page-fail" }), { code: "feed.connector_failed" });
     assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, progress);
     failPage = false;
     await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-page-recovery" });
@@ -111,7 +111,7 @@ test("W2-18-GMAIL-01 + W2-18-GMAIL-02: a later HTTP page failure retains the boo
     } });
     const chain = home.chain(port), source = chain.source("gmail");
     await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-cross-bootstrap" }); bootstrapped = true;
-    await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-cross-fail" }));
+    await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-cross-fail" }), { code: "feed.connector_failed" });
     assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, gmailCursor);
     assert.deepEqual(sourceItems(chain.feed, source.source_id), []);
     failPage = false;
@@ -163,7 +163,7 @@ test("W2-18-GITHUB-PAGES-01: all pages reach Signals and Feed; a later page fail
       return json(notifications.slice(0, 50), { headers: { "last-modified": "Sun, 30 Aug 2026 10:00:00 GMT", link: '<https://api.github.com/notifications?page=2&per_page=50>; rel="next"' } });
     } });
     const chain = home.chain(port), source = chain.source("github");
-    await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "github-pages-fail" }));
+    await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "github-pages-fail" }), { code: "feed.connector_failed" });
     assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, {});
     assert.equal(sourceItems(chain.feed, source.source_id).length, 0);
     fail = false;

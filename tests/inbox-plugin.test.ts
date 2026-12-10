@@ -2,7 +2,7 @@ import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS, renderInboxWorkbench } from "@molis-ai/molis-work-plugin-inbox";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InboxActionEntry } from "@molis-ai/molis-work-plugin-inbox";
-import { registration as inboxRegistration } from "@molis-ai/molis-work-plugin-inbox/registration";
+import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { runInNewContext } from "node:vm";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
@@ -68,7 +68,7 @@ test("inbox rows stay in tab order when selection changes", () => {
     dataset: {}, isConnected: true, ownerDocument: document,
     querySelector: () => null, querySelectorAll: (selector: string) => (selector === "[data-inbox-row]" ? rows : []),
   });
-  const factory = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + inboxRegistration.workbench!.clientFactory! + ")", {
+  const factory = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + inboxWorkbench.clientFactory! + ")", {
     AbortController, DOMException, document, CSS: { escape: (value: string) => value },
     sessionStorage: { getItem: () => null, setItem() {} }, molisWorkRequest: async () => ({ items: [], next_cursor: null }),
   });
@@ -155,7 +155,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   t.after(() => library.close());
   library.db.exec("CREATE TRIGGER refuse_inbox_write AFTER INSERT ON attention_dispositions BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END");
   try {
-    await assert.rejects(actions.invoke(caller, inboxActions.setStatus, { entry_key: entryKey, status: "done" }));
+    await assert.rejects(actions.invoke(caller, inboxActions.setStatus, { entry_key: entryKey, status: "done" }), { code: "ERR_SQLITE_ERROR", message: "fixture rollback" });
     assert.equal((await inbox.invoke(inboxActions.list, {})).items[0]!.status, "open");
     assert.deepEqual(inboxChanges(), [], "the rejected SQLite statement rolls back without invalidating the page or any aggregate");
   } finally { library.db.exec("DROP TRIGGER refuse_inbox_write"); }

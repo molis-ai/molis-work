@@ -1,7 +1,4 @@
-export {
-  createSurfaceCorrections, type SurfaceCorrection,
-  type SurfaceCorrections, type SurfaceCorrectionsDatabase, type SurfaceCorrectionsSnapshot,
-} from "./corrections.js";
+export { createSurfaceCorrections, type SurfaceCorrections, type SurfaceCorrectionsSnapshot } from "./corrections.js";
 export { SURFACE_CORRECTIONS_SCHEMA_SQL } from "./schema.js";
 export {
   HOME_CUSTOM_PAGES_JOURNAL, homeCustomPageJournal, homeCustomPageOwner,

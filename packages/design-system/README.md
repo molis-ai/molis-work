@@ -1,6 +1,6 @@
 # 共享视觉与控件原语
 
-产品 UI 的色、字、图标、控件和外壳都从这里出。插件返回 HTML 字符串，不迁 React。视觉意图见 [DESIGN.md](../../DESIGN.md)，日常设计与开发执行手册见 [molis-design-ui Skill](../../skills/molis-design-ui/SKILL.md)；这里只写怎么用、文件在哪、别另起一套。
+产品 UI 的色、字、图标、控件和外壳都从这里出。插件返回 HTML 字符串，不迁 React。视觉意图见 [DESIGN.md](../../DESIGN.md)；这里只写怎么用、文件在哪、别另起一套。
 
 包名：`@molis-ai/molis-work-design-system`。工作区内部包，页面由 Workbench 装配。
 
@@ -50,7 +50,7 @@ AI 交互部件（`renderInteractionQuestion`、`renderInteractionOperation`、`
 | [src/typeface.ts](src/typeface.ts)、[fonts/](fonts) | `FONT_STACK`（系统无衬线优先，Inter / Noto Sans SC 仅作离线后备）、`MONO_FONT_STACK`、字重角色变量，都从 `resources/fonts/system-sans.json` 算出来；字体文件路径 `interVariableFontFilePath()`、`notoSansScFontFilePath()` 给 Local Host |
 | [src/visual-foundation.ts](src/visual-foundation.ts) | 主题/密度/分层样式入口 |
 | [src/styles/](src/styles) | 工作台、设置、标题栏等表面层 |
-| [src/styles/craft-finish.ts](src/styles/craft-finish.ts) | Soft Workbench 终层（模块名沿用）：雾蓝桌面与连续白色工作面、底栏几何（Dock、统一对话栏、常驻与项目按钮）、抬升/圆角/动效 token、提示气泡、`molisCraft` 的完成、落地、轮到你、前进返回与对象走过去。按 `BLIND-27` 已重新合为单文件，保留原先的完整样式级联顺序与 `CRAFT_FINISH_CLIENT_SCRIPT` |
+| [src/styles/craft-finish.ts](src/styles/craft-finish.ts) | Soft Workbench 终层（模块名沿用）：雾蓝桌面与连续白色工作面、底栏几何（Dock、统一对话栏、常驻与项目按钮）、抬升/圆角/动效 token、提示气泡、`molisCraft` 的完成、落地、轮到你、前进返回与对象走过去。按 `BLIND-27` 已重新合为单文件，保留原先的完整样式级联顺序。配套的浏览器行为（`CRAFT_FINISH_CLIENT_SCRIPT`、`window.molisCraft`）在 [src/browser/craft-finish.ts](src/browser/craft-finish.ts)，构建时由 esbuild 打包为 `dist/craft-finish-client.js` |
 | [src/styles/touch-targets.ts](src/styles/touch-targets.ts) | 底栏的触控尺寸，跟在 craft-finish 后面：手机宽度或 `pointer: coarse` 的窗口里底栏与助理输入条是 44px 目标；挤满的助理输入条由岛标记 `data-crowded` 并分步让位（选择器、工作条的清除标记、材料与通知并入「+」菜单） |
 | [src/monogram.ts](src/monogram.ts) | 项目徽标：首字母 + 由项目 id 决定的色相 |
 | [src/interaction.ts](src/interaction.ts)、[src/styles/interaction.ts](src/styles/interaction.ts) | AI 交互部件：问卷（混合字段、推荐理由、逐字段错误）、选项组、操作卡（作用对象与版本、参数预览、状态、结果）、输入框旁的下一步。只收展示参数（`Interaction*View`），用 `data-ix-*` 钩子接行为；样式 `INTERACTION_STYLES` 单独导出，不在共享页面样式表里 |
@@ -66,7 +66,7 @@ AI 交互部件（`renderInteractionQuestion`、`renderInteractionOperation`、`
 
 - 栈保持 HTML Slot。新控件用 `render*` / `mw-*`，随共用令牌适应 Soft Workbench 与 Folio。
 - **token 只从基线文件来（`resources/`，经 `src/baseline.ts`）。** 组件规则里不写 hex，不在后面的层重新声明同名 token 换个数，不用 `!important` 或按插件覆盖去"压"前面的规则——改源头。后层绑的别名（`--desk`、`--lift-1/2/3`）留在结构样式里，规格标 `alias_of`，非基线皮肤写它会被拒。
-- **面：** 桌面 `--desk`（=`--page`、`--nav-bg`）承载标题栏和底栏；工作都在一张连续白色纸面 `--paper` 上（14px 圆角、`--sheet-shadow`）；插件目录列和内部块用 `--surface-soft`；局部分组与只读字段用 `--rail`，次按钮与输入框统一采用 `--paper` 纸面底 + `1px solid var(--control-border)` 细边（见 `DESIGN.md` 与 `skills/molis-design-ui/`）。插件不要在纸面里再画外框卡片。
+- **面：** 桌面 `--desk`（=`--page`、`--nav-bg`）承载标题栏和底栏；工作都在一张连续白色纸面 `--paper` 上（14px 圆角、`--sheet-shadow`）；插件目录列和内部块用 `--surface-soft`；局部分组与只读字段用 `--rail`，次按钮与输入框统一采用 `--paper` 纸面底 + `1px solid var(--control-border)` 细边（见 `DESIGN.md`）。插件不要在纸面里再画外框卡片。
 - **色：** 墨蓝 `--action` 只给主操作和选中的选项；雾蓝 `--accent` 给焦点、链接、进行中和选中的小细节（`--blue*` / `--focus` 已指向雾蓝）。雾蓝不填按钮。其余颜色只表达状态（`--green` / `--amber` / `--red`）。插件没有身份色：画插件的地方 `--plugin-tint` 一律是 `--ink-soft`，规则不点任何插件的名字；标签条上一组的颜色是 Manifest 视图的 `hue`。选中行用 `--nav-active`，不加左侧色条。
 - **深度：** 普通内容靠留白、字重和少量发丝线分层；只有浮起来的东西投影：`--lift-1`（当前标签、分段滑块、当前 Dock 项、主按钮）、`--lift-2`（输入胶囊、内层面板）、`--lift-3`（菜单、对话框、边缘面板、提示）。浮层不再画描边。遮罩只变暗不模糊。渐变只用于引导页的环境光。
 - **字：** 默认 F1 `FONT_STACK`（`Inter Variable` 置顶 + `Noto Sans SC` 真 `400 / 500 / 600` 分片与中文零负字距、`text-autospace: normal`）；字重只有 400 / 500 / 600，用 `--weight-body` / `--weight-control` / `--weight-title`。不准全局强制字重，不准合成粗体（`font-synthesis-weight: none`）。代码与 ID 用 `--font-mono`。

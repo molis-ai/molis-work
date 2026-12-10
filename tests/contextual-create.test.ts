@@ -83,11 +83,11 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     assert.deepEqual([todo.created, todo.draft.basis, todo.subject?.kind], [true, "prepared", "todo_item"]);
     const read = (id: string) => invoke<{ item: { id: string; title: string; revision: number; archived?: boolean; sources: { kind: string; subject: { kind: string; id: string } | null }[] } }>("todo.items.get", { id }).then(out => out.item);
     const made = await read(todo.subject!.id);
-    assert.equal(made.title, "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈");
+    assert.equal(made.title, "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。", "the whole first line, as written");
     assert.deepEqual(made.sources.map(source => [source.kind, source.subject?.kind, source.subject?.id]), [["material", "pages_document", "doc-1"]]);
     assert.equal((await create("记成待办", focus("c3"), "req-todo")).subject?.id, made.id, "the same request makes it once");
     await invoke("todo.items.update", { id: made.id, title: "改过的待办", expected_revision: made.revision });
-    await assert.rejects(undoCreated(OWNER, todo.undo_token!, actions));
+    await assert.rejects(undoCreated(OWNER, todo.undo_token!, actions), { code: "todo.conflict" });
     assert.equal((await read(made.id)).title, "改过的待办", "still there, as edited");
     const other = await create("记成待办", focus("c4", "约设计评审"), "req-todo-2");
     await undoCreated(OWNER, other.undo_token!, actions);

@@ -1,4 +1,4 @@
-import { pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { JELLY_PROJECT_PLUGIN_ID, type JellyItem, type JellyNote, type JellySeries } from "./contract.js";
 import type { JellyStore } from "./store.js";
@@ -26,15 +26,15 @@ const noteTitle = (note: JellyNote) => note.title.trim() || note.body.trim().spl
 const open = (id: string) => ({ surface: JELLY_PROJECT_PLUGIN_ID, id });
 
 export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore) => T) => T): ActionHandlerBinding[] {
-  const missing = (label: string) => jellyErrors.not_found(`${label}已删除`);
+  const missing = (kind: "item" | "note") => jellyErrors.not_found(`jelly.error.${kind}-deleted`, undefined, { key: `jelly.error.${kind}-deleted` });
   return [
     bindActionHandler(jellySearchActions.entries, (input, caller) => withStore(store => {
       const keys = store.searchKeys().map(row => {
         const subject = { kind: row.kind === "note" ? JELLY_NOTE_SUBJECT_KIND : JELLY_ITEM_SUBJECT_KIND, id: row.id };
         return { ...row, subject, key: subject.kind + "\u0000" + row.id };
-      }).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+      }).sort((a, b) => compareCodeUnits(a.key, b.key));
       // A series and a one-off share the same searchable kind (and the same open-by-id reader).
-      if (keys.some((row, i) => row.key === keys[i - 1]?.key)) throw new ActionError("search.entry_duplicate", "搜索条目身份重复");
+      if (keys.some((row, i) => row.key === keys[i - 1]?.key)) throw new ActionError("search.entry_duplicate", "Duplicate search entry identity");
       const collection_revision = searchRevisionOf(keys.map(row => [row.key, row.revision, row.updated_at].join("\u0000")));
       // The same position as the SDK's search pages: only this reader can continue it.
       const cursor = pageCursor(["text"], pageCaller(caller), ["search"]);
@@ -43,10 +43,10 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
       const page = start < 0 ? [] : keys.slice(start, start + input.limit);
       const entries = page.map(({ kind, subject, id }): SearchEntry => {
         if (kind === "note") {
-          const note = store.require(kind, id, "随手记");
+          const note = store.require(kind, id);
           return { subject, revision: String(note.revision), title: noteTitle(note), summary: "", updated_at: note.updated_at, content: "context", open: open(id) };
         }
-        const item = store.require(kind, id, "日程");
+        const item = store.require(kind, id);
         return { subject, revision: String(item.revision), title: item.title, summary: searchText(itemText(item), 1000),
           updated_at: item.updated_at, content: "summary", open: open(id) };
       });
@@ -54,12 +54,12 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
     })),
     bindActionHandler(jellySearchActions.item, (input, caller) => withStore(store => {
       const item = store.get("item", input.subject_id) ?? store.get("series", input.subject_id);
-      if (!item) throw missing("日程");
+      if (!item) throw missing("item");
       return subjectContextPage({ subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title, content: itemText(item), open: open(item.id) }, input, caller);
     })),
     bindActionHandler(jellySearchActions.note, (input, caller) => withStore(store => {
       const note = store.get("note", input.subject_id);
-      if (!note) throw missing("随手记");
+      if (!note) throw missing("note");
       return subjectContextPage({ subject: { kind: JELLY_NOTE_SUBJECT_KIND, id: note.id }, revision: String(note.revision), title: noteTitle(note), content: note.body, open: open(note.id) }, input, caller);
     })),
   ];

@@ -59,7 +59,7 @@ Each v1 command names its project with `--project <id|name>`, which finds the pr
 
 The plugin author's four commands (`molis-work plugin create`, `dev`, `pack`, `install`) are documented in the [plugin development manual](platform/PLUGIN-DEVELOPMENT.md) (Chinese). `pack` checks as it packs and also reads the language files the Manifest declares in `ui.locales`: blocking errors fail the pack, while missing-translation advisories go into `locale_notes`.
 
-`molis-work plugin pack` checks Manifests, files, and declarations as it packs; when `state_machines` are declared, it prints the machine list (it reads the source directory only and never starts the plugin, see [state-machine.md](../skills/molis-plugin-dev/state-machine.md)).
+`molis-work plugin pack` checks Manifests, files, and declarations as it packs; when `state_machines` are declared, it prints the machine list (it reads the source directory only and never starts the plugin, see [elements.md](../skills/molis-plugin-dev/elements.md)).
 
 For isolated-Home real evaluation, run `pnpm eval:run` (`tsx scripts/run-evaluation.mts`): default `--mode stand-in` boots the real Host, plugins, Prologue Runtime, `system.observation`, and `system.evaluation` in a temporary isolated Home and cleans up automatically; `--verify-reproducible` compares verdict digests across two independent temporary Homes; `--mode live` uses Gemini (`gemini-2.5-flash`, `https://generativelanguage.googleapis.com/v1beta/openai`) with `GEMINI_API_KEY` (or `MOLIS_EVAL_API_KEY`) and refuses `~/.molis-work`. See [Evaluation service](horizontal/evaluation.md).
 
@@ -135,7 +135,7 @@ specs/molis-work-architecture-reorganization/spec.md
 - Cross-owner calls use public entrypoints only; deep imports, cross-Module Store access, and App database writes are forbidden.
 - A package that exists has a real implementation: no fake provider, store, UI entry, or success response; targets that do not exist yet stay in the `absent` rows of the SSOT.
 - Every migration slice updates its package README and the affected Module/Service document.
-- See [giant units: list and verdicts](system/HUGE-CLASS-MIGRATION.md) for the owner, verdict and plan of every file, class and function over the limits.
+- Length of files, classes and functions is a review suggestion, not a gate; see [package development requirements](system/DEVELOPMENT-REQUIREMENTS.md#写法).
 
 ## External MCP
 

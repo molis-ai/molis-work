@@ -18,6 +18,8 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import type { FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { planSteps, prepareGoalsFragmentOffers } from "../plugins/native/goals/dist/fragment-offers.js";
 
 const proposalInput = (prefix: string) => ({ summary: "Create a parent and child only after approval", idempotency_key: prefix,
   items: [
@@ -85,7 +87,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
       assert.deepEqual(await outcome(client.invoke(trusted, goalsActions.treeSubmit, { ...input, ...identity } as never)), plainSubmit, JSON.stringify(identity));
     }
     assert.deepEqual(await bound.invoke(goalsActions.treeRead, { proposal_id: old.proposal.proposal_id }).then(read => read.proposals.map(item => item.proposal_id)), [old.proposal.proposal_id]);
-    await assert.rejects(bound.invoke(goalsActions.treeSubmit, { ...input, summary: "Changed request" }));
+    await assert.rejects(bound.invoke(goalsActions.treeSubmit, { ...input, summary: "Changed request" }), { code: "goals.request.idempotency_key_reused" });
     const proposal_id = old.proposal.proposal_id;
     const check = { proposal_id, idempotency_key: "check" };
     const checked = await bound.invoke(goalsActions.treeCheck, check);
@@ -341,4 +343,22 @@ test("F-goals-02: goals.tree.check preview never leaks requirements into platfor
     await host.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("decision 91: a plan handed to Goals keeps every step whole, and the proposal and progress carry them uncut", () => {
+  const long = "上线前把迁移脚本在预发环境跑通 😀 " + "并核对每一张表".repeat(200);
+  const steps = ["访谈五位用户", long, ...Array.from({ length: 10 }, (_, index) => `第 ${index + 3} 步 😀`)];
+  const input = (over: Partial<FragmentOffersInput["fragment"]>): FragmentOffersInput => ({ request_id: "plan-1", fragment: {
+    object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, granularity: "blocks",
+    targets: steps.map(text => ({ kind: "text_range", text })), ...over } });
+  assert.deepEqual(planSteps(input({})), steps, "all twelve steps, the long one whole");
+  const [breakdown] = prepareGoalsFragmentOffers(input({}), { cursor: () => 7 });
+  const proposal = breakdown!.input as { narrative: { main_path: string[] }; items: Array<{ kind: string; payload: { title?: string } }> };
+  assert.deepEqual(proposal.narrative.main_path, steps);
+  assert.deepEqual(proposal.items.filter(item => item.kind === "goal").map(item => item.payload.title), steps);
+  assert.ok(breakdown!.summary.includes(`“${long}”`), "the card names the long step whole");
+  const done = "完成 😀\n" + "收尾".repeat(500);
+  const progress = prepareGoalsFragmentOffers(input({ granularity: "block", belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "G-1", title: "提升留存" },
+    targets: [{ kind: "block", role: "task", text: done }] }), { cursor: () => 7 }).find(offer => offer.offer_id === "progress")!;
+  assert.equal((progress.input as { summary: string }).summary, `完成：${done}`);
 });

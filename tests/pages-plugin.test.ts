@@ -188,6 +188,7 @@ import {
   unwrapColumns,
 } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { pagesFocusPlugin, readPagesFocus } from "../plugins/native/pages/dist/focus.js";
 import { highlightRanges } from "@molis-ai/molis-work-plugin-pages/code-highlight";
 import { Fragment, Slice, type Node as PmNode } from "prosemirror-model";
 import { EditorState, NodeSelection, TextSelection, type Command } from "prosemirror-state";
@@ -808,7 +809,7 @@ test("文档按项目隔离，缺项目拒绝，跨项目找不到", async () =>
     const pageB = other.create({ title: "项目乙" });
     assert.deepEqual(store.list().map((item) => item.title), ["项目甲"]);
     assert.deepEqual(other.list().map((item) => item.title), ["项目乙"]);
-    assert.throws(() => other.get(pageA.id));
+    assert.throws(() => other.get(pageA.id), { code: "pages.not_found" });
     // The project a caller works in is the bound one: it reads its own page and gets the other project's page as missing.
     const { actions } = pagesTestPorts(store, PROJECT);
     assert.deepEqual((await actions.invoke(pagesActions.list, {})).items.map((item) => item.title), ["项目甲"]);
@@ -838,7 +839,7 @@ test("文件夹删了之后文档回到未分类，收藏和模板会落库", as
     const after = store.get(created.id);
     assert.equal(after.folder_id, "");
     assert.equal(after.starred, true);
-    assert.throws(() => store.create({ template_id: "no-such" }));
+    assert.throws(() => store.create({ template_id: "no-such" }), { code: "pages.invalid" });
     const templateIds = [
       "meeting-notes", "weekly-report", "project-plan", "prd", "sprint-retro",
       "user-interview", "okr", "postmortem", "tech-design", "competitor",
@@ -3036,19 +3037,18 @@ test("空行粘贴网址变成书签，选中的字只加链接", () => {
   assert.equal(dom[1].href, undefined);
 });
 
-test("书签名称只留一行，地址不动", () => {
-  assert.equal(safePagesBookmarkTitle("  文档\n名  "), "文档 名");
+test("书签名称照原样保留，只去掉首尾空白，地址不动", () => {
+  assert.equal(safePagesBookmarkTitle("  文档\n名  "), "文档\n名");
   assert.equal(safePagesBookmarkTitle(""), "");
-  assert.equal(safePagesBookmarkTitle("甲".repeat(140)).length, 120);
 
   const href = "https://www.molis.ai/docs";
   const bookmark = pagesSchema.nodes.bookmark.create({ href, title: "molis.ai" });
   const doc = pagesSchema.node("doc", null, [bookmark]);
   const state = EditorState.create({ schema: pagesSchema, doc });
   const named = state.apply(setBookmarkTitle(state, 0, "  文档\n名  ")!);
-  assert.equal(named.doc.child(0).attrs.title, "文档 名");
+  assert.equal(named.doc.child(0).attrs.title, "文档\n名");
   assert.equal(named.doc.child(0).attrs.href, href);
-  assert.ok(setBookmarkTitle(named, 0, "文档 名") === null);
+  assert.ok(setBookmarkTitle(named, 0, "文档\n名") === null);
   assert.ok(setBookmarkTitle(named, 2, "丙") === null);
   const cleared = named.apply(setBookmarkTitle(named, 0, "   ")!);
   assert.equal(cleared.doc.child(0).attrs.title, "");
@@ -3058,7 +3058,7 @@ test("书签名称只留一行，地址不动", () => {
   assert.equal(rendered[0], "a");
   assert.equal(rendered[1].href, href);
   assert.equal(rendered[2][0], "strong");
-  assert.equal(rendered[2][1], "文档 名");
+  assert.equal(rendered[2][1], "文档\n名");
   const fallback = pagesSchema.nodes.bookmark.spec.toDOM?.(cleared.doc.child(0)) as [string, Record<string, string>, [string, string]];
   assert.equal(fallback[2][1], "molis.ai");
 });
@@ -3399,22 +3399,21 @@ test("图片宽度只收像素，拉到整行就恢复满宽", () => {
   assert.equal(guarded[1].style, undefined);
 });
 
-test("图片说明只留一行，地址和宽度不动", () => {
+test("图片说明照原样保留，只去掉首尾空白，地址和宽度不动", () => {
   assert.equal(safePagesImageCaption("  封面说明  "), "封面说明");
-  assert.equal(safePagesImageCaption("甲\n乙"), "甲 乙");
+  assert.equal(safePagesImageCaption("甲\n乙"), "甲\n乙");
   assert.equal(safePagesImageCaption(""), "");
-  assert.equal(safePagesImageCaption("甲".repeat(220)).length, 200);
 
   const png = "data:image/png;base64,iVBORw0KGgo=";
   const image = pagesSchema.nodes.image.create({ src: png, alt: "封面", width: 480 });
   const doc = pagesSchema.node("doc", null, [image]);
   const state = EditorState.create({ schema: pagesSchema, doc });
   const noted = state.apply(setImageCaption(state, 0, "  甲\n乙  ")!);
-  assert.equal(noted.doc.child(0).attrs.caption, "甲 乙");
+  assert.equal(noted.doc.child(0).attrs.caption, "甲\n乙");
   assert.equal(noted.doc.child(0).attrs.src, png);
   assert.equal(noted.doc.child(0).attrs.alt, "封面");
   assert.equal(noted.doc.child(0).attrs.width, 480);
-  assert.ok(setImageCaption(noted, 0, "甲 乙") === null);
+  assert.ok(setImageCaption(noted, 0, "甲\n乙") === null);
   assert.ok(setImageCaption(noted, 2, "丙") === null);
 
   const rendered = pagesSchema.nodes.image.spec.toDOM?.(noted.doc.child(0)) as [string, Record<string, string>, [string, Record<string, string>], [string, Record<string, string>, string]];
@@ -3423,7 +3422,7 @@ test("图片说明只留一行，地址和宽度不动", () => {
   assert.equal(rendered[2][0], "img");
   assert.equal(rendered[2][1].style, "width: 480px");
   assert.equal(rendered[3][0], "figcaption");
-  assert.equal(rendered[3][2], "甲 乙");
+  assert.equal(rendered[3][2], "甲\n乙");
 
   const rule = pagesSchema.nodes.image.spec.parseDOM?.find((item) => item.tag === "figure[data-pages-image]");
   const parsed = rule?.getAttrs?.({
@@ -3442,7 +3441,7 @@ test("图片说明只留一行，地址和宽度不动", () => {
       return null;
     },
   } as unknown as HTMLElement) as { caption: string; width: number; src: string };
-  assert.equal(parsed.caption, "甲 乙");
+  assert.equal(parsed.caption, "甲\n乙");
   assert.equal(parsed.width, 480);
   assert.equal(parsed.src, png);
 });
@@ -5452,27 +5451,39 @@ test("B2 P2: pages.ai keeps its paid candidate when the person edits the documen
   });
 });
 
-test("RAC-1980 a picture caption is cut at 200 UTF-16 units on a whole character, never between the two units of one", () => {
-  const wide = (count: number) => "🟢".repeat(count); // one character, two UTF-16 units
-  assert.equal(safePagesImageCaption("a".repeat(199) + wide(1) + "tail"), "a".repeat(199), "unit 200 is the first half of a character: the half is not kept");
-  assert.equal(safePagesImageCaption("a".repeat(198) + wide(1) + "tail"), "a".repeat(198) + wide(1), "a character that ends exactly at unit 200 is kept");
-  assert.equal(safePagesImageCaption("a" + wide(101)), "a" + wide(99), "after one plain character 99 whole wide characters fit in 200 units");
+test("the focus hands over every selected block whole, and the heading above it whole, however long", () => {
+  const heading = "标题 " + "🟢".repeat(300);
+  const texts = Array.from({ length: 12 }, (_, index) => `第 ${index} 段  ${"😀很长".repeat(1500)} 结尾`);
+  const doc = pagesSchema.node("doc", null, [pagesSchema.node("heading", { level: 2 }, pagesSchema.text(heading)),
+    ...texts.map(text => pagesSchema.node("paragraph", null, pagesSchema.text(text)))]);
+  const state = EditorState.create({ doc, plugins: [pagesFocusPlugin()] });
+  const start = doc.child(0).nodeSize + 1;
+  const blocks = readPagesFocus(state.apply(state.tr.setSelection(TextSelection.create(doc, start, doc.content.size - 1))))!;
+  assert.equal(blocks.granularity, "blocks");
+  assert.deepEqual(blocks.targets.map(target => target.text), texts, "all twelve blocks, each whole");
+  assert.deepEqual(blocks.surroundings.heading_path, [heading]);
+  const one = readPagesFocus(state.apply(state.tr.setSelection(TextSelection.create(doc, start, start + texts[0]!.length))))!;
+  assert.deepEqual(one.targets.map(target => target.text), [texts[0]], "one long selection, whole");
 });
 
-test("RAC-1980 a bookmark name is cut at 120 UTF-16 units on a whole character, never between the two units of one", () => {
-  const wide = (count: number) => "🟢".repeat(count); // one character, two UTF-16 units
-  assert.equal(safePagesBookmarkTitle("a".repeat(119) + wide(1) + "tail"), "a".repeat(119), "unit 120 is the first half of a character: the half is not kept");
-  assert.equal(safePagesBookmarkTitle("a".repeat(118) + wide(1) + "tail"), "a".repeat(118) + wide(1), "a character that ends exactly at unit 120 is kept");
-  assert.equal(safePagesBookmarkTitle("a" + wide(61)), "a" + wide(59), "after one plain character 59 whole wide characters fit in 120 units");
+test("pages.ai hands the model the whole text, far past any old limit, emoji and line breaks included", async () => {
+  await withHome(async (home) => {
+    const store = openPagesStore(home, PROJECT);
+    const page = store.create({ title: "长选区" });
+    const sent: string[] = [];
+    const { actions } = pagesTestPorts(store, PROJECT, { completeText: async (prompt) => { sent.push(typeof prompt === "string" ? prompt : prompt.data); return "要点"; } });
+    const long = `第一段  两个空格\n\n${"😀很长".repeat(70_000)}\n最后一行`;
+    await actions.invoke(pagesActions.ai, { id: page.id, command: "summarize", text: long });
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0]!.includes(JSON.stringify({ text: long })), "the whole selection is in the prompt");
+    store.close();
+  });
 });
 
-test("RAC-1984 a picture caption or a bookmark name that fits, or that the limit cuts between two characters, is kept as it was", () => {
-  const wide = (count: number) => "🟢".repeat(count);
-  assert.equal(safePagesImageCaption(wide(100)), wide(100), "100 wide characters are exactly 200 units");
-  assert.equal(safePagesImageCaption(wide(101)), wide(100), "the 101st is dropped whole");
-  assert.equal(safePagesBookmarkTitle(wide(60)), wide(60), "60 wide characters are exactly 120 units");
-  assert.equal(safePagesBookmarkTitle(wide(61)), wide(60), "the 61st is dropped whole");
-  assert.equal(safePagesImageCaption("  封面说明\n第二行  "), "封面说明 第二行", "line breaks and the edges are handled as before");
-  assert.equal(safePagesImageCaption("甲".repeat(220)), "甲".repeat(200));
-  assert.equal(safePagesBookmarkTitle("甲".repeat(140)), "甲".repeat(120));
+test("RAC-1980 a picture caption and a bookmark name are kept whole however long, emoji and spacing included", () => {
+  const long = `开头  两个空格 ${"🟢甲".repeat(3000)}\n第二行 结尾`;
+  assert.equal(safePagesImageCaption("  " + long + "\n"), long);
+  assert.equal(safePagesBookmarkTitle("\t" + long + "  "), long);
+  const image = pagesSchema.nodes.image.create({ src: "https://example.com/a.png", caption: long });
+  assert.equal(safePagesImageCaption(image.attrs.caption), long, "the stored caption reads back whole");
 });

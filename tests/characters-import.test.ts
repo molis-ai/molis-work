@@ -31,7 +31,7 @@ test("discovery snapshots preserve original rules, resource paths and binary con
   assert.equal(candidate.snapshot.skills[0]!.incomplete, undefined, "scripts make it native-only, but every resource was read");
   assert.deepEqual(candidate.snapshot.skills[0]!.files.find(file => file.path === "assets/sample.bin"), { path: "assets/sample.bin", encoding: "base64", content: "AP8C" });
   assert.equal(candidate.snapshot.skills[0]!.files.find(file => file.path === "references/rules.md")!.content, "保留换行\n第二行\n");
-  assert.throws(() => readFileSync(join(home, "must-not-exist")));
+  assert.throws(() => readFileSync(join(home, "must-not-exist")), { code: "ENOENT" });
   put(join(root, "AGENTS.md"), "Changed after preview");
   candidate.snapshot.rules[0]!.content = "browser mutation";
   assert.equal(discover.get(candidate.candidate_id)!.rules[0]!.content, rule);
@@ -96,10 +96,10 @@ test("manual directories, credentials, traversal, symlink escapes and oversize f
   assert.equal(candidate.snapshot.skills[0]!.incomplete, true, "the scan marks the package whose resources it left out");
   assert.ok(candidate.warnings.some(warning => warning.includes(".env"))); assert.ok(candidate.warnings.some(warning => warning.includes("leak.txt")));
   assert.ok(candidate.warnings.some(warning => warning.includes("too-big")));
-  assert.throws(() => discover.discover({ config_root: root })); assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }));
+  assert.throws(() => discover.discover({ config_root: root }), { code: "characters.invalid" }); assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }), { code: "characters.invalid" });
   const snapshot = candidate.snapshot;
   for (const path of ["../outside", "/absolute", "foo/../../outside", "C:\\secret", "foo//bar"]) {
-    assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, skills: [{ ...snapshot.skills[0], files: [{ path, encoding: "utf8", content: "malicious" }] }] }));
+    assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, skills: [{ ...snapshot.skills[0], files: [{ path, encoding: "utf8", content: "malicious" }] }] }), { message: /安全的相对路径/ });
   }
 });
 

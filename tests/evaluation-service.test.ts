@@ -110,9 +110,18 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     handlers: obsBound.handlers,
   });
 
+  // Which observation actions evaluation called, so a test can see how many reads a sample costs.
+  const invoked: string[] = [];
+  const countingClient = new Proxy(service, {
+    get: (target, key) => {
+      if (key === "invoke") return (...args: Parameters<ActionService["invoke"]>) => (invoked.push(args[1].capability_id), target.invoke(...args));
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
   const evaluation = new EvaluationService({
     home,
-    clientFor: () => service,
+    clientFor: () => countingClient,
     runInReplayScope: (fn, replayId) => withObservationSource("replay", fn, replayId),
     now: () => currentNow,
   });
@@ -139,6 +148,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     evaluation,
     service: typedActionClient(service),
     reportShell,
+    invoked,
     user: bindActionClient(service, person),
     setNow: (iso: string) => {
       currentNow = new Date(iso);
@@ -1091,6 +1101,7 @@ test("PWA-51 OCL-14: evaluation reads a work larger than the 500-record page ins
       occurred_at: new Date(Date.parse("2026-11-15T08:00:00.000Z") + (batch * 100 + index) * 1000).toISOString(),
       work: { work_ref: "work-bulk" },
       detail: { ordinal: batch * 100 + index },
+      evidence: [{ role: "output", ref: { kind: "content" as const, media_type: "text/plain", text: `row ${batch * 100 + index}` } }],
     }));
     await fx.service.invoke(pluginCaller("pages", "p1"), observationActions.report, { facts });
   }
@@ -1119,6 +1130,10 @@ test("PWA-51 OCL-14: evaluation reads a work larger than the 500-record page ins
   const run = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "large-work-over-page" });
   assert.equal(run.observed_conditions.record_count, 600);
   assert.equal(run.effective_verdict, "passed");
+  // BL-evaluation-read-cost: the evidence of 600 records is read in pages of 100, not one call per record.
+  const evidenceReads = fx.invoked.filter(id => id.startsWith("observation.evidence."));
+  assert.deepEqual([...new Set(evidenceReads)], ["observation.evidence.list"]);
+  assert.equal(evidenceReads.length, 6);
 });
 
 test("PWA-53 OCL-13: a simulated run excludes real records by default", async (t) => {

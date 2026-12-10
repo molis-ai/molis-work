@@ -1,4 +1,4 @@
-import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "./refresh.js";
+import { NEXT_CURSOR_SCHEMA, OMITTED_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "./refresh.js";
 import { inputSchemaFor } from "./action-input.js";
 import type { ActionSubject } from "./action-subject.js";
 import { actionDotPathValue } from "./action-undo.js";
@@ -50,6 +50,11 @@ export interface ActionSubjectContext {
   project_id?: string | null;
   /** Opaque continuation for the same object revision, or null when the available content is complete. */
   next_cursor: string | null;
+  /**
+   * The page shape's `omitted` for text: with `truncated`, how many Unicode code points (the unit `page_size` counts) the owner
+   * left out that no `next_cursor` returns. Absent when nothing was left out that way.
+   */
+  omitted?: number;
 }
 export interface SubjectContextRequest extends PageRequest { subject_id: string }
 const id = { type: "string", minLength: 1 } as const;
@@ -57,7 +62,7 @@ export const ACTION_SUBJECT_SCHEMA = { type: "object", properties: { kind: id, i
 export const SUBJECT_CONTEXT_INPUT_SCHEMA = { type: "object", properties: { subject_id: id, ...PAGE_REQUEST_PROPERTIES }, required: ["subject_id"] } as const;
 const required = { subject: ACTION_SUBJECT_SCHEMA, revision: id, title: { type: "string" }, content: { type: "string" },
   truncated: { type: "boolean" }, next_cursor: NEXT_CURSOR_SCHEMA };
-const properties = { ...required, attached_to: { type: "array", items: ACTION_SUBJECT_SCHEMA } };
+const properties = { ...required, attached_to: { type: "array", items: ACTION_SUBJECT_SCHEMA }, omitted: OMITTED_SCHEMA };
 const open = { type: "object", properties: { surface: { ...id, pattern: "^[a-zA-Z0-9_.-]+$" }, id }, required: ["surface", "id"] };
 const belongsTo = { type: ["string", "null"], maxLength: 120 };
 export const SUBJECT_CONTEXT_OUTPUT_SCHEMA = { type: "object", properties: { ...properties, open, project_id: belongsTo }, required: Object.keys(required) };

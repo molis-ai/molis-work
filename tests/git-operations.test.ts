@@ -240,7 +240,7 @@ for (const changed of ["url", "pushurl", "added-pushurl", "rewrite"] as const) {
     await assert.rejects(prepared.execute(), /审查期间变化/);
     assert.equal((await f.bare(f.a, "count-objects", "-v")).stdout, beforeA);
     assert.equal((await f.bare(f.b, "count-objects", "-v")).stdout, beforeB);
-    await assert.rejects(f.bare(f.a, "show-ref")); await assert.rejects(f.bare(f.b, "show-ref"));
+    await assert.rejects(f.bare(f.a, "show-ref"), { code: 1 }); await assert.rejects(f.bare(f.b, "show-ref"), { code: 1 });
   });
 }
 
@@ -270,7 +270,7 @@ test("W2-18-GIT-TARGET-03 a resolved URL is not accidentally expanded a second t
   const push = await prepareGitOperation(f.workspace, summary.revision, { action: "push", remote: "origin", set_upstream: false });
   await push.execute();
   assert.equal((await f.bare(f.a, "rev-parse", "refs/heads/main")).stdout.trim(), summary.head_commit);
-  await assert.rejects(f.bare(f.b, "show-ref"));
+  await assert.rejects(f.bare(f.b, "show-ref"), { code: 1 });
   assert.equal((await f.bare(f.b, "count-objects", "-v")).stdout.split("\n")[0], "count: 0");
 });
 
@@ -283,14 +283,14 @@ test("W2-18-GIT-TARGET-04 a partial multi-target push retains the delivered comm
   await assert.rejects(push.execute(), (error: unknown) => error instanceof Error && "code" in error
     && error.code === "EFFECT_RECONCILE_REQUIRED" && /结果未确认/.test(error.message));
   assert.equal((await f.bare(f.a, "rev-parse", "refs/heads/main")).stdout.trim(), summary.head_commit);
-  await assert.rejects(f.bare(f.b, "show-ref"));
+  await assert.rejects(f.bare(f.b, "show-ref"), { code: 1 });
 });
 
 async function conflictedRepository(t: import("node:test").TestContext) {
   const f = await isolatedRepository(t), file = path.join(f.root, "nested", "a.txt");
   await f.git("switch", "-q", "-c", "topic"); await writeFile(file, "topic\n"); await f.git("commit", "-qam", "topic");
   await f.git("switch", "-q", "main"); await writeFile(file, "main\n"); await f.git("commit", "-qam", "main");
-  await assert.rejects(f.git("merge", "topic"));
+  await assert.rejects(f.git("merge", "topic"), { code: 1 });
   const conflict = await readConflictFile(f.workspace, "nested/a.txt");
   const index = path.join(f.root, ".git", "index"), beforeIndex = await readFile(index);
   const prepared = await prepareGitOperation(f.workspace, conflict.revision, { action: "resolve", path: "nested/a.txt", content: "reviewed resolution\n" });

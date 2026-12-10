@@ -416,7 +416,7 @@ test("RAC-2636/2641/2643 packaged mixed registrations survive two projects, cold
     await control(a, "enable"); complete();
     await install(a, later("1.2.0", "1.1.0", 2, "新的默认做法"));
     complete(); assert.equal(bodyNow(), "新的默认做法");
-    await assert.rejects(install(a, later("1.3.0", "1.2.0", 3, "失败的新正文", true)));
+    await assert.rejects(install(a, later("1.3.0", "1.2.0", 3, "失败的新正文", true)), { code: "actions.execution_failed" });
     // SLIM-14 (Decision 70): no automatic rollback engine; a failed broken replacement registers no broken method.
     assert.equal(methods().length, 0, "a failed broken replacement exposes no broken method");
     await install(a, later("1.4.0", "1.3.0", 4, "新的默认做法"));

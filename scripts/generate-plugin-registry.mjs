@@ -3,10 +3,12 @@
 // resources and once for the platform, so the Host never takes what it decides from the workbench (W5-02 PR-B §3.0).
 //
 // Each plugin package under plugins/native/ that the workspace registry (scripts/workspace-packages.mjs) lists writes its
-// catalog entry in src/registration.ts, `export const registration: PluginRegistration = { … }`, and declares it in its
-// package.json: `exports["./registration"]` and `"molis-work": { "registration": "./registration" }`. The catalog file is
-// only the list of those entries: one import per package and the array both in code-point order by package name; the
-// platform's file is the same list under its own name. Neither is edited by hand: a new plugin writes its own
+// catalog entry in src/registration.ts as two exports: `registration: PluginRegistration` (its Manifest and the factory each partition
+// starts, nothing else) and `workbench: BuiltinPluginWorkbench` (its key inside a project, its stage contributions, frame stylesheet and
+// page client), and declares the file in its package.json: `exports["./registration"]` and `"molis-work": { "registration":
+// "./registration" }`. The catalog file is only the list of those entries, each the registration with its workbench entry beside it:
+// one import per package and the array both in code-point order by package name; the platform's file is the same list under its own
+// name. Neither is edited by hand: a new plugin writes its own
 // registration and this script lists it.
 // The packages that import those files depend on exactly the plugins they list (PG-069, W5-02 PR-C): this script also writes the
 // built-in plugin dependencies of apps/workbench/package.json, apps/local-host/package.json and the root package.json (the
@@ -23,9 +25,9 @@
 // What --check reads is syntax only, nothing of the repository is executed: a package under plugins/native/ with no
 // registration at all (W5-02-REG-02: deleting a plugin's registration and its package.json declaration together does not
 // drop it from the catalog unnoticed), a declared package without src/registration.ts (or the other way round), a
-// registration that is not an object literal, a key the contract (PluginRegistration and PluginWorkbenchRegistration in
-// packages/contracts/src/platform/plugin-registration.ts) does not have, at the top or in `workbench`, a spread, and a
-// literal `project_plugin_id` that is malformed or repeats. What it cannot see:
+// registration or workbench entry that is not an object literal, a key the contract (PluginRegistration, and PluginWorkbenchRegistration
+// with BuiltinPluginWorkbench, in packages/contracts/src/platform/plugin-registration.ts) does not have, a spread, a `package_name` that
+// is not the package's own, and a literal `project_plugin_id` that is malformed or repeats. What it cannot see:
 // an id given through a constant (most are) and a short id that names no plugin; the built catalog is checked for those
 // when it loads (apps/workbench/src/plugin-catalog.ts) and by tests/plugin-registry-generation.test.ts.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -54,7 +56,7 @@ const unwrap = (node) => {
   return node;
 };
 
-/** The member names of the two interfaces a registration is written against. */
+/** The member names of the interfaces a plugin's `registration` and `workbench` exports are written against. */
 export function contractKeys(snapshot) {
   const text = snapshot.read(REGISTRATION_CONTRACT);
   if (text === null) return { problems: [`${REGISTRATION_CONTRACT} does not exist`] };
@@ -62,9 +64,9 @@ export function contractKeys(snapshot) {
     const found = parse(REGISTRATION_CONTRACT, text).statements.find((statement) => ts.isInterfaceDeclaration(statement) && statement.name.text === name);
     return found ? new Set(found.members.map(keyOf).filter(Boolean)) : null;
   };
-  const top = members("PluginRegistration"), workbench = members("PluginWorkbenchRegistration");
-  if (!top || !workbench) return { problems: [`${REGISTRATION_CONTRACT} no longer declares PluginRegistration and PluginWorkbenchRegistration`] };
-  return { top, workbench, problems: [] };
+  const top = members("PluginRegistration"), shared = members("PluginWorkbenchRegistration"), own = members("BuiltinPluginWorkbench");
+  if (!top || !shared || !own) return { problems: [`${REGISTRATION_CONTRACT} no longer declares PluginRegistration, PluginWorkbenchRegistration and BuiltinPluginWorkbench`] };
+  return { top, workbench: new Set([...shared, ...own]), problems: [] };
 }
 
 /** The registry's built-in plugin packages, each with its registration source (or null) and what is wrong with its declaration. */
@@ -91,35 +93,44 @@ export function registeredPackages(snapshot, packages) {
   return { packages: result, problems };
 }
 
-/** One registration read as syntax: its literal `project_plugin_id` (or null), and what is wrong. */
+/** One registration file read as syntax: its `workbench` entry's literal `project_plugin_id` (or null), and what is wrong. */
 export function readRegistration(pkg, keys) {
   const problems = [], say = (problem) => problems.push(`${pkg.name}: ${pkg.file} ${problem}`);
   const tree = parse(pkg.file, pkg.source);
-  const declarations = tree.statements.filter(ts.isVariableStatement)
+  const exported = (name) => tree.statements.filter(ts.isVariableStatement)
     .filter((statement) => statement.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword))
     .flatMap((statement) => statement.declarationList.declarations.map((declaration) => ({ statement, declaration })))
-    .filter(({ declaration }) => ts.isIdentifier(declaration.name) && declaration.name.text === "registration");
-  if (declarations.length !== 1) { say("must export one `registration`"); return { id: null, problems }; }
-  const [{ statement, declaration }] = declarations, object = unwrap(declaration.initializer);
-  if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) say("must declare `registration` with const");
-  if (!object || !ts.isObjectLiteralExpression(object)) { say("must give `registration` an object literal"); return { id: null, problems }; }
-  const properties = (literal, allowed, where) => {
+    .filter(({ declaration }) => ts.isIdentifier(declaration.name) && declaration.name.text === name);
+  const literalOf = (name) => {
+    const declarations = exported(name);
+    if (declarations.length !== 1) { say(`must export one \`${name}\``); return null; }
+    const [{ statement, declaration }] = declarations, object = unwrap(declaration.initializer);
+    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) say(`must declare \`${name}\` with const`);
+    if (!object || !ts.isObjectLiteralExpression(object)) { say(`must give \`${name}\` an object literal`); return null; }
+    return object;
+  };
+  const properties = (literal, allowed, where, contract) => {
     const found = new Map();
     for (const property of literal.properties) {
       const key = keyOf(property);
       if (!key || !(ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property))) { say(`has ${where}a member that is not a plain property (${property.getText().slice(0, 40)})`); continue; }
-      if (!allowed.has(key)) say(`has ${where}key "${key}", which PluginRegistration${where ? "'s workbench" : ""} does not declare`);
+      if (!allowed.has(key)) say(`has ${where}key "${key}", which ${contract} does not declare`);
       if (found.has(key)) say(`repeats ${where}key "${key}"`);
       found.set(key, ts.isPropertyAssignment(property) ? unwrap(property.initializer) : property.name);
     }
     return found;
   };
-  const top = properties(object, keys.top, ""), workbench = top.get("workbench");
-  const inner = workbench && ts.isObjectLiteralExpression(workbench) ? properties(workbench, keys.workbench, "workbench ") : null;
-  if (!inner) say(`must give "workbench" an object literal`);
-  const idNode = top.get("project_plugin_id");
+  const registration = literalOf("registration");
+  if (registration) {
+    // The factory is bundled from this package (scripts/build-builtin-plugins.mjs), so the name it gives is its own, written out.
+    const packageName = properties(registration, keys.top, "", "PluginRegistration").get("package_name");
+    if (!packageName || !ts.isStringLiteralLike(packageName) || packageName.text !== pkg.name) say(`must give "package_name" as its own package name, ${JSON.stringify(pkg.name)}`);
+  }
+  const workbench = literalOf("workbench");
+  if (!workbench) return { id: null, problems };
+  const idNode = properties(workbench, keys.workbench, "workbench ", "BuiltinPluginWorkbench").get("project_plugin_id");
   let id = null;
-  if (!idNode) say(`has no "project_plugin_id"`);
+  if (!idNode) say(`has no "project_plugin_id" in its workbench entry`);
   else if (ts.isStringLiteralLike(idNode)) {
     id = idNode.text;
     if (!SHORT_ID.test(id)) say(`gives "project_plugin_id" "${id}", which is not a short id (${SHORT_ID})`);
@@ -127,7 +138,8 @@ export function readRegistration(pkg, keys) {
   return { id, problems };
 }
 
-const aliasOf = (dir) => dir.replace(/-([a-z0-9])/g, (_, letter) => letter.toUpperCase()) + "Registration";
+const camelOf = (dir) => dir.replace(/-([a-z0-9])/g, (_, letter) => letter.toUpperCase());
+const aliasOf = (dir) => `${camelOf(dir)}Registration`, workbenchAliasOf = (dir) => `${camelOf(dir)}Workbench`;
 
 /** The catalog file's text for registrations already read; imports and entries sorted deterministically by package name. */
 export function generateCatalog(entries) {
@@ -138,22 +150,22 @@ export function generateCatalog(entries) {
 /** The platform's file: the same list, which apps/local-host/src/plugin-registry.ts derives the platform's facts from. */
 export function generatePlatformRegistry(entries) {
   return generatedList(entries, "PLATFORM_PLUGIN_REGISTRATIONS",
-    "/** Every plugin this build ships, sorted by package name, as the platform reads them (apps/local-host/src/plugin-registry.ts). */", true);
+    "/** Every plugin this build ships, sorted by package name, as the platform reads them (apps/local-host/src/plugin-registry.ts). */");
 }
 
-function generatedList(entries, name, doc, platform = false) {
+function generatedList(entries, name, doc) {
   const sorted = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const imports = sorted.map((entry) => `import { registration as ${aliasOf(entry.dir)} } from "${entry.name}/registration";`);
-  const items = sorted.map((entry) => platform
-    ? `  { ...${aliasOf(entry.dir)}, package_name: ${JSON.stringify(entry.name)} },` : `  ${aliasOf(entry.dir)},`);
+  const imports = sorted.map((entry) => `import { registration as ${aliasOf(entry.dir)}, workbench as ${workbenchAliasOf(entry.dir)} } from "${entry.name}/registration";`);
+  // An entry is the plugin's registration with its own workbench entry beside it, and the key that entry gives.
+  const items = sorted.map((entry) => `  { ...${aliasOf(entry.dir)}, project_plugin_id: ${workbenchAliasOf(entry.dir)}.project_plugin_id, workbench: ${workbenchAliasOf(entry.dir)} },`);
   return [
     "// Generated by `node scripts/generate-plugin-registry.mjs` from each built-in plugin's src/registration.ts (W5-02). Do not",
     "// edit: change the plugin's own registration and regenerate; `pnpm health:check` fails while this file is out of date.",
-    `import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";`,
+    `import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";`,
     ...imports,
     "",
     doc,
-    `export const ${name}: readonly ${platform ? "(PluginRegistration & { readonly package_name: string })" : "PluginRegistration"}[] = [`,
+    `export const ${name}: readonly BuiltinPluginEntry[] = [`,
     ...items,
     "];",
     "",

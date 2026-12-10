@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, type ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readSessionSourceFailure, sessionSourceFailure, type AdapterHistoryInput, type AdapterReadOutput, type SessionDirectoryEntry, type SessionsPorts } from "../ports.js";
 
 const FILE_DISCOVERY_CURSOR = /^(0|[1-9]\d*):(0|[1-9]\d*)$/u;
@@ -96,11 +96,11 @@ export function normalizeIsoTimestamp(value: unknown, fallbackMs?: number): stri
   return null;
 }
 
+/** A session's title as the tool wrote it (often the person's first message): kept whole, only the outer blank trimmed (decision 91). */
 export function normalizeTitle(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const collapsed = redactSecrets(value).replace(/\s+/gu, " ").trim();
-  if (!collapsed) return null;
-  return cutCharacters(collapsed, 200);
+  // C-02: secrets become placeholders in the index's copy; the original stays in the tool's own files.
+  return redactSecrets(value).trim() || null;
 }
 
 export function buildCliResumeTarget(tool: ExternalToolEntry, nativeId: string): { kind: "command"; label: string } | null {
@@ -132,7 +132,8 @@ export function makeEntry(input: {
   truncated?: boolean;
   step?: ExternalSessionEntry["step"];
 }): ExternalSessionEntry {
-  const cut = truncateEntryText(input.text);
+  // What the person said is theirs and is read whole (decision 91); the tool's and model's text keeps the per-entry byte bound.
+  const cut = input.role === "you" ? { text: input.text, truncated: false } : truncateEntryText(input.text);
   return {
     position: input.position,
     role: input.role,

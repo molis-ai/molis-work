@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assignSlots, defaultSlotCapacity, releaseHolder, slotCapacity, slotState, slotWanted } from "../scripts/machine-slot.mjs";
+import { assignSlots, defaultSlotCapacity, memoryUnderPressure, releaseHolder, slotCapacity, slotLimit, slotState, slotWanted } from "../scripts/machine-slot.mjs";
 
 const tool = fileURLToPath(new URL("../scripts/machine-slot.mjs", import.meta.url));
 const scratch: string[] = [];
 const directory = () => { const made = mkdtempSync(path.join(tmpdir(), "molis-machine-slot-")); scratch.push(made); return made; };
 after(() => { for (const made of scratch) rmSync(made, { recursive: true, force: true }); });
-// Pin MOLIS_WORK_SLOTS=1 for single-slot FIFO tests; defaultSlotCapacity() scales to 2..3 on multi-core hosts (Decision 85).
+// Pin MOLIS_WORK_SLOTS=1 for single-slot FIFO tests; defaultSlotCapacity() is sized from the host (2..6).
 const environment = (slots: string, capacity = "1") => ({ ...process.env, MOLIS_WORK_SLOT: "on", MOLIS_WORK_SLOT_DIR: slots, MOLIS_WORK_SLOT_HELD: "", MOLIS_WORK_SLOTS: capacity });
 
 const waitFor = async (ready: () => boolean) => {
@@ -325,16 +325,36 @@ test("SLOT-05: one checkout never holds two slots; its next job waits without ho
   }
 });
 
-test("D85: defaultSlotCapacity scales to 2..3 slots when MOLIS_WORK_SLOTS and capacity file are unset", () => {
+test("defaultSlotCapacity: one slot per 2 cores and per 4 GB, whichever is fewer, within 2..6", () => {
+  const GB = 1024 ** 3;
+  assert.equal(defaultSlotCapacity({ cores: 10, memory: 16 * GB }), 4);
+  assert.equal(defaultSlotCapacity({ cores: 4, memory: 8 * GB }), 2);
+  assert.equal(defaultSlotCapacity({ cores: 16, memory: 16 * GB }), 4, "memory limits a many-core machine");
+  assert.equal(defaultSlotCapacity({ cores: 6, memory: 64 * GB }), 3, "cores limit a large-memory machine");
+  assert.equal(defaultSlotCapacity({ cores: 2, memory: 4 * GB }), 2);
+  assert.equal(defaultSlotCapacity({ cores: 64, memory: 256 * GB }), 6);
+});
+
+test("slotLimit: the sized default drops to 2 under memory pressure; MOLIS_WORK_SLOTS and the capacity file are taken as they are", () => {
   const fresh = directory();
-  const saved = process.env.MOLIS_WORK_SLOTS;
+  const saved = { slots: process.env.MOLIS_WORK_SLOTS, pressure: process.env.MOLIS_WORK_SLOT_PRESSURE };
+  const restore = (name: string, value: string | undefined) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
   delete process.env.MOLIS_WORK_SLOTS;
   try {
-    const cap = defaultSlotCapacity();
-    assert.ok(cap >= 2 && cap <= 3, `expected default capacity in 2..3, got ${cap}`);
-    assert.equal(slotCapacity(fresh), cap);
+    process.env.MOLIS_WORK_SLOT_PRESSURE = "normal";
+    assert.equal(memoryUnderPressure(), false);
+    assert.equal(slotCapacity(fresh), defaultSlotCapacity());
+    process.env.MOLIS_WORK_SLOT_PRESSURE = "high";
+    assert.equal(memoryUnderPressure(), true);
+    assert.equal(slotCapacity(fresh), Math.min(2, defaultSlotCapacity()));
+    if (defaultSlotCapacity() > 2) assert.match(slotLimit(fresh).source, /memory pressure/);
+    writeFileSync(path.join(fresh, "capacity"), "5\n");
+    assert.deepEqual(slotLimit(fresh), { capacity: 5, source: "capacity file" });
+    process.env.MOLIS_WORK_SLOTS = "3";
+    assert.deepEqual(slotLimit(fresh), { capacity: 3, source: "MOLIS_WORK_SLOTS" });
   } finally {
-    if (saved !== undefined) process.env.MOLIS_WORK_SLOTS = saved;
+    restore("MOLIS_WORK_SLOTS", saved.slots);
+    restore("MOLIS_WORK_SLOT_PRESSURE", saved.pressure);
   }
 });
 
@@ -344,7 +364,8 @@ test("SLOT-05: a ticket from the one-slot script takes only slot 0, and only fro
   const picked = (given: Map<number, { index: number }>) => Object.fromEntries([...given].map(([pid, chosen]) => [pid, chosen.index]));
   assert.deepEqual(picked(assignSlots({ capacity: 3, slots: [slot(0, { cwd: "/a", checkout: "/a" }), slot(1), slot(2)], waiting: [waiter(1, "/b"), waiter(2, "/c", true)] })), { 2: 2 });
   assert.deepEqual(picked(assignSlots({ capacity: 3, slots: [slot(0), slot(1), slot(2)], waiting: [waiter(1, "/b"), waiter(2, "/c", true), waiter(3, "/d", true)] })), { 1: 0, 2: 2, 3: 1 });
-  assert.deepEqual(picked(assignSlots({ capacity: 1, slots: [slot(0), slot(1, { cwd: "/a", checkout: "/a" })], waiting: [waiter(1, "/a", true), waiter(2, "/b", true)] })), { 2: 0 }, "a slot beyond a lowered capacity is never handed out, but its holder's checkout stays busy");
+  assert.deepEqual(picked(assignSlots({ capacity: 1, slots: [slot(0), slot(1, { cwd: "/a", checkout: "/a" })], waiting: [waiter(1, "/a", true), waiter(2, "/b", true)] })), {}, "a lowered capacity counts the holder of a slot beyond it, so nobody starts");
+  assert.deepEqual(picked(assignSlots({ capacity: 2, slots: [slot(0), slot(1), slot(2, { cwd: "/a", checkout: "/a" }), slot(3)], waiting: [waiter(1, "/b", true), waiter(2, "/c", true)] })), { 1: 1 }, "capacity 2 with one holder starts one more, on a slot below the capacity");
 });
 
 test("SLOT-04 usage: an unknown slot or a missing command is exit 2", () => {

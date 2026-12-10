@@ -842,27 +842,29 @@ test("a capability picked with “/” reaches the round as its exact identity i
   } finally { await f.close(); }
 });
 
-test("today's usage comes from the runtime's own receipts; once the person's daily cap is reached a new round does not start, and says why", { timeout: 60_000 }, async t => {
-  const f = await fixture(t, [() => reply(undefined, "好的。"), () => reply(undefined, "再次好的。")]);
+test("new rounds keep running and add their receipts to today's and the work's usage", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, [() => reply(undefined, "收到。"), () => reply(undefined, "已接续。")]);
   try {
-    const sent = await f.service.send({ text: "说一句话", request_id: "req-00000031" }, { project_ref: f.project });
-    await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "first round");
-    const usage = await f.service.budget.usage();
-    assert.deepEqual([usage.today.rounds, usage.today.input > 0, usage.today.output > 0, usage.daily_tokens], [1, true, true, null]);
-    const setCap = (value: number) => f.store.preferences.transaction({ actor_id: "web-user", project_id: null, owner_id: "system.assistant-settings" },
-      tx => tx.writeChange({ key: "assistant.daily_tokens", layer: "personal", change: { set: value } }));
-    assert.throws(() => setCap(10), /至少 1000/);
-    setCap(5000);
-    assert.equal((await f.service.budget.usage()).daily_tokens, 5000);
-    // A cap below what was already used today (set directly, as if the rounds had been long ones).
-    f.store.setSetting("web-user", "daily_tokens", String(usage.today.input + usage.today.output));
-    await assert.rejects(f.service.send({ work_id: sent.work.work_id, text: "再说一句", request_id: "req-00000032" }, {}),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.budget" && error.kind === "invalid" && /达到你设的每日上限/.test(error.message));
-    assert.equal((await f.service.read(sent.work.work_id)).rounds.length, 1, "nothing started; what ran stays");
-    setCap(0);
-    assert.equal((await f.service.budget.usage()).daily_tokens, null);
-    const again = await f.service.send({ work_id: sent.work.work_id, text: "再说一句", request_id: "req-00000033" }, {});
-    assert.equal(again.outcome, "started", "no cap, no stop");
+    const sent = await f.service.send({ text: "开始整理", request_id: "usage-first-round" }, { project_ref: f.project });
+    const finished = async () => {
+      const view = await f.service.read(sent.work.work_id);
+      return view.work.state === "completed" ? view : undefined;
+    };
+    const first = await until(finished, "first receipt");
+    assert.ok(first.usage && first.usage.tokens > 0);
+    const prior = { work_id: sent.work.work_id, run_id: "earlier-receipt", ended_at: new Date().toISOString(), input: 2_500_000, output: 0, cached: null, complete: true };
+    f.store.usage.record("web-user", prior);
+    const before = await f.service.usage.today();
+    const again = await f.service.send({ work_id: sent.work.work_id, text: "接着整理", request_id: "usage-next-round" }, {});
+    assert.equal(again.outcome, "started");
+    const next = await until(finished, "next receipt");
+    const receipt = next.rounds.at(-1)?.usage;
+    assert.ok(receipt && next.usage);
+    assert.equal(next.usage.tokens, first.usage.tokens + prior.input + receipt.tokens.input + receipt.tokens.output);
+    const today = await f.service.usage.today();
+    assert.equal(today.input, before.input + receipt.tokens.input);
+    assert.equal(today.output, before.output + receipt.tokens.output);
+    assert.deepEqual(await f.service.usage.today(), today, "reading the receipts again adds nothing");
   } finally { await f.close(); }
 });
 

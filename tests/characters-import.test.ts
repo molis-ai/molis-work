@@ -97,6 +97,9 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
   assert.deepEqual(candidate.snapshot.skills[0]!.files.map(file => file.path), ["SKILL.md"]);
   assert.equal(candidate.snapshot.skills[0]!.compatibility, "native-only");
   assert.equal(candidate.snapshot.skills[0]!.incomplete, true, "the scan marks the package whose resources it left out");
+  // Credentials and dependencies are packaging exclusions (#2956): left out on purpose, not reported as a missing resource.
+  assert.equal(JSON.stringify(candidate.snapshot).includes("PRIVATE"), false); assert.equal(JSON.stringify(candidate.snapshot).includes("DEPENDENCY"), false);
+  assert.equal(candidate.warnings.some(warning => warning.includes(".env") || warning.includes("node_modules")), false);
   assert.ok(candidate.warnings.some(warning => warning.includes("leak.txt")));
   assert.ok(candidate.warnings.some(warning => warning.includes("too-big")));
   assert.throws(() => discover.discover({ config_root: root }), { code: "characters.invalid" }); assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }), { code: "characters.invalid" });

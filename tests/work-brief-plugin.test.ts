@@ -1058,6 +1058,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     cancelAnimationFrame: clearTimeout,
     queueMicrotask,
     structuredClone,
+    crypto: globalThis.crypto,
     performance,
     navigator: { onLine: true },
     setTimeout,

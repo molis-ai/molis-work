@@ -13,7 +13,8 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
-import { codingSessionTitleReply, isWorkTitle, WORK_TITLE } from "./work-title.js";
+import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./coding-session-title.js";
+import { isWorkTitle, WORK_TITLE } from "./work-title.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 export type CodingProviderRequest = { system?: string | Array<{ type: string; text?: string }>; messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
@@ -57,8 +58,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       providerRequests.push(body);
       const payload = JSON.parse(body) as CodingProviderRequest;
       // Naming a new Coding session is a separate draft. Keep that response out of the scripted turns of its running task.
-      const codingTitle = codingSessionTitleReply(JSON.stringify(payload.system ?? ""));
-      const result = codingTitle ? cogniaModelResponse(codingTitle)
+      const result = isCodingSessionTitle(JSON.stringify(payload.system ?? "")) ? cogniaModelResponse(CODING_SESSION_TITLE_ANSWER)
         : isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE)
         : options.memoryExtractAside && isMemoryExtract(body) ? cogniaModelResponse(MEMORY_EXTRACT_EMPTY) : await respond(payload, requests.push(payload));
       response.writeHead(result.status, Object.fromEntries(result.headers)); response.end(await result.text());

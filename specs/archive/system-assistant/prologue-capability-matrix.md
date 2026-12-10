@@ -67,7 +67,7 @@
 | --- | --- | --- | --- | --- |
 | 上下文整理（compaction） | `runtime.compaction`，按清单声明 | 已开：上下文估计超过 48,000 tokens 时按（2026-09-29 由 16,000 调高：运行时按整个上下文计，含本轮查找与读取，16,000 让几乎每个首轮都整理一次） `assistant-compaction`（登记在 Prompt 设置里，可改）挑选保留原文，整理失败时照常继续 | ✅ | ✅ 真实触发（§9 第二片：灵光交来的工作里“上下文整理 · 保留历史原文”） |
 | 每轮预算（`maxTurns/maxTokens/maxWallClockMs`） | `startAgentRun` 的 budget | 每轮 24 步，到上限说人话、可继续 | 同 | ✅ `assistant-business-gateway`（步数上限）；§12 第二片 |
-| 用量（run 用量回执） | 轮次视图带 run 用量；Host 按轮记账 | 今天用量与每日上限，到上限不开新轮 | — | ✅ `assistant-business-gateway`；§12 第三片（实测）。SDK 自己的 `UsageBudget` 未用（上限由 Host 在开跑前判断） |
+| 用量（run 用量回执） | 轮次视图带 run 用量；Host 按轮记账 | 今天与每项工作的用量，包含未完整上报的轮数 | — | ✅ `assistant-business-gateway`；§12 第三片 |
 
 ## 9. Character、Skill、Scenario Pack、Harness
 
@@ -177,6 +177,6 @@
 6. MCP 资源／Prompt、MCP Elicitation、SDK Functions、网页检索与来源摄取。
 7. Prologue 缺口：结果未知的修改只能凭执行回执或“确认没发生”收口。Host 已补“交给插件的那一刻记一笔”，停止先于发出的修改如实显示“没有执行”（e58b1e6e）；真正发出后没回执的仍是“结果未确认”。
 
-已从缺口移出：装配与版本诊断（2026-09-30，设置 · 诊断 ·「助理与执行服务」，见 implementation.md §2.1）；按工作的预算（25c1c711，已实测）；记忆的 Character 维度（平台记忆服务 feature/memory-system 按 Prologue `character` 作用域、“项目 × 角色”存，受所在项目的同一组开关约束，AC34 与 tests/memory-scopes.test.ts 覆盖）。
+已从缺口移出：装配与版本诊断（2026-09-30，设置 · 诊断 ·「助理与执行服务」，见 implementation.md §2.1）；按工作统计用量（2026-12-10 裁定）；记忆的 Character 维度（平台记忆服务 feature/memory-system 按 Prologue `character` 作用域、“项目 × 角色”存，受所在项目的同一组开关约束，AC34 与 tests/memory-scopes.test.ts 覆盖）。
 
 标“不适用”的只有：SDK Goals（业务 Goal 归插件）、SDK Artifacts／collections／migrate（业务成果与主数据归模块）、助理的目录与命令（按设计由 Coding 承担）、heartbeats（到点执行已由持久队列承担）。

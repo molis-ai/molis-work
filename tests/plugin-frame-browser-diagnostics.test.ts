@@ -1535,7 +1535,9 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     //    forces near.plugin_id to pack.plugin_id, re-checks plugin-page-check (C-09), and returns ONLY the single selected ref.
     const gesturesBefore = gestureChecks;
     nextCredential = "gesture-2";
+    const sourceQuery = "初始  🔎".repeat(100) + "结尾";
     const pickPromise = openPicker({
+      query: sourceQuery,
       mode: "sources",
       layer: "ai",
       near: { kind: "note", id: "n1", plugin_id: "spoofed-foreign-uuid" },
@@ -1550,7 +1552,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     // Verify initial pick call forced near.plugin_id to frame-own-uuid (spoofed foreign id stripped).
     const firstPickReq = requests.find((r) => r.url.endsWith("/api/composer/pick"));
     assert.deepEqual(JSON.parse(JSON.stringify(firstPickReq?.body)), {
-      layer: "ai", capability_id: "todo.pick", provider_id: "p-todo", query: "", limit: 20,
+      layer: "ai", capability_id: "todo.pick", provider_id: "p-todo", query: sourceQuery, limit: 20,
       near: { kind: "note", id: "n1", plugin_id: "frame-own-uuid" },
     });
     // Human types into parent search input with NO fresh child credential (solves gesture exhaustion!).
@@ -1566,7 +1568,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     await tick();
     assert.equal(gestureChecks, gesturesBefore + 1, "typing in parent overlay consumes zero child gestures");
     const pickReqs = requests.filter((r) => r.url.endsWith("/api/composer/pick"));
-    assert.deepEqual(pickReqs.map(call => (call.body as { query: string }).query), ["", longQuery, "alpha"]);
+    assert.deepEqual(pickReqs.map(call => (call.body as { query: string }).query), [sourceQuery, longQuery, "alpha"]);
 
     // Human explicitly clicks item 0; only that single item crosses MessagePort (sibling never exposed).
     overlay2.querySelector("[data-composer-picker-item='0']")!.click();

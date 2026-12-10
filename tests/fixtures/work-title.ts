@@ -13,14 +13,6 @@ export function isWorkTitle(raw: string): boolean {
   return OPENINGS.some(opening => raw.includes(opening));
 }
 
-/** A Coding session is named by a separate model call. Match its system instruction, independent of the user's message. */
-export function codingSessionTitleReply(system: string): string | undefined {
-  if (system.includes("Name a coding conversation from") || system.includes("给一段编码对话起名字")) {
-    return JSON.stringify({ title: "编码测试会话" });
-  }
-  return undefined;
-}
-
 /**
  * For a loopback model whose tests find a work by what the person asked: the title it gives is the request itself, read from the
  * fenced data of the `assistant.work-title` call (decision 91 ④: the model names the work; this one names it by the request).

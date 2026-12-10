@@ -1,6 +1,7 @@
 import { isKnowledgeOrganize, organizedCardFor } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
-import { codingSessionTitleReply, isWorkTitle, WORK_TITLE } from "./work-title.js";
+import { isWorkTitle, WORK_TITLE } from "./work-title.js";
+import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./coding-session-title.js";
 
 /** The ending review's answer (D1②) for the claims a test wants it to find: the next step as the ending, a sentence per kind. */
 export function reviewAnswer(claims: readonly string[]): string {
@@ -18,8 +19,7 @@ export function endingReviewAnswer(body: { system?: unknown; messages?: unknown 
   const systemText = JSON.stringify(system);
   // The Host's other background call beside a round: a new work's automatic title. Answered here too, so a script spends no turn on it.
   if (isWorkTitle(systemText)) return WORK_TITLE;
-  const codingTitle = codingSessionTitleReply(systemText);
-  if (codingTitle) return codingTitle;
+  if (isCodingSessionTitle(systemText)) return CODING_SESSION_TITLE_ANSWER;
   if (!systemText.includes("在这一轮结束时对用户说的话") && !systemText.includes("at the end of this round")) return undefined;
   return reviewAnswer(judge(JSON.stringify(body.messages ?? [])));
 }
@@ -37,8 +37,8 @@ export function endingReviewReply(raw: string): string | undefined {
  * For a loopback model that is the Home's configured model and scripts a round's turns in order: answers the Home's own model
  * work that is not the round's, so the script spends its turns only on the round's calls. That is the ending review ("nothing
  * found"), project knowledge's card for each piece it organizes in the background a moment after something in the project
- * changed (specs/project-knowledge §5), and background memory extraction after a completed turn (memory.extract, empty drafts), and a new work's automatic title
- * (assistant.work-title). Undefined for the round's calls.
+ * changed (specs/project-knowledge §5), and background memory extraction after a completed turn (memory.extract, empty drafts), a new work's automatic title
+ * (assistant.work-title), and an untitled Coding session's title once its first round started (coding.session-title). Undefined for the round's calls.
  */
 export function asideReply(raw: string): string | undefined {
   return endingReviewReply(raw)

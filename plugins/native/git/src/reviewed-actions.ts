@@ -32,7 +32,7 @@ const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSa
 
 /** The private storage keys Git keeps its operations' own words under (moved out of the Home's `git-operation-details.json`, 109-2). */
 const DETAILS = "git-operation-details", META = "git-operation-meta";
-interface OperationMeta { tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: { session_id: string; run_id: string; subagent_id?: string } }
+interface OperationMeta { worktree_id?: string; tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: { session_id: string; run_id: string; subagent_id?: string } }
 
 /**
  * What every Git action reaches the platform through: the project's folders, the restricted executor, the folder reads and the review

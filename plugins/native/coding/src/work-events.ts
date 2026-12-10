@@ -30,7 +30,7 @@ export function codingWorkEvents(sessions: CodingSessionStore, projectId: string
   for (const session of sessions.list(projectId)) {
     const active = held.has(session.session_id);
     if (!active && (!withinWorkEventWindow(session.updated_at, window) || ++ended > MAX_ENDED)) continue;
-    const label = uiText.text("coding.home-background.open-session"), standing = CODING_STANDING[session.state], title = sessionTitleFor(session.title);
+    const label = uiText.text("coding.home-background.open-session"), standing = CODING_STANDING[session.state], title = sessionTitleFor(session);
     events.push({ event_id: "coding-session:" + session.session_id, subject: { kind: "coding_session", id: session.session_id }, title: title || label,
       summary: standing ? uiText.text(standing) : uiText.text("coding.home-background.the-round-ended"), content: "", facts: [], category: "personal",
       placement: active ? "active" : "occurred", occurred_at: session.updated_at, state: CODING_RING[session.state] ?? "round-ended", needs_attention: false,
@@ -50,7 +50,7 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
       .sort((a, b) => b.ended_at.localeCompare(a.ended_at)).slice(0, MAX_ENDED).flatMap(run => {
         const session = bound.find(record => record.runtime_id === run.runtime_id && record.runtime_session_id === run.session_id);
         if (!session) return [];
-        const title = sessionTitleFor(session.title), label = uiText.text("coding.home-background.open-session");
+        const title = sessionTitleFor(session), label = uiText.text("coding.home-background.open-session");
         return [{ event_id: `coding-run:${run.runtime_id}:${run.session_id}:${run.run_id}`, event_kind: "round-finished",
           subject: { kind: "coding_run", id: run.run_id }, title: title || label,
           summary: uiText.text("coding.home-background.the-round-ended"), content: "", facts: [], category: "personal", placement: "occurred",

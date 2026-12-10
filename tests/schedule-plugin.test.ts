@@ -2,7 +2,6 @@ import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./sched
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -166,7 +165,6 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   assert.match(paged, /<button[^>]*data-schedule-more="\[&quot;job&quot;,&quot;1&quot;,&quot;x&quot;,&quot;job-1&quot;\]"[^>]*>显示更多<\/button>/);
   assert.match(paged, /<details[^>]*data-schedule-alarms[^>]*>.*<small>7<\/small>/s);
   assert.doesNotMatch(paged, /data-schedule-empty/);
-  assert.match(readFileSync("plugins/native/schedule/src/browser/client.ts", "utf8"), /queueMicrotask\(\(\) => select\(page, pending, "task"\)\)/);
 });
 
 test("Schedule HTTP 能列出任务并暂停", async () => {

@@ -45,7 +45,8 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
       return { items: input.subjects.filter(subject => subject.kind === "coding_session").map((subject): PresentationValueItem => {
         try {
           const session = sessions.get(projectId, subject.id);
-          const title = session.title === DEFAULT_SESSION_TITLE ? tryUiText("coding.session.new-title") ?? session.title : session.title;
+          const named = session.title === DEFAULT_SESSION_TITLE ? tryUiText("coding.session.new-title") ?? session.title : session.title;
+          const title = session.delegated ? tryUiText("coding.session.delegated-title", { title: named }) ?? named : named;
           if (!session.archived) return { subject, revision: session.updated_at, state: "ok",
             values: { title, status: session.state, updated_at: session.updated_at, created_at: session.created_at } };
         } catch (error) {

@@ -16,7 +16,7 @@ const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json"
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, prologueActionGateway } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentDelegatedWork, AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantAuthority, hostQuestionTypes } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantAuthority, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -41,7 +41,7 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-// The text a part is handed keeps the rule for every brought text: past one material's text it brings its beginning and its title says so.
+// The text a part is handed goes whole (decision 91): past one material's size the round splits it into parts; only a Send's total is refused.
 const { material_text_chars: ONE_TEXT, round_materials: MOST_TEXTS, round_text_chars: ALL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
 const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ONE_TEXT);
 
@@ -161,8 +161,8 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     assert.equal(child.work.state, "completed");
     assert.equal(child.rounds[0]!.materials.length, 1, "the child gets only the material handed to it");
     const handed = store.rounds(child.work.work_id)[0]!.materials[0]! as { title: string; text?: string };
-    assert.ok(handed.title !== "访谈记录" && handed.title.includes("访谈记录"), "its title says only the beginning came along");
-    assert.equal(handed.text, INTERVIEW.slice(0, ONE_TEXT), "a long text brings its beginning, not dropped");
+    assert.equal(handed.title, "访谈记录", "its title as the round gave it");
+    assert.equal(handed.text, INTERVIEW, "a long text goes whole, nothing dropped");
     assert.ok(parentTools[0]!.includes("delegate-work"), "the parent may delegate");
     assert.ok(!childTools[0]!.includes("delegate-work") && !childTools[0]!.includes("check-delegated-work"), "a delegated work does not delegate further");
     // The handed text (one material's whole text) puts the parent's third call past the round's compaction mark (48k estimated
@@ -411,7 +411,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const openHost = async () => {
     const host = new AgentHost({ reviews: queue });
-    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-fixture-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue, questionTypes: hostQuestionTypes(),
+    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-fixture-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue, questionTypes: QUESTION_CARD_TYPES,
       modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
     host.register(adapter); return { host, adapter };
   };

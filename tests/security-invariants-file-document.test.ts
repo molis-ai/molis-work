@@ -52,9 +52,9 @@ test('S-138 PCSYNC-05/12 a crashed lock holder is released by SQLite, not by del
 
 test('S-138 PCSYNC-06/15 invalid UTF-8, linked files and revoked commits preserve the unique original', t => {
   const f = fixture(t); writeFileSync(f.filename, Buffer.from([255, 254])); const bad = readFileSync(f.filename);
-  assert.throws(() => f.port.read(), { code: 'storage.document_invalid' }); assert.throws(() => f.port.compareAndSet(null, '{}')); assert.deepEqual(readFileSync(f.filename), bad);
+  assert.throws(() => f.port.read(), { code: 'storage.document_invalid' }); assert.throws(() => f.port.compareAndSet(null, '{}'), { code: "storage.document_invalid" }); assert.deepEqual(readFileSync(f.filename), bad);
   const linked = join(f.home, 'linked.json'); symlinkSync(f.filename, linked); const port = createAtomicFileDocument(linked, () => {});
-  assert.throws(() => port.read(), { code: 'storage.document_invalid' }); assert.throws(() => port.compareAndSet(null, '{}')); assert.deepEqual(readFileSync(f.filename), bad);
+  assert.throws(() => port.read(), { code: 'storage.document_invalid' }); assert.throws(() => port.compareAndSet(null, '{}'), { code: "storage.document_invalid" }); assert.deepEqual(readFileSync(f.filename), bad);
   writeFileSync(f.filename, 'preserved');
   const other=join(f.home,'other.json');symlinkSync(f.filename,other+'.lock.sqlite');assert.throws(()=>createAtomicFileDocument(other,()=>{}).compareAndSet(null,'never'),{code:'storage.document_invalid'});assert.equal(existsSync(other),false);
   for(const at of [3,4]){let checks=0;const revoked=createAtomicFileDocument(f.filename,()=>{if(++checks===at)throw new Error('REVOKED');});

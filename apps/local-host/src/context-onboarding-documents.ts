@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
-import { readWholeMaterial } from "./material-extraction.js";
+import { readsWholeByKind, readWholeMaterial } from "./material-extraction.js";
 import type { ContextReference, ContextSourceKind, HeldSecretMaterial, ImportFile, SecretSendDecision } from "./context-onboarding-store.js";
 import { diskFull, readStagedFile, stageContextText, stageContextUpload, unreadableReason } from "./context-onboarding-staging.js";
 
@@ -13,12 +13,9 @@ const MIME: Record<string, string> = {
   markdown: "text/markdown",
 };
 
-const KNOWN_DOC_EXTENSIONS = new Set(["md", "markdown", "txt", "log", "csv", "json", "html", "htm", "pdf", "docx"]);
-
-/** True when a file had no standard document suffix and was accepted by content inspection (ONB-37). */
+/** True when a file had no suffix the reader reads by kind and was accepted by content inspection (ONB-37). */
 function isRecognizedByContent(filename: string): boolean {
-  const ext = filename.toLowerCase().match(/\.([a-z0-9]+)$/u)?.[1] ?? "";
-  return !ext || !KNOWN_DOC_EXTENSIONS.has(ext);
+  return !readsWholeByKind(filename);
 }
 
 /** Stable approval key bound to `(kind, path, sha256)` so a modified file never inherits an old raw-send approval (S-onboarding-secret-hold). */

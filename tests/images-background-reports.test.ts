@@ -98,7 +98,7 @@ test("S12 Images publishes the changed job subjects only after recovery commits"
   database.raw.exec(`CREATE TRIGGER refuse_report BEFORE INSERT ON ${OVERVIEW_TABLE}
     BEGIN SELECT RAISE(ABORT, 'refused report'); END`);
   const control = { beforeEffect: async () => {} };
-  await assert.rejects(service.recover(control));
+  await assert.rejects(service.recover(control), { code: "ERR_SQLITE_ERROR", errcode: 1811 });
   assert.equal(service.getJob("p", "blocked").status, "running");
   assert.deepEqual(notices, []);
   database.raw.exec("DROP TRIGGER refuse_report");

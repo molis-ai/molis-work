@@ -25,7 +25,7 @@ const PROXY_VARIABLES = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY",
 export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; dnsRecord?: string; proxy: boolean; hold?: boolean; status?: number; reset?: boolean;
   result?: "private" | "redirect-private" }) {
   let markSent!: () => void;
-  const seen = { connections: 0, calls: [] as string[], recordQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
+  const seen = { connections: 0, calls: [] as string[], arguments: [] as unknown[], recordQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
     answer: (_status?: number): void => { throw new Error("no held request to answer"); } };
   // Keep the real machine’s proxy settings out of the scripted transport, including its bypass list.
   const previous = Object.fromEntries(PROXY_VARIABLES.map(name => [name, process.env[name]]));
@@ -54,7 +54,7 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
     request.destroy = () => { seen.destroyed++; queueMicrotask(() => request.emit("close")); };
     request.end = body => {
       const rpc = JSON.parse(Buffer.from(body).toString("utf8"));
-      seen.calls.push(rpc.params.name); markSent();
+      seen.calls.push(rpc.params.name); seen.arguments.push(rpc.params.arguments); markSent();
       const respond = (status = 200) => {
         const payload = rpc.params.name === "extract"
           ? { markdown: "# Research source\n\nUsers review interviews by linking each conclusion to the original words." }

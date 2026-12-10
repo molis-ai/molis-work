@@ -1,5 +1,5 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { finishCursorPage } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, finishCursorPage } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_PAGE_SIZE } from "./contract/feed-page.js";
 import { feedErrors } from "./contract/feed.js";
 
@@ -29,6 +29,6 @@ export function keyedPage<T>(rows: readonly T[], request: PageRequest, key: (row
   const size = pageSize(request);
   const keys = rows.map(row => ({ row, id: key(row) }))
     .filter(entry => request.cursor == null || entry.id > request.cursor)
-    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    .sort((a, b) => compareCodeUnits(a.id, b.id));
   return pageOf(keys.slice(0, size + 1).map(entry => entry.row), size, key);
 }

@@ -26,7 +26,7 @@ export interface AssistantActivity {
   detail?: string;
   /** For a failure the platform classified: its sort and, for an input the capability's contract refused, which fields broke which rule (at most three). The page says this in the person's words and keeps `detail` folded away. */
   failure?: AssistantActivityFailure;
-  /** For a question to the person (`ask`) that was answered: what they answered — the options they picked or what they wrote, bounded. */
+  /** For a question to the person (`ask`) that was answered: what they answered — the options they picked or what they wrote, whole (a page may fold a long one, never cut it). */
   answer?: string;
   sequence?: number;
 }

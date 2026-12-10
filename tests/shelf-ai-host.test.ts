@@ -258,7 +258,7 @@ for (const mode of ["cancel", "revoke"] as const) test(`Shelf ${mode} during a r
     signal: controller.signal, validate_permissions: async () => { if (!valid) throw new Error("revoked"); } }));
   const item = (await f.actions.invoke(a.admit, { text: "Original", title: "fact"})).item;
   const pending = caller.invoke(a.generate, { recipe: "summarize", item_id: item.item_id });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { message: mode === "cancel" ? "cancelled" : "revoked" });
   await started.promise;
   if (mode === "cancel") controller.abort(new Error("cancelled")); else valid = false;
   release.resolve(); await rejected;

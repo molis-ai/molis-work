@@ -334,7 +334,7 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
     primitives,
   });
   assert.match(mounted, /data-shelf-settings/);
-  assert.throws(() => renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {}));
+  assert.throws(() => renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {}), { message: /缺少 settings_data/ });
   const host = createWorkbenchUiHost();
   assert.throws(
     () => host.mount({

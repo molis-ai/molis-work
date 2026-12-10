@@ -19,6 +19,7 @@ export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories
 export { bindPresentationOverviewHandler, collectPages, collectPagesSync, encodeTupleCursor, finishCursorPage, pageByKey, pageSize, PAGE_REQUEST_PROPERTIES, parseTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
 export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
 export { pageCaller, pageCursor } from "./page-cursor.js";
+export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
 export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 export { inspectContentPlugin } from "./content-plugin.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
@@ -120,7 +121,7 @@ export type {
   PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
   PluginIdempotencyRecord, PluginIdempotencyPut,
-  PluginModelClient, PluginModelRequest, PluginModelResult,
+  PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelSchemaOutput,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 /** The Host's text model for a plugin it runs itself: `context.services.model`, with the instructions the plugin registers (`PluginDefinition.instructions`). */
 export { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -339,7 +340,7 @@ const manifestFailures = {
   "plugin.declaration_invalid": pluginErrors.declaration_invalid,
 } as const;
 
-export { decodeMaterialUpload, supportsMaterialExtension, MATERIAL_EXTENSIONS } from "./material-upload.js";
+export { decodeMaterialUpload } from "./material-upload.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { MaterialSource, MaterialUpload, MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 export { type SyncMutation, type SyncEvent, type SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";

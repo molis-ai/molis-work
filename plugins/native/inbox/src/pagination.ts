@@ -1,6 +1,6 @@
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
+import { collectPagesSync, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { inboxErrors } from "./errors.js";
 
 export const INBOX_PAGE_SIZE = 50;
@@ -23,9 +23,8 @@ export function recentPage<T>(records: readonly T[], request: PageRequest, at: (
     if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" || typeof key[1] !== "string") throw inboxErrors.invalid("翻页位置无效");
     after = [key[0], key[1]];
   }
-  const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
   const sorted = records.filter(item => !after || at(item) < after[0] || at(item) === after[0] && id(item) > after[1])
-    .sort((a, b) => compare(at(b), at(a)) || compare(id(a), id(b)));
+    .sort((a, b) => compareCodeUnits(at(b), at(a)) || compareCodeUnits(id(a), id(b)));
   const items = sorted.slice(0, size);
   const last = items.at(-1);
   return { items, next_cursor: last && items.length < sorted.length ? JSON.stringify([at(last), id(last)]) : null };

@@ -97,6 +97,8 @@ test("a round told to wait for another session's work waits on it, starts on its
     return { status: result.status, body: await result.json() };
   };
   const started = () => calls.filter(([id]) => id === agent.startRun.capability_id).map(([, args]) => (args as any[])[1]);
+  // The wake loop's reads of the project's waits (no session named); a page's reads name their session.
+  const loopReads = () => calls.filter(([id, input]) => id === collaboration.read.capability_id && (input as { session_id?: string }).session_id === undefined).length;
   const until = async (what: string, check: () => boolean, ms = 10_000) => {
     for (const deadline = Date.now() + ms; !check();) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
   };
@@ -158,7 +160,12 @@ test("a round told to wait for another session's work waits on it, starts on its
       const tried = started().length;
       fire(waitId, "done");
       await until(`${waitId}: the start was asked for`, () => started().length === tried + 1);
-      await new Promise(resolve => setTimeout(resolve, 800));
+      // The loop's passes run one after another: the Host's word, told twice more, wakes two more reads, and the second begins
+      // only once the pass after the refused start is over. An activation that asked again would have asked by then.
+      for (let more = 1, base = loopReads(); more <= 2; more++) {
+        await events.tell(waits.find(one => one.wait.wait_id === waitId)!);
+        await until(`${waitId}: the loop read again (${more})`, () => loopReads() >= base + more);
+      }
       assert.equal(started().length, tried + 1, "not asked again by this activation");
       // The session's own state first: reading the session projects it from the fixture's rounds.
       const state = sessions.get(DEMO_PROJECT_ID, "b").state, queuedView = (await call("/sessions/b")).body.session.queued;

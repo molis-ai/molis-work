@@ -230,7 +230,7 @@ test("SPC-07/ONB-28/30: " + operation + " keeps a shared personal Memory layer a
   });
   try {
     const cancelled = bindActionClient(originalClient(project.reference), () => ({ ...caller, signal: controller.signal }));
-    await assert.rejects(cancelled.invoke(blueprintActions.apply, first));
+    await assert.rejects(cancelled.invoke(blueprintActions.apply, first), { message: "interrupted after both owners committed" });
   } finally {
     interrupted.mock.restore();
   }

@@ -14,6 +14,8 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-landing.js";
+import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-material-parts.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { endingReviewReply } from "./fixtures/ending-review.js";
 import { pagePack } from "./fixtures/page-text.js";
@@ -329,4 +331,19 @@ test("STRIP-05: the Host keeps a landing only in the object the Send carries and
     const inherited = await asked("landing-prototype-key", { ...object, landing: landing("bg", "constructor") });
     assert.equal(inherited.includes("左边可以放进去的位置") || inherited.includes("function Object"), false, "a position that is not one of the landing's own is dropped");
   } finally { await f.close(); }
+});
+
+// Decision 91: what the person selected at the landing goes to the round whole, in parts the runtime takes, and its headings and object name stay as written.
+test("decision 91 a landing keeps the selection, headings and object name whole and reaches the round in parts that join back to it", async () => {
+  const selected = "选中的文字 🟢\n".repeat(9_000), headings = ["第一章 🟢", "一节", "二节", "三节", "四节", "五节", `很长的小节标题${"题".repeat(300)}`];
+  const title = `对象🟢${"名".repeat(300)}`;
+  const object = { kind: "note", id: "n1", title };
+  const context = { source: { surface: "notes" }, object, captured_at: "2026-12-09T00:00:00.000Z",
+    landing: { plugin_id: "51356ef3-5972-4da7-acd6-9636384c01ff", object, position: "selection" as const, heading_path: headings, selected } };
+  const landing = checkLanding(context).landing!;
+  assert.deepEqual([landing.selected, landing.heading_path, landing.object.title], [selected, headings, title]);
+  const parts = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing });
+  assert.ok(parts.length > 1, "longer than one material: split");
+  assert.ok(parts.every(part => part.text.length <= MATERIAL_PART_UNITS));
+  assert.ok(parts.map(part => part.text).join("").includes(selected), "the parts joined hold the selection whole");
 });

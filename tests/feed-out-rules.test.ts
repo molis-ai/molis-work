@@ -141,8 +141,8 @@ test("out-rule judgment records a suggestion without admitting the Feed Item", a
       match: { contains: "launch" },
       judgment: fixture.reference,
     });
-    assert.throws(() => data.feed.outRules.update(DEMO_PROJECT_ID, rule.rule_id, { name: " " }));
-    assert.throws(() => data.feed.outRules.update(DEMO_PROJECT_ID, "missing-rule", { name: "替换" }));
+    assert.throws(() => data.feed.outRules.update(DEMO_PROJECT_ID, rule.rule_id, { name: " " }), { code: "feed.out_rule_invalid" });
+    assert.throws(() => data.feed.outRules.update(DEMO_PROJECT_ID, "missing-rule", { name: "替换" }), { code: "feed.out_rule_not_found" });
     assert.deepEqual(data.feed.outRules.list(DEMO_PROJECT_ID)[0]?.judgment, fixture.reference);
     const ingested = data.feed.ingestItem({
       source: data.source,

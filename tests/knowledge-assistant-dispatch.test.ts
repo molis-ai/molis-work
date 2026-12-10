@@ -12,6 +12,7 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
+import { isWorkTitle } from "./fixtures/work-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
 // Original red evidence is retained in the frozen handoff. This exercises the same real dispatch boundary.
@@ -24,9 +25,10 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
   const provider = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8"), organize = isKnowledgeOrganize(raw);
-    received.push({ raw, organize, at: performance.now() });
-    const answer = organize ? organizedCardFor(raw) : endingReviewAnswer(JSON.parse(raw), () => []) ?? "已完成。";
-    const tool = !organize && requestToolOnce;
+    // A new work's automatic title is the Host's own call beside the round: answered, never recorded as the round's or the organizer's.
+    if (!isWorkTitle(raw)) received.push({ raw, organize, at: performance.now() });
+    const answer = isKnowledgeOrganize(raw) ? organizedCardFor(raw) : endingReviewAnswer(JSON.parse(raw), () => []) ?? "已完成。";
+    const tool = !organize && !isWorkTitle(raw) && requestToolOnce;
     if (tool) requestToolOnce = false;
     const output = tool ? cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } }) : cogniaModelResponse(answer);
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await output.text());

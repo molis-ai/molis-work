@@ -1,6 +1,7 @@
 import { isRecord } from "./json-value.js";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
+  CONNECTION_ACCOUNT_SCOPES,
   connectorRequestServiceFrom,
   INTEGRATION_KINDS,
   type ConnectorRequestCredential,
@@ -25,7 +26,7 @@ const FULFILLMENTS = new Set(["live", "unfulfilled"]);
 const SERVICE_FIELDS = new Set([
   "service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities",
   "outbound_note", "setup_links", "origins", "account_origins", "tenant", "request_credential", "refresh",
-  "categories", "project_hints", "card",
+  "categories", "account_scope", "project_hints", "card",
 ]);
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder"]);
@@ -101,6 +102,9 @@ function serviceProblems(value: unknown, seen: Set<string>, word: WordCheck): st
   if (value.outbound_note !== undefined && !word(value.outbound_note)) problems.push(`连接服务 ${id} 的 outbound_note 必须是非空文字`);
   if (value.setup_links !== undefined) problems.push(...linkProblems(id, value.setup_links, word));
   if (value.categories !== undefined) problems.push(...categoryProblems(id, value.categories));
+  if (value.account_scope !== undefined && !(CONNECTION_ACCOUNT_SCOPES as readonly unknown[]).includes(value.account_scope)) {
+    problems.push(`连接服务 ${id} 的 account_scope 只能是 ${CONNECTION_ACCOUNT_SCOPES.join("、")}`);
+  }
   if (value.project_hints !== undefined) problems.push(...projectHintProblems(id, value.project_hints));
   if (value.card !== undefined) problems.push(...cardProblems(id, value.card, value.auth, word));
   return problems;

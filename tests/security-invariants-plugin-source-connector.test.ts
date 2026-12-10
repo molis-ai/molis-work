@@ -503,7 +503,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
   // A pull kept past the end of its action is refused.
   let late: Promise<unknown> | undefined;
   await both.in(async services => { late = Promise.resolve().then(() => new Promise(resolve => setTimeout(resolve, 20))).then(() => services.sourcePull!.connector!.pull(request)); return "finished"; });
-  await assert.rejects(late!);
+  await assert.rejects(late!, { code: "actions.expired" });
   assert.equal(syncs.length, 1, "the late pull did not reach the provider");
   // The plugin cannot name an account to borrow the first one's.
   await assert.rejects(second.in(services => services.sourcePull!.connector!.pull({ ...request, connection_id: account.connection_id } as typeof request)), code("plugin.source_pull_connector_request_invalid"));

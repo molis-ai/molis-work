@@ -176,7 +176,7 @@ test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for
     assert.deepEqual(first.rounds[0]!.character, editorChoice);
     f.set("disabled");
     const calls = f.requests.length;
-    await assert.rejects(f.service.send({ text: "第二轮", request_id: "req-character-6", work_id: sent.work.work_id }, {}));
+    await assert.rejects(f.service.send({ text: "第二轮", request_id: "req-character-6", work_id: sent.work.work_id }, {}), { code: "actions.execution_failed" });
     assert.equal(f.requests.length, calls);
     // Removing the member prevents the next round from starting under it.
     f.set("removed");

@@ -57,7 +57,7 @@ test("S-conversation-attachments CATT-02 a reference that is not exactly an atta
 test("S-conversation-attachments CATT-03 a cancelled or refused attach keeps nothing; names, sizes and encodings out of bounds are refused before reading", async () => inHome(async home => {
   await assert.rejects(attachConversationFile(home, coding, upload("shot.png", pixel), { beforeEffect: () => { throw new Error("revoked"); } }), /revoked/);
   const stopped = new AbortController(); stopped.abort();
-  await assert.rejects(attachConversationFile(home, coding, upload("shot.png", pixel), { signal: stopped.signal }));
+  await assert.rejects(attachConversationFile(home, coding, upload("shot.png", pixel), { signal: stopped.signal }), { name: "AbortError" });
   assert.equal(existsSync(blobs(home)) ? (await readdir(blobs(home))).length : 0, 0, "no bytes were kept");
   const ref: MaterialRef = { subject: { kind: "conversation_attachment", id: `ca_${sha(pixel)}` }, pin: { mode: "current", read_revision: sha(pixel) } };
   await assert.rejects(readConversationAttachment(home, coding, ref, { as: "image" }), notFound);

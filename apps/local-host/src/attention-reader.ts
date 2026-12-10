@@ -20,6 +20,7 @@ import { homePermissionServiceNow, partitionPluginReachNow } from "./home-side.j
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile } from "./partition-platform-services.js";
 import { pluginInstallRecords, withInstallArchive } from "./plugin-install-records.js";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 /**
  * The partition's Attention, read from each owner (batch 113 item 20): every installation that declares `attention.subjects` and that the
@@ -70,7 +71,7 @@ export function attentionOwnersOf(connection: PluginRuntimeDatabase, home: strin
     return [];
   }
   if (!archive) return [];
-  return [...owners.values()].sort((left, right) => compare(left.owner_plugin_uuid, right.owner_plugin_uuid));
+  return [...owners.values()].sort((left, right) => compareCodeUnits(left.owner_plugin_uuid, right.owner_plugin_uuid));
 }
 
 /**
@@ -122,8 +123,6 @@ function libraryOf(home: string | undefined, projectId: string, owner: string, i
     throw error;
   }
 }
-
-const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 
 /** Reads one owner's library: its rows, or `null` when this time it could not be read (a link, not a file, damaged). Closed after the read. */
 function withOwnerRows<T>(source: AttentionOwnerSource, read: (rows: AttentionOwnerRows) => T, empty: T): T | null {
@@ -213,7 +212,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
       let lastKey: readonly [string, string] | null = null;
       let hasMore = false;
       for (const owner of owners) {
-        if (start && compare(owner.owner_plugin_uuid, start[0]) < 0) continue;
+        if (start && compareCodeUnits(owner.owner_plugin_uuid, start[0]) < 0) continue;
         let after = start && owner.owner_plugin_uuid === start[0] ? start[1] : null;
         const status = withOwnerRows(owner, rows => {
           for (;;) {
@@ -254,7 +253,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
     },
     findActiveForSubject(subject) {
       const active = reader.findForSubject(subject).filter(entry => entry.status === "open" || entry.status === "in_progress");
-      return active.sort((left, right) => compare(right.updated_at, left.updated_at) || compare(left.entry_id, right.entry_id))[0] ?? null;
+      return active.sort((left, right) => compareCodeUnits(right.updated_at, left.updated_at) || compareCodeUnits(left.entry_id, right.entry_id))[0] ?? null;
     },
     getWaiting(reference) {
       const owner = ownerOf(reference.owner_plugin_uuid);
@@ -311,7 +310,7 @@ export function attentionSurfaceEntries(main: AttentionMainDatabase, home: strin
     } while (cursor !== undefined);
   }
   return entries
-    .sort((left, right) => compare(right.created_at, left.created_at) || compare(left.entry_id, right.entry_id))
+    .sort((left, right) => compareCodeUnits(right.created_at, left.created_at) || compareCodeUnits(left.entry_id, right.entry_id))
     .flatMap(entry => {
       const subject = subjectOf(byUuid.get(entry.owner_plugin_uuid), entry.subject_type);
       if (!subject) return [];

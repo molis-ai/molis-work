@@ -141,14 +141,15 @@ test("memory is one system.memory provider in the shared directory: the person m
   assert.equal(off.state, "off");
   assert.match(off.reason ?? "", /AI 任务执行/);
   // Permanent forgetting requires the person's own decision.
-  await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }));
+  await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }), { code: "actions.forbidden" });
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
   const delegated: ActionCallContext = { ...person, delegated_by: "assistant" };
   const beforeForgetting = inspectMemoryForgetting(home).decisions;
-  for (const indirect of [currentAgent, delegated, { ...person, actor_id: "another-person" }]) {
-    await assert.rejects(client.invoke(indirect, memoryActions.remove, fixed));
-    await assert.rejects(client.invoke(indirect, memoryActions.batch, { scope: "personal", action: "remove", items: [fixed] }));
-    await assert.rejects(client.invoke(indirect, memoryActions.clear, { scope: "personal" }));
+  // The Agent is refused at the action's audience; a delegated or other person's call reaches Memory, which keeps forgetting to the person.
+  for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "memory.forbidden"], [{ ...person, actor_id: "another-person" }, "memory.forbidden"]] as const) {
+    await assert.rejects(client.invoke(indirect, memoryActions.remove, fixed), { code });
+    await assert.rejects(client.invoke(indirect, memoryActions.batch, { scope: "personal", action: "remove", items: [fixed] }), { code });
+    await assert.rejects(client.invoke(indirect, memoryActions.clear, { scope: "personal" }), { code });
     assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.memory_id, item.version]), [[fixed.memory_id, fixed.expected_version]]);
     assert.deepEqual(inspectMemoryForgetting(home).decisions, beforeForgetting);
   }
@@ -263,7 +264,7 @@ test("memory.recall cancelled while it waits for the store settles nothing: no r
   t.mock.method(sdk, "withCaller", (caller: Parameters<AgentMemoryCapability["withCaller"]>[0]) => observedMemory(withCaller(caller), {
     afterList: async () => { reads++; controller.abort(); },
   }));
-  try { await assert.rejects(client.invoke({ ...currentAgent, signal: controller.signal }, recallRef, { query: "总结一下" })); }
+  try { await assert.rejects(client.invoke({ ...currentAgent, signal: controller.signal }, recallRef, { query: "总结一下" }), { name: "AbortError" }); }
   finally { t.mock.restoreAll(); }
   assert.equal(reads, 1, "the cancellation reached the actual bound store read");
   assert.deepEqual(service.uses({}), [], "a stopped recall leaves no 最近用于");
@@ -324,7 +325,8 @@ for (const phase of ["startup", "screen", "list", "sdk-commit"] as const) for (c
     const controller = new AbortController(), caller: ActionCallContext = { ...person, signal: controller.signal,
       validate_authority: reference => { if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked"); } };
     const pending = localHost.homeActionClient().invoke(caller, memoryActions.write, { scope: "personal", text: "记住：回答先列结论" });
-    const rejection = assert.rejects(pending);
+    // A cancel during startup or screening is refused by the SDK as MEMORY_SCOPE_DENIED; in a later phase the abort itself surfaces.
+    const rejection = assert.rejects(pending, stop === "revoke" ? { code: "actions.permission_revoked" } : phase === "startup" || phase === "screen" ? { code: "MEMORY_SCOPE_DENIED" } : { name: "AbortError" });
     await entered.promise;
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejection, finished.promise]);
@@ -375,7 +377,7 @@ for (const stop of ["cancel", "revoke"] as const)
     assert.ok(ledger.revisions(id).length); assert.ok(ledger.uses({ memory_id: id }).length);
     const request = { memory_id: id, expected_version: saved.memory!.version };
     const original = { ...person, memory_operation_id: "dd107dba-fb95-4195-a74c-315aeb72b665" };
-    await assert.rejects(client.invoke(original, memoryActions.remove, request)); await finished.promise;
+    await assert.rejects(client.invoke(original, memoryActions.remove, request), { code: "memory.unavailable" }); await finished.promise;
     assert.equal((await memory.service.list(memory.caller(person))).items.length, 0);
     const before = { revisions: ledger.revisions(id), uses: ledger.uses({ memory_id: id }), changes: ledger.changesOf(id) };
     finished = Promise.withResolvers<void>();
@@ -383,7 +385,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const retry: ActionCallContext = { ...original, signal: controller.signal, validate_authority: reference => {
       if (revoked && reference.capability_id === memoryActions.remove.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
     } };
-    const pending = client.invoke(retry, memoryActions.remove, request), rejected = assert.rejects(pending);
+    const pending = client.invoke(retry, memoryActions.remove, request), rejected = assert.rejects(pending, { code: "memory.unavailable" });
     await entered.promise;
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
@@ -434,7 +436,7 @@ for (const stop of ["cancel", "revoke"] as const)
       if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
     } };
     const request: MemoryWriteRequest = { scope: "personal", text, said: text };
-    const pending = client.invoke(controlled, memoryActions.write, request), rejected = assert.rejects(pending);
+    const pending = client.invoke(controlled, memoryActions.write, request), rejected = assert.rejects(pending, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
     await entered.promise;
     const snapshot = { marker: ledger.marker(LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
     assert.equal((snapshot.marker!.body as { phase: string }).phase, "pending");

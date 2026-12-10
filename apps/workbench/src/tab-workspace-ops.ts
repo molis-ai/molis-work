@@ -11,9 +11,9 @@ export function createTabWorkspaceOps(titles, aliases) {
   const pluginTitle = (plugin) => {
     if (titles && titles[plugin]) return titles[plugin];
     if (HOST_TITLE_KEYS[plugin] && typeof globalThis.t?.text === "function") {
-      try { return globalThis.t.text(HOST_TITLE_KEYS[plugin]); } catch { /* bare unit tests run without a UI text provider */ }
+      try { return globalThis.t.text(HOST_TITLE_KEYS[plugin]); } catch { /* bare unit tests run without a UI text provider: the id stands in */ }
     }
-    return ({ home: "项目主页", characters: "Characters", market: "插件市场" }[plugin] || plugin);
+    return plugin;
   };
   const pluginOfSurface = (surface) => (aliases && Object.hasOwn(aliases, surface) ? aliases[surface] : surface);
   const countTabs = (state) => state.panes.reduce((sum, pane) => sum + pane.tabs.length, 0);

@@ -122,6 +122,6 @@ test("revoking the original invocation after candidate reservation prevents the 
     if (!current) throw Object.assign(new Error("Invocation revoked"), { code: "actions.forbidden" });
   } });
   await assert.rejects(controlled.candidates.promote({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
-    expected_version: candidate.version, operation_id: "revoked-invocation", policy: "molis.learning", version: 3, meta }));
+    expected_version: candidate.version, operation_id: "revoked-invocation", policy: "molis.learning", version: 3, meta }), { code: "MEMORY_SCOPE_DENIED" });
   assert.deepEqual(await f.bound().list("project", "project-a"), [], "current invocation authority guards the SDK commit");
 });

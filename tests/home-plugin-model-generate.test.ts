@@ -144,7 +144,7 @@ test("RAC-2613 a package that was switched off is not offered, cannot ask the mo
   // The project's own door (batch 109-3: enabling and disabling are per project, kept in `partition_plugins`).
   assert.equal((await h.disable(PACKAGE_PLUGIN_ID)).state, "disabled");
   assert.deepEqual(await operationsOf(h.client, h.caller), [], "its actions are not offered");
-  await assert.rejects(h.client.invoke(h.caller, { capability_id: askOf(PACKAGE_PLUGIN_ID) }, { prompt: "summary" }));
+  await assert.rejects(h.client.invoke(h.caller, { capability_id: askOf(PACKAGE_PLUGIN_ID) }, { prompt: "summary" }), { code: "actions.missing" });
   await assert.rejects(h.ask("summary"), /is offered/);
   assert.equal(h.systems.length, before, "the model was not reached");
   assert.equal((await h.reEnable(PACKAGE_PLUGIN_ID)).state, "running");

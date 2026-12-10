@@ -284,7 +284,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   });
   const commitRequest = { reference: v2Gated.reference, choice_id: "accept:r2", request_key: "qea-final-commit" };
   try {
-    await assert.rejects(env.web.post(`${approvalsPrefix}/decide`, commitRequest));
+    await assert.rejects(env.web.post(`${approvalsPrefix}/decide`, commitRequest), { code: "actions.execution_failed" });
   } finally {
     await env.host.withProject(ref, ({ store }) => { store.db.exec("DROP TRIGGER qea_acceptance_final_commit; DROP TABLE qea_acceptance_child; DROP TABLE qea_acceptance_parent;"); });
   }

@@ -16,6 +16,7 @@ import {
 import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import type { SessionDirectoryIdentity } from "./git-files.js";
 import type { SessionProjectSnapshot } from "./ports.js";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 export function canonicalEntryId(tool: ExternalToolEntry): ExternalToolId {
   return (tool.shares_sessions_with ?? tool.id) as ExternalToolId;
@@ -67,7 +68,7 @@ export function computeDirectorySnapshotDigest(snapshot: SessionProjectSnapshot,
   const normalizeWorkspacePath = (p: string): string => normalizeHomeRelativePath(p, homeDirectory);
   const projects = [...snapshot.projects]
     .map(item => ({ project_id: item.project_id, display_name: item.display_name }))
-    .sort((a, b) => (a.project_id < b.project_id ? -1 : a.project_id > b.project_id ? 1 : 0));
+    .sort((a, b) => compareCodeUnits(a.project_id, b.project_id));
   const directories = [...snapshot.directories]
     .map(item => ({
       workspace_id: item.workspace_id,
@@ -76,7 +77,7 @@ export function computeDirectorySnapshotDigest(snapshot: SessionProjectSnapshot,
       project_ids: [...item.project_ids].sort(),
       person_project_ids: [...item.person_project_ids].sort(),
     }))
-    .sort((a, b) => (a.workspace_id < b.workspace_id ? -1 : a.workspace_id > b.workspace_id ? 1 : 0));
+    .sort((a, b) => compareCodeUnits(a.workspace_id, b.workspace_id));
   return createHash("sha256").update(canonicalJsonText({ projects, directories }, "null")).digest("hex").slice(0, 32);
 }
 
@@ -89,7 +90,7 @@ export function computeBindingSnapshotDigest(snapshot: SessionProjectSnapshot): 
       project_id: item.project_id,
       updated_at: item.updated_at,
     }))
-    .sort((a, b) => (a.binding_id < b.binding_id ? -1 : a.binding_id > b.binding_id ? 1 : 0));
+    .sort((a, b) => compareCodeUnits(a.binding_id, b.binding_id));
   const projects = [...snapshot.projects].map(item => item.project_id).sort();
   return createHash("sha256").update(canonicalJsonText({ projects, bindings }, "null")).digest("hex").slice(0, 32);
 }

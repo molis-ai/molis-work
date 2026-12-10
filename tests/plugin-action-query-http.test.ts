@@ -89,7 +89,7 @@ test("AQD-04 disconnected project HTTP prevents a held delegated query result fr
     try { assert.ok(caller.signal); caller.signal.addEventListener("abort", () => cancelled.resolve(), { once: true }); entered.resolve(); await release.promise; const result = await context.services!.actions!.invokeQuery(pagesContentActions.list, {}); await caller.beforeEffect(); context.services!.storage!.set("delivered", JSON.stringify(result)); return result; }
     finally { over.resolve(); }
   };
-  const abort = new AbortController(), pending = request(s, `/projects/${project.project_id}/api/plugins/${probe.id}/read`, {}, abort.signal), rejected = assert.rejects(pending);
+  const abort = new AbortController(), pending = request(s, `/projects/${project.project_id}/api/plugins/${probe.id}/read`, {}, abort.signal), rejected = assert.rejects(pending, { name: "AbortError" });
   try { await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed HTTP wait"); })]); abort.abort(); await cancelled.promise; await rejected; }
   finally { release.resolve(); }
   await over.promise; assert.equal(probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
@@ -130,7 +130,7 @@ test("AQD-07 project HTTP disconnect before background acceptance creates no exe
   const project = await f.project("Before acceptance", ["pages"]);
   const abort = new AbortController();
   const pending = f.request(`/projects/${project.project_id}/api/plugins/${probe.id}/background`, { method: "POST", body: { id: "early" }, signal: abort.signal });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { name: "AbortError" });
   try { await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed acceptance wait"); })]); abort.abort(); await cancelled.promise; await rejected; }
   finally { release.resolve(); }
   await over.promise; assert.equal(probe.handles.length, 0); assert.equal(probe.controls.length, 0);

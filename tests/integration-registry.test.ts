@@ -349,6 +349,20 @@ test("RAC-490 a declaration outside the shape is refused before it reaches the r
   assert.ok(parsePluginManifest(base({ integration_id: "shape", kind: "document_import", service_id: "shape", document_source: "notes", connection_methods: ["token"] })));
 });
 
+// specs/hardcoding-remediation P8: whose work a service's account brings in is the declaring plugin's fact, read from the directory.
+test("P8 a plugin nothing names declares its service's account_scope and the directory carries it; a word outside the two is refused", async () => {
+  const declared = (scope: unknown) => manifestOf("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [service("ext-org", { account_scope: scope } as never)], []);
+  for (const scope of ["organization", "personal"]) assert.ok(parsePluginManifest(declared(scope)), scope);
+  for (const scope of ["team", "", 1, null]) assert.throws(() => parsePluginManifest(declared(scope)), { code: "plugin.declaration_invalid" }, String(scope));
+  for (const manifest of [githubIntegrationManifest, gmailIntegrationManifest]) assert.ok(parsePluginManifest(manifest), manifest.name);
+  const registry = new IntegrationRegistry();
+  await registry.enable(fixturePlugin("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [service("ext-org", { account_scope: "organization" }), service("ext-own")],
+    [{ integration_id: "ext-org", kind: "source", service_id: "ext-org" }, { integration_id: "ext-own", kind: "source", service_id: "ext-own" }]));
+  const scopes = Object.fromEntries(registry.connectionServices().map(entry => [entry.declaration.service_id, entry.declaration.account_scope]));
+  assert.equal(scopes["ext-org"], "organization");
+  assert.equal(scopes["ext-own"], undefined, "an undeclared scope stays absent; readers take it as personal");
+});
+
 test("RAC-490 a source integration is not a document import, and a document import is not a source", async () => {
   const registry = new IntegrationRegistry();
   await registry.enable(fixturePlugin("63f30a9a-84cb-4cd2-9fd4-0ceb8566ad32", [service("both")], [

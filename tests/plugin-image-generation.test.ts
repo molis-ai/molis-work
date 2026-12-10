@@ -59,7 +59,7 @@ for (const change of ["disabled", "removed", "disconnected"] as const) test(`W5-
 test("W5-01-IMGPORT-02: an asynchronous final authority check is refused before a binding or task write", async t => {
   const f = await imageRuntimeFixture(t), before = await f.client(null).invoke(actions.connections, {});
   const caller = f.client(null, { assert_authority_current: async () => { await Promise.resolve(); } });
-  await assert.rejects(caller.invoke(actions.saveConnection, f.input));
+  await assert.rejects(caller.invoke(actions.saveConnection, f.input), { code: "actions.async_required" });
   assert.deepEqual(await f.client(null).invoke(actions.connections, {}), before);
   assert.equal(f.calls.length, 0);
   const { connection } = await f.connection();
@@ -269,7 +269,7 @@ test("ARF-4 an unfinished deletion survives restart and refuses dispatch until r
   await client.invoke(actions.saveConnection, { ...f.input, id, name: "Renamed service" });
   assert.equal(failWrite, 1, "renaming a service is one write of the setting");
   failWrite = 1;
-  await assert.rejects(client.invoke(actions.saveConnection, update));
+  await assert.rejects(client.invoke(actions.saveConnection, update), { message: "injected settings failure" });
   assert.equal(bound(), a);
   assert.equal((await client.invoke(actions.connections, {})).connections[0]?.model, f.input.model);
   failWrite = 2;

@@ -69,7 +69,7 @@ const SYSTEM_SOURCES = { "system.materials": "workbench.settings-plugins.sys-mat
 const KEPT = ${JSON.stringify(PLUGIN_RETAINED_WORDS)};
 const WHY = ${JSON.stringify(PLUGIN_RETAINED_REASON_WORDS)};
 ${PERMISSION_WORDS_SOURCE}
-const day = (iso) => String(iso || "").slice(0, 10);
+const day = (iso) => iso ? globalThis.format.date(String(iso), "date") : "";
 const error = $("error");
 const board = () => document.querySelector("[data-settings-toast], [data-toast]");
 const showFailure = (failure, nothingInstalled = false) => { const shown = nothingInstalled && failure?.message ? new Error(readText("workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged") + " " + failure.message) : failure; molisWorkRequest.show(error, shown); error.hidden = false; return shown; };

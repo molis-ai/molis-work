@@ -1,4 +1,4 @@
-import { compareTexts, mergeUnseenItems, stampItems, type StampedItem } from "@molis-ai/molis-work-plugin-sdk";
+import { compareTexts, isRecord, mergeUnseenItems, type StampedItem, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { PagesBody } from "./contract.js";
 import { isDeepStrictEqual } from "node:util";
 import { pagesSchema } from "./schema.js";
@@ -24,7 +24,6 @@ interface Block extends StampedItem {
   readonly node: BlockNode;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const attrsOf = (node: BlockNode): Record<string, unknown> => (isRecord(node.attrs) ? node.attrs : {});
 
 /** The body with every top-level block holding its own id (see `identify`), for a body with nothing stored to meet. */

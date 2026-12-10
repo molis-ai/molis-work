@@ -23,6 +23,21 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
 }
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /**
+ * The Host attaches again (as after a restart) and has decided about this work: attaching hands each work's continuation to
+ * `takeUp` in the background, so what it started (or not) is read only once that take-up and the sub-task reports it set
+ * going have settled — not after a guessed wall-clock wait.
+ */
+async function attachedAgain(service: AssistantService, workId: string): Promise<void> {
+  const continuations = service.continuations, takeUp = continuations.takeUp;
+  const decided = Promise.withResolvers<void>();
+  continuations.takeUp = async work => { try { return await takeUp.call(continuations, work); } finally { if (work.work_id === workId) decided.resolve(); } };
+  try {
+    assert.equal(await service.notices.attachSchedule(), true);
+    await decided.promise;
+    await service.subtaskReports.idle();
+  } finally { continuations.takeUp = takeUp; }
+}
+/**
  * One Home: a parent that delegates the given sub-tasks and ends its round, children held until released, and every
  * model request the parent's later rounds make. `authority` may refuse a start (a revoked scope, a Host gone away).
  */
@@ -107,8 +122,7 @@ test("WLN-RETURN-02: each sub-task that finishes hands back once: the work goes 
   // nothing, and the work's next round is not told again.
   const taken = await root();
   assert.equal(taken.continuation?.state, "started");
-  await service.notices.attachSchedule();
-  await pause(500);
+  await attachedAgain(service, parentId);
   assert.equal(rounds().length, 3, "no further hand-back round");
   await service.send({ work_id: parentId, text: "谢谢", request_id: "req-once-thanks" }, {});
   await until(async () => (await service.read(parentId)).work.state === "completed" && rounds().length === 4, "the person's round");
@@ -148,8 +162,7 @@ test("PA-08: two sub-task results and the person's own round arriving together s
   assert.equal((await root()).continuation?.state, "started", "taken up by the person's round");
   // The Host comes back (a new service on the same store): nothing is started again.
   const reopened = open();
-  await reopened.notices.attachSchedule();
-  await pause(500);
+  await attachedAgain(reopened, parentId);
   assert.equal(await runs(), 2, "no Run after the Host comes back");
   assert.equal(rounds().length, 2);
   assert.equal(later.length, 1);
@@ -226,8 +239,7 @@ test("a refused hand-back tells the person why; after a restart it is taken up o
   await until(async () => (await restarted.read(parentId)).work.state === "completed" && rounds().length === 2, "the hand-back round after the restart");
   assert.match(later[0]!, /「开头」的草稿：三句话/);
   assert.equal((await root()).continuation?.state, "started");
-  await restarted.notices.attachSchedule();
-  await pause(500);
+  await attachedAgain(restarted, parentId);
   assert.equal(rounds().length, 2, "taken up once");
 });
 
@@ -285,8 +297,7 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
   assert.match(later[0]!, /「开头」：已完成/);
   assert.match(later[0]!, /「开头」的草稿：三句话/);
   assert.equal((await graph()).find(node => node.node_id === "work")?.continuation?.state, "started");
-  await service.notices.attachSchedule();
-  await pause(500);
+  await attachedAgain(service, parent.work_id);
   assert.equal(store.rounds(parent.work_id).length, 2, "taken up once");
 });
 

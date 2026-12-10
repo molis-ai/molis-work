@@ -69,10 +69,10 @@ test('GSYNC-06 policy is opt-in, disabling retains data, foreign accounts and lo
   assert.equal(f.events.length, n);
   assert.ok(f.edit(1, app => app.goalQueries.getGoal(p, 'goal-main')));
   assert.throws(() => f.edit(1, app => app.goalQueries.getGoal(p, 'offline-only')), { code: 'goals.not_found' });
-  assert.throws(() => runtimeGoalSync(f.homes[0]!, f.space.spaceId, 'bob', () => {}));
+  assert.throws(() => runtimeGoalSync(f.homes[0]!, f.space.spaceId, 'bob', () => {}), { message: "SYNC_PERSONAL_SPACE_REQUIRED" });
   const local = join(f.homes[0]!, 'local-test');
   ensureStorageSpace(local);
-  assert.throws(() => runtimeGoalSync(local, f.space.spaceId, 'alice', () => {}));
+  assert.throws(() => runtimeGoalSync(local, f.space.spaceId, 'alice', () => {}), { message: "SYNC_PERSONAL_SPACE_REQUIRED" });
 });
 
 test('GSYNC-04 GSYNC-05 offline archive/trash, lost receipts, restart and explicit concurrent resolution', async t => {

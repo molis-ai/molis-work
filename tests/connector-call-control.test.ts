@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, connectorProtocolSecrets, createPluginPlatform, homeIntegrationRegistry, startApiOAuth, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorProtocolSecrets, createPluginPlatform, homeIntegrationRegistry, recordInstallConsent, servicePermission, startApiOAuth, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -11,7 +11,8 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 
 // FI-C-01/02, S-97: actual Runtime -> sourcePull -> default registry -> SDK -> production Gmail -> controlled HTTP.
 // Only HTTP responses wait here. No port, provider, token resolver or owner is replaced.
@@ -50,7 +51,10 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
     eventCursor: (id: string) => projectRuntime.store.eventCursor(id) };
   const platform = createPluginPlatform({ db: projectRuntime.store.db, journal: projectRuntime.store, project_id: reference.project_id, actor_id: "fixture-person",
     actions: { registry, client, project_id: reference.project_id }, home: null, artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports),
-    ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullIntegrations: () => homeIntegrationRegistry(home) });
+    ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullIntegrations: () => homeIntegrationRegistry(home),
+    // What the plugin may use is the Host's permission service's answer, as the product's Runtime asks it (perm-11b).
+    servicePermits: servicePermission(() => fixture.host.permissions?.service, reference.project_id) });
+  t.after(runsOutsideSupervisors(fixture.host, reference.project_id, platform.runtime));
   const id = "f86632fe-6a47-4673-ab24-88cc64e06eb6";
   const action: ActionDefinition<{ record_key: string }, ConnectorPullReceipt> = { capability_id: "controlled.gmail.pull", operation: "command",
     action: { title: "Pull Gmail", description: "Exercise the current account source", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"],
@@ -66,6 +70,8 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
       delivered += 1;
       return receipt;
     } }] }; } };
+  // The person's agreement on the install sheet to the held services it declares (sending out), kept in the permission service.
+  await recordInstallConsent(fixture.host.permissions!.service, definition.manifest, reference.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id });
   const started = await platform.start([{ definition: registerHostCode(definition), grants: PERMISSIONS }]);
   assert.deepEqual(started.failed, []);
   const install = platform.runtime.list().find(row => row.plugin_id === id)!;
@@ -74,7 +80,9 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
     scopeId: pluginBindingScope({ install_id: install.install_id, project_id: reference.project_id, record_key }), pluginId: id, slotId: "gmail", serviceId: "gmail", connectionId, expectedConnectionId }));
   const connect = () => withConnectorConnections(home, store => store.createToken({ serviceId: "gmail", displayName: "Fixture account", token: `fixture-${randomUUID()}` }));
   const pull = (record_key = "source-a", signal?: AbortSignal) => client.invoke({ actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PERMISSIONS, signal } satisfies ActionCallContext, action, { record_key }) as Promise<ConnectorPullReceipt>;
-  return { home, platform, install, bind, connect, pull, settled: () => Promise.all(polls), delivered: () => delivered };
+  /** The person switching one of its services off or back on in the permission service (C-09: what is under way on it ends). */
+  const setService = (permission: string, enabled: boolean) => setServiceSwitch(fixture.host.permissions!.service, id, reference.project_id, permission, enabled);
+  return { home, platform, install, bind, connect, pull, setService, settled: () => Promise.all(polls), delivered: () => delivered };
 }
 
 test("S-97 FI-C-02: cancellation and grant withdrawal stop Gmail after its real profile request", { timeout: 60_000 }, async t => {
@@ -91,7 +99,7 @@ test("S-97 FI-C-02: cancellation and grant withdrawal stop Gmail after its real 
     try {
       await gate.reached;
       if (fault === "cancel") abort.abort(new Error("call withdrawn"));
-      else await setInstallGrant(f.platform.runtime, f.install.install_id, "sources:pull_connector", false);
+      else await f.setService("sources:pull_connector", false);
     } finally { gate.release(); }
     await rejection;
     await f.settled();

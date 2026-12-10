@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, servicePermission, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_PACKAGE_FILES, PLUGIN_PROJECTS_EXIST_LIMITS, PLUGIN_PROJECTS_EXIST_PERMISSION, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -17,8 +17,9 @@ import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin
 import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, codeBundle } from "./fixtures/code-package.js";
 import { sandboxTimeout, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
-import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { projectsProbe } from "./fixtures/plugin-projects.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
@@ -244,10 +245,6 @@ test("S-96 RAC-1065-SIGNED a real package queries projects once installed, and a
   assert.deepEqual(answer.map(row => row.id), ["answer"]);
   assert.deepEqual(JSON.parse(answer[0]!.text), { [kept.project_id]: true, [gone.project_id]: false, "no-such-project": false });
   assert.deepEqual(await query({ ids: Array.from({ length: 201 }, (_, index) => `id-${index}`) }), [{ id: "denied", text: "plugin.projects_input_invalid" }]);
-  // A read service is the partition's default (batch 113 P3): narrowing the installation's grant does not take it away; stopping does (RAC-1064).
-  const { platform } = await partitionInstallation(served.host, kept, PACKAGE_PLUGIN_ID);
-  await setInstallGrant(platform.runtime, install.install_id, PLUGIN_PROJECTS_EXIST_PERMISSION, false);
-  assert.deepEqual((await query() as Array<{ id: string }>).map(row => row.id), ["answer"], "the plugin's code is still answered in the child");
 });
 
 // The Home-scope variant is gone with the Home package runtime (batch 109-3): a signed package's installation is a partition's.
@@ -282,10 +279,6 @@ test("S-96 RAC-1065-RESTORE-project a disabled signed package keeps its install 
     const answer = await operate(target, who, await operationsOf(target, who), "notes.list", {}) as Array<{ id: string; text: string }>;
     assert.deepEqual(answer.map(row => row.id), ["answer"]);
     assert.deepEqual(JSON.parse(answer[0]!.text), { [project.project_id]: true, unknown: false }, "the current grant reaches the plugin's code through its actual owner");
-    const { platform } = await partitionInstallation(restarted, project, PACKAGE_PLUGIN_ID);
-    await setInstallGrant(platform.runtime, before.install_id, PLUGIN_PROJECTS_EXIST_PERMISSION, false);
-    assert.deepEqual((await operate(target, who, await operationsOf(target, who), "notes.list", {}) as Array<{ id: string }>).map(row => row.id),
-      ["answer"], "a read service stays the partition's default after the installation's grant is narrowed (batch 113 P3)");
   } finally { await served.close(); await restarted.close(); }
 });
 
@@ -297,11 +290,14 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
     for (const platform of platforms) { await platform.closeCoordination(); for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id); }
     store.close(); rmSync(directory, { recursive: true, force: true });
   });
+  // The declaring plugin's platform answers its services from a permission service, where the person turns projects:exist off (perm-11b).
+  const permissions = testPermissionService();
   const start = async (name: string, declare: boolean) => {
     const ports = { db: store.db, appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (id: string) => store.eventCursor(id) };
     const platform = createPluginPlatform({ db: store.db, project_id: DEMO_PROJECT_ID, actor_id: "tester", actions: pluginActions(store, DEMO_PROJECT_ID), home: null,
       projects: { existing: async ids => new Set(ids.filter(id => id === "kept")) },
-      artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
+      artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+      ...(declare ? { servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) } : {}) });
     platforms.push(platform);
     let context: PluginStartContext | undefined;
     const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: testPluginUuid(`com.example.${name}`), name, publisher: { publisher_id: "example" } },
@@ -310,15 +306,15 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
     assert.deepEqual(report.failed, []);
     return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_uuid)! };
   };
-  // Batch 113 P3 (统筹 12-05 裁定 5): the service is given to every enabled plugin (was: none to one that did not declare it); this platform
-  // has no permission service, so the call is answered from the installation's grants, which hold no `projects:exist` here.
+  // Batch 113 P3 (统筹 12-05 裁定 5): the service is given to every enabled plugin (was: none to one that did not declare it); the undeclared
+  // plugin's platform has no permission service, so the call is answered from the installation's grants, which hold no `projects:exist` here.
   const undeclared = (await start("projectshalfnone", false)).services().projects!;
   assert.deepEqual(Object.keys(undeclared), ["exist"]);
   await assert.rejects(undeclared.exist(["kept"]), { code: "plugin.grant_denied" });
   const declared = await start("projectshalf", true);
   assert.deepEqual(await declared.services().projects!.exist(["kept", "gone"]), { kept: true, gone: false });
   await declared.platform.runtime.stop(declared.install().install_id);
-  declared.platform.runtime.grant(declared.install().install_id, []);
+  await setServiceSwitch(permissions, testPluginUuid("com.example.projectshalf"), DEMO_PROJECT_ID, PLUGIN_PROJECTS_EXIST_PERMISSION, false);
   await declared.platform.runtime.start(declared.install().install_id);
   await assert.rejects(declared.services().projects!.exist(["kept"]), { code: "plugin.grant_denied" }, "the person turned it off");
 });

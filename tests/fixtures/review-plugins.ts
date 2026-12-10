@@ -6,7 +6,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, type PluginReviewsHostPorts, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, type PluginReviewsHostPorts, hostDependencyCheck, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { runsOutsideSupervisors } from "./outside-supervisors.js";
 import { holdServicesAsGranted } from "./home-runtime.js";
 
@@ -41,7 +41,9 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), ...(options.reviewPorts ? { reviewPorts: options.reviewPorts } : {}) }),
-    { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
+    // What a plugin may use is answered by the Host's permission service, as the product's Runtime asks it (perm-11b).
+    { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id },
+      servicePermits: servicePermission(() => host.permissions?.service, reference.project_id) });
   runsOutsideSupervisors(host, reference.project_id, runtime);
   const started = new Map<string, PluginStartContext>(), installs: string[] = [];
   return {

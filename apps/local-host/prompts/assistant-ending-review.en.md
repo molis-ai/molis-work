@@ -17,5 +17,3 @@ Question 2: for each of the four items below, check whether `reply` or `earlier`
 - `forgot`: already forgot, deleted, or switched off a memory or preference.
 - `button`: a button or action card is ready to click.
 Do not copy: statements that something failed or has not been done; future plans; suggestions; recaps of materials, sub-task reports, or earlier rounds; explanations of how something works; or claims made in `earlier` that `reply` corrected.
-
-Output one line of JSON only: `{"last":"…","changed":"…","kept":"…","forgot":"…","button":"…"}`.

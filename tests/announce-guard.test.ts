@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { GUARDED_TOOL_NAMES, actedThisRound, emptyRoundFacts, endingClaims, hasStructuredWriteClaimSignal, memoryHeld, mentionsInternalIds, noteRoundEvent, sanitizeInternalIds, writesToolCallAsText } from "../horizontal/agent-host/src/adapters/announce-guard.js";
+import { GUARDED_TOOL_NAMES, actedThisRound, emptyRoundFacts, hasStructuredWriteClaimSignal, memoryHeld, mentionsInternalIds, noteRoundEvent, sanitizeInternalIds, writesToolCallAsText } from "../horizontal/agent-host/src/adapters/announce-guard.js";
 import { reviewEnding } from "../horizontal/agent-host/src/adapters/ending-review.js";
 
 test("a reply that writes a tool call out as text is recognised; talking about capabilities in words is not", () => {
@@ -87,14 +87,42 @@ test("a round's facts come from its events: each call and how it ended, and the 
   assert.equal(actedThisRound(facts), true);
 });
 
-// ADH-16: only what the review was asked is read; anything else lets the ending through.
-test("the review's answer is read only for what it was asked: how the ending reads, and a sentence per kind of change; anything else reads as none", () => {
-  assert.deepEqual(endingClaims('{"last":"next_step","changed":"已保存。","kept":"","forgot":"","button":""}'), ["changed", "will_do"]);
-  assert.deepEqual(endingClaims('```json\n{"last":"result","kept":"记住了。"}\n```'), ["kept"]);
-  assert.deepEqual(endingClaims('{"last":"question","changed":"  ","button":123}'), []);
-  // The shape of an earlier draft, or no JSON at all, finds nothing: the ending is let through.
-  assert.deepEqual(endingClaims('{"claims":["kept"]}'), []);
-  assert.deepEqual(endingClaims("没有发现问题"), []);
+const reviewModel = { instructions: "Review.", protocol: "anthropic-compatible", endpoint: "http://127.0.0.1:1", model: "fixture", credentialRef: undefined,
+  dispatch: <T>(operation: () => Promise<T>) => operation() };
+const reviewRound = { business: true, reply: "已处理。", facts: emptyRoundFacts(), materials: [] };
+
+// Exercise the review from dispatch through the SDK collector and schema check.
+test("the tool-free ending review reads checked claims and lets an invalid or unfinished review through", async () => {
+  let text = "", terminal: "completed" | "failed" = "completed";
+  let request: { tools?: unknown; params: { structured: { mode: string } } } | undefined;
+  const runtime = { sessions: { create: async () => ({ archive: async () => {}, startRun: async (input: NonNullable<typeof request>) => {
+    request = input;
+    return { cancel: async () => {}, subscribe(emit: (event: unknown) => void) {
+      emit({ type: "text-delta", text }); emit({ type: terminal }); return () => {};
+    } };
+  } }) } };
+  const run = (reply: string, protocol: string, business = true) => {
+    text = reply;
+    return reviewEnding(runtime as never, { ...reviewModel, protocol }, { ...reviewRound, business }, new AbortController().signal);
+  };
+  const valid = { last: "next_step", changed: "已保存。", kept: "记住了。", forgot: " ", button: "" };
+  for (const [protocol, mode] of [["openai-compatible", "native"], ["anthropic-compatible", "local"]]) {
+    assert.deepEqual(await run(JSON.stringify(valid), protocol), ["changed", "kept", "will_do"]);
+    assert.equal(request?.params.structured.mode, mode);
+    assert.equal(request?.tools, undefined);
+    const codingReply = JSON.stringify({ last: "result", changed: "已保存。" });
+    for (const invalid of [`说明\n${JSON.stringify(valid)}\n以上。`, JSON.stringify({ ...valid, last: "unknown" }),
+      JSON.stringify({ ...valid, button: 123 }), codingReply]) {
+      assert.deepEqual(await run(invalid, protocol), []);
+    }
+    // The Coding prompt asks about the ending and file/command changes only.
+    assert.deepEqual(await run(codingReply, protocol, false), ["changed"]);
+  }
+  terminal = "failed";
+  assert.deepEqual(await run(JSON.stringify(valid), "openai-compatible"), []);
+  const refused = { ...reviewModel, dispatch: async () => { throw new Error("refused"); } };
+  assert.deepEqual(await reviewEnding(runtime as never, refused, reviewRound, new AbortController().signal), []);
+  assert.deepEqual(await reviewEnding(runtime as never, reviewModel, reviewRound, AbortSignal.abort()), []);
 });
 
 // Decision 91: the person's request reaches the review whole, however long.
@@ -104,9 +132,8 @@ test("the ending review is sent the person's request exactly as they asked it", 
     startRun: async (input: { messages: Array<{ role: string; text: string }> }) => { sent.push(input.messages.at(-1)!.text); throw new Error("not run in this test"); },
     archive: async () => {},
   }) } };
-  const model = { instructions: "Review.", protocol: "anthropic-compatible", endpoint: "http://127.0.0.1:1", model: "fixture", credentialRef: undefined, dispatch: <T>(operation: () => Promise<T>) => operation() };
   const request = "  第一行\n" + Array.from({ length: 6_000 }, (_, i) => `要做的第${i}件事🟢\n`).join("").padEnd(60_000, "🙂") + "  ";
-  assert.deepEqual(await reviewEnding(runtime as never, model, { reply: "好的。", facts: emptyRoundFacts(), materials: [], request }, new AbortController().signal), []);
+  assert.deepEqual(await reviewEnding(runtime as never, reviewModel, { ...reviewRound, request }, new AbortController().signal), []);
   const fenced = sent[0]!, data = JSON.parse(fenced.slice(fenced.indexOf("{"), fenced.lastIndexOf("}") + 1)) as { request: string };
   assert.equal(data.request, request);
 });

@@ -37,6 +37,13 @@ export function submittedCall(calls: readonly ToolCall[]): ToolCall | undefined 
   return calls.find(call => call.name === SUBMIT_ANSWER.name);
 }
 
+/** A tool-free local check has no schema on the wire. Give the model the Host's schema alongside the owner's instructions. */
+export function toolFreeInstructions(prompt: string, route: StructuredRoute) {
+  const messages = [{ role: "system" as const, text: prompt }];
+  if (route.kind === "local") messages.push({ role: "system", text: JSON.stringify({ response_schema: route.schema }) });
+  return messages;
+}
+
 /** The text checked against the schema the way Prologue's local check reads it; undefined when it does not fit. */
 export function locallyChecked(text: string, schema: JsonSchema): { value: unknown } | undefined {
   try { return checkLocalStructure(text, schema); } catch { return undefined; }

@@ -101,7 +101,7 @@ test("50 original images from one folder are one call: each reaches the model ex
 }));
 
 test("an answer that fails the requested structure is kept as the model gave it, with its usage, and image bytes are destroyed (decision 70)", async () => fixture(async f => {
-  const kept = await f.adapter.inference.completeTextResult(f.input({ structured: { mode: "local", schema: { type: "object" } } }));
+  const kept = await f.adapter.inference.completeTextResult(f.input({ structured: { schema: { type: "object" } } }));
   assert.equal(kept.kept, "structure_invalid"); assert.equal("structured" in kept, false); assert.ok(kept.value.trim(), "the model's own text");
   assert.equal(kept.usage[0]?.output.tokens, 2);
   assert.equal(f.requests.length, 1); assert.deepEqual(await f.staged(), []);

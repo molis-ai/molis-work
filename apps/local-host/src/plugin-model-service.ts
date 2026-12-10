@@ -2,7 +2,7 @@ import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform
 import { composeInstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginModelClient, pluginModelErrors, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
-import { checkPrologueLocalStructure, decodePrologueJsonOutput, reportedTokenTotal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, reportedTokenTotal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declaredInstructionBody } from "./agent-definitions/instructions.js";
@@ -75,8 +75,8 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
         const injected = home.completeText();
         if (injected === null) throw textModelRequired();
         const { text, system } = resolved(home.directory, owner, primary, prompt.data, systemPrompt, locale);
-        // The plugin's schema goes the way every Host caller's does: Prologue's local check after the model answers.
-        const structured: PrologueStructuredRequest | undefined = dispatch.structured && { mode: "local", name: dispatch.structured.name ?? "plugin_output", schema: dispatch.structured.schema };
+        // The plugin's schema goes the way every Host caller's does: the Agent Host asks for it by what the protocol declares (decision Q7).
+        const structured: PrologueStructuredRequest | undefined = dispatch.structured && { name: dispatch.structured.name ?? "plugin_output", schema: dispatch.structured.schema };
         // What the plugin gave is used as given; what it left out comes from the model: no clock of the call's own (its signal ends
         // the wait) and a reply sized from the selected model's window (D-30).
         const options: HostTextRequestOptions = { ...(images ? { images } : {}), signal: dispatch.signal, beforeDispatch: dispatch.beforeDispatch,
@@ -111,7 +111,6 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
         return { text: result.value, ...stopMeta, ...(structured ? result.structured !== undefined ? { value: result.structured } : { json_invalid: true as const } : {}), execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage }), validateResult: result.validateResult, ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}) };
       }));
     },
-    decodeJson: text => decodePrologueJsonOutput(text, { allowCodeFence: true }),
   };
 }
 

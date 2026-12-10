@@ -165,7 +165,7 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     // Prologue refuses a schema nested deeper than its stack floor before the Run starts (the request-size cap that used to refuse after
     // the start is the provider's call since Prologue #174, so a start refusal is the preflight left).
     const nested = (depth: number): Record<string, unknown> => depth === 0 ? { type: "string" } : { type: "object", properties: { next: nested(depth - 1) } };
-    const structured = prompt.includes("wire preflight") ? { mode: "native", schema: nested(80) } as const : undefined;
+    const structured = prompt.includes("wire preflight") ? { schema: nested(80) } : undefined;
     return complete(prompt, { ...options, structured,
       onReceipt(receipt) { receipts.push(receipt); options?.onReceipt?.(receipt); } });
   });

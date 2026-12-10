@@ -94,7 +94,7 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
     let arrived = false;
     const result = await generate(resolveModelPrompt(homeDirectory, instructed(MEMORY_EXTRACT, data), "memory.extract"), {
-      structured: { mode: "local", name: "memory_formation", schema: outer }, signal: input.signal,
+      structured: { name: "memory_formation", schema: outer }, signal: input.signal,
       timeoutMs: input.limits.timeout_ms, maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
       onReceipt: () => { arrived = true; },
     });

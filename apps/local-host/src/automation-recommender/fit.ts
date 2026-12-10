@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AutomationEvidence } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { readKeptJson } from "@molis-ai/molis-work-service-agent-host";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
 import { registeredInstructionRevision, resolveModelPrompt } from "../agent-definitions/instructions.js";
@@ -82,11 +81,11 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
       const prompt = resolveModelPrompt(home, instructed(AUTOMATION_FIT, fencedMaterials(fitMaterials(question), `MATERIALS_${randomUUID().replaceAll("-", "")}`)),
         AUTOMATION_FIT.prompt_id, { onDispatch: record => { recordUse = record; } });
       const result = await generate(prompt, { system: replyLanguagePrompt(modelRoundLocale(home)).body,
-        structured: { mode: "local", name: "automation_fit", schema: FIT_SCHEMA as never }, maxOutputTokens: "model-window",
+        structured: { name: "automation_fit", schema: FIT_SCHEMA as never }, maxOutputTokens: "model-window",
         ...request.signal ? { signal: request.signal } : {}, beforeDispatch: () => { request.beforeDispatch(); recordUse?.(); } });
-      // A withdrawn model or connection, or the person's cancel, drops the answer (C-09); a partial answer is read as far as it goes.
+      // A withdrawn model or connection, or the person's cancel, drops the answer (C-09); one that does not fit the schema gives no verdicts.
       result.validateResult();
-      return readFitVerdicts(result.structured ?? readKeptJson(result.value)?.value, question);
+      return readFitVerdicts(result.structured, question);
     },
   };
 }

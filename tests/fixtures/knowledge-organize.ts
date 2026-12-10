@@ -1,4 +1,5 @@
 import { extractFencedMaterials } from "./fenced-materials.js";
+import { onlyAnswerTool } from "./structured-answer-request.js";
 
 // Project knowledge runs on the Home's configured model (specs/project-knowledge §5), apart from a fixture's foreground turn.
 // The current Host sends its complete registered instruction and one piece's JSON in a single user message. This is protocol
@@ -17,7 +18,7 @@ const INSTRUCTION = [
 export function isKnowledgeOrganize(raw: string): boolean {
   try {
     const body = JSON.parse(raw);
-    if (!body || body.system !== undefined || body.instructions !== undefined || body.tools !== undefined
+    if (!body || body.system !== undefined || body.instructions !== undefined || !onlyAnswerTool(body.tools)
       || !Array.isArray(body.messages) || body.messages.length !== 1) return false;
     const message = body.messages[0];
     if (message?.role !== "user") return false;

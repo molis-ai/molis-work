@@ -35,9 +35,9 @@ export function diffBoardSpecimens(p: DiffBoardSpecimenPorts): readonly DiffBoar
   const view = compareRunChangeSet({ source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 3, content: { scope: "run-frozen", run_id: "board-run", applied: true, coverage: "text-reviews",
     origin: { session_id: "board-session", runtime_session_id: "board-runtime", workspace_id: "board-workspace", workspace_name: "molis-auth" },
     files: [
-      { path: LONG, kind: "modified", added_lines: 3, removed_lines: 1, diff: "", review: review("board-1", BEFORE, AFTER) },
-      { path: "docs/auth.md", kind: "added", added_lines: 128, removed_lines: 0, diff: "", review: review("board-2", null, "# Auth\n") },
-      { path: "auth/cookie-v1.ts", kind: "deleted", added_lines: 0, removed_lines: 1042, diff: "", review: review("board-3", "export {};\n", "") },
+      { path: LONG, kind: "modified", added_lines: 3, removed_lines: 1, review: review("board-1", BEFORE, AFTER) },
+      { path: "docs/auth.md", kind: "added", added_lines: 128, removed_lines: 0, review: review("board-2", null, "# Auth\n") },
+      { path: "auth/cookie-v1.ts", kind: "deleted", added_lines: 0, removed_lines: 1042, review: review("board-3", "export {};\n", "") },
     ] } });
   return [{ id: "diff-files", place: "page", title: uiText.text("diff.board.files"), html: renderDiff({ view, primitives: p, labels: DIFF_LABELS }) }];
 }

@@ -1,5 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { activeUiLocale, dateArg, renderRoundReportCard, type MwRoundReportCheck, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, dateArg, escapeHtml, renderRoundReportCard, type MwRoundReportCheck, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * How one round reads in the conversation: each tool call is a row that says what it touched and how it
  * ended, consecutive calls fold into one summary, and a round closes with what actually happened.
@@ -203,11 +203,10 @@ function endedRoundExtras(
 }
 
 const svg = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
-const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char] as string));
 
 /** What a round changed, in one phrase: how many files, and the lines added and removed once the page has read them. */
 const editedPhrase = (files: string, lines: { readonly added: number; readonly removed: number } | null) =>
-  `${escape(files)}${lines ? ` <span class="coding-change-counts"><ins>+${lines.added}</ins><del>−${lines.removed}</del></span>` : ""}`;
+  `${escapeHtml(files)}${lines ? ` <span class="coding-change-counts"><ins>+${lines.added}</ins><del>−${lines.removed}</del></span>` : ""}`;
 
 /**
  * The end of an ended round's line and what folds under it (POLISH-24, screen-polish §6.3). The one filled button of the
@@ -216,13 +215,13 @@ const editedPhrase = (files: string, lines: { readonly added: number; readonly r
  * (`showRoundDetails` opens them).
  */
 function endedRoundParts(run: TimelineRun, edited: ReadonlySet<string>, resume: string, digestGrid: string, quiet: boolean): { actions: string; more: string } {
-  const id = escape(run.ref.run_id);
-  const files = edited.size ? `<ul class="coding-run-files">${[...edited].slice(0, 8).map(path => `<li>${svg("edit")}<code>${escape(path)}</code></li>`).join("")}${edited.size > 8 ? `<li>${escape(uiText.text("coding.round.more-files", { count: edited.size - 8 }))}</li>` : ""}</ul>` : "";
-  const commit = edited.size && run.phase === "completed" ? `<button class="mw-btn mw-btn--ghost" type="button" data-coding-commit-round="${id}">${svg("git-branch")}${escape(uiText.text("coding.round.commit"))}</button>` : "";
-  const changes = edited.size ? `<button class="mw-btn${resume ? "" : " mw-btn--primary"}" type="button" data-coding-change-open="${id}" data-coding-card-open>${svg("columns")}${escape(uiText.text("coding.round.changes"))}</button>` : "";
-  const report = `<button class="mw-btn mw-btn--ghost" type="button" data-coding-report-open="${id}" data-coding-card-open>${svg("file")}${escape(uiText.text("coding.report.label"))}</button>`;
+  const id = escapeHtml(run.ref.run_id);
+  const files = edited.size ? `<ul class="coding-run-files">${[...edited].slice(0, 8).map(path => `<li>${svg("edit")}<code>${escapeHtml(path)}</code></li>`).join("")}${edited.size > 8 ? `<li>${escapeHtml(uiText.text("coding.round.more-files", { count: edited.size - 8 }))}</li>` : ""}</ul>` : "";
+  const commit = edited.size && run.phase === "completed" ? `<button class="mw-btn mw-btn--ghost" type="button" data-coding-commit-round="${id}">${svg("git-branch")}${escapeHtml(uiText.text("coding.round.commit"))}</button>` : "";
+  const changes = edited.size ? `<button class="mw-btn${resume ? "" : " mw-btn--primary"}" type="button" data-coding-change-open="${id}" data-coding-card-open>${svg("columns")}${escapeHtml(uiText.text("coding.round.changes"))}</button>` : "";
+  const report = `<button class="mw-btn mw-btn--ghost" type="button" data-coding-report-open="${id}" data-coding-card-open>${svg("file")}${escapeHtml(uiText.text("coding.report.label"))}</button>`;
   const detail = `${digestGrid}${files}${commit ? `<div class="coding-run-more-actions">${commit}</div>` : ""}`;
-  const label = escape(uiText.text("coding.round.more"));
+  const label = escapeHtml(uiText.text("coding.round.more"));
   const toggle = detail && quiet ? `<button class="mw-btn mw-btn--ghost mw-btn--icon-only coding-run-more-toggle" type="button" data-coding-run-more aria-expanded="false" aria-controls="coding-run-more-${id}" aria-label="${label}" title="${label}">${svg("chevron-down")}</button>` : "";
   return { actions: `${report}${resume}${changes}${toggle}`, more: detail ? `<div class="coding-run-more" id="coding-run-more-${id}"${quiet ? " hidden" : ""}>${detail}</div>` : "" };
 }
@@ -310,13 +309,13 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const first = item.name === "reasoning" ? (item.output ?? "").trim().split("\n")[0]!.slice(0, 140) : "";
     // A wait the Run sleeps in says until when, in this machine's time.
     const until = item.name === "sleep-wait" && Number.isFinite(Date.parse(item.target)) ? item.target : "";
-    const what = until ? `<span class="coding-tool-preview" data-coding-wait-until="${escape(until)}">${escape(waitingUntil(until))}</span>`
-      : item.target ? `<code>${escape(item.target)}</code>` : first ? `<span class="coding-tool-preview">${escape(first)}</span>` : "";
+    const what = until ? `<span class="coding-tool-preview" data-coding-wait-until="${escapeHtml(until)}">${escapeHtml(waitingUntil(until))}</span>`
+      : item.target ? `<code>${escapeHtml(item.target)}</code>` : first ? `<span class="coding-tool-preview">${escapeHtml(first)}</span>` : "";
     const output = (item.output ?? "").trim(), shown = output ? lines(output, item.name === "reasoning" ? 120 : 24) : null;
     const hidden = (shown?.hidden ?? 0) + (item.output_hidden_lines ?? 0);
     const text = shown ? `${shown.text}${hidden ? `\n${uiText.text("coding.timeline.more-lines", { count: hidden })}` : ""}${item.output_truncated ? `\n${uiText.text("coding.timeline.truncated")}` : ""}` : "";
     const checked = checkOf(item, checks);
-    const head = `<span class="coding-tool-icon">${svg(kind.icon)}</span><span class="coding-tool-verb">${escape(kind.verb)}</span>${what}${checked ? `<span class="coding-tool-check" data-coding-write-check>${escape(checked)}</span>` : ""}<span class="coding-tool-state" data-tone="${result.tone}">${mark(result.tone)}${result.label ? `<span>${escape(result.label)}</span>` : ""}</span>`;
+    const head = `<span class="coding-tool-icon">${svg(kind.icon)}</span><span class="coding-tool-verb">${escapeHtml(kind.verb)}</span>${what}${checked ? `<span class="coding-tool-check" data-coding-write-check>${escapeHtml(checked)}</span>` : ""}<span class="coding-tool-state" data-tone="${result.tone}">${mark(result.tone)}${result.label ? `<span>${escapeHtml(result.label)}</span>` : ""}</span>`;
     return { head, text, hint: shown && item.state === "failed" ? hintFor(output) : "", tone: result.tone };
   };
   /** "Read 4 files · Ran 3 commands", or what is happening right now. */
@@ -363,7 +362,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const signature = JSON.stringify([activeUiLocale(), run.phase, latest, items.map(item => [item.call_id, item.state, item.target, (item.output ?? "").length, item.output_hidden_lines ?? 0, checkOf(item, run.write_checks)])]);
     if (detail.dataset.signature === signature) return; detail.dataset.signature = signature;
     const summary = sumText(items, ended, waiting);
-    const head = `<span class="coding-tools-summary${summary.live ? " is-live" : summary.waiting ? " is-waiting" : ""}">${summary.live ? '<span class="mw-spinner" aria-hidden="true"></span>' : summary.waiting ? '<span data-mw-state="waiting" aria-hidden="true"></span>' : ""}<span>${escape(summary.text)}</span></span>`;
+    const head = `<span class="coding-tools-summary${summary.live ? " is-live" : summary.waiting ? " is-waiting" : ""}">${summary.live ? '<span class="mw-spinner" aria-hidden="true"></span>' : summary.waiting ? '<span data-mw-state="waiting" aria-hidden="true"></span>' : ""}<span>${escapeHtml(summary.text)}</span></span>`;
     put(detail.querySelector(":scope > summary") ?? detail.insertBefore(document.createElement("summary"), detail.firstChild), head, node => { node.innerHTML = head; });
     let list = detail.querySelector(":scope > .coding-tool-list"); if (!list) { list = document.createElement("div"); list.className = "coding-tool-list"; detail.append(list); }
     const known = rowsOf.get(detail) ?? new Map<string, Element>(), rows = items.map(item => placeRow(known, item, ended, waiting, items, run.write_checks)); rowsOf.set(detail, known);
@@ -407,7 +406,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
       if (footer.dataset.progress !== progress) { footer.dataset.progress = progress; footer.dataset.heard = String(Date.now()); }
       // Only a round waiting on the model can go quiet; a running command or test is allowed to take its time.
       footer.dataset.quietable = String(run.phase === "running" && !run.activity.some(item => item.state === "started" && item.name !== "reasoning"));
-      const html = `<div class="coding-live"><span data-mw-state="${run.phase === "paused" ? "paused" : run.phase === "awaiting-input" ? "answer" : run.phase === "awaiting-review" ? "approval" : "running"}" aria-hidden="true"></span><span class="coding-live-text">${escape(text)}</span><span class="coding-live-time mw-num" data-num-ghost="${escape(uiText.text("coding.timeline.hours", { hours: 99, minutes: 59 }))}" data-coding-elapsed>${escape(duration(run.started_at))}</span></div><p class="coding-live-quiet" data-coding-quiet role="status" hidden></p>`;
+      const html = `<div class="coding-live"><span data-mw-state="${run.phase === "paused" ? "paused" : run.phase === "awaiting-input" ? "answer" : run.phase === "awaiting-review" ? "approval" : "running"}" aria-hidden="true"></span><span class="coding-live-text">${escapeHtml(text)}</span><span class="coding-live-time mw-num" data-num-ghost="${escapeHtml(uiText.text("coding.timeline.hours", { hours: 99, minutes: 59 }))}" data-coding-elapsed>${escapeHtml(duration(run.started_at))}</span></div><p class="coding-live-quiet" data-coding-quiet role="status" hidden></p>`;
       const liveKey = `${activeUiLocale() ?? ""}:${text}:${footer.dataset.state}`;
       if (footer.dataset.html !== liveKey) { footer.innerHTML = html; footer.dataset.html = liveKey; }
       tick(block);
@@ -430,24 +429,24 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const took = stoppedAt && duration(run.started_at, stoppedAt) ? uiText.text("coding.round.took", { duration: duration(run.started_at, stoppedAt) }) : "";
     const extra = endedRoundExtras(run, edited.size, commands.length, lastCommand, lastEnd, left, stalled, took);
     const { tone, title, ringState, digestGrid, quiet } = extra;
-    const editedFact = edited.size ? editedPhrase(tally(KIND.edit!, edited.size), changeTally(run.ref.run_id)) : escape(uiText.text("coding.round.no-edits"));
-    const facts = [escape(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escape)].filter(Boolean);
+    const editedFact = edited.size ? editedPhrase(tally(KIND.edit!, edited.size), changeTally(run.ref.run_id)) : escapeHtml(uiText.text("coding.round.no-edits"));
+    const facts = [escapeHtml(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escape)].filter(Boolean);
     // A reason that only restates the title ("已停止" under "这一轮已停止") adds nothing. "已停止" is the runtime's own
     // default reason for a stop, so it restates the title in every language.
     const stated = (run.stop_reason ?? "").trim(), restates = stated !== "" && (title.includes(stated.replace(/^已/, "")) || (tone === "stopped" && stated === "已停止"));
     const explained = run.phase === "failed" && stated ? explainFailure(stated) : null;
     const reason = tone !== "done" && stated && !restates
-      ? explained ? `<p class="coding-run-reason"><strong>${escape(explained.title)}</strong>${escape(uiText.text("coding.timeline.colon"))}${escape(explained.hint)}<br><small>${escape(stated)}</small></p>` : `<p class="coding-run-reason">${escape(stated)}</p>`
+      ? explained ? `<p class="coding-run-reason"><strong>${escapeHtml(explained.title)}</strong>${escapeHtml(uiText.text("coding.timeline.colon"))}${escapeHtml(explained.hint)}<br><small>${escapeHtml(stated)}</small></p>` : `<p class="coding-run-reason">${escapeHtml(stated)}</p>`
       : "";
     // Only the newest unfinished round can be picked up again; an interrupted one is checked first.
-    const resume = !latest ? (planOpen && left ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-continue="${escape(run.ref.run_id)}">${svg("play")}${escape(uiText.text("coding.round.continue-plan"))}</button>` : "") : run.phase === "reconcile-required"
-      ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-recover-continue="${escape(run.ref.run_id)}">${svg("play")}${escape(uiText.text("coding.round.check-continue"))}</button>`
+    const resume = !latest ? (planOpen && left ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-continue="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(uiText.text("coding.round.continue-plan"))}</button>` : "") : run.phase === "reconcile-required"
+      ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-recover-continue="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(uiText.text("coding.round.check-continue"))}</button>`
       : ["failed", "stopped", "cancelled"].includes(run.phase) || left
-        ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-continue="${escape(run.ref.run_id)}">${svg("play")}${escape(left ? uiText.text("coding.round.continue-plan") : uiText.text("coding.round.resume"))}</button>`
-      : stalled ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-nudge="${escape(run.ref.run_id)}">${svg("play")}${escape(uiText.text("coding.round.nudge"))}</button>` : "";
+        ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-continue="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(left ? uiText.text("coding.round.continue-plan") : uiText.text("coding.round.resume"))}</button>`
+      : stalled ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-nudge="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(uiText.text("coding.round.nudge"))}</button>` : "";
     const { actions, more } = endedRoundParts(run, edited, resume, digestGrid, quiet);
     const html = `<div class="coding-run-card" data-tone="${tone}">
-      <header><span class="coding-run-mark" aria-hidden="true" data-mw-state="${ringState}"${completedFraction === undefined ? "" : ` data-ring-progress="${completedFraction}"`}></span><strong>${escape(title)}</strong><span class="coding-run-round mw-sr-only">${escape(uiText.text("coding.turn.number", { number: index + 1 }))} </span><span class="coding-run-facts">${facts.join(" · ")}</span><span class="coding-run-actions">${actions}</span></header>${stalled ? `<p class="coding-run-reason">${escape(uiText.text("coding.round.stalled-why"))}</p>` : reason}${more}
+      <header><span class="coding-run-mark" aria-hidden="true" data-mw-state="${ringState}"${completedFraction === undefined ? "" : ` data-ring-progress="${completedFraction}"`}></span><strong>${escapeHtml(title)}</strong><span class="coding-run-round mw-sr-only">${escapeHtml(uiText.text("coding.turn.number", { number: index + 1 }))} </span><span class="coding-run-facts">${facts.join(" · ")}</span><span class="coding-run-actions">${actions}</span></header>${stalled ? `<p class="coding-run-reason">${escapeHtml(uiText.text("coding.round.stalled-why"))}</p>` : reason}${more}
     </div>`;
     if (footer.dataset.html !== html) { const again = Boolean(footer.dataset.html); footer.innerHTML = html; if (again) footer.firstElementChild?.setAttribute("data-settled", ""); footer.dataset.html = html; footer.dataset.state = "ended"; showRoundDetails(footer, footer.dataset.more === "open"); }
   };

@@ -26,6 +26,7 @@ import { handleLifetime } from "./handle-lifetimes.js";
 import { encode, isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
 import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 
 /**
  * How long a plugin may leave the Host's main thread blocked on it without a word (no answer, no call back): the one wait this bounds is
@@ -41,7 +42,6 @@ export const EXTENSION_HOST_SILENCE_MS = 30_000;
 const ACTIVATION_MEMBERS = ["start", "stop", "health", "partitionSync"] as const;
 
 const kinds = new Set<string>(ACTION_ERROR_KIND_NAMES);
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 // A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too.
 receiveErrorsAs(sent => new ActionError(sent.code!, sent.message, {
   ...(sent.kind && kinds.has(sent.kind) ? { kind: sent.kind as ActionErrorKind } : {}),

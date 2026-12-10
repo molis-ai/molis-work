@@ -1,6 +1,7 @@
 import { ActionError } from "./action-errors.js";
 import { requireSynchronous } from "./action-execution.js";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionReference, ActionView, ExactActionReference, RetainedActionAuthority } from "./actions.js";
+import { compareCodeUnits } from "./json.js";
 
 export interface ActionClient {
   discover(context: ActionCallContext): readonly ActionView[] | Promise<readonly ActionView[]>;
@@ -53,7 +54,7 @@ export function actionViewFor(views: readonly ActionView[], reference: ActionRef
   if (matches.length > 1) {
     const candidates = matches.map(view => ({ provider_id: view.provider.provider_id, ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
       title: view.provider.title, ...(view.action.description ? { summary: view.action.description } : {}) }))
-      .sort((left, right) => left.provider_id < right.provider_id ? -1 : left.provider_id > right.provider_id ? 1 : 0);
+      .sort((left, right) => compareCodeUnits(left.provider_id, right.provider_id));
     throw new ActionError("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id", { details: { candidates } });
   }
   return matches[0];

@@ -655,6 +655,8 @@
     "coding.failure.budget.hint": "Check the progress, then continue from where it stopped; that starts a new turn’s allowance.",
     "coding.failure.room": "Too much is running at once",
     "coding.failure.room.hint": "Continue from where it stopped once the other work in progress finishes; completed changes are kept.",
+    "coding.failure.too-large": "This is more than one step can handle",
+    "coding.failure.too-large.hint": "Split the content into smaller parts or batches, or read it another way, then continue from where it stopped; completed changes are kept.",
     "coding.failure.compaction": "Tidying the context failed",
     "coding.failure.compaction.hint": "Everything already done is kept. Continuing from where it stopped uses a summary of the earlier conversation instead of tidying the original.",
     "coding.failure.context": "The context is over the model’s limit",

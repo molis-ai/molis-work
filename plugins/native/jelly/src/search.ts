@@ -1,4 +1,4 @@
-import { pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { JELLY_PROJECT_PLUGIN_ID, type JellyItem, type JellyNote, type JellySeries } from "./contract.js";
 import type { JellyStore } from "./store.js";
@@ -32,7 +32,7 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
       const keys = store.searchKeys().map(row => {
         const subject = { kind: row.kind === "note" ? JELLY_NOTE_SUBJECT_KIND : JELLY_ITEM_SUBJECT_KIND, id: row.id };
         return { ...row, subject, key: subject.kind + "\u0000" + row.id };
-      }).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+      }).sort((a, b) => compareCodeUnits(a.key, b.key));
       // A series and a one-off share the same searchable kind (and the same open-by-id reader).
       if (keys.some((row, i) => row.key === keys[i - 1]?.key)) throw new ActionError("search.entry_duplicate", "搜索条目身份重复");
       const collection_revision = searchRevisionOf(keys.map(row => [row.key, row.revision, row.updated_at].join("\u0000")));

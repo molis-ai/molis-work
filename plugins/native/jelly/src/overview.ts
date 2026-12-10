@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { jellyAddDays, jellyOccurrences } from "./calendar.js";
 import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type OverviewEventRow, type PluginDueClient, type PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { instantIn, overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { instantIn, localDate, overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { JELLY_PROJECT_PLUGIN_ID, type JellyItem, type JellySeries } from "./contract.js";
 
 export const JELLY_OVERVIEW = { kinds: ["event"], rolling_window: true, event_window_days: 90, refresh: { revalidate_on_visible: true } } as const;
@@ -57,16 +57,15 @@ export function jellyWindowPending(due: PluginDueClient): boolean {
 /** Re-arm on committed calendar writes, including a first series received while the partition sleeps. Keep overdue work until its delivery. */
 export function armJellyWindow(database: Pick<OverviewRowsWriter, "get">, due: PluginDueClient | undefined, advancing = false, nowMs = Date.now()): void {
   if (!due) return;
-  const now = new Date(nowMs), today = now.toISOString().slice(0, 10);
+  const now = new Date(nowMs), today = localDate(now);
   const pending = jellyWindowPending(due);
   if (!jellyWindowNeeded(database, today)) {
     if (pending) due.cancel(OVERVIEW_REFRESH_ENTRY_KEY);
     return;
   }
   if (pending && !advancing) return;
-  const next = new Date(now);
-  next.setUTCDate(next.getUTCDate() + 1);
-  next.setUTCHours(0, 0, 0, 0);
+  // The next local midnight, when "today" next changes.
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   due.register({ entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: next.toISOString() });
 }
 
@@ -76,13 +75,7 @@ export function removeJellySeriesOverview(db: OverviewRowsWriter, id: string): v
 
 /** Expand in civil dates; the calendar owner already handles deleted, moved, completed and multi-day occurrences. */
 export function writeJellySeriesOverview(db: OverviewRowsWriter, series: JellySeries, nowMs = Date.now()): void {
-  const now = nowMs;
-  const localDay = new Intl.DateTimeFormat(undefined, { calendar: "iso8601", numberingSystem: "latn", timeZone: series.time_zone, year: "numeric", month: "2-digit", day: "2-digit" });
-  const dayAt = (instant: number) => {
-    const parts = Object.fromEntries(localDay.formatToParts(instant).map(part => [part.type, part.value]));
-    return [parts.year, parts.month, parts.day].join("-");
-  };
-  const start = dayAt(now);
+  const start = localDate(new Date(nowMs), series.time_zone);
   const prefix = seriesPrefix(series.id);
   // User 12-06 §5.3 ("错过的定时任务不补"): project from today forward only; missed reminders during shutdown are not caught up.
   const occurrences = jellyOccurrences([], [series], start, jellyAddDays(start, JELLY_OVERVIEW.event_window_days - 1))

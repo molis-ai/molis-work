@@ -4,14 +4,18 @@ import type { AssistantActivityFailure } from "@molis-ai/molis-work-contracts/se
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
- * What sort of failure a step's refusal was (specs/visual-ui-experience ⑤, user 2026-10-23), read from the platform code its
- * text carries, and for an input the capability's contract refused, which fields broke which rule (the kernel writes them as
- * `/path keyword`, never the values). The page says it in the person's words and folds the text itself away. A code that is
- * an owner's own is not classified here: the page then shows the owner's text as it is.
+ * What sort of failure a step's refusal was (specs/visual-ui-experience ⑤, user 2026-10-23), from the code recorded with the step
+ * (`error_code`), and for an input the capability's contract refused, which fields broke which rule (the kernel writes them as
+ * `/path keyword`, never the values). The page says it in the person's words and folds the text itself away. A code that is an
+ * owner's own is not classified here: the page then shows the owner's text as it is.
  */
-export function activityFailure(said: string): AssistantActivityFailure | undefined {
-  const kind = /\bTOOL_ARGUMENTS_INVALID\b/.test(said) ? "invalid" : [...said.matchAll(/\bactions\.[a-z_]+/g)].map(([code]) => platformErrorKind(code)).find(Boolean);
+export function activityFailure(item: AgentToolActivity): AssistantActivityFailure | undefined {
+  const code = item.error_code;
+  const kind = code === "TOOL_ARGUMENTS_INVALID" ? "invalid" : code ? platformErrorKind(code) : undefined;
   if (!kind) return undefined;
+  // 纯格式解析（CQ §6，不是词表）：the contract validator's refusal crosses the runtime only as text, each broken field as a JSON
+  // pointer then the schema keyword it broke; only that shape is read (paths and keywords, never words), and only for an input refusal.
+  const said = `${item.summary} ${item.output ?? ""}`;
   const fields = kind === "invalid" ? [...said.matchAll(/(?:^|[：:,]\s*)(\/(?!\/)[\w./~-]*) ([A-Za-z]+)\b/g)].slice(0, 3).map(([, path, rule]) => ({ path, rule })) : [];
   return { kind, ...(fields.length ? { fields } : {}) };
 }
@@ -19,5 +23,5 @@ export function activityFailure(said: string): AssistantActivityFailure | undefi
 /** A failed step's own text (bounded, the runtime's code prefix dropped) and how it is classified; empty for any other step. */
 export function failedStep(item: AgentToolActivity): { detail: string; failure?: AssistantActivityFailure } {
   const detail = item.state === "failed" && item.output ? cutHead(item.output.replace(/\s+/g, " ").trim().replace(/^[A-Z][A-Z_]+:\s*/, ""), 300) : "";
-  return { detail, failure: detail ? activityFailure(`${item.summary} ${item.output}`) : undefined };
+  return { detail, failure: detail ? activityFailure(item) : undefined };
 }

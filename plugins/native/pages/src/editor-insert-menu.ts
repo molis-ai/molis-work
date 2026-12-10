@@ -6,7 +6,7 @@ import { applySlash, slashSession, dismissedMenuRange, menuKey, hoverMenuIndex }
 import { ownPagesTransient, readPagesImage } from "./editor-transient.js";
 import { pagesSchema } from "./schema.js";
 import type { Translate, PagesEditorMountOptions, PagesListItem } from "./editor-types.js";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { t, overlayRoot, dsIcon, keepSelectedVisible, keepFocus } from "./editor-view-ui.js";
 
 export const slashKey = new PluginKey<{ open: boolean; pos: number; query: string; index: number }>("pages-slash");
@@ -46,7 +46,7 @@ function blockFor(id: string): Node {
   }
   if (id === "page_ref") return s.nodes.page_ref.create({ page_id: "", title: "" });
   if (id === "task_card") return s.nodes.task_card.create({ title: "", description: "", status: "todo", due: "" });
-  if (id === "event_card") return s.nodes.event_card.create({ title: "", at: new Date().toISOString().slice(0, 10) });
+  if (id === "event_card") return s.nodes.event_card.create({ title: "", at: localDate() });
   if (id === "calendar") return s.nodes.calendar.create();
   if (id === "columns") {
     return s.nodes.column_list.create(null, [

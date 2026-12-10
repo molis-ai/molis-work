@@ -30,7 +30,7 @@ export interface ProjectRequestContext extends WebRequestContext {
   readonly hostReference: LocalHostProjectReference;
   /**
    * The person's calls for one surface, capped by the permissions it names: a Host-registered provider by what the person holds over
-   * it, a Runtime plugin's by its installation's grants alone (PG-008, `bindLocalWebActions`); `entry` is the file an import handed in.
+   * it, a Runtime plugin's by what its installation holds in the permission service alone (PG-008, `bindLocalWebActions`); `entry` is the file an import handed in.
    */
   readonly userActions: (permissions: readonly string[], entry?: LocalWebEntry) => LocalWebActionClient;
   /** The plugins this project's page shows: the ones this partition has. */

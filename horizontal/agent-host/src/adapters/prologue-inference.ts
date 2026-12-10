@@ -12,8 +12,12 @@ import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type Pr
  * cut off by the clock (decision 70); cancellation and revocation still apply (C-09).
  */
 interface InferenceWait { readonly signal: AbortSignal; readonly closeSignal: AbortSignal; readonly timeoutMs: number; answered(): void; current(): AbortSignal }
-/** The longest delay a 32-bit JS timer holds; passed to Prologue when no wall-clock deadline is set. */
-const TIMER_MAX_MS = 2_147_483_647;
+/**
+ * The longest delay a 32-bit JS timer holds (`L5-12`); passed to Prologue when no wall-clock deadline is set (Decision 88 D8): a model
+ * call then waits until it is cancelled, revoked or its runtime shuts down. A finite whole number, so it survives being written down
+ * with a run where `Infinity` would not.
+ */
+export const TIMER_MAX_MS = 2_147_483_647;
 // Allow long single-token vocabulary entries and fragmentary deltas. Lifecycle and usage events also occur for a one-token reply.
 const TEXT_UNITS_PER_TOKEN = 128;
 const RUN_CONTROL_EVENTS = 16;

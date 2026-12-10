@@ -23,6 +23,14 @@
     "gmail.mail.no-subject": "无主题邮件",
     "gmail.mail.from": "发件人：",
     "gmail.mail.date": "时间：",
-    "gmail.mail.original": "原邮件："
+    "gmail.mail.original": "原邮件：",
+    "gmail.scope.unread-inbox": "未读收件箱",
+    "gmail.scope.unread-inbox-description": "只读取仍在收件箱且未读的邮件",
+    "gmail.scope.inbox": "全部收件箱",
+    "gmail.scope.inbox-description": "读取收件箱中的最近邮件，包括已读邮件",
+    "gmail.scope.starred": "星标邮件",
+    "gmail.scope.starred-description": "只读取 Gmail 中已加星标的邮件",
+    "gmail.scope.important": "重要邮件",
+    "gmail.scope.important-description": "只读取 Gmail 标记为重要的邮件"
   }
 }

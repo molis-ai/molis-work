@@ -136,9 +136,10 @@ test("a settled operation reaches Git even when another installation's action se
     await platform.wiring.drain();
     gitInstall = platform.supervisor.state(GIT)!.install_id!;
     armed = true;
-    // The Host hands the router what the installation was granted (`plugin-route-operations.ts`); Schedule's readiness route asks for `schedule:read`.
-    const granted = otherPlatform.runtime.get(otherPlatform.supervisor.state(OTHER)!.install_id!).grants;
-    const read = await otherPlatform.router().dispatch({ method: "GET", pathname: `/api/plugins/${OTHER}/readiness`, actor_id: "web-user", query: {}, granted });
+    // The Host hands the router what the installation holds now (`plugin-route-operations.ts`); Schedule's readiness route asks for `schedule:read`.
+    const otherInstall = otherPlatform.supervisor.state(OTHER)!.install_id!;
+    const read = await otherPlatform.router().dispatch({ method: "GET", pathname: `/api/plugins/${OTHER}/readiness`, actor_id: "web-user", query: {},
+      holds: permission => otherPlatform.runtime.holds(otherInstall, permission) });
     assert.equal(read?.status, 200, JSON.stringify(read?.body));
     assert.equal(armed, false, "the other installation's action asked the Host for its workspace");
     await platform.hostEvents.drain(); await platform.events.drain();

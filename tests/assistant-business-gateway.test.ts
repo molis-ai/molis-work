@@ -482,16 +482,16 @@ test("activity and review read in the person's terms", () => {
   const titles = new Map([["fixture.notes.write", { title: "Save a note", provider: "Notes" }]]);
   assert.deepEqual(presentActivity([
     { call_id: "r", name: "reasoning", target: "", state: "completed", summary: "推理", at: null },
-    { call_id: "a", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", at: null },
+    { call_id: "a", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
     { call_id: "b", name: "find-capabilities", target: "Notes", state: "completed", summary: "find-capabilities", at: null },
   ], titles), [
-    { call_id: "a", verb: "change", target: "Notes · Save a note", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized" },
+    { call_id: "a", verb: "change", target: "Notes · Save a note", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
     { call_id: "b", verb: "lookup", target: "Notes", state: "completed" },
   ]);
-  // The person's “拒绝”, and an input refused before anyone was asked, read as what they were.
+  // The person's “拒绝”, and an input refused before anyone was asked, read as what they were (as the stream recorded them).
   assert.deepEqual(presentActivity([
-    { call_id: "d", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: This effect is denied; only an authorized effect may be dispatched. Policy blocked it: the decision was \"rule-ask\"", at: null },
-    { call_id: "c", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: Hook \"h\" blocked \"change-capability\": 输入不符合能力合同：/text type", at: null },
+    { call_id: "d", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: This effect is denied; only an authorized effect may be dispatched. Policy blocked it: the decision was \"rule-ask\"", error_code: "EFFECT_NOT_AUTHORIZED", ended_by: "person-declined", at: null },
+    { call_id: "c", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: Hook \"h\" blocked \"change-capability\": actions.input_invalid: 输入不符合能力合同：/text type", error_code: "actions.input_invalid", at: null },
   ] as never, titles).map(item => [item.call_id, item.reason ?? null, item.detail?.slice(0, 20)]), [["d", "declined", "This effect is denie"], ["c", null, "Hook \"h\" blocked \"ch"]]);
   assert.deepEqual(readableInput({ properties: { title: { title: "标题" } } }, { title: "Q4", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Line one" }] }, { type: "paragraph", content: [{ type: "text", text: "Line two" }] }] } }),
     [{ label: "标题", value: "Q4" }, { label: "正文", value: "Line one\nLine two" }]);
@@ -1529,11 +1529,12 @@ test("a known capability under a provider or version that offers nothing by that
       && !/any more|Do not use a different capability/.test(error.message));
   // Through the review hook too, with the identities the round has seen.
   assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", input: { text: "x" } },
-    new Set(), offered) ?? "", /^Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id/);
+    new Set(), offered) ?? "", /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id/);
   // An identity the round really saw offered and that is gone keeps "taken away": no stand-in from another provider.
   views = [{ ...view, provider: { ...view.provider, provider_id: "8dde6ab3-5a5b-4a86-a630-59b4f05a4ec8" } } as ActionView];
   await assert.rejects(call({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }),
-    (error: Error) => /not offered here any more \(switched off.*Do not use a different capability/.test(error.message));
+    (error: Error) => /^actions\.unavailable: That capability is not offered here any more \(switched off.*Do not use a different capability/.test(error.message),
+    "taken away carries its own code, apart from a wrong identity");
   assert.deepEqual(ran, [], "nothing ran");
 });
 
@@ -1787,7 +1788,7 @@ test("RAC-2921 Assistant.send keeps ordinary attachments and internal directorie
   try {
     const page = "来源：https://example.com/\n\nExample Domain\nThis domain is for use in illustrative examples.";
     const sent = await f.service.send({ text: "总结这个网页", request_id: "req-00000081",
-      materials: [{ material_id: "web-1", kind: "text", title: "网页 · Example Domain", explicit: true, text: page, source: { surface: "browser", title: "Example Domain" } }] }, { project_ref: f.project });
+      materials: [{ material_id: "web-1", kind: "text", title: "网页 · Example Domain", explicit: true, text: page, url: "https://example.com/", source: { surface: "browser", title: "Example Domain" } }] }, { project_ref: f.project });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "round");
     assert.equal((done.rounds[0]!.materials[0] as { text?: string }).text, undefined, "the work view stays small");
     const material = await f.service.materialAccess.material(sent.work.work_id, "web-1");
@@ -1816,6 +1817,29 @@ test("RAC-2921 Assistant.send keeps ordinary attachments and internal directorie
       assert.equal(Object.hasOwn(header, "version"), false);
     }
     await assert.rejects(f.service.materialAccess.material(sent.work.work_id, "missing"), /没有这份材料/);
+  } finally { await f.close(); }
+});
+
+test("a web page's address is the material's own field in every language; text that looks like a source line is not one", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, [() => reply(undefined, "看过了。"), () => reply(undefined, "看过了。")]);
+  try {
+    // An English page brought from the side panel: its head says "Source:", and the address still comes back, from the field.
+    const english = "Source: https://example.org/a\nTaken from the side panel browser at 10:00\n\nExample";
+    const pasted = "来源：https://looks-like-a-page.example/\n\n这是本人粘贴的一段文字，开头碰巧像来源行";
+    const sent = await f.service.send({ text: "看看这两份", request_id: "req-00000082", materials: [
+      { material_id: "web-en", kind: "text", title: "Web page · Example", explicit: true, text: english, url: "https://example.org/a", source: { surface: "browser", title: "Example" } },
+      { material_id: "pasted", kind: "text", title: "一段文字", explicit: true, text: pasted },
+    ] }, { project_ref: f.project });
+    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "round");
+    const en = await f.service.materialAccess.material(sent.work.work_id, "web-en");
+    assert.equal(en.url, "https://example.org/a");
+    assert.equal(en.text, english, "the text is kept as it was brought");
+    const look = await f.service.materialAccess.material(sent.work.work_id, "pasted");
+    assert.equal(look.url, undefined, "a first line that reads like a source is not where the material came from");
+    assert.equal(look.text, pasted);
+    await assert.rejects(f.service.send({ text: "x", request_id: "req-00000083", materials: [
+      { material_id: "bad", kind: "text", title: "页", explicit: true, text: "x", url: "javascript:alert(1)" }] }, { project_ref: f.project }),
+    /材料格式无效/, "only an http(s) address is a page's address");
   } finally { await f.close(); }
 });
 
@@ -2218,8 +2242,8 @@ test("capability inputs keep their declared shape, refusals explain bad input, a
   assert.deepEqual((parameterBranches("change-capability") as { input: Array<{ title: string }> }).input.map(one => one.title), ["fixture.notes.write"]);
   const client = { discover: async () => [view], check: async (_ref: unknown, input: unknown) => { if (typeof (input as { text?: unknown })?.text !== "string") throw new ActionError("actions.input_invalid", "输入不符合能力合同：/text type"); } };
   assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: ["会后发纪要"] }) ?? "",
-    /^Invalid input, not a permission problem; nothing ran\. .*you sent array/);
-  assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write" }) ?? "", /^Invalid input, not a permission problem/);
+    /^actions\.input_invalid: Invalid input, not a permission problem; nothing ran\. .*you sent array/, "the refusal leads with its code, which the step records");
+  assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write" }) ?? "", /^actions\.reference_invalid: Invalid input, not a permission problem/);
   // The card: the retry key and the confirmation flag stay in 完整参数 only; every other field is on the card, an unnamed one under its own key,
   // so what the person approves is never hidden (user 2026-11-13, for every plugin's actions).
   const card = readableInput({ type: "object", properties: { text: { type: "string", title: "内容" }, idempotency_key: { type: "string" }, user_confirmed: { type: "boolean" }, x_ref_9: { type: "string" } } },

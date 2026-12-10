@@ -6813,14 +6813,12 @@
     "workbench.settings-ui.type-safe-account-connection": "TypeSafe account connection",
     "workbench.settings-ui.typesafe-api-key": "From TYPESAFE_API_KEY.",
     "workbench.settings-web-service.add": "Add",
-    "workbench.settings-web-service.confirm": "Confirm",
     "workbench.settings-web-service.persistent-service-action-cannot-run-now": "This persistent-service action cannot run now",
     "workbench.settings-web-service.persistent-service-action-failed": "Persistent-service action failed",
     "workbench.settings-web-service.remove": "Remove",
     "workbench.settings-web-service.restart": "Restart",
     "workbench.settings-web-service.restart-has-not-been-verified-refresh-diagnostics-check": "The restart has not been verified. Refresh Diagnostics to check the service; do not restart repeatedly.",
     "workbench.settings-web-service.restarting-service-waiting-new-process": "Restarting background service, please wait…",
-    "workbench.settings-web-service.service-preview": " · Service preview",
     "workbench.settings-web-service.service-restarted-connection-restored": "Service restarted. Connection restored.",
     "workbench.settings-web-service.start": "Start",
     "workbench.settings-web-service.stop": "Stop",
@@ -9978,6 +9976,40 @@
     "workbench.settings-skills.directory-prompt": "Choose a skills folder (read once for this import, valid for five minutes)",
     "workbench.settings-skills.directory-expired": "This folder grant expired or was used. Choose the folder again.",
     "workbench.settings-skills.directory-unavailable": "Could not open the folder picker. Try again.",
-    "workbench.settings-skills.directory-incomplete": "Some files or links could not be read safely. Check the folder and try again."
+    "workbench.settings-skills.directory-incomplete": "Some files or links could not be read safely. Check the folder and try again.",
+    "workbench.assistant-side-context.unreported-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} turn was not fully reported by the provider; this total and the cap count only what was reported",
+        "other": "{count} turns were not fully reported by the provider; this total and the cap count only what was reported"
+      }
+    },
+    "workbench.mcp-access.host-agent-client": "Built-in Agent (Prologue)",
+    "workbench.mcp-access.host-agent-no-switch": "The built-in Agent doesn’t need a switch turned on.",
+    "workbench.settings-assistant.unreported-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} turn was not fully reported by the provider; this total and the cap count only what was reported",
+        "other": "{count} turns were not fully reported by the provider; this total and the cap count only what was reported"
+      }
+    },
+    "workbench.cli.management-interrupted": "The connection to the resident service broke, so the result isn’t known yet. Check the result by its call number first; don’t start another management operation.",
+    "workbench.cli.management-incomplete": "No complete answer came from the resident service, so the result isn’t known yet. Check the result by its call number first; don’t start another management operation.",
+    "workbench.cli.home-snapshot-interrupted": "The connection to the resident service broke, so the result isn’t known yet. First check whether the snapshot folder was created, then decide whether to retry with a new folder.",
+    "workbench.cli.home-snapshot-incomplete": "No complete answer came from the resident service, so the result isn’t known yet. First check whether the snapshot folder was created, then decide whether to retry with a new folder.",
+    "workbench.cli.plugin-install-interrupted": "The connection to the resident service broke, so the result isn’t known yet. Run it again: a package that is already installed is not installed twice.",
+    "workbench.cli.plugin-install-incomplete": "No complete answer came from the resident service, so the result isn’t known yet. Run it again: a package that is already installed is not installed twice.",
+    "workbench.cli.account-connect-interrupted": "The connection to the resident service broke, so the result isn’t known yet. Reconnect the current account explicitly.",
+    "workbench.cli.account-connect-incomplete": "No complete answer came from the resident service, so the result isn’t known yet. Reconnect the current account explicitly.",
+    "workbench.model-connection-usages.models": "Models: {models}. This connection is used only when a task picks one of them or your current model settings use it.",
+    "workbench.model-connection-usages.no-models": "No models turned on yet. Once one is, this connection is used only when a task picks it or your current model settings use it.",
+    "workbench.model-settings-http.save-provider-first": "Save the provider, its key and the models you turn on first",
+    "workbench.model-settings-http.provider-form-invalid": "The provider settings aren’t in the right format, so nothing was saved.",
+    "workbench.model-settings-http.model-list-invalid": "The model list isn’t in the right format, so nothing was saved.",
+    "workbench.model-settings-http.model-details-invalid": "A model’s details aren’t in the right format, so nothing was saved.",
+    "workbench.model-settings-http.operation-unsupported": "Model settings can’t do that.",
+    "workbench.settings-models.test-result": "{model}: {message}",
+    "workbench.settings-web-service.preview-title": "{operation} · Service preview",
+    "workbench.settings-web-service.confirm-operation": "Confirm: {operation}"
   }
 }

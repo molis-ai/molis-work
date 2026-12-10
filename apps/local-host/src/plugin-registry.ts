@@ -5,6 +5,8 @@ import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.generated.js";
 import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { ARTIFACTS_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
+import { activeReleaseProfile } from "./active-release-profile.js";
+import { defaultProjectPluginUuids } from "./release-profile.js";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 
 // The platform's facts about the plugins this build ships, derived in this one place from the plugins' own registrations
@@ -184,13 +186,13 @@ function shippedCompanions(pluginId: ProjectPluginId, only: "all" | "required"):
 
 /**
  * The registry Projects validates against, derived from what this build ships. Every partition, the personal space included, starts
- * with the initial preset in `modules/projects/presets/default-project-plugins.json` and nothing else: there is no personal-space
+ * with the active release profile's `defaultProjectPlugins` and nothing else: there is no personal-space
  * list of its own (decision 66, batch 108; preset data moved out of built-in registrations in batch 113 D-01). The person enables
  * the rest; a quick entry that needs one offers to enable it in one step.
  */
 export const BUILTIN_PLUGIN_REGISTRY: ProjectPluginRegistry = {
   has: pluginId => BUILTIN_PLUGIN_IDS.includes(pluginId),
-  initial: () => defaultInitialProjectPluginIds(PLATFORM_PLUGIN_REGISTRATIONS),
+  initial: () => defaultInitialProjectPluginIds(PLATFORM_PLUGIN_REGISTRATIONS, defaultProjectPluginUuids(activeReleaseProfile())),
   companions: pluginId => shippedCompanions(pluginId, "all"),
   // Removing an optional companion leaves the plugin enabled (V10: Git may be removed alone; Coding then writes in one workspace).
   requires: pluginId => shippedCompanions(pluginId, "required"),

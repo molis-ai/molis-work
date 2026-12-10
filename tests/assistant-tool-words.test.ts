@@ -88,14 +88,45 @@ test("a successful desktop action reads as operating an app, and the same browse
 });
 
 // User 2026-10-23 ⑤: a refused step carries what sort of failure it was and which fields broke which rule, never values.
-test("a refused step is classified from the platform code its text carries, with the fields a contract refusal named", () => {
-  const failed = (output: string) => presentActivity([{ call_id: "c", name: "change-reversible", target: "", state: "failed", summary: "", output, at: null }], undefined)[0];
-  assert.deepEqual(failed('Hook "molis-action-gateway-pages" blocked "change-reversible": actions.input_invalid: 输入不符合能力合同：/ additionalProperties, /title type')?.failure,
-    { kind: "invalid", fields: [{ path: "/", rule: "additionalProperties" }, { path: "/title", rule: "type" }] });
-  assert.deepEqual(failed("actions.forbidden: 不能这样做")?.failure, { kind: "forbidden" });
-  assert.deepEqual(failed("TOOL_ARGUMENTS_INVALID: 输入不符合能力合同。The input must be a JSON value matching this schema: {\"type\":\"object\"}")?.failure, { kind: "invalid" });
-  assert.equal(failed("todo.item_locked: 这条待办正被别人改")?.failure, undefined, "an owner's own code is shown as its text");
-  assert.equal(failed('Hook "molis-action-gateway-pages" blocked "change-reversible": actions.input_invalid: 输入不符合能力合同：/ additionalProperties')?.detail?.includes("Hook"), true, "the text itself is kept for the fold");
+// Decision 90: the sort comes from the code recorded with the step when its result came in, never from searching its words.
+function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "change-reversible") {
+  return played([{ type: "tool-call", call: { id: "c", name, input: {} } },
+    { type: "tool-result", callId: "c", name, text, outcome: "failed", errorCode }])[0]!;
+}
+
+test("a refused step is classified from the code recorded with it, with the fields a contract refusal named", () => {
+  const hookBlocked = refusedStep('EFFECT_NOT_AUTHORIZED: Hook "molis-action-gateway-pages" blocked "change-reversible": actions.input_invalid: 输入不符合能力合同：/ additionalProperties, /title type. Nothing was executed.', "EFFECT_NOT_AUTHORIZED");
+  assert.deepEqual([hookBlocked.error_code, hookBlocked.reason, hookBlocked.failure],
+    ["actions.input_invalid", undefined, { kind: "invalid", fields: [{ path: "/", rule: "additionalProperties" }, { path: "/title", rule: "type" }] }],
+    "an input the Host's check refused before anyone was asked is a plain failure the round can correct, not a permission problem");
+  assert.equal(hookBlocked.detail?.includes("Hook"), true, "the text itself is kept for the fold");
+  assert.deepEqual(refusedStep("HOST_RESPONSE_INVALID: actions.forbidden: 不能这样做").failure, { kind: "forbidden" });
+  assert.deepEqual(refusedStep("TOOL_ARGUMENTS_INVALID: 输入不符合能力合同。The input must be a JSON value matching this schema: {\"type\":\"object\"}", "TOOL_ARGUMENTS_INVALID").failure, { kind: "invalid" });
+  const owners = refusedStep("HOST_RESPONSE_INVALID: todo.item_locked: 这条待办正被别人改");
+  assert.equal(owners.failure, undefined, "an owner's own code is shown as its text");
+  assert.equal(owners.error_code, "todo.item_locked", "and still kept, for a page that knows it");
+  // Written like a platform code, but somewhere else in the words: an owner's message that mentions one is not that refusal.
+  const mentioned = refusedStep("HOST_RESPONSE_INVALID: 读不到：上一步报过 actions.forbidden，这次是另一个原因");
+  assert.deepEqual([mentioned.error_code, mentioned.failure], ["HOST_RESPONSE_INVALID", undefined]);
+});
+
+test("why a step did not happen comes from how it ended and its code, never from its words", () => {
+  // The person declined it on its confirmation (the runtime's own sentence for a denied effect, its one signal of that).
+  const declined = refusedStep('EFFECT_NOT_AUTHORIZED: This effect is denied; only an authorized effect may be dispatched. Policy blocked it: the decision was "rule-ask"', "EFFECT_NOT_AUTHORIZED");
+  assert.equal(declined.reason, "declined");
+  // Switched off for the Assistant by the time it would run: the Host's code, in whatever language its words are.
+  assert.equal(refusedStep("HOST_RESPONSE_INVALID: assistant.action_revoked: This capability was switched off for the Assistant").reason, "unavailable");
+  assert.equal(refusedStep("HOST_RESPONSE_INVALID: actions.unavailable: That capability is not offered here any more; nothing ran.").reason, "unavailable");
+  assert.equal(refusedStep("HOST_RESPONSE_INVALID: actions.outcome_unknown: 已发出但没有结束").state, "unknown", "sent and not finished is neither done nor a failure");
+  assert.equal(refusedStep("EFFECT_NOT_AUTHORIZED: Policy blocked \"write\". Nothing was run.", "EFFECT_NOT_AUTHORIZED", "write").reason, "not-authorized");
+  // Written like a reason, but the code says otherwise: words never decide it.
+  for (const words of ["用户拒绝了这个文件名，换一个再试", "rejected by the server: declined to overwrite", "已对助理关闭的那项不是这一项", "等待批准时这一轮结束，没有执行"]) {
+    const step = refusedStep(`HOST_RESPONSE_INVALID: actions.input_invalid: ${words}`);
+    assert.equal(step.reason, undefined, words);
+    assert.equal(step.failure?.kind, "invalid", words);
+  }
+  // A summary that happens to say 拒绝 is not a decline either.
+  assert.equal(presentActivity([{ call_id: "s", name: "change-capability", target: "", state: "failed", summary: "change-capability · 拒绝", at: null }], undefined)[0]!.reason, undefined);
 });
 
 test("a professional Agent's own steps read as file and command work, never as business capabilities", () => {
@@ -111,17 +142,17 @@ test("a professional Agent's own steps read as file and command work, never as b
   // Stopped while an edit waited for approval: the one never closed has no recorded outcome; the cancelled one did not run.
   assert.deepEqual(presentActivity([
     { call_id: "d", name: "write", target: "calc.js", state: "started", summary: "write", at: null },
-    { call_id: "e", name: "write", target: "README.md", state: "failed", summary: "write · TOOL_INTERRUPTED", output: "TOOL_INTERRUPTED: this run was cancelled before the tool ran.", at: null },
+    { call_id: "e", name: "write", target: "README.md", state: "failed", summary: "write · TOOL_INTERRUPTED", output: "TOOL_INTERRUPTED: this run was cancelled before the tool ran.", error_code: "TOOL_INTERRUPTED", at: null },
   ], undefined, true), [
     { call_id: "d", verb: "file-change", target: "calc.js", state: "unknown" },
-    { call_id: "e", verb: "file-change", target: "README.md", state: "failed", reason: "interrupted", detail: "this run was cancelled before the tool ran." },
+    { call_id: "e", verb: "file-change", target: "README.md", state: "failed", reason: "interrupted", detail: "this run was cancelled before the tool ran.", error_code: "TOOL_INTERRUPTED" },
   ]);
 });
 
 // BL-100: a write still waiting for an approval when the round ended was never dispatched, so it reads as not executed.
 test("a call whose approval never came when the round ended reads as not executed", () => {
   assert.deepEqual(presentActivity([
-    { call_id: "c", name: "edit", target: "report.md", state: "failed", summary: "edit · 等待批准时这一轮结束，没有执行", at: null },
+    { call_id: "c", name: "edit", target: "report.md", state: "failed", summary: "edit", ended_by: "round-ended", at: null },
   ], undefined, true), [
     { call_id: "c", verb: "file-change", target: "report.md", state: "failed", reason: "interrupted" },
   ]);

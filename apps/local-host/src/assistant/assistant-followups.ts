@@ -364,15 +364,15 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     if (!input || !["quiet", "pause"].includes(input.kind)) throw assistantErrors.invalid("规则只能是“在某处不提醒”或“暂停提醒”");
     const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,80}$/.test(value)))] : [];
     const except = Array.isArray(input.except) ? [...new Set(input.except.filter(kind => kinds.includes(kind)))] : [];
+    // How the person put it, kept as they wrote it (only the outer blanks go); a rule without one is named from its kind.
     const label = typeof input.label === "string" ? input.label.trim() : "";
-    if (!label) throw assistantErrors.invalid("写一句这条规则的说法，方便以后认出它");
     const until = input.until === undefined || input.until === null || input.until === "" ? undefined : new Date(String(input.until));
     if (until && (Number.isNaN(until.getTime()) || until.getTime() <= this.ports.now().getTime())) throw assistantErrors.invalid("结束时间要在现在之后");
     if (input.kind === "pause" && !until) throw assistantErrors.invalid("暂停提醒要有结束时间");
     const rules = this.ports.rules();
     const existing = ruleId ? rules.find(rule => rule.rule_id === ruleId) : undefined;
     if (ruleId && !existing) throw assistantErrors.not_found("没有这条规则");
-    const rule: AssistantRule = { rule_id: existing?.rule_id ?? randomUUID(), kind: input.kind, surfaces: input.kind === "pause" ? [] : surfaces, except, label,
+    const rule: AssistantRule = { rule_id: existing?.rule_id ?? randomUUID(), kind: input.kind, surfaces: input.kind === "pause" ? [] : surfaces, except, ...(label ? { label } : {}),
       ...(until ? { until: until.toISOString() } : {}), enabled: input.enabled ?? true, created_at: existing?.created_at ?? this.ports.now().toISOString() };
     const next = existing ? rules.map(item => item.rule_id === rule.rule_id ? rule : item) : [...rules, rule];
     this.ports.setRules(next);

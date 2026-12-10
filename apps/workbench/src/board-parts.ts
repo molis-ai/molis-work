@@ -10,7 +10,7 @@ export { renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderWork
 export { renderInlinePageText, renderLanguageHead } from "./language-resource.js";
 export { packageInstallHeight, packageInstallHtml, type PackageInstallPermission, type PackageInstallSheet, type PackageInstallView } from "./package-install-card.js";
 export { readWorkbenchSubPacks, WORKBENCH_LANGUAGES, workbenchPlatformText } from "./platform-languages.js";
-export { builtinPluginDirectory, hostSurfaceDirectory, manifestFor, railEntries, shippedDefaultPlugins } from "./plugin-catalog.js";
+export { builtinPluginDirectory, hostSurfaceDirectory, manifestFor, railEntries } from "./plugin-catalog.js";
 export { clientPluginDirectory } from "./plugin-directory.js";
 export { drawCatalogText } from "./plugin-text.js";
 export { pluginSurfaceClients } from "./plugin-workbench.js";

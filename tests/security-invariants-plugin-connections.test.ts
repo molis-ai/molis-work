@@ -402,7 +402,7 @@ test("ASC-53 a short break is ridden out for a read only: at most two resends, o
   const stopped = port.request(target, dispatch("https://api.github.com/busy", { signal: ending.signal }));
   while (sent("/busy") === before) await new Promise(resolve => setTimeout(resolve, 20));
   ending.abort(new Error("call ended"));
+  // The request settles only once its resend loop has left (its wait is what refused), so nothing is left to send later.
   await assert.rejects(stopped, { code: "ABORT_ERR" });
-  await new Promise(resolve => setTimeout(resolve, 2_700));
   assert.equal(sent("/busy"), before + 1, "nothing was resent after the call ended");
 });

@@ -169,7 +169,7 @@ test("a call still waiting for approval when the round ends reads as not execute
   applyRunEvent(stopped, { type: "cancelled" }, AT, readCall);
   assert.equal(stopped.phase, "cancelled");
   assert.deepEqual(stopped.activity.map((entry) => [entry.name, entry.state]), [["edit", "failed"]]);
-  assert.match(stopped.activity[0]!.summary, /等待批准时这一轮结束，没有执行/u);
+  assert.equal(stopped.activity[0]!.ended_by, "round-ended");
 
   // A restart replays the same events; the waiting call was never dispatched either.
   const restored = emptyPrologueStreamState();
@@ -178,7 +178,7 @@ test("a call still waiting for approval when the round ends reads as not execute
     { type: "awaiting-approval", effectRef: { id: "effect-1" }, pendingRef: { id: "pending-1" }, why: "要改 src/report.md" });
   closeInterruptedPrologueStream(restored, readCall);
   assert.deepEqual(restored.activity.map((entry) => [entry.name, entry.state]), [["edit", "failed"]]);
-  assert.match(restored.activity[0]!.summary, /等待批准时这一轮结束，没有执行/u);
+  assert.equal(restored.activity[0]!.ended_by, "round-ended");
 
   // A call that had already been dispatched keeps the honest "unknown": it may have happened.
   const dispatched = emptyPrologueStreamState();
@@ -211,10 +211,10 @@ test("BL-100: exact pending origins close every matching call and leave another 
       : ending === "failed" ? { type: ending, error: { code: "RUN_INTERRUPTED", safeMessage: "interrupted" } }
       : ending === "tripped" ? { type: ending, stage: "input", rail: "fixture", why: "stop" } : { type: ending }, AT, readCall);
     assert.deepEqual(state.activity.slice(0, 2).map(item => item.state), ["failed", "failed"], ending);
-    assert.ok(state.activity.slice(0, 2).every(item => item.summary.includes("等待批准时这一轮结束，没有执行")), ending);
+    assert.ok(state.activity.slice(0, 2).every(item => item.ended_by === "round-ended"), ending);
     // Ending surfaces map a started call to unknown; an interrupted prefix stores unknown itself.
     assert.equal(state.activity[2]!.state, ending === "prefix" || ending === "run-recovered" ? "unknown" : "started", ending);
-    assert.doesNotMatch(state.activity[2]!.summary, /没有执行/u);
+    assert.equal(state.activity[2]!.ended_by, undefined);
   }
 });
 
@@ -230,7 +230,7 @@ test("BL-100: unavailable or ambiguous approval origins never prove that an acti
     if (relation === "answered") unanswered = false; // Even a stale waiting entry is not a current approval fact.
     closeInterruptedPrologueStream(state, readCall);
     assert.deepEqual(state.activity.map(item => item.state), relation === "reused-completed-id" ? ["completed", "unknown"] : relation === "duplicate" ? ["unknown", "unknown"] : ["unknown"], relation);
-    assert.ok(state.activity.every(item => !item.summary.includes("没有执行")), relation);
+    assert.ok(state.activity.every(item => item.ended_by === undefined), relation);
   }
 });
 
@@ -246,7 +246,7 @@ test("BL-100: answered and completed calls keep their original evidence when ano
   closeInterruptedPrologueStream(state, waiting => waiting.pending_id === "open" ? "completed" : "approved-without-receipt");
   assert.deepEqual(state.activity.map(item => item.state), ["completed", "unknown"]);
   assert.equal(state.activity[0]!.output, "saved bytes");
-  assert.ok(state.activity.every(item => !item.summary.includes("没有执行")));
+  assert.ok(state.activity.every(item => item.ended_by === undefined));
 });
 
 test("a guardrail stop is terminal but is not a failure", () => {

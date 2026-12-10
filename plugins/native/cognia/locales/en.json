@@ -200,6 +200,8 @@
     "cognia.permission.cognia-write.reason": "Import, create, edit, or delete domains, sources, materials, and drafts in Cognia",
     "cognia.permission.directory-read.reason": "Read local folders you explicitly authorize so you can preview and import materials",
     "cognia.permission.model-invoke.reason": "Use your configured text model to synthesize selected materials or answer questions with citations",
-    "cognia.permission.storage-private.reason": "Store your Cognia knowledge base, saved material versions, and review drafts locally"
+    "cognia.permission.storage-private.reason": "Store your Cognia knowledge base, saved material versions, and review drafts locally",
+    "cognia.confirm.delete-domain-action": "Delete domain",
+    "cognia.confirm.delete-source-action": "Delete source"
   }
 }

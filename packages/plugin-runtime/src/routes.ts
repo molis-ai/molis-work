@@ -9,7 +9,6 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse, createExecutionLifetime, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 
-import { watchInstance, type InstanceWatchTimers } from "./instance-watch.js";
 import type { PluginHostLifecycle } from "./lifecycle.js";
 
 /** Every Plugin route lives under this prefix. A Plugin never owns a bare path. */
@@ -121,10 +120,10 @@ export interface PluginRouteDispatchInput {
   body?: unknown;
   actor_id: string;
   /**
-   * The grants of the installation behind the route, which the Host reads as it dispatches; never the caller's own permissions.
-   * A declared route permission must be in here.
+   * Whether the installation behind the route holds a permission, which the Host asks the permission service as it dispatches
+   * (`PluginRuntimeApi.holds`); never the caller's own permissions. A declared route permission must be held; none given, none is.
    */
-  granted?: readonly string[];
+  holds?: (permission: string) => boolean;
   /** Internal callers may preserve their invocation guard. HTTP adapters must not read this from request data. */
   execution?: PluginExecutionControl;
   /** Where a streamed route's progress goes; handed to the handler only when the route declares `stream`. */
@@ -143,13 +142,10 @@ export interface PluginRouteDispatchInput {
 export class PluginRouteRouter {
   readonly #routes: CompiledRoute[];
   readonly #lifecycle: PluginHostLifecycle;
-  readonly #timers: InstanceWatchTimers | undefined;
 
-  /** `timers` is the clock a streamed route's instance watch runs on; omitted, the real one. */
-  constructor(lifecycle: PluginHostLifecycle, manifests: readonly PluginManifest[], options: { timers?: InstanceWatchTimers } = {}) {
+  constructor(lifecycle: PluginHostLifecycle, manifests: readonly PluginManifest[]) {
     this.#lifecycle = lifecycle;
     this.#routes = manifests.flatMap(compile);
-    this.#timers = options.timers;
   }
 
   match(method: string, pathname: string): PluginRouteMatch | null {
@@ -161,7 +157,7 @@ export class PluginRouteRouter {
     const match = this.match(input.method, input.pathname);
     if (!match) return null;
     // The router's own refusals are the platform's: the same facts the action layer already names, with the same sentences.
-    if (match.permission !== null && !(input.granted ?? []).includes(match.permission)) {
+    if (match.permission !== null && !(input.holds?.(match.permission) ?? false)) {
       return actionErrorResponse(new ActionError("actions.forbidden", "此能力的本地用户授权已失效，请检查插件权限和运行状态"));
     }
     if (this.#lifecycle.generation(match.plugin_id) === undefined) {
@@ -190,7 +186,7 @@ export class PluginRouteRouter {
       ...(input.execution ? { execution: input.execution } : {}),
       ...(match.stream && input.emit ? { emit: liveEmit(instance, event => { lifetime?.assertActive(); input.emit!(event); }) } : {}),
     };
-    const unwatch = match.stream && input.stopped ? watchInstance(instance, input.stopped, this.#timers) : undefined;
+    const unwatch = match.stream && input.stopped ? instance.watch(input.stopped) : undefined;
     try {
       lifetime?.assertActive();
       const result = binding.handle(request);

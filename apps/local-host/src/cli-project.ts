@@ -4,7 +4,7 @@ import path from "node:path";
 import { readProductEnv, readStorageSpace, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { bindStandaloneReviewActions, catalogManagementProject, catalogManagementProjects, residentManagementActions, reviewOnly } from "./management-action-client.js";
-import {connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
+import {cliAccountUncertain,connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 import {NATIVE_SESSION_FILE} from "./personal-native-session.js";
 import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from "./web-control-token.js";
 import { homeHostUrl } from "./host-endpoint.js";
@@ -45,7 +45,7 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
   if(!options.localHost&&databaseInHome(home,databasePath)){
     const required=options.homeDirectory===undefined&&readStorageSpace(home)?.kind!=="personal";
     if(required||existsSync(path.join(home,NATIVE_SESSION_FILE))||existsSync(path.join(home,WEB_CONTROL_TOKEN_RELATIVE_PATH))){
-      connected=await connectResidentAccount(home,origin,options.signal,required);home=connected.homeDirectory;
+      connected=await connectResidentAccount(home,origin,cliAccountUncertain,options.signal,required);home=connected.homeDirectory;
       if(connected.installation)allowLocalFallback=false;
       if(!databaseInHome(home,databasePath))throw new ActionError("actions.scope_mismatch",cliText("workbench.cli.protocol-account-mismatch"));
     }
@@ -75,7 +75,8 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
       if (project && project.project_id !== reference.project_id) throw new ActionError("actions.scope_mismatch", cliText("workbench.cli.protocol-project-mismatch"));
       if (project) reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       const actions = project ? reviewOnly(residentManagementActions({ home, databasePath: project.database_path, projectId: project.project_id,
-        origin,controlToken:connected?.controlToken, signal: options.signal, fallback })) : fallback();
+        origin,controlToken:connected?.controlToken, signal: options.signal, fallback,
+        uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.management-interrupted" : "workbench.cli.management-incomplete") })) : fallback();
       return dispatchCliProjectCommand(actions, args, input);
     });
   } finally { if (ownsLocalHost) await localHost?.close(); }

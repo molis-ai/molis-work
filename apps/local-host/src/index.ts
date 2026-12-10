@@ -79,7 +79,7 @@ export { resolveConfiguredHome } from "./product-home.js";
 export { createMcpResidentStarter, type EnsureMcpResidentHost } from "./mcp-resident-start.js";
 export { finishMcpWebStartup, reportMcpWebStartupFailure, watchMcpWebStartup } from "./mcp-web-startup.js";
 export { createMolisWorkRuntimePayload, type MolisWorkRuntimePayloadOptions } from "./installer/runtime-payload.js";
-export { connectorApplicationReferences, releaseApplication, releaseMacOS, releaseProfile, releaseRuntime } from "./release-profile.js";
+export { connectorApplicationReferences, defaultProjectPluginUuids, releaseApplication, releaseMacOS, releaseProfile, releaseRuntime } from "./release-profile.js";
 export { configureLocalAccount } from "./active-release-profile.js";
 export { createMolisWorkNpmPackageDirectory } from "./installer/npm-package.js";
 
@@ -472,7 +472,7 @@ export { createWebCatalogAccess } from "./web-catalog-access.js";
 export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
 
 
-export {connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
+export {cliAccountUncertain,connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 
 export { WebSessions, webPageToken, withWebSessionRequest } from "./web-sessions.js";
 export { handlePageLocales } from "./web-ui-locales.js";

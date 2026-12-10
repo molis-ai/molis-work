@@ -1,4 +1,4 @@
-import { requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { gatewayProblem, prologueActionGateway } from "./prologue-action-gateway.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
@@ -90,7 +90,10 @@ export function roundGateway(
           if (problem) return { kind: "deny" as const, why: problem };
           if (actionTools && "prepareReview" in actionTools) await actionTools.prepareReview(context.origin, context.toolName, context.input);
           return verdict ?? { kind: "allow" as const };
-        } catch (error) { return { kind: "deny" as const, why: error instanceof Error ? error.message : "原能力审查授权不可读取" }; }
+        } catch (error) {
+          // A coded refusal keeps its code first (as `gatewayProblem`'s reasons do), so the step records the code it failed with.
+          return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "原能力审查授权不可读取" };
+        }
       } });
     }
     preparedExtensions = prepareRoundExtensions(extensions, { ...extensionContext, packScope: actionTools?.scope });

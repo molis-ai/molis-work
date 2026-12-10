@@ -157,7 +157,7 @@ test("declared routes are mounted under the Host prefix and undeclared paths fal
     method: "POST",
     pathname: `${PLUGIN_ROUTE_PREFIX}/${CODING}/sessions/abc/submit`,
     actor_id: "actor",
-    granted: ["agent:run"],
+    holds: permission => permission === "agent:run",
     body: { task: "修一个 bug" },
   });
   assert.equal(submitted?.status, 200);
@@ -187,7 +187,7 @@ test("a route refuses a caller without the permission it declared", async () => 
     method: "POST",
     pathname: `${PLUGIN_ROUTE_PREFIX}/${CODING}/sessions/abc/submit`,
     actor_id: "actor",
-    granted: [],
+    holds: () => false,
   });
   // W3-02-C: the router answers with the platform's codes and the sentences the action layer already uses for the same facts.
   assert.deepEqual(response, { status: 403, body: { error: "此能力的本地用户授权已失效，请检查插件权限和运行状态", code: "actions.forbidden" } });
@@ -253,7 +253,7 @@ test("route parameters reach the handler as declared", async () => {
     method: "POST",
     pathname: `${PLUGIN_ROUTE_PREFIX}/${CODING}/sessions/session-42/submit`,
     actor_id: "actor",
-    granted: ["agent:run"],
+    holds: permission => permission === "agent:run",
   });
   assert.deepEqual(seen, { session_id: "session-42" });
 });

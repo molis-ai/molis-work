@@ -1,4 +1,5 @@
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
+import { TIMER_MAX_MS } from "./prologue-inference.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childSetup } from "./prologue-child-setup.js";
@@ -61,8 +62,6 @@ import { worksOnBoard } from "../tool-catalog.js";
  * handed back with its controls.
  */
 
-/** One model call's wait for its answer to start, and between its parts, when the round has no time budget. */
-const MODEL_CALL_TIMEOUT_MS = 180_000;
 
 // Codes the runtime raises before it creates a run: nothing ran, so the attempt is a settled refusal. The session's
 // checks before any write (a run parked on a question, one being recovered or handed over, a parked set it could not
@@ -470,10 +469,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       model: input.model.model,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
-      // How long one model call may take to answer and then pause between parts. The SDK's 60 s default cut off
-      // reasoning models on larger rounds before their first byte (MiniMax-M3, measured 2026-09-28); a round with
-      // a time budget keeps that budget.
-      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? MODEL_CALL_TIMEOUT_MS,
+      // How long one model call may take to answer and then pause between parts. A round with a time budget keeps that budget;
+      // one without has no platform clock (Decision 88 D8): the call waits until the round is stopped, revoked or the runtime closes.
+      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? TIMER_MAX_MS,
       messages: [{ role: "user", text: input.task }],
       // Images the person brought ride on every model call of this Run; their bytes are spliced in by the Host.
       ...(input.image_materials?.length ? { attachments: input.image_materials.map(image => ({ ref: { kind: "resource" as const, id: image.resource.id, revision: image.resource.revision }, as: "original" as const })) } : {}),

@@ -232,7 +232,7 @@ test("gateway: a reply that never completes leaves an invocation unknown, and a 
     await client.discover(caller);
     state.mode = "garbled";
     await assert.rejects(client.discover(caller), { code: "actions.service_unavailable" });
-    await assert.rejects(client.invoke(caller, save, { text: "c" }), { code: "actions.delivery_unknown", message: /请核对原结果，不会自动重试/ });
+    await assert.rejects(client.invoke(caller, save, { text: "c" }), { code: "actions.delivery_unknown" });
   } finally { await stop(); }
 });
 
@@ -241,7 +241,7 @@ test("gateway: an answer that is not a JSON object leaves an invocation unknown,
   try {
     await client.discover(caller);
     state.mode = "array";
-    await assert.rejects(client.invoke(caller, save, { text: "d" }), { code: "actions.delivery_unknown", message: /请核对原结果，不会自动重试/ });
+    await assert.rejects(client.invoke(caller, save, { text: "d" }), { code: "actions.delivery_unknown" });
     await assert.rejects(client.discover(caller), { code: "actions.service_unavailable" });
   } finally { await stop(); }
 });

@@ -6285,14 +6285,12 @@
     "workbench.settings-ui.type-safe-account-connection": "TypeSafe 账号连接",
     "workbench.settings-ui.typesafe-api-key": "来自 TYPESAFE_API_KEY。",
     "workbench.settings-web-service.add": "新增",
-    "workbench.settings-web-service.confirm": "确认",
     "workbench.settings-web-service.persistent-service-action-cannot-run-now": "当前不能执行这项常驻服务操作",
     "workbench.settings-web-service.persistent-service-action-failed": "常驻服务操作失败",
     "workbench.settings-web-service.remove": "移除",
     "workbench.settings-web-service.restart": "重启",
     "workbench.settings-web-service.restart-has-not-been-verified-refresh-diagnostics-check": "还没确认服务重启成功，请刷新诊断页检查状态；不要连续重复重启。",
     "workbench.settings-web-service.restarting-service-waiting-new-process": "正在重启后台服务，请稍候…",
-    "workbench.settings-web-service.service-preview": " · 常驻服务预览",
     "workbench.settings-web-service.service-restarted-connection-restored": "常驻服务已重启，连接已恢复",
     "workbench.settings-web-service.start": "启动",
     "workbench.settings-web-service.stop": "停止",
@@ -9194,6 +9192,38 @@
     "workbench.settings-skills.directory-prompt": "选择技能目录（仅本次导入可读取，五分钟内有效）",
     "workbench.settings-skills.directory-expired": "目录授权已失效或已使用，请重新选择",
     "workbench.settings-skills.directory-unavailable": "无法打开目录选择器，请稍后重试",
-    "workbench.settings-skills.directory-incomplete": "目录包含无法安全读取的文件或链接，请检查后重新导入"
+    "workbench.settings-skills.directory-incomplete": "目录包含无法安全读取的文件或链接，请检查后重新导入",
+    "workbench.assistant-side-context.unreported-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "其中 {count} 轮服务方没有报全用量，这里和上限都只算已报的部分"
+      }
+    },
+    "workbench.mcp-access.host-agent-client": "内置 Agent（Prologue）",
+    "workbench.mcp-access.host-agent-no-switch": "内置 Agent 不需要打开开关",
+    "workbench.settings-assistant.unreported-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "其中 {count} 轮服务方没有报全用量，这里和上限都只算已报的部分"
+      }
+    },
+    "workbench.cli.management-interrupted": "常驻服务的连接中断，结果尚未确定；请先按调用编号核对结果，不要另起一次管理操作",
+    "workbench.cli.management-incomplete": "未收到完整的常驻服务响应，结果尚未确定；请先按调用编号核对结果，不要另起一次管理操作",
+    "workbench.cli.home-snapshot-interrupted": "常驻服务的连接中断，结果尚未确定；请先确认目标快照目录是否已经生成，再决定是否换新目录重试",
+    "workbench.cli.home-snapshot-incomplete": "未收到完整的常驻服务响应，结果尚未确定；请先确认目标快照目录是否已经生成，再决定是否换新目录重试",
+    "workbench.cli.plugin-install-interrupted": "常驻服务的连接中断，结果尚未确定；再运行一次：已经装上的同一个包不会再装一遍",
+    "workbench.cli.plugin-install-incomplete": "未收到完整的常驻服务响应，结果尚未确定；再运行一次：已经装上的同一个包不会再装一遍",
+    "workbench.cli.account-connect-interrupted": "常驻服务的连接中断，结果尚未确定；请显式重新连接当前账号",
+    "workbench.cli.account-connect-incomplete": "未收到完整的常驻服务响应，结果尚未确定；请显式重新连接当前账号",
+    "workbench.model-connection-usages.models": "模型：{models}。任务选了它，或当前模型设置用的是它时，才会用到这条连接。",
+    "workbench.model-connection-usages.no-models": "还没有启用的模型。启用模型后，任务选了它或当前模型设置用的是它时，才会用到这条连接。",
+    "workbench.model-settings-http.save-provider-first": "请先保存供应商、密钥和启用的模型",
+    "workbench.model-settings-http.provider-form-invalid": "供应商设置的格式不对，没有保存。",
+    "workbench.model-settings-http.model-list-invalid": "模型列表的格式不对，没有保存。",
+    "workbench.model-settings-http.model-details-invalid": "模型的附加信息格式不对，没有保存。",
+    "workbench.model-settings-http.operation-unsupported": "模型设置不支持这个操作。",
+    "workbench.settings-models.test-result": "{model}：{message}",
+    "workbench.settings-web-service.preview-title": "{operation} · 常驻服务预览",
+    "workbench.settings-web-service.confirm-operation": "确认{operation}"
   }
 }

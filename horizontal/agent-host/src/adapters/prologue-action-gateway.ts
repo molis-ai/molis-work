@@ -168,7 +168,12 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
  * or removed on purpose: no stand-in. One it never saw is a wrong identity: a provider or version that offers nothing
  * under that name is said as such, with where the capability is offered.
  */
-function notOffered(views: readonly ActionView[], args: Identity, offered: ReadonlySet<string>): string {
+function notOffered(views: readonly ActionView[], args: Identity, offered: ReadonlySet<string>): ActionError {
+  return new ActionError(offered.has(identityKey(args)) ? "actions.unavailable" : "actions.missing", notOfferedReason(views, args, offered));
+}
+
+/** The words of `notOffered`: taken away (`actions.unavailable`) or a wrong identity (`actions.missing`), with what the round may do. */
+function notOfferedReason(views: readonly ActionView[], args: Identity, offered: ReadonlySet<string>): string {
   const agents = views.filter(row => row.capability_id === args.capability_id && row.action.audiences.includes("agent"));
   const seen = offered.has(identityKey(args));
   if (seen) return "That capability is not offered here any more (switched off for you, removed, or no longer offered to agents); nothing ran. Do not use a different capability to do the same thing: tell the person it was not done and why, and let them decide.";
@@ -436,7 +441,7 @@ export function prologueActionGateway(
     const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
       const views = await gateway.client.discover();
-      throw new ActionError("actions.missing", notOffered(views, args, offered));
+      throw notOffered(views, args, offered);
     }
     known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
     if (!view.availability.available) throw new ActionError(view.availability.code, view.availability.reason);
@@ -499,7 +504,7 @@ export function prologueActionGateway(
       const { title: _title, summary: _summary, editable: _editable, missing: _missing, ...call } = args;
       const parsed = parseCapability(call);
       const view = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
-      if (!view || !view.action.audiences.includes("agent") || !view.availability.available) throw new ActionError("actions.missing", "That capability is not available here; nothing was suggested. Search again with find-capabilities.");
+      if (!view || !view.action.audiences.includes("agent") || !view.availability.available) throw new ActionError("actions.unavailable", "That capability is not available here; nothing was suggested. Search again with find-capabilities.");
       try {
         const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!({ ...offerWords(args),
           reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) }, signal));
@@ -660,25 +665,31 @@ export function capabilityInput(view: ActionView, input: unknown): unknown {
 /** A refusal of the input's shape: the SDK reports every hook refusal as not authorized, so the words say what it really is. */
 const INVALID_INPUT = "Invalid input, not a permission problem; nothing ran. ";
 
+/** A refusal as the hook gives it to the runtime: its platform code first, then its words, so the step keeps the code it failed with. */
+const refusal = (code: string, message: string) => `${code}: ${message}`;
+
 /**
  * Why a gateway call cannot go ahead, checked before any review: the capability is gone, switched off, unavailable,
- * or asked for through the wrong tool. Null when it may proceed (a change then still waits for the person).
+ * or asked for through the wrong tool. Null when it may proceed (a change then still waits for the person). Each reason
+ * starts with its platform code (`<code>: `), which the runtime carries in its refusal and the step records as its own.
  */
 export async function gatewayProblem(gateway: Gateway, toolName: string, input: unknown, known?: Set<string>, offered?: Set<string>, review?: { calls: PrologueActionReviews; origin?: EffectOrigin }): Promise<string | null> {
   if (toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName)) return null;
-  if (isGatewayChange(toolName) && !gateway.operate) return "This role may only read.";
+  if (isGatewayChange(toolName) && !gateway.operate) return refusal("actions.forbidden", "This role may only read.");
   let parsed: CapabilityArgs;
-  try { parsed = parseCapability((input ?? {}) as Record<string, unknown>); } catch (error) { return INVALID_INPUT + (error as Error).message; }
+  try { parsed = parseCapability((input ?? {}) as Record<string, unknown>); } catch (error) {
+    return refusal(error instanceof ActionError ? error.code : "actions.reference_invalid", INVALID_INPUT + (error as Error).message);
+  }
   const views = await gateway.client.discover();
   const view = views.find(row => row.capability_id === parsed.capability_id && row.provider.provider_id === parsed.provider_id);
-  if (!view || !view.action.audiences.includes("agent")) return notOffered(views, parsed, offered ?? new Set());
+  if (!view || !view.action.audiences.includes("agent")) { const gone = notOffered(views, parsed, offered ?? new Set()); return refusal(gone.code, gone.message); }
   known?.add(view.capability_id); offered?.add(offeredKey(view));
-  if (!view.availability.available) return `${view.availability.code}: ${view.availability.reason}; nothing was done.`;
+  if (!view.availability.available) return refusal(view.availability.code, `${view.availability.reason}; nothing was done.`);
   gateway.declare?.(view);
   const reads = actionReads(view);
-  if (isGatewayChange(toolName) && reads) return `This capability only reads; call it with ${GATEWAY_TOOLS.read}.`;
-  if (toolName === GATEWAY_TOOLS.direct && !mayRunDirect(view, gateway.client.direct?.(view))) return `This change is not one the person lets run without asking; call it with ${GATEWAY_TOOLS.change}, which asks them first.`;
-  if (toolName === GATEWAY_TOOLS.read && !reads) return `This capability changes data; call it with ${GATEWAY_TOOLS.change}, which asks the person first.`;
+  if (isGatewayChange(toolName) && reads) return refusal("actions.gateway_mismatch", `This capability only reads; call it with ${GATEWAY_TOOLS.read}.`);
+  if (toolName === GATEWAY_TOOLS.direct && !mayRunDirect(view, gateway.client.direct?.(view))) return refusal("actions.gateway_mismatch", `This change is not one the person lets run without asking; call it with ${GATEWAY_TOOLS.change}, which asks them first.`);
+  if (toolName === GATEWAY_TOOLS.read && !reads) return refusal("actions.gateway_mismatch", `This capability changes data; call it with ${GATEWAY_TOOLS.change}, which asks the person first.`);
   // The same validation dispatch will do, before anyone is asked to approve an input that cannot run.
   const sent = capabilityInput(view, parsed.input);
   try {
@@ -694,7 +705,8 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const at = /(?:^|[\s：:])(\/[\w/-]+)/.exec(message)?.[1];
     const found = at ? at.split("/").slice(1).reduce<unknown>((inner, key) => inner && typeof inner === "object" ? (inner as Record<string, unknown>)[key] : undefined, sent) : undefined;
     const named = at && found !== undefined ? ` At ${at} you sent ${Array.isArray(found) ? "an array" : typeof found === "string" ? "the text" : typeof found} ${JSON.stringify(found)?.slice(0, 120)}.` : "";
-    return `${INVALID_INPUT}${error instanceof ActionError ? error.code + ": " : ""}${message}.${named} (you sent ${kind}: ${excerpt}). The input must be a JSON value matching this schema: ${JSON.stringify(view.action.input_schema).slice(0, 2000)}`;
+    return refusal(error instanceof ActionError ? error.code : "actions.input_invalid",
+      `${INVALID_INPUT}${message}.${named} (you sent ${kind}: ${excerpt}). The input must be a JSON value matching this schema: ${JSON.stringify(view.action.input_schema).slice(0, 2000)}`);
   }
   return null;
 }

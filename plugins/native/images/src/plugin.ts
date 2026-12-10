@@ -1,6 +1,6 @@
 import { syncBindings } from "./sync-binding.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createImagesActionHandlers } from "./actions.js";
 import { imagesManifest } from "./manifest.js";
 import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./owner-files.js";
@@ -30,9 +30,10 @@ export function createImagesPlugin(): PluginDefinition {
     };
     try {
       await current.recover(control("storage:private"));
-      // Clearing unreferenced files is tidying that can wait: an installation whose `images:read` was revoked still starts (its routes are refused by their own gate).
+      // Clearing unreferenced files is tidying that can wait: an installation the person switched `images:read` off for still starts (its routes
+      // are refused by their own gate). Whether it holds it is the Host's answer now (`requireGrant`), not the list it was installed with.
       // `images:files:write` is a required grant, so the Runtime has already refused a start without it.
-      if (context.grants.includes(IMAGES_FILES_READ)) await current.reclaimAssets(control("storage:private", IMAGES_FILES_WRITE));
+      if (holds(context, IMAGES_FILES_READ)) await current.reclaimAssets(control("storage:private", IMAGES_FILES_WRITE));
     }
     catch (error) {
       services.delete(context);
@@ -53,4 +54,10 @@ export function createImagesPlugin(): PluginDefinition {
     services.get(context)?.close();
     services.delete(context);
   } };
+}
+
+/** Whether the activation holds `permission` now, as the Host answers its `requireGrant`. */
+function holds(context: PluginStartContext, permission: string): boolean {
+  try { context.requireGrant(permission); return true; }
+  catch (error) { if ((error as { code?: unknown } | null)?.code === "plugin.grant_denied") return false; throw error; }
 }

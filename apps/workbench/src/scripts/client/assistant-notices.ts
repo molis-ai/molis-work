@@ -37,7 +37,7 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
     if (!noticePop) return;
     // Polling repaints only what changed, and keeps focus on the same button: a list rebuilt under the person's
     // finger or keyboard focus loses the tap or drops focus to the page.
-    const signature = JSON.stringify([pluginWaiting, attentionObjectsCount, notices.map((notice) => [notice.notice_id, notice.reminder_source ? null : notice.text, notice.directory_origin, notice.additional_count, notice.held && notice.held.reason])]);
+    const signature = JSON.stringify([pluginWaiting, attentionObjectsCount, notices.map((notice) => [notice.notice_id, notice.reminder_source ? null : notice.text, notice.directory_origin, notice.additional_count, notice.held && [notice.held.kind, notice.held.label]])]);
     if (!force && noticePop.dataset.signature === signature) {
       for (const item of noticeList.querySelectorAll("[data-reminder-source]")) {
         const go = item.querySelector('[data-notice-action="open"]'), done = item.querySelector('[data-notice-action="dismiss"]');
@@ -64,9 +64,9 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
         original.translate = false; original.style.whiteSpace = "pre-wrap";
         item.append(original);
       } else item.append(el("p", "assistant-notice-text", text));
-      const heldReason = (reason) => reason === "rule:pause" ? globalThis.t.text("workbench.settings-assistant.pause-notices")
-        : reason === "rule:quiet" ? globalThis.t.text("workbench.settings-assistant.quiet-places") : reason;
-      if (notice.held) item.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-notice.held", { reason: heldReason(notice.held.reason) })));
+      // The rule in the person's own words when they gave some; otherwise named by its kind.
+      const heldReason = (held) => held.label || globalThis.t.text(held.kind === "pause" ? "workbench.settings-assistant.pause-notices" : "workbench.settings-assistant.quiet-places");
+      if (notice.held) item.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-notice.held", { reason: heldReason(notice.held) })));
       const actions = el("div", "assistant-notice-actions");
       const go = el("button", "mw-btn mw-btn--secondary", globalThis.t.text("workbench.assistant-notice.open")); go.type = "button";
       go.dataset.noticeId = notice.notice_id; go.dataset.noticeAction = "open";

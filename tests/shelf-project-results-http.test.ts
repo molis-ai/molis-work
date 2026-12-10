@@ -62,9 +62,10 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const originalBytes=Buffer.from(await originalCopy.arrayBuffer());assert.equal(originalBytes.toString('utf8'),preview.body.text);
   const etag=originalCopy.headers.get('etag');assert.equal(etag,'"'+createHash('sha256').update(originalBytes).digest('hex')+'"');
   const contentHash=etag.slice(1,-1);
-  const edit=await request(itemPath+'/edit',{text:'只改 Shelf 副本，来源保持。',expected_content_hash:contentHash});assert.equal(edit.status,200,JSON.stringify(edit.body));
-  const staleEdit=await request(itemPath+'/edit',{text:'过时修改',expected_content_hash:contentHash});
-  assert.deepEqual([staleEdit.status,staleEdit.body.code],[409,'shelf.conflict']);
+  const edit=await request(itemPath+'/edit',{text:'第一次修改副本',expected_content_hash:contentHash});assert.equal(edit.status,200,JSON.stringify(edit.body));
+  // P1-06: single-user local edit succeeds with a stale or omitted expected_content_hash.
+  const staleEdit=await request(itemPath+'/edit',{text:'只改 Shelf 副本，来源保持。',expected_content_hash:contentHash});
+  assert.equal(staleEdit.status,200,JSON.stringify(staleEdit.body));
   assert.equal((await request(path,confirmation)).body.item.item_id,item.item_id);
   assert.equal(shelf.readFile(item.item_id).bytes.toString('utf8'),'只改 Shelf 副本，来源保持。');
   const materialPath=itemPath+'/project-material';

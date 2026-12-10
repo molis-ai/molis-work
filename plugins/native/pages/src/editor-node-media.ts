@@ -33,7 +33,6 @@ export function bookmarkNodeView(node: Node, view: EditorView, getPos: () => num
   const titleInput = document.createElement("input");
   titleInput.type = "text";
   titleInput.className = "pages-bookmark-title";
-  titleInput.maxLength = 120;
   const titleText = document.createElement("strong");
   const url = document.createElement("a");
   url.target = "_blank";
@@ -133,7 +132,6 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
   caption.type = "text";
   caption.className = "pages-image-caption";
   caption.placeholder = t(translate, "pages.editor.caption");
-  caption.maxLength = 200;
   caption.addEventListener("mousedown", keepOut);
   caption.addEventListener("keydown", (event) => {
     event.stopPropagation();

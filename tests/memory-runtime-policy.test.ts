@@ -13,6 +13,7 @@ import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } fro
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const person: AgentMemoryCaller & { consumer: "ui"; current_scene: string } = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "ui", person: true, current_scene: "common", purpose: "management" };
 const task: AgentMemoryCaller & { consumer: "agent"; current_scene: string } = { ...person, consumer: "agent", person: false, purpose: "task" };
@@ -45,7 +46,7 @@ async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller,
   }
   let network = 0;
   t.mock.method(globalThis, "fetch", async () => { network++; throw new Error("Memory policy must not send model requests"); });
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: options,
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: options,
     modelConfiguration: async () => { throw new Error("No model is needed for policy"); } });
   let adapter!: Awaited<ReturnType<typeof open>>;
   t.after(async () => { await adapter?.close(); ledger.close(); storageOwner.release(); rmSync(home, { recursive: true, force: true }); assert.equal(network, 0); });

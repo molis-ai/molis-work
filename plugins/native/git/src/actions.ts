@@ -30,11 +30,11 @@ function gitOperation(value: unknown): GitOperation {
   const input = value as Record<string, unknown> | null;
   const text = (key: string, max: number) => { const found = input?.[key]; if (typeof found !== "string" || found.length > max) throw gitErrors.invalid("Git 操作参数无效"); return found; };
   switch (input?.action) {
-    case "commit": return { action: "commit", message: text("message", 5_000) };
+    case "commit": return { action: "commit", message: text("message", Number.POSITIVE_INFINITY) };
     case "branch-create": return { action: "branch-create", name: text("name", 200), checkout: input.checkout === true };
     case "branch-switch": return { action: "branch-switch", name: text("name", 200) };
     case "push": return { action: "push", remote: text("remote", 200), set_upstream: input.set_upstream === true };
-    case "pr-create": return { action: "pr-create", base: text("base", 200), title: text("title", 256), body: text("body", 20_000), draft: input.draft === true };
+    case "pr-create": return { action: "pr-create", base: text("base", 200), title: text("title", Number.POSITIVE_INFINITY), body: text("body", 20_000), draft: input.draft === true };
     case "merge": return { action: "merge", branch: text("branch", 200) };
     case "pull": return { action: "pull" };
     case "resolve": return { action: "resolve", path: text("path", 1000), content: text("content", 1024 * 1024) };

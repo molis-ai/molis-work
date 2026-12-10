@@ -38,7 +38,7 @@ export function verifyAccountMethod(ui: AccountUi, transaction: AccountReply, me
     }
     if(challenge){field('workbench.account.six-digit-code','code','text','one-time-code');const resend=button('workbench.account.resend',()=>perform(async()=>{await request('/auth/transactions/'+transaction.handle+'/resend',{});retryAt=Date.now()+60000;}));
       const tick=()=>{resend.disabled=Date.now()<retryAt||form.hasAttribute('aria-busy');resend.textContent=uiText.text("workbench.account-verification.resend-code")+(Date.now()<retryAt?' ('+Math.ceil((retryAt-Date.now())/1000)+')':'');};timer=setInterval(tick,1000);tick();
-    }else{const address=field(method==='PHONE_OTP'?'workbench.account.mainland-china-mobile':'workbench.account.email','address',method==='PHONE_OTP'?'tel':'email',method==='PHONE_OTP'?'tel-national':'email');if(method==='PHONE_OTP'){address.pattern='1[3-9][0-9]{9}';address.maxLength=11;}
+    }else{const address=field(method==='PHONE_OTP'?'workbench.account.mainland-china-mobile':'workbench.account.email','address',method==='PHONE_OTP'?'tel':'email',method==='PHONE_OTP'?'tel-national':'email');if(method==='PHONE_OTP'){address.pattern='1[3-9][0-9]{9}';}
       if(method==='EMAIL_PASSWORD'){const password=field('workbench.account.current-password','password','password','current-password');password.minLength=1;}}
     const submit=button(challenge?'workbench.account.verify-continue':method==='EMAIL_PASSWORD'?'workbench.account.confirm-identity':'workbench.account.send-code',()=>{});submit.type='submit';submit.className='mw-btn mw-btn--primary';
     form.onsubmit=e=>{e.preventDefault();const values=new FormData(form);void perform(async()=>{

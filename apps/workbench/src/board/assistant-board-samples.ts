@@ -41,13 +41,13 @@ function planWork(at: Iso): { view: AssistantWorkView; surroundings: AssistantWo
   const work = boardWork(at, "board-plan", "安排试用复盘", "waiting-review", 3, { draft: "顺便把三楼的会议室也订上" });
   const first = round(at, "run-plan-1", 48, {
     text: "帮我安排一次试用复盘，材料在附件里",
-    materials: [{ material_id: "m-notes", kind: "file", title: "试用记录.md", explicit: true }, { material_id: "m-board", kind: "image", title: "图片：白板.png", explicit: true }],
+    materials: [{ material_id: "m-notes", kind: "file", title: "试用记录.md", explicit: true }, { material_id: "m-board", kind: "image", title: "白板.png", explicit: true }],
     turns: [{ turn_id: "t-plan-1", kind: "assistant", text: "看过试用记录和白板照片了：12 位试用者里有 7 位卡在第一次导入。要我按这个安排复盘吗？", at: at(46), sequence: 3 }],
     activity: [act("c-p1", "read", "Digest · 读取条目", "completed", { capability_id: "example.feed.items.read", sequence: 1 }), act("c-p2", "lookup", "日程", "completed", { sequence: 2 })],
   });
   const latest = round(at, "run-plan-2", 6, {
     text: "就周五上午吧，叫上王一骏和产品组", phase: "awaiting-review", ended_at: null,
-    materials: [{ material_id: "m-outline", kind: "object", title: "引用：首次使用记录汇总", explicit: true, object: { kind: "example.doc", id: "doc-usage", title: "首次使用记录汇总" } }],
+    materials: [{ material_id: "m-outline", kind: "object", title: "首次使用记录汇总", explicit: true, object: { kind: "example.doc", id: "doc-usage", title: "首次使用记录汇总" } }],
     context: { source: { surface: "example-docs", title: "Notebook" }, selection: { text: "首次使用卡住最久的三处" }, captured_at: at(6) },
     activity: [
       act("c-p3", "lookup", "日程", "completed", { sequence: 1 }),

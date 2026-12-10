@@ -59,11 +59,10 @@ test("SPC-C06: TextRef keeps its shared exclusivity and argument rules and accep
   assert.deepEqual(inspectRoleTemplate({ ...packageRole, title: { key: "weekly.role.editor", literal: undefined } }, pack), []);
 });
 
-test("SPC-C06: role instructions allow empty text and count UTF-16 units", () => {
-  const limit = "🧪".repeat(10_000);
+test("SPC-C06: role instructions allow empty text and long text, and must be a string", () => {
   assert.deepEqual(inspectRoleTemplate(draftRole, draft), []);
-  assert.deepEqual(inspectRoleTemplate({ ...draftRole, instructions: limit }, draft), []);
-  assertProblem({ ...draftRole, instructions: `${limit}x` }, "$.instructions", /20000.*UTF-16/u);
+  // Long instructions are kept as written (A7).
+  assert.deepEqual(inspectRoleTemplate({ ...draftRole, instructions: `${"🧪".repeat(10_000)}x` }, draft), []);
   assertProblem({ title: draftRole.title }, "$.instructions", /字符串/u);
   assertProblem({ instructions: "" }, "$.title", /对象/u);
 });

@@ -17,7 +17,7 @@ export function signalContentReplicationDefinition():ProjectReplicaDefinition{
  };
 }
 function date(v:unknown):boolean{return typeof v==='string'&&Number.isFinite(Date.parse(v));}
-function id(v:unknown):boolean{return typeof v==='string'&&!!v.trim()&&v.length<=1000;}
+function id(v:unknown):boolean{return typeof v==='string'&&!!v.trim();}
 function revision(v:unknown):boolean{return Number.isSafeInteger(v)&&Number(v)>=1;}
 function object(v:unknown):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v))invalid();return v as Record<string,unknown>;}
 function parseDraft(input:unknown,projectId:string):SignalDraft{

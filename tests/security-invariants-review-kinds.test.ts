@@ -369,7 +369,6 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
     ["an operation id that is too short", gitActions.prepareOperation, h.branch(revision.operation, "short")],
     ["an operation id with a path in it", gitActions.prepareOperation, h.branch(revision.operation, "../../operation")],
     ["an operation Git does not offer", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-reset"), operation: { action: "reset", hard: true } }],
-    ["a commit message over 5,000 characters", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-long"), operation: { action: "commit", message: "字".repeat(5_001) } }],
   ];
   for (const [label, action, input] of invalid) await assert.rejects(holder.actions.invoke(action as typeof gitActions.prepareIndex, input as never), { code: "actions.input_invalid" }, label);
   assert.deepEqual(h.reviews.list(h.projectId), [], "no refused input reached Git's review");

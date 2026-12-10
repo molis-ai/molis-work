@@ -1,4 +1,5 @@
 import type { UiFrameLanguage } from "@molis-ai/molis-work-contracts/platform/ui";
+import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "./account-transition.js";
 
@@ -48,7 +49,7 @@ export function nativeLanguagePublisher(language: () => NativeDocumentLanguage):
       if (generation === document && turn === sequence && alive()) return invoke("native_set_locale", { document, sequence: turn, projection });
     }).catch(() => undefined);
   };
-  if (invoke && window.top === window && location.protocol === "http:" && location.hostname === "127.0.0.1") {
+  if (invoke && window.top === window && location.protocol === "http:" && location.hostname === LOOPBACK_BIND_HOST) {
     globalThis.molisWorkPublishNativeLanguage = document => {
       if (!Number.isSafeInteger(document) || document <= generation) return;
       generation = document; sequence = 0; publish();

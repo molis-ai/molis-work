@@ -20,7 +20,7 @@ When reviewing a pull request (as opposed to a repository-wide pass), review onl
 
 ## 1. Establish the situation, your authority and who owns what
 
-- Read the rules (`AGENTS.md`, [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md)), architecture docs, protocols, the relevant specs and the three development Skills ([plugin](../../skills/molis-plugin-dev/SKILL.md), [design and UI](../../skills/molis-design-ui/SKILL.md), [Prologue AI](../../skills/molis-prologue-ai/SKILL.md)). Check branches, worktrees, uncommitted changes and work in progress by other sessions ([parallel development](../system/PARALLEL-DEVELOPMENT.md)).
+- Read the rules (`AGENTS.md`, [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md)), architecture docs, protocols, the relevant specs and [DESIGN.md](../../DESIGN.md), the development Skills ([plugin](../../skills/molis-plugin-dev/SKILL.md), [Prologue AI](../../skills/molis-prologue-ai/SKILL.md)). Check branches, worktrees, uncommitted changes and work in progress by other sessions ([parallel development](../system/PARALLEL-DEVELOPMENT.md)).
 - Where another task owns an area, hand over the concrete problem, evidence and acceptance to its owner instead of changing it yourself. A handover is not a fix; record the real state and the owner.
 - Protect other people's work: never reset a worktree, overwrite unrelated changes or commit a mixed change set. Create pre-warmed worktrees with `pnpm worktree:new <lane>` (`--from <ref>` for stacked branches), keep hub-file changes inside dedicated Contract/Foundation PRs, allow file-disjoint lanes (and parallel writer subagents on non-overlapping subdirectories) to progress concurrently, and follow role-based session hygiene (writer/lane sessions stay short and close once their PR completes; Coordinators stay persistent by staying thin — short summaries + `#seq` refs only, never pasting large files or logs inline, running `/compact` at wave boundaries; see [parallel development](../system/PARALLEL-DEVELOPMENT.md)).
 - Keep one short spec with the goal, scope, sources of truth, owners, order and acceptance. Do not create piles of progress files.
@@ -124,7 +124,7 @@ Give every business fact exactly one owner. Each asset has one UUID and its fact
 
 Check:
 
-- state machines and legal transitions; public platform states come from the [state vocabulary](../platform/STATE-VOCABULARY.md); plugin `state_machines` are voluntary and the runtime only rejects unauthorized or illegal transitions;
+- state machines and legal transitions; public platform states come from the [state vocabulary](../../packages/contracts/src/platform/state-vocabulary.ts); plugin `state_machines` are voluntary and the runtime only rejects unauthorized or illegal transitions;
 - identity passed for user, account, project, workspace, session and plugin; consistency across windows, processes and concurrent tasks;
 - transactions, idempotency, duplicate requests and partial success;
 - races between cancel and completion, delete and execution, revocation and side effects: after cancel, revoke or disable, no business write happens (`C-09`) apart from the three user-approved exceptions listed in `AGENTS.md` and `SECURITY-INVARIANTS.md`; any **in-flight request deduplication / coalescing** MUST synchronously verify the second caller's permissions, scope, revocation, and `AbortSignal` before sharing an in-flight Promise, using reference-counted cancellation so one caller's cancel never kills another (`C-09`/`C-11`);
@@ -159,7 +159,7 @@ For each shared or pushed-down capability, state its consumers, contract, depend
 
 ## 9. Front-end quality, interaction and user flow
 
-Read [DESIGN.md](../../DESIGN.md), the [design and UI Skill](../../skills/molis-design-ui/SKILL.md) and use the component catalog (`/__ui/catalog`). Judge real pages and real operations; "it opens and clicks" is not done.
+Read [DESIGN.md](../../DESIGN.md) and use the component catalog (`/__ui/catalog`). Judge real pages and real operations; "it opens and clicks" is not done.
 
 Check hierarchy, layout, type, spacing, colour, icons and motion; simplicity without hiding needed information; density; primary, secondary and destructive actions; duplicated cards, excess borders, dead whitespace and needless layers; consistency of pages, components, terms and interactions; dialogs, drawers, tabs and pages used sensibly; narrow widths, long text, scrolling, focus, keyboard and basic accessibility; loading, empty, failure, partial success, no permission and offline states; flicker, layout shift, lost input and duplicate submission.
 
@@ -239,7 +239,7 @@ Docs, handbooks, package READMEs, review prompts (`docs/prompts/`) and the three
 
 - [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md) covers owners, protocols, registration, discovery, external entries, permissions, events, data, lifecycle, front-end experience, testing, docs and release assets, and every new multi-plugin scenario's opt-in manifest block. Plugin Studio uses the same guidance as Advanced Settings in the builder prompt, so a change there changes how plugins are generated: verify it in the Isolated Test Sandbox.
 - [`skills/molis-prologue-ai/`](../../skills/molis-prologue-ai/SKILL.md) and the [Prologue AI handbook](../platform/PROLOGUE-AI.md) cover product, host, plugin, domain module and Prologue responsibilities; the call chain from user trigger to artifact; a minimal complete example with real file locations; model, credentials, context, tools, permission, budget and usage; registration and events; streaming, structured output, errors, cancellation, timeouts and recovery; common mistakes, testing and acceptance.
-- [`skills/molis-design-ui/`](../../skills/molis-design-ui/SKILL.md) and `DESIGN.md` cover UI, design, motion, type, settings pages and appearance.
+- [`DESIGN.md`](../../DESIGN.md) covers UI, design, motion, type, settings pages and appearance.
 
 The handbook explains architecture and examples; the Skill guides execution; they link to each other instead of copying. Examples must match the real API; unsupported capabilities are not written as implemented. Check paths, links and trigger descriptions by walking representative development scenarios. Quality standards that are not `C-01..C-12` belong here, as soft guidance, not as runtime blocks.
 

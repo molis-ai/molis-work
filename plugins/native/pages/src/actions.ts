@@ -35,28 +35,6 @@ export { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./presentation.js";
 
 const text = { type: "string" };
 
-/** The materials' JSON in the prompt, in characters as the Host counts them: 180,000 for the prompt's data, less the fixed 4,237
- * characters around it (`标题：` + an 80-character title + `\n用户要求：` + 4,000-character requirements + `\n\n` + the 146-character
- * `fencedMaterials` untrusted notice and nonce fence around the JSON), rounded down to leave room. The Host also leaves its own
- * 98 characters of slack above 180,000. */
-const PAGES_MATERIALS_JSON_MAX_CHARS = 175_700;
-
-/** The materials' JSON is part of the prompt the model port measures in characters: it would refuse this generation anyway when that
- * JSON pushes the prompt over its limit, so the same check is made here, before the request is taken and a generation record is written.
- * Units are never fewer than characters and never more than twice as many, so only the band in between needs its characters counted once. */
-function materialsJsonFits(inputs: readonly PagesInputSnapshot[]) {
-  const json = JSON.stringify(inputs);
-  return json.length <= 2 * PAGES_MATERIALS_JSON_MAX_CHARS && (json.length <= PAGES_MATERIALS_JSON_MAX_CHARS || [...json].length <= PAGES_MATERIALS_JSON_MAX_CHARS);
-}
-
-/** The materials the prompt will actually carry: the request's own, unless an earlier record of the same request (same hash) keeps the
- * snapshot it started with; a completed record replays without any prompt, and a changed hash is refused by beginGeneration. Null means
- * there is no prompt length to check. */
-function promptMaterialsOf(inputs: readonly PagesInputSnapshot[], prior: PagesGenerationRecord | null, requestHash: string): readonly PagesInputSnapshot[] | null {
-  if (!prior) return inputs;
-  if (prior.request_hash && prior.request_hash !== requestHash) return null;
-  return prior.status === "completed" && prior.document_id ? null : prior.inputs;
-}
 const id = { type: "string", minLength: 1, pattern: "\\S" };
 const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" };
 const body = object({ type: { const: "doc" }, content: array({}) }, ["type"]);
@@ -65,7 +43,7 @@ const pageProperties = { id, project_id: id, title: text, body, folder_id: text,
 const page = object({ ...pageProperties, publication_pending: object({ version: { type: "integer", minimum: 1 }, source_version: { type: "integer", minimum: 1 }, goal_id: text }) }, Object.keys(pageProperties));
 const folder = object({ id, project_id: id, title: text, created_at: text, updated_at: text });
 const pagesLandingActions = definePagesLandingActions(page);
-const fields = { title: { type: "string", maxLength: 80 }, body, folder_id: text, starred: { type: "boolean" }, goal_id: { type: "string", maxLength: 80 } };
+const fields = { title: text, body, folder_id: text, starred: { type: "boolean" }, goal_id: { type: "string", maxLength: 80 } };
 // What an agent or a workflow writes: Markdown that Pages converts, or a body in Pages' own structure (checked before saving).
 const writeFields = { ...fields,
   body: { ...body, description: "Pages 自己的文档结构（ProseMirror JSON，节点名用 Pages 的：paragraph、heading、bullet_list、ordered_list、list_item、table、table_row、table_header、table_cell 等）；由助理或流程写正文时优先用 markdown" },
@@ -199,10 +177,10 @@ export const pagesActions = {
   generations: withAction(define<InferActionInput<typeof pageInput>, Page<PagesGenerationRecord>>("generations.list", "文稿生成记录", "分页查看当前项目生成任务的输入快照、状态和文档引用", "query", pageInput, pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]),
   generation: withAction(define<{ request_id: string }, { record: PagesGenerationRecord | null }>("generations.get", "读取文稿生成任务", "读取一个稳定请求对应的生成记录；不存在时返回空", "query", object({ request_id: requestIdentity.request_id }), object({ record: { anyOf: [generation, { type: "null" }] } }), read), DOCUMENT_GENERATION_PROTOCOL["generations.get"]),
   generate: withAction(define<{ request_id: string; request_hash: string; inputs: PagesInputSnapshot[]; title: string; instructions: string }, { document: PagesRecord; replayed: boolean }>("generate", "材料生成文稿", "按调用方提供的材料快照生成文稿并保存；同一请求重试使用原快照，保留已生成后的手工编辑", "local_write",
-    object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: { ...fields.title, minLength: 1, pattern: "\\S" }, instructions: { type: "string", minLength: 1, maxLength: 4000, pattern: "\\S" } }), object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),
+    object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: { ...fields.title, minLength: 1, pattern: "\\S" }, instructions: { type: "string", minLength: 1, pattern: "\\S" } }), object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),
   // Only proposes text: nothing in the document changes until the person applies it through `update`.
   ai: readOnly(define<PagesAiRequest & { id: string }, PagesAiResult>("ai", "文档写作助手", "使用文字模型生成候选正文；用户确认或后续动作负责写入，缺少模型时拒绝执行", "local_write",
-    object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, maxLength: 180000, pattern: "\\S" }, style: { enum: ["concise", "expand", "formal", "casual"] } }, ["id", "command", "text"]),
+    object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, pattern: "\\S" }, style: { enum: ["concise", "expand", "formal", "casual"] } }, ["id", "command", "text"]),
     object({ text, command: text, style: text, not_shorter: { type: "boolean" } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent")),
   promote: withAction(define<{ id: string; goal_id?: string }, { document: PagesRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", "发布文档成果", "将文档此刻的内容固定为一个成果版本", "local_write", object({ id, goal_id: fields.goal_id }, ["id"]), object({ document: page, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
   extract: define<{ id: string }, { document: PagesRecord; cards: number; created: PagesRecord[] }>("extract", "提取任务与知识", "从文档提取任务卡和知识页，一次事务保存全部结果", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
@@ -399,9 +377,8 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.generations, input => ports.read(store => store.generations(input))),
     bind(pagesActions.generation, (input) => ports.read(store => ({ record: store.generation(input.request_id) }))),
     bind(pagesActions.generate, (input, caller) => {
-      const units = input.inputs.reduce((sum, item) => sum + item.body.length, 0), promptMaterials = promptMaterialsOf(input.inputs, ports.read(store => store.generation(input.request_id)), input.request_hash);
-      // A character is at most two UTF-16 units, so over 200,000 units is always over 100,000 characters: only the middle band is expanded and counted.
-      if (units > 200_000 || (units > 100_000 && input.inputs.reduce((sum, item) => sum + [...item.body].length, 0) > 100_000) || (promptMaterials !== null && !materialsJsonFits(promptMaterials))) throw pagesErrors.invalid("材料过长，请减少所选条目");
+      // The new document keeps every material whole under the model's text, so materials one document cannot hold are refused before the paid call.
+      if (input.inputs.reduce((sum, item) => sum + item.body.length, 0) > MAX_BODY_CHARS) throw pagesErrors.body_too_large("所选材料合起来超过一篇文档能存的大小，生成的文稿放不下全部原文，请减少所选条目");
       const record: PagesGenerationRecord = { ...input, project_id: project(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };
       return generatePagesFromMaterials(ports, caller, record, ports.complete ? prompt => ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect }) : undefined);
     }, () => ports.modelAvailability()),
@@ -435,7 +412,7 @@ function written<T extends WrittenFields>(input: T, caller: ActionCallContext, c
     if (rest.body !== undefined) throw pagesErrors.invalid("markdown 与 body 只给一个");
     const converted = convertImportContent({ name: rest.title || "未命名文档", format: "markdown", content: markdown });
     // Only a new document takes its title from the Markdown; rewriting a body must not rename what the person titled.
-    return { ...rest, ...(rest.title || !creating ? {} : { title: [...converted.title].slice(0, 80).join("") }), body: converted.body };
+    return { ...rest, ...(rest.title || !creating ? {} : { title: converted.title }), body: converted.body };
   }
   if (rest.body === undefined || caller.audience === "user" || !rest.body.content?.length) return rest;
   try { pagesSchema.nodeFromJSON(rest.body).check(); }

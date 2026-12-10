@@ -1,12 +1,3 @@
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const modulesContextLedgerContract = {
-  contractId: "io.molis.work.module.context-ledger.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/modules/context-ledger.md",
-} as const satisfies ContractDescriptor;
 
 /** Scope identity is supplied by the authenticated host, not inferred from an object ID. */
 export interface ContextScope {

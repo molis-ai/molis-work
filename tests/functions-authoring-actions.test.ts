@@ -197,7 +197,7 @@ test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting 
   const providerId = "884fd18d-8ea6-41e0-a481-49b57b410149";
   const scene: ActionSceneDefinition = { scene_id: providerId, version: 1, title: "Review", description: "Review original notes", trigger: "Note submitted",
     scope: "home", permissions: [], subject_kinds: ["note"], result_type: "molis.behavior-recommendation.v1",
-    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
+    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
     result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { enum: ["ack", "later"] } } }, required: ["suggested_behavior_ids"] } };
   let available = true;
   const stored: ActionSceneBinding[] = [];

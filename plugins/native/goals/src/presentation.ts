@@ -144,11 +144,10 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
 /** The next step of a Goal: what it waits on the person to decide, else what its progress says comes next. Its requirements are the platform's. */
 export function goalNextStep(state: Pick<GoalEventStateView, "work_status" | "pending_decisions" | "progress_summary">): WorkItemNextStep | null {
   if (state.work_status === "completed" || state.work_status === "cancelled") return null;
-  const clip = (value: string) => value.trim().slice(0, 200);
   const asked = state.pending_decisions[0];
-  if (asked) return { text: clip(asked.question), waiting_on: uiText.text("goals.items.waiting-decision") };
-  const next = state.progress_summary?.next_step?.trim();
-  return next ? { text: clip(next), ...(state.progress_summary?.next_actor?.trim() ? { waiting_on: clip(state.progress_summary.next_actor) } : {}) } : null;
+  if (asked) return { text: asked.question.trim(), waiting_on: uiText.text("goals.items.waiting-decision") };
+  const next = state.progress_summary?.next_step?.trim(), actor = state.progress_summary?.next_actor?.trim();
+  return next ? { text: next, ...(actor ? { waiting_on: actor } : {}) } : null;
 }
 
 /** The two item parts: 「建成目标」 through the create handler Goals already has, and the next step of many Goals in one read. */
@@ -171,12 +170,11 @@ export function createGoalItemHandlers(projectId: string, create: ActionHandlerB
             const goal = query.getGoal(projectId, subject.id);
             const row = currentGoal(goal) ? states.get(goal.goal_id) : undefined;
             if (!row || row.work_status === "completed" || row.work_status === "cancelled") return { subject, next: null };
-            const clip = (value: string) => value.trim().slice(0, 200);
             if (row.pending_decision_question !== null) {
-              return { subject, next: { text: clip(row.pending_decision_question), waiting_on: uiText.text("goals.items.waiting-decision") } };
+              return { subject, next: { text: row.pending_decision_question.trim(), waiting_on: uiText.text("goals.items.waiting-decision") } };
             }
-            const next = row.progress_next_step?.trim();
-            return { subject, next: next ? { text: clip(next), ...(row.progress_next_actor?.trim() ? { waiting_on: clip(row.progress_next_actor) } : {}) } : null };
+            const next = row.progress_next_step?.trim(), actor = row.progress_next_actor?.trim();
+            return { subject, next: next ? { text: next, ...(actor ? { waiting_on: actor } : {}) } : null };
           }) };
         }
         return { items: subjects.map(subject => {

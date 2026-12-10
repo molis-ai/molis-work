@@ -38,12 +38,15 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
     let execution: BoundedInferenceReceipt | undefined;
     try {
       const result = await model.complete(instructed(shelfInstruction(input.recipe, optionId), data), { selection: input.selection,
-        signal: control.signal, images, timeout_ms: 600_000, max_output_tokens: 12_000, output: json ? "json" : "text" });
+        signal: control.signal, images, output: json ? "json" : "text" });
       execution = result.execution;
       // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).
       await check();
-      const output = finalizeShelfRecipeResult(input.recipe, optionId, result.text, () => result.json_invalid ? { ok: false } : { ok: true, value: result.value }, coverage);
-      return { text: output, ...(execution ? { execution } : {}), coverage };
+      const notes = result.truncated || result.stop_reason === "max_tokens"
+        ? [...coverage, "模型输出达到长度上限，末尾内容可能不完整，请按需分段或继续生成"]
+        : coverage;
+      const output = finalizeShelfRecipeResult(input.recipe, optionId, result.text, () => result.json_invalid ? { ok: false } : { ok: true, value: result.value }, notes);
+      return { text: output, ...(execution ? { execution } : {}), coverage: notes };
     } catch (error) {
       // The Host withholds the answer when the model or its connection was switched off or changed during the call: a withdrawal, passed on as is.
       if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;

@@ -35,8 +35,6 @@ export const hostErrors = defineErrorCodes("host", {
   plugin_caller_mismatch: "forbidden",
   catalog_unavailable: "invalid",
   workspace_unavailable: "invalid",
-  /** The project has no linked folder with this id: unlinked already, or never this project's. */
-  workspace_not_found: "not_found",
   /** A part of a request path that is not valid percent-encoding: the caller's mistake, never a Host fault. */
   request_path_invalid: "invalid",
   /** A service this composition starts on first use was not supplied: the caller learns which piece is missing (BL-221). */

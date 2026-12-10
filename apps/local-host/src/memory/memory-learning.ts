@@ -11,7 +11,6 @@ export interface MemoryLearningRequest {
   caller: MemoryCaller;
   said: string[];
   sources?: readonly AgentMemorySourceSnapshot[];
-  skipLearning?: boolean;
 }
 export interface MemoryLearningResult {
   ran: boolean;
@@ -27,11 +26,7 @@ export async function learnFromWork(service: MemoryService, request: MemoryLearn
   // Every original the caller gave is read whole (D-18): a window here would quietly make the oldest one not "their words".
   const said = request.said.map(text => text.trim()).filter(Boolean);
   if (!await stillWanted()) return { ran: false, reason: "原始输入或学习权限已变化，什么都没有记", learned: [] };
-  const result = await service.learnFromWork(request.caller, {
-    said,
-    ...(request.sources ? { sources: request.sources } : {}),
-    ...(request.skipLearning !== undefined ? { skipLearning: request.skipLearning } : {}),
-  });
+  const result = await service.learnFromWork(request.caller, { said, ...(request.sources ? { sources: request.sources } : {}) });
   return { ran: result.formation.extraction.calls > 0,
     reason: result.formation.outcome === "completed" ? "已完成本轮提炼" : result.formation.outcome === "skipped" ? "本轮没有形成信号" : "本轮形成未全部完成，请按逐项结果对账",
     learned: result.learned, formation: result.formation, ...(result.recording_error ? { recording_error: result.recording_error } : {}) };

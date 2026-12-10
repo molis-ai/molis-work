@@ -3,7 +3,7 @@ export { SYSTEM_IDENTITY_REASON, providerReplaced, referenceError, requireResolv
 export { callerSees, pluginPrincipalCall } from "./action-execution-context.js";
 export { subjectOfferChoices, subjectOfferChoiceKey, judgmentRecommendationKeys, subjectOfferMismatch, sceneMismatchUnavailable, type SubjectOfferChoiceView } from "./subject-offer-choices.js";
 export { ActionService, SYSTEM_SCENE_REASON, actionSceneMismatch } from "./action-service.js";
-export { markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, trustedDecisionSubmitted, withTrustedDecision } from "./action-trusted-decision.js";
+export { markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, withTrustedDecision } from "./action-trusted-decision.js";
 export { actionDirectoryLookup } from "./action-directory-lookup.js";
 export { forgetAcrossDirectoryPasses, forgetInDirectoryPass, inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, inListingPass, inListingPassAsync, outsideDirectoryPass, rememberAcrossDirectoryPasses, rememberInDirectoryPass } from "./directory-pass.js";
 export { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall, type NonBlockingCallOptions } from "./non-blocking.js";

@@ -29,8 +29,8 @@ function date(value: unknown, nullable = false): boolean {
 function validateTask(value: unknown, taskId: string): Row {
   const row = record(value);
   exact(row, TASK_COLUMNS);
-  if (row.task_id !== taskId || !str(row.title, 80) || !String(row.title).trim()
-    || !str(row.instructions, 8_000) || !String(row.instructions).trim()
+  if (row.task_id !== taskId || typeof row.title !== "string" || !row.title.trim()
+    || typeof row.instructions !== "string" || !row.instructions.trim()
     || !Number.isInteger(row.hour) || Number(row.hour) < 0 || Number(row.hour) > 23
     || !Number.isInteger(row.minute) || Number(row.minute) < 0 || Number(row.minute) > 59
     || !["notify_important", "enabled", "unread"].every(key => row[key] === 0 || row[key] === 1)

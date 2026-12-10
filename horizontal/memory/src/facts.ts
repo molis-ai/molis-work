@@ -53,7 +53,7 @@ export function toEntryMeta(record: Pick<MemoryMetaRecord, "kind" | "source" | "
     ...(applies.plugin_ids?.length ? { plugins: applies.plugin_ids } : {}),
     ...(applies.object_kinds?.length ? { object_kinds: applies.object_kinds } : {}),
     ...(applies.objects?.length ? { objects: applies.objects.map(obj => ({ plugin_id: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}),
-    ...(applies.task ? { task: applies.task.slice(0, 200) } : {}),
+    ...(applies.task ? { task: applies.task } : {}),
     ...(time(applies.from) !== undefined ? { from_ms: time(applies.from)! } : {}),
     ...(time(applies.until) !== undefined ? { until_ms: time(applies.until)! } : {}),
   };
@@ -64,7 +64,7 @@ export function toEntryMeta(record: Pick<MemoryMetaRecord, "kind" | "source" | "
     kind: record.kind, source: record.source, ...(record.basis === null ? {} : { basis: record.basis }),
     ...(Object.keys(when).length ? { applies_when: when } : {}),
     ...(record.evidence.length ? { evidence: record.evidence.slice(-6).map(item => previous.evidence?.find(raw => isDeepStrictEqual(evidenceOf(raw), item))
-      ?? ({ kind: item.kind, ...(item.text ? { text: item.text.slice(0, 200) } : {}),
+      ?? ({ kind: item.kind, ...(item.text ? { text: item.text } : {}),
         ...(item.ref ? { ref: (typeof item.ref === "string" ? item.ref : JSON.stringify(item.ref)).slice(0, 200) } : {}), ...(time(item.at) !== undefined ? { at_ms: time(item.at)! } : {}) })) } : {}),
     ...(time(record.expires_at) !== undefined ? { expires_at_ms: time(record.expires_at)! } : {}),
     ...(record.approved_by === null ? {} : { approved_by: record.approved_by }),

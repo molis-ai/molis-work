@@ -10,6 +10,7 @@ import { DEMO_PROJECT_ID, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, Plug
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { caller, installedPackageHost, sandboxTimeout, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
 
 // BL-623 (ac-trust, S-84): what the person does with a plugin installed from a signed package once it is installed. A newer package of the same
@@ -218,7 +219,7 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
   actions.registerProvider(pluginInstallProvider(service));
   const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
   const user_action = { source: "management" as const, conversation_ref: "test:lifecycle", message_ref: "test:request" };
-  const inputs = { disable: { plugin_id: "x" }, enable: { plugin_id: "x", expected_installation: projectInstallation({ install_id: "x", installation_generation: "g", manifest_digest: "digest" }) }, uninstall: { plugin_id: "x", keep_data: true, target: { install_id: "x", installation_generation: "g", manifest_digest: "d" } } } as const;
+  const inputs = { disable: { plugin_id: PACKAGE_PLUGIN_ID }, enable: { plugin_id: PACKAGE_PLUGIN_ID, expected_installation: projectInstallation({ install_id: "x", installation_generation: "g", manifest_digest: "digest" }) }, uninstall: { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true, target: { install_id: "x", installation_generation: "g", manifest_digest: "d" } } } as const;
   for (const name of ["disable", "enable", "uninstall"] as const) {
     const action: ActionReference = { capability_id: pluginControlActions[name].capability_id };
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
@@ -240,7 +241,7 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
 test("BL623-07 S-84 a plugin that did not come from a signed package is not touched by the three actions", sandboxTimeout, async () => {
   const h = await installedPackageHost();
   try {
-    for (const plugin_id of ["goals", "de325989-5045-4369-9147-cd49f22a6534"]) {
+    for (const plugin_id of [GOALS_PLUGIN_ID, "de325989-5045-4369-9147-cd49f22a6534"]) {
       await assert.rejects(h.control("disable", { plugin_id }), refused("plugin.state_invalid"), plugin_id);
       await assert.rejects(h.control("uninstall", { plugin_id, keep_data: false }), refused("plugin.state_invalid"), plugin_id);
     }

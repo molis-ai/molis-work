@@ -289,32 +289,24 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   assert.equal((await post("capture", { draft_id: unnamed, title: "点保存没有反应", type: "bug" })).status, 200);
 });
 
-test("RAC-1664 BP issues naming keeps reply: a title or question from the model is its first line, at most 200 Unicode characters; 100000 characters of edited words go to the model and 100001 are refused before it is asked", async t => {
-  // suggest_name's schema (src/actions.ts) counts characters for the words and for the reply; one 🟢 is one character but two UTF-16 units.
+test("RAC-1664 decision 91: a title or question from the model is its whole first line, and the person's words go to the model whole, however long", async t => {
   const { store } = await issues(t);
   const wide = (count: number) => "🟢".repeat(count);
   const answers: unknown[] = [
-    { status: "named", title: wide(200), type: "bug" },
-    { status: "needs_input", question: wide(200) },
-    { status: "named", title: wide(201), type: "bug" },
-    { status: "needs_input", question: wide(201) },
+    { status: "named", title: wide(2000), type: "bug" },
+    { status: "needs_input", question: wide(2000) },
     { status: "named", title: " 两行\n标题 ", type: "feature" },
     { status: "named", title: "保存没反应", type: "question" },
   ];
   const fake = model(() => answers.shift());
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
-  assert.deepEqual(await suggest.handle(caller, { description: wide(100_000) }), { status: "named", title: wide(200), type: "bug" },
-    "100000 characters of words reach the model, and a 200-character title is taken");
-  assert.equal(data(fake.calls[0]!).description, wide(100_000), "the words go to the model whole");
-  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: wide(200) }, "a 200-character question is taken");
-  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: wide(200), type: "bug" }, "a 201-character title is kept, cut to 200");
-  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: wide(200) }, "a 201-character question is kept, cut to 200");
+  const words = "第一行 a*b\n" + wide(150_000);
+  assert.deepEqual(await suggest.handle(caller, { description: words }), { status: "named", title: wide(2000), type: "bug" }, "a long title is taken whole");
+  assert.equal(data(fake.calls[0]!).description, words, "the words go to the model whole");
+  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: wide(2000) }, "a long question is taken whole");
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "两行", type: "feature" }, "the first line is the title");
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "保存没反应", type: null }, "an unknown type is left for the person");
-  assert.equal(fake.calls.length, 6);
-  await assert.rejects(suggest.handle(caller, { description: wide(100_001) }) as Promise<unknown>,
-    { code: "actions.input_invalid", message: "请描述问题或添加图片" }, "100001 characters of words is still past the limit");
-  assert.equal(fake.calls.length, 6, "the refused words did not reach the model");
+  assert.equal(fake.calls.length, 4);
 });
 
 test("F-plugins-rest-w2-11: concurrent name calls share one model invocation and an active naming draft is not evicted by 8 newer drafts", async t => {

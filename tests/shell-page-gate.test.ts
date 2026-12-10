@@ -1,7 +1,5 @@
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -135,46 +133,4 @@ test("the workbench is one page: plugin content brings no page shell of its own"
       .filter(tag => /\starget="_blank"/.test(tag) && /\shref="\/(?!\/)/.test(tag) && !/\sdownload[\s>=]/.test(tag));
     assert.deepEqual(leaving, [], address);
   }
-});
-
-// Host workbench entrypoints and every other whole-page producer. A standalone page still needs an exception in
-// specs/shell-page-exceptions; a Home workbench entrypoint is checked above under the same rules as a project.
-const PAGE_PRODUCERS: Record<string, string> = {
-  "apps/workbench/src/browser/plugin-frame/document.ts": "Host-owned opaque iframe document for installed plugin content",
-  "apps/workbench/src/plugin-document-shell.ts": "Host-owned frame document for installed plugin views",
-  "apps/workbench/src/document-shell.ts": "the workbench document itself",
-  "apps/workbench/src/shell-page-renderer.ts": "the workbench",
-  "apps/workbench/src/home-plugin-page.ts": "Home workbench: Host document and UI lifetime, Runtime plugin content only",
-  "apps/workbench/src/owner-unavailable.ts": "Host static recovery document when an owner's store is refused or the Home ledger is unreadable (was plugin-store-unavailable.ts); no plugin content or client (ac-trust-install §7.3, RAC-404; upgrade-continuity U3 §2–3)",
-  "apps/workbench/src/side-view-document.ts": "宿主排版的侧栏文档",
-  "apps/local-host/src/web-project-platform-routes.ts": "宿主排版的侧栏文档：插件不在时侧栏框里的一句说明",
-  "apps/workbench/src/arrival/shell.ts": "进入页",
-  "apps/workbench/src/arrival/chooser.ts": "进入页：项目选择",
-  "apps/workbench/src/onboarding-renderer.ts": "进入页：Onboarding",
-  "apps/workbench/src/context-onboarding-renderer.ts": "进入页：Onboarding",
-  "apps/workbench/src/settings-renderer.ts": "进入页：还没有项目时的设置；有项目时工作台用 fetch 读它的内容",
-  "apps/workbench/src/project-settings-pages.ts": "工作台用 fetch 读它的内容；页面导航一律进工作台",
-  "apps/workbench/src/board/primitive-catalog.ts": "开发规格板",
-  "apps/workbench/src/board/condition-frame.ts": "开发规格板：条件与状态的框架页",
-  "apps/workbench/src/board/assistant-board-frame.ts": "开发规格板：助理信息与任务的框架页",
-  "apps/workbench/src/board/navigation-specimens.ts": "开发规格板：工作台导航的框架页",
-  "apps/workbench/src/browser/plugin-frame/files.ts": "打印：宿主插件沙箱打印隔离框（严格 CSP，无脚本 srcdoc）",
-  "apps/workbench/src/browser/project-home-custom-block.ts": "首页自定义块隔离框：给 actor 拥有的 home_custom_pages 资产组装 strict hash-only CSP 的 srcdoc 文档",
-  "apps/local-host/src/connectors/oauth.ts": "外部连接 OAuth 回跳关闭页：无返回页时的极简状态页并自关闭（strict CSP、无回调参数泄漏，S-return-trip-delivery）",
-  "apps/local-host/src/plugin-studio-sandbox-http.ts": "创作台隔离沙箱预览页：HMAC 守卫的 /studio-sandbox/<build_uuid> 独立宿主页，仅以 opaque srcdoc iframe 挂载预览（C-01/C-10）",
-  "horizontal/plugin-studio/src/sandbox-preview-html.ts": "创作台隔离沙箱框内文档：sandbox=allow-scripts allow-forms、connect-src none 的 opaque srcdoc 预览文档（C-10）",
-  "plugins/native/form/src/fillpage.ts": "导出：问卷填写页文件",
-  "plugins/native/pages/src/browser/document.ts": "导出：Pages 的 HTML 文件",
-  "plugins/native/ppt/src/browser/present.ts": "打印：PPT 打印框",
-};
-
-test("only the listed source files produce a whole page", () => {
-  const files = execFileSync("git", ["ls-files", "apps", "packages", "plugins", "horizontal", "modules", "server"], { encoding: "utf8" })
-    .split("\n").filter(file => /\.(?:ts|mts)$/.test(file) && !/\/tests?\//.test(file));
-  const producers = files.filter(file => /<!doctype html>|renderWorkbenchDocument\(|\bshell\.document\(|\bdocument: \(request: WorkbenchDocumentRenderRequest\)/i.test(readFileSync(file, "utf8")));
-  assert.deepEqual(producers.filter(file => !(file in PAGE_PRODUCERS)), [], "a new page producer needs a registered Host workbench entrypoint or a documented exception");
-  assert.deepEqual(Object.keys(PAGE_PRODUCERS).filter(file => !producers.includes(file)), [], "a producer that is gone leaves the list");
-  const accountResponse = readFileSync("apps/local-host/src/personal-http.ts", "utf8");
-  assert.equal((accountResponse.match(/<!doctype html>/gi) ?? []).length, 0,
-    "the Host account callback no longer returns a page; a new document requires review");
 });

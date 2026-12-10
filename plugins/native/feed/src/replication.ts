@@ -26,19 +26,19 @@ function validateRule(value: unknown, ruleId: string): Row {
     !row.name.trim() || row.name !== row.name.trim() ||
     (row.enabled !== 0 && row.enabled !== 1) || !timestamp(row.created_at) || !timestamp(row.updated_at) ||
     (row.admission !== "suggest" && row.admission !== "inbox") ||
-    typeof row.revision !== "string" || !row.revision || row.revision.length > 100) invalid();
+    typeof row.revision !== "string" || !row.revision) invalid();
   let match: Row;
   try { match = object(JSON.parse(String(row.match_json))); } catch { return invalid(); }
   if (Object.keys(match).some(key => !["contains", "source_id", "source_kind"].includes(key)) ||
     (match.contains !== undefined && (typeof match.contains !== "string" || !match.contains.trim())) ||
-    (match.source_id !== undefined && (typeof match.source_id !== "string" || !match.source_id.trim() || match.source_id.length > 200)) ||
-    (match.source_kind !== undefined && (typeof match.source_kind !== "string" || !match.source_kind.trim() || match.source_kind.length > 200)) ||
+    (match.source_id !== undefined && (typeof match.source_id !== "string" || !match.source_id.trim())) ||
+    (match.source_kind !== undefined && (typeof match.source_kind !== "string" || !match.source_kind.trim())) ||
     !Object.keys(match).length) invalid();
   if (row.judgment_json !== null) {
     let judgment: Row;
     try { judgment = object(JSON.parse(String(row.judgment_json))); } catch { return invalid(); }
     if (Object.keys(judgment).some(key => !["capability_id", "provider_id"].includes(key)) ||
-      typeof judgment.capability_id !== "string" || !judgment.capability_id || judgment.capability_id.length > 200 ||
+      typeof judgment.capability_id !== "string" || !judgment.capability_id ||
       !Number.isSafeInteger(judgment.version) || Number(judgment.version) < 1 ||
       (judgment.provider_id !== undefined && (typeof judgment.provider_id !== "string" || !judgment.provider_id))) invalid();
   }
@@ -54,7 +54,7 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
     let parts: unknown;
     try { parts = JSON.parse(key); } catch { return invalid(); }
     if (!Array.isArray(parts) || parts.length !== 3 || parts[0] !== projectId || parts[1] !== "feed_rule" ||
-      typeof parts[2] !== "string" || !parts[2] || parts[2].length > 100) invalid();
+      typeof parts[2] !== "string" || !parts[2]) invalid();
     return parts[2] as string;
   };
   return {
@@ -83,7 +83,7 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
       const project = object(wire.project);
       exact(project, ["id", "title"]);
       if (wire.format !== 1 || wire.spaceId !== context.spaceId || project.id !== projectId ||
-        typeof project.title !== "string" || !project.title.trim() || project.title.length > 120) invalid();
+        typeof project.title !== "string" || !project.title.trim()) invalid();
       const rule = validateRule(wire.rule, id);
       // Restored rules are intentionally disabled until explicitly enabled on this device.
       const values = COLUMNS.map(column => column === "enabled" ? 0 : rule[column] as string|number|null);

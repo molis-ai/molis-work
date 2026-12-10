@@ -22,6 +22,8 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
   const home = await mkdtemp(join(tmpdir(), "thread-final-fence-"));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let current = true, armed = race === "reply-last-wait", intercepted = false, priorRounds = 0;
+  // The held late write itself (reply-last-wait): once it has settled, the reply owner has decided and the page can be read.
+  const late: { call?: { writing?: Promise<unknown> } } = {};
   const pending: ServerResponse[] = [];
   const model = createServer(async (req, res) => {
     let raw = "";
@@ -66,10 +68,12 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
         }
       }
       if (armed && race === "reply-last-wait" && reference.capability_id === "pages.comments.reply") {
-        return invoke({ ...caller, validate_permissions: async permissions => {
+        const call: { writing?: Promise<unknown> } = {};
+        call.writing = invoke({ ...caller, validate_permissions: async permissions => {
           await caller.validate_permissions?.(permissions);
-          if (!intercepted) { intercepted = true; entered.resolve(); await release.promise; }
+          if (!intercepted) { intercepted = true; late.call = call; entered.resolve(); await release.promise; }
         } }, reference, input);
+        return call.writing;
       }
       return invoke(...args);
     };
@@ -129,7 +133,11 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
       else assert.equal((await request("/api/assistant/threads/stop", { work_id: accepted.work.work_id })).status, 200);
       release.resolve(); await observedStart;
       for (const res of pending) if (!res.destroyed) { res.writeHead(200, { "content-type": "text/event-stream" }); res.end(streamed("LATE_REPLY_MUST_NOT_COMMIT")); }
-      await new Promise(resolve => setTimeout(resolve, 700));
+      // reply-last-wait: the held write's own outcome. The stop race has no such call to await: its fence is the product's
+      // 500 ms delivery poll (AssistantThreads.watch), which takes no clock from here, so it keeps a wait past one poll.
+      assert.equal(late.call !== undefined, race === "reply-last-wait", "only the reply-last-wait race holds a late write");
+      if (late.call) await late.call.writing!.catch(() => undefined);
+      else await new Promise(resolve => setTimeout(resolve, 700));
       assert.deepEqual((await request(path)).body.items, before, "the real Pages reply owner commits no late message");
       if (race === "stop-post-start-reader") {
         const after = readOwner()!; assert.equal(after.work.thread_round?.state, "stopped");

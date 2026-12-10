@@ -7,6 +7,7 @@ import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/pl
 import { pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -16,7 +17,10 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
 test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored Inbox reference in the trusted parent", { timeout: 150_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null);
+  // A project with the two plugins the slot's object comes from, as the person added them. With every shipped plugin, the page's first
+  // slot read composed and read through some 990 actions while the rest of the page loaded; on a loaded CI runner that ran past the
+  // read's own 3 s budget, the row came back unreadable and nothing read it again. The board is made without a Host of its own.
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"] });
   if (!b) return;
   const { projectId, localHost, store } = b;
   assert.ok(projectId && localHost);
@@ -184,7 +188,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
 });
 
 test("IUI-02 IUI-13: an installed free reader displays its fallback only in the original trusted slot", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null);
+  // The signed package is the slot's only owner here: a project with no shipped plugin keeps its slot read to that package (see IUI-07).
+  const b = await openGoalBrowser(t, "user", seedBoard, null);
   if (!b) return;
   const { projectId, localHost } = b;
   assert.ok(projectId && localHost);

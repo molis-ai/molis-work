@@ -17,7 +17,6 @@ import { CONTEXT_RELATION_TYPES, type ContextRelationType } from "../modules/con
 export const servicesSurfaceCompositionContract = {
   contractId: "io.molis.work.service.surface-composition.v1",
   kind: "service",
-  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/shared-sources-and-surfaces/spec.md",
 } as const satisfies ContractDescriptor;

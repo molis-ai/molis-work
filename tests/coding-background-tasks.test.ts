@@ -112,6 +112,9 @@ test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workb
   assert.match(kept, /Revise the quote/);
   assert.doesNotMatch(kept, /held_reviews|edit-quote|New quote|coding\.background\.stop/);
   // A session waiting on the person keeps no round going: the project sleeps, and the Home still lists it from the overview without opening it.
+  // The changes above woke the Assistant's task-report watcher, and Coding's own observation reads the project every few seconds: while
+  // such a read runs the project is in use, and that use is not the session's. The question is asked once no read is under way.
+  await home.host.projectUnused(project.reference);
   assert.equal(await home.host.sleepIfIdle(project.reference, 0), true);
   const asleep = await home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention");
   assert.ok(asleep.background_tasks.tasks.some(one => one.subject.id === sessionId), "listed while the project sleeps");

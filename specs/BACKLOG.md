@@ -98,6 +98,4 @@ Memory P0 已随 [#2020](https://github.com/molis-ai/molis-work/pull/2020) 合�
 
 工程验证与排期由碰到它的批次主会话接续。产品体验仍由各自的主人验收。
 
-[BL-installed-plugin-mac-fixtures](backlog/BL-installed-plugin-mac-fixtures.md) 记 macOS 安装插件用例的动作网关与重启调度夹具问题。
-
 第 113 批收口完成后集中优化波的工程与测试治理项见 [BL-post113-floating-promises-cross-package-gate](backlog/BL-post113-floating-promises-cross-package-gate.md)（构建后跨包 `noFloatingPromises` 清理与盲区收口）、[BL-post113-ratchet-tail-zeroing-and-gate-slimming](backlog/BL-post113-ratchet-tail-zeroing-and-gate-slimming.md)（近零代码长尾清零与 `scripts/gates/` 过渡脚本收拢）及 [BL-post113-test-hygiene-typecheck-and-ts-strictness](backlog/BL-post113-test-hygiene-typecheck-and-ts-strictness.md)（`tests/` 类型报错、深导入、慢等待、碎片文件、动作输入推导与 TS 严格编译选项评估）。

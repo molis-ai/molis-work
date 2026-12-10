@@ -29,7 +29,6 @@ export const projectCatalogErrors = { ...projectErrors, ...workspaceErrors };
 export const modulesProjectsContract = {
   contractId: "io.molis.work.module.projects.v1",
   kind: "module",
-  schemaVersion: 1,
   maturity: "partial",
   ssot: "docs/modules/projects.md",
 } as const satisfies ContractDescriptor;

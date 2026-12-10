@@ -448,10 +448,10 @@ export class AssistantStore {
     if (gone) attentionChanged(null);
   }
 
-  /** Rounds of this person's works started since then, with the work they belong to (most recent 500). */
+  /** Every round of this person's works started since then (ISO time), most recent first, with the work it belongs to. */
   roundsSince(actorId: string, since: string): Array<{ work_id: string; round: StoredRound }> {
-    return this.db.prepare("SELECT r.work_id, r.body FROM assistant_rounds r JOIN assistant_works w ON w.work_id=r.work_id WHERE w.actor_id=? ORDER BY r.rowid DESC LIMIT 500").all(actorId)
-      .map(row => ({ work_id: String(row.work_id), round: JSON.parse(String(row.body)) as StoredRound })).filter(item => item.round.started_at >= since);
+    return this.db.prepare("SELECT r.work_id, r.body FROM assistant_rounds r JOIN assistant_works w ON w.work_id=r.work_id WHERE w.actor_id=? AND json_extract(r.body,'$.started_at')>=? ORDER BY r.rowid DESC").all(actorId, since)
+      .map(row => ({ work_id: String(row.work_id), round: JSON.parse(String(row.body)) as StoredRound }));
   }
 
   rules(actorId: string): AssistantRule[] {

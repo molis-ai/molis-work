@@ -18,12 +18,9 @@ export function registerSubagentActions<C extends Call>(register: Register<C>, p
       const caller = ports.pluginFor(context), port = ports.agentHost(context).adapter(session.runtime_id).subagents;
       if (!caller) throw ports.denied();
       if (!port) throw agentErrors.capability_unavailable("Subagent updates unavailable");
-      const release = ports.waits.hold(caller.install_id);
-      try {
-        const answer = await waitForSubagentChange(port, run, id, since, timeoutMs, context.invocation.signal);
-        await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
-        return answer;
-      } finally { release(); }
+      const answer = await waitForSubagentChange(port, run, id, since, timeoutMs, context.invocation.signal);
+      await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
+      return answer;
     }),
     register(agentHostCapabilities.checkSubagentRequest, async (context, [session, run, id, request]) => {
       await ports.requireRun(context, session, run);

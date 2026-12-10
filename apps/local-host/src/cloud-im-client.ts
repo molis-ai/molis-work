@@ -138,14 +138,16 @@ export class CloudImClient {
     );
     this.cache((c) => c.save(link.room, page!.messages, []));
   }
-  async search(link: Binding, q: string) {
-    const result = await this.request<{ messages: CloudMessage[] }>(
-      "/v1/im/rooms/" + link.room + "/search?q=" + encodeURIComponent(q),
+  /** One page of matches, newest first; `before` is the sequence the previous page ended at. */
+  async search(link: Binding, q: string, page: { before: number | null; size: number }) {
+    const query = new URLSearchParams({ q, limit: String(page.size), ...(page.before === null ? {} : { beforeSequence: String(page.before) }) });
+    const result = await this.request<{ messages: CloudMessage[]; nextBeforeSequence: number | null }>(
+      "/v1/im/rooms/" + link.room + "/search?" + query,
       undefined,
       link,
     );
     this.cache((c) => c.save(link.room, result!.messages, []));
-    return result!.messages;
+    return { messages: result!.messages, next: result!.nextBeforeSequence };
   }
   async read(link: Binding, msg: CloudMessage) {
     const result = await this.request<{ target: string; sequence: number }>(

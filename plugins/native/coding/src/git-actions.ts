@@ -22,6 +22,7 @@ function consumed<Input, Output>(capability_id: string, operation: "query" | "op
 const str = { type: "string" } as const;
 const workspaceInput = { type: "object", properties: { workspace_id: str }, required: ["workspace_id"] } as const;
 const summaryInput = { type: "object", properties: { workspace_id: str, kind: { const: "summary" } }, required: ["workspace_id", "kind"] } as const;
+const removeWriterInput = { type: "object", properties: { workspace_id: str, worktree_id: str, operation_id: str }, required: ["workspace_id", "worktree_id", "operation_id"] } as const;
 const writerInput = { type: "object", properties: { workspace_id: str, operation_id: str }, required: ["workspace_id", "operation_id"] } as const;
 const sourceProperties = { session_id: str, run_id: str, subagent_id: str } as const;
 const sourceInput = { type: "object", properties: sourceProperties, required: ["session_id", "run_id"] } as const;
@@ -33,6 +34,8 @@ const resultsInput = { type: "object", properties: { workspace_id: str } } as co
 export const GIT_ACTIONS = {
   inspect: consumed<InferActionInput<typeof summaryInput>, GitSummaryRead>("git.inspect", "query", summaryInput),
   writersList: consumed<InferActionInput<typeof workspaceInput>, WriterDirectory[]>("git.writers.list", "query", workspaceInput),
+  writersRemoved: consumed<InferActionInput<typeof workspaceInput>, string[]>("git.writers.removed", "query", workspaceInput),
+  writersRemove: consumed<InferActionInput<typeof removeWriterInput>, { review_id: string }>("git.writers.remove", "operation", removeWriterInput),
   writersPrepare: consumed<InferActionInput<typeof writerInput>, { review_id: string; directory: Omit<WriterDirectory, "canonical_path" | "problem"> }>(
     "git.writers.prepare", "operation", writerInput),
   integrationRead: consumed<InferActionInput<typeof sourceInput>, unknown>("git.writers.integration.read", "query", sourceInput),

@@ -197,6 +197,10 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
     } },
     // The person's own, as installing is: a Skill imported here is a package installed here.
     ...imports ? [
+      bindActionHandler(skillImportActions.selectDirectory, async (_input, caller) => {
+        const who = pluginInstallPerson(caller);
+        return imports.selectDirectory(who, () => caller.beforeEffect(), caller.signal);
+      }),
       bindActionHandler(skillImportActions.preview, async (input, caller) => {
         const who = pluginInstallPerson(caller); await caller.beforeEffect();
         return imports.preview(input, who, caller.locale);

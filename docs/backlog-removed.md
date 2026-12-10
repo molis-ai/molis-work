@@ -6,6 +6,10 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-goals-cited-object-names | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
+| BL-goals-concern-cite-picker | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
+| BL-remove-standalone-worktree | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
+| BL-skill-import-project-directory | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
 | BL-rollback-acceptance | 随升级与回滚引擎删除关闭并删除 | 2026-12-06，第 113 批 113-8：「回到上一版」（`home rollback`、设置 › 更新的回退、说明卡的回退按钮）随休眠期 Home 升级、连续性与回滚引擎整体删除（零迁移，决定 70），没有可验收的对象。 |
 | BL-upgrade-snapshot-key-dependency | 随升级与回滚引擎删除关闭并删除 | 2026-12-06，第 113 批 113-8：升级快照（`packages/storage/src/upgrade-snapshot.ts`）随休眠期 Home 升级引擎删除，清单里记密钥依赖的要求随之不存在。 |
 | BL-onboarding-journey-flaky | 已修复并删除 | 2026-11-30：是页面问题，不是用例点错。页面上还留着一条较早的失败提示时，在网页正文框里打过字、400 毫秒的输入保存已经发出，再按网页那组的移除：按下让正文框失焦，失焦的 change 处理在 `finally` 里因为全局 `error` 非空就同步整页重画，被按住的移除按钮被换掉，松开时不产生 click；重画把还没删的正文写回框里、焦点放回正文框，正好是 CI 的现场。修法是 change 处理只为自己的改动或自己的失败重画（`apps/workbench/src/scripts/context-onboarding.ts`）。[开始引导回归](../tests/onboarding-journey.e2e.test.ts) FSS-37 用可控顺序（让一次选择保存失败、接着打字、等保存发出、再按移除）复现：修前每次在等「只剩一组」处超时，修后通过，并核对进入下一步时保存的选择只有文件夹、没有网页正文。CI 上那条失败提示从哪来，旧日志没有记，未能确认 |

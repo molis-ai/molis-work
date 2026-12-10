@@ -1088,6 +1088,16 @@
     "goals.actions.items-create.description": "按给出的名称新建一个目标供主线使用；同一请求编号只创建一条。",
     "goals.actions.items-next.title": "读取目标下一步",
     "goals.actions.items-next.description": "一次读出多条目标各自的下一步（等待你决定的事项或最近进展里的下一步）；已完成或已取消的目标没有下一步，只读。",
-    "goals.project-deletion.data": "项目里的目标、关系、进展与治理记录"
+    "goals.project-deletion.data": "项目里的目标、关系、进展与治理记录",
+    "goals.references.title": "引用对象",
+    "goals.references.kind": "对象类型",
+    "goals.references.query": "搜索名称",
+    "goals.references.search": "查找",
+    "goals.references.remove": "移除引用",
+    "goals.references.empty": "没有匹配的对象",
+    "goals.references.loading": "正在查找…",
+    "goals.references.limit": "最多引用 8 个对象",
+    "goals.references.unavailable": "暂时无法读取引用对象",
+    "goals.permission.search-read.reason": "查找可引用的对象"
   }
 }

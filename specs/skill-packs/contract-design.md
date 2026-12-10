@@ -238,7 +238,7 @@ A local import assembles a content-only plugin and records the local Skill sourc
 **来源**：
 
 - 本机 Agent 的 Skills 目录：Claude Code、Codex 等，即 `CHARACTER_IMPORT_RUNTIMES` 的五种，复用 Character 导入的扫描（`apps/local-host/src/character-import-scan.ts`）；
-- 项目授权目录里的 Skills：取代 Coding 的 `agent.skills.discover.v1` 和 `agent.skills.install.v1`（第 8 节）。不在第 08 批：要先定自己的读取授权，现在以 `skills.import_source_unavailable` 拒绝（spec §9，2026-11-08 用户定；[BL-skill-import-project-directory](../backlog/BL-skill-import-project-directory.md)）。
+- 本人通过系统目录选择器选定的技能目录：以单次只读授权读取快照（当前人、当前项目、五分钟内有效）。预览消耗授权，确认不重读目录；实现与拒绝用例见 [BL 产品收尾](../bl-product-followups/spec.md)。
 
 **动作**（只给本人，`audiences: user`，没有 MCP 工具）：
 

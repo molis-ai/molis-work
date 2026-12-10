@@ -156,7 +156,7 @@ function ownProjectRouteUrl(raw: string, prefix: string, patterns: readonly stri
 
 function readShellPluginTitles(): Readonly<Record<string, string>> {
   try {
-    const parsed = JSON.parse(document.querySelector("#plugin-tab-titles")?.textContent ?? "null");
+    const parsed = JSON.parse(document.querySelector("#workbench-plugin-titles")?.textContent ?? "null");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {

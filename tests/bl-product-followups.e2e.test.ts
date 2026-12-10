@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
+import { molisWorkHostProjectReference, LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { riskActions } from "@molis-ai/molis-work-plugin-risk";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
+const evidence = process.env.BL_SCREENSHOT_DIR;
+async function screenshot(b: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, name: string) {
+  if (!evidence) return;
+  await mkdir(evidence, { recursive: true });
+  const result = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, b.sessionId);
+  await writeFile(join(evidence, name + ".png"), Buffer.from(result.data, "base64"));
+}
+
+test("BL Goals: generic search, selection, persisted references and visible owner names across viewports, locales and themes", { timeout: 180_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["goals", "risk"] });
+  assert.ok(b, "isolated test Chrome is required");
+  t.after(async () => { await screenshot(b, "goals-final").catch(() => {}); });
+  await b.setViewport(1440, 1000);
+  const prefix = `/projects/${b.projectId}`, goalsApi = prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals";
+  const goalId = "bl-citation-goal";
+  await b.web.post(goalsApi, { goal_id: goalId, title: "交付可追踪的试用版本", outcome: "问题有来源，决定有依据", why: "验证引用闭环", business_logic: "把风险挂到目标", priority: 10, acceptance_criteria: [] });
+  const client = b.localHost!.actionClient(molisWorkHostProjectReference({ projectId: b.projectId!, databasePath: b.databasePath }));
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: b.projectId!, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...LOCAL_OWNER_PERMISSIONS, "risk:read", "risk:write", "search:manage"] };
+  const { risk } = await client.invoke(person, riskActions.create, { title: "供应商交付延期", statement: "演示设备晚两周到货", impact: "high", likelihood: "medium" }) as { risk: { risk_id: string } };
+  await client.invoke(person, searchActions.rebuild, {});
+  const route = prefix + "/goals/" + goalId + "?openPlugin=goals&openItem=" + goalId + "&openView=work";
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
+  await b.openGoalWork(goalId);
+  const g = b.goals;
+  await g.click('[data-event-form-open="concern"]');
+  await g.waitFor("document.querySelector('[data-reference-kind]')?.options.length > 0");
+  await g.evaluate(`(() => { const kind = document.querySelector('[data-reference-kind]'); kind.value='risk'; kind.dispatchEvent(new Event('change',{bubbles:true})); const query=document.querySelector('[data-reference-query]'); query.value='供应商'; query.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  assert.equal(await g.evaluate("document.querySelector('[data-reference-kind] option[value=risk]').textContent"), "风险");
+  await g.click("[data-reference-search]");
+  await g.waitFor("document.querySelector('[data-reference-results]').textContent.includes('供应商交付延期')", 20000);
+  await g.click("[data-reference-results] button");
+  assert.equal(await g.evaluate("document.querySelectorAll('[data-cited-selection]').length"), 1);
+  await g.evaluate("document.querySelector('[data-reference-query]').value='不存在的风险';document.querySelector('[data-reference-query]').dispatchEvent(new Event('input',{bubbles:true}))");
+  await g.click("[data-reference-search]");
+  await g.waitFor("document.querySelector('[data-reference-status]').textContent.includes('没有')");
+  await g.click("[data-reference-selected] button");
+  assert.equal(await g.evaluate("document.querySelectorAll('[data-reference-results] button').length"), 0, "removing an old selection cannot restore an old query");
+  await g.evaluate("document.querySelector('[data-reference-query]').value='供应商'");
+  await g.click("[data-reference-search]");
+  await g.waitFor("document.querySelectorAll('[data-reference-results] button').length===1");
+  assert.equal(await g.evaluate("document.querySelectorAll('[data-cited-selection]').length"), 0);
+  await g.click("[data-reference-results] button");
+  await g.evaluate(`(() => { const form=document.querySelector('[data-event-form="concern"]'); for(const [name,value] of Object.entries({title:'交付依赖需要跟进',statement:'请依据这条风险调整演示安排',scope_action:'complete'})){const input=form.elements.namedItem(name);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));} form.elements.namedItem('blocks_closure').checked=false; })()`);
+  await screenshot(b, "goals-picker-zh-light-1440");
+  await g.click('[data-event-form="concern"] [type="submit"]');
+  await g.waitFor("!document.querySelector('[data-event-form=" + '"concern"' + "]')?.checkVisibility()", 20000);
+  const state = await b.web.get<{ concerns: { cited_subjects: unknown; title: string }[] }>(goalsApi + "/" + goalId + "/event-state");
+  assert.deepEqual(state.concerns.find(row => row.title === "交付依赖需要跟进")?.cited_subjects, [{ kind: "risk", id: risk.risk_id }]);
+  await g.click("[data-timeline-item]");
+  await g.waitFor("Boolean(document.querySelector('[data-goal-cited]'))");
+  try { await b.waitFor("document.body.textContent.includes('供应商交付延期')", 20000); } catch(error) { await screenshot(b, "goals-name-failure"); t.diagnostic(await g.evaluate("document.body.innerText")); throw error; }
+  await g.evaluate("document.querySelector('[data-goal-cited]').scrollIntoView({block:'center'})");
+  await b.waitFor("[...document.querySelectorAll('.surface-slot-body')].some(n => n.textContent.includes('供应商交付延期') && getComputedStyle(n).visibility === 'visible')");
+  await screenshot(b, "goals-citation-name");
+  for (const locale of ["zh", "en"]) for (const theme of ["light", "dark"]) for (const width of [390, 1024, 1440]) {
+    await b.setViewport(width, 1000);
+    await b.evaluate(`localStorage.setItem('molis-work:theme','${theme}')`);
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
+    await b.openGoalWork(goalId);
+    await g.click('[data-event-form-open="concern"]');
+    await g.waitFor("document.querySelector('[data-reference-kind]')?.options.length > 0");
+    await g.evaluate("document.querySelector('[data-reference-kind]').value='risk';document.querySelector('[data-reference-query]').value='供应商'");
+    await g.click("[data-reference-search]");
+    await g.waitFor("document.querySelectorAll('[data-reference-results] button').length===1");
+    await g.evaluate("document.querySelector('[data-concern-references]').scrollIntoView({block:'center'})");
+    assert.equal(await g.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), true, "picker fits " + width);
+    await screenshot(b, `goals-picker-${locale}-${theme}-${width}`);
+  }
+});
+
+// Only the OS chooser is replaced: the page, one-shot grant, preview, signed package install and catalog are real.
+test("BL Skills: directory choice, preview and confirmed snapshot in the real settings page", { timeout: 180_000 }, async t => {
+  const { SkillImportDirectories } = await import("@molis-ai/molis-work-app-local-host");
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); assert.ok(b);
+  const root = join(b.homeDirectory, "chosen-skills"); await mkdir(join(root, "release-check"), { recursive: true });
+  const skill = join(root, "release-check", "SKILL.md");
+  await writeFile(skill, "---\nname: release-check\ndescription: Check a release before sharing it.\napplies_to: both\n---\nRead the release notes and verify the package.\n");
+  const select = SkillImportDirectories.prototype.select;
+  t.mock.method(SkillImportDirectories.prototype, "select", function (this: InstanceType<typeof SkillImportDirectories>, ...args: Parameters<typeof select>) { (this as unknown as { pick: () => Promise<unknown> }).pick = async () => ({ status: "picked", path: root }); return select.apply(this, args); });
+  const route = `/projects/${b.projectId}/settings/kit`;
+  for (const locale of ["zh", "en"]) {
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
+    await b.waitFor("!!document.querySelector('[data-kit-act=import-local]')");
+    await b.click("[data-kit-act=import-local]");
+    await b.evaluate("document.querySelector('[data-kit-local-import] select').value='project_directory'");
+    await b.click("[data-kit-local-import] > button");
+    try { await b.waitFor("document.querySelector('[data-kit-local-import]').textContent.includes('release-check')", 20000); } catch(error) { t.diagnostic(await b.evaluate("document.querySelector('[data-kit-local-import]').innerText")); throw error; }
+    for (const theme of ["light", "dark"]) for (const width of [390, 1024, 1440]) {
+      await b.setViewport(width, 1000);
+      await b.evaluate(`document.documentElement.dataset.theme='${theme}';document.documentElement.dataset.resolvedTheme='${theme}'`);
+      await screenshot(b, `skills-preview-${locale}-${theme}-${width}`);
+    }
+  }
+  await writeFile(skill, "changed after preview\n");
+  await b.click("[data-kit-local-import] .mw-btn--primary");
+  await b.waitFor("document.querySelector('[data-kit-local-import]').textContent.includes('release-check') && !document.querySelector('[data-kit-local-import] select')", 20000);
+  await screenshot(b, "skills-installed");
+  const catalog = await b.web.post<{ skills: { name: string; pack: { plugin_id: string } }[] }>(`/projects/${b.projectId}/api/skills/list`, {});
+  assert.ok(catalog.skills.some(s => s.name === "release-check"));
+});
+
+test("BL Coding: create, inspect dirty removal, confirm and refresh an owned worktree", { timeout: 180_000 }, async t => {
+  const { execFileSync } = await import("node:child_process");
+  const { access } = await import("node:fs/promises");
+  const { openCoding } = await import("./fixtures/coding-browser.js");
+  const c = await openCoding(t); assert.ok(c); const b = c.owner;
+  const repo = join(b.homeDirectory, "coding-first-read");
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: repo, encoding: "utf8" });
+  git("init", "-q", "-b", "main"); git("add", "."); git("commit", "-qm", "fixture");
+  const openDirectories = async () => {
+    if (await c.evaluate("document.querySelector('[data-coding-writer-directories-open]').checkVisibility()")) { await c.click("[data-coding-writer-directories-open]"); return; }
+    const { CODING_BOX } = await import("./fixtures/coding-composer.js");
+    await b.click(CODING_BOX);
+    await c.type("");
+    await b.click("[data-assistant-island] [data-composer-add]");
+    await b.waitFor("[...document.querySelectorAll('[data-composer-command] .mw-menu__shortcut')].some(n => n.textContent.trim() === '/context')");
+    const commandId = await b.evaluate<string>("[...document.querySelectorAll('[data-composer-command]')].find(n => n.querySelector('.mw-menu__shortcut')?.textContent.trim() === '/context').dataset.composerCommand");
+    await b.click(`[data-composer-command="${commandId}"]`);
+    await c.click("[data-coding-writer-directories-open]");
+  };
+  t.after(async () => { await screenshot(b, "coding-final").catch(() => {}); });
+  const owner = await c.start("检查独立工作树移除");
+  await openDirectories();
+  await c.click("[data-coding-writer-directories-create]");
+  const approve = async () => {
+    await c.evaluate("document.querySelector('[data-coding-writer-directory-reviews]').scrollIntoView({block:'center'})");
+    await b.waitFor("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].some(n => getComputedStyle(n).visibility === 'visible' && n.getBoundingClientRect().height > 0)", 20000);
+    const reviewId = await b.evaluate<string>("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].find(n => getComputedStyle(n).visibility === 'visible').dataset.agentReviewApprove");
+    await b.click(`[data-agent-review-approve="${reviewId}"]`);
+    await b.click("[data-page-dialog=confirm] [type=submit]");
+    try { await b.waitFor(`document.querySelector('[data-agent-review-item="${reviewId}"]')?.dataset.agentReviewPhase === 'done'`, 20000); } catch (error) { t.diagnostic(await b.evaluate("[...document.querySelectorAll('[data-host-review-slot]')].map(n=>n.innerText).join(String.fromCharCode(10))")); throw error; }
+  };
+  await approve();
+  await openDirectories();
+  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1", 20000);
+  const tree = await c.evaluate<string>("document.querySelector('[data-coding-writer-directories-list] section p').textContent");
+  await writeFile(join(tree, "unfinished.txt"), "preserve until confirmed\n");
+  const route = `/projects/${b.projectId}/?openPlugin=coding&openItem=${owner}`;
+  for (const locale of ["zh", "en"]) {
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
+    await b.surfaceReady("coding");
+    await openDirectories();
+    await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
+    for (const theme of ["light", "dark"]) for (const width of [390, 1024, 1440]) {
+      await b.setViewport(width, 1000);
+      await b.evaluate(`document.documentElement.dataset.theme='${theme}';document.documentElement.dataset.resolvedTheme='${theme}'`);
+      assert.equal(await c.evaluate("[...document.querySelectorAll('[data-coding-writer-directories-dialog], [data-coding-writer-directories-dialog] .mw-form__body, [data-coding-writer-directories-dialog] .mw-form__footer')].every(n => n.scrollWidth <= n.clientWidth + 2)"), true, "worktree dialog fits " + width);
+      await screenshot(b, `coding-worktree-${locale}-${theme}-${width}`);
+    }
+  }
+  await c.click("[data-coding-writer-directories-list] section > button");
+  await b.waitFor("[...document.querySelectorAll('[data-host-review-slot]')].some(n => n.textContent.includes('uncommitted') && getComputedStyle(n).visibility === 'visible')", 20000);
+  await access(tree);
+  await screenshot(b, "coding-dirty-removal-review");
+  await approve();
+  await openDirectories();
+  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===0", 20000);
+  await assert.rejects(access(tree), { code: "ENOENT" });
+  await screenshot(b, "coding-worktree-removed");
+});

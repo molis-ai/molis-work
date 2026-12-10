@@ -49,9 +49,9 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.installed, {}) as object };
       }
       if (method !== "POST") return null;
-      if (route === "skills/import/preview" || route === "skills/import/confirm") {
+      if (route === "skills/import/preview" || route === "skills/import/confirm" || route === "skills/import/directory") {
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人导入技能");
-        return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, route.endsWith("/preview") ? skillImportActions.preview : skillImportActions.confirm, body) };
+        return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, route.endsWith("/directory") ? skillImportActions.selectDirectory : route.endsWith("/preview") ? skillImportActions.preview : skillImportActions.confirm, body) };
       }
       // Writing and saving a Skill of one's own (batch 41): the person's page alone, as importing is. Removing asks the settings door's entry, since
       // taking the last one away takes the package off (S-94).

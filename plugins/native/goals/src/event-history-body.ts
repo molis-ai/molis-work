@@ -196,12 +196,9 @@ export function formatEventTime(value: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/**
- * The objects a concern cites (a risk, say): Goals keeps only kind and id, so each is an 「打开」 that the workbench resolves to the
- * owner's surface (an item side view first, §4.3 of specs/risk-plugin/implementation.md); the owner's label is filled in on the page; until then, or with no owner to open it, it says 「对象」, never the raw kind.
- */
+/** The owner presents each cited object's name and availability through the generic object-row slot. */
 function renderCited(subjects: readonly { kind: string; id: string }[], escapeHtml: (value: string) => string): string {
   if (!subjects.length) return "";
-  return `<p class="goal-cited">${uiText("goals.event-history-body.cited")}${uiText.text("common.punctuation.label-separator")}${subjects.map((subject) =>
-    `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-goal-cited data-kind="${escapeHtml(subject.kind)}" data-id="${escapeHtml(subject.id)}"><span data-goal-cited-label>${uiText("goals.event-history-body.cited-object")}</span> · ${uiText("goals.event-history-body.open-cited")}</button>`).join(" ")}</p>`;
+  return `<div class="goal-cited">${uiText("goals.event-history-body.cited")}${subjects.map((subject) =>
+    `<div data-goal-cited data-kind="${escapeHtml(subject.kind)}" data-id="${escapeHtml(subject.id)}">${uiText("goals.event-history-body.cited-object")}</div>`).join("")}</div>`;
 }

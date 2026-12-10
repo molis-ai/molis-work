@@ -83,6 +83,7 @@ const gitQueryInput = { type: "object", oneOf: [
 ] } as const;
 const reconcileInput = { ...strict, properties: { review_id: idInput, operation_id: idInput, workspace_id: idInput }, required: ["review_id", "operation_id", "workspace_id"] } as const;
 const writersListInput = { ...strict, properties: { workspace_id: idInput }, required: ["workspace_id"] } as const;
+const writersRemoveInput = { ...strict, properties: { workspace_id: idInput, worktree_id: idInput, operation_id: operationIdInput }, required: ["workspace_id", "worktree_id", "operation_id"] } as const;
 const writersPrepareInput = { ...strict, properties: { workspace_id: idInput, operation_id: operationIdInput }, required: ["workspace_id", "operation_id"] } as const;
 /** Whose result, in which run of which session (`WriterIntegrationSource`); the child only for a parallel-writers round. */
 const sourceProperties = { session_id: idInput, run_id: idInput, subagent_id: idInput } as const;
@@ -115,6 +116,8 @@ const gitActionDefinitions = {
   reconcileIndex: define<InferActionInput<typeof reconcileInput>, GitIndexObservation>("git.reconcile-index", "核对暂存审查结果", "按一次暂存或取消暂存审查列出的文件，读取暂存区现在的内容，说明与审查前或审查后的哪一边一致；只读", ["git.cap.reconcile-index.title", "git.cap.reconcile-index.description"], "query", ["workspace:read"], reconcileInput, observation, ["user", "plugin"]),
   // Parallel writers, for a plugin that runs rounds (Coding) only: a writer's worktree and bringing a child's result back (were projects.workspace.writers.*, 109-2).
   writersList: define<InferActionInput<typeof writersListInput>, PreparedWriterDirectory[]>("git.writers.list", "列出独立工作树", "列出默认工作目录下本插件创建的独立工作树；分支被手动切换或来源缺失的目录也列出并写明原因，但不能分配或整合；不是仓库的文件夹答空列表", ["git.cap.writers-list.title", "git.cap.writers-list.description"], "query", ["workspace:read"], writersListInput, { type: "array", items: writerDirectory }, pluginOnly),
+  writersRemoved: define<{ workspace_id: string }, string[]>("git.writers.removed", "读取已移除工作树", "读取调用方已成功移除的工作树回执", ["git.cap.writers-removed.title", "git.cap.writers-removed.description"], "query", ["workspace:read"], { ...strict, properties: { workspace_id: idInput }, required: ["workspace_id"] }, { type: "array", items: id }, pluginOnly),
+  writersRemove: define<InferActionInput<typeof writersRemoveInput>, { review_id: string }>("git.writers.remove", "审查移除独立工作树", "审查并确认移除本安装的独立工作树，未提交内容将丢失；运行中拒绝，分支保留", ["git.cap.writers-remove.title", "git.cap.writers-remove.description"], "operation", ["workspace:read"], writersRemoveInput, object({ review_id: id }), pluginOnly),
   writersPrepare: define<InferActionInput<typeof writersPrepareInput>, { review_id: string; directory: Omit<PreparedWriterDirectory, "canonical_path"> }>("git.writers.prepare", "发起独立工作树的审查", "为在默认工作目录旁创建一个独立工作树和本地分支发起审查，供本项目的轮次在其中写入；只返回审查身份和将创建的分支，用户批准后才创建，期间仓库或授权变化会被拒绝", ["git.cap.writers-prepare.title", "git.cap.writers-prepare.description"], "operation", ["workspace:read"], writersPrepareInput, object({ review_id: id, directory: object({ worktree_id: id, branch: text, base_commit: text }) }), pluginOnly),
   integrationRead: define<InferActionInput<typeof integrationReadInput>, WriterIntegrationView>("git.writers.integration.read", "读取独立工作树里的成果", "读取调用方自己的会话里一个已结束子任务（不点名子任务时，是这一轮跑在其中的独立工作树）相对默认工作目录的逐文件变更，每个文件能否整合、为什么；两边都改过的文本给出三方合并", ["git.cap.integration-read.title", "git.cap.integration-read.description"], "query", ["workspace:read"], integrationReadInput, writerIntegrationView, pluginOnly),
   integrationPrepare: define<InferActionInput<typeof integrationPrepareInput>, { review_id: string }>("git.writers.integration.prepare", "发起独立工作树成果整合的审查", "按调用方看到的逐文件修订，为把所选文件从子任务（或这一轮跑在其中）的独立工作树整合回默认工作目录发起审查；只返回审查身份，用户批准后才写入，期间任何一边变化都会被拒绝", ["git.cap.integration-prepare.title", "git.cap.integration-prepare.description"], "operation", ["workspace:read"], integrationPrepareInput, reviewIdentity, pluginOnly),
@@ -125,7 +128,7 @@ const gitActionDefinitions = {
  * Git's actions that run git (or gh) through the platform, besides those `readingRepository` marks: each names `vcs:run`, so its caller holds
  * it itself (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review). Reading a result or an operation record already kept runs nothing.
  */
-const RUNS_GIT = ["inspect", "reconcileIndex", "prepareIndex", "prepareOperation", "writersList", "writersPrepare", "integrationRead", "integrationPrepare", "integrationResults"] as const;
+const RUNS_GIT = ["inspect", "reconcileIndex", "prepareIndex", "prepareOperation", "writersList", "writersPrepare", "writersRemove", "writersRemoved", "integrationRead", "integrationPrepare", "integrationResults"] as const;
 const runsGit = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
   ({ ...definition, action: { ...definition.action, permissions: [...new Set([...definition.action.permissions, PLUGIN_VCS_PERMISSION])] } });
 export const gitActions: typeof gitActionDefinitions = { ...gitActionDefinitions,

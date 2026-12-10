@@ -1160,6 +1160,16 @@
     "goals.actions.items-create.description": "Creates a goal from the given title for use as a mainline item. Retrying the same request won’t create duplicates.",
     "goals.actions.items-next.title": "Read goal next steps",
     "goals.actions.items-next.description": "Reads the next step for multiple goals at once (pending decisions or latest next step); completed and canceled goals have none. Read-only.",
-    "goals.project-deletion.data": "Goals, relations, progress and governance records"
+    "goals.project-deletion.data": "Goals, relations, progress and governance records",
+    "goals.references.title": "Cited objects",
+    "goals.references.kind": "Object type",
+    "goals.references.query": "Search by name",
+    "goals.references.search": "Search",
+    "goals.references.remove": "Remove citation",
+    "goals.references.empty": "No matching objects",
+    "goals.references.loading": "Searching…",
+    "goals.references.limit": "Cite up to 8 objects",
+    "goals.references.unavailable": "Could not read cited objects",
+    "goals.permission.search-read.reason": "Find objects you can cite"
   }
 }

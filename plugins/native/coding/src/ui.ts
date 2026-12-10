@@ -261,7 +261,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.worktrees.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-writer-directories-close":""}})}</header>
       <section class="mw-form__body"><div><p data-coding-writer-parent></p><p>${p.escape(uiText.text("coding.worktrees.note"))}</p>
       <p>${p.escape(uiText.text("coding.worktrees.note-parallel"))}</p></div>
-      <div data-coding-writer-directories-list></div><p data-coding-writer-directories-status role="status"></p><div data-coding-writer-directory-reviews></div></section>
+      <div data-coding-writer-directories-list></div><p data-coding-writer-directories-status role="status"></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.worktrees.refresh"),variant:"secondary",attrs:{"data-coding-writer-directories-refresh":""}})}${renderButton({label:uiText.text("coding.worktrees.save"),variant:"secondary",attrs:{"data-coding-writer-assignments-save":""}})}${renderButton({label:uiText.text("coding.worktrees.create"),attrs:{"data-coding-writer-directories-create":""}})}</footer>
     </div></dialog>
     <dialog class="mw-dialog mw-dialog--form" data-coding-workspace-dialog aria-label="${p.escape(uiText.text("coding.workspace.title"))}"><form class="mw-form mw-dialog__shell" data-coding-workspace-form>
@@ -395,7 +395,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
             <div class="coding-change-feedback-foot"><button class="mw-btn mw-btn--primary" type="button" data-coding-feedback-return disabled>${p.escape(uiText.text("coding.feedback.return"))}</button></div>
           </section>
         </section>
-        <div data-coding-host-reviews hidden aria-label="${p.escape(uiText.text("coding.results.reviews"))}"></div>
+        <div data-coding-writer-directory-reviews></div><div data-coding-host-reviews hidden aria-label="${p.escape(uiText.text("coding.results.reviews"))}"></div>
         ${renderRecoverySection(p)}
         <section class="coding-result coding-commands" data-coding-commands aria-labelledby="coding-commands-title" hidden><h3 id="coding-commands-title">${p.escape(uiText.text("coding.commands.title"))}</h3></section>
         <section class="coding-result coding-outcomes" data-coding-outcomes hidden aria-labelledby="coding-outcomes-title"><h3 id="coding-outcomes-title">${p.escape(uiText.text("coding.outcomes.title"))}</h3><div data-coding-outcome-list></div></section>

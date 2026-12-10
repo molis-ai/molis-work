@@ -1,8 +1,9 @@
-import type { UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiProjectReviewPort, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "./decision-actions.js";
 import { elementOf, failureOf, messageOf } from "./dom.js";
+import { mountConcernReferences } from "./event-references.js";
 import { eventDeliverables } from "./event-deliverables.js";
 import { buildPayload, fieldError, formPath, syncConcernForm, typeFields } from "./event-forms.js";
 import { appendTimelineItems, applyLaneFilter, conflictLines, type EventState, type TimelineItem, typeFieldRow } from "./event-timeline.js";
@@ -19,6 +20,7 @@ export interface EventRestore {
 }
 
 export interface EventDocumentHost {
+  readonly references?: Pick<UiPluginClientHost<HTMLElement>, "invokeAction" | "subjectKinds" | "surfaceFor" | "pluginTitle" | "view">;
   readonly documentPane: HTMLElement;
   readonly route: Route;
   readonly isAbortError: (error: unknown) => boolean;
@@ -47,48 +49,6 @@ const READERS = new Set(["planning", "description", "requirements"]);
 const OPPOSITE_EFFECT: Readonly<Record<string, string>> = { accept_concerns: "reject_concerns", reject_concerns: "accept_concerns", authorize_action: "deny_action", deny_action: "authorize_action" };
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 const newKey = () => globalThis.crypto?.randomUUID?.() || (String(Date.now()) + Math.random());
-
-function createCitedSurfaceNamer(
-  documentPane: HTMLElement,
-  route: Route,
-  keepAlive: () => boolean,
-  surfaceFor?: (kind: string) => string | null,
-  pluginTitle?: (surface: string) => string | undefined,
-): () => void {
-  let citedSurfaces: Promise<Map<string, string> | null> | null = null;
-  const applyButton = (button: HTMLButtonElement, surface: string | null | undefined) => {
-    if (!button.isConnected) return;
-    button.dataset.goalCitedReady = "";
-    if (!surface) {
-      button.disabled = true;
-      return;
-    }
-    const label = pluginTitle?.(surface) ?? document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]')?.dataset.workSurfaceLabel;
-    button.dataset.workbenchItemPlugin = surface;
-    button.dataset.workbenchItemId = button.dataset.id;
-    const name = button.querySelector("[data-goal-cited-label]");
-    if (label && name) name.textContent = label;
-  };
-  return () => {
-    if (!keepAlive()) return;
-    const pending = [...documentPane.querySelectorAll<HTMLButtonElement>("[data-goal-cited]:not([data-goal-cited-ready])")];
-    if (!pending.length) return;
-    if (surfaceFor) {
-      pending.forEach((button) => applyButton(button, surfaceFor(button.dataset.kind || "")));
-      return;
-    }
-    citedSurfaces ??= molisWorkRequest<{ surfaces?: Record<string, { kind: string }> } | null>(route("/api/contextual/surfaces")).then((answer) => {
-      const by = new Map<string, string[]>();
-      for (const [surface, { kind }] of Object.entries(answer?.surfaces ?? {})) by.set(kind, [...(by.get(kind) ?? []), surface]);
-      return new Map([...by].filter(([, surfaces]) => surfaces.length === 1).map(([kind, surfaces]) => [kind, surfaces[0] ?? ""]));
-    }).catch(() => {
-      citedSurfaces = null;
-      return null;
-    });
-    // Not read is not none: the buttons wait unnamed, and the next change to the document asks again.
-    void citedSurfaces.then((surfaces) => surfaces && pending.forEach((button) => applyButton(button, surfaces.get(button.dataset.kind || ""))));
-  };
-}
 
 interface DecisionResponseLike {
   readonly ok: boolean;
@@ -144,7 +104,7 @@ function createDecisionPoster(route: Route, goalId: () => string, disconnected: 
 
 /** The event document of a Goal: its readers, forms and decisions. */
 export function eventDocumentClient(host: EventDocumentHost) {
-  const { documentPane, route, isAbortError, showError, showStatus, surfaceFor, pluginTitle, projectReview, reloadDocument } = host;
+  const { documentPane, route, isAbortError, showError, showStatus, projectReview, reloadDocument } = host;
   let selectedRequest = 0;
   let moreRequest = 0;
   let returnFocusTarget: HTMLElement | null = null;
@@ -668,6 +628,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   let observer: MutationObserver | null = null;
   const dispose = () => {
     lifecycle.abort();
+    references?.dispose();
     observer?.disconnect();
     observer = null;
   };
@@ -683,7 +644,8 @@ export function eventDocumentClient(host: EventDocumentHost) {
     return true;
   };
 
-  const nameCited = createCitedSurfaceNamer(documentPane, route, keepAlive, surfaceFor, pluginTitle);
+  const references = host.references ? mountConcernReferences(documentPane, host.references, lifecycle.signal) : null;
+  const nameCited = () => { if (keepAlive()) references?.refresh(); };
 
   document.addEventListener("click", (event) => {
     if (!keepAlive()) return;

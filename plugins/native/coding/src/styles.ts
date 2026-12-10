@@ -682,6 +682,10 @@ dialog.mw-dialog--form[data-coding-integration-dialog] > .mw-form { max-height:m
   dialog.mw-dialog--form[data-coding-integration-dialog] > .mw-form { max-height:calc(100dvh - 32px); }
 }
 dialog[data-coding-integration-dialog] .mw-form__body { grid-template-columns:minmax(0,1fr); }
+/* Long repository paths and translated controls must fit the worktree dialog at phone widths. */
+dialog[data-coding-writer-directories-dialog] :is(.mw-dialog__shell,.mw-form__body) { min-width:0; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+dialog[data-coding-writer-directories-dialog] .mw-form__body > * { min-width:0; }
+dialog[data-coding-writer-directories-dialog] .mw-form__footer { flex-wrap:wrap; }
 [data-coding-integration-files] > .coding-material > * { min-width:0; max-width:100%; }
 .coding-integration-diff { margin-top:8px; }
 .coding-integration-diff > summary { cursor:pointer; font-size:12px; color:var(--muted); }

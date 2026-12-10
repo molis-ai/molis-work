@@ -1,0 +1,32 @@
+# BL 产品收尾验证
+
+验证日期：2026-12-09（协作客户端日期）。目标为功能可用；本人验收与发布验收尚未进行。基础提交 `a6f78f6c01186d0abce08214569b00a9106ea409`，下列结果针对本 PR 的实现工作树；同步 main 后的最终检查另记。
+
+## 已完成的行为验证
+
+| 范围 | 结果与证据 |
+| --- | --- |
+| Goals 通用引用 | 真实页面经 `search.references` 搜索风险，选择、取消、再次搜索、保存后核对持久化 kind/id；显示所有者提供的名称。切换查询后取消旧选择不恢复旧结果。`tests/bl-product-followups.e2e.test.ts` 通过。 |
+| Coding 工作树 | 浏览器实际创建、审批、写入未提交文件、显示含路径及丢弃说明的正常审核、批准后确认目录不存在并刷新列表。移除审查位于正常结果区，避免模态框遮住 Host 审核。相同浏览器文件通过。 |
+| 工作树恢复与失败 | 真实 Host/HTTP 保存选择与分工：待审保留；清洁提案之后变脏导致失败仍保留；关页后批准移除，重启 Host 后成功回执仍存在，重新读取草稿排除被删绑定；回执读取失败保留原配置。`tests/coding-writer-directories-http.test.ts` 2/2 通过。 |
+| 删除权限 | 正常创建/删除审核、拒绝、状态变化失败、运行中拒绝；普通写审查不能删除、同安装其他目标不能删除、未确认丢弃不得 force、精确批准目标允许。`security-invariants-review-kinds.test.ts` 20/20、`security-invariants-git-plugin-command-scope.test.ts` 21/21 通过。 |
+| 技能导入 | 真实设置页面、单次目录授权、预览、确认安装及目录可查；预览后改动源文件仍安装原快照。仅操作系统选择窗口替换为指定测试目录。相同浏览器文件通过。 |
+| 技能读取边界 | 人/项目绑定、过期、重复使用、目录替换、越界资源、预览快照；根目录直接带 SKILL.md 的独立仓库正常排除 .git/.DS_Store 后可导入。`security-invariants-skill-import.test.ts` 15/15 通过。 |
+
+原有定向回归：`git-worktrees` 13、`goal-event-create-flow` 5、`goals-document-ui` 9、`goal-events-state` 46、`goals-document-routes` 5 项通过。构建通过；health、boundary、lint 通过。失败的中间浏览器运行用于修正名称呈现高度、窄屏换行与测试等待审核完成；最终浏览器运行 3/3 通过。
+
+## 界面证据
+
+三条界面路径均覆盖 zh/en、light/dark、390/1024/1440 宽度，使用隔离 Home、测试 Chrome 及独立资料目录；未访问真实 Home、未使用个人 Chrome。完整截图保留于本次输出目录；以下为代表图：
+
+- [引用对象名称](evidence/goals-citation-name.png)
+- [窄屏引用选择器](evidence/goals-picker-en-dark-390.png)
+- [窄屏工作树弹窗](evidence/coding-worktree-en-dark-390.png)
+- [脏工作树移除确认](evidence/coding-dirty-removal-review.png)
+- [目录技能预览](evidence/skills-preview-en-light-1440.png)
+
+## 工程边界与未验证项
+
+操作系统原生目录选择窗口尚未完成可控的端到端实操；浏览器用例只替换该窗口，后续读取、授权、预览和安装是真实执行。本人验收、真实模型运行及发布验收不在这些测试结果内。
+
+旧底座的 T1 选中 939（后续 946）个非浏览器文件；未把中断的批次记为通过。主会话要求保存改动、同步最新 main，按新 main 的 30 分钟门槛完成最终 T1；不运行本地 T2。另一次 `coding-writer-assignments-http` 尝试在测试夹具注册阶段遇到假 Git 与真实 Git 动作冲突，未达到业务断言；未修改该测试，亦未称其为已证实的基线失败。该能力以本 PR 的真实 Host 恢复回归验证。

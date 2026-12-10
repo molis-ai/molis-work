@@ -1,7 +1,7 @@
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { writeFile } from "node:fs/promises";
+import { writeFile, readFile, access } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
@@ -119,7 +119,7 @@ test("S-50 PG-009 Git declares exactly review:git-index, review:git-operation, r
   // reviews Coding asks Git for through Git's actions; Coding declares none. Install means grant, so declaring a kind is holding it.
   const reviews = (manifest: PluginManifest) => manifest.permissions.filter(declared => declared.permission.startsWith("review:"));
   const git = reviews(gitManifest), coding = reviews(codingManifest);
-  assert.deepEqual(git.map(declared => declared.permission).sort(), ["review:git-index", "review:git-integration", "review:git-operation", "review:git-worktree"]);
+  assert.deepEqual(git.map(declared => declared.permission).sort(), ["review:git-index", "review:git-integration", "review:git-operation", "review:git-worktree", "review:git-worktree-remove"]);
   assert.deepEqual(coding.map(declared => declared.permission).sort(), []);
   assert.ok([...git, ...coding].every(declared => declared.reason.trim() !== "" && !Object.hasOwn(declared, "required")), "each with a reason, none marked required");
   // Each declares exactly the kinds its permissions name (batch 109-2), with a title from its own language files.
@@ -272,7 +272,7 @@ async function openGitHost(t: TestContext, clean = false) {
   const probe = registerProbe(host.actionRegistry(reference), "project");
   t.after(() => store.close());
   return {
-    host, reference, probe, git, projectId, workspaceId, root: f.root, reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
+    host, reference, probe, git, projectId, workspaceId, root: f.root, reviewRuntime: () => f.agent.pluginReviews.runtime(), reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
     stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, path: ["README.md"], action: "stage" as const, revision, operation_id }),
     branch: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, operation_id, revision, operation: { action: "branch-create" as const, name: "fixture-branch", checkout: false } }),
     worktree: (operation_id: string) => ({ workspace_id: workspaceId, operation_id }),
@@ -664,4 +664,44 @@ test("S-50 PG-009 Coding cannot read the reviews Git starts for it", { timeout: 
   } finally {
     await host.close();
   }
+});
+
+test("BL worktree removal keeps the directory until approval, names dirty loss, rejects changed status and removes only its owned tree", { timeout: 90_000 }, async t => {
+  const h = await openGitHost(t, true);
+  const holder = await h.start("removal-holder", [READ, VCS]);
+  const approve = (id: string) => h.reviews.respond({ review_id: id, version: h.reviews.get(id)!.reference.version, actor_id: "person", decision: "approve" });
+  const created = await holder.actions.invoke(gitActions.writersPrepare, h.worktree("removal-create"));
+  await approve(created.review_id);
+  const [tree] = await holder.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }); assert.ok(tree);
+  const remove = (operation_id: string) => holder.actions.invoke(gitActions.writersRemove, { workspace_id: h.workspaceId, worktree_id: tree.worktree_id, operation_id });
+  const runtime = await h.reviewRuntime(); assert.ok(runtime);
+  const idle = t.mock.method(runtime, "assertDirectoriesIdle", async (paths: readonly string[]) => {
+    assert.ok(paths.includes(tree.canonical_path)); throw new ActionError("actions.conflict", "writer is running");
+  });
+  await assert.rejects(remove("removal-running"), /writer is running/);
+  await access(tree.canonical_path); idle.mock.restore();
+  const removed = () => holder.actions.invoke(gitActions.writersRemoved, { workspace_id: h.workspaceId });
+  const clean = await remove("removal-clean");
+  assert.deepEqual(await removed(), [], "pending removal is not a successful receipt");
+  await access(tree.canonical_path);
+  await writeFile(join(tree.canonical_path, "untracked.txt"), "keep without approval\n");
+  await approve(clean.review_id);
+  assert.ok(h.reviews.receipt(clean.review_id)?.effect_error, "a clean approval cannot delete newly dirty work");
+  assert.equal(await readFile(join(tree.canonical_path, "untracked.txt"), "utf8"), "keep without approval\n");
+  assert.deepEqual(await removed(), [], "failed execution preserves bindings");
+  const dirty = await remove("removal-dirty-reject");
+  const serialized = JSON.stringify(h.reviews.get(dirty.review_id));
+  assert.ok(serialized.includes("workbench.review.discard-worktree"), "the review explicitly warns about losing uncommitted and ignored data");
+  await h.reject(dirty.review_id); await access(tree.canonical_path);
+  assert.deepEqual(await removed(), [], "rejection preserves bindings");
+  const confirmed = await remove("removal-dirty-approve");
+  await approve(confirmed.review_id);
+  assert.equal(h.reviews.receipt(confirmed.review_id)?.effect_error, null);
+  assert.deepEqual(await removed(), [tree.worktree_id], "persisted receipt proves deletion after page closure");
+  await assert.rejects(access(tree.canonical_path), { code: "ENOENT" });
+  assert.deepEqual(await holder.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }), []);
+  assert.ok(h.git("show-ref", "--verify", "refs/heads/" + tree.branch).includes(tree.branch), "committed branch remains");
+  await assert.rejects(holder.actions.invoke(gitActions.writersRemove, { workspace_id: h.workspaceId, worktree_id: "foreign", operation_id: "removal-foreign" }), { code: "git.writer.workspace_unavailable" });
+  await h.deny(holder.plugin, gitActions.writersRemove);
+  await assert.rejects(remove("removal-denied"), { code: "actions.plugin_permission" });
 });

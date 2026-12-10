@@ -4,4 +4,12 @@
 
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BL-goal-evidence-limits | 逐项依据合同（第 44 批 44-3 起归平台 `modules/acceptance`）的已知限制：① 平台命令核验只对「成果库记录的来源修订就是那一轮的编号」的成果成立，现在只有 Coding 执行报告这样记；文档、数据表等由用户或别的插件固定的版本，报告只能算自述或由另一会话复查。② 命令必须和交付版本出自同一轮：下一轮单独跑的测试不能核验上一轮做出的版本（用户 2026-11-11 定的「出处和先后」规则的直接结果）。③ 复查方的独立性只按会话分：同一个 AI 另开一个会话也算另一会话；做出版本的会话只有它自己能被平台认出，所以复查要等至少一个执行方先报告过。④ Prologue 的 `EvidenceLedger`、`judgeObjective` 仍没有接，证据取自 agent-host 已有的命令回执与轮次活动（`agent.evidence.check@1`）。（原 ⑤ 已解决：第 44 批 44-3/#2187 迁入 `modules/acceptance/src/schema.ts` 后已落完整 SQLite `CHECK` 与 `replica.ts` 双层校验。）⑥ 平台命令核验不看命令是什么：任何退出码为 0 的命令（`true` 也行）都算，只认人存过的写后检查器或经人批准的命令是后续（可用 24-1 的 `after_write_check` 认出）。⑦ 交付物换了版本或被移出交付清单，不会让已有的用户认可失效；只有之后写明另一版本的报告才会。⑧ 认可记下的版本取自决定落库时最新的那份报告，不一定是用户当时在界面上看到的那份。⑨ 不是从某一轮固定出来的版本（导入的文件、用户或别的插件固定的版本）认不出是谁做的，所以既不能平台核验，也不能算另一会话复查。⑩ “命令之后没有再写文件”按工具判断：之后任何一条没被引用的命令、后台命令或子任务都算可能写过；这一轮只要起过后台命令或子任务，不论在被引用的命令之前还是之后，都算可能写过（看不出它们何时结束），所以这样的轮次拿不到平台核验；一并被引用的命令互不计入，即使其中一条自己改了文件，所以引用一条测试再引用一条自己改文件的命令仍能凑出核验层级，收紧 ⑥ 时一起处理。（⑪～⑯ 六条小改进已随第 24 批收尾 PR 做掉，编号不复用） | [第 24 批第 3 项](../post-anticorruption-roadmap/reference/batches/24.md#batch-24-item-3)；[决定 35](../post-anticorruption-roadmap/reference/decisions.md#decision-35) | 已知缺口 | ①②③⑥～⑩ 是已定规则的边界，要收紧或放宽得用户再定；④ 等 31 批向 Prologue 提的能力 | 31 批（④） | 低 | E 轨、C2 |
+| BL-goal-evidence-limits | 同批引用的命令是否应彼此计入“之后可能写过文件” | [第 24 批第 3 项](../post-anticorruption-roadmap/reference/batches/24.md#batch-24-item-3)；[决定 35](../post-anticorruption-roadmap/reference/decisions.md#decision-35) | 待你决定 | 证据分档已取消，但 co-cited 豁免仍影响 changed_after 事实，不能仅因去分档就删。 | 无 | 低 | E 轨、C2 |
+
+2026-12-09 逐项复核，代码基线 `45e1e46db8fc57be5281fb2581cf5ca032e6caaf`。以下为待修复或待决定内容，不代表本次已实现；删除的旧子项见[清理记录](../../docs/backlog-removed.md)。
+
+只保留原⑩中的 co-cited 语义问题。`horizontal/agent-host/src/recovery-actions.ts:64-72` 对所有被一起引用的 call_id 跳过写入检查；`tests/security-invariants-agent-evidence.test.ts:120-121` 明确固定两条一起引用得到 [false,false]、只引用第一条得到 true。因而第二条即使可能写文件，只要也被引用，第一条仍报“之后未改变”。本次只读核对，未执行测试。
+
+这不是恢复已删除的 machine_checked/peer_reviewed 分档。当前 `modules/acceptance/src/service.ts:50-58` 仍把 changed_after 转为 wrong_object，故该事实仍有消费者。决定35③要求“出处和先后”；现有实现把一组引用都当作检查自身，不能用命令正文关键词猜哪条只读。
+
+待决定：保留“一组引用都算检查自身”的语义，还是后续引用命令也按可能写入计入，要求最后的检查重新覆盖结果？若保留，明确说明 changed_after 只排除未引用活动，不宣称证明内容没变；若收紧，改 recovery-actions.ts、该事实合同/说明及 agent-evidence 与 acceptance 定向用例。后台命令/子任务的现有保守判定保留。

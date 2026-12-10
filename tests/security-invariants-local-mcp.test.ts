@@ -265,13 +265,14 @@ const STARTUP_CODE_VARIABLES = ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DY
   "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_LS", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS", "OPENSSL_CONF",
   "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "RUBYLIB", "PYTHONWARNINGS", "PYTHONPYCACHEPREFIX",
   "DOTNET_ROOT", "NODE_REPL_EXTERNAL_MODULE", "PNPM_CONFIG_SCRIPT_SHELL", "PNPM_CONFIG_NODE_OPTIONS", "PNPM_CONFIG_PNPMFILE", "PNPM_CONFIG_GLOBAL_PNPMFILE",
-  "PNPM_CONFIG_NPM_PATH",
+  "PNPM_CONFIG_NPM_PATH", "YARN_PLUGINS", "YARN_INJECT_ENVIRONMENT_FILES", "BUN_OPTIONS", "BUN_BE_BUN", "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
   // The redirect group (`@molis-ai/molis-work-contracts/platform/local-process`): an inherited one is the person's and is kept, but a launch
   // may not declare one.
   "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH",
   "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY",
   "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV", "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND", "HOME", "USERPROFILE", "HOMEDRIVE",
-  "HOMEPATH", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
+  "HOMEPATH", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_STATE_HOME", "XDG_CACHE_HOME", "YARN_GLOBAL_FOLDER", "YARN_CACHE_FOLDER", "YARN_PNP_UNPLUGGED_FOLDER", "BUN_INSTALL",
+  "BUN_INSTALL_CACHE_DIR", "BUN_INSTALL_GLOBAL_DIR", "BUN_INSTALL_BIN"];
 // A runtime family's other names (search paths and settings: JAVA_HOME, NODE_PATH, NPM_CONFIG_REGISTRY…) are not on C-06's list, but a
 // declaration is refused them by family, new names included (the person chose to keep the whole family refused, 2026-12-03). One or more per family.
 const RUNTIME_FAMILY_SETTINGS = ["CLASSPATH", "JAVA_HOME", "JDK_HOME", "PYTHONIOENCODING", "PERL5LIB", "RUBY_YJIT_ENABLE", "NODE_PATH",
@@ -416,6 +417,25 @@ test("C-06 S-36 an inherited environment loses the Host's own settings, secrets 
   for (const name of [...hostOnly, ...launch]) assert.equal(decided[name], undefined, name);
   for (const name of [...redirect, "npm_config_userconfig"]) assert.equal(decided[name], source[name], name);
   assert.equal(decided.PATH, "/usr/bin:/opt/person/bin");
+});
+
+// Yarn Berry (every `.yarnrc.yml` setting is also `YARN_<SNAKE_CASE>`) and Bun, read against their own documentation: the ones that make
+// them load or run code as they start, and the ones that point them at another configuration, cache or home.
+const YARN_BUN_LAUNCH = ["YARN_PLUGINS", "YARN_INJECT_ENVIRONMENT_FILES", "BUN_OPTIONS", "BUN_BE_BUN", "BUN_RUNTIME_TRANSPILER_CACHE_PATH"];
+const YARN_BUN_REDIRECT = ["YARN_YARN_PATH", "YARN_RC_FILENAME", "YARN_GLOBAL_FOLDER", "YARN_CACHE_FOLDER", "YARN_PNP_UNPLUGGED_FOLDER", "BUN_INSTALL",
+  "BUN_INSTALL_CACHE_DIR", "BUN_INSTALL_GLOBAL_DIR", "BUN_INSTALL_BIN"];
+
+test("C-06 S-36 Yarn's and Bun's variables that load or run code as they start are in the launch group: a caller may not hand one in and an inherited one is dropped", () => {
+  for (const name of YARN_BUN_LAUNCH) for (const spelled of [name, name.toLowerCase()]) assert.equal(startupCodeGroup(spelled), "launch", spelled);
+  const decided = inheritableEnvironment(Object.fromEntries(YARN_BUN_LAUNCH.map(name => [name, `value-of-${name}`])), { delimiter: ":" });
+  for (const name of YARN_BUN_LAUNCH) assert.equal(decided[name], undefined, name);
+});
+
+test("C-06 S-36 Yarn's and Bun's variables that point them at another configuration, cache or home are in the redirect group: a caller may not hand one in and an inherited one is the person's", () => {
+  for (const name of YARN_BUN_REDIRECT) for (const spelled of [name, name.toLowerCase()]) assert.equal(startupCodeGroup(spelled), "redirect", spelled);
+  const source = Object.fromEntries(YARN_BUN_REDIRECT.map(name => [name, `value-of-${name}`]));
+  const decided = inheritableEnvironment(source, { delimiter: ":" });
+  for (const name of YARN_BUN_REDIRECT) assert.equal(decided[name], source[name], name);
 });
 
 // A platform program started by the Host itself (here the system folder window's runner, one of the fixed programs: osascript, zenity,

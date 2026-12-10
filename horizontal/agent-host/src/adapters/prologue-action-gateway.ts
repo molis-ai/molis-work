@@ -228,7 +228,7 @@ function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?
   return async call => {
     try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID(), call.callId)); }
     catch (error) {
-      if (error instanceof ActionError) throw createPrologueError(["assistant.action_revoked", "actions.revoked", "actions.missing"].includes(error.code) ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
+      if (error instanceof ActionError) throw createPrologueError(["assistant.action_revoked", "actions.missing"].includes(error.code) ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
       throw error;
     } finally { reviews?.release(call.callId); }
   };
@@ -686,7 +686,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     else await gateway.client.check?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
   }
   catch (error) {
-    if (error instanceof ActionError && ["assistant.action_revoked", "actions.revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
+    if (error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
     // What arrived, briefly, so the next attempt corrects the shape instead of repeating it.
     const excerpt = JSON.stringify(sent)?.slice(0, 160) ?? "undefined";

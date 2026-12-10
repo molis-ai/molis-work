@@ -395,7 +395,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
     ...(event.errorCode ? { error_code: event.errorCode } : {}),
     ...(event.errorCode === "TOOL_INTERRUPTED" ? { failure_reason: "interrupted" as const }
       : event.errorCode === "EFFECT_NOT_AUTHORIZED" ? { failure_reason: "not-authorized" as const }
-      : event.errorCode === "HOST_CAPABILITY_MISSING" || event.errorCode === "assistant.action_revoked" || event.errorCode === "actions.revoked" ? { failure_reason: "unavailable" as const } : {}),
+      : event.errorCode === "HOST_CAPABILITY_MISSING" || event.errorCode === "assistant.action_revoked" ? { failure_reason: "unavailable" as const } : {}),
     output: event.text.slice(0, 16_384),
     output_truncated: event.text.length > 16_384,
     at,

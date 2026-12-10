@@ -38,7 +38,6 @@ export const EXTERNAL_SESSION_LIST_DEFAULT = 50;
 export const EXTERNAL_SESSION_LIST_MAX = 100;
 export const EXTERNAL_SESSION_HISTORY_DEFAULT = 50;
 export const EXTERNAL_SESSION_HISTORY_MAX = 200;
-export const EXTERNAL_SESSION_QUERY_MAX_CHARS = 200;
 /** One entry's text, and one page's together: past the second a page ends early and `older_cursor` goes on. */
 export const EXTERNAL_SESSION_ENTRY_MAX_BYTES = 64 * 1024;
 export const EXTERNAL_SESSION_PAGE_MAX_BYTES = 256 * 1024;

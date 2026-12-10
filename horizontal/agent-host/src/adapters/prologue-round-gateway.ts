@@ -101,7 +101,7 @@ export function roundGateway(
           if (actionTools && "prepareReview" in actionTools) await actionTools.prepareReview(context.origin, context.toolName, context.input);
           return verdict ?? { kind: "allow" as const };
         } catch (error) {
-          await recordRefusal(context.origin, error instanceof ActionError && ["assistant.action_revoked", "actions.revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized");
+          await recordRefusal(context.origin, error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized");
           return { kind: "deny" as const, why: error instanceof Error ? error.message : "原能力审查授权不可读取" };
         }
       } });

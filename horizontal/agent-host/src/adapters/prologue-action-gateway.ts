@@ -229,11 +229,19 @@ async function inputRefusal(error: unknown, schema: ActionView["action"]["input_
   return createPrologueError("TOOL_ARGUMENTS_INVALID", `输入不符合能力合同。The input must be a JSON value matching this schema: ${JSON.stringify(schema).slice(0, 2000)}. For object schemas, put every required capability field inside input, not in the button title or summary. Correct the arguments before calling again; do not repeat the same invalid input.`);
 }
 
-function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?: PrologueActionReviews): ToolRunner {
+/** Records the code the Host refused a call with, by SDK call id, before the refusal crosses the runtime as words. */
+export type GatewayRefusalRecorder = (callId: string | undefined, code: string) => Promise<void>;
+
+function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?: PrologueActionReviews, refused?: GatewayRefusalRecorder): ToolRunner {
   return async call => {
     try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID(), call.callId)); }
     catch (error) {
-      if (error instanceof ActionError) throw createPrologueError(["assistant.action_revoked", "actions.missing"].includes(error.code) ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
+      if (error instanceof ActionError) {
+        const missing = ["assistant.action_revoked", "actions.missing"].includes(error.code);
+        // The runtime carries only its own code; the Host's is stored first so the step never has to be read back from these words.
+        if (!missing) await refused?.(call.callId, error.code).catch(() => undefined);
+        throw createPrologueError(missing ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
+      }
       throw error;
     } finally { reviews?.release(call.callId); }
   };
@@ -428,6 +436,7 @@ export function prologueActionGateway(
   runSignal?: AbortSignal,
   reviews?: PrologueActionReviews,
   pinnedRevisions?: ReadonlyMap<string, string>,
+  refused?: GatewayRefusalRecorder,
 ) {
   // Capability ids this round has seen offered (found or used), which the round's replies do not show the person.
   const reader = globalThis.crypto.randomUUID(); // The gateway and its authenticated client belong to this round.
@@ -435,8 +444,8 @@ export function prologueActionGateway(
   // Exact identities this round has seen offered: one missing later was taken away, not guessed.
   const offered = new Set<string>();
   const declared = declaredCapabilities(gateway);
-  const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal);
-  const change = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews);
+  const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, undefined, refused);
+  const change = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews, refused);
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
     const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
@@ -666,14 +675,16 @@ export function capabilityInput(view: ActionView, input: unknown): unknown {
 const INVALID_INPUT = "Invalid input, not a permission problem; nothing ran. ";
 
 /** A refusal as the hook gives it to the runtime: its platform code first, then its words, so the step keeps the code it failed with. */
-const refusal = (code: string, message: string) => `${code}: ${message}`;
+/** A gateway refusal: its code as a field, and the words the model reads (code first). */
+export interface GatewayRefusal { code: string; why: string }
+const refusal = (code: string, message: string): GatewayRefusal => ({ code, why: `${code}: ${message}` });
 
 /**
  * Why a gateway call cannot go ahead, checked before any review: the capability is gone, switched off, unavailable,
  * or asked for through the wrong tool. Null when it may proceed (a change then still waits for the person). Each reason
  * starts with its platform code (`<code>: `), which the runtime carries in its refusal and the step records as its own.
  */
-export async function gatewayProblem(gateway: Gateway, toolName: string, input: unknown, known?: Set<string>, offered?: Set<string>, review?: { calls: PrologueActionReviews; origin?: EffectOrigin }, report?: (reason: AgentToolActivity["failure_reason"] | null) => void): Promise<string | null> {
+export async function gatewayProblem(gateway: Gateway, toolName: string, input: unknown, known?: Set<string>, offered?: Set<string>, review?: { calls: PrologueActionReviews; origin?: EffectOrigin }, report?: (reason: AgentToolActivity["failure_reason"] | null) => void): Promise<GatewayRefusal | null> {
   if (toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName)) return null;
   if (isGatewayChange(toolName) && !gateway.operate) return refusal("actions.forbidden", "This role may only read.");
   let parsed: CapabilityArgs;

@@ -39,6 +39,8 @@
 - [x] `horizontal/agent-host/src/code-intelligence/write-check.ts:245-246`：`causeOf()` 按本模块和代码智能写出的原因文字归类。
 - [x] `plugins/native/goals/src/fragment-offers.ts:24-27`：`planSteps` 按标点把本人的选区拆成步骤，还删列表符和句末标点（同时违反决定 91）。
 
+- [x] 合入后复查（main `68887166b8`）补出一处：`horizontal/agent-host/src/adapters/prologue-stream.ts` 的 `HOST_CODE` 从 `HOST_RESPONSE_INVALID: <code>: …` / `EFFECT_NOT_AUTHORIZED: Hook … blocked …: <code>: …` 里读回宿主自己写的错误码（#2973 引入）。改为宿主拒绝时按 SDK 调用编号把错误码存进 `tool_refusal_codes`，读取运行时由 `applyToolFailures` 放回步骤，不再读文字。
+
 ## B. 截断或限制本人输入（决定 91）
 
 - [x] `apps/local-host/src/contextual/draft-references.ts:12,14`：页面草稿 text `maxLength: 4000`。

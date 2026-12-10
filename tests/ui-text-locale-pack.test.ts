@@ -171,4 +171,8 @@ test("matchLocale takes the tag, then its base, then the fallback", () => {
   assert.equal(matchLocale("fr", ["en", "zh"], "en"), "en");
   assert.equal(matchLocale("zh", ["zh-CN"], "en"), "en", "a base does not answer for one of its regions");
   assert.equal(matchLocale(null, ["zh"], "en"), "en");
+  assert.equal(matchLocale("zh-cn", ["en", "zh"], "en"), "zh", "tags compare without case");
+  assert.equal(matchLocale("ZH-CN", ["en", "zh"], "en"), "zh");
+  assert.equal(matchLocale("zh-cn", ["en", "zh-CN"], "en"), "zh-CN", "the answer is spelled as the available list spells it");
+  assert.equal(matchLocale("ja-jp", ["en", "ja"], "en"), "ja");
 });

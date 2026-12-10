@@ -3,8 +3,13 @@ export type AttrValue = string | number | boolean | undefined | null;
 /** Top-level documents without an icon use an empty data URL to suppress the browser's implicit /favicon.ico request. */
 export const NO_FAVICON_LINK = '<link rel="icon" href="data:,">';
 
-const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" };
-export const escapeHtml = (value: unknown): string => String(value ?? "").replace(/[&<>"']/g, char => ENTITIES[char]!);
+/**
+ * The one HTML escaper (sweep-20): `& < > " '`, so the result is safe in text and in an attribute quoted either way. It reads nothing
+ * outside itself, so a page script written as a string carries this same function as `${escapeHtml}`.
+ */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char] ?? char);
+}
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");

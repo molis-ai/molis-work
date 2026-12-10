@@ -1,4 +1,5 @@
 import { USER_AGENT, type CatalogAuthContext, type CatalogFetch, type CatalogHttp, type CatalogHttpRequest } from "./types.js";
+import { parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 
 export { USER_AGENT };
 
@@ -108,10 +109,8 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
         throw new CatalogLiveError("needs_auth", response.status, "重新连接有效凭据");
       }
       if (response.status === 429) {
-        const retryAfterSeconds = Number(response.headers.get("retry-after"));
-        const retryAfterAt = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
-          ? new Date(now().getTime() + retryAfterSeconds * 1_000).toISOString()
-          : new Date(now().getTime() + 60_000).toISOString();
+        const at = now().getTime(), asked = parseRetryAfter(response.headers.get("retry-after"), at);
+        const retryAfterAt = new Date(asked !== undefined && asked > at ? asked : at + 60_000).toISOString();
         throw new CatalogLiveError("rate_limited", response.status, `等待到 ${retryAfterAt} 后重试`, retryAfterAt);
       }
       if (!response.ok) {

@@ -1,4 +1,5 @@
-import { text, object, array, enumeration } from "./goal-event-action-schemas.js";
+import { arraySchema as array } from "@molis-ai/molis-work-plugin-sdk";
+import { text, object, enumeration } from "./goal-event-action-schemas.js";
 
 const strings = array(text);
 export const planningGraphIssueSchema = object({ code: enumeration(["goals.planning.goal_missing", "goals.planning.goal_trashed", "goals.planning.relation_self_reference",

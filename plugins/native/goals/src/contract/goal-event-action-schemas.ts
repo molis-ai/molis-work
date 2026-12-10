@@ -1,5 +1,4 @@
 import { nullableSchema as nullable, arraySchema as array, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
-export { nullable, array };
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernStatuses, GOAL_CONCERN_CITED_SUBJECT_LIMIT, goalEventDecisionEffectKinds, goalEventDecisionPurposes,
   goalEventDecisionRequestStatuses, goalEventFieldFormats, goalEventSemanticFamilies,
@@ -10,6 +9,7 @@ export const text = { type: "string" };
 export const identifier = { type: "string", minLength: 1 };
 export const count = { type: "integer", minimum: 0 };
 export const boolean = { type: "boolean" };
+/** Goals' own object schema: the SDK builder widened to `ActionSchema`, so the schemas below pair with Goals' handwritten types, not literal ones. */
 export const object: (properties: Record<string, unknown>, required?: string[]) => ActionSchema = objectSchema;
 export const enumeration = (values: readonly unknown[]): ActionSchema => ({ enum: [...values] });
 /** A criterion's decision method and a decomposition review's status: written and read as one of their values. */

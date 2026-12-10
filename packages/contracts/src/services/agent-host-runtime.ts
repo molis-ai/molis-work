@@ -23,6 +23,13 @@ export const AGENT_RUNTIME_CAPABILITIES = [
   "session.create",
   "session.read",
   "session.resume",
+  /**
+   * Can carry a letter between two of its own sessions on a person's behalf (send it, then deliver, accept or settle it).
+   *
+   * The Host reports it from what the adapter really wired (`messages.sendForPeople` and `messages.act`), the same two
+   * entry points its letter actions refuse without, so a caller such as a delegation checks it before making anything.
+   */
+  "session.message",
   "run.start",
   "run.observe",
   "run.control",

@@ -40,12 +40,14 @@ export * from "./evaluation-types.js";
 export const servicesEvaluationContract = {
   contractId: "io.molis.work.service.evaluation.v1",
   kind: "service",
-  schemaVersion: 1,
   maturity: "implemented",
   ssot: "specs/observation-collection/evaluation-path-design.md",
 } as const satisfies ContractDescriptor;
 
 export const EVALUATION_PROVIDER_ID = "system.evaluation";
+
+/** The revision of Evaluation's own rules (deterministic checks and human-reference guidance): the `rule_version` of their results. */
+export const EVALUATION_RULES_REVISION = 1;
 
 const token = { type: "string", minLength: 1 } as const;
 const nullableToken = { type: ["string", "null"] } as const;

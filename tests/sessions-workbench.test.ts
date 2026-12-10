@@ -65,7 +65,7 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
   } finally { release.resolve(); }
 });
 
-test("decision 70: a suggestion that came back out of shape or cut off is kept as far as it goes, and prose is kept as its reason", { timeout: 60_000 }, async t => {
+test("decision 70: a suggestion that came back out of shape, cut off or in prose is kept whole as its reason; nothing is dug out of the text (decision Q7)", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "sessions-kept-suggestion-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const userHome = path.join(root, "user"), source = path.join(userHome, ".claude", "projects", "fixture");
@@ -89,8 +89,8 @@ test("decision 70: a suggestion that came back out of shape or cut off is kept a
 
   reply = '{"items":[{"group":0,"project":0,"alternatives":[],"reason":"Parser work belongs here","evidence":[{"kind":"title","text":"Tidy the par';
   const cut = (await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] })).suggestions[0]?.suggestion;
-  assert.deepEqual([cut?.status, cut?.project?.display_name, cut?.reason, cut?.evidence], ["ready", "Kept candidate", "Parser work belongs here", [{ kind: "title", text: "Tidy the par" }]],
-    "an answer cut off by its output tokens keeps the project it had already named");
+  assert.deepEqual([cut?.status, cut?.project ?? null, cut?.reason, cut?.evidence], ["no_match", null, reply, []],
+    "an answer cut off by its output tokens is not closed up from its text: it chooses nothing, and the person reads it whole");
   assert.deepEqual(sizing, [undefined, "model-window"], "no clock of the suggestion's own and no output number of ours (D-30)");
 
   reply = "This reads like the parser work in Kept candidate.";

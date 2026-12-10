@@ -448,18 +448,6 @@ export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from
   ].join("\n"));
 }
 
-export function parseAiHandoff(text: string, input: WorkflowPayload): WorkflowPayload {
-  const lines = text.replace(/\r\n/g, "\n").trim().split("\n");
-  const first = (lines[0] ?? "").replace(/^#+\s*/, "").replace(/^标题[:：]\s*/, "").trim();
-  const body = lines.slice(1).join("\n").trim();
-  return {
-    title: first || input.title,
-    body: body || text.trim(),
-    url: input.url ?? null,
-    source: input.source ?? null,
-  };
-}
-
 export function startInstanceSteps(chain: WorkflowChain, first: WorkflowStepItem, at: string): WorkflowStep[] {
   return chain.stations.map((station, index) => ({
     station_id: station.station_id,

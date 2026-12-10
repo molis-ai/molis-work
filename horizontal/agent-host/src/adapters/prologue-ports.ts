@@ -120,7 +120,7 @@ export interface PrologueStartInput {
     id: string;
     name: string;
     /** Composed prompt bodies. The composition stages them as a resource. */
-    instructions: string;
+    instructions: readonly import("./prologue-role-materials.js").InstructionPart[];
     tools: string[];
   };
   compaction?: { prompt: string; above_tokens: number }; ending_review?: { prompt: string };

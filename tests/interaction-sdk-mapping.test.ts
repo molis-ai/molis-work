@@ -11,12 +11,12 @@ interface SdkOption { index: number; label: string; description?: string; recomm
 interface SdkQuestion {
   index: number; prompt: string; options: SdkOption[]; multiple?: boolean; allowOther?: boolean; id?: string;
   type?: "choice" | "text" | "number" | "date" | "datetime" | "reference"; required?: boolean; help?: string;
-  default?: string | number | number[]; multiline?: boolean; maxLength?: number; min?: number | string; max?: number | string; integer?: boolean;
+  default?: string | number | number[]; multiline?: boolean; min?: number | string; max?: number | string; integer?: boolean;
   refKinds?: string[]; maxCount?: number;
 }
 interface SdkProblem { question: number; id?: string; reason: string; message: string }
 const reasonText: Record<string, string> = {
-  required: "这一项必填。", "too-long": "太长了。", "not-a-number": "请输入数字。", "not-an-integer": "请输入整数。", "too-small": "小于允许的最小值。",
+  required: "这一项必填。", "not-a-number": "请输入数字。", "not-an-integer": "请输入整数。", "too-small": "小于允许的最小值。",
   "too-large": "大于允许的最大值。", "bad-date": "请输入真实日期。", "too-early": "早于允许的日期。", "too-late": "晚于允许的日期。",
   "kind-not-allowed": "这类对象不能选。", "too-many": "选多了。", duplicate: "选重复了。", "unknown-option": "这个选项已不存在。",
 };
@@ -30,7 +30,7 @@ function toField(q: SdkQuestion, problems: SdkProblem[], drafts: Record<number, 
       options: q.options.map(option => ({ value: String(option.index), label: option.label, description: option.description, recommended: option.recommended,
         selected: Array.isArray(draft) ? draft.includes(option.index) : Array.isArray(q.default) && draft === undefined && q.default.includes(option.index) })),
       other: q.allowOther ? { label: "其他", value: "" } : undefined } };
-    case "text": return { ...base, control: { kind: "text", value: String(draft ?? q.default ?? ""), multiline: q.multiline, maxLength: q.maxLength } };
+    case "text": return { ...base, control: { kind: "text", value: String(draft ?? q.default ?? ""), multiline: q.multiline } };
     case "number": return { ...base, control: { kind: "number", value: String(draft ?? q.default ?? ""), min: q.min as number | undefined, max: q.max as number | undefined, integer: q.integer } };
     case "date": return { ...base, control: { kind: "date", value: String(draft ?? q.default ?? "") } };
     case "datetime": return { ...base, control: { kind: "datetime", date: "", time: "", zone: "" } };
@@ -40,7 +40,7 @@ function toField(q: SdkQuestion, problems: SdkProblem[], drafts: Record<number, 
 }
 const questions: SdkQuestion[] = [
   { index: 0, id: "format", prompt: "沟通方式", options: [{ index: 0, label: "一起复盘", description: "先对齐", recommended: true }, { index: 1, label: "异步审阅" }], default: [0], allowOther: true },
-  { index: 1, id: "notes", prompt: "补充要求", options: [], type: "text", multiline: true, maxLength: 200, required: false, help: "说清想解决什么。" },
+  { index: 1, id: "notes", prompt: "补充要求", options: [], type: "text", multiline: true, required: false, help: "说清想解决什么。" },
   { index: 2, id: "minutes", prompt: "时长", options: [], type: "number", min: 15, max: 120, integer: true },
   { index: 3, id: "deadline", prompt: "截止", options: [], type: "date" },
   { index: 4, id: "goal", prompt: "关联 Goal", options: [], type: "reference", refKinds: ["goal"], maxCount: 1 },

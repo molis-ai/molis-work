@@ -7,6 +7,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { checkedReference } from "./plugin-action-query.js";
 import { activeLocale } from "./web-locale.js";
 import { pluginActionView } from "./plugin-action-provider.js";
+import { snapshotDraftInput } from "./plugin-model-output.js";
 import { artifactReadCallers, routedPluginCaller } from "./plugin-callers.js";
 
 /** Dynamic discovery never borrows the user's permissions or widens the plugin audience. */
@@ -55,8 +56,9 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
     },
     invoke: async <Output>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) => {
       const { caller, check } = invocation(control), referenceValue = checkedReference(reference);
+      const request = snapshotDraftInput(referenceValue, input);
       const view = await pluginActionView(options.client, caller, referenceValue); check(referenceValue);
-      const result = await options.client.invoke(caller, { ...referenceValue, provider_id: view.provider.provider_id }, input);
+      const result = await options.client.invoke(caller, { ...referenceValue, provider_id: view.provider.provider_id }, request);
       check(referenceValue); return result as Output;
     },
     check: async (reference: ActionReference, input: unknown) => {

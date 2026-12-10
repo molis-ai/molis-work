@@ -34,6 +34,12 @@
 - **M1 聚焦只发 Apple Silicon（`arm64`）并接通 `.p8` `api-key` 公证（2026-11-25 用户拍板）**：砍除老旧 Intel `x64` 构建与双份原生／公证维护成本；修复现役 `release-macos.yml` 第 56 行硬编码只认 `apple-id` 密码的缺陷。
 - **对齐 `112-1` 安装包大瘦身与决定 70 零插件签名**：彻底剔除 `jelly-whisper` 与 626 MB 模型，仅签 `molis-material` 等精简原生 Mach-O 组件并覆盖 `119-6`（原 `75-B`）系统入口声明；`REL-2-3` 移除全部随包官方包发布者密钥签名逻辑，仅保留 SIL OFL 与 `:lang(ja)` 字体随包分发核对。
 
+<a id="review-2026-12-09"></a>
+
+## 12-09 补记（用户定）
+
+- **账号环境随打包选**：打安装包时选定连哪套账号环境（正式或 dev），dev 账号的回调地址由配置生成，不再手写安装配置、手加回调地址（原 BL-app-account-environment，[墓碑](../../../../docs/backlog-removed.md)）。
+
 <a id="goal-prompt"></a>
 
 ## Goal Prompt

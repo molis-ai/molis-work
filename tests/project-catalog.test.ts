@@ -429,7 +429,7 @@ test("SSC-22 SSC-17 a Runtime in a project's default output directory is offered
   });
 });
 
-test("a fresh Runtime Session receives host suggestions but needs confirmation, and rejection stays local", async () => {
+test("a fresh Runtime Session is offered the project its Runtime last confirmed, needs confirmation, and rejection stays local", async () => {
   await withTemporaryDirectory(async (directory) => {
     const home = join(directory, "home", ".molis-work");
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
@@ -437,13 +437,10 @@ test("a fresh Runtime Session receives host suggestions but needs confirmation, 
       const primary = await catalog.createProject({ display_name: "Alpha 主项目", actor_id: "user" });
       const related = await catalog.createProject({ display_name: "Alpha 文档", actor_id: "user" });
       const unrelated = await catalog.createProject({ display_name: "Beta 项目", actor_id: "user" });
+      catalog.bindRuntimeContext({ context: stableContext("codex", "earlier-session"), project_id: primary.project_id, actor_id: "runtime-codex" });
       const firstSession = stableContext("codex", "new-session-a");
-      const clues = [
-        { kind: "recent_project" as const, value: primary.project_id },
-        { kind: "workspace" as const, value: "/private/secret-token-987/alpha" },
-      ];
 
-      const suggested = catalog.resolveRuntimeContext(firstSession, clues);
+      const suggested = catalog.resolveRuntimeContext(firstSession);
       assert.equal(suggested.status, "suggested");
       assert.equal(suggested.reason, null);
       assert.equal(
@@ -452,12 +449,9 @@ test("a fresh Runtime Session receives host suggestions but needs confirmation, 
       );
       assert.equal(suggested.project, null);
       assert.equal(suggested.connection, null);
-      assert.deepEqual(suggested.suggested_projects.map((project) => project.project_id), [
-        primary.project_id,
-        related.project_id,
-      ]);
+      // Only the confirmed history: a project whose name merely looks alike ("Alpha 文档") is not offered.
+      assert.deepEqual(suggested.suggested_projects.map((project) => project.project_id), [primary.project_id]);
       assert.ok(suggested.suggested_projects.every((project) => project.reasons.length > 0));
-      assert.doesNotMatch(JSON.stringify(suggested.suggested_projects), /secret-token-987/);
       assert.deepEqual(suggested.available_projects.map((project) => project.project_id).sort(), [
         primary.project_id,
         related.project_id,
@@ -469,28 +463,23 @@ test("a fresh Runtime Session receives host suggestions but needs confirmation, 
         context: firstSession,
         project_id: primary.project_id,
         actor_id: "runtime-codex",
-        suggestion_clues: clues,
       });
       assert.equal(rejected.changed, true);
       assert.equal(rejected.rejected_project.project_id, primary.project_id);
-      assert.equal(rejected.resolution.status, "suggested");
-      assert.equal(rejected.resolution.connection, null);
-      assert.deepEqual(rejected.resolution.suggested_projects.map((project) => project.project_id), [
-        related.project_id,
-      ]);
+      // Nothing else decides, so the Runtime's model gets every project and asks the person.
+      assert.deepEqual([rejected.resolution.status, rejected.resolution.reason, rejected.resolution.connection], ["unbound", "unknown_context", null]);
+      assert.deepEqual(rejected.resolution.suggested_projects, []);
       assert.ok(rejected.resolution.available_projects.some((project) => project.project_id === primary.project_id));
 
       const replayedRejection = catalog.rejectRuntimeContextSuggestion({
         context: firstSession,
         project_id: primary.project_id,
         actor_id: "runtime-codex",
-        suggestion_clues: clues,
       });
       assert.equal(replayedRejection.changed, false);
-      assert.equal(replayedRejection.resolution.suggested_projects[0]?.project_id, related.project_id);
 
       const distinctSession = stableContext("codex", "new-session-b");
-      const distinctResolution = catalog.resolveRuntimeContext(distinctSession, clues);
+      const distinctResolution = catalog.resolveRuntimeContext(distinctSession);
       assert.equal(distinctResolution.status, "suggested");
       assert.equal(distinctResolution.connection, null);
       assert.equal(distinctResolution.suggested_projects[0]?.project_id, primary.project_id);
@@ -502,14 +491,79 @@ test("a fresh Runtime Session receives host suggestions but needs confirmation, 
       });
       assert.equal(bound.status, "bound");
       assert.equal(bound.connection?.project_id, related.project_id);
-      assert.equal(catalog.resolveRuntimeContext(firstSession, clues).connection?.project_id, related.project_id);
-      assert.equal(catalog.resolveRuntimeContext(distinctSession, clues).connection, null);
+      assert.equal(catalog.resolveRuntimeContext(firstSession).connection?.project_id, related.project_id);
+      assert.equal(catalog.resolveRuntimeContext(distinctSession).connection, null);
 
       const historyOnlySession = stableContext("codex", "new-session-from-confirmed-history");
       const historyOnlySuggestion = catalog.resolveRuntimeContext(historyOnlySession);
       assert.equal(historyOnlySuggestion.status, "suggested");
       assert.equal(historyOnlySuggestion.connection, null);
       assert.equal(historyOnlySuggestion.suggested_projects[0]?.project_id, related.project_id);
+    } finally {
+      catalog.close();
+    }
+  });
+});
+
+test("F2 a Runtime inside a project's linked folder is offered that project by the folder, never by the project's name", async () => {
+  await withTemporaryDirectory(async (directory) => {
+    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: join(directory, "home", ".molis-work") });
+    try {
+      const link = (projectId: string, folder: string) => catalog.changeDirectories({ project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID,
+        change: { kind: "add", workspace_path: folder }, expected_revision: catalog.projectDirectories(projectId).revision });
+      const offered = (path: string, session = "f2-fresh") => {
+        const resolution = catalog.resolveRuntimeContext(workspaceContext("codex", session, path));
+        return { status: resolution.status, ids: resolution.suggested_projects.map(item => item.project_id), resolution };
+      };
+      const folders = { work: join(directory, "work"), other: join(directory, "other"), nested: join(directory, "work", "packages", "web"),
+        unlinked: join(directory, "work-notes") };
+      const deep = join(folders.work, "src", "deep"), insideNested = join(folders.nested, "src"), insideUnlinked = join(folders.unlinked, "work");
+      for (const folder of [folders.other, deep, insideNested, insideUnlinked]) await mkdir(folder, { recursive: true });
+      // Generic names that say nothing about where the work is.
+      const first = await catalog.createProject({ display_name: "Work", actor_id: LOCAL_PERSON_ACTOR_ID });
+      const second = await catalog.createProject({ display_name: "Work 2", actor_id: LOCAL_PERSON_ACTOR_ID });
+      link(first.project_id, folders.work);
+      link(second.project_id, folders.other);
+
+      // (a) a path below a linked folder picks that folder's project, with a reason that names the folder, not the project's name.
+      const below = offered(deep);
+      assert.deepEqual([below.status, below.ids], ["suggested", [first.project_id]]);
+      assert.deepEqual(below.resolution.suggested_projects[0]?.reasons, ["当前目录在这个项目关联的文件夹里"]);
+      assert.deepEqual(offered(folders.other).ids, [second.project_id]);
+      // (b) a renamed project is still found by its folder.
+      catalog.renameProject(first.project_id, "完全不同的名字", LOCAL_PERSON_ACTOR_ID);
+      assert.deepEqual(offered(deep).ids, [first.project_id]);
+      // (c) the deepest linked folder wins over the folder that holds it.
+      link(second.project_id, folders.nested);
+      assert.deepEqual(offered(insideNested).ids, [second.project_id]);
+      // (d) a folder linked to no project decides nothing, even when its name matches a project's: the Runtime's model gets every
+      // project and asks the person.
+      const undecided = offered(insideUnlinked);
+      assert.deepEqual([undecided.status, undecided.resolution.reason, undecided.ids], ["unbound", "unknown_context", []]);
+      assert.deepEqual(undecided.resolution.available_projects.map(item => item.project_id).sort(), [first.project_id, second.project_id].sort());
+    } finally {
+      catalog.close();
+    }
+  });
+});
+
+test("F2 Japanese project names: the linked folder decides, whatever the names or the folder's name say", async () => {
+  await withTemporaryDirectory(async (directory) => {
+    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: join(directory, "home", ".molis-work") });
+    try {
+      const accounting = await catalog.createProject({ display_name: "経理プロジェクト", actor_id: LOCAL_PERSON_ACTOR_ID });
+      const sales = await catalog.createProject({ display_name: "販売プロジェクト", actor_id: LOCAL_PERSON_ACTOR_ID });
+      // The person keeps the sales project's work in a folder named after accounting.
+      const linked = join(directory, "経理"), unlinked = join(directory, "経理プロジェクト");
+      await mkdir(join(linked, "月次"), { recursive: true });
+      await mkdir(unlinked, { recursive: true });
+      catalog.changeDirectories({ project_id: sales.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, change: { kind: "add", workspace_path: linked },
+        expected_revision: catalog.projectDirectories(sales.project_id).revision });
+      const at = (path: string) => catalog.resolveRuntimeContext(workspaceContext("codex", "jp-fresh", path));
+      assert.deepEqual(at(join(linked, "月次")).suggested_projects.map(item => item.project_id), [sales.project_id]);
+      const sameName = at(unlinked);
+      assert.deepEqual([sameName.status, sameName.suggested_projects], ["unbound", []]);
+      assert.ok(sameName.available_projects.some(item => item.project_id === accounting.project_id));
     } finally {
       catalog.close();
     }

@@ -1,7 +1,7 @@
 import type { ProjectRecord as MolisWorkProjectRecord, ProjectSelection as MolisWorkProjectSelection, ProjectsQueryApi } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { NormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext, RuntimeProjectSuggestionClue, MolisWorkProjectSuggestion, MolisWorkRuntimeContextResolution, RuntimeContextBindingRecord as MolisWorkRuntimeContextBinding } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import type { NormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext, MolisWorkProjectSuggestion, MolisWorkRuntimeContextResolution, RuntimeContextBindingRecord as MolisWorkRuntimeContextBinding } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { RuntimeContextBindingRepository } from "./context-bindings.js";
-import { normalizeRuntimeProjectSuggestionClues, scoreProjectSuggestion } from "./project-suggestions.js";
+import { projectsOfNearestLinkedFolder } from "./project-suggestions.js";
 
 /** Resolve confirmed Session and workspace facts before offering non-authoritative suggestions. Never writes a binding. */
 export class RuntimeProjectResolution {
@@ -9,10 +9,7 @@ export class RuntimeProjectResolution {
     private readonly projects: Pick<ProjectsQueryApi, "getProject" | "listProjects" | "selections" | "workspaceIdAt" | "workspaceProjectSelections">,
     private readonly workContexts: Pick<RuntimeContextBindingRepository, "find" | "findWorkspaceDefault" | "rejectedProjectIds" | "hasUnboundEvent" | "confirmedProjectIdsForOtherSessions">,
   ) {}
-resolveRuntimeContext(
-    normalized: NormalizedRuntimeWorkContext,
-    suggestionClues: readonly RuntimeProjectSuggestionClue[] = [],
-  ): MolisWorkRuntimeContextResolution {
+resolveRuntimeContext(normalized: NormalizedRuntimeWorkContext): MolisWorkRuntimeContextResolution {
     const availableProjects = this.projectSelections();
     if (!normalized.stable_work_context_id && !normalized.workspace) {
       return unboundResolution(normalized, "missing_stable_context", availableProjects);
@@ -29,10 +26,11 @@ resolveRuntimeContext(
     if (workspaceSuggestions.length > 0) {
       return suggestedResolution(normalized, workspaceSuggestions, availableProjects);
     }
-    const suggestedProjects = this.runtimeContextSuggestions(normalized, suggestionClues);
+    const suggestedProjects = this.runtimeContextSuggestions(normalized);
     if (suggestedProjects.length > 0) {
       return suggestedResolution(normalized, suggestedProjects, availableProjects);
     }
+    // Nothing structural decides: the Runtime's own model gets every project and asks the person, or picks one through the bind tool.
     return unboundResolution(normalized, "unknown_context", availableProjects);
   }
 
@@ -43,52 +41,29 @@ private projectSelections(): MolisWorkProjectSelection[] {
 private workspaceMemberSuggestions(
     workspace: NormalizedRuntimeWorkspaceContext | undefined,
   ): MolisWorkProjectSuggestion[] {
-    // The folder's row is found by its path (§3 「路径到行」); a path with no row is linked to no project.
-    const workspaceId = workspace ? this.projects.workspaceIdAt(workspace.canonical_path) : null;
-    if (!workspaceId) return [];
-    return this.projects.workspaceProjectSelections(workspaceId).map((project) => ({
+    // A folder's row is found by its path (§3 「路径到行」), and a path inside a linked folder belongs to that folder's projects.
+    const linked = workspace ? projectsOfNearestLinkedFolder(workspace.canonical_path, this.projects) : null;
+    if (!linked) return [];
+    const reason = linked.exact ? "这个项目已经与当前目录精确关联" : "当前目录在这个项目关联的文件夹里";
+    return linked.projects.map((project) => ({
       project_id: project.project_id,
       display_name: project.display_name,
-      reasons: ["这个项目已经与当前目录精确关联"],
+      reasons: [reason],
     }));
   }
 
+  /** The project this Runtime's other Sessions were last confirmed to: an exact id from the binding history, never a name match. */
 runtimeContextSuggestions(
     context: NormalizedRuntimeWorkContext,
-    clues: readonly RuntimeProjectSuggestionClue[],
     includeRejected = false,
   ): MolisWorkProjectSuggestion[] {
     if (!context.stable_work_context_id) return [];
     // An explicit unbind means “stop using Molis Work in this current Session”.
     // Do not immediately turn a prior Session's history into another prompt.
     if (this.hasRuntimeContextUnboundEvent(context)) return [];
-    const normalizedClues = normalizeRuntimeProjectSuggestionClues(clues);
-    const recentProjectId = this.latestConfirmedProjectIdForOtherSession(context);
-    if (recentProjectId && !normalizedClues.some(
-      (clue) => clue.kind === "recent_project" && clue.value === recentProjectId,
-    )) {
-      normalizedClues.push({ kind: "recent_project", value: recentProjectId });
-    }
-    if (normalizedClues.length === 0) return [];
-    const rejectedProjectIds = includeRejected ? new Set<string>() : this.rejectedSuggestionProjectIds(context);
-    return this.projects.listProjects()
-      .map((project, index) => {
-        const match = scoreProjectSuggestion(project, normalizedClues);
-        return match
-          ? {
-              project_id: project.project_id,
-              display_name: project.display_name,
-              reasons: match.reasons,
-              score: match.score,
-              index,
-            }
-          : null;
-      })
-      .filter((suggestion): suggestion is MolisWorkProjectSuggestion & { score: number; index: number } =>
-        suggestion !== null && !rejectedProjectIds.has(suggestion.project_id),
-      )
-      .sort((left, right) => right.score - left.score || left.index - right.index)
-      .map(({ project_id, display_name, reasons }) => ({ project_id, display_name, reasons }));
+    const recent = this.latestConfirmedProjectForOtherSession(context);
+    if (!recent || (!includeRejected && this.rejectedSuggestionProjectIds(context).has(recent.project_id))) return [];
+    return [{ project_id: recent.project_id, display_name: recent.display_name, reasons: ["这个 Runtime 的其他会话最近确认过这个项目"] }];
   }
 
 private rejectedSuggestionProjectIds(context: NormalizedRuntimeWorkContext): Set<string> {
@@ -101,14 +76,15 @@ private hasRuntimeContextUnboundEvent(context: NormalizedRuntimeWorkContext): bo
     return this.workContexts.hasUnboundEvent(context.runtime_id, context.stable_work_context_id);
   }
 
-private latestConfirmedProjectIdForOtherSession(context: NormalizedRuntimeWorkContext): string | null {
+private latestConfirmedProjectForOtherSession(context: NormalizedRuntimeWorkContext): MolisWorkProjectRecord | null {
     if (!context.stable_work_context_id) return null;
     const projectIds = this.workContexts.confirmedProjectIdsForOtherSessions(
       context.runtime_id,
       context.stable_work_context_id,
     );
-    const currentProjectIds = new Set(this.projects.listProjects().map((project) => project.project_id));
-    return projectIds.find((projectId) => currentProjectIds.has(projectId)) ?? null;
+    const currentProjects = new Map(this.projects.listProjects().map((project) => [project.project_id, project]));
+    const projectId = projectIds.find((id) => currentProjects.has(id));
+    return projectId ? currentProjects.get(projectId)! : null;
   }
 
   private findWorkspaceDefaultProject(context: NormalizedRuntimeWorkContext): MolisWorkProjectRecord | null {

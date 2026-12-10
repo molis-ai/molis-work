@@ -3,7 +3,6 @@ import { isAbsolute } from "node:path";
 import type { McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
 import type { MolisWorkRuntimeContextHost, MolisWorkRuntimeConnection } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { RuntimeProjectSuggestionClue } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 
 export type ContextCacheUpdate = { kind: "none" } | { kind: "clear"; clearRefresh: boolean }
   | { kind: "accept"; connection: MolisWorkRuntimeConnection | null };
@@ -24,7 +23,7 @@ export function runtimeHostMetadata(host: MolisWorkRuntimeContextHost): RuntimeH
 }
 
 export function readContextMetadata(value: unknown, homeDirectory: string): MolisWorkRuntimeContextHost {
-  const host = closedRecord(value, ["runtimeContext", "webBaseUrl", "molisWorkSessionId", "nativeRuntimeSessionId", "hostWorkContextId", "projectSuggestionClues", "panelId"]);
+  const host = closedRecord(value, ["runtimeContext", "webBaseUrl", "molisWorkSessionId", "nativeRuntimeSessionId", "hostWorkContextId", "panelId"]);
   const context = closedRecord(host.runtimeContext, ["runtime_id", "stable_work_context_id", "host_declares_stable", "workspace"]);
   if (!text(context.runtime_id) || !(context.stable_work_context_id === null || text(context.stable_work_context_id))
     || typeof context.host_declares_stable !== "boolean") throw invalid();
@@ -39,11 +38,6 @@ export function readContextMetadata(value: unknown, homeDirectory: string): Moli
     workspace = { canonical_path: supplied.canonical_path, realpath_verified: supplied.realpath_verified };
   }
   for (const key of ["webBaseUrl", "molisWorkSessionId", "nativeRuntimeSessionId", "hostWorkContextId", "panelId"]) if (!optionalText(host[key])) throw invalid();
-  let clues: RuntimeProjectSuggestionClue[] | undefined;
-  if (host.projectSuggestionClues !== undefined) {
-    if (!Array.isArray(host.projectSuggestionClues) || host.projectSuggestionClues.length > 64) throw invalid();
-    clues = host.projectSuggestionClues.map(readClue);
-  }
   return { homeDirectory, runtimeContext: { runtime_id: context.runtime_id, stable_work_context_id: context.stable_work_context_id,
     host_declares_stable: context.host_declares_stable, ...(workspace ? { workspace } : {}) },
     ...(host.webBaseUrl ? { webBaseUrl: host.webBaseUrl as string } : {}),
@@ -51,18 +45,7 @@ export function readContextMetadata(value: unknown, homeDirectory: string): Moli
     nativeRuntimeSessionId: host.nativeRuntimeSessionId as string | null | undefined,
     hostWorkContextId: host.hostWorkContextId as string | null | undefined,
     panelId: host.panelId as string | null | undefined,
-    ...(clues ? { projectSuggestionClues: clues } : {}),
   };
-}
-
-function readClue(value: unknown): RuntimeProjectSuggestionClue {
-  const clue = closedRecord(value, ["kind", "value"]);
-  if (!text(clue.value)) throw invalid();
-  switch (clue.kind) {
-    case "workspace": case "path": case "directory": case "repository": case "session_title": case "runtime": case "recent_project": case "project_name":
-      return { kind: clue.kind, value: clue.value };
-    default: throw invalid();
-  }
 }
 
 export function readProtocolContext(value: unknown): McpToolCallContext {
@@ -80,7 +63,5 @@ export function frozenRuntimeHost(value: MolisWorkRuntimeContextHost): MolisWork
   const host = structuredClone(value);
   if (host.runtimeContext.workspace) Object.freeze(host.runtimeContext.workspace);
   Object.freeze(host.runtimeContext);
-  host.projectSuggestionClues?.forEach(Object.freeze);
-  if (host.projectSuggestionClues) Object.freeze(host.projectSuggestionClues);
   return Object.freeze(host);
 }

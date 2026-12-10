@@ -73,14 +73,15 @@ test("RAC-1521 rejecting a candidate project is refused for a not-candidate and 
   await withCatalog(async (catalog) => {
     const alpha = await catalog.createProject({ display_name: "Alpha", actor_id: "owner" });
     const beta = await catalog.createProject({ display_name: "Beta", actor_id: "owner" });
-    const clues = [{ kind: "project_name" as const, value: "Alpha" }];
+    // Another Session of this Runtime was confirmed to Alpha, so a fresh Session is offered Alpha.
+    catalog.bindRuntimeContext({ context: session("reject-history"), project_id: alpha.project_id, actor_id: "runtime-codex" });
     const reject = (context: RuntimeWorkContext, projectId: string) => catalog.rejectRuntimeContextSuggestion({
-      context, project_id: projectId, actor_id: "runtime-codex", suggestion_clues: clues });
+      context, project_id: projectId, actor_id: "runtime-codex" });
     // (a) Beta is not one of this Session's candidates.
     assert.throws(() => reject(session("reject-open"), beta.project_id), refused("work.context.suggestion_not_available"));
-    // (b) control: Alpha is the candidate the clue names; rejecting it is a real decision.
+    // (b) control: Alpha is the candidate the history names; rejecting it is a real decision.
     assert.equal(reject(session("reject-open"), alpha.project_id).changed, true);
-    // (c) a Session already bound to Alpha cannot reject Alpha again, even though the clue matches it.
+    // (c) a Session already bound to Alpha cannot reject Alpha again, even though the history names it.
     catalog.bindRuntimeContext({ context: session("reject-bound"), project_id: alpha.project_id, actor_id: "runtime-codex" });
     assert.throws(() => reject(session("reject-bound"), alpha.project_id), refused("work.context.suggestion_not_available"));
     // (d) the refusal did not move the existing binding.

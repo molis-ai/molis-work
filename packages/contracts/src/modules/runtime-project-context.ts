@@ -1,5 +1,5 @@
 import type { ProjectSelection as MolisWorkProjectSelection } from "./projects.js";
-import type { RuntimeWorkContext, NormalizedRuntimeWorkContext, RuntimeProjectSuggestionClue } from "./private-work-context.js";
+import type { RuntimeWorkContext, NormalizedRuntimeWorkContext } from "./private-work-context.js";
 
 export type MolisWorkProjectBindingScope = "session" | "workspace_default";
 
@@ -57,8 +57,6 @@ export interface RejectRuntimeContextSuggestionInput {
   context: RuntimeWorkContext;
   project_id: string;
   actor_id: string;
-  /** Host-only ranking hints. The model never supplies them through MCP. */
-  suggestion_clues: readonly RuntimeProjectSuggestionClue[];
 }
 
 export interface MolisWorkRuntimeContextSuggestionRejectionResult {

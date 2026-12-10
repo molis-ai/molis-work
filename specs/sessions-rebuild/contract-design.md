@@ -858,7 +858,7 @@ export interface MolisWorkRuntimeContextUnbindResult {
 
 `identify` 同时给出工作树根的相对路径。会话目录每轮发现时重新认一次，已关联目录在目录表摘要变化时认一次，一个目录一次，都放 `session_directories`（`kind` 分会话目录与已关联目录）。worktree 已删时目录不存在，`identify` 返回空，走第 9 行；这只发生在读取范围是「所有目录」时，`linked_projects` 下它不在范围内（第 7.1 节）。
 
-单次历史选择、同名目录、相似标题、「只有一个候选」都不进这张表（需求 §1.3）。现役 MCP 的 `RuntimeProjectResolution` 用 `recent_project`、`session_title` 这类线索打分，这里不复用，它的结果只算建议。
+单次历史选择、同名目录、相似标题、「只有一个候选」都不进这张表（需求 §1.3）。现役 MCP 的 `RuntimeProjectResolution` 按关联文件夹与同一 Runtime 最近确认的项目给建议（F2 已删去按名字打分），这里不复用，它的结果只算建议。
 
 ### 8.3 合同形状
 

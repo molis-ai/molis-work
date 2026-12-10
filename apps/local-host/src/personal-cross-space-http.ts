@@ -3,6 +3,7 @@ import { capability, permissionScopeKey, type PermissionCaller, type PermissionS
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
+import { readErrorWord } from "./ui-error-words.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
 
@@ -91,35 +92,35 @@ export async function updatePersonalCrossSpaceSettings(
 
   let desiredEnabled: boolean | undefined;
   if (body.enabled !== undefined) {
-    if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "跨空间总开关必须是布尔值");
+    if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "enabled must be a boolean", { text_key: "common.error.invalid" });
     desiredEnabled = body.enabled;
   }
   let desiredAllProjects: boolean | undefined;
   if (body.all_projects !== undefined) {
-    if (typeof body.all_projects !== "boolean") throw new ActionError("actions.input_invalid", "全部项目开关必须是布尔值");
+    if (typeof body.all_projects !== "boolean") throw new ActionError("actions.input_invalid", "all_projects must be a boolean", { text_key: "common.error.invalid" });
     desiredAllProjects = body.all_projects;
   }
   let desiredProjects: Set<string> | undefined;
   if (body.project_ids !== undefined) {
     if (!Array.isArray(body.project_ids) || body.project_ids.some(id => typeof id !== "string" || !id.trim())) {
-      throw new ActionError("actions.input_invalid", "允许使用的空间列表必须是项目 ID 数组");
+      throw new ActionError("actions.input_invalid", "project_ids must be an array of project ids", { text_key: "common.error.invalid" });
     }
     desiredProjects = new Set<string>();
     for (const raw of body.project_ids as string[]) {
       const id = raw.trim();
-      if (id === PERSONAL_SPACE_PROJECT_ID || id === "all") throw new ActionError("actions.input_invalid", "不能在项目列表里传入保留空间标识");
-      if (!knownIds.has(id)) throw new ActionError("actions.missing", "找不到要允许跨空间使用的项目");
+      if (id === PERSONAL_SPACE_PROJECT_ID || id === "all") throw new ActionError("actions.input_invalid", "project_ids must not name a reserved space id", { text_key: "common.error.invalid" });
+      if (!knownIds.has(id)) throw new ActionError("actions.missing", "project to allow across spaces was not found", { text_key: "common.error.not-found" });
       desiredProjects.add(id);
     }
   }
   let singleToggle: { readonly id: string; readonly enabled: boolean } | undefined;
   if (body.project_id !== undefined || body.project_enabled !== undefined) {
     if (typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.project_enabled !== "boolean") {
-      throw new ActionError("actions.input_invalid", "单个空间切换需要项目 ID 与布尔开关");
+      throw new ActionError("actions.input_invalid", "a single toggle needs project_id and a boolean project_enabled", { text_key: "common.error.invalid" });
     }
     const id = body.project_id.trim();
-    if (id === PERSONAL_SPACE_PROJECT_ID || id === "all") throw new ActionError("actions.input_invalid", "不能切换保留空间标识");
-    if (body.project_enabled && !knownIds.has(id)) throw new ActionError("actions.missing", "找不到要允许跨空间使用的项目");
+    if (id === PERSONAL_SPACE_PROJECT_ID || id === "all") throw new ActionError("actions.input_invalid", "project_id must not name a reserved space id", { text_key: "common.error.invalid" });
+    if (body.project_enabled && !knownIds.has(id)) throw new ActionError("actions.missing", "project to allow across spaces was not found", { text_key: "common.error.not-found" });
     singleToggle = { id, enabled: body.project_enabled };
   }
 
@@ -161,11 +162,11 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
   try {
     control.assertCurrent();
     if (pluginPageRequest(request) || !webManagementAuthenticated(request)) {
-      throw new ActionError("actions.forbidden", "只有本人在个人空间配置中能查看或更改跨空间使用设置");
+      throw new ActionError("actions.forbidden", "only the person, in the personal space settings, may read or change cross-space use", { text_key: "common.error.forbidden" });
     }
     const service = host.permissions?.service;
     const home = serverOptions.homeDirectory;
-    if (!service || !home) throw new ActionError("actions.service_unavailable", "个人空间跨空间设置暂时不可用");
+    if (!service || !home) throw new ActionError("actions.service_unavailable", "personal cross-space settings are unavailable", { text_key: "common.error.unavailable" });
     const partitions = await context.composition.withCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
     if (request.method === "GET") {
       const state = await readPersonalCrossSpaceSettings(service, partitions);
@@ -181,7 +182,7 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
       sendLocalWebJson(response, 200, state);
       return true;
     }
-    sendLocalWebJson(response, 405, { error: "不支持此方法" });
+    sendLocalWebJson(response, 405, { error: readErrorWord("common.error.method-not-allowed") });
   } catch (error) {
     if (!response.destroyed) respondLocalWebRefusal({ respond: (status, body) => sendLocalWebJson(response, status, body) }, error);
   }

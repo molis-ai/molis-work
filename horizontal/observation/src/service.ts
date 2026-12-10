@@ -9,7 +9,7 @@ import { handleHoldsList, handleHoldsPut, handleHoldsRelease } from "./holds.js"
 import type { ObservationKeys } from "./keys.js";
 import type { PluginPurge } from "./lifecycle.js";
 import { handleCleanupApply, handleCleanupPreview, handleSettingsGet, handleSettingsSet, handleSpaceGet } from "./management-actions.js";
-import { handleCoverageGet, handleEvidenceGet, handleRecordsQuery } from "./read-actions.js";
+import { handleCoverageGet, handleEvidenceGet, handleEvidenceList, handleRecordsQuery } from "./read-actions.js";
 import { handleReport } from "./report.js";
 import { factOwned, pendingRecord, type ObservationEnvironment, type Origin } from "./records.js";
 import { ObservationWriter } from "./writer.js";
@@ -90,6 +90,7 @@ export class ObservationLayer {
       this.reportAction(shellEntry),
       defineAction(observationActions.recordsQuery, (caller, input) => handleRecordsQuery(deps, caller, input)),
       defineAction(observationActions.evidenceGet, (caller, input) => handleEvidenceGet(deps, caller, input)),
+      defineAction(observationActions.evidenceList, (caller, input) => handleEvidenceList(deps, caller, input)),
       defineAction(observationActions.coverageGet, (caller, input) => handleCoverageGet(deps, caller, input)),
       defineAction(observationActions.settingsGet, (caller) => handleSettingsGet(deps, caller)),
       defineAction(observationActions.settingsSet, (caller, input) => handleSettingsSet(deps, caller, input)),

@@ -155,7 +155,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   t.after(() => library.close());
   library.db.exec("CREATE TRIGGER refuse_inbox_write AFTER INSERT ON attention_dispositions BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END");
   try {
-    await assert.rejects(actions.invoke(caller, inboxActions.setStatus, { entry_key: entryKey, status: "done" }));
+    await assert.rejects(actions.invoke(caller, inboxActions.setStatus, { entry_key: entryKey, status: "done" }), { code: "ERR_SQLITE_ERROR", message: "fixture rollback" });
     assert.equal((await inbox.invoke(inboxActions.list, {})).items[0]!.status, "open");
     assert.deepEqual(inboxChanges(), [], "the rejected SQLite statement rolls back without invalidating the page or any aggregate");
   } finally { library.db.exec("DROP TRIGGER refuse_inbox_write"); }

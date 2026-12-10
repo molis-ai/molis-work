@@ -55,7 +55,7 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
         assert.equal(position.configuration_availability.available, true); assert.equal(position.availability.available, false);
         await assert.rejects(host.actionClient(reference).invoke(noInbox, functionContextActions.configure, request), { code: "actions.forbidden" });
       }
-      await assert.rejects(host.actionClient(reference).invoke({ ...caller, permissions: ["functions:manage"] }, functionContextActions.configure, request));
+      await assert.rejects(host.actionClient(reference).invoke({ ...caller, permissions: ["functions:manage"] }, functionContextActions.configure, request), { code: "actions.binding_missing" });
       await assert.rejects(actions.invoke(functionContextActions.configure, { ...request, provider_id: "replacement" }), { code: "actions.binding_missing" });
       await actions.invoke(functionContextActions.configure, request);
       target = await readTarget();

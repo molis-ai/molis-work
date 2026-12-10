@@ -143,6 +143,13 @@ test("W2-18-DELEGATION-PLACED-03: ending a step only while it is ready leaves on
   assert.equal((await w.ended(round.ref)).phase, "completed");
 });
 
+test("a work's step is named by the work's whole title, however long (decision 91)", { timeout: 60_000 }, async t => {
+  const w = await world(t, () => []);
+  const title = "整理本季度的客户反馈🟢\n" + "并按主题分组 ".repeat(9_000);
+  const { taskboard_id } = await w.works.open({ session_id: w.part.session_id, title });
+  assert.equal((await w.works.read(taskboard_id)).find(node => node.node_id === "work")?.title, title);
+});
+
 test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes its step back, and the work waits again for what it waited for", { timeout: 60_000 }, async t => {
   let go!: PromiseWithResolvers<void>, holding!: PromiseWithResolvers<void>;
   const w = await world(t, hold => {

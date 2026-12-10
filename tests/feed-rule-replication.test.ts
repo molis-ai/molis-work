@@ -43,7 +43,7 @@ test("Feed rejects foreign or malformed envelopes and preserves an active local 
     b.replica.receive({ ...mutation, value: bad, revision: 1 });
     assert.equal(b.replica.conflicts().length, 1);
     assert.equal((b.db.prepare("SELECT COUNT(*) AS n FROM feed_out_rules").get() as { n: number } | undefined)?.n, 0);
-    assert.throws(() => b.replica.resolve(mutation.key, "remote"));
+    assert.throws(() => b.replica.resolve(mutation.key, "remote"), { code: "feed.sync_invalid" });
 
     const c = fixture();
     try {
@@ -54,7 +54,7 @@ test("Feed rejects foreign or malformed envelopes and preserves an active local 
       c.replica.receive({ ...mutation, revision: 1 });
       assert.equal(c.replica.conflicts().length, 1);
       assert.equal(c.rules.get(projectId, rule.rule_id).name, "本机活跃规则");
-      assert.throws(() => c.replica.resolve(mutation.key, "remote"));
+      assert.throws(() => c.replica.resolve(mutation.key, "remote"), { code: "feed.sync_busy" });
     } finally { c.close(); }
   } finally { a.close(); b.close(); }
 });

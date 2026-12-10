@@ -19,11 +19,14 @@ test("VUX-05: the tooltip shows a cut name, a clamped summary and the cut text u
     await pause(100);
   };
   const centre = (selector: string) => evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${selector}').getBoundingClientRect(); return { x: box.x + 20, y: box.y + box.height / 2 }; })()`);
+  /** The tooltip's text once it reads `expected`, or what it reads when `within` ms passed waiting for that (for the assertion to name). */
+  const tipBecomes = (expected: string | null, within = 5000) => evaluate<string | null>(`new Promise((resolve) => { const deadline = Date.now() + ${within};
+    const check = () => { const tip = ${TIP}; if (tip === ${JSON.stringify(expected)} || Date.now() >= deadline) resolve(tip); else setTimeout(check, 16); }; check(); })`);
+  /** Moves the pointer off whatever it rests on (the tooltip shown for it goes), then onto the selector. */
   const hover = async (selector: string) => {
     await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: 600, y: 700 }, sessionId);
-    await pause(700);
+    assert.equal(await tipBecomes(null), null, "the pointer moving off puts the tooltip away");
     await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...await centre(selector) }, sessionId);
-    await pause(700);
   };
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await command("Page.bringToFront", {}, sessionId);
@@ -41,7 +44,7 @@ test("VUX-05: the tooltip shows a cut name, a clamped summary and the cut text u
     document.body.append(box); })()`);
 
   await hover("#name");
-  assert.equal(await evaluate<string | null>(TIP), long, "a pointer's rest on a cut name shows it whole");
+  assert.equal(await tipBecomes(long), long, "a pointer's rest on a cut name shows it whole");
   assert.deepEqual(await evaluate("[document.querySelector('#name').hasAttribute('title'), document.querySelector('.craft-tip').hasAttribute('data-cut')]"), [false, true], "its native title is held back while it shows; a cut text may wrap");
   // Before, any scroll on the page put it away, so a cut name could not be read while a conversation or a log elsewhere
   // followed its output (the board's following specimen hid every tip near it).
@@ -50,14 +53,16 @@ test("VUX-05: the tooltip shows a cut name, a clamped summary and the cut text u
   await evaluate("document.querySelector('#box').scrollTop += 1"); await pause(100);
   assert.equal(await evaluate<string | null>(TIP), null, "a scroll that moves the name puts it away");
   await hover("#name");
-  assert.equal(await evaluate<string | null>(TIP), long);
+  assert.equal(await tipBecomes(long), long);
   await hover("#path");
-  assert.equal(await evaluate<string | null>(TIP), "/某个/很深的/目录/里面/的/文件.md", "a second cut text in the row is the one under the pointer");
+  assert.equal(await tipBecomes("/某个/很深的/目录/里面/的/文件.md"), "/某个/很深的/目录/里面/的/文件.md", "a second cut text in the row is the one under the pointer");
   await hover("#act");
-  assert.equal(await evaluate<string | null>(TIP), long, "a button in a row whose name is cut shows the row's name");
+  assert.equal(await tipBecomes(long), long, "a button in a row whose name is cut shows the row's name");
   await hover("#card");
-  assert.equal(await evaluate<string | null>(TIP), summary, "a clamped summary is shown whole");
+  assert.equal(await tipBecomes(summary), summary, "a clamped summary is shown whole");
   await hover("#whole");
+  // Nothing can signal that no tooltip is coming: the rest (420 ms in tip.ts) is waited out on the clock.
+  await pause(700);
   assert.equal(await evaluate<string | null>(TIP), null, "a text that fits gets no tooltip");
   assert.equal(await evaluate("document.querySelector('#name').getAttribute('title')"), "旧提示", "the title comes back when the tooltip goes");
 
@@ -81,8 +86,7 @@ test("VUX-05: the tooltip shows a cut name, a clamped summary and the cut text u
   await tap(700);
   await pause(300);
   assert.equal(await evaluate<string | null>(TIP), "/某个/很深的/目录/里面/的/文件.md", "a press and hold shows the cut text under the finger, and it stays a moment after the finger lifts");
-  await pause(1600);
-  assert.equal(await evaluate<string | null>(TIP), null, "and then goes");
+  assert.equal(await tipBecomes(null, 1600), null, "and then goes");
   await command("Input.synthesizeScrollGesture", { ...finger, yDistance: -60, speed: 120, gestureSourceType: "touch" }, sessionId, 10_000);
   await pause(300);
   assert.equal(await evaluate<string | null>(TIP), null, "a finger that moves is scrolling, not holding");

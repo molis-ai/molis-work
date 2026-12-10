@@ -572,15 +572,16 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.deepEqual(deliveredUndoTitles(), Array.from({ length: 300 }, (_, idx) => `${longUndoTitle}-${idx}`));
     assert.ok(store.undos("web-user", workC.work_id).every(u => u.told));
 
-    // Case D (U-LIM): a text past one material's bound sent straight to the Send entry keeps the one rule every way in keeps:
-    // its beginning, and a title that says so.
+    // Case D (U-LIM, decision 91): a text past one material's bound sent straight to the Send entry is kept and given to the round
+    // whole, in parts, under the title it came with.
     const { material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
+    const longText = "长🟢\n".repeat(Math.ceil((one + 10) / 4));
     const sentD = await service.send({ text: "看这一段", request_id: "overflow-one-1",
-      materials: [{ material_id: "d1", kind: "text", title: "长文", explicit: true, text: "长".repeat(one + 10) }] }, {});
+      materials: [{ material_id: "d1", kind: "text", title: "长文", explicit: true, text: longText }] }, {});
     await until(async () => (await service.read(sentD.work.work_id)).work.state === "completed", "case D");
     const [kept] = store.rounds(sentD.work.work_id)[0]!.materials;
-    assert.equal(kept!.text!.length, one, "the text is cut to one material's bound");
-    assert.ok(kept!.title !== "长文" && kept!.title.includes("长文"), "its title says only the beginning came along");
+    assert.deepEqual([kept!.title, kept!.text], ["长文", longText]);
+    assert.ok(joinedParts("material-d1").endsWith("\n\n" + longText), "the round gets it whole");
 
     // Case E: these chosen methods span more than 30 parts. Each distinct body reaches the original round whole.
     const chosen = manyMethods.slice(0, 16).map(({ ref }, i) => ({ material_id: `e${i}`, kind: "method" as const, title: "方法", explicit: true,

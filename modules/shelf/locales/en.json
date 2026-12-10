@@ -289,7 +289,7 @@
     "shelf.settings.accessibility-off": "Accessibility: not granted yet. macOS asks the first time you add front-app files.",
     "shelf.settings.accessibility-on": "Accessibility: granted.",
     "shelf.settings.browsers-found": "Browsers: ",
-    "shelf.settings.browsers-none": "No Safari, Chrome, or Edge found.",
+    "shelf.settings.browsers-none": "No supported browser found.",
     "shelf.settings.clipboard-blocked": "Clipboard: this Mac does not let a background app read the clipboard. Open the Shelf panel and press ⌘V to shelve what you copied.",
     "shelf.settings.hotkey-occupied": "This shortcut is already in use.",
     "shelf.settings.hotkey-recording": "Press…",

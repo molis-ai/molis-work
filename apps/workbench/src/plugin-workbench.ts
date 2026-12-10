@@ -79,7 +79,7 @@ export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[]
     .map(pack => ({ ...pack, plugin_uuid: owners.get(pack.project_plugin_id)!.plugin_uuid, contributions: pack.contributions.map(contribution => {
       // The platform fills the owner from the Manifest; a contribution that writes one is refused, as the Runtime and `ui:register` refuse it, never overwritten.
       if (declaresOwner(contribution.descriptor)) {
-        throw new Error(`${pack.project_plugin_id} 的贡献 ${contribution.descriptor.contribution_id} 自己写了插件身份；插件身份由平台按 Manifest 填写，请删掉 plugin_id`);
+        throw new Error(`${pack.project_plugin_id}: contribution ${contribution.descriptor.contribution_id} names its own plugin_id; the platform fills it from the Manifest, so remove plugin_id`);
       }
       const manifest = owners.get(pack.project_plugin_id)!;
       const owned = ownedContribution(contribution, manifest.plugin_uuid);

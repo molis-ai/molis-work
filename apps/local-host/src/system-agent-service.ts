@@ -6,7 +6,7 @@ import { prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-h
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";
-import { hostQuestionTypes, hostReferenceKinds } from "./agent-question-surfaces.js";
+import { QUESTION_CARD_TYPES, hostReferenceKinds } from "./agent-question-surfaces.js";
 import { referenceKindsPort } from "./agent-reference-kinds.js";
 import { createAgentConnectorPorts } from "./agent-connector-ports.js";
 import { openConfiguredModels } from "./configured-models.js";
@@ -79,7 +79,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
           install_id: owner.install_id, ...(call_id ? { call_id } : {}) }),
         storageOwner,
         // The question types every surface that shows a run's questions can draw (specs/ai-interaction-experience D8).
-        questionTypes: hostQuestionTypes(),
+        questionTypes: QUESTION_CARD_TYPES,
         // The kinds a reference question may ask for, so the model names one the person can find (T2, AC-28-1).
         referenceKinds: hostReferenceKinds(),
         // Each round's own: the kinds of the plugins installed and shown in its project, external ones too (BL-152).
@@ -104,11 +104,13 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
           return service;
         })(),
         boardPermission: hostBoardPermission(localHost.permissions?.service),
-        resolveCredential: ref => models(store => {
-          const provider = store?.list().find(entry => entry.credential_ref === ref);
-          if (provider) return store!.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null;
-          return connectors.resolveMcpCredential(ref);
-        }),
+        resolveCredential: (ref, channel) => {
+          if (channel === "mcp") return connectors.resolveMcpCredential(ref);
+          return models(store => {
+            const provider = store?.list().find(entry => entry.credential_ref === ref);
+            return provider ? store?.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null : null;
+          });
+        },
       },
     });
     // Memory lives in this runtime: the platform memory is registered with it (specs/archive/memory-system §5.2).

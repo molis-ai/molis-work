@@ -129,7 +129,7 @@ test("LH4D: a browser whose DevTools connection or first command fails is stoppe
     await mkdir(home);
     await writeFile(executable, `#!${process.execPath}\nprocess.stderr.write(${JSON.stringify(`DevTools listening on ${endpoint}\n`)});\nsetInterval(() => {}, 60000);\n`, { mode: 0o700 });
     const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: executable, name }) });
-    await assert.rejects(host.browser());
+    await assert.rejects(host.browser(), name === "unreachable" ? { code: "ECONNREFUSED" } : { name: "CdpError", message: "refused" });
     const pid = Number(readFileSync(join(home, "browser", "browser.pid"), "utf8"));
     assert.ok(Number.isInteger(pid) && pid > 1, name); started.push(pid);
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, `${name}: the started browser is gone before the failure is reported`);

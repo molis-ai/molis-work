@@ -20,7 +20,7 @@
 | [src/records.ts](src/records.ts) | 从可信上下文拼一条记录：主人、入口、来源类别、脱敏明细 |
 | [src/exit.ts](src/exit.ts) | 动作调用记什么（设计 §7 的出口表） |
 | [src/report.ts](src/report.ts) | `observation.report`：上报方、前缀、单次与每天限额、暂停短路 |
-| [src/read-actions.ts](src/read-actions.ts) | `observation.records.query`、`evidence.get`、`coverage.get`：查询、增量游标、证据解封、对象可解析性核对 |
+| [src/read-actions.ts](src/read-actions.ts) | `observation.records.query`、`evidence.get`、`evidence.list`、`coverage.get`：查询、增量游标、证据解封、对象可解析性核对 |
 | [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set`、`space.get`、`cleanup.preview/apply`：暂停／恢复、用途开关、保留期限与手动清理 |
 | [src/holds.ts](src/holds.ts) | `observation.holds.put/release/list`：评测样本留存登记、释放、列表与有效留存记录计算 |
 | [src/access.ts](src/access.ts) | 本人校验、用途开关即时拦截（`use_disabled`）与跨项目读取边界（S-observation-records） |
@@ -53,7 +53,7 @@ node scripts/run-tests.mjs tests/observation-layer.test.ts
 
 ## 开发要求
 
-- 负责：工作记录、证据快照、覆盖登记与缺口、上报动作 `observation.report`、历史查询与证据读取动作（`records.query`、`evidence.get`、`coverage.get`）、记录管理与清理动作（`settings.get/set`、`space.get`、`cleanup.preview/apply`）、评测样本留存动作（`holds.put/release/list`）、用途开关、暂停／恢复、自动与手动清理（留存豁免）、空间占用与容量提醒、来源范围、删项目与清除插件数据时的清理。
+- 负责：工作记录、证据快照、覆盖登记与缺口、上报动作 `observation.report`、历史查询与证据读取动作（`records.query`、`evidence.get`、`evidence.list`、`coverage.get`）、记录管理与清理动作（`settings.get/set`、`space.get`、`cleanup.preview/apply`）、评测样本留存动作（`holds.put/release/list`）、用途开关、暂停／恢复、自动与手动清理（留存豁免）、空间占用与容量提醒、来源范围、删项目与清除插件数据时的清理。
 - 不负责：任何业务事实（各主人自己的）；评测样本期望、判分与对比运行（归 `horizontal/evaluation`）。
 - 公开入口：`@molis-ai/molis-work-service-observation`（`src/index.ts`）；合同 `@molis-ai/molis-work-contracts/services/observation`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只用 `defineAction`、`redactSecrets`）、`@molis-ai/molis-work-storage`（建库与本机正文保护）。依赖方向只向下：不 import `apps/`、任何插件包或另一个横向服务的实现；宿主只装配本包。

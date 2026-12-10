@@ -7,7 +7,8 @@
 ### 它拥有什么
 
 - **单一 Prologue 适配边界**：全仓只有本包（[src/adapters/prologue.ts](src/adapters/prologue.ts) 与 `src/adapters/*`）对接 `@prologue/sdk`；其他任何包（`contracts`、`plugin-sdk`、`local-host`、`workbench`、插件）不得导入 `@prologue/sdk`。Node 适配器要求绝对路径 `storageRoot`，经 Storage 独占写锁获取或借用当前 Home 的唯一执行所有权，冲突明确报 `agent.storage_busy`。
-- **Run 终态与能力矩阵**：通过 `@molis-ai/molis-work-contracts/services/agent-host` 的 `isTerminalAgentPhase` 与 `isTerminalOrReconcilingAgentPhase` 判定终态（`reconcile-required` 表示存在已派出且回执真未知的外部写副作用，需本人核销后才继续）。能力矩阵由适配器如实申报，不支持的能力返回真实 `unsupported`，不伪装或静默降级。
+- **Run 终态与能力矩阵**：通过 `@molis-ai/molis-work-contracts/services/agent-host` 的 `isTerminalAgentPhase` 与 `isTerminalOrReconcilingAgentPhase` 判定终态（`reconcile-required` 表示存在已派出且回执真未知的外部写副作用，需本人核销后才继续）。能力矩阵由适配器如实申报，不支持的能力返回真实 `unsupported`，不伪装或静默降级。停止的种类走 `stop_category`（在拿到 SDK 事件或错误码的地方定下），`stop_reason` 只给人读；只有运行时只给了文字的原因才由 `classifyPrologueStopReason` 兜底识别（决定 90）。
+- **计划步骤的本人决定**：跳过、移出范围、重估点数、更新进度、核对完成与重新执行，由宿主记在本轮的 `step_facts` 里，指标与核销都从这份记录读；步骤回报里的文字只给人读，持有步骤的模型写什么都不会被当成本人决定（回报上的 `decision` 只由宿主标）。
 - **冻结启动授权（`AgentStartAuthority`）**：开轮前校验三项硬条件——角色在 Manifest 声明、角色所需工具在 [src/tool-catalog.ts](src/tool-catalog.ts)（`AGENT_TOOLS`）且 Runtime 真支持、目录经宿主 `realpath` 校验。目录遵循两层轻模型：`RunDirectories` 区分可读写与只读文件夹（只读目录拒写且禁启进程，`projects.directory_read_only`）；`AGENTS.md` 等仓库说明仅在默认工作目录或宿主工作树中可信。启动后冻结的 `call_id`、`reply_language`、角色权限与工具集只取自宿主签发，绝不读业务请求体；若 Runtime 返回扩权角色立即取消该 Run。
 - **单一审查队列与一次性批准**：[src/reviews.ts](src/reviews.ts) 拥有 `AgentReviewQueue`，构造期强制注入 `UnifiedPermissionService`（`AgentHost` 与 `createPrologueNodeAdapter` / `createPrologueDelegations` 同样强依赖 UPS，零私建内存回退）。**批准刻意不是插件可调动作**——仅用户在宿主审查面可作决定，每次批准仅消费一次，不设人工审批倒计时 TTL；拒绝、取消、停用或卸载立即撤回对应待审卡并释放执行回调（`C-09`）。已派出的外部动作结果未知时进入对账态，绝不自动重放（`C-08`）。
 
@@ -30,6 +31,7 @@
 
 ### 外部 MCP 工具按服务标注裁决
 
+- 模型和 MCP 分别从各自的账号解析原始 Work 凭据引用。交给 Prologue 的凭据按用途标为 `model:` 或 `mcp:`，同一通道内才会复用同一引用的交接结果。
 - 透传外部 MCP 服务的 `readOnlyHint` 与 `destructiveHint` 标注：显式 `readOnlyHint: true` 的工具归为只读可直接调用；标为破坏性或未标注的工具调用前先问本人，**严禁按工具名关键词（如 `get_` / `delete_`）猜测风险**。
 - MCP 工具调用在每次网络派发与结果交付前复核当前工作区授权、配置版本与 `assertCurrent` 闭包；目录查询不自动拉起断线连接。
 

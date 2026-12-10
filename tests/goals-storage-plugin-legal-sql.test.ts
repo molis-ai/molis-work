@@ -76,9 +76,9 @@ test("RAC-284 the statement check the modules run under refuses a statement on t
     new GoalsModule(db, store, {}).commands.createGoal("board-legal", goal("goal-kept"), { actor_id: "user-1", idempotency_key: "create-kept" });
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM goals").get() as { n: number }).n, 1, "Goals' own table is allowed");
     assert.ok(stats.checked >= 1);
-    assert.throws(() => db.prepare("SELECT COALESCE(MAX(seq), 0) AS cursor FROM events WHERE project_id = ?").get("board-legal"));
+    assert.throws(() => db.prepare("SELECT COALESCE(MAX(seq), 0) AS cursor FROM events WHERE project_id = ?").get("board-legal"), { code: "ERR_SQLITE_ERROR", errcode: 23 });
     assert.throws(() => db.prepare("INSERT INTO idempotency_records (project_id, actor_id, operation, idempotency_key, request_hash, outcome_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run("board-legal", "user-1", "op", "key", "hash", "{}", "2026-10-24T00:00:00.000Z"));
+      .run("board-legal", "user-1", "op", "key", "hash", "{}", "2026-10-24T00:00:00.000Z"), { code: "ERR_SQLITE_ERROR", errcode: 23 });
     assert.throws(() => db.prepare("SELECT * FROM context_edges").all(), Error, "platform technical table is refused");
     assert.throws(() => db.exec("DELETE FROM goals"), /exec is not a plugin statement/, "exec is not a plugin statement");
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM goals").get() as { n: number }).n, 1, "the refused exec ran nothing");

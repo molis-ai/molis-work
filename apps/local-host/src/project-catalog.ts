@@ -31,7 +31,7 @@ import { promises as fs, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { resolveConfiguredHome } from "./product-home.js";
 import { LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type {
   AddProjectPluginInput,
@@ -304,7 +304,6 @@ export class MolisWorkProjectCatalog {
         assertOwnedCatalog(storage, databasePath);
         assertCurrentCatalog(storage, databasePath);
         const ledger = createContextLedger(db, {
-          initializeSchema: false,
           authorize: (access) => access.scope.kind === "personal" && access.scope.id === "private-work-context",
         });
         return new MolisWorkProjectCatalog(storage, homeDirectory, ledger);
@@ -317,8 +316,8 @@ export class MolisWorkProjectCatalog {
           assertOwnedCatalog(storage, databasePath);
           assertCurrentCatalog(storage, databasePath);
         }
+        if (!initialized) createContextLedgerSchema(db);
         const ledger = createContextLedger(db, {
-          initializeSchema: !initialized,
           authorize: (access) => access.scope.kind === "personal" && access.scope.id === "private-work-context",
         });
         if (!initialized) {

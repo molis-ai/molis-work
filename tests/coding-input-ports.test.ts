@@ -8,7 +8,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { CODING_PLUGIN_ID, CODING_UI_CONTRIBUTION_ID, codingManifest, type CodingCharacterChoice, type CodingUiHostModel } from "@molis-ai/molis-work-plugin-coding";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -21,6 +21,8 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { fakeGoalDirectory, pluginActions } from "./fixtures/plugin-actions.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // Coding reads what it used to be handed by the Host through the platform instead (W5-01 C2; specs/coding-plugin §4 H): the models
 // from `services.model` (PG-047, V-13), the Goal titles from Goals' public read action (PG-091), the Characters from Characters' two
@@ -200,8 +202,11 @@ async function consumers() {
   const artifacts = new ArtifactsModule({ db: store.db, homeOwner: "owner", appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
+  // What a plugin may use of the platform services is the person's switch in the permission service (perm-11b).
+  const permissions = testPermissionService();
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", artifacts, processItems,
-    ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { owners: ISOLATED_OWNERS, actions });
+    ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { owners: ISOLATED_OWNERS, actions,
+    servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) });
   const contexts = new Map<string, PluginStartContext>();
   const plugin = (name: string): PluginDefinition => ({
     manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name, kind: "app",
@@ -216,7 +221,8 @@ async function consumers() {
   };
   const client = (name: string) => contexts.get(name)?.services?.actions ?? assert.fail(`${name} was given no action client`);
   const deny = (name: string, capability_id: string) => { denied.add(`${testPluginUuid(`com.example.${name}`)}|${capability_id}`); };
-  return { runtime, reached, start, client, deny, close: () => { store.close(); rmSync(home, { recursive: true, force: true }); } };
+  const switchOff = (name: string, permission: string) => setServiceSwitch(permissions, testPluginUuid(`com.example.${name}`), DEMO_PROJECT_ID, permission, false);
+  return { runtime, reached, start, client, deny, switchOff, close: () => { store.close(); rmSync(home, { recursive: true, force: true }); } };
 }
 const EMPTY_CATALOG: CharacterRoleCatalog = { in_project: false, originals: [], members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
 const RESOLVED = { effective: EMPTY_CATALOG.effective, selection: { kind: "assistant" as const } };
@@ -251,12 +257,10 @@ test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads charac
 test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-30 role reads take no install grant (role-service-design §5: the roles are the person's own, kept by Characters' owner check): withdrawing a plugin's grants does not open or close them; the person's deny does", { timeout: 60_000 }, async () => {
   const item = await consumers();
   try {
-    const installed = await item.start("revoked", ["artifact:read"]);
+    await item.start("revoked", ["artifact:read"]);
     assert.deepEqual(await item.client("revoked").invoke(characterRoleActions.resolve, {}), RESOLVED);
-    // The running plugin's grants do not change under it: the person stops it, withdraws the grant, and it starts again without it.
-    await item.runtime.stop(installed.install_id);
-    item.runtime.grant(installed.install_id, []);
-    await item.runtime.start(installed.install_id);
+    // The person switches the plugin's artifact:read off in the permission service.
+    await item.switchOff("revoked", "artifact:read");
     assert.deepEqual(await item.client("revoked").invoke(characterRoleActions.resolve, {}), RESOLVED);
     assert.deepEqual(await item.client("revoked").invoke(characterRoleActions.list, {}), EMPTY_CATALOG);
     // A plugin never given a grant reads them too (PW-6).

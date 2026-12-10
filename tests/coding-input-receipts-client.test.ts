@@ -50,17 +50,17 @@ test("QEA-45: a retry identity includes its target and exact materials; a queued
   const { ui, sent } = receipts(() => Promise.reject(lostAnswer()));
   const material = { ref: { subject: { kind: "todo.item", id: "one" }, pin: { mode: "current", read_revision: "r1" } }, title: "selected" };
   let old = 0, current = 0;
-  await assert.rejects(ui.steer("s", "r1", "原话", "next-boundary", [material], () => old++));
-  await assert.rejects(ui.steer("s", "r1", "原话", "next-boundary", [material], () => current++));
+  await assert.rejects(ui.steer("s", "r1", "原话", "next-boundary", [material], () => old++), /没确认送到/u);
+  await assert.rejects(ui.steer("s", "r1", "原话", "next-boundary", [material], () => current++), /没确认送到/u);
   assert.equal(sent[1]!.key, sent[0]!.key);
   ui.observe("other-session", [String(sent[1]!.key)]); ui.observe("s", []);
   assert.equal(current, 0, "no receipt and another session never imply delivery");
   ui.observe("s", [String(sent[1]!.key)]); ui.observe("s", [String(sent[1]!.key)]);
   assert.deepEqual([old, current], [0, 1], "the latest explicit retry is the invocation that owns settlement");
-  await assert.rejects(ui.steer("s", "r1", "原话", "next-boundary", [material]));
-  await assert.rejects(ui.steer("s", "r2", "原话", "next-boundary", [material]));
-  await assert.rejects(ui.steer("s", "r2", "原话", "after-run", [material]));
-  await assert.rejects(ui.steer("s", "r2", "原话", "after-run", [{ ...material, ref: { ...material.ref, pin: { mode: "current", read_revision: "r2" } } }]));
+  await assert.rejects(ui.steer("s", "r1", "原话", "next-boundary", [material]), /没确认送到/u);
+  await assert.rejects(ui.steer("s", "r2", "原话", "next-boundary", [material]), /没确认送到/u);
+  await assert.rejects(ui.steer("s", "r2", "原话", "after-run", [material]), /没确认送到/u);
+  await assert.rejects(ui.steer("s", "r2", "原话", "after-run", [{ ...material, ref: { ...material.ref, pin: { mode: "current", read_revision: "r2" } } }]), /没确认送到/u);
   assert.equal(new Set(sent.slice(2).map(body => body.key)).size, 4);
 });
 
@@ -69,7 +69,7 @@ test("QEA-45: a refused retry cannot erase the unknown outcome of its earlier at
     let calls = 0, acknowledged = 0;
     const { ui, sent } = receipts(() => Promise.reject(++calls === 1 ? lostAnswer() : Object.assign(new Error("retry refused"), { code })));
     for (let attempt = 0; attempt < 3; attempt++) {
-      await assert.rejects(ui.steer("s", "r", "保留同一条补充", "after-run", [], () => acknowledged++));
+      await assert.rejects(ui.steer("s", "r", "保留同一条补充", "after-run", [], () => acknowledged++), attempt === 0 ? /没确认送到/u : /这次重试未完成/u);
       assert.equal(ui.bubble("s", nothing)?.dataset.lost, "1", "a refusal of the retry cannot prove the earlier attempt failed");
     }
     assert.equal(new Set(sent.map(body => body.key)).size, 1, "a third attempt must never create a second input identity");
@@ -139,7 +139,7 @@ test("RC-11: while a supplement is on its way it shows as sending; after a lost 
   // Changed words, or another mode, are a new supplement; so is anything sent after a refusal.
   let calls = 0;
   const changed = receipts(() => ++calls === 1 ? Promise.reject(lostAnswer()) : taken());
-  await assert.rejects(changed.ui.steer("s", "r", "看日志", "next-boundary"));
+  await assert.rejects(changed.ui.steer("s", "r", "看日志", "next-boundary"), /没确认送到/u);
   await changed.ui.steer("s", "r", "看日志", "interrupt");
   assert.notEqual(changed.sent[1]!.key, changed.sent[0]!.key);
   const refused = receipts(body => body.key === "send.u1" ? Promise.reject(new Error("这一轮已经结束")) : taken());
@@ -152,7 +152,7 @@ test("RC-11: while a supplement is on its way it shows as sending; after a lost 
 test("RC-17: after a lost answer, once the run's record shows that key, the bubble goes and the page says once that it arrived", async () => {
   const landed: string[] = [];
   const { ui, sent } = receipts(() => Promise.reject(lostAnswer()), { landed: (one, said) => landed.push(one.text + "｜" + said) });
-  await assert.rejects(ui.steer("s", "r", "补上测试", "next-boundary"));
+  await assert.rejects(ui.steer("s", "r", "补上测试", "next-boundary"), /没确认送到/u);
   const key = sent[0]!.key;
   assert.ok(ui.bubble("s", { turns: [{ kind: "user", steer: { id: "steer-2", state: "received", key: "send.other" } }] }), "another supplement is not this one");
   assert.deepEqual(landed, []);
@@ -161,7 +161,7 @@ test("RC-17: after a lost answer, once the run's record shows that key, the bubb
   assert.deepEqual(landed, ["补上测试｜之前已送到，没有重复发送。"], "said once, in the words a recognised resend gets");
   assert.equal(ui.bubble("s", record), null);
   assert.equal(landed.length, 1, "a later repaint says nothing more");
-  await assert.rejects(ui.steer("s", "r", "补上测试", "next-boundary"));
+  await assert.rejects(ui.steer("s", "r", "补上测试", "next-boundary"), /没确认送到/u);
   assert.notEqual(sent[1]!.key, key, "sent again after it arrived, the same words are a new supplement");
 });
 

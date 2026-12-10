@@ -1,5 +1,5 @@
 use crate::loopback_http;
-use crate::native_language::{active_builtin, tr, BuiltinLocale, ShelfNoticeCode};
+use crate::native_language::{text, text_with, texts, words, ShelfNoticeCode, Word};
 use crate::sensitive_path::{
     is_blocked_home_path, is_credential_path, sensitive_path_reason, SensitivePathReason,
 };
@@ -21,11 +21,7 @@ const FOLDER_MAX_BYTES: u64 = 32 * 1024 * 1024;
 pub(crate) const ORIGINAL_NOT_REGISTERED_CODE: &str = "original-not-registered";
 
 pub(crate) fn original_not_registered_message() -> &'static str {
-    tr(
-        "副本已收下，但未能登记原件；后续处理将无法核对原件是否变化。",
-        "The copy was saved, but the original could not be registered. Later processing cannot check whether the original has changed.",
-        "コピーは保存されましたが、元のファイルを登録できませんでした。今後の処理では元のファイルの変更を確認できません。",
-    )
+    text(words::SHELF_COPY_WAS_SAVED_BUT_ORIGINAL)
 }
 
 #[derive(Debug, Deserialize)]
@@ -111,75 +107,45 @@ pub fn notify_admissions(
 }
 
 fn format_batch_partial_failed(admitted: usize, error: &str) -> String {
-    match active_builtin() {
-        BuiltinLocale::Zh => format!("已收下 {admitted} 项，另有文件没能收下：{error}"),
-        BuiltinLocale::En => {
-            format!("Saved {admitted}, but another file couldn’t be added: {error}")
-        }
-        BuiltinLocale::Ja => {
-            format!("{admitted} 件を保存しましたが、追加できなかったファイルがあります：{error}")
-        }
-    }
+    text_with(
+        words::SHELF_BATCH_PARTIAL_FAILED,
+        &[("count", &admitted.to_string()), ("error", error)],
+    )
 }
 
-const SHELF_ERROR_CODES: &[(&str, &str, &str, &str)] = &[
-    (
-        "folder-too-large",
-        "这个文件夹超过 32 MB，拆成小一点的文件夹再放进来吧。",
-        "This folder is over 32 MB. Split it into smaller folders and try again.",
-        "このフォルダーは 32 MB を超えています。小さいフォルダーに分けてから追加してください。",
-    ),
-    (
-        "no-items-to-process",
-        "没有可处理的材料。",
-        "No items to process.",
-        "処理できる資料がありません。",
-    ),
+const SHELF_ERROR_CODES: &[(&str, Word)] = &[
+    ("folder-too-large", words::SHELF_FOLDER_OVER_32_MB_SPLIT),
+    ("no-items-to-process", words::SHELF_NO_ITEMS_PROCESS),
     (
         "action-failed",
-        "这次操作没能完成，请稍后再试。",
-        "Couldn’t complete that action right now. Please try again.",
-        "操作を完了できませんでした。少し待ってからもう一度お試しください。",
+        words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW,
     ),
-    (
-        "add-failed",
-        "没能把这份材料放进 Shelf，请稍后再试。",
-        "Couldn’t add this item to Shelf. Please try again.",
-        "この資料を Shelf に追加できませんでした。少し待ってからもう一度お試しください。",
-    ),
+    ("add-failed", words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE),
     (
         "service-unreachable",
-        "暂时连不上 Shelf 服务，请稍后再试。",
-        "Can’t reach Shelf right now. Please try again in a moment.",
-        "現在 Shelf に接続できません。少し待ってからもう一度お試しください。",
+        words::SHELF_CANT_REACH_SHELF_RIGHT_NOW,
     ),
     (
         "file-read-failed",
-        "读不了这份文件，请检查文件是否还在以及访问权限。",
-        "Couldn’t read this file. Check that it still exists and is readable.",
-        "このファイルを読み込めませんでした。ファイルの存在とアクセス権を確認してください。",
+        words::SHELF_COULDNT_READ_FILE_CHECK_STILL,
     ),
     (
         "folder-read-failed",
-        "读不了这个文件夹，请检查访问权限后再试。",
-        "Couldn’t read this folder. Check permissions and try again.",
-        "このフォルダーを読み込めませんでした。アクセス権を確認してからもう一度お試しください。",
+        words::SHELF_COULDNT_READ_FOLDER_CHECK_PERMISSIONS,
     ),
     (
         "invalid-filename",
-        "文件名无效，无法添加。",
-        "This file name isn’t valid and couldn’t be added.",
-        "ファイル名が無効なため追加できませんでした。",
+        words::SHELF_FILE_NAME_ISNT_VALID_COULDNT,
     ),
 ];
 
-/// Map known trilingual Shelf HTTP/file errors back to their stable `workbench.desktop-shelf.*` code
+/// Map known Shelf HTTP/file errors, in any compiled language, back to their stable `workbench.desktop-shelf.*` code
 /// so the workbench can render them in any Nth language pack.
 pub(crate) fn notice_code_for_error(message: &str) -> Option<ShelfNoticeCode> {
     SHELF_ERROR_CODES
         .iter()
-        .find(|(_, zh, en, ja)| message == *zh || message == *en || message == *ja)
-        .map(|(code, _, _, _)| ShelfNoticeCode::key(code))
+        .find(|(_, word)| texts(*word).any(|known| known == message))
+        .map(|(code, _)| ShelfNoticeCode::key(code))
 }
 
 fn finish_capture(
@@ -230,21 +196,11 @@ pub fn admit_file(path: &Path) -> Result<AdmitReceipt, String> {
 }
 
 fn read_file_err() -> String {
-    tr(
-        "读不了这份文件，请检查文件是否还在以及访问权限。",
-        "Couldn’t read this file. Check that it still exists and is readable.",
-        "このファイルを読み込めませんでした。ファイルの存在とアクセス権を確認してください。",
-    )
-    .to_string()
+    text(words::SHELF_COULDNT_READ_FILE_CHECK_STILL).to_string()
 }
 
 fn blocked_home_err() -> String {
-    tr(
-        "不能把应用数据目录里的文件放进置物架。",
-        "Files inside the app data folder can’t be added to the Shelf.",
-        "アプリデータフォルダー内のファイルはシェルフに追加できません。",
-    )
-    .to_string()
+    text(words::SHELF_FILES_INSIDE_APP_DATA_FOLDER).to_string()
 }
 
 /// Stat before read (L5 / D12): files larger than `FILE_MAX_BYTES` are admitted as a reference
@@ -276,14 +232,7 @@ where
         .file_name()
         .or_else(|| real.file_name())
         .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            tr(
-                "文件名无效，无法添加。",
-                "This file name isn’t valid and couldn’t be added.",
-                "ファイル名が無効なため追加できませんでした。",
-            )
-            .to_string()
-        })?;
+        .ok_or_else(|| text(words::SHELF_FILE_NAME_ISNT_VALID_COULDNT).to_string())?;
     let sensitive =
         matches!(reason, Some(SensitivePathReason::Credential)) || is_credential_path(filename);
     let original = real.to_str().map(str::to_owned);
@@ -416,12 +365,7 @@ fn folder_entries(
     molis_home: &Path,
 ) -> Result<(Vec<serde_json::Value>, bool), String> {
     fn folder_too_large() -> String {
-        tr(
-            "这个文件夹超过 32 MB，拆成小一点的文件夹再放进来吧。",
-            "This folder is over 32 MB. Split it into smaller folders and try again.",
-            "このフォルダーは 32 MB を超えています。小さいフォルダーに分けてから追加してください。",
-        )
-        .into()
+        text(words::SHELF_FOLDER_OVER_32_MB_SPLIT).into()
     }
     fn walk(
         root: &Path,
@@ -434,22 +378,12 @@ fn folder_entries(
         let mut children = fs::read_dir(at)
             .map_err(|error| {
                 eprintln!("shelf_http::folder_entries read_dir error: {error}");
-                tr(
-                    "读不了这个文件夹，请检查访问权限后再试。",
-                    "Couldn’t read this folder. Check permissions and try again.",
-                    "このフォルダーを読み込めませんでした。アクセス権を確認してからもう一度お試しください。",
-                )
-                .to_string()
+                text(words::SHELF_COULDNT_READ_FOLDER_CHECK_PERMISSIONS).to_string()
             })?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| {
                 eprintln!("shelf_http::folder_entries entry error: {error}");
-                tr(
-                    "读不了这个文件夹，请检查访问权限后再试。",
-                    "Couldn’t read this folder. Check permissions and try again.",
-                    "このフォルダーを読み込めませんでした。アクセス権を確認してからもう一度お試しください。",
-                )
-                .to_string()
+                text(words::SHELF_COULDNT_READ_FOLDER_CHECK_PERMISSIONS).to_string()
             })?;
         children.sort_by_key(|entry| entry.file_name());
         for entry in children {
@@ -524,13 +458,7 @@ where
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            tr(
-                "文件夹名称无效。",
-                "This folder name isn’t valid.",
-                "フォルダー名が無効です。",
-            )
-        })?;
+        .ok_or_else(|| text(words::SHELF_FOLDER_NAME_ISNT_VALID))?;
     let (entries, has_sensitive) = folder_entries(path, molis_home)?;
     let mut body = serde_json::json!({"name": name, "entries": entries});
     if has_sensitive {
@@ -642,12 +570,7 @@ pub fn parse_wheel_gates(payload: &str) -> Option<bool> {
 }
 
 fn recipe_action_failed() -> String {
-    tr(
-        "这次操作没能完成，请稍后再试。",
-        "Couldn’t complete that action right now. Please try again.",
-        "操作を完了できませんでした。少し待ってからもう一度お試しください。",
-    )
-    .to_string()
+    text(words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW).to_string()
 }
 
 fn non_empty_error_value(value: &serde_json::Value) -> Option<String> {
@@ -697,12 +620,7 @@ fn parse_recipe_response(payload: &str) -> Result<(), String> {
 /// A wheel petal runs its recipe with the default option, no confirmation page.
 pub fn run_recipe(recipe: &str, item_ids: &[String]) -> Result<(), String> {
     if item_ids.is_empty() {
-        return Err(tr(
-            "没有可处理的材料。",
-            "No items to process.",
-            "処理できる資料がありません。",
-        )
-        .into());
+        return Err(text(words::SHELF_NO_ITEMS_PROCESS).into());
     }
     let body = serde_json::json!({
         "recipe": recipe,
@@ -719,12 +637,7 @@ fn parse_item_id(payload: String) -> Result<String, String> {
 fn parse_admit_receipt(payload: String) -> Result<AdmitReceipt, String> {
     let parsed: AdmitResponse = serde_json::from_str(&payload).map_err(|error| {
         eprintln!("shelf_http::parse_admit_receipt invalid json: {error}");
-        tr(
-            "没能把这份材料放进 Shelf，请稍后再试。",
-            "Couldn’t add this item to Shelf. Please try again.",
-            "この資料を Shelf に追加できませんでした。少し待ってからもう一度お試しください。",
-        )
-        .to_string()
+        text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).to_string()
     })?;
     if let Some(error) = parsed.error {
         return Err(error);
@@ -735,14 +648,7 @@ fn parse_admit_receipt(payload: String) -> Result<AdmitReceipt, String> {
             item_id: item.item_id,
             original_registered: parsed.original_registered,
         })
-        .ok_or_else(|| {
-            tr(
-                "没能把这份材料放进 Shelf，请稍后再试。",
-                "Couldn’t add this item to Shelf. Please try again.",
-                "この資料を Shelf に追加できませんでした。少し待ってからもう一度お試しください。",
-            )
-            .to_string()
-        })
+        .ok_or_else(|| text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).to_string())
 }
 
 fn json_error(payload: &str) -> Option<String> {
@@ -837,21 +743,11 @@ pub(crate) fn get_json(path: &str) -> Result<String, String> {
 }
 
 fn unreachable_message() -> String {
-    tr(
-        "暂时连不上 Shelf 服务，请稍后再试。",
-        "Can’t reach Shelf right now. Please try again in a moment.",
-        "現在 Shelf に接続できません。少し待ってからもう一度お試しください。",
-    )
-    .to_string()
+    text(words::SHELF_CANT_REACH_SHELF_RIGHT_NOW).to_string()
 }
 
 fn bad_response_message() -> String {
-    tr(
-        "Shelf 返回的数据不完整，请稍后再试。",
-        "Shelf returned an incomplete response. Please try again.",
-        "Shelf からの応答が不完全でした。もう一度お試しください。",
-    )
-    .to_string()
+    text(words::SHELF_SHELF_RETURNED_INCOMPLETE_RESPONSE_PLEASE).to_string()
 }
 
 fn exchange_http(
@@ -886,14 +782,8 @@ fn http_payload(response: loopback_http::Response) -> Result<String, String> {
     let success = response.success();
     let payload = String::from_utf8(response.body).map_err(|_| bad_response_message())?;
     if !success {
-        return Err(json_error(&payload).unwrap_or_else(|| {
-            tr(
-                "没能把这份材料放进 Shelf，请稍后再试。",
-                "Couldn’t add this item to Shelf. Please try again.",
-                "この資料を Shelf に追加できませんでした。少し待ってからもう一度お試しください。",
-            )
-            .into()
-        }));
+        return Err(json_error(&payload)
+            .unwrap_or_else(|| text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).into()));
     }
     Ok(payload)
 }
@@ -1337,11 +1227,11 @@ mod tests {
 
     #[test]
     fn notice_code_for_error_maps_all_builtin_shelf_errors() {
-        for &(code, zh, en, ja) in super::SHELF_ERROR_CODES {
+        for &(code, word) in super::SHELF_ERROR_CODES {
             let expected = Some(crate::native_language::ShelfNoticeCode::key(code));
-            assert_eq!(super::notice_code_for_error(zh), expected);
-            assert_eq!(super::notice_code_for_error(en), expected);
-            assert_eq!(super::notice_code_for_error(ja), expected);
+            for message in crate::native_language::texts(word) {
+                assert_eq!(super::notice_code_for_error(message), expected);
+            }
         }
         assert_eq!(super::notice_code_for_error("custom error"), None);
     }

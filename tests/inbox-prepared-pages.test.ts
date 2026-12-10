@@ -196,7 +196,7 @@ for (const mode of ["source", "permission", "provider"] as const) test(`${mode} 
   t.after(() => release.resolve());
   f.beforeRequest(async guard => { entered.resolve(); await release.promise; assert.equal(typeof guard, "function"); await guard!(); });
   const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
-  const pending = f.execute(offer), rejected = assert.rejects(pending);
+  const pending = f.execute(offer), rejected = assert.rejects(pending, { code: { source: "actions.source_unavailable", permission: "actions.forbidden", provider: "actions.provider_changed" }[mode] });
   await entered.promise;
   if (mode === "source") f.setAuthorized(false);
   if (mode === "permission") f.revoke();
@@ -216,7 +216,7 @@ for (const mode of ["permission", "provider"] as const) test(`${mode} withdrawal
     await guard!();
   });
   const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
-  const pending = f.execute(offer), rejected = assert.rejects(pending);
+  const pending = f.execute(offer), rejected = assert.rejects(pending, { code: mode === "permission" ? "actions.forbidden" : "actions.provider_changed" });
   await entered.promise;
   if (mode === "permission") f.revoke(); else f.withdrawInbox();
   release.resolve(); await rejected;
@@ -239,7 +239,7 @@ test("113-6 a committed Pages failure refreshes its materials and the retry refr
   const f = await fixture(t);
   const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
   f.beforeRequest(async () => { throw new Error("fixture model unavailable"); });
-  await assert.rejects(f.execute(offer));
+  await assert.rejects(f.execute(offer), { message: "fixture model unavailable" });
   assert.deepEqual(f.notices, [{ keys: [f.entry.entry_key], statuses: ["failed"] }]);
   f.beforeRequest(async guard => { await guard?.(); });
   await f.execute(offer);

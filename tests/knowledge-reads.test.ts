@@ -1,4 +1,4 @@
-import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { readSubjectContext, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -70,6 +70,18 @@ test("PMAT-06 SLIM-20-L1-cursor subject continuations bind the caller, object an
     () => subjectContextPage({ ...base, subject: { ...base.subject, id: "other" } }, next, caller),
     () => subjectContextPage({ ...base, revision: "2" }, next, caller),
   ]) assert.throws(read, { code: "actions.input_invalid" });
+});
+
+test("P4 a read joined from pages keeps the owner's own cut: it still says it stops short and how much was left out", async () => {
+  const base = { subject: { kind: "page", id: "p" }, revision: "1", title: "t", content: "a".repeat(25) };
+  const caller = round("joined");
+  const read = (cut: { truncated?: boolean; omitted?: number }) => readSubjectContext({
+    invoke: async (_context, _reference, input) => subjectContextPage({ ...base, ...cut }, { page_size: 10, cursor: (input as { cursor?: string }).cursor ?? null }, caller),
+  }, caller, base.subject, { capability_id: "pages.context", provider_id: "pages" });
+  const cut = await read({ truncated: true, omitted: 7 });
+  assert.deepEqual([cut.content, cut.truncated, cut.omitted, cut.next_cursor], [base.content, true, 7, null]);
+  const whole = await read({});
+  assert.deepEqual([whole.content, whole.truncated, "omitted" in whole], [base.content, false, false]);
 });
 
 test("PMAT-11 a round gets at most its fill of original text; the rest is left with how much remains, and another round starts fresh", async t => {

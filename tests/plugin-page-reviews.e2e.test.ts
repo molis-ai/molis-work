@@ -37,7 +37,7 @@ const REVIEW_MESSAGE_GATE = `(() => {
     if (shown) {
       const [port, msg] = shown;
       window.closePersistentSlot = () => nativePost.call(port, { type: "review-close", id: 7 });
-      nativePost.call(port, { type: "review-show", id: 7, query: msg.query });
+      nativePost.call(port, { type: "review-show", id: 7, nonce: 1, query: msg.query });
       nativePost.call(port, { type: "review-layout", id: 7, box: { x: 8, y: 8, width: 280, height: 120 } });
     }
   };

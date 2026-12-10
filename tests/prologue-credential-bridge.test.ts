@@ -42,8 +42,32 @@ test("我们的引用换成 Prologue 的引用，密钥只交接一次", async (
   assert.equal(second, first, "同一个引用不该反复写进 Prologue");
   assert.ok(afterFirst > 0 && resolved > afterFirst, "包括缓存命中在内的每轮都重新确认密钥");
   assert.equal(written.length, 1);
-  assert.equal(written[0]?.label, "model-provider:minimax");
+  assert.equal(written[0]?.label, "model:model-provider:minimax");
   assert.equal(written[0]?.seen, "sk-super-secret-value");
+});
+
+test("同一连接引用按模型与 MCP 分槽，撤销 MCP 后模型仍可用", async () => {
+  const { host, written } = hostDouble();
+  const ref = "connector-connection:fixture:token";
+  let mcpEnabled = true;
+  const bridge = new PrologueCredentialBridge({ host, resolve: (original, channel) => {
+    assert.equal(original, ref);
+    return channel === "mcp" && !mcpEnabled ? null : "shared-fixture-key";
+  } });
+
+  const model = await bridge.modelRefFor(ref);
+  assert.ok(model);
+  const [mcp, again, sameModel] = await Promise.all([
+    bridge.mcpRefFor(ref), bridge.mcpRefFor(ref), bridge.modelRefFor(ref),
+  ]);
+  assert.notEqual(model.id, mcp.id);
+  assert.equal(again, mcp);
+  assert.equal(sameModel, model);
+  assert.deepEqual(written.map(entry => entry.label), [`model:${ref}`, `mcp:${ref}`]);
+
+  mcpEnabled = false;
+  await assert.rejects(() => bridge.mcpRefFor(ref), /密钥库里没有/);
+  assert.equal(await bridge.modelRefFor(ref), model);
 });
 
 test("交接完成后，递过去的字节被清零", async () => {
@@ -78,7 +102,7 @@ test("密钥库里没有对应密钥时，明确说出是哪个引用", async ()
 test("空白密钥和没有密钥一样被拒", async () => {
   const { host, written } = hostDouble();
   const bridge = new PrologueCredentialBridge({ host, resolve: () => "   " });
-  await assert.rejects(() => bridge.prologueRefFor("model-provider:blank"));
+  await assert.rejects(() => bridge.prologueRefFor("model-provider:blank"), { message: /没有 model-provider:blank 对应的密钥/ });
   assert.equal(written.length, 0);
 });
 

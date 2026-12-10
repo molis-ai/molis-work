@@ -175,7 +175,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   assert.ok(restoredRow?.operation&&"source_run" in restoredRow.operation);assert.equal(restoredRow.plugin_id,"920e5488-c8d1-41dc-a336-5bcfd3581a69");
   assert.deepEqual(restoredRow.operation.source_run,source);
   assert.deepEqual(restoredRow.document.kind==="file-changes"?restoredRow.document.files.map(file=>[file.path,file.after_text]):[],[["note.txt","changed after review\n"],["z-legacy.cfg",null]]);
-  await assert.rejects(composition.agentHost.reviews.respond({review_id:ready.review_id, version: readyReview.reference.version,decision:"approve",actor_id:"user"}));assert.equal(parentCalls+childCalls,calls);
+  await assert.rejects(composition.agentHost.reviews.respond({review_id:ready.review_id, version: readyReview.reference.version,decision:"approve",actor_id:"user"}), { code: "agent.review_already_decided" });assert.equal(parentCalls+childCalls,calls);
  }finally{if(!closed){await plugins.close();await elsewhere.close();}}
 });
 

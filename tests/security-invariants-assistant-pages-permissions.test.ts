@@ -425,7 +425,7 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
   await f.agents.agentHost.reviews.refresh(f.projectId);
   assert.notEqual(f.agents.agentHost.reviews.receipt(review.review_id)?.status, "approved");
   assert.deepEqual((await f.person.invoke(pagesActions.get, { id: document.id })).document, before);
-  await assert.rejects(browser.web.post(path, picked));
+  await assert.rejects(browser.web.post(path, picked), { code: "agent.review_already_decided" });
   f.steps.push(updateReply({ id: document.id, markdown: "Next round only" }));
   await f.service.send({ work_id: work.work_id, request_id: "choice-following-round", text: "Only edit the page" }, { project_ref: f.reference });
   await until("real update from new permission", async () => (await f.person.invoke(pagesActions.get, { id: document.id })).document.version > before.version ? true : undefined);

@@ -36,7 +36,7 @@ test("S-36 ASC-07 ASC-14 ASC-19 ASC-22: the person's own CLI keeps its own login
   // The client is the person's own and stays installed, so a failed check keeps the same request open for sign-in and a retry.
   const page = await (await fetch(home.origin + request.url)).text();
   assert.match(page, /客户端还没接上/); assert.match(page, /data-cli-state="ready" aria-live=/); assert.match(page, /<button[^>]*data-cli-login>/);
-  await assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { service_id: "github", setup_id: request.authorization_id }));
+  await assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { service_id: "github", setup_id: request.authorization_id }), { name: "LocalHostHttpError" });
   const job = await home.web.post<{ job_id: string }>("/api/settings/connectors/methods/cli/login", { service_id: "vercel", setup_id: request.authorization_id });
   await eventually(async () => (await home.web.post<{ output: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id })).output.includes("Enter fixture login:"),
     "login must reach the client's real PTY prompt outside the Home and without the Host's own environment");
@@ -149,8 +149,8 @@ if(args[0]==='auth'){
 else process.stdout.write(JSON.stringify({data:{id:'fixture-x-user',username:'fixture-x'}}));
 `);
   const body = { service_id: "x", setup_id: home.prepared.authorization_id };
-  await m_cli_configuration_assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { ...body, settings: { CLIENT_ID: "fixture-x-app" } }));
-  await m_cli_configuration_assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { ...body, settings: { NODE_OPTIONS: "--require=untrusted" } }));
+  await m_cli_configuration_assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { ...body, settings: { CLIENT_ID: "fixture-x-app" } }), { name: "LocalHostHttpError" });
+  await m_cli_configuration_assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { ...body, settings: { NODE_OPTIONS: "--require=untrusted" } }), { name: "LocalHostHttpError" });
   const job = await home.web.post<{ job_id: string }>("/api/settings/connectors/methods/cli/login", { ...body, settings: { CLIENT_ID: "fixture-x-app", CLIENT_SECRET: "fixture-x-private-secret" } });
   await eventually(async () => {
     const result = await home.web.post<{ output: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id });

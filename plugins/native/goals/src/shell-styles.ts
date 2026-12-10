@@ -376,26 +376,6 @@ export const GOALS_BASE_STYLES = `
   [data-goal-view] .policy-effective dd { min-width: 0; margin: 0; display: grid; overflow-wrap: anywhere; }
   [data-goal-view] .policy-effective dd strong { font-size: 13px; }
   [data-goal-view] .policy-effective dd small { color: var(--muted); font-size: 11px; }
-  [data-goal-view] .decision-results { margin: 16px 0 4px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--paper); overflow: hidden; }
-  [data-goal-view] .decision-results > header { padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--page); display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-  [data-goal-view] .decision-results > header h2 { margin: 0; font-size: 15px; }
-  [data-goal-view] .decision-results > header p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
-  [data-goal-view] .decision-results > header > small { flex: 0 0 auto; color: var(--muted); }
-  [data-goal-view] .decision-result-list { display: grid; }
-  [data-goal-view] .decision-result { min-width: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(180px, auto); align-items: start; gap: 12px; }
-  [data-goal-view] .decision-result:last-child { border-bottom: 0; }
-  [data-goal-view] .decision-result-icon { width: 27px; height: 27px; border-radius: 50%; color: var(--green); background: var(--green-soft); display: grid; place-items: center; }
-  [data-goal-view] .decision-result-icon svg { width: 14px; height: 14px; }
-  [data-goal-view] .decision-result-copy { min-width: 0; }
-  [data-goal-view] .decision-result-copy > div { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); font-size: 11px; }
-  [data-goal-view] .decision-result-copy > div strong { padding: 1px 4px; border-radius: 3px; color: var(--green); background: var(--green-soft); }
-  [data-goal-view] .decision-result-copy > div time { margin-left: auto; }
-  [data-goal-view] .decision-result-copy h3 { margin: 4px 0 4px; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
-  [data-goal-view] .decision-result-copy p { margin: 4px 0; color: var(--ink-soft); font-size: 12px; overflow-wrap: anywhere; }
-  [data-goal-view] .decision-result-copy > small { display: block; margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
-  [data-goal-view] .decision-result-links { min-width: 0; display: grid; justify-items: end; gap: 4px; }
-  [data-goal-view] .decision-result-links a { max-width: 100%; color: var(--blue-dark); font-size: 11px; font-weight: 400; text-decoration: none; display: flex; align-items: center; justify-content: flex-end; gap: 4px; text-align: right; overflow-wrap: anywhere; }
-  [data-goal-view] .decision-result-links a svg { flex: 0 0 auto; width: 12px; height: 12px; }
   .goal-meta { margin: 16px 0 0; display: flex; flex-wrap: wrap; gap: 12px 24px; color: var(--muted); }
   .goal-meta div { display: flex; align-items: center; gap: 8px; }
   .goal-meta svg { font-size: 13px; }
@@ -469,9 +449,6 @@ export const GOALS_BASE_STYLES = `
     [data-goal-view] .relation-form > footer { align-items: stretch; flex-direction: column; }
     [data-goal-view] .relation-form > footer button { align-self: flex-end; }
     [data-goal-view] .relation-editor-action { display: none; }
-    [data-goal-view] .decision-result { grid-template-columns: auto minmax(0, 1fr); }
-    [data-goal-view] .decision-result-links { grid-column: 2; justify-items: start; }
-    [data-goal-view] .decision-result-links a { justify-content: flex-start; text-align: left; }
     [data-goal-view] .relation-form input, [data-goal-view] .relation-form textarea, [data-goal-view] .relation-form select, [data-goal-view] .relation-deactivate-form textarea { font-size: 16px; }
   }
 `;

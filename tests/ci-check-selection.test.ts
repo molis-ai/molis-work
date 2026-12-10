@@ -180,6 +180,13 @@ test("CIP-01 CIP-02 CIP-04 workflow skips only successful scoped work, retains t
   const selection = jobBlock("test-selection");
   assert.match(selection, /PUSH_BEFORE: \$\{\{ github.event.merge_group.base_sha \}\}/);
   assert.match(selection, /base="\$\(node scripts\/ci-health-base.mjs\)"/);
+  const reportCond = condition(jobBlock("nightly-security-report"));
+  for (const event of ["pull_request", "merge_group", "push", "workflow_dispatch"]) {
+    assert.equal(Boolean(evaluateExpression(reportCond, { ...scope(event), "needs.security-invariants-macos.result": "failure" })), false, `nightly-security-report skips ${event}`);
+  }
+  assert.equal(Boolean(evaluateExpression(reportCond, { ...scope("schedule"), "needs.security-invariants-macos.result": "failure" })), true, "nightly-security-report runs on schedule failure");
+  assert.equal(Boolean(evaluateExpression(reportCond, { ...scope("schedule"), "needs.security-invariants-macos.result": "success" })), true, "nightly-security-report runs on schedule success to auto-close open issue");
+  assert.equal(Boolean(evaluateExpression(reportCond, { ...scope("schedule"), "needs.security-invariants-macos.result": "cancelled" })), false, "nightly-security-report skips cancelled runs");
 });
 
 test("CIP-12 the workflow narrows gate self-tests only for a successful PR or merge group selection", () => {

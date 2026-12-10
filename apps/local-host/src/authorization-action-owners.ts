@@ -12,6 +12,7 @@ import type { AssistantStore } from "./assistant/assistant-store.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { heldInstalls } from "./plugin-holders.js";
 import { shippedParts } from "./plugin-registry.js";
+import { runningPluginTextIn } from "./running-plugin-text.js";
 import { directoryWordResolver, drawRegisteredText, registeredInstallationText } from "./ui-text-provider.js";
 
 export type AuthorizationProjects = ReadonlyMap<string, LocalHostProjectReference>;
@@ -68,10 +69,17 @@ export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project
     const title = manifest ? pluginNameWords(manifest, directoryWordResolver(registeredInstallationText(record))).name : record.plugin_id;
     names.set(record.install_id, title); names.set(record.plugin_id, title);
   }
-  const selected = project ? await host.withProject(project, runtime => installedPluginEntries(runtime.store.db)).catch(() => []) : [];
+  // The selected project's installations take their words from the release running there, as the composer's sources and the plugin
+  // directory do: one run with `molis-work plugin dev` or installed has its own language files, not the build's registration.
+  const selected = project ? await host.withProject(project, async runtime => {
+    const running = runningPluginTextIn({ store: runtime.store, localHost: host, projectId: project.project_id });
+    return Promise.all(installedPluginEntries(runtime.store.db).map(async entry =>
+      ({ ...entry, reader: (await running({ plugin_id: entry.record.plugin_id, install_id: entry.record.install_id }))?.reader })));
+  }).catch(() => []) : [];
   const other = otherScopes ? heldInstalls(otherScopes.home, undefined, { home: false, projects: otherScopes.projects }) : [];
-  for (const { record, manifest } of [...selected, ...other]) {
-    const title = manifest ? pluginNameWords(manifest, directoryWordResolver(registeredInstallationText(record))).name : record.plugin_id;
+  for (const entry of [...selected, ...other]) {
+    const { record, manifest } = entry, reader = ("reader" in entry ? entry.reader : undefined) ?? registeredInstallationText(record);
+    const title = manifest ? pluginNameWords(manifest, directoryWordResolver(reader)).name : record.plugin_id;
     names.set(record.install_id, title); names.set(record.plugin_id, title);
   }
   names.set(ASSISTANT_PLUGIN_ID, t.text("workbench.settings-renderer.assistant"));

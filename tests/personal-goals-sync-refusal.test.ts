@@ -16,26 +16,27 @@ test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail at
   f.edit(0, app => work(app, p)); await f.enable();
   f.edit(1, (_app, _db, goalsDb) => goalsDb.appendEvent({ eventId: 'unrelated-target', projectId: p, actorId: 'alice', type: 'artifact.local_note', objectType: 'artifact', objectId: 'private', reason: '本机记录', payload: {}, at: new Date().toISOString() }));
   const before = f.edit(1, (app, _db, goalsDb) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: goalsDb.readEventsDescending(p) }));
-  const edits: Array<(w: GoalWire) => void> = [
-    w => { w.spaceId = 'foreign'; },
+  // Each edit with the refusal it meets: unparseable JSON fails as the parser's SyntaxError.
+  const edits: Array<[(w: GoalWire) => void, object]> = [
+    [w => { w.spaceId = 'foreign'; }, { code: 'host.replica_scope_mismatch' }],
     // A Goals library is one project's, so its rows name no project (batch 109-1); the envelope does.
-    w => { w.project.id = 'foreign-project'; },
-    w => { w.facts.goals!.goal_work_events![0]!.journal_seq = '@event:missing'; },
-    w => { w.facts.goals!.goal_work_events![0]!.journal_seq = '@start'; },
-    w => { w.facts.goals!.goal_event_applied_decisions![0]!.authority_source = 'runtime_dialogue'; },
-    w => { w.facts.goals!.goals![0]!.in_scope_json = '{invalid'; },
+    [w => { w.project.id = 'foreign-project'; }, { code: 'host.replica_scope_mismatch' }],
+    [w => { w.facts.goals!.goal_work_events![0]!.journal_seq = '@event:missing'; }, { code: 'host.replica_references_invalid' }],
+    [w => { w.facts.goals!.goal_work_events![0]!.journal_seq = '@start'; }, { code: 'host.replica_references_invalid' }],
+    [w => { w.facts.goals!.goal_event_applied_decisions![0]!.authority_source = 'runtime_dialogue'; }, { code: 'actions.conflict' }],
+    [w => { w.facts.goals!.goals![0]!.in_scope_json = '{invalid'; }, { name: 'SyntaxError' }],
     // RISK-01: a concern's cited objects arrive only as Goals writes them (a JSON list of at most 8 distinct, trimmed, nonempty {kind, id}).
     ...['not json', '{"kind":"risk","id":"r"}', JSON.stringify(Array.from({ length: 9 }, (_, i) => ({ kind: 'risk', id: `r${i}` }))),
       '[{"kind":"","id":"r"}]', '[{"kind":"risk","id":"r","title":"copied"}]', '[{"kind":" risk","id":"r"}]',
-      '[{"kind":"risk","id":"r "}]', '[{"kind":"risk","id":"r"},{"kind":"risk","id":"r"}]'].map(cited => (w: GoalWire) => { citeConcern(w, cited); }),
+      '[{"kind":"risk","id":"r "}]', '[{"kind":"risk","id":"r"},{"kind":"risk","id":"r"}]'].map((cited): [(w: GoalWire) => void, object] => [w => { citeConcern(w, cited); }, cited === 'not json' ? { name: 'SyntaxError' } : { code: 'goals.replica_invalid' }]),
   ];
   let revision = f.events[0]!.revision;
-  for (const edit of edits) {
+  for (const [edit, refusal] of edits) {
     const value = structuredClone(f.events[0]!.value) ; edit(goalWire(value) as GoalWire);
     const bad = { ...f.events[0]!, value, revision: ++revision, operationId: `bad-${revision}` };
     f.replica(1, r => r.receive(bad));
     assert.equal(f.replica(1, r => r.conflicts().length), 1);
-    assert.throws(() => f.replica(1, r => r.resolve(bad.key, 'remote')));
+    assert.throws(() => f.replica(1, r => r.resolve(bad.key, 'remote')), refusal);
     assert.deepEqual(f.edit(1, (app, _db, goalsDb) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: goalsDb.readEventsDescending(p) })), before);
   }
   const good = { ...f.events[0]!, revision: ++revision, operationId: 'valid-recovery' };
@@ -113,7 +114,7 @@ test('APR-19 Goal sync preserves the exact recorded outcome across invalid snaps
     const invalid = { ...valid, value, revision: ++revision, operationId: `approval-outcome-${revision}` };
     f.replica(1, replica => replica.receive(invalid));
     assert.deepEqual(f.replica(1, replica => replica.conflicts().map(row => row.waiting)), [false]);
-    assert.throws(() => f.replica(1, replica => replica.resolve(invalid.key, 'remote')));
+    assert.throws(() => f.replica(1, replica => replica.resolve(invalid.key, 'remote')), { code: "actions.conflict" });
     assert.deepEqual(snapshot(), before);
   }
   const recovery = { ...valid, revision: ++revision, operationId: 'same-approval-outcome' };
@@ -165,7 +166,7 @@ test('APR-19 a Goal Tree decision from the management entry preserves exact owne
   const missing = { ...current, value: missingEffect, revision: current.revision + 1, operationId: 'first-receipt-missing-tree-effect' };
   f.replica(1, replica => replica.receive(missing));
   assert.equal(f.replica(1, replica => replica.conflicts()[0]?.waiting), false);
-  assert.throws(() => f.replica(1, replica => replica.resolve(current.key, 'remote')));
+  assert.throws(() => f.replica(1, replica => replica.resolve(current.key, 'remote')), { code: "goals.replica_governance_invalid" });
   assert.deepEqual(snapshot(1), empty);
   const recovered = { ...current, revision: missing.revision + 1, operationId: 'first-receipt-exact-tree-effect' };
   f.replica(1, replica => { replica.receive(recovered); replica.resolve(recovered.key, 'remote'); });
@@ -188,7 +189,7 @@ test('APR-19 a Goal Tree decision from the management entry preserves exact owne
     const invalid = { ...current, value, revision: ++revision, operationId: `invalid-tree-effect-${revision}` };
     f.replica(1, replica => replica.receive(invalid));
     assert.deepEqual(f.replica(1, replica => replica.conflicts().map(row => row.waiting)), [false]);
-    assert.throws(() => f.replica(1, replica => replica.resolve(invalid.key, 'remote')));
+    assert.throws(() => f.replica(1, replica => replica.resolve(invalid.key, 'remote')), { code: "goals.replica_governance_invalid" });
     assert.deepEqual(snapshot(1), before);
   }
   const recovery = { ...current, revision: ++revision, operationId: 'original-tree-effect' };

@@ -87,7 +87,7 @@ export class ComputerRecords {
 
   start(input: { readonly session_id: string; readonly run_id: string | null; readonly project_id: string | null; readonly goal: string }): ComputerRecord {
     return this.save({ version: COMPUTER_RECORD_VERSION, id: randomUUID(), session_id: input.session_id, run_id: input.run_id, project_id: input.project_id,
-      goal: input.goal.slice(0, 4_000), started_at: new Date().toISOString(), ended_at: null, outcome: null, unfinished: [],
+      goal: input.goal, started_at: new Date().toISOString(), ended_at: null, outcome: null, unfinished: [],
       steps: [], shots_removed_at: null });
   }
 

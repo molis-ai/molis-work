@@ -472,7 +472,6 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(previewed.media_type, "text/markdown");
     assert.equal(previewed.data, "# Local sample result\n\nResult 1\n");
     const secondId = runtime.install({ definition: secondDefinition, deployment: "local" }).install.install_id;
-    runtime.grant(secondId, secondDefinition.manifest.permissions.map(permission => permission.permission));
     await runtime.start(secondId);
     const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === secondPluginId + "." + suffix)!;
     const secondSaved = await actions.client.invoke(caller, secondAction("results.publish"), {}) as { artifact_id: string; version: number };

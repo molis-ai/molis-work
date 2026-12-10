@@ -16,7 +16,7 @@ const primitives = (locale: "zh" | "en" | "ja") => ({ escape: escapeHtml, text: 
 const WS = { workspace_id: "ws-1", name: "项目" };
 const run = { scope: "run-frozen" as const, run_id: "run-1", applied: false, coverage: "text-reviews" as const,
   origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" },
-  files: [{ path: "a.ts", kind: "modified" as const, added_lines: 1, removed_lines: 1, diff: "",
+  files: [{ path: "a.ts", kind: "modified" as const, added_lines: 1, removed_lines: 1,
     review: { review_id: "v", before_text: "a\n", after_text: "b\n", decision: "approved" as const, execution: "applied" as const } }] };
 const shown = (locale: "zh" | "en" | "ja", view: DiffView) => diffUiContribution.render({
   contribution_id: DIFF_UI_CONTRIBUTION_ID, surface: "comparison", model: { view, primitives: primitives(locale), sides: false },

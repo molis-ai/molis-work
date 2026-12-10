@@ -71,7 +71,7 @@ test('S-139 PCSYNC-05/12 Shelf frozen bytes survive edits/deletion and conflict 
   (await s.writeCopy(item.item_id,'remote branch',hashBytes(s.readFile(item.item_id).bytes)));(await d.writeCopy(item.item_id,'local branch',hashBytes(d.readFile(item.item_id).bytes)));
   const op=s.replica().next()!;d.replica().receive({...op,revision:++rev});s.replica().acknowledge(op.key,op.operationId,rev);
   const seen=d.replica().inspectConflict!(op.key);assert.ok(seen);(await d.writeCopy(item.item_id,'new local branch',hashBytes(d.readFile(item.item_id).bytes)));
-  assert.throws(()=>d.replica().resolve(op.key,'remote',seen.revision,seen.state));assert.equal(d.readFile(item.item_id).bytes.toString(),'new local branch');
+  assert.throws(()=>d.replica().resolve(op.key,'remote',seen.revision,seen.state), { code: "plugin.sync_conflict" });assert.equal(d.readFile(item.item_id).bytes.toString(),'new local branch');
   const latest=d.replica().inspectConflict!(op.key)!;d.replica().resolve(op.key,'remote',latest.revision,latest.state);assert.equal(d.readFile(item.item_id).bytes.toString(),'remote branch');
   assert.equal(d.replica().recoveries!().length,1);(await s.writeCopy(item.item_id,'frozen before delete',hashBytes(s.readFile(item.item_id).bytes)));const frozen=s.replica().next()!;
   (await s.deleteCopy(item.item_id));assert.deepEqual(s.replica().next(),frozen);assert.match(JSON.stringify(frozen.value),/frozen before delete/);
@@ -83,7 +83,7 @@ test('S-139 PCSYNC-06/15 Shelf rejects bad scope, body, paths, format and revoke
   const values:unknown[]=[{...op.value as object,spaceId:'other'},JSON.parse(JSON.stringify(op.value)),JSON.parse(JSON.stringify(op.value))];
   (values[1] as {items:{files:{data:string}[]}[]}).items[0]!.files[0]!.data=Buffer.from('fake').toString('base64');
   (values[2] as {items:{record:{name:string}}[]}).items[0]!.record.name='../escape';
-  values.forEach((value,index)=>{d.replica().receive({...op,operationId:'invalid-'+index,value,revision:index+1});assert.equal(d.replica().conflicts().length,1);assert.throws(()=>d.readFile(item.item_id));});
+  values.forEach((value,index)=>{d.replica().receive({...op,operationId:'invalid-'+index,value,revision:index+1});assert.equal(d.replica().conflicts().length,1);assert.throws(()=>d.readFile(item.item_id), { code: "shelf.item_not_found" });});
   assert.equal(existsSync(join(b.home,'escape')),false);assert.equal(s.readFile(item.item_id).bytes.toString(),'unique original');
   const prior=readFileSync(a.filename);assert.throws(()=>openShelfStore(testShelfRoot(a.home),openTestShelfFiles(a.home)).settings(),{code:'shelf.invalid_file'});assert.deepEqual(readFileSync(a.filename),prior);
   a.revoke();(await assert.rejects(async ()=>(await s.hide(item.item_id)),/REVOKED/));assert.deepEqual(readFileSync(a.filename),prior);
@@ -110,7 +110,7 @@ test('S-139 PCSYNC-12/15 Shelf unavailable original keeps its queue and identifi
   const key=JSON.stringify(['item',bad.item_id]);assert.throws(()=>s.replica().next(),{code:'plugin.sync_unavailable',kind:'unavailable',details:{sync_key:key,sync_waiting:false}});
   const healthy=s.replica().next({excludeKeys:[key]})!;assert.equal(healthy.key,JSON.stringify(['item',good.item_id]));s.replica().acknowledge(healthy.key,healthy.operationId,1);
   writeFileSync(filename,bytes);assert.equal(s.replica().next()!.key,key);assert.equal(s.replica().counts().pending,1);
-  const prior=readFileSync(f.filename);const other=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,spaceId:'personal:bob'});assert.throws(()=>other.replica().cursor());assert.deepEqual(readFileSync(f.filename),prior);
+  const prior=readFileSync(f.filename);const other=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,spaceId:'personal:bob'});assert.throws(()=>other.replica().cursor(), { code: "plugin.sync_scope" });assert.deepEqual(readFileSync(f.filename),prior);
 });
 
 test('S-139 PCSYNC-12/15 Shelf live work waits on its own asset, while healthy items continue; receive never starts a job',async t=>{
@@ -175,11 +175,11 @@ test('sync file capability enforces declared paths, link refusal, separate grant
  const files=syncDocumentFiles(f.root,SHELF_OWNER_FILES,()=>{f.options.authorize();if(!canRead)throw new Error('READ_DENIED');},()=>{f.options.authorize();if(!canWrite)throw new Error('WRITE_DENIED');});
  files.create('files/kept.txt',Buffer.from('kept'));
  for(const relative of ['../outside','/tmp/outside','files/../../outside','undeclared/file']){
-  assert.throws(()=>files.read(relative));assert.throws(()=>files.create(relative,Buffer.from('bad')));assert.throws(()=>files.removeFile(relative));
+  assert.throws(()=>files.read(relative), { code: "host.owner_file_invalid" });assert.throws(()=>files.create(relative,Buffer.from('bad')), { code: "host.owner_file_invalid" });assert.throws(()=>files.removeFile(relative), { code: "host.owner_file_invalid" });
  }
  const outside=join(f.home,'outside');writeFileSync(outside,'outside');symlinkSync(outside,join(f.root,'files/link'));
  assert.equal(files.list('files').find(entry=>entry.name==='link')?.kind,'unsafe');
- assert.throws(()=>files.read('files/link'));assert.throws(()=>files.removeFile('files/link'));
+ assert.throws(()=>files.read('files/link'), { code: "host.owner_file_unsafe" });assert.throws(()=>files.removeFile('files/link'), { code: "host.owner_file_unsafe" });
  assert.equal(readFileSync(outside,'utf8'),'outside');
  canWrite=false;assert.throws(()=>files.create('files/denied',Buffer.from('bad')),/WRITE_DENIED/);assert.throws(()=>files.removeFile('files/kept.txt'),/WRITE_DENIED/);
  assert.equal(Buffer.from(files.read('files/kept.txt')!).toString(),'kept');

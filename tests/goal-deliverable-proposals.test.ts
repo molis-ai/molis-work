@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { createGoalsDeliverableActionHandlers, goalsArtifactInputActions, goalsDeliverableActions, type GoalDeliverable } from "@molis-ai/molis-work-plugin-goals";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,6 +11,7 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/artifact-positioning A5c: the assistant, Coding, workflows and MCP propose deliverables; only the person records them.
 test("deliverables from anyone but the person are proposals the person confirms or turns down", async () => {
   const db = openTestSqlite(":memory:");
+  createContextLedgerSchema(db);
   const ledger = createContextLedger(db, { authorize: () => true });
   const versions = new Map([["plan@1", "计划"], ["plan@2", "计划终稿"]]);
   const pinned: string[] = [], changes: InvalidateTarget[] = [];

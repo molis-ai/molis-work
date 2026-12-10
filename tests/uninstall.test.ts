@@ -92,7 +92,7 @@ test("IMETA-04 safe uninstall preview is read-only and confirmation preserves ev
 
     const result = await item.service.confirm({ plan_id: plan.plan_id, decision: "confirmed" });
     assert.equal(result.status, "uninstalled");
-    await assert.rejects(stat(installManifest));
+    await assert.rejects(stat(installManifest), { code: "ENOENT" });
     assert.equal((await stat(item.userProject.database_path)).isFile(), true);
     assert.equal((await stat(discussionDatabase)).isFile(), true);
     for (const file of outputFiles) assert.equal(await readFile(file, "utf8"), "the person's file\n");
@@ -234,11 +234,11 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
       },
     });
     assert.equal(result.status, "purged");
-    await assert.rejects(stat(discussionDatabase));
+    await assert.rejects(stat(discussionDatabase), { code: "ENOENT" });
     // RAC-105-S-11: the approved purge contract keeps this exact empty owner skeleton, never SDK data or keys.
     assert.deepEqual(await readdir(item.home), ["agent-runtime"]);
     assert.deepEqual(await readdir(join(item.home, "agent-runtime")), [".molis-runtime-owner.db"]);
-    for (const file of registered) await assert.rejects(stat(join(item.home, file)));
+    for (const file of registered) await assert.rejects(stat(join(item.home, file)), { code: "ENOENT" });
     assert.equal(result.receipt_path, null);
   } finally {
     await rm(item.directory, { recursive: true, force: true });

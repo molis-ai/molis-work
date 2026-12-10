@@ -11,10 +11,10 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantAuthority, hostQuestionTypes } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantAuthority, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { codingReaskMaterial } from "@molis-ai/molis-work-plugin-coding";
-import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { QUESTION_REASK, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -56,7 +56,7 @@ async function assistant(t: import("node:test").TestContext, name: string) {
   const open = async () => {
     const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: `25f49cd5-5a52-465f-8b21-12b513106f8e${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-      questionTypes: hostQuestionTypes(), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+      questionTypes: QUESTION_CARD_TYPES, modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
     return { host, adapter };
@@ -168,4 +168,17 @@ test("D5: Coding re-asks only a closed question of a run of this session, with t
   await assert.rejects(codingReaskMaterial(context, { ...(record as object), runtime_session_id: null } as never, { run_id: "run-1", pending_id: "p1" }, api(false)), refused("coding.reask_not_this_session"));
   await assert.rejects(codingReaskMaterial(context, record, { run_id: "run-1", pending_id: "gone" }, api(false)), refused("coding.reask_question_gone"));
   await assert.rejects(codingReaskMaterial(context, record, { run_id: 1 }, api(false)), refused("coding.reask_invalid"));
+});
+
+test("D5: the draft goes into the material whole, however long (decision 91)", () => {
+  const long = `${"第一行 🟢 emoji\n".repeat(5_000)}末尾`;
+  const question = { pending_id: "p1", pending_revision: 1, kind: "questionnaire", prompt: "约复盘会", options: [], allows_free_text: true,
+    questions: [{ index: 0, prompt: "备注", type: "text" as const, required: false, options: [], multiple: false, allow_other: false },
+      { index: 1, prompt: "地点", type: "choice" as const, required: false, options: [{ index: 0, label: "线上" }], multiple: false, allow_other: true }] } as never;
+  const { text } = questionDraftMaterial(question, { t0: long, q1: { picked: [0], other: long } });
+  assert.ok(long.length > 60_000);
+  assert.ok(text.includes(`- 备注：${long}\n`), "a long written answer is carried in full");
+  assert.ok(text.endsWith(`- 地点：线上、${long}`), "a long 'other' answer is carried in full");
+  const free = questionDraftMaterial({ pending_id: "p2", pending_revision: 1, kind: "free_text", prompt: "说说看", options: [], allows_free_text: true } as never, { text: long });
+  assert.ok(free.text.endsWith(`- ${long}`));
 });

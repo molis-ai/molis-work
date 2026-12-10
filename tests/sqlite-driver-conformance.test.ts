@@ -185,9 +185,9 @@ test(`SQLD-02 a value that is not SQLite's, or too few or too many, is refused a
 
 test(`SQLD-02 a named parameter is refused`, t => {
   const db = table(t);
-  assert.throws(() => db.prepare("INSERT INTO t (v) VALUES (@v)").run({}));
-  assert.throws(() => db.prepare("INSERT INTO t (v) VALUES (:v)").run({ other: 1 }));
-  assert.throws(() => db.prepare("INSERT INTO t (v) VALUES ($v)").run({}));
+  assert.throws(() => db.prepare("INSERT INTO t (v) VALUES (@v)").run({}), { name: "TypeError" });
+  assert.throws(() => db.prepare("INSERT INTO t (v) VALUES (:v)").run({ other: 1 }), { name: "TypeError" });
+  assert.throws(() => db.prepare("INSERT INTO t (v) VALUES ($v)").run({}), { name: "TypeError" });
   assert.deepEqual(rows(db), []);
   assert.throws(() => db.prepare("SELECT @v"), /Named parameters/);
   assert.deepEqual(db.prepare("SELECT 'x:y@z$w' AS a, 1 AS \"b:c\"").get(), { a: "x:y@z$w", "b:c": 1 }, "a colon inside text or a quoted name is none");

@@ -60,23 +60,23 @@ test("no Character preserves ordinary execution and never calls the source resol
 });
 
 test("S-character-role-scope ROLE-11 ROLE-16: undeclared, disallowed, wrong-owner, wrong-project, mismatched, versioned, disabled and wider-tool Character selections never start", async () => {
-  const cases = [
-    (f: ReturnType<typeof fixture>) => { delete f.authority.manifest.characters; },
-    (f: ReturnType<typeof fixture>) => { f.authority.manifest.characters!.role_ids = ["builder"]; },
-    (f: ReturnType<typeof fixture>) => { delete f.authority.readCharacter; },
-    (f: ReturnType<typeof fixture>) => { f.character.owner_actor_id = "other"; },
+  const cases: [(f: ReturnType<typeof fixture>) => void, object][] = [
+    [(f: ReturnType<typeof fixture>) => { delete f.authority.manifest.characters; }, { code: "agent.capability_unavailable" }],
+    [(f: ReturnType<typeof fixture>) => { f.authority.manifest.characters!.role_ids = ["builder"]; }, { code: "agent.capability_unavailable" }],
+    [(f: ReturnType<typeof fixture>) => { delete f.authority.readCharacter; }, { code: "agent.capability_unavailable" }],
+    [(f: ReturnType<typeof fixture>) => { f.character.owner_actor_id = "other"; }, { code: "agent.capability_unavailable" }],
     // An original belongs to no project; a member belongs to the round's own project only.
-    (f: ReturnType<typeof fixture>) => { f.character.project_id = "other"; },
-    (f: ReturnType<typeof fixture>) => { f.request.character = { kind: "project", member_id: "m" }; f.character.ref = { kind: "project", member_id: "m", original: { kind: "personal", character_id: "profile" } }; f.character.project_id = "other"; },
+    [(f: ReturnType<typeof fixture>) => { f.character.project_id = "other"; }, { code: "agent.capability_unavailable" }],
+    [(f: ReturnType<typeof fixture>) => { f.request.character = { kind: "project", member_id: "m" }; f.character.ref = { kind: "project", member_id: "m", original: { kind: "personal", character_id: "profile" } }; f.character.project_id = "other"; }, { code: "agent.capability_unavailable" }],
     // What Characters resolved is not what was chosen.
-    (f: ReturnType<typeof fixture>) => { f.character.ref = { ...f.character.ref, character_id: "another" } as typeof f.character.ref; },
+    [(f: ReturnType<typeof fixture>) => { f.character.ref = { ...f.character.ref, character_id: "another" } as typeof f.character.ref; }, { code: "agent.capability_unavailable" }],
     // The caller cannot pin a version: a choice carrying one is refused before anything is resolved.
-    (f: ReturnType<typeof fixture>) => { f.request.character = { kind: "personal", character_id: "profile", version: 1 } as never; },
-    (f: ReturnType<typeof fixture>) => { f.character.host_tools = ["run-command"]; },
+    [(f: ReturnType<typeof fixture>) => { f.request.character = { kind: "personal", character_id: "profile", version: 1 } as never; }, { code: "agent.capability_unavailable" }],
+    [(f: ReturnType<typeof fixture>) => { f.character.host_tools = ["run-command"]; }, { code: "agent.role_execution_exceeded" }],
     // A role turned off is refused for a new choice.
-    (f: ReturnType<typeof fixture>) => { f.authority.resolveCharacter = () => { throw new Error("disabled"); }; },
+    [(f: ReturnType<typeof fixture>) => { f.authority.resolveCharacter = () => { throw new Error("disabled"); }; }, { message: "disabled" }],
   ];
-  for (const change of cases) { const f = fixture(); change(f); await assert.rejects(f.host.start("probe", f.request, f.authority)); assert.equal(f.captured.length, 0); }
+  for (const [change, expected] of cases) { const f = fixture(); change(f); await assert.rejects(f.host.start("probe", f.request, f.authority), expected); assert.equal(f.captured.length, 0); }
 });
 
 test("Character none-tools and inherit-tools stay distinct; adapter expansion is cancelled", async () => {
@@ -166,18 +166,18 @@ test("Character only narrows explicit action selection; omitted, null and empty 
 
 test("Host rejects wrong source, missing grant, non-Agent audience, duplicate selection and commands in a read-only role", async () => {
   type MutableActionView = { -readonly [K in keyof ActionView]: ActionView[K] };
-  for (const modify of [
-    (view: MutableActionView) => { view.provider = { ...view.provider, provider_id: "replacement" }; },
-    (view: MutableActionView) => { view.availability = { available: false, code: "actions.revoked", reason: "revoked" }; },
-    (view: MutableActionView) => { view.action = { ...view.action, audiences: ["user"] }; },
-    (view: MutableActionView) => { view.operation = "command"; },
-  ]) {
+  for (const [modify, expected] of [
+    [(view: MutableActionView) => { view.provider = { ...view.provider, provider_id: "replacement" }; }, { code: "agent.capability_unavailable" }],
+    [(view: MutableActionView) => { view.availability = { available: false, code: "actions.revoked", reason: "revoked" }; }, { code: "agent.capability_unavailable" }],
+    [(view: MutableActionView) => { view.action = { ...view.action, audiences: ["user"] }; }, { code: "agent.capability_unavailable" }],
+    [(view: MutableActionView) => { view.operation = "command"; }, { code: "agent.role_execution_exceeded" }],
+  ] as const) {
     const f = fixture(), view = structuredClone(actionView) as MutableActionView; modify(view); f.request.action_tools = [actionRef];
     f.authority.actions = async () => ({ discover: async () => [view], invoke: async () => ({}) });
-    await assert.rejects(f.host.start("probe", f.request, f.authority)); assert.equal(f.captured.length, 0);
+    await assert.rejects(f.host.start("probe", f.request, f.authority), expected); assert.equal(f.captured.length, 0);
   }
   const f = fixture(); f.request.action_tools = [actionRef, actionRef];
-  await assert.rejects(f.host.start("probe", f.request, f.authority)); assert.equal(f.captured.length, 0);
+  await assert.rejects(f.host.start("probe", f.request, f.authority), { code: "actions.reference_invalid" }); assert.equal(f.captured.length, 0);
 });
 
 test("ROLE-07 ROLE-08: the role guard is carried to dispatch; turning the role off later does not stop the round, removing it does, and history never changes", async () => {

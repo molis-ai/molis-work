@@ -23,6 +23,21 @@ const heading = (page: ImagesPage, job: ImageJob): HTMLElement => {
   return row;
 };
 
+// Each reason names its key in full so the page's words can be checked; a reason this page does not know reads as the general failure.
+const failureText = (reason: string): string => {
+  switch (reason) {
+    case "interrupted": return uiText.text("images.failure.interrupted");
+    case "timeout": return uiText.text("images.failure.timeout");
+    case "no_image": return uiText.text("images.failure.no_image");
+    case "invalid_image": return uiText.text("images.failure.invalid_image");
+    case "invalid_url": return uiText.text("images.failure.invalid_url");
+    case "connection_changed": return uiText.text("images.failure.connection_changed");
+    case "provider_failed": return uiText.text("images.failure.provider_failed");
+    case "runtime_unavailable": return uiText.text("images.failure.runtime_unavailable");
+    default: return uiText.text("images.failure.failed");
+  }
+};
+
 const statusPanel = (page: ImagesPage, job: ImageJob): HTMLElement => {
   const { s } = page;
   const panel = text("div", "", "images-status-panel");
@@ -30,7 +45,7 @@ const statusPanel = (page: ImagesPage, job: ImageJob): HTMLElement => {
   const message = job.status === "running" ? uiText.text("images.status.waiting")
     : job.status === "cancelled" ? uiText.text("images.status.cancelled-help")
     : job.status === "interrupted" ? uiText.text("images.status.interrupted-help")
-    : job.error || uiText.text("images.error.no-image");
+    : failureText(job.error);
   panel.append(text("p", message));
   if (job.status === "running") {
     panel.append(text("small", uiText.text("images.status.cancel-warning")));

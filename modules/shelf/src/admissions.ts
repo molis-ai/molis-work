@@ -16,7 +16,7 @@ import { within } from "./copy-tree.js";
 import { beforeShelfEffect } from "./effect.js";
 import { shelfErrors, readShelfCopy } from "./errors.js";
 import { extractionText } from "./extract.js";
-import { classify, safeFilename, safeFolderName, safeRelative } from "./item-names.js";
+import { classify, diskName, itemName, safeRelative } from "./item-names.js";
 import { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 import { SAMPLE_NAME, shelveItem } from "./shelve.js";
 import { captureWebsite, websiteFilename, WEBSITE_MIME } from "./website.js";
@@ -57,8 +57,11 @@ export class ShelfAdmissions {
     return this.admit(input, sensitive ? null : preview);
   }
 
-  /** Stores a copy whose derived preview has already been prepared. The check, the file and the catalog row land in one write. */
-  async admit(input: ShelfAdmitInput, preparedPreview?: string | null): Promise<ShelfItemRecord> {
+  /**
+   * Stores a copy whose derived preview has already been prepared. The check, the file and the catalog row land in one write.
+   * `name` is the item's name in full: a file's own name by default, or the title the person typed for pasted text.
+   */
+  async admit(input: ShelfAdmitInput, preparedPreview?: string | null, name = itemName(input.filename)): Promise<ShelfItemRecord> {
     return this.files.write((writer) => {
       const catalog = this.access.from(writer);
       // A retry returns the existing copy, preserving any user edits. Hidden copies
@@ -90,13 +93,13 @@ export class ShelfAdmissions {
         }
       }
       if (input.reference_only === true) {
-        return publicItem(shelveItem(writer, catalog, input, safeFilename(input.filename), Buffer.alloc(0), null));
+        return publicItem(shelveItem(writer, catalog, input, name, Buffer.alloc(0), null));
       }
       if (!input.bytes) throw shelfErrors.empty_file("没有可加入的文件内容");
       const bytes = Buffer.from(input.bytes);
       if (!bytes.byteLength) throw shelfErrors.empty_file("没有可加入的文件内容");
       if (bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
-      return publicItem(shelveItem(writer, catalog, input, safeFilename(input.filename), bytes, preparedPreview));
+      return publicItem(shelveItem(writer, catalog, input, name, bytes, preparedPreview));
     });
   }
 
@@ -108,7 +111,7 @@ export class ShelfAdmissions {
     if (input.entries.length > SHELF_FOLDER_MAX_ENTRIES) {
       throw shelfErrors.invalid("文件夹内文件数量超过上限");
     }
-    const folderName = safeFolderName(input.name);
+    const folderName = itemName(input.name);
     const entries = input.entries
       .map((entry) => ({ ...entry, relative: safeRelative(entry.relative) }))
       .filter((entry) => entry.relative && entry.bytes.byteLength > 0);
@@ -136,7 +139,7 @@ export class ShelfAdmissions {
     const total = entries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
     if (total > SHELF_FOLDER_MAX_BYTES) throw shelfErrors.too_large("这个文件夹超过 32 MB，请把它拆成几个小一点的文件夹再放进来");
     const itemId = newId("item");
-    const relative = `files/${itemId}/${folderName}`;
+    const relative = `files/${itemId}/${diskName(folderName)}`;
     return this.files.write((writer) => {
       const children: ShelfFolderChild[] = [];
       const digests: {relative:string;digest:string}[] = [];
@@ -199,13 +202,14 @@ export class ShelfAdmissions {
     assertCurrent?.();
     if (isHttpUrl(text) && !capture) {
       return this.admit({
-        filename: `${safeFilename(clipTitleFor("url", text))}.url`,
+        filename: `${clipTitleFor("url", text)}.url`,
         bytes: Buffer.from(text, "utf8"),
         mime: "text/uri-list",
       });
     }
-    const filename = `${safeFilename(title.slice(0, 40) || "paste")}.md`;
-    return this.admit({ filename, bytes: Buffer.from(text, "utf8"), mime: "text/markdown" });
+    // The title is kept as given, whole: it becomes the item's name, and only the copy on disk takes a filesystem-safe name.
+    const filename = `${title.trim() || "paste"}.md`;
+    return this.admit({ filename, bytes: Buffer.from(text, "utf8"), mime: "text/markdown" }, undefined, filename);
   }
 
   /** A failed HTTP response shelves the link and carries the site's status back to the caller. */
@@ -216,7 +220,7 @@ export class ShelfAdmissions {
     await beforeShelfEffect(control);
     assertCurrent?.();
     const item = await this.admit({
-      filename: safeFilename(websiteFilename(page.title, page.url)),
+      filename: websiteFilename(page.title, page.url),
       bytes: Buffer.from(page.markdown, "utf8"),
       mime: WEBSITE_MIME,
     });

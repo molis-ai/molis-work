@@ -80,7 +80,7 @@ test("official MCP process uses the shared Host registry and durable writes with
     const pending = assert.rejects(gateway.invoke(caller, view, { text: "revoked during wait" }), { code: "mcp.action_revoked" });
     await entered; await served.revoke(caller.actor_id, caller.project_id, [view]); release!(); await pending; barrier = undefined;
     assert.equal((await rows()).length, 1);
-    await assert.rejects(gateway.invoke({ ...caller, permissions: ["notes:write"] }, view, { text: "cannot self grant" }));
+    await assert.rejects(gateway.invoke({ ...caller, permissions: ["notes:write"] }, view, { text: "cannot self grant" }), { code: "mcp.action_revoked" });
     assert.equal((await rows()).length, 1);
     await served.grant(caller.actor_id, caller.project_id, [view]);
     // D0071-06: removing a connection refuses the old in-flight call at its real write checkpoint.
@@ -118,12 +118,12 @@ test("official MCP process uses the shared Host registry and durable writes with
     const stranger = new LocalActionGatewayClient({ url: origin, homeDirectory: home, clientId: "runtime:stranger", projectId: project.project_id });
     const otherCaller = { ...caller, actor_id: "runtime:stranger", permissions: ["notes:write"] };
     assert.equal((await stranger.discover(otherCaller)).some(row => row.capability_id === save.capability_id), false);
-    await assert.rejects(stranger.invoke(otherCaller, view, { text: "not authorized" }));
+    await assert.rejects(stranger.invoke(otherCaller, view, { text: "not authorized" }), { code: "mcp.action_revoked" });
     const otherProject = await served.createProject("Other");
     const otherScope = { ...caller, project_id: otherProject.project_id };
     const otherGateway = new LocalActionGatewayClient({ url: origin, homeDirectory: home, clientId: caller.actor_id, projectId: otherProject.project_id });
     assert.equal((await otherGateway.discover(otherScope)).some(row => row.capability_id === save.capability_id), false);
-    await assert.rejects(otherGateway.invoke(otherScope, view, { text: "different project" }));
+    await assert.rejects(otherGateway.invoke(otherScope, view, { text: "different project" }), { code: "actions.missing" });
     assert.equal((await rows()).length, 1);
     const token = (await readFile(join(home, "config/web-control-token"), "utf8")).trim();
     const wrongHome = new LocalActionGatewayClient({ url: origin, homeDirectory: home + "-other", credentialHomeDirectory: home, controlToken: token, clientId: caller.actor_id, projectId: project.project_id });

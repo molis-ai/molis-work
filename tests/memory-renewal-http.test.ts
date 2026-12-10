@@ -29,7 +29,7 @@ test("HTTP renewal keeps the original decision after a lost response, rejects in
     assert.notEqual(response.status, 200, JSON.stringify(await response.json()));
   }
   const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
-  await assert.rejects(agent.invoke(memoryActions.change, { memory_id: body.memory_id, expected_version: body.expected_version, action: "renew", expires_at: body.expires_at }));
+  await assert.rejects(agent.invoke(memoryActions.change, { memory_id: body.memory_id, expected_version: body.expected_version, action: "renew", expires_at: body.expires_at }), { code: "actions.forbidden" });
   const change = MemoryService.prototype.change; let loseReply = true;
   t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) {
     const result = await change.apply(this, args);

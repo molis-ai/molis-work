@@ -7,6 +7,7 @@ import {
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentGrant, PluginConsentGranter, PluginConsentKind, PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { consentGranter } from "./consent-rules.js";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 // Plugin declaration consents (default_wiring, default_group, local_directory) converge onto UnifiedPermissionService
 // (`permission_grants` in home.db under `scope: home`, `subjectKey: plugin:<uuid>`, `capability: plugin:consent:<kind>:<subject>`),
@@ -202,7 +203,7 @@ export class PermissionConsentLedger implements PluginConsentLedger {
     rows.sort((left, right) => {
       if (left.seq !== undefined && right.seq !== undefined && left.seq !== right.seq) return left.seq - right.seq;
       if (left.granted_at !== right.granted_at) return left.granted_at < right.granted_at ? -1 : 1;
-      return left.consent_id < right.consent_id ? -1 : left.consent_id > right.consent_id ? 1 : 0;
+      return compareCodeUnits(left.consent_id, right.consent_id);
     });
     return rows;
   }

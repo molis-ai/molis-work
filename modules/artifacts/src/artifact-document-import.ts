@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { IMPORTED_DOCUMENT_SCHEMA_VERSION, isImportedDocumentVersion, type ArtifactsApplicationApi, type ArtifactJsonValue, type ImportedDocumentWarning } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { ownedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARTIFACT_PRODUCER } from "./artifact-provider.js";
 import { artifactVersionPath } from "./artifact-browser.js";
@@ -179,11 +180,12 @@ const mediaType = /^(?:audio|video)\//iu;
 async function readFileDocument(input: Record<string, unknown>, ports: Pick<ArtifactDocumentImportPorts, "readHtml" | "readFileText" | "offered">): Promise<{ document: ImportedArtifactDocument; pendingOriginal?: PendingOriginal }> {
   const filename = requiredString(input.filename, "请选择一个文档文件", 255);
   if (/[\\/\u0000-\u001f]/u.test(filename)) throw documentErrors.filename_invalid("文件名无效");
-  const extension = filename.toLowerCase().match(/\.(md|markdown|txt|html|htm)$/u)?.[1];
-  // Any other file is kept as it is: its original bytes and media type, no text read out of it (A3).
+  // Words and web pages (`materialTypeOf`: text, html) become the version's own text. Any other file is kept as it is: its original
+  // bytes and media type, no text read out of it (A3).
+  const type = materialTypeOf(filename), html = type === "html";
   const originalType = (input.original_file as { mime?: unknown } | null)?.mime;
   const media = mediaExtension.test(filename) || (typeof originalType === "string" && mediaType.test(originalType));
-  if (!extension || media) {
+  if ((type !== "text" && !html) || media) {
     const resolved = await originalFileOf(input.original_file, ports.offered);
     // The Host reads the text of what it can (PDF, DOCX); the original stays the snapshot, and its text is what agents find and read.
     // A file too big to hold in memory (over 2 GB) is still kept whole in the store; only its text is not read.
@@ -219,7 +221,6 @@ async function readFileDocument(input: Record<string, unknown>, ports: Pick<Arti
   if (Buffer.byteLength(whole, "utf8") > DOCUMENT_IMPORT_MAX_BYTES && input.original_file === undefined) throw documentErrors.too_large("文件超过 2 MB，请拆分后导入");
   const { text: original, cut } = withinImportSize(whole);
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(original)) throw documentErrors.binary("文件包含二进制内容，请使用 UTF-8 文本导出");
-  const html = extension === "html" || extension === "htm";
   const extracted = html ? await ports.readHtml(original) : null;
   const title = givenTitle(input.title) ?? (extracted?.title || filename.replace(/\.[^.]+$/u, ""));
   const resolved = input.original_file === undefined ? undefined : await originalFileOf(input.original_file, ports.offered);
@@ -232,7 +233,7 @@ async function readFileDocument(input: Record<string, unknown>, ports: Pick<Arti
       source_id: input.source_id === undefined ? `${filename}:${digest(original)}` : requiredString(input.source_id, "文档来源标识无效", 512),
       source_url: null, title,
       content: extracted?.content ?? original,
-      format: extension === "txt" ? "text" : "markdown",
+      format: /\.txt$/iu.test(filename) ? "text" : "markdown",
       warnings: [...html ? [{ key: "workbench.import.warning-html-snapshot" }] : [],
         ...cut ? [{ key: "workbench.import.warning-text-truncated" }] : []],
       ...(html ? { original_html: original } : {}),

@@ -35,14 +35,14 @@ test("a file changed on both sides is never overwritten as-is: a clean three-way
     await writeFile(path.join(root, "append.ts"), "function a() {\n  return 1;\n}\n\nfunction main() {\n  return 3;\n}\n");
     const view = await readWriterIntegration(context, selection);
     const appended = view.files.find(file => file.path.join("/") === "append.ts")!;
-    assert.match(appended.conflict!.merged_text, /<<<<<<< 主工作区\n\nfunction main\(\) \{\n  return 3;\n\}\n\|{7} 原基线\n=======\n\nfunction child\(\) \{\n  return 2;\n\}\n>>>>>>> 子任务/,
+    assert.match(appended.conflict!.merged_text, /<<<<<<< workspace\n\nfunction main\(\) \{\n  return 3;\n\}\n\|{7} base\n=======\n\nfunction child\(\) \{\n  return 2;\n\}\n>>>>>>> subtask/,
       "a shared closing brace stays inside both sides, so keeping both yields whole functions");
     const clean = view.files.find(file => file.path.join("/") === "clean.txt")!, clash = view.files.find(file => file.path.join("/") === "clash.txt")!;
     assert.equal(clean.selectable, false, "a conflict is never selectable as the child's plain version");
     assert.equal(clean.conflict?.clean, true); assert.equal(clean.conflict?.merged_text, "one (main)\ntwo\nthree (child)\n");
     assert.equal(clean.conflict?.base_text, "one\ntwo\nthree\n"); assert.match(clean.reason!, /没有冲突/);
     assert.equal(clash.conflict?.clean, false); assert.equal(clash.conflict?.markers, 1);
-    assert.match(clash.conflict!.merged_text, /<<<<<<< 主工作区\nalpha \(main\)\n\|{7} 原基线\nalpha\n=======\nalpha \(child\)\n>>>>>>> 子任务/, "each side is shown whole, with the original between them");
+    assert.match(clash.conflict!.merged_text, /<<<<<<< workspace\nalpha \(main\)\n\|{7} base\nalpha\n=======\nalpha \(child\)\n>>>>>>> subtask/, "each side is shown whole, with the original between them");
 
     await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: clean.path, revision: clean.revision! }] }), /三方合并/, "without a resolution the conflict stays blocked");
     await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: clash.path, revision: clash.revision!, resolution: clash.conflict!.merged_text }] }), /冲突标记/);

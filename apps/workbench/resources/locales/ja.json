@@ -2189,7 +2189,6 @@
     "workbench.capability-library.system-placement--placement-link.title": "プロジェクトで使う",
     "workbench.capability-library.system-placement--placement-unlink.title": "関連付けを解除",
     "workbench.capability-library.system-project-workspaces--projects-directories-get.title": "プロジェクトフォルダ",
-    "workbench.composer-source-picker.query-too-long": "検索語が長すぎます。{limit} 文字以内に短くして検索してください。",
     "workbench.composer.pending-confirmation": "確認待ち",
     "workbench.composer.add": "補足（↵）",
     "workbench.composer.check": "確認する",

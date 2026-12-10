@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { join } from "node:path";
 
 import { ActionError, defineSearchEntriesAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, cardFor, cardSeen, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
+import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, cardFor, cardSeen, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, type KnowledgeWriter, KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { forgetHomeProject, homeSqlitePath, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { knowledgeModelWriter } from "../apps/local-host/dist/knowledge-actions.js";
+import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 
 // The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
@@ -19,7 +25,7 @@ const agent = (permissions = ["goals:read", "pages:read", "search:read"]): Actio
 const owner = person("a");
 const LONG = ["# 背景", "项目要在十月完成内部试用。".repeat(400), "", "# 账号", "每人一个账号，编号 MW-0042。".repeat(300), "", "# 反馈", "反馈写进 Goal。".repeat(400)].join("\n");
 
-async function fixture(t: import("node:test").TestContext, options: { quota?: { pieces: number; chars: number }; writer?: (input: KnowledgeDraftInput) => Promise<KnowledgeDraft>; sourceState?: KnowledgeOrganizerOptions["sourceState"]; contentTokens?: boolean } = {}) {
+async function fixture(t: import("node:test").TestContext, options: { quota?: { pieces: number; chars: number }; writer?: KnowledgeWriter; sourceState?: KnowledgeOrganizerOptions["sourceState"]; contentTokens?: boolean } = {}) {
   const f = await referenceOwners(t);
   const cards = openKnowledgeCards({ homeDirectory: f.home });
   t.after(() => cards.close());
@@ -67,6 +73,98 @@ test("K01-01 indexed cards organize and update with exact usage across successiv
   assert.equal(f.organizer.quota("a").used_pieces, 4, "an unchanged catalog consumes no more quota");
   f.cards.remove("a", { kind: "page", id: "p1" });
   assert.equal(f.cards.get("a", { kind: "page", id: "p1" }), null, "deletion after FTS writes succeeds too");
+});
+
+test("Decision 91: the production organizer reads the end of a long source on demand and only its final answer becomes a card", { timeout: 30_000 }, async t => {
+  let writer: KnowledgeWriter;
+  const f = await fixture(t, { writer: (...args) => writer(...args) });
+  const tail = "📚 原文结尾 9f92";
+  const body = "# 标题\n" + "这是资料的前文。".repeat(2350) + tail;
+  f.goals.clear();
+  f.pages.set("p1", { id: "p1", title: "试用说明", body, version: 7 });
+  const requests: string[] = [];
+  const endpoint = await loopbackModel(t, (_url, request) => {
+    requests.push(request.body);
+    const payload = JSON.parse(request.body);
+    const result = payload.messages.find((message: { role: string }) => message.role === "tool")?.content;
+    const deltas = result === undefined
+      ? [{ content: "我要核对结尾。" }, { tool_calls: [{ index: 0, id: "read1", type: "function", function: {
+        name: "read-round-text", arguments: JSON.stringify({ id: "source", offset: body.length - tail.length }) } }] }]
+      : [{ content: JSON.stringify({ title: "核对后的资料", brief: result.includes(tail) ? tail : "缺少原文" }) }];
+    const frames = deltas.map(delta => ({ choices: [{ index: 0, delta, finish_reason: null }] }));
+    return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join("") +
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: result === undefined ? "tool_calls" : "stop" }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { "content-type": "text/event-stream" } });
+  }, "/v1/chat/completions");
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.knowledge.read-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: f.home, env: { MOLIS_WORK_TEXT_API_KEY: "fixture-only", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions",
+      MOLIS_WORK_TEXT_BASE_URL: endpoint.replace(/\/chat\/completions$/u, ""), MOLIS_WORK_TEXT_MODEL: "local-reader" }, resolveInference: async () => adapter.inference });
+    writer = knowledgeModelWriter("", generate)!;
+    await f.indexAll();
+    await f.organizer.kick("a");
+    const saved = card(f, "p1");
+    assert.equal(saved.state, "ready", saved.error ?? undefined);
+    assert.deepEqual([saved.title, saved.brief], ["核对后的资料", tail]);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(JSON.parse(requests[0]!).tools.map((tool: { function: { name: string } }) => tool.function.name), ["read-round-text"]);
+    assert.ok(!requests[0]!.includes(tail));
+    assert.ok(requests[1]!.includes(tail));
+    assert.equal(f.organizer.quota("a").used_chars, 12_000 + tail.length);
+  } finally { await adapter.close(); }
+});
+
+test("PMAT-16: on-demand reads stop at the daily allowance, retain the pending card and resume after confirmation", async t => {
+  const f = await fixture(t, { quota: { pieces: 5, chars: 12_003 }, writer: async (input, _signal, _check, reader) => {
+    const page = await reader!.read(input.material!.id, input.material!.length - 4, 4);
+    return { title: input.title, brief: page.text };
+  } });
+  f.goals.clear();
+  f.pages.set("p1", { id: "p1", title: "试用说明", body: "# 原资料\n" + "前文".repeat(7000) + "尾巴🟢", version: 4 });
+  await f.indexAll(); await f.organizer.kick("a");
+  assert.equal(card(f, "p1").state, "over_quota");
+  assert.equal(f.organizer.quota("a").used_chars, 12_000);
+  assert.equal(f.organizer.queue("a", undefined, true), 1);
+  await f.organizer.kick("a");
+  assert.deepEqual([card(f, "p1").state, card(f, "p1").brief], ["ready", "尾巴🟢"]);
+  assert.equal(f.organizer.quota("a").used_chars, 24_004);
+});
+
+test("PMAT-43: excluding a piece after its initial model request denies a later read and its late answer", async t => {
+  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let denied = false;
+  const f = await fixture(t, { writer: async (input, _signal, _check, reader) => {
+    started.resolve(); await resume.promise;
+    try { await reader!.read(input.material!.id, 12_000, 10); } catch { denied = true; }
+    return { title: "late", brief: "late" };
+  } });
+  f.goals.clear();
+  f.pages.set("p1", { id: "p1", title: "试用说明", body: "# 原资料\n" + "正文".repeat(9000), version: 3 });
+  await f.indexAll();
+  const running = f.organizer.kick("a");
+  await started.promise;
+  f.manage.exclude(owner, { subject: { kind: "page", id: "p1" }, excluded: true });
+  resume.resolve(); await running;
+  assert.equal(denied, true);
+  assert.equal(card(f, "p1").excluded, true);
+  assert.equal(card(f, "p1").brief, "");
+  assert.equal(f.organizer.quota("a").used_chars, 12_000);
+});
+
+test("a long piece archived after its preview cannot deliver later text from that revision", async t => {
+  let state: "active" | "archived" = "active", denied = false;
+  const f = await fixture(t, { sourceState: async () => state, writer: async (input, _signal, _check, reader) => {
+    state = "archived";
+    try { await reader!.read(input.material!.id, 12_000, 12); } catch { denied = true; }
+    return { title: "late", brief: "late" };
+  } });
+  f.goals.clear();
+  f.pages.set("p1", { id: "p1", title: "试用说明", body: "# 原资料\n" + "正文".repeat(9000), version: 3 });
+  await f.indexAll(); await f.organizer.kick("a");
+  assert.equal(denied, true);
+  assert.equal(card(f, "p1").organized_revision, null);
+  assert.equal(f.organizer.quota("a").used_chars, 12_000);
 });
 
 test("PMAT-05 a piece in the catalog gets a card waiting for organizing, and waits again when its revision changes", async t => {

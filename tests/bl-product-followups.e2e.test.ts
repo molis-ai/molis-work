@@ -124,13 +124,19 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
     await c.waitFor("!document.querySelector('[data-coding-writer-directories-create]').disabled && !document.querySelector('[data-coding-writer-directories-list] section > button:disabled')");
     const shown = () => c.waitFor("document.querySelector('[data-coding-writer-directories-dialog]').open");
     if (await c.evaluate("document.querySelector('[data-coding-writer-directories-open]').checkVisibility()")) { await c.click("[data-coding-writer-directories-open]"); await shown(); return; }
-    const { CODING_BOX } = await import("./fixtures/coding-composer.js");
+    const { CODING_BOX, CODING_COMPOSER } = await import("./fixtures/coding-composer.js");
     await b.click(CODING_BOX);
     await c.type("");
-    await b.click("[data-assistant-island] [data-composer-add]");
-    await b.waitFor("[...document.querySelectorAll('[data-composer-command] .mw-menu__shortcut')].some(n => n.textContent.trim() === '/context')");
-    const commandId = await b.evaluate<string>("[...document.querySelectorAll('[data-composer-command]')].find(n => n.querySelector('.mw-menu__shortcut')?.textContent.trim() === '/context').dataset.composerCommand");
-    await b.click(`[data-composer-command="${commandId}"]`);
+    await b.click(`${CODING_COMPOSER} [data-composer-add]`);
+    // The first menu still has a loading row. Once sources arrive, the menu is replaced and its commands move.
+    const menu = `${CODING_COMPOSER} [data-compose-menu]:not([hidden]) .mw-menu`;
+    await b.waitFor(`(() => {
+      const list = document.querySelector(${JSON.stringify(menu)});
+      return list && !list.querySelector('[role=status]') && !list.getAnimations().some(a => a.playState === 'running')
+        && [...list.querySelectorAll('.mw-menu__shortcut')].some(n => n.textContent.trim() === '/context');
+    })()`);
+    const commandId = await b.evaluate<string>(`[...document.querySelectorAll(${JSON.stringify(menu + " [data-composer-command]")})].find(n => n.querySelector('.mw-menu__shortcut')?.textContent.trim() === '/context').dataset.composerCommand`);
+    await b.click(`${menu} [data-composer-command="${commandId}"]`);
     await c.click("[data-coding-writer-directories-open]");
     await shown();
   };

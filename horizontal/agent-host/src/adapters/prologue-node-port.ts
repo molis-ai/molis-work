@@ -1,4 +1,4 @@
-import { matchCommandReceipts, type CommandReceiptMatch } from "./prologue-command-receipts.js";
+import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
 import { personalContinuationOpenings } from "./prologue-session-opening.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { rolePromptReader } from "./prologue-role-materials.js";
@@ -12,8 +12,8 @@ import { answerPending, readPendingQuestion, childQuestionScope } from "./prolog
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { WORKSPACE_COMMAND_RECEIPT_KIND, isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
-import { AGENT_TEXT_MATERIAL_CHARS, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
+import { AGENT_TEXT_MATERIAL_CHARS, type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
@@ -181,7 +181,7 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
     if (!targets.length) return { notified: [], paths: [] };
     // The person's word, said by the Host to each round running now: it is not a letter between the sessions' agents.
-    const text = `（宿主代用户发出）用户把会话「${mine.title.slice(0, 40)}」标成了优先。它要改 ${paths.join("、")}：请让出这些文件——先别再改它们，手头和它们有关的修改先停下，说明你停在哪里；等它做完或用户另行安排再继续。和这些文件无关的部分照常做。（标记人：${actorId}）`;
+    const text = `（宿主代用户发出）用户把会话「${mine.title}」标成了优先。它要改 ${paths.join("、")}：请让出这些文件——先别再改它们，手头和它们有关的修改先停下，说明你停在哪里；等它做完或用户另行安排再继续。和这些文件无关的部分照常做。（标记人：${actorId}）`;
     const notified: string[] = [];
     for (const target of targets) {
       const run = state.liveSessions.get(target), active = run ? state.activeRuns.get(run) : undefined;
@@ -205,11 +205,11 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
       let armed: { waitId: string; already: boolean };
       try {
         armed = await deps.waitsPort.queueBehind(index.ref, { board: queued.board.id, node: queued.cell }, { board: queued.target.board, node: queued.target.node },
-          `等「${queued.target.title.slice(0, 40)}」办完后再开始`);
+          `等「${queued.target.title}」办完后再开始`);
       } catch (error) {
         // That conversation is already waiting on this one: they would wait on each other for ever.
         await giveUp("没有排上：会互相等待");
-        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${queued.target.title.slice(0, 40)}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
+        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${queued.target.title}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
         throw error;
       }
       if (armed.already) {
@@ -224,30 +224,13 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
   };
 }
 
-/** A single read and a batch verify exactly the same resource, authorized root, command and effect. */
-async function readReceipt(runtime: Runtime, runId: string, { event, root, check }: CommandReceiptMatch): Promise<AgentCommandOutput> {
-  const record = await readResource(runtime, event.receiptRef);
-  const receipt = record.receipt;
-  if (record.kind !== WORKSPACE_COMMAND_RECEIPT_KIND || record.version !== 1 || !sameRef(record.rootRef, root)
-    || typeof record.executable !== "string" || !Array.isArray(record.argv) || !record.argv.every((arg: unknown) => typeof arg === "string")
-    || !receipt || receipt.commandId !== event.commandId || !sameRef(receipt.effectRef, event.effectRef)
-    || typeof receipt.stdout !== "string" || typeof receipt.stderr !== "string" || typeof receipt.truncated !== "boolean"
-    || typeof receipt.timedOut !== "boolean" || typeof receipt.cancelled !== "boolean"
-    || receipt.exitCode !== undefined && !Number.isInteger(receipt.exitCode)
-    || receipt.stopReason !== undefined && !["cancelled", "timed-out"].includes(receipt.stopReason)) throw new Error("命令回执与这轮执行不一致，不能展示为已确认结果");
-  return { ref: { run_id: runId, call_id: event.callId }, command: [record.executable, ...record.argv.map((arg: string) => JSON.stringify(arg))].join(" "),
-    exit_code: receipt.exitCode ?? null, stdout: receipt.stdout, stderr: receipt.stderr, truncated: receipt.truncated,
-    timed_out: receipt.timedOut, cancelled: receipt.cancelled, ...(receipt.stopReason ? { stop_reason: receipt.stopReason } : {}),
-    ...(check ? { after_write_check: { checker_id: check.checker_id, display_name: check.display_name, version: check.version } } : {}) };
-}
-
 export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
   Required<Pick<PrologueRuntimePort, "readCommandOutput" | "readWriteChecks">> {
   return {
     async readCommandOutput(sessionId, ref) {
       const match = (await matchCommandReceipts(deps, sessionId, ref.run_id, new Set([ref.call_id]))).get(ref.call_id);
       if (!match) throw new Error(match === null ? "命令引用对应多次执行" : "没有这次命令的持久回执；结果未知，不能当作成功或自动重跑");
-      return readReceipt(deps.runtime, ref.run_id, match);
+      return readCommandReceipt(deps.runtime, ref.run_id, match);
     },
     async readWriteChecks(sessionId, runId, writeIds) {
       const found = await matchCommandReceipts(deps, sessionId, runId, new Set(writeIds.map(id => `${id}:diagnostics`)));
@@ -255,7 +238,7 @@ export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state
       for (const call_id of writeIds) {
         const match = found.get(`${call_id}:diagnostics`);
         if (!match) continue;
-        const receipt = await readReceipt(deps.runtime, runId, match).catch(() => undefined);
+        const receipt = await readCommandReceipt(deps.runtime, runId, match).catch(() => undefined);
         if (receipt) results.push({ call_id, checker: receipt.after_write_check?.display_name ?? null,
           version: receipt.after_write_check?.version ?? null, exit_code: receipt.exit_code,
           timed_out: receipt.timed_out === true || receipt.stop_reason === "timed-out",
@@ -769,6 +752,20 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     },
     unexecutedApprovalCall(run, waiting) {
       return unexecutedApprovalCallOf(runtime, run, waiting);
+    },
+    async readToolFailureReasons(run) {
+      const saved = await deps.index.read(run.session_id);
+      const reasons = { ...saved?.attempts.find(attempt => attempt.run_id === run.run_id)?.tool_refusals };
+      const pendings = await runtime.effects.pendings.readByOrigin({ session: run.session_id, run: run.run_id });
+      for (const pending of pendings) {
+        const origin = pending.origin;
+        if (pending.kind !== "effect-approval" || pending.state !== "settled" || !pending.effectRef
+          || origin?.session !== run.session_id || origin.run !== run.run_id || !origin.toolCall) continue;
+        const effect = runtime.effects.get(pending.effectRef);
+        if (effect?.state === "denied" && effect.proposal.origin?.session === run.session_id
+          && effect.proposal.origin.run === run.run_id && effect.proposal.origin.toolCall === origin.toolCall) reasons[origin.toolCall] = "declined";
+      }
+      return reasons;
     },
     readStepBoard: run => stepBoards.read(run),
     messages: {

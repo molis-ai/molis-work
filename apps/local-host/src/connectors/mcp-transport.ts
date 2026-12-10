@@ -924,7 +924,7 @@ export interface LocalMcpSetupInput extends LocalMcpSetup { display_name: string
 
 /** Preparation validates the exact plan without starting the selected program. */
 export function localMcpSetupPlan(home: string, input: LocalMcpSetupInput): ConnectorSetupPlan {
-  if (!input.display_name.trim() || input.display_name.trim().length > 100) throw connectorErrors["connector.mcp.configuration"]("请填写最多 100 字的连接名称");
+  if (!input.display_name.trim()) throw connectorErrors["connector.mcp.configuration"]("请填写连接名称");
   const launch = validateLocalMcpLaunch({ executable: input.source.executable, args: input.args, cwd: input.cwd, environment_names: input.environment_names });
   const previous = input.connection_id ? withConnectorConnections(home, store => store.require(input.connection_id!, CUSTOM_MCP_SERVICE), "required") : undefined;
   if (previous && previous.auth_method !== "mcp") throw connectorErrors["connector.connection.invalid"]("原连接不是本地 MCP 连接，请新增连接");
@@ -941,7 +941,7 @@ export function localMcpSetupPlan(home: string, input: LocalMcpSetupInput): Conn
 export async function connectLocalMcp(home: string, input: { displayName: string; launch: LocalMcpLaunch;
   environment: Record<string, string>; connectionId?: string; expectedRevision?: string; setupId?: string },
   options: { signal?: AbortSignal; beforeDispatch(): void | Promise<void>; submission?: ReturnType<typeof startConnectorSetupSubmission> }) {
-  if (!input.displayName.trim() || input.displayName.trim().length > 100) throw connectorErrors["connector.mcp.configuration"]("请填写最多 100 字的连接名称");
+  if (!input.displayName.trim()) throw connectorErrors["connector.mcp.configuration"]("请填写连接名称");
   const launch = validateLocalMcpLaunch(input.launch), environment = localMcpEnvironment(launch, input.environment);
   const id = input.connectionId ?? randomUUID();
   const previous = withConnectorConnections(home, store => store.get(id), true);
@@ -1549,7 +1549,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const resolved = await resolveServer(home, input.serviceId, input.endpoint);
     const { endpoint, server } = resolved;
     const displayName = input.displayName?.trim();
-    if (!displayName || displayName.length > 100) throw connectorErrors["connector.mcp.configuration"]("连接名称不能为空且最多 100 个字符");
+    if (!displayName) throw connectorErrors["connector.mcp.configuration"]("连接名称不能为空");
     const token = input.token?.trim();
     if (token && (token.length < 8 || token.length > 16_384 || /[\r\n]/u.test(token))) throw connectorErrors["connector.mcp.configuration"]("MCP 令牌格式无效");
     const mode = mcpAuthentication(input, server);

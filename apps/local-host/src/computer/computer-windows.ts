@@ -5,6 +5,7 @@
  */
 type Helper = { call<T>(op: string, payload?: Record<string, unknown>): Promise<T> };
 
+// macOS AX often exposes only a localized menu title. Window titles must also match this app’s window list.
 const WINDOW_MENU = /^(window|窗口)$/iu;
 const MAX_WINDOWS = 12;
 

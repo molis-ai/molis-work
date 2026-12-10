@@ -59,6 +59,7 @@ export function readInstalledManifest(
     row = db.prepare("SELECT manifest_json FROM plugin_runtime_installs WHERE install_id = ?").get(installId) as
       { manifest_json: string | null } | undefined;
   } catch (error) {
+    // SQLite uses the same generic error code for missing tables and other SQL errors. A missing table grants no manifest.
     if (error instanceof Error && /no such table/i.test(error.message)) return null;
     throw error;
   }

@@ -79,21 +79,23 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
       [["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"]]);
     assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === runtime.binding.binding_id)?.state, "proposed", "the Agent's earlier call proposed too");
 
-    // The receipt is strict on write: the digest is a sha256 of the form the owner computes and the reason is bounded; nothing is written when one fails.
+    // A malformed source digest is refused before the receipt is written.
     const kept = (await receipts("INPUT-GOAL")).length;
     const refused = { code: "actions.input_invalid" };
     for (const snapshot_digest of ["", "anything", "a".repeat(64), `sha256:${"a".repeat(63)}`, `sha256:${"a".repeat(65)}`, `sha256:${"A".repeat(64)}`, `sha256:${"g".repeat(64)}`, `sha256:${"a".repeat(64)}\n`, `md5:${"a".repeat(64)}`])
       await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-bad-digest" }, snapshot_digest }), refused, `digest ${JSON.stringify(snapshot_digest)}`);
     assert.equal((await receipts("INPUT-GOAL")).length, kept);
-    // P1-07: reason on goals.inputs.confirm is optional (empty/omitted stores ""), while >300 chars is still rejected.
+    // P1-07: an omitted or empty reason stays empty; a supplied reason is kept whole.
     const blankReason = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-blank-reason" }, reason: "" });
     assert.equal(blankReason.replayed, false);
     assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === blankReason.binding.binding_id)?.reason, "");
     const omittedReason = await bound.invoke(goalsActions.inputsConfirm, { goal_id: input.goal_id, source: { kind: "feed_item", id: "item-no-reason" }, name: input.name, snapshot_digest: input.snapshot_digest });
     assert.equal(omittedReason.replayed, false);
     assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === omittedReason.binding.binding_id)?.reason, "");
+    const reason = "因".repeat(301) + "\n确认理由的结尾📝";
+    const withReason = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-reason" }, reason });
+    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === withReason.binding.binding_id)?.reason, reason);
     const keptAfterOptional = (await receipts("INPUT-GOAL")).length;
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-reason" }, reason: "因".repeat(301) }), refused);
     await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(201) } }), refused);
     assert.equal((await receipts("INPUT-GOAL")).length, keptAfterOptional);
     const longest = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(200) }, name: "名".repeat(200), reason: "因".repeat(300) });
@@ -260,12 +262,12 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   await assert.rejects(user.invoke(goalsActions.inputsReviewChange, proposed), { code: "actions.forbidden" });
   assert.equal((await stored()).snapshot_digest, `sha256:${original}`);
 
-  await assert.rejects(review(original, next, "字".repeat(201)), { code: "actions.input_invalid" });
   const oldOffer = await review(original, next);
   const latest = await write("Third version");
   await assert.rejects(decide(oldOffer, "adopt_latest"), { code: "actions.conflict" });
   assert.equal((await stored()).snapshot_digest, `sha256:${original}`);
-  const matching = await review(original, latest, "Checked the source file");
+  const note = "字".repeat(201) + "\n复核备注的结尾📝";
+  const matching = await review(original, latest, note);
   const choiceKey = randomUUID();
   const adoption = await decide(matching, "adopt_latest", choiceKey);
   assert.equal(adoption.replayed, false);
@@ -275,7 +277,9 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   assert.deepEqual(adoption.record.review.requirements, []);
   assert.match(adoption.record.outcome_digest ?? "", /^sha256:[0-9a-f]{64}$/);
   assert.equal((await stored()).snapshot_digest, `sha256:${latest}`);
-  assert.match((await stored()).reason, /^人工已复核来源变更.*Checked the source file$/);
+  const savedReason = (await stored()).reason;
+  assert.match(savedReason, /^人工已复核来源变更/);
+  assert.ok(savedReason.endsWith("：" + note), "the decision stores the entire review note");
 
   const final = await write("Fourth version");
   await assert.rejects(review(original, final), { code: "actions.conflict" });

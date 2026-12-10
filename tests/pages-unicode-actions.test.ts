@@ -27,14 +27,15 @@ test("RAC-1625: a document's title is stored as given, however long, by create a
   });
 });
 
-test("RAC-1626: a folder name is counted in Unicode characters, as the folder actions' schemas do", async () => {
-  // folders.create and folders.update in src/actions.ts allow a 40-character name.
+test("RAC-1626: creating and renaming a folder preserves its whole Unicode title", async () => {
   await fixture(async ({ bound }) => {
-    const { folder } = await bound.invoke(actions.createFolder, { title: wide(40) });
-    assert.equal(folder.title, wide(40), "folders.create keeps a 40-character name");
-    const renamed = (await bound.invoke(actions.updateFolder, { id: folder.id, title: "夹" + wide(39) })).folder;
-    assert.equal(renamed.title, "夹" + wide(39), "folders.update keeps a 40-character name");
-    await assert.rejects(bound.invoke(actions.createFolder, { title: wide(41) }), { code: "actions.input_invalid" }, "41 characters is still past the schema");
+    const { folder } = await bound.invoke(actions.createFolder, { title: longTitle });
+    assert.equal(folder.title, longTitle);
+    const title = `夹 ${wide(500)} 改名结尾`;
+    const renamed = await bound.invoke(actions.updateFolder, { id: folder.id, title });
+    assert.equal(renamed.folder.title, title);
+    const directory = await bound.invoke(actions.folders, {});
+    assert.equal(directory.items.find(item => item.id === folder.id)?.title, title);
   });
 });
 

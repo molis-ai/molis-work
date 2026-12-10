@@ -3,6 +3,7 @@ import type {
   AgentStepBoard,
   AgentStepProgressSummary,
   AgentStoryPoints,
+  AgentToolActivity,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isValidStoryPoints } from "../execution-plan.js";
 
@@ -112,26 +113,26 @@ export function computeWeightedStepBoardProgress(
 }
 
 function isCommandWithUnknownOutcome(
-  item: { readonly name: string; readonly state: string; readonly output?: string },
+  item: Pick<AgentToolActivity, "name" | "state" | "command_end">,
   runEnded: boolean,
 ): boolean {
   if (item.name !== "run-command" && item.name !== "start-command") return false;
   if (item.state === "unknown") return true;
   if (runEnded && item.state === "started") return true;
   if (item.state !== "completed") return false;
-  return !/^exit (-?\d+|cancelled|timed-out)\b/.test(item.output ?? "");
+  return item.command_end === undefined || item.command_end === "signal";
 }
 
 /**
  * Project command receipts with unknown outcomes onto the step board (BL-222):
- * any step during which a command ended without a known exit code (`exit N`, `cancelled`, `timed-out`)
+ * any step during which a command has no verified numeric, cancelled or timed-out receipt
  * is marked `unknown_outcome: true` (unless reconciled afterward by `confirm-done`, or reset/rerun after `rerun`)
  * and excluded from step/point completion. Reconcile decisions are the reports' `decision`, which only the Host sets.
  */
 export function applyUnknownCommandOutcomes(
   view: {
     readonly phase: string;
-    readonly activity: ReadonlyArray<{ readonly name: string; readonly state: string; readonly output?: string; readonly at?: string | null }>;
+    readonly activity: ReadonlyArray<Pick<AgentToolActivity, "name" | "state" | "command_end"> & { readonly at?: string | null; readonly output?: string }>;
   },
   stepBoard: AgentStepBoard,
 ): AgentStepBoard {

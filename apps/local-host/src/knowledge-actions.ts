@@ -84,16 +84,19 @@ const CARD_SCHEMA = { type: "object", properties: { title: { type: "string" }, b
 /** The Home's text model writing one card with the registered instruction; null when no text model is configured. */
 export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGeneration | undefined = hostTextGeneration({ homeDirectory })): KnowledgeWriter | null {
   if (!generate) return null;
-  return async (input, signal, beforeDispatch) => {
+  return async (input, signal, beforeDispatch, reader) => {
     let recordUse: (() => void) | undefined;
-    const prompt = resolveModelPrompt(homeDirectory, instructed(KNOWLEDGE_ORGANIZE, fencedMaterials(input, randomBytes(8).toString("hex"))), KNOWLEDGE_ORGANIZE.prompt_id,
+    // Plain-text section titles may be an entire paragraph. The preview already shows its opening; the offset addresses the rest.
+    const data = input.material ? { ...input, sections: input.sections.map(({ anchor, offset }) => ({ anchor, offset })) } : input;
+    const prompt = resolveModelPrompt(homeDirectory, instructed(KNOWLEDGE_ORGANIZE, fencedMaterials(data, randomBytes(8).toString("hex"))), KNOWLEDGE_ORGANIZE.prompt_id,
       { onDispatch: record => { recordUse = record; } });
     // The use is recorded when the call is dispatched, not when its text is read: a call refused first (the generation log's
     // `actions.forbidden`) is no use of the prompt, and counting it made two generations over the same Home differ.
     // The Host's clock ends only the wait for an answer; the card is sized by the model's window, not by a number of ours (D-30).
     const result = await generate(prompt, {
       structured: { mode: "local", name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
-      beforeDispatch: async () => { await beforeDispatch?.(); recordUse?.(); }, maxOutputTokens: "model-window" });
+      ...(reader ? { readText: reader.read, assertDispatchCurrent: reader.assertCurrent } : {}),
+      beforeDispatch: async () => { beforeDispatch?.(); await reader?.prepare(); recordUse?.(); }, maxOutputTokens: "model-window" });
     return keptCard(result);
   };
 }
@@ -224,7 +227,17 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     return { unsettled, pieces: pieces.flatMap(piece => {
       const owner = subjectOwner(current.views, projectId, piece.subject, piece), previous = store.get(projectId, piece.subject);
       if (!owner || !owner.state && previous && knowledgeCardSource(previous).state_required) return [];
-      return [owner.state ? { ...piece, revision: `content-v1:${searchRevisionOf([piece.title, piece.summary, piece.content])}` } : piece];
+      if (!owner.state) return [piece];
+      return [{ ...piece, revision: `content-v1:${searchRevisionOf([piece.title, piece.summary, piece.content])}`,
+        prepareRead: async () => {
+          const dispatch = prepareKnowledgeDispatch(caller, store, runtimeId => ports.sessionLifecycle?.(runtimeId));
+          try {
+            const state = await querySubjectState({ caller, client, captureSubjectState: dispatch.capture } as KnowledgeCatalogAccess, piece.subject, piece, current.views);
+            const control = state === "active" && dispatch.select([piece]);
+            if (!control) throw new ActionError("actions.forbidden", "原资料当前不可用于整理");
+            return control;
+          } catch (error) { dispatch.dispose(); throw error; }
+        } }];
     }),
     sourceState: (source, subject) => {
       if (closed || (ports.backgroundReady && !ports.backgroundReady(projectId))) return Promise.resolve("unknown");

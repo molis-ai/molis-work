@@ -24,7 +24,8 @@ async function assertNoFeedWakeup(f: Awaited<ReturnType<typeof scheduleRuntimeFi
 test("SYS-15-D1/N1: a normal Runtime plugin schedules its own reminder and public operation; reopening preserves bindings and delivers once", { timeout: 60_000 }, async t => {
   const f = await scheduleRuntimeFixture(t);
   await assertNoFeedWakeup(f);
-  const at = new Date(Date.now() + 1000).toISOString();
+  // The real scheduler may run during reopen. Keep the jobs in the future until the explicit tick below.
+  const at = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   const reminder = await f.sdk.invoke(reminderActions.add, { at, text: "复习第一章" });
   await assert.rejects(f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { unexpected: true } }), { code: "actions.input_invalid" });
   const operation = await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "今天的汇总" }, inbox: true });

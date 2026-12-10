@@ -18,9 +18,9 @@ export function parsePayload(input: unknown, projectId?: string): Payload {
   if (!encoded) invalid("缺少快照内容");
   const object = record(JSON.parse(encoded), ["folders", "documents"]);
   if (!Array.isArray(object.folders) || !Array.isArray(object.documents)) invalid("快照集合不合法");
-  const base = (row: Record<string, unknown>, titleLimit?: number): Folder => ({ id: text(row.id, 80), title: text(row.title, titleLimit),
+  const base = (row: Record<string, unknown>): Folder => ({ id: text(row.id, 80), title: text(row.title),
     created_at: date(row.created_at), updated_at: date(row.updated_at) });
-  const folders = object.folders.map(value => base(record(value, ["id", "title", "created_at", "updated_at"]), 40));
+  const folders = object.folders.map(value => base(record(value, ["id", "title", "created_at", "updated_at"])));
   unique(folders);
   const folderIds = new Set(folders.map(row => row.id));
   const documents = object.documents.map((value): Document => {

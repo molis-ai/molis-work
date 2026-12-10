@@ -25,6 +25,21 @@ function played(events: PrologueEvent[]) {
   return presentActivity(state.activity, undefined);
 }
 
+test("activity failure reasons follow recorded codes and facts, never lookalike prose", () => {
+  const misleading = "This effect is denied; 已对助理关闭; actions.outcome_unknown; TOOL_INTERRUPTED; 拒绝";
+  const [plain] = played([{ type: "tool-call", call: { id: "plain", name: "change-capability" } },
+    { type: "tool-result", callId: "plain", name: "change-capability", outcome: "failed", text: misleading }]);
+  assert.equal(plain?.state, "failed");
+  assert.equal(plain?.reason, undefined);
+  const [interrupted] = played([{ type: "tool-call", call: { id: "stopped", name: "write" } },
+    { type: "tool-result", callId: "stopped", name: "write", outcome: "failed", errorCode: "TOOL_INTERRUPTED", text: "different wording" }]);
+  assert.equal(interrupted?.reason, "interrupted");
+  const [uncertain] = played([{ type: "tool-call", call: { id: "unknown", name: "change-capability" } },
+    { type: "tool-result", callId: "unknown", name: "change-capability", outcome: "failed", errorCode: "EFFECT_RECONCILE_REQUIRED", text: "different wording" }]);
+  assert.equal(uncertain?.state, "unknown");
+  assert.equal(uncertain?.reason, undefined);
+});
+
 // Business receipt semantics are projected after the same production tool event pipeline, not inferred from returned transport.
 function memoryReceipt(name: string, text: string, outcome: "returned" | "failed" = "returned") {
   return played([{ type: "tool-call", call: { id: "memory-result", name, input: {} } },

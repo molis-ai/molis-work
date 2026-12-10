@@ -1,3 +1,4 @@
+import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
@@ -7,7 +8,7 @@ import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
 import { modelProviderTemplate, modelTemplateChoices, modelTemplateName } from "./model-provider-templates.js";
 import { testConfiguredModel } from "./model-provider-test.js";
-import { modelCheckReason, modelCheckStatus, modelProviderCheckErrors } from "./model-provider-checks.js";
+import { modelCheckReason, modelProviderCheckErrors } from "./model-provider-checks.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 
 /**
@@ -148,12 +149,12 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
 }
 
 /** Why a check failed, in words the person can act on: from the error's code only, never its text. Shared by saving and by "test". */
-export function modelCheckProblem(raw: string): string {
-  const code = /^(MODEL_[A-Z_]+)/.exec(raw)?.[1];
-  const status = modelCheckStatus(raw);
+export function modelCheckProblem(error: unknown): string {
+  const { code, status = 0 } = error instanceof PrologueInferenceError ? error : {};
   const reason = code === "MODEL_HTTP_ERROR" ? httpReason(status)
-    : code === "MODEL_NETWORK_FAILED" ? (/resolved|ENOTFOUND/i.test(raw) ? uiText.text("workbench.model-provider-setup.host-address-could-not-be-found-check-base")
-      : /ECONNREFUSED/i.test(raw) ? uiText.text("workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base") : uiText.text("workbench.model-provider-setup.could-not-connect-address-check-base-url-network"))
+    : code === "MODEL_CONNECTION_REFUSED" ? uiText.text("workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base")
+    : code === "MODEL_HOST_NOT_FOUND" ? uiText.text("workbench.model-provider-setup.host-address-could-not-be-found-check-base")
+    : code === "MODEL_NETWORK_FAILED" ? uiText.text("workbench.model-provider-setup.could-not-connect-address-check-base-url-network")
     : code === "MODEL_KEYLESS_REMOTE" ? uiText.text("workbench.model-provider-setup.keyless-service-only-reaches-this-machine")
     : code === "MODEL_RESPONSE_INVALID" ? uiText.text("workbench.model-provider-setup.service-answered-but-not-api-format-check-base")
     : code === "MODEL_TIMEOUT" ? uiText.text("workbench.model-provider-setup.no-response-came-back-check-address-network-then")
@@ -162,8 +163,8 @@ export function modelCheckProblem(raw: string): string {
 }
 
 /** What the person reads when the check before a save fails: nothing was saved, and what they typed is still there. */
-function modelCheckFailure(raw: string): string {
-  return uiText.text("workbench.model-provider-setup.connection-check-did-not-pass-so-nothing-was", { reason: modelCheckProblem(raw) });
+function modelCheckFailure(error: unknown): string {
+  return uiText.text("workbench.model-provider-setup.connection-check-did-not-pass-so-nothing-was", { reason: modelCheckProblem(error) });
 }
 
 function httpReason(status: number): string {
@@ -183,8 +184,7 @@ function httpReason(status: number): string {
 export async function verifyModelConnection(selection: ResolvedModelSelection, options: { home?: string; signal?: AbortSignal } = {}): Promise<void> {
   try { await testConfiguredModel(selection, options); }
   catch (error) {
-    const raw = error instanceof Error ? error.message : "";
-    throw modelProviderCheckErrors[modelCheckReason(raw)](modelCheckFailure(raw));
+    throw modelProviderCheckErrors[modelCheckReason(error)](modelCheckFailure(error));
   }
 }
 

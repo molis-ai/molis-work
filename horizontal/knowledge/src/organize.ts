@@ -11,12 +11,16 @@ import type { SearchIndexPort } from "@molis-ai/molis-work-contracts/services/se
 import { reasonOf } from "./errors.js";
 import { outlineOf } from "./text.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 /** One piece in a project's catalog, as the system search indexed it with the local person's access (spec §4.4). */
 export interface KnowledgePiece {
   /** Captured by the trusted catalog owner; never persisted or supplied by a model. */
   assertCurrent?(): void;
+  /** Validate the same indexed material before a later page leaves this process. */
+  assertRevision?(): void;
+  prepareRead?(): Promise<{ beforeDispatch(): Promise<() => void>; dispose(): void }>;
   subject: ActionSubject;
   source_key: string;
   provider_id: string;
@@ -29,6 +33,7 @@ export interface KnowledgePiece {
   content: string;
   has_content?: boolean;
   content_chars?: number;
+  content_truncated?: boolean;
   content_policy: "context" | "summary";
   updated_at: string | null;
   open: SearchOpenTarget | null;
@@ -48,6 +53,12 @@ export function knowledgeCatalog(index: Pick<SearchIndexPort, "catalog" | "docum
       pieces.push({ subject: { kind: document.kind, id: document.object_id }, source_key: document.source_key, provider_id: source.provider_id, plugin_id: source.plugin_id,
         plugin_title: source.title, revision: document.revision, title: document.title, summary: document.summary,
         has_content: document.has_content, content_chars: document.content_chars,
+        ...(document.content_truncated ? { content_truncated: true } : {}),
+        assertRevision() {
+          const current = index.document(document.source_key, document.kind, document.object_id);
+          if (!current || current.revision !== document.revision || current.content_policy !== "context")
+            throw new ActionError("actions.forbidden", "原资料已变化，请重新整理");
+        },
         get content() {
           if (body !== undefined) return body;
           const current = index.document(document.source_key, document.kind, document.object_id);
@@ -76,11 +87,19 @@ export function knowledgeCutPieces(index: Pick<SearchIndexPort, "catalog">, proj
 }
 
 /** What the model is given for one piece: its title, its text (or each section's opening when it is long) and the section anchors. */
-export interface KnowledgeDraftInput { title: string; summary: string; text: string; sections: Array<{ anchor: string; title: string }> }
+export interface KnowledgeDraftInput {
+  title: string; summary: string; text: string; sections: Array<{ anchor: string; title: string; offset?: number }>;
+  material?: { id: string; delivery: "on-demand"; length: number; owner_truncated?: true };
+}
+interface DraftReader {
+  read(id: string, offset: number, length: number): Promise<{ text: string; next: number | null }>;
+  prepare(): Promise<void>;
+  assertCurrent(): void;
+}
 /** What the model proposes. Anything outside these bounds is cut; a section anchor the piece does not have is dropped. */
 /** What a model wrote for one piece: only a title and a brief are certain; keywords and section notes may be missing or partial. */
 export interface KnowledgeDraft { title: string; brief: string; keywords?: string[]; sections?: Array<{ anchor?: string; summary?: string }> }
-export type KnowledgeWriter = (input: KnowledgeDraftInput, signal?: AbortSignal, beforeDispatch?: () => void) => Promise<KnowledgeDraft>;
+export type KnowledgeWriter = (input: KnowledgeDraftInput, signal?: AbortSignal, beforeDispatch?: () => void, reader?: DraftReader) => Promise<KnowledgeDraft>;
 
 export interface KnowledgeSource { provider_id: string; plugin_id: string; source_key: string; state_required?: true }
 export type KnowledgeSourceState = "active" | "archived" | "deleted" | "unknown" | undefined;
@@ -118,7 +137,7 @@ export interface KnowledgeOrganizerOptions {
 }
 
 export const DEFAULT_KNOWLEDGE_QUOTA = { pieces: 100, chars: 600_000 } as const;
-/** Most of a piece's text one organizing sends; a longer piece sends the opening of each section instead. */
+/** Initial preview measured in K1 (§14); the full owner-provided text remains available for this Run. */
 export const ORGANIZE_TEXT_CHARS = 12_000;
 /** Text shorter than this gets a card but no outline. */
 export const OUTLINE_MIN_CHARS = 2_000;
@@ -167,16 +186,18 @@ export function cardSeen(card: KnowledgeCardRecord, piece: KnowledgePiece): Know
   return next;
 }
 
-/** What the model reads: the whole text when it is short, otherwise each section's opening, within `ORGANIZE_TEXT_CHARS`. */
+/** Short pieces travel whole. A long piece has an initial preview and positions in the same revision for later reads. */
 export function draftInput(piece: KnowledgePiece): KnowledgeDraftInput {
   const sections = piece.content.length >= OUTLINE_MIN_CHARS ? outlineOf(piece.content).slice(0, MAX_NOTES) : [];
-  const heads = sections.length >= 2 ? sections.map(section => ({ anchor: section.anchor, title: section.title })) : [];
+  const long = piece.content.length > ORGANIZE_TEXT_CHARS;
+  const heads = sections.length >= 2 ? sections.map(section => ({ anchor: section.anchor, title: section.title, ...(long ? { offset: section.start } : {}) })) : [];
+  const material = long ? { material: { id: "source", delivery: "on-demand" as const, length: piece.content.length, ...(piece.content_truncated ? { owner_truncated: true as const } : {}) } } : {};
   if (piece.content.length <= ORGANIZE_TEXT_CHARS || heads.length < 2) {
-    return { title: piece.title, summary: piece.summary, text: cutHead(piece.content, ORGANIZE_TEXT_CHARS), sections: heads };
+    return { title: piece.title, summary: piece.summary, text: cutHead(piece.content, ORGANIZE_TEXT_CHARS), sections: heads, ...material };
   }
   const each = Math.max(200, Math.floor(ORGANIZE_TEXT_CHARS / sections.length));
-  const text = cutHead(sections.map(section => `[${section.anchor}] ${piece.content.slice(section.start, section.start + Math.min(section.own, each))}`).join("\n\n"), ORGANIZE_TEXT_CHARS);
-  return { title: piece.title, summary: piece.summary, text, sections: heads };
+  const text = cutHead(sections.map(section => `[${section.anchor}] ${cutHead(piece.content.slice(section.start, section.start + section.own), each)}`).join("\n\n"), ORGANIZE_TEXT_CHARS);
+  return { title: piece.title, summary: piece.summary, text, sections: heads, ...material };
 }
 
 /**
@@ -357,12 +378,12 @@ export class KnowledgeOrganizer {
       const quota = this.quota(projectId);
       if (quota.used_pieces + 1 > quota.limit_pieces || quota.used_chars + input.text.length > quota.limit_chars) {
         // Stop for the person: every card still waiting says so, and nothing more goes to the model today.
-        for (const card of this.options.store.list(projectId)) if (card.state === "pending" && !card.excluded) this.options.store.put({ ...card, state: "over_quota" });
+        this.waitForQuota(projectId);
         return;
       }
       this.options.store.addUsage(projectId, this.day(), { pieces: 1, chars: input.text.length });
       currentCatalog = undefined;
-      const outcome = await writer(input, signal, () => { signal.throwIfAborted(); piece.assertCurrent?.(); }).then(draft => ({ draft }), (error: unknown) => ({ error }));
+      const outcome = await this.write(projectId, piece, input, writer, signal, catalog ?? undefined).then(draft => ({ draft }), (error: unknown) => ({ error }));
       if (signal.aborted) return;
       // Refresh availability and revision, then fence the original source before any success or failure record.
       const freshCatalog = await this.options.catalog(projectId);
@@ -383,10 +404,63 @@ export class KnowledgeOrganizer {
       // The person may have queued or excluded it while the model wrote.
       const now = this.options.store.get(projectId, waiting.subject);
       if (!now || now.revision !== waiting.revision || now.state !== "pending" || now.excluded) continue;
+      if ("error" in outcome && outcome.error instanceof MaterialQuotaReached) { this.waitForQuota(projectId); return; }
       this.options.store.put("draft" in outcome ? cardOrganized(now, input, outcome.draft, this.clock().toISOString())
         : { ...now, state: "failed", error: reasonOf(outcome.error) });
       // Carry `freshCatalog` into the next card only when `finalState` returned `undefined` without awaiting an external owner query.
       if (finalState === undefined && (!this.options.sourceState || Boolean(freshCatalog?.sourceState))) currentCatalog = freshCatalog;
+    }
+  }
+
+  private waitForQuota(projectId: string): void {
+    for (const card of this.options.store.list(projectId)) {
+      if (card.state === "pending" && !card.excluded) this.options.store.put({ ...card, state: "over_quota" });
+    }
+  }
+
+  private async write(projectId: string, piece: KnowledgePiece, input: KnowledgeDraftInput, writer: KnowledgeWriter, signal: AbortSignal, catalog?: KnowledgeCatalogSnapshot): Promise<KnowledgeDraft> {
+    const check = () => { signal.throwIfAborted(); piece.assertCurrent?.(); };
+    const material = input.material;
+    if (!material) return writer(input, signal, check);
+    const control = await piece.prepareRead?.();
+    let fence: (() => void) | undefined, overQuota = false, finished = false;
+    const assertCurrent = () => {
+      check();
+      if (finished) throw new ActionError("actions.forbidden", "本次整理已结束");
+      const card = this.options.store.get(projectId, piece.subject);
+      if (!card || card.state !== "pending" || card.excluded || card.source_key !== piece.source_key || card.revision !== piece.revision)
+        throw new ActionError("actions.forbidden", "原资料当前不可用于整理");
+      fence?.();
+      if (overQuota) throw new MaterialQuotaReached();
+    };
+    const prepare = async () => {
+      assertCurrent();
+      if (control) fence = await control.beforeDispatch();
+      else if (catalog?.sourceState || this.options.sourceState) {
+        const state = await this.state(projectId, piece, piece.subject, catalog);
+        if (state !== undefined && state !== "active") throw new ActionError("actions.forbidden", "原资料当前不可用于整理");
+      }
+      assertCurrent();
+    };
+    try {
+      const draft = await writer(input, signal, check, { prepare, assertCurrent, read: async (id, offset, length) => {
+        await prepare();
+        if (id !== material.id) throw new ActionError("actions.input_invalid", "本轮没有这份资料");
+        piece.assertRevision?.();
+        const page = readTextRange(piece.content, offset, length);
+        const quota = this.quota(projectId);
+        if (quota.used_chars + page.text.length > quota.limit_chars) { overQuota = true; throw new MaterialQuotaReached(); }
+        this.options.store.addUsage(projectId, this.day(), { pieces: 0, chars: page.text.length });
+        return page;
+      } });
+      assertCurrent();
+      return draft;
+    } catch (error) {
+      if (overQuota) throw new MaterialQuotaReached();
+      throw error;
+    } finally {
+      finished = true;
+      control?.dispose();
     }
   }
 
@@ -410,3 +484,5 @@ export class KnowledgeOrganizer {
   /** The day the allowance counts, on this computer's calendar (the person's day, not UTC's). */
   private day(): string { const at = this.clock(); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`; }
 }
+
+class MaterialQuotaReached extends Error {}

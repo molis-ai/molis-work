@@ -84,7 +84,7 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
         const to = event.open && event.open.kind !== "surface" && event.open.id ? { surface: event.open.surface, id: event.open.id, title: event.open.title } : event.subject;
         const address = location.origin + objectLink(document.body.dataset.projectId ?? "", to);
         shelf = "busy"; paint();
-        void request(host.route("/api/mainline/receive"), { body: { station, source: { kind: event.subject.kind, id: event.subject.id }, title: event.title.slice(0, 200), text: [event.title, event.content, address].filter(Boolean).join("\n") } })
+        void request(host.route("/api/mainline/receive"), { body: { station, source: { kind: event.subject.kind, id: event.subject.id }, title: event.title, text: [event.title, event.content, address].filter(Boolean).join("\n") } })
           .then(() => {
             shelf = "done";
             placed = station;

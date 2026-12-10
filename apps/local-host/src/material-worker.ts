@@ -14,9 +14,10 @@ export async function runMaterialWorker<T>(module: MaterialWorker, data: unknown
   try {
     return await new Promise<T>((resolve, reject) => {
       abort = () => reject(options.signal!.reason);
-      worker.once("message", (message: { result?: T; error?: string }) => {
+      worker.once("message", (message: { result?: T; error?: string; passwordRequired?: boolean }) => {
         if (options.signal?.aborted) { reject(options.signal.reason); return; }
         if (message.result !== undefined) resolve(message.result);
+        else if (module === "material-pdf-worker.js" && message.passwordRequired) reject(materialErrors.locked_pdf("PDF 已加密，请解密后导入"));
         else reject(materialErrors.extraction_failed(message.error ?? `${subject}提取失败`));
       });
       worker.once("error", error => {

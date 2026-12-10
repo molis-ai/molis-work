@@ -30,7 +30,7 @@ type FrozenRole = NonNullable<AgentStartRequest["role"]>;
  */
 async function checkRoundStartable(context: RunStartContext, request: AgentStartRequest) {
   const { runtime, descriptor } = context;
-  const { textMaterials, imageMaterials } = validateRunAttachments(request, Boolean(runtime.images));
+  const { textMaterials, imageMaterials, taskMaterialId } = validateRunAttachments(request, Boolean(runtime.images));
   if (request.budget?.max_turns !== undefined && (!Number.isSafeInteger(request.budget.max_turns) || request.budget.max_turns < 1 || request.budget.max_turns > 100)) throw new Error("执行轮次预算必须为 1–100 的整数");
   const model = await context.ports.modelConfiguration(request.model_selection);
   if (model === null) {
@@ -69,7 +69,7 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("上下文整理尚未接通");
   if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime");
   if (role.action_gateway && request.workspace !== "business" && role.execution !== "read-only") throw agentErrors.capability_unavailable("能力网关只用于业务会话或只读角色");
-  return { textMaterials, imageMaterials, model, role, mode };
+  return { textMaterials, imageMaterials, taskMaterialId, model, role, mode };
 }
 
 /** What the runtime is asked to run: exactly the Host's frozen role, materials and selections, with the round's provenance. */
@@ -152,7 +152,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
   const { runtime, store } = context;
   if ((request.original_input || request.continued_from) && !runtime.sessions.originalInput) throw agentErrors.capability_unavailable("当前运行时没有初始原件读取能力");
   const original = await runtime.sessions.originalInput?.(request.session.session_id, request);
-  const { textMaterials, imageMaterials, model, role, mode } = await checkRoundStartable(context, request);
+  const { textMaterials, imageMaterials, taskMaterialId, model, role, mode } = await checkRoundStartable(context, request);
   const at = store.now().toISOString();
   const frozen = { ...freezeRunStart({ request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
     ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}) };
@@ -166,7 +166,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
   } catch (error) { images.release(); throw error; }
   const memoryBinding = new RunMemoryBinding(role.memory, execution?.beforeDispatch);
   const input = { ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
-    { frozen, started_at: at }, held), ...(original ? { original_input: original } : {}) };
+    { frozen, started_at: at }, held), ...(taskMaterialId ? { task_material_id: taskMaterialId } : {}), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {
     requireSynchronous(execution?.handing?.(), "受理回调必须同步完成");

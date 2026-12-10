@@ -49,7 +49,7 @@ export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBi
       if (input.draft && input.draft.revision !== String(page.version)) throw pagesErrors.conflict("正文已改变，请保存后重新发起评论");
       const document = input.draft?.text ?? nodesToMarkdown(nodeFromUnknown(page.body).content.content);
       const messages = found.messages.map(message => `${message.author} [${message.message_id}]${message.reply_to ? ` 回复 ${message.reply_to}` : ""}: ${message.body}`).join("\n\n");
-      // The document and the whole thread go as written (decision 91): the Host hands a long context to the round in parts, never cut.
+      // The document and the whole thread go as written (decision 91): the Host makes long context available by range.
       const text = `Page: ${page.title}\n版本: ${page.version}${input.draft ? "（用户明确附上的未保存草稿）" : ""}\n引用: ${found.anchor.excerpt}\n${found.detached ? "原文已变更，保留引用。\n" : ""}正文:\n${document}\n\n本评论线程:\n${messages}`;
       return { title: page.title, revision: String(page.version), text,
         message: { message_id: request.message_id, body: request.body, request_id: request.request_id } };

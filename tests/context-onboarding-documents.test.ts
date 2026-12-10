@@ -89,11 +89,18 @@ test("RAC-2147 a file whose reading throws something that is not an Error keeps 
   assert.equal((await issueOf("x".repeat(700))).reason, "无法读取文件");
 });
 
-for (const c of [{ name: "a short message", message: "No password given" }, { name: "the word comes after the 600th character", message: "x".repeat(700) + " password" }]) {
-  test(`RAC-2148 an encrypted PDF keeps its own text, not a cut of the error: ${c.name}`, async () => {
-    assert.equal((await issueOf(new Error(c.message))).reason, ENCRYPTED);
-  });
-}
+test("RAC-2148 a password-protected PDF is reported as encrypted when the reader opens it", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-context-locked-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const bytes = await readFile(new URL("./fixtures/locked-onboarding.pdf", import.meta.url));
+  const read = await prepareContextDocument(home, randomUUID(), "files", { path: "locked.pdf", bytes });
+  assert.ok("issue" in read);
+  assert.equal(read.issue.reason, ENCRYPTED);
+});
+
+test("RAC-2148 an ordinary read error mentioning a password retains its own diagnostic", async () => {
+  assert.equal((await issueOf(new Error("No password given"))).reason, "No password given");
+});
 
 for (const c of UNREADABLE) test(`RAC-2149 a file the Host could not hold keeps the reason of its code, not a cut of the message: ${c.code}`, async () => {
   assert.equal((await issueOf(Object.assign(new Error("x".repeat(700)), { code: c.code }))).reason, c.reason);

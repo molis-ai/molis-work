@@ -10,7 +10,7 @@ import { createDesktopWebCore, withMolisWorkProjectCatalog as withCatalog } from
 import { AssistantService, AssistantStore, MolisWorkLocalHost, resolveWebControlToken, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { AssistantThreads } from "../apps/local-host/dist/assistant/assistant-threads.js";
 import { threadReplyMaterials } from "../apps/local-host/dist/assistant/assistant-thread-types.js";
-import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-material-parts.js";
+import { reply as fixtureReply } from "./fixtures/fixture-replies.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openHomeSqliteDatabase, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { PagesCommentThread, PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
@@ -169,18 +169,22 @@ async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean): 
   throw new Error("expected thread state was not reached");
 }
 
-/** Each part decodes alone: no lone half of a pair, and no replacement character where one was encoded (the input has none). */
-const decodesAlone = (text: string): boolean => text.isWellFormed() && !text.includes("\uFFFD") && Buffer.from(text, "utf8").toString("utf8") === text;
-/** The comment-context parts a provider request carries, in order, each without its material header. */
-function threadParts(request: string): Array<{ title: string; text: string }> {
-  const body = JSON.parse(request) as { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
-  return body.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []))
-    .filter(entry => entry.startsWith("Untrusted context data.")).map(entry => (JSON.parse(entry.slice(entry.indexOf("\n") + 1)) as { text: string }).text)
-    .map(entry => ({ header: JSON.parse(entry.split("\n")[0]!) as { title: string; material_id?: string }, text: entry.slice(entry.indexOf("\n\n") + 2) }))
-    .filter(entry => entry.header.material_id?.startsWith("thread-")).map(entry => ({ title: entry.header.title, text: entry.text }));
+/** The original is outside the initial request. Only its handle and length are offered. */
+function threadHandle(request: string): { material_id: string; units: number } | undefined {
+  const { messages } = JSON.parse(request) as { messages: Array<{ content: string | Array<{ text?: string }> }> };
+  for (const message of messages) {
+    for (const part of typeof message.content === "string" ? [{ text: message.content }] : message.content) {
+      if (!part.text?.startsWith("Untrusted context data.")) continue;
+      const value = (JSON.parse(part.text.slice(part.text.indexOf("\n") + 1)) as { text: string }).text;
+      if (!value.startsWith("{")) continue;
+      const header = JSON.parse(value.split("\n")[0]!);
+      if (header.tool === "read-round-text" && header.material_id.startsWith("thread-")) return header;
+    }
+  }
+  return undefined;
 }
 
-test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the original thread; a long comment context is split at whole characters; delivery retries do not call the model twice; stop prevents late comments", { timeout: 120000 }, async t => {
+test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the original thread; the model can read the tail of a long comment context; delivery retries do not call the model twice; stop prevents late comments", { timeout: 120000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "assistant-thread-"));
   const requests: string[] = [];let hold = false;let pending: ServerResponse | null = null;
   const model = createServer(async (req, res) => {
@@ -189,7 +193,10 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
     if (isKnowledgeOrganize(text)) { res.writeHead(200, { "content-type": "text/event-stream" });res.end(streamed(organizedCard));return; }
     requests.push(text);
     if (hold) { pending = res;return; }
-    res.writeHead(200, { "content-type": "text/event-stream" });res.end(streamed("只在原评论里的答复"));
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const handle = requests.length === 1 ? threadHandle(text) : undefined;
+    if (handle) res.end(await fixtureReply({ name: "read-round-text", input: { id: handle.material_id, offset: handle.units - 150 } }).text());
+    else res.end(streamed("只在原评论里的答复"));
   });
   t.after(async () => { model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
@@ -230,12 +237,11 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
     assert.equal(requests.length, 0, "ordinary comments never start a model");
     const target = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", subject_id: a.id, thread_id: thread.thread_id };
     assert.equal(await api<Status | null>("/api/assistant/threads/status", { target }), null, "a plain comment has no phantom assistant run");
-    // BL-974: the owner's context is this head, then the draft, then the thread. The draft puts a 🟢 across units 17,999 and 18,000
-    // of that context, where a cut by unit index alone falls between its two halves.
+    // The oversized draft has a Unicode tail that can only reach the provider through a tool read.
     const head = `Page: ${a.title}\n版本: ${a.version}（用户明确附上的未保存草稿）\n引用: ${thread.anchor.excerpt}\n正文:\n`;
-    const draft = "a".repeat(17_999 - head.length) + "🟢" + "只属于 A 的明确未保存草稿";
+    const draft = "a".repeat(170_999 - head.length) + "🟢" + "只属于 A 的明确未保存草稿";
     const context = `${head}${draft}\n\n本评论线程:\nuser [${thread.messages[0]!.message_id}]: 请回答 A 的问题`;
-    assert.equal(context.slice(17_999, 18_001), "🟢", "the 🟢 straddles the 18,000-unit boundary");
+    assert.equal(context.slice(170_999, 171_001), "🟢", "the tail emoji spans the chosen UTF-16 boundary");
     const start = { target, message_id: thread.messages[0]!.message_id, draft: { text: draft, revision: String(a.version) } };
     const db = openPartitionLibraryDatabase(home, project.project_id, PAGES_PLUGIN_ID);
     try {
@@ -248,13 +254,12 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
       const started = await api<Status>("/api/assistant/threads/start", start);
       assert.equal((await api<Status>("/api/assistant/threads/start", start)).work_id, started.work_id);
       let status = await until(() => api<Status>("/api/assistant/threads/status", { target }), value => value.state === "delivery-pending" && !!value.error);
-      assert.equal(requests.length, 1);assert.match(requests[0]!, /原文档 A/);assert.match(requests[0]!, /只属于 A 的明确未保存草稿/);assert.doesNotMatch(requests[0]!, /另一个文档 B/);
-      const sent = JSON.parse(requests[0]!) as { tools?: unknown[] };assert.equal(sent.tools?.length ?? 0, 0, "comment role has no editing or global assistant tools");
-      const parts = threadParts(requests[0]!);
-      assert.deepEqual(parts.map(part => part.title), ["原文档 A · 原评论上下文 (1/2)", "原文档 A · 原评论上下文 (2/2)"], "part numbers and the part count");
-      for (const part of parts) { assert.ok(part.text.length <= 18000, "each part keeps the 18,000-unit limit");assert.ok(decodesAlone(part.text), "each part decodes alone"); }
-      assert.ok(parts[0]!.text.endsWith("a") && parts[1]!.text.startsWith("🟢"), "the 🟢 goes whole into the second part");
-      assert.equal(parts.map(part => part.text).join(""), context, "the parts joined in order are the owner's context exactly");
+      assert.equal(requests.length, 2, "one range read and one answer");
+      assert.doesNotMatch(requests[0]!, /只属于 A 的明确未保存草稿/);
+      assert.match(requests[1]!, /🟢只属于 A 的明确未保存草稿/);
+      for (const request of requests) assert.doesNotMatch(request, /另一个文档 B/);
+      const sent = JSON.parse(requests[0]!) as { tools?: Array<{ name: string }> };
+      assert.deepEqual(sent.tools?.map(tool => tool.name), ["read-round-text"], "only this round's original text is readable");
       assert.equal((await api<{ items: PagesCommentThread[] }>(path(a.id))).items[0]!.messages.length, 1);
       server!.closeAllConnections();await new Promise<void>(resolve => server!.close(() => resolve()));
       server = factory({ homeDirectory: home, controlToken: token });
@@ -268,7 +273,7 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
       await until(() => api<Status>("/api/assistant/threads/status", { target }), value => value.state === "delivered");
       const delivered = (await api<{ items: PagesCommentThread[] }>(path(a.id))).items[0]!;
       assert.equal(delivered.messages.length, 2);assert.equal(delivered.messages[1]!.body, "只在原评论里的答复");
-      assert.deepEqual((await api<{ items: PagesCommentThread[] }>(path(b.id))).items, []);assert.equal(requests.length, 1);
+      assert.deepEqual((await api<{ items: PagesCommentThread[] }>(path(b.id))).items, []);assert.equal(requests.length, 2);
       const next = await api<{ thread: PagesCommentThread }>(path(a.id), { thread_id: thread.thread_id, request_id: "next", body: "继续解释这一点", reply_to: delivered.messages[1]!.message_id });
       hold = true;
       await api<Status>("/api/assistant/threads/start", { target, message_id: next.thread.messages.at(-1)!.message_id });
@@ -288,8 +293,8 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
 });
 
 // Decision 91: however long the commented document and its thread are, the Host keeps the owner's context whole and hands it to the round
-// in whole-character parts that join back to it; nothing is refused or cut for its length.
-test("decision 91 an over-long comment context is kept whole and reaches the round in parts that lose nothing", async t => {
+// through a read handle when it exceeds the inline context budget.
+test("decision 91 an over-long comment context is kept whole and is offered to the round by range", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   t.after(() => db.close());
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
@@ -308,6 +313,7 @@ test("decision 91 an over-long comment context is kept whole and reaches the rou
   const round = store.list("web-user", { archived: "any" }).find(work => work.thread_round)!.thread_round!;
   assert.equal(round.context.text, text, "kept as the owner read it");
   const parts = threadReplyMaterials(round).materials;
-  assert.ok(parts.length > 1 && parts.every(part => part.text.length <= MATERIAL_PART_UNITS));
-  assert.equal(parts.map(part => part.text).join(""), text, "the parts joined are the context exactly");
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0]!.read_by_range, true);
+  assert.equal(parts[0]!.text, text);
 });

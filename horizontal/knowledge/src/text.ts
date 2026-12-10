@@ -8,9 +8,8 @@ type TextSection = Omit<KnowledgeSection, "summary"> & { own: number };
 export const PLAIN_SECTION_CHARS = 2_000;
 const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t#]*$/u;
 const FENCE = /^(`{3,}|~{3,})/u;
-const TITLE_CHARS = 60;
 
-const firstLine = (value: string) => cutHead(value.split("\n").find(line => line.trim())?.trim() ?? "", TITLE_CHARS);
+const firstLine = (value: string) => value.split("\n").find(line => line.trim())?.trim() ?? "";
 
 const NUMBER = "[一二三四五六七八九十百千零〇\\d]+";
 /** Chinese numbered headings, by level: 第一章, 第一节, 一、, （一）, 第一条. */
@@ -27,10 +26,10 @@ function headings(content: string): Array<{ start: number; level: number; title:
     const opens = FENCE.exec(line.trimStart())?.[1];
     if (opens && (!fence || opens.startsWith(fence))) fence = fence ? null : cutHead(opens, 3);
     const heading = fence ? null : HEADING.exec(line);
-    if (heading) found.push({ start: offset, level: heading[1]!.length, title: cutHead(heading[2]!, TITLE_CHARS) });
+    if (heading) found.push({ start: offset, level: heading[1]!.length, title: heading[2]! });
     // A short line of its own that starts with a Chinese section number, and is not a sentence, heads a section too.
     const bare = line.trim(), level = !fence && bare.length <= NUMBERED_TITLE_CHARS && !/[。；;，,：:]$/u.test(bare) ? NUMBERED.find(([shape]) => shape.test(bare))?.[1] : undefined;
-    if (level !== undefined) numbered.push({ start: offset, level, title: cutHead(bare, TITLE_CHARS) });
+    if (level !== undefined) numbered.push({ start: offset, level, title: bare });
     offset += raw.length + 1;
   }
   // Markdown headings when the text has them; the numbered ones when it has none and at least two of them.

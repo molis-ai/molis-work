@@ -63,10 +63,12 @@ for b in out:
     if covered!=set(range(len(b['items']))):
         raise ValueError(f"{b['id']} 的依赖节点未覆盖全部交付项")
 from tracks import apply_tracks
+from topics import stage_topics
 apply_tracks(roadmap,out)
 foot=f'路线书 {revision[:9]} · 进展依据为批次记录和开放 PR。'
 data=dict(final=FINAL,batches=out,edges=edges,state={},order={b:i for i,b in enumerate(B)},
-          foot=foot,revision=revision,progress=progress_for(roadmap,out,open_prs))
+          topics=stage_topics(out,N.values(),d['lanes']),foot=foot,revision=revision,
+          progress=progress_for(roadmap,out,open_prs))
 encoded=json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
 html=open(TPL).read().replace('/*DATA*/null',encoded)
 document='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'

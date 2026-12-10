@@ -19,12 +19,6 @@ export function firstCharacters(value: string, limit: number): string {
   return value.slice(0, end);
 }
 
-/** The first `limit` UTF-16 units of `value`, without leaving half a character at the end (a cut ending on a high surrogate drops it). */
-export function cutUnits(value: string, limit: number): string {
-  const cut = value.slice(0, limit), last = cut.charCodeAt(cut.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
-}
-
 /** The node a page the server drew must have. */
 export const required = requiredQuery(selector => `Pages page is missing ${selector}`);
 

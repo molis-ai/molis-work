@@ -217,7 +217,7 @@ test("S-kit-catalog 11: a third party's content package exports exactly as kept,
   assert.deepEqual(JSON.parse(file.content), bundle);
 });
 
-test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project, once; a stale row is not applied; a file over the limit is refused", { timeout: 120_000 }, async t => {
+test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project, once; a stale row is not applied; a long file is previewed whole", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
   const target = (await h.kit()).entries.find(entry => entry.kind === "prompt")!;
   if (target.kind !== "prompt") throw new Error("no prompt");
@@ -238,7 +238,12 @@ test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project,
     { file: fileOf(1, stale.rows[0]!.default_version!) });
   await confirm(h.person);
   await assert.rejects(confirm(h.person), rejects("agent_definitions.overrides_preview_unknown"), "used once");
-  await assert.rejects(h.invoke(promptOverrideActions.preview, { file: fileOf(201) }), rejects("actions.input_invalid"));
+  // No row count is set on a file (decision 88 D8): every row is previewed, and a row's own title comes back whole.
+  const many = fileOf(260), missing = { ...many.overrides[0]!, prompt_id: "not-registered-here", title: "标".repeat(300) };
+  const whole = await h.invoke<{ rows: Array<{ title: string; status: string }> }>(promptOverrideActions.preview, { file: { ...many, overrides: [...many.overrides, missing] } });
+  assert.equal(whole.rows.length, many.overrides.length + 1);
+  assert.equal(whole.rows.at(-1)?.title, missing.title);
+  assert.equal(whole.rows.at(-1)?.status, "prompt_missing");
 });
 
 test("S-content-package: installing a content package changes no prompt's effective body or edit record", { timeout: 120_000 }, async t => {

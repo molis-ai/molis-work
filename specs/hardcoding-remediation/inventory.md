@@ -7,6 +7,7 @@
 - 2026-12-09 按 main `9dfc41a4cd` 与在途 PR 对账，每条都回到代码前后文核实过；
 - 2026-12-09 晚按 main `e12758fba9` 再对账一次：状态列与移动过的行号已更新；
 - 2026-12-10 按 main `b80c6bd5fa` 补登延期项，含第 127 批提示词登记测试的漏查处；
+- 2026-12-10 补登记开发原则审查（#2973～#2995）的遗留项与两处保留的版本检查；
 - 原盘点不含 `vendor/`、`node_modules/`、`dist/`、测试、`scripts/`、`tooling/`、`specs/`、`docs/`；
 - 行号以盘点时的提交为准，开工前按 Step 0 以实码复核。
 
@@ -90,7 +91,7 @@
 | 32 | `apps/local-host/src/connectors/store.ts:1266-1267` | 10 分钟内 2 到 3 次失败才提醒 | — | 插件自管 | 待做（低） |
 | 33 | `apps/local-host/src/web-assistant.ts:26`、`assistant/assistant-material-scan.ts:54,91,106,129` | 每 5 分钟轮询各插件的工作事件，只看 12 项工作、每项最近 20 条关系、每个来源前 100 条事件，已看记录只留 2000 条 | 静默漏掉新材料，也可能重扫旧事件；订阅事件或按来源用游标翻页续读 | C2 | 待做 |
 | 34 | `apps/local-host/src/web-assistant.ts:19-23` | 挂接助理提醒每 15 秒重试，40 次后结束 | 最终放弃没有提示，调度稍晚恢复仍收不到提醒；恢复时重试，并显示未挂接状态 | C7 | 待做 |
-| 35 | `horizontal/agent-host/src/adapters/prologue-run.ts:65,476` | 没有轮次时限也给模型调用传 `MODEL_CALL_TIMEOUT_MS = 180_000` | 显式超时，慢推理可能还没返回首段就失败；等用户裁定是登记为空闲超时保护，还是改成可调设置 | C3 | 待做 |
+| 35 | `horizontal/agent-host/src/adapters/prologue-run.ts`、`prologue-model-idle.ts` | 无时长预算的模型流按个人助理设置的空闲分钟数等待，任何流事件都续期 | 静默到期记录 `model-idle`；已登记于防腐规范 §4 第二表（2026-12-10 裁定） | C3 | 已完成 |
 | 36 | `modules/shelf/src/job-registry.ts:20` | 材料关联的作业在跑就一律拒绝隐藏或删除，尚未通过三问准入 | 显式拒绝，连只想把材料收起来也被挡；分别核对隐藏和删除的依据，按结果决定保留、收窄或去掉限制 | 置物架 | 待做 |
 | 37 | `apps/workbench/src/scripts/client/plugin-workbench.ts:51`、`plugins/native/coding/src/home-background.ts:90` | 读插件更新、待审批列表失败都返回空列表 | 静默显示成没有更新或待审批；区分读取失败与确实为空，提示可重试 | 工作台 / 编码插件 | 待做 |
 | 38 | `packages/contracts/src/services/agent-definitions.ts:8`、`apps/local-host/src/agent-definitions/` 下的 `agent-definitions.ts:272`、`prompt-overrides.ts:18`、`prompt-overrides-replica.ts:27` | 本人改写的提示词正文统一限 20,000 字 | 超长正文无法保存或通过副本校验；等用户定保留上限的依据，或改为全文保存、按需读取 | 决定 91 后续 | 待做 |
@@ -98,8 +99,14 @@
 | 40 | `packages/contracts/src/services/agent-interaction.ts:45`、`packages/plugin-sdk/src/question-rules.ts:66`、`apps/local-host/src/agent-question-card.ts:130` | 模型可给文本回答声明 `max_length` | 发送超长回答时明确拒绝；等用户裁定保留这项控件约束还是去掉 | 决定 91 后续 | 待做 |
 | 41 | `modules/local-collab/src/identity.ts:51,58,129`、`im/writes.ts:58,80,108` | 姓名 40 字、群名 80 字、话题 120 字、分享说明 12,000 字 | 显式拒绝，长名称或说明不能提交；等用户逐项定哪些有保留依据，哪些可去掉 | 决定 91 后续 | 待做 |
 | 42 | `horizontal/memory/src/policy.ts:34`、`horizontal/memory/src/service.ts:172` | 候选记忆保留 14 天（MEM-21），自动记忆闲置 90 天后停用，两处缺 R8 注释 | 维护时容易把产品约定当成任意阈值；在两处常量旁注明各自的依据和适用范围 | R8（记忆） | 待做 |
+| 43 | `apps/local-host/src/assistant/assistant-store.ts`（`delegatedBy`）、`assistant-budget.ts` | 原先用 `list({ limit: 500 })` 取最近的工作，再筛委派子任务（R2） | 较早的子任务会漏算用量。#2957 已去掉 500 条上限，待用超过 500 条工作的场景核对汇总是否包含较早子任务 | C2（助理） | 待做 |
+| 44 | `apps/local-host/src/model-provider-store.ts:209` | 保存模型配置时拒收超过 200 字的 `model_id`，没有 L5 依据（R2、决定 91） | 服务商给的长模型标识无法保存。去掉字数上限，保留非空和去重校验 | 决定 91 后续（模型服务连接） | 待做 |
+| 45 | `horizontal/agent-host/src/model-list.ts`（`MAX_BODY`、`TIMEOUT_MS`） | 模型列表响应限 4 MiB，防腐规范 §4 未登记。请求满 15 秒就中止（D8） | 大列表会被拒收，慢服务即使在传数据也会超时。按 §4 核定并登记缓冲上限的依据，去掉墙钟时限，让人可以取消请求 | C3（Agent Host） | 待做 |
+| 46 | `apps/local-host/src/computer/computer-progress.ts`（`StepProgress`） | 桌面操控把相同动作重复了几次写进模型回执，尚缺总规范 §5.9 第 6 条要求的界面提醒 | 窗口一直没变化时，本人看不到重复次数。把计数也发给工作台，在提醒里提供一键停止 | 桌面操控 / 工作台 | 待做 |
+| 47 | `apps/local-host/src/assistant/assistant-work-title.ts:13-17` | 本人给助理工作改名时，`checkText` 拒收超过 120 字的标题 | 长标题无法保存。按决定 91 去掉改名的字数上限，保留本人输入的完整标题 | C1（助理） | 待做 |
+| 48 | `vendor/prologue-sdk/` 的 SDK 包内 `dist/tool/core/system-ask-user.js` | 内建 `ask-user` 仍向模型提供文本回答的 `maxLength`，说明写着最多 2000 字 | Molis 已按决定 91 去掉回答字数限制（见 #40），模型仍会以为可以限字。由上游移除这项工具参数，Molis 随 SDK 升级采用 | 上游 Prologue SDK | 待做 |
 
-决定 91 的四项待裁定问题见[输入上限待办](../backlog/BL-decision-91-remaining-input-caps.md)。
+A2#38～41 的用户裁定和落实情况见[输入上限待办](../backlog/BL-decision-91-remaining-input-caps.md)。
 
 **例外（按 R8 保留并补注释）：**
 - `MCP_MESSAGE_MAX_BYTES`、`material-documents-parser.ts:8-11` 防压缩炸弹、`terminal-pty.ts:27`、`MAX_REGEX_REPEAT_COUNT`、上传与包体积上限（`L5`）；
@@ -151,6 +158,8 @@
 | 38 | `tests/prompt-registration.test.ts:40-44` | `RUNTIME_SOURCES` 没有扫 `packages/*` | 如 `packages/kernel/src/contextual.ts` 的模型文字会漏查（正文见 #4）；把这些包的源文件纳入检查 | G（第 127 批） | 待做 |
 | 39 | `plugins/native/coding/src/wake-loop.ts:114`、`horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts:210` | 用英文报错判断会话仍忙，用 SDK 的英文交接说明认原因，缺 R8 注释 | 上游改措辞会影响重试或交接显示；优先读结构化字段，对只能读外部文字的分支注清来源和用途 | R8（编码插件 / Agent Host） | 待做 |
 | 40 | `apps/local-host/src/computer/computer-windows.ts:8` | 只按英文 Window 和中文「窗口」匹配外部菜单，缺 R8 注释 | 日文「ウインドウ」不出切窗提示；补日文匹配，并注明只用于识别外部系统菜单 | R8（桌面操控） | 待做 |
+| 41 | `apps/local-host/src/computer/computer-ocr.ts:35` | 发给模型的 OCR 结果固定以中文说明文字来自窗口截图、内容不可信 | 换界面语言后模型仍收到中文说明。按 R6 将这句说明统一为英文，保留来源和不可信提示，识别出的文字照原语言传递 | G（桌面操控） | 待做 |
+| 42 | `horizontal/agent-host/src/adapters/` 下的 `prologue-stream.ts`、`prologue-stream-usage.ts`、`prologue-run-store.ts` 等 | `unavailable_reason` 直接写入「运行时尚未报告用量」「正在读取原问题」等中文 | 英日界面也会显示中文原因。按 R6 传原因码，界面按语言取词 | R6（Agent Host / 工作台） | 待做 |
 
 编码插件 `plugins/native/coding/src/inserted-step.ts` 从自写说明读回插入步骤的完成条件，沿用[已有待办](../backlog/BL-coding-self-text-readback.md)。
 
@@ -191,6 +200,9 @@
 | 27 | `plugins/native/goals/src/fragment-offers.ts:21-27` | 单段计划按标点拆步骤，逗号后够 6 个字符才拆 | 短步骤容易粘在一起，一步里的长句也会被拆散；由模型按 schema 返回 `steps[]` | R3（Goals 插件） | 待做 |
 | 28 | `plugins/native/coding/src/browser/plans.ts:498` | 规划轮的消息以 `/^\s*\{/` 命中、换行后有左花括号或含代码围栏，就当计划卡处理 | 普通代码示例误进计划卡；按 B3 的结构化计划提案渲染 | B3（编码插件） | 待做 |
 | 29 | `modules/shelf/src/surface/browser/composer.ts:35`、`modules/shelf/src/settings.ts:286` | 输入框和设置各存一份默认材料类型 `["pdf","markdown","text","website"]` | 只改一处时，界面默认选项和实际保存的类型不同；两处共用置物架的一份默认值 | R5（置物架） | 待做 |
+| 30 | `packages/kernel/src/action-service.ts`、`plugins/native/inbox/src/scene-bindings.ts`、`plugins/native/feed/src/out-rules.ts` | 内核把本次请求读到的实际修订号传给 Inbox 场景绑定和 Feed 规则的保存入口 | 等授权期间若有另一笔写入，本次保存会报冲突，避免用先前的授权覆盖刚改的配置。按 D6 保留这道请求内检查，普通保存仍可使用旧页面 | 内核 / Inbox / Feed | 例外 |
+| 31 | `packages/contracts/src/services/sessions.ts`、`horizontal/sessions/src/scope-commands.ts` | `projectAiReadSet`、`attributionSet` 的调用方还传 `expected_revision`，两处写入都不读它 | 调用方会误以为旧版本能挡住保存。按决定 69 从输入类型、动作 schema 和调用方一起删掉这个 1.0 前的遗留字段 | Sessions / 工作台 | 待做 |
+| 32 | `horizontal/memory/src/service.ts`（`accept`、`discard`） | 接受或丢弃候选记忆时核对所见候选的版本 | 候选内容变过，沿用旧决定会接受或丢弃本人没看过的内容。两种操作都属 D6 允许的验收决定，保留版本检查，变化后请本人重新决定 | 记忆 | 例外 |
 
 **例外（核实后保留）：**
 - `model-provider-templates.ts` 的模板目录（模型能力来自每个模型的配置，没有按模型名猜能力）；

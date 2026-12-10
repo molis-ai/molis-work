@@ -580,7 +580,7 @@ export const memoryActions = {
   list: { capability_id: "memory.list", operation: "query", action: { ...reads, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_READ_PERMISSION],
     title: "列出记住的事", description: "列出个人记忆与当前项目的记忆（正文、类别、来源、适用情境、状态与最近使用），可按范围、类别、来源、状态筛选。用于回答“你记住了我什么”。",
     input_schema: { type: "object", properties: { scope: { enum: ["personal", "project", "character", "all"] }, kinds: { type: "array", maxItems: 4, items: kindSchema },
-      sources: { type: "array", maxItems: 6, items: sourceSchema }, states: { type: "array", maxItems: 3, items: stateSchema }, query: { type: "string", maxLength: 200 } } },
+      sources: { type: "array", maxItems: 6, items: sourceSchema }, states: { type: "array", maxItems: 3, items: stateSchema }, query: { type: "string" } } },
     output_schema: { type: "object", properties: { items: { type: "array", items: itemSchema },
       counts: { type: "object", properties: { personal: { type: "integer" }, project: { type: "integer" }, auto_this_week: { type: "integer" }, pending: { type: "integer" } }, required: ["personal", "project", "auto_this_week", "pending"] } },
       required: ["items", "counts"] } } } as ActionDefinition<MemoryListRequest, MemoryListResponse>,

@@ -51,7 +51,7 @@ export const textFieldId = (index: number): string => `t${index}`;
 function typedField(item: AgentQuestion, say: Say, draft: InteractionValues): { id: string; control: InteractionControl } | undefined {
   const start = item.default === undefined || Array.isArray(item.default) ? "" : String(item.default);
   if (item.type === "text") {
-    return { id: textFieldId(item.index), control: { kind: "text", value: draftText(draft[textFieldId(item.index)]) ?? start, multiline: item.multiline === true, ...(item.max_length ? { maxLength: item.max_length } : {}) } };
+    return { id: textFieldId(item.index), control: { kind: "text", value: draftText(draft[textFieldId(item.index)]) ?? start, multiline: item.multiline === true } };
   }
   if (item.type === "number") {
     return { id: `n${item.index}`, control: { kind: "number", value: draftText(draft[`n${item.index}`]) ?? start, step: 1, integer: item.integer === true,

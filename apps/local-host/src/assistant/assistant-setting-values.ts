@@ -1,4 +1,6 @@
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isModelIdleMinutes } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { assistantErrors } from "./assistant-errors.js";
 
 export const LOOKBACK_KEY = "assistant.lookback";
@@ -12,4 +14,9 @@ export function lookbackHours(value: JsonValue): number {
   const hours = value.count * unitHours[value.unit as keyof typeof unitHours];
   if (!Number.isSafeInteger(hours * 3_600_000) || hours * 3_600_000 > 8.64e15) throw assistantErrors.setting_invalid("回看范围超出支持的日期");
   return hours;
+}
+
+export function modelIdleMinutes(value: unknown): number {
+  if (!isModelIdleMinutes(value)) throw assistantErrors.setting_invalid(uiText.text("workbench.settings-assistant.model-idle-invalid"));
+  return value;
 }

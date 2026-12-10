@@ -23,7 +23,7 @@ function portable(value: unknown, key: string) {
     || !Array.isArray(file.overrides) || file.overrides.length !== 1) throw invalid();
   const row = readFields(file.overrides[0], ['owner_id', 'prompt_id', 'title', 'base_version', 'body'], refuse);
   const [owner, prompt] = readKey(key);
-  if (row.owner_id !== owner || row.prompt_id !== prompt || typeof row.title !== 'string' || row.title.length > 200
+  if (row.owner_id !== owner || row.prompt_id !== prompt || typeof row.title !== 'string'
     || typeof row.body !== 'string' || !row.body.trim() || row.body.length > AGENT_PROMPT_MAX_CHARS
     || typeof row.base_version !== 'number' || !Number.isSafeInteger(row.base_version) || row.base_version < 1) throw invalid();
   const read: PromptOverridesFile = { format: 'molis.prompt-overrides', format_version: formatVersion, exported_at: file.exported_at,

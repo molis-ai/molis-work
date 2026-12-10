@@ -161,7 +161,6 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       assert.equal((await git('show', ':note')).stdout, '\uFEFFafter🙂\r\n');
       assert.ok(queue.receipt(id)?.effect_uncertain); assert.equal(queue.receipt(id)?.reconciliation, undefined);
     } else {
-      await assert.rejects(queue.recover({ ...input, reason: 'x'.repeat(2001) }, observe, control), /2000/);
       await assert.rejects(queue.recover({ ...input, revision: 'outdated' }, observe, control), /核对内容已改变/);
       await writeFile(path.join(root, '.git/index.lock'), 'other writer');
       assert.equal((await queue.inspectRecovery(id, observe)).can_confirm_not_happened, false);

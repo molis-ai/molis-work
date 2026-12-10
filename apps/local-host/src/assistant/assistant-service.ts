@@ -376,8 +376,8 @@ export class AssistantService {
     return this.reads.publicWork(work, "idle");
   }
 
-  async rename(workId: string, revision: number, title: string): Promise<AssistantWork> {
-    const work = renameWork(this.store, this.actorId, workId, revision, title);
+  async rename(workId: string, title: string): Promise<AssistantWork> {
+    const work = renameWork(this.store, this.actorId, workId, title);
     return this.reads.publicWork(work, await this.reads.stateSafely(work));
   }
 

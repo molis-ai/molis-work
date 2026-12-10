@@ -97,16 +97,12 @@ export function mountComments(host: CommentSideHost): void {
       const snapshot=d.ai&&d.includeDraft&&context.unsaved?await command({kind:'draft'}):null;
       const offer=d.ai?{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:'pages'},
         object:{kind:'pages_document',id,title},text:d.body,thread:{thread_id:threadId,message_id:d.message_id||'',...(snapshot?{draft:{text:snapshot.text,revision:String(snapshot.version)}}:{})}}:null;
-      // Match the frame bridge's serialized-detail cap, including escaping. Before saving, the missing server id is a lower bound.
-      if(offer&&JSON.stringify(offer).length>100000)throw new Error(uiText.text(d.message_id?'pages.comments.saved-offer-too-long':'pages.comments.draft-too-long'));
       if(!d.message_id){const data=await request<{thread: PagesCommentThread}>(pagePath(id),{thread_id:threadId,request_id:d.request_id,body:d.body,
         ...(d.reply_to?{reply_to:d.reply_to}:{}),anchor:d.anchor?.kind==='text'?{...d.anchor,excerpt:d.excerpt||''}:d.anchor||{kind:'document'}});
         d.message_id=data.thread.messages.find(m=>m.request_id===d.request_id)!.message_id;if(savedDraft(before)?.request_id===d.request_id)savedDraft(before)!.message_id=d.message_id;persist();
       }
       // Handed to the Assistant, which offers 「让助理回复」; the page cannot start the reply itself (PG-057).
       if(offer){offer.thread.message_id=d.message_id;
-        // The real id can cross the boundary. Keep both the saved id and pending draft so retry never saves the same comment twice.
-        if(JSON.stringify(offer).length>100000)throw new Error(uiText.text('pages.comments.saved-offer-too-long'));
         window.dispatchEvent(new CustomEvent('molis:assistant-message',{detail:offer}));
         if(before===draftKey())handed=true;}
       if(savedDraft(before)?.request_id===d.request_id)delete saved[before];persist();if(before===draftKey()){await load();paintDraft();}

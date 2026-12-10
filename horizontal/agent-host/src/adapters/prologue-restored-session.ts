@@ -1,3 +1,4 @@
+import { modelIdleReason } from "./prologue-model-idle.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -46,6 +47,11 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
     const at = typeof atMs === "number" && Number.isFinite(atMs) ? new Date(atMs).toISOString() : null;
     applyRunEvent(state, event, at, readCall);
     if (isTerminalAgentPhase(state.phase) && typeof atMs === "number") endedAt = at;
+  }
+  if (state.phase === "failed" && saved.stop_category === "model-idle") {
+    state.phase = "stopped";
+    state.stop_category = saved.stop_category;
+    state.stop_reason = modelIdleReason();
   }
   if (saved.timing) {
     const turns = new Map(saved.timing.turns.map(item => [item.turn_id, item.at]));

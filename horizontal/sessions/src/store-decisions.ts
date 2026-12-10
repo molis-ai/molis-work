@@ -44,7 +44,8 @@ export interface StoredProjectAiReadRow {
 
 export interface StoredSuggestionRow {
   session_key: string;
-  status: "ready" | "no_match" | "failed";
+  status: ExternalSessionSuggestion["status"];
+  reason_code?: ExternalSessionSuggestion["reason_code"];
   project_id: string | null;
   alternatives: string[];
   reason: string;
@@ -129,6 +130,7 @@ function parseSuggestionRow(raw: Record<string, unknown>): StoredSuggestionRow {
     project_id: typeof raw.project_id === "string" ? raw.project_id : null,
     alternatives,
     reason: String(raw.reason ?? ""),
+    ...(raw.reason_code === "material_too_large" || raw.reason_code === "material_capacity_full" ? { reason_code: raw.reason_code } : {}),
     evidence,
     input_digest: String(raw.input_digest ?? ""),
     prompt_version: Number(raw.prompt_version ?? 0),
@@ -151,6 +153,7 @@ export function materializeSuggestion(
     project: status === "ready" ? project : null,
     alternatives,
     reason: row.reason,
+    ...(row.reason_code ? { reason_code: row.reason_code } : {}),
     evidence: row.evidence,
     created_at: row.created_at,
   };
@@ -409,14 +412,15 @@ export class SessionsDecisionStore {
   upsertSuggestion(row: StoredSuggestionRow): void {
     this.db.prepare(`
       INSERT INTO session_suggestions (
-        session_key, status, project_id, alternatives, reason, evidence, input_digest, prompt_version, created_at
+        session_key, status, project_id, alternatives, reason, reason_code, evidence, input_digest, prompt_version, created_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_key) DO UPDATE SET
         status = excluded.status,
         project_id = excluded.project_id,
         alternatives = excluded.alternatives,
         reason = excluded.reason,
+        reason_code = excluded.reason_code,
         evidence = excluded.evidence,
         input_digest = excluded.input_digest,
         prompt_version = excluded.prompt_version,
@@ -427,6 +431,7 @@ export class SessionsDecisionStore {
       row.project_id,
       JSON.stringify(row.alternatives),
       row.reason,
+      row.reason_code ?? null,
       JSON.stringify(row.evidence),
       row.input_digest,
       row.prompt_version,

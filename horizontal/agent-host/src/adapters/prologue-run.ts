@@ -1,4 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
 import { TIMER_MAX_MS } from "./prologue-inference.js";
 import { markDispatchRefusal } from "../inference.js";
@@ -486,8 +487,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       model: input.model.model,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
-      // How long one model call may take to answer and then pause between parts. A round with a time budget keeps that budget;
-      // one without has no platform clock (Decision 88 D8): the call waits until the round is stopped, revoked or the runtime closes.
+      // A round with a time budget keeps that budget; one without has no platform clock (Decision 88 D8). R8 (A2#35): the Host's
+      // user-adjustable idle watchdog stops a stream that stays silent too long (user 2026-12-10); TIMER_MAX_MS keeps the SDK timer finite.
       timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? TIMER_MAX_MS,
       messages: [{ role: "user", text: input.task }],
       // Images the person brought ride on every model call of this Run; their bytes are spliced in by the Host.
@@ -500,7 +501,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       budget: {
         ...(input.provenance.frozen.budget?.max_turns === undefined ? {} : { maxTurns: input.provenance.frozen.budget.max_turns }),
         ...(input.provenance.frozen.budget?.max_total_tokens === undefined ? {} : { maxTokens: input.provenance.frozen.budget.max_total_tokens }),
-        ...(input.provenance.frozen.budget?.max_duration_ms === undefined ? {} : { maxWallClockMs: input.provenance.frozen.budget.max_duration_ms }),
+        // R8 (A2#35): an unbudgeted round has no deadline. Infinity disarms the SDK wall-clock timer.
+        maxWallClockMs: input.provenance.frozen.budget?.max_duration_ms ?? Infinity,
       },
       // A round that takes up a continuation starts under its request key: the Runtime lets only one run do that.
       idempotencyKey: parts.binding?.requestKey ?? `molis-work-${input.session_id}-${randomUUID()}`,
@@ -800,6 +802,9 @@ function pluginRevocationSignal(
 
 async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, mode: Mode, work?: PrologueWorkDelegation, callerOwn?: () => void): ReturnType<PrologueRuntimePort["startAgentRun"]> {
   const { runtime, state } = deps;
+  const idleMinutes = input.provenance.frozen.budget?.max_duration_ms === undefined
+    ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
+  if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
   const ref = state.sessions.get(input.session_id);
   const stopping: { current: Promise<void> | undefined } = { current: undefined };
   const runDone = new AbortController();
@@ -945,7 +950,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       attemptIndex, session, root, business: mode.business, credentialRef, childRoles, childMaterials, childRoots, ...prepared, work, textResources: materials.textResources, binding, referenceKinds,
     }));
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
-      deps.dispatchGuards.run(dispatchGuard, async () => {
+      deps.dispatchGuards.run({ ...dispatchGuard, modelIdleMs: idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE }, async () => {
         try { return await start(); }
         catch (error) {
           // The SDK packs the actual history before accepting a run. Only this pre-dispatch refusal may retry.

@@ -159,7 +159,7 @@ export interface PluginAttentionEntryInput {
  */
 export interface PluginAttentionEntriesWriter<Entry extends PluginAttentionOwnedEntry = PluginAttentionOwnedEntry> {
   create(input: PluginAttentionEntryInput): { entry: Entry; created: boolean };
-  setStatus(entryId: string, status: AttentionStatus, expectedRevision?: number): Entry;
+  setStatus(entryId: string, status: AttentionStatus): Entry;
   deleteSubject(subjectType: AttentionSubjectType, subjectId: string): number;
 }
 

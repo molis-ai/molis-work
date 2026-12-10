@@ -81,6 +81,7 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     project_id TEXT,
     alternatives TEXT NOT NULL,
     reason TEXT NOT NULL,
+    reason_code TEXT,
     evidence TEXT NOT NULL,
     input_digest TEXT NOT NULL,
     prompt_version INTEGER NOT NULL,

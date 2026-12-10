@@ -313,7 +313,7 @@ export class PrologueRunStore {
           ended_at: record.observedEndAt,
         };
         record.timingCommit = Promise.resolve()
-          .then(() => this.#runtime.saveRunTiming!(record.view.ref, timing))
+          .then(() => this.#runtime.saveRunTiming!(record.view.ref, timing, record.state.stop_category))
           .catch(() => { record.timingError = "显示时间未能保存；执行结果已保存在运行时，重启后部分时间可能未知。"; })
           .then(() => { record.timingReady = true; this.publish(runId); });
       }

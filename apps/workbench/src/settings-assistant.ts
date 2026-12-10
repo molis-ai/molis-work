@@ -1,3 +1,4 @@
+import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderAssistantPreferenceForms } from "./settings-assistant-preference-forms.js";
 import { t as uiText, renderButton, renderListToolbar, renderObjectRow, renderPreActionFacts, renderSettingRow, renderSettingsSection, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -442,6 +443,9 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
   }
   preference("assistant.lookback", rangeForm, rangeForm.querySelector("[data-inherit]"), root.querySelector("[data-lookback-source]"), rangeError,
     () => ({ count: Number(count.value), unit: unit.value }), value => { count.value = String(value.count); unit.value = value.unit; });
+  const idleForm = root.querySelector("[data-assistant-model-idle]"), idleError = idleForm.querySelector("[data-model-idle-error]");
+  preference(${JSON.stringify(MODEL_IDLE_SETTING)}, idleForm, idleForm.querySelector("[data-inherit]"), idleForm.querySelector("[data-model-idle-source]"), idleError,
+    () => idleForm.elements.minutes.valueAsNumber, value => { idleForm.elements.minutes.value = String(value); });
   const budgetPresets = root.querySelectorAll("[data-budget-preset]");
   const budgetCustom = root.querySelector("[data-budget-custom]");
   const PRESET_VALUES = new Set(["0", "100000", "500000", "2000000"]);
@@ -498,7 +502,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     });
   async function loadPreferences() {
     try { for (const item of (await rulesApi("/preferences")).values) fields.get(item.key)?.(item); }
-    catch (failure) { for (const error of [budgetError, rangeError, reportError]) { molisWorkRequest.show(error, failure); error.hidden = false; } }
+    catch (failure) { for (const error of [budgetError, rangeError, reportError, idleError]) { molisWorkRequest.show(error, failure); error.hidden = false; } }
   }
   void loadPreferences(); void refreshUsage();
   if (location.hash === "#contributions") { contributionsFold.open = true; void loadContributions(); }

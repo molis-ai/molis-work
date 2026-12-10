@@ -213,6 +213,8 @@
     "coding.call.compact": "Tidy the context",
     "coding.call.compact.count": "Context tidy-ups: {count}",
     "coding.call.compact.doing": "Tidying the context",
+    "coding.call.continue": "Continue the answer",
+    "coding.call.continue.doing": "Continuing the answer",
     "coding.call.correct": "Correct a tool call",
     "coding.call.correct.count": "Tool call corrections: {count}",
     "coding.call.correct.doing": "Correcting a tool call",

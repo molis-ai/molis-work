@@ -1,0 +1,139 @@
+import collections
+import json
+import re
+import sys
+from pathlib import Path
+
+G, R, OUT = map(Path, sys.argv[1:4])
+sys.path.insert(0, str(G))
+from data import N, L, M1_HARD, M1_PART, FINAL, M1, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER
+from roadmap import assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, resolve_nodes
+
+sha = sys.argv[4]
+review = json.loads((G/'reviewed-inputs.json').read_text())
+known = {n[0] for n in N}
+batch = catalog(R, known, STAGE, sha)
+nodes = assign_nodes(batch, N, review['groups'], MAP)
+cross_changed = changed_sections(review['cross_batch'], cross_sections((R/'dependencies.md').read_text()))
+
+def note(n, reason):
+    n['review'] = '。'.join(filter(None, [n.get('review'), reason]))
+
+# External conditions apply only while the delivery still names that prerequisite.
+# The 113.3 closeout is distinct from delivery 113-3 in the numbered graph.
+receipts = external_receipts(R, sha)
+
+def attach_receipt(node, item, contract, fallback):
+    receipt = receipts.get((item['anchor'], contract))
+    if receipt:
+        item.setdefault('externalPrereqs', []).append(receipt)
+    else:
+        note(node, fallback)
+
+ext114 = next((line.strip(' -；') for line in batch.get('114',{}).get('_common','').splitlines()
+               if re.match(r'^\s*-\s*\[`113`\].*／`113\.3`', line)), '')
+for n in nodes.values():
+    items = [i for i in batch[n['b']]['items'] if i['id'] in n['members']]
+    for item in items:
+        if ext114 and item['anchor'] == 'batch-114-item-8':
+            attach_receipt(n, item, '113.3', '批次清单要求整项验收前核实 '+clean(ext114).replace('`',''))
+        # Only a leading list element is a positive prerequisite, not a mention in later commentary.
+        raw = item.get('prereq','')
+        if re.search(r'(?:^|[、，,])\s*W0-P(?=$|[、，,（；])', raw):
+            attach_receipt(n, item, 'W0-P', 'W0-P 尚缺对应本项的核对记录')
+
+resolve_nodes(batch, nodes, review, set(MOVED), cross_changed)
+
+# Milestone aggregates and out-of-table scheduling decisions are maintained by the roadmap.
+# A deleted target never turns a dangling hard edge into a positive readiness result.
+if M1 in nodes and nodes[M1]['reviewedSource']:
+    nodes[M1]['deps'] = M1_HARD + [('~' if x=='31' else '?') + x for x in M1_PART]
+    new_stage_two = sorted({n['b'] for u,n in nodes.items() if u not in known and batch[n['b']]['stage']=='2'})
+    if new_stage_two:
+        note(nodes[M1],'阶段 2 新增交付项，请核对阶段关口应等待的步骤：'+'、'.join(new_stage_two))
+if FINAL in nodes and nodes[FINAL]['reviewedSource']:
+    nodes[FINAL]['deps'] = [u for u in nodes if u != FINAL and not u.startswith(('SRV','REL')) and not (u in MOVED and nodes[u]['reviewedSource'])]
+for u, labels in DECISION_78_ORDER.items():
+    if u not in nodes or nodes[u].get('cross'):
+        continue
+    n = nodes[u]
+    for label in labels:
+        b, step = label.rsplit('-', 1)
+        n['deps'].append(b+'.'+step.lower())
+    for item in batch[n['b']]['items']:
+        if item['id'] in n['members']:
+            item['prereq'] = item.get('prereq','')+'。决定 78 要求先合入 '+'、'.join(labels)+'。'
+
+deps = {}
+for u,n in nodes.items():
+    edges = []
+    for spec in n['deps']:
+        prefix = spec[0] if spec[0] in '~^?' else ''
+        t = spec[len(prefix):].rstrip('*')
+        if t not in nodes:
+            note(n, f'前置节点 {t} 已不存在，待核对')
+            continue
+        edge = [t, {'':'h','~':'c','^':'m','?':'p'}[prefix], int(spec.endswith('*'))]
+        if edge not in edges:
+            edges.append(edge)
+    deps[u] = edges
+
+decision_text = (R/'decisions.md').read_text()
+dec = {m[1]:clean(m[2]) for m in re.finditer(r'^\| <a id="decision-(\d+)"></a>\1(?:\s*·[^|]*)? \| (.*?) \|', decision_text, re.M)}
+parents, children = collections.defaultdict(set), collections.defaultdict(set)
+for u, requirements in deps.items():
+    for t, k, _ in requirements:
+        if k == 'h':
+            parents[u].add(t)
+            children[t].add(u)
+
+def closure(u, adj):
+    seen, stack = set(), [u]
+    while stack:
+        for v in adj[stack.pop()]:
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    return seen
+
+def wave(u, visiting):
+    if u in visiting:
+        raise ValueError('路线书硬依赖有环: '+' → '.join([*visiting,u]))
+    if u not in waves:
+        visiting[u] = None
+        waves[u] = 1 + max((wave(t,visiting) for t in sorted(parents[u])), default=0)
+        del visiting[u]
+    return waves[u]
+
+waves, out = {}, []
+for u,n in nodes.items():
+    b = batch[n['b']]
+    indexes = [j for j,i in enumerate(b['items']) if i['id'] in n['members']]
+    goal = [{'t':b['items'][j]['t'], 'd':b['items'][j]['d']} for j in indexes]
+    if len(goal) == 1:
+        goal[0]['t'] = ''
+    numbers = sorted(set(re.findall(r'决定 (\d+)',n['ext'])),key=int)
+    out.append(dict(id=u,b=n['b'],name=n['name'],lane=n['lane'],stage=b['stage'],ext=n['ext'],
+                    decs=[{'n':k,'t':dec[k]} for k in numbers if k in dec],goal=goal,items=indexes,
+                    deps=deps[u],wave=wave(u,{}),nd=len(closure(u,children)-{FINAL}),
+                    **({'dependencyReview':n['review']} if n.get('review') else {}),
+                    **({'dependencyReviewUrl':f'https://github.com/molis-ai/molis-work/blob/{sha}/specs/post-anticorruption-roadmap/reference/dependencies.md'+('#'+n['cross'][0] if n['cross'][0] else '')} if n.get('cross') else {})))
+
+red = [[p,u] for u in nodes if u not in (M1,FINAL) for p in sorted(parents[u])
+       if not any(p in closure(q,parents) for q in parents[u] if q!=p)]
+for b in batch.values():
+    if b['_common'] and any(re.search(r'共用本批(?:全部)?前置|本批前置|本专项共同前置',i.get('prereq','')) for i in b['items']):
+        b['common'] = clean(re.sub(r'\n\s*-\s*',' ',b['_common'])).replace('`','')
+    for key in ('_common','_common_source','_gate','stage'):
+        del b[key]
+    for item in b['items']:
+        del item['_raw'], item['_anchors']
+additional_steps = {n['b'] for u,n in nodes.items() if u not in known}
+moved = [u for u in MOVED if u in nodes and not nodes[u].get('review')]
+OUT.write_text(json.dumps(dict(nodes=out,batches=batch,edges=red,lanes=L,step_batches=sorted(STEP_BATCHES|additional_steps),
+                               moved=moved),ensure_ascii=False,separators=(',',':')))
+pending = [n['id'] for n in out if n.get('dependencyReview')]
+print(f'路线书 {len(batch)} 批 / {sum(len(b["items"]) for b in batch.values())} 项 / {len(out)} 依赖节点。依赖关系待解析 {len(pending)} 项', ', '.join(pending))
+external_states = collections.Counter(r['status'] for b in batch.values()
+                                      for item in b['items'] for r in item.get('externalPrereqs', []))
+print('外部前置核对', dict(external_states))

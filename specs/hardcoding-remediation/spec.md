@@ -71,7 +71,7 @@
 
 ## 3. 后续开发规范（新增手册条文）
 
-已随本方案的文档 PR 写入[防腐规范第 6 节「写死与不灵活逻辑」](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#6-写死与不灵活逻辑谁说了算就由谁定)（词表一节随 #2800 合入）。手册里是精简版，下面是完整说明。每条写法都是「禁止 → 改为 → 例外」，并配错误与正确写法的代码对照。
+已随本方案的文档 PR 写入[防腐规范第 8 节「写死与不灵活逻辑」](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#8-写死与不灵活逻辑谁说了算就由谁定)（词表一节随 #2800 合入）。手册里是精简版，下面是完整说明。每条写法都是「禁止 → 改为 → 例外」，并配错误与正确写法的代码对照。
 
 **R1 平台不分插件出身。**
 - 禁止：平台代码直接读 `shippedParts()`、`PLATFORM_PLUGIN_REGISTRATIONS`、`BUILTIN_PLUGIN_*`、`builtinPluginBy*` 来决定行为；用 `manifest.kind === "native"` 当「自带」；在提示词、JSON 预设、正则、合同枚举里写插件名或 UUID。
@@ -231,7 +231,7 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 | W0-4 | P3 Manifest `limits` 可选字段（字段集按第 9 节结论） | C（合同） |
 | W0-1b | 结构化输出按协议能力走原生或「提交答案」工具（第 9 节 Q7），在 agent-host | S |
 | W0-5 | P8 集成目录 `category` 等可选字段 | S |
-| W0-6 | **规范入宪**：防腐规范第 6 节、PR 模板、执行手册第六节、`molis-plugin-dev` Skill 一条。纯文档，**随本方案同一个 PR 提交**，后面的 PR 都按它审 | S |
+| W0-6 | **规范入宪**：防腐规范第 8 节、PR 模板、执行手册第六节、`molis-plugin-dev` Skill 一条。纯文档，**随本方案同一个 PR 提交**，后面的 PR 都按它审 | S |
 
 ### Wave 1：并行整改
 
@@ -411,7 +411,7 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 可直接贴给新会话或评审子代理。审 PR 时把最后一行换成「审当前分支相对 origin/main 的 diff」。
 
 ```text
-你是 Molis Work 仓库的「写死与不灵活逻辑」审查员。只读，不改代码。先读 AGENTS.md、docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md（全文，重点第 2–6 节）、决定 89、specs/hardcoding-remediation/spec.md。
+你是 Molis Work 仓库的「写死与不灵活逻辑」审查员。只读，不改代码。先读 AGENTS.md、docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md（全文，重点第 2–8 节）、决定 89、specs/hardcoding-remediation/spec.md。
 
 判断标准：换一个插件、语言、时区、模型、端口、项目类型或数据量，如果就得改代码或会悄悄出错，就是写死。按 spec 第 3 节 R1–R7 逐类查，每类都要真的去搜：
 R1 平台按插件出身分支或点名插件（含提示词显示名、JSON 预设、正则子串、合同枚举）

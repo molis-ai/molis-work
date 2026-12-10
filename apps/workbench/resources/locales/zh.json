@@ -740,6 +740,7 @@
     "workbench.agent-assistant-prompt.assistant-ending-review.purpose": "可写的一轮什么也没改就要结束时，对照这一轮的事实核对它最后说的话",
     "workbench.agent-assistant-prompt.assistant-ending-review.title": "收尾核对",
     "workbench.agent-assistant-prompt.assistant-thread.title": "基础约束",
+    "workbench.agent-assistant-prompt.assistant-work-title.used-by-1": "助理的工作列表",
     "workbench.agent-assistant-prompt.assistant-work.title": "个人工作助理",
     "workbench.agent-assistant-role.assistant-delegated.name": "委派的子任务",
     "workbench.agent-assistant-role.assistant-delegated.purpose": "委派的子任务（可调用业务能力）",

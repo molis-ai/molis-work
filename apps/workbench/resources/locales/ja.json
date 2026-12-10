@@ -735,6 +735,7 @@
     "workbench.agent-assistant-prompt.assistant-ending-review.purpose": "書き込み権限のあるターンが何も変更せずに終わろうとするとき、そのターンの事実に照らして最終返答を確認します",
     "workbench.agent-assistant-prompt.assistant-ending-review.title": "終了前チェック",
     "workbench.agent-assistant-prompt.assistant-thread.title": "基本制約",
+    "workbench.agent-assistant-prompt.assistant-work-title.used-by-1": "アシスタントの作業一覧",
     "workbench.agent-assistant-prompt.assistant-work.title": "パーソナルワークアシスタント",
     "workbench.agent-assistant-role.assistant-delegated.name": "委任されたサブタスク",
     "workbench.agent-assistant-role.assistant-delegated.purpose": "委任されたサブタスク（アクション呼び出し可）",

@@ -1,4 +1,5 @@
 import type { ActionDefinition, ActionView } from "../platform/actions.js";
+import { inputSchemaFor } from "../platform/action-input.js";
 import { MATERIAL_REF_SCHEMA } from "../platform/project-materials.js";
 import { REVIEW_REFERENCE_SCHEMA } from "../platform/reviews.js";
 import { LOCALE_TAG } from "../platform/ui-text.js";
@@ -494,14 +495,22 @@ export const agentHostCapabilities = {
    */
   draftText: {
     capability_id: "agent.draft-text", operation: "command",
-    action: { title: "起草一段文字", description: "用调用插件自己登记的指令，让模型就给定材料写一段短文字（如提交说明、对话摘要）：不带工具、不留对话、不记成一轮。会花一次模型调用，返回用量。只给插件调用，能不能调由宿主的统一权限服务判。", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
+    action: { title: "起草一段文字",
+      description: "Draft from the material with the calling plugin's registered instruction. One metered, tool-free model call creates no conversation or round. The Host checks model:invoke. Returns text and reported usage by default. Pass output: { schema, name? } for a decoded value matching the schema. Extra prose or a schema mismatch returns the answer in text with json_invalid: true.",
+      kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
       execution: { cost: "metered" }, audiences: ["plugin"], permissions: ["model:invoke"], subject_kinds: [],
-      input_schema: { type: "object", required: ["purpose", "prompt", "material"], properties: {
+      input_schema: inputSchemaFor<AgentDraftTextRequest>()({ type: "object", required: ["purpose", "prompt", "material"], properties: {
         purpose: { type: "string", minLength: 1, pattern: "\\S" },
         prompt: { type: "string", pattern: "^[a-z0-9][a-z0-9.-]*$" },
         material: { type: "string", minLength: 1, pattern: "\\S" },
-        model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } } } } },
+        model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } } },
+        output: { oneOf: [
+          { const: "text" },
+          { type: "object", required: ["schema"], properties: { schema: { type: "object", additionalProperties: true }, name: { type: "string", pattern: "\\S" } } },
+        ] },
+      } }),
       output_schema: { type: "object", required: ["text", "usage"], properties: { text: { type: "string" },
+        value: {}, json_invalid: { const: true },
         usage: { anyOf: [{ type: "null" }, { type: "object", required: ["input", "output"], properties: { input: { type: "integer", minimum: 0 }, output: { type: "integer", minimum: 0 } } }] } } } },
   } as ActionDefinition<AgentDraftTextRequest, AgentDraftTextResult>,
   /**

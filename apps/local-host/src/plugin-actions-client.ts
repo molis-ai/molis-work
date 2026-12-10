@@ -10,6 +10,7 @@ import { carriedPermissions } from "./plugin-service-permissions.js";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginHoldsNow, pluginInvocationReadOnly, withPluginPermissionChecks } from "@molis-ai/molis-work-plugin-runtime";
 import { invokePluginQuery } from "./plugin-action-query.js";
 import { pluginActionProvider } from "./plugin-action-provider.js";
+import { snapshotDraftInput } from "./plugin-model-output.js";
 import { artifactReadCallers, routedPluginCaller } from "./plugin-callers.js";
 import { pluginActionDependencies } from "./plugin-action-dependencies.js";
 import { activeLocale } from "./web-locale.js";
@@ -332,11 +333,12 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       const trustedControl = control && { ...control, locale: activeLocale() ?? undefined };
       if (own && !job && ownCaller) return passed(outer, own, await routedActions(scope, own, outer).invoke(own, input, trustedControl, transport) as Output);
       // Inside a job the installation's own actions too are reached as the plugin audience, not as the person who kept the job.
+      const request = snapshotDraftInput(definition, input);
       const providerId = own ? ownProvider : await pluginActionProvider(scope.client, { ...dependencyCaller(projectId, outer), ...(control?.signal ? { signal: control.signal } : {}) }, definition);
       options.assertActive();
       const pinned = { ...definition, provider_id: providerId };
       return passed(outer, definition, await bindActionClient(scope.client, () => dependencyCaller(projectId, outer,
-        own ? { capability_id: own.capability_id, provider_id: providerId } : undefined)).invoke(pinned, input, trustedControl, transport));
+        own ? { capability_id: own.capability_id, provider_id: providerId } : undefined)).invoke(pinned, request, trustedControl, transport));
     }),
   };
 }

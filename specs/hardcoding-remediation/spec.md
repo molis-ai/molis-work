@@ -255,7 +255,7 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 
 前置：
 - W0-1b（agent-host）：`structured` 按协议能力走原生结构化输出或唯一必调的「提交答案」工具；本地解析只作最后兜底并标 `json_invalid`。同 PR 删 `kept-json.ts` 的扫括号救 JSON 与 `decodePrologueJsonOutput` 导出；#2855 的 `output: { schema }` 改走这条路。
-- W0-1c：`draftText`（编码插件走的宿主起草口）补 `schema` 参数，走同一条路。
+- W0-1c 按 2026-12-10 裁定扩展后台插件使用的 `agent.draft-text`。输入可带 `output: "text" | { schema, name? }`。宿主在首次等待前复制结构，沿 #2855 的 `hostTextGeneration` 路径交给 Prologue 做 `local` 校验。所有回答都保留 `text` 和 `usage`。整份回答符合 schema 时另给 `value`，结构不符或 JSON 前后夹有说明时给 `json_invalid: true`（决定 70）。省略 output 或选纯文本时沿用原返回。验收覆盖以上分支、等待期间改动 schema，以及原调用的取消与撤权。Coding 的切换归 B13。
 
 (a) 插件单次调用改 `output: { schema }`（等 W0-1b，各插件一个 PR）：
 - B1 Todo：整理 `{candidates[], reference_only[]}`；读日期 `{dates[]}`。

@@ -1,6 +1,7 @@
 export type { AgentOriginalInputRef, AgentOriginalInputDraft, AgentOriginalInput } from "./agent-inputs.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDescriptor, AgentRuntimeCapabilityMatrix } from "./agent-host-runtime.js";
 import type { AgentReviewQueueApi } from "./agent-host-reviews.js";
+import type { PluginModelSchemaOutput } from "../platform/plugin-model.js";
 export type { ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionRecord } from "../platform/reviews.js";
 export type { AgentDelegationMode, AgentDelegationExecutor, AgentDelegationSubject, AgentDelegationTargetOwner, AgentDelegationOperationScope,
   AgentActionDelegationScope, AgentExactDelegationScope, AgentDelegationScope, AgentDelegationSelection, AgentDelegationState } from "./agent-delegations.js";
@@ -199,10 +200,20 @@ export interface AgentDraftTextRequest {
   prompt: string;
   material: string;
   model_selection?: { provider_id: string; model_id: string };
+  /**
+   * With `{ schema }` the Host checks the whole answer against the supplied JSON Schema and hands the decoded answer over as `value`.
+   * A code fence around the JSON is allowed. An answer with extra prose or one that does not fit is still handed over as `text`
+   * with `json_invalid`. The default is "text".
+   */
+  output?: "text" | PluginModelSchemaOutput;
 }
 
 export interface AgentDraftTextResult {
   text: string;
+  /** With a schema, the decoded answer that fits it. */
+  value?: unknown;
+  /** With a schema, a paid answer that failed the check is kept in `text` (decision 70). */
+  json_invalid?: true;
   /** Tokens the call used, when the provider reported them. */
   usage: { input: number; output: number } | null;
 }

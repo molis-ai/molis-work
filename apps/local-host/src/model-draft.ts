@@ -9,6 +9,7 @@ import { reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
 import { prepareInstructionPrompt } from "./agent-definitions/instructions.js";
 import { modelRoundLocale, replyLanguagePrompt } from "./reply-language.js";
+import { pluginModelStructure, pluginModelValue } from "./plugin-model-output.js";
 
 const LIMITS = { purpose: 80, material: 60_000 } as const;
 
@@ -33,6 +34,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     const home = options.homeDirectory ?? resolveConfiguredHome(), locale = modelRoundLocale(home);
     const instruction = prepareInstructionPrompt(home, execution.pluginId, input.prompt, locale);
     const system = instruction.body + "\n\n" + replyLanguagePrompt(locale).body;
+    const structured = typeof input.output === "object" ? pluginModelStructure(structuredClone(input.output)) : undefined;
     await lifetime.wait(Promise.resolve(execution.beforeDispatch?.()));
     lifetime.assertActive();
     const generate = hostTextGeneration({ ...options, ...(input.model_selection ? { selection: input.model_selection } : {}) });
@@ -41,10 +43,10 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     const formatTask = DRAFT_TASK_LINE[matchLocale(locale, Object.keys(DRAFT_TASK_LINE), "zh")]!;
     const promptText = `${formatTask(input.purpose)}\n${fenced}`;
     const result = await generate(promptText,
-      { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress, system });
+      { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress, system, ...(structured && { structured }) });
     instruction.recordUse();
     lifetime.assertActive();
     const used = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
-    return { text: result.value, usage: used !== undefined && output !== undefined ? { input: used, output } : null };
+    return { text: result.value, ...pluginModelValue(structured, result.structured), usage: used !== undefined && output !== undefined ? { input: used, output } : null };
   } finally { lifetime.dispose(); }
 }

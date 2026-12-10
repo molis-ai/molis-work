@@ -354,7 +354,6 @@
     "todo.date.year-month": "{m}/{y}",
     "todo.date.prev-month": "Previous month",
     "todo.date.next-month": "Next month",
-    "todo.week.letters": "MTWTFSS",
     "todo.wait.label": "Waiting on",
     "todo.wait.hint": "Note who and what you’re waiting for; it shows under Today on the follow-up day",
     "todo.wait.follow-up": "Follow up {when}",

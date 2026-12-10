@@ -96,13 +96,13 @@ test("only the person's promotion confirms the input: an assistant, Agent, workf
       const item = f.items[index]!;
       const promoted = await f.client.invoke(caller, feedItemActions.promote, { item_id: item.item_id }) as { goal_id: string };
       const owned = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === promoted.goal_id));
-      return owned.map(receipt => [receipt.state, receipt.created_by, receipt.reason]);
+      return owned.map(receipt => [receipt.state, receipt.created_by]);
     }));
     assert.deepEqual(callers.map(([name], index) => [name, receipts[index]]), [
-      ["person", [["confirmed", "web-user", "用户从 Feed Item 创建 Goal 时确认该输入"]]],
-      ["agent", [["proposed", "runtime:promoter:session", "从 Feed Item 创建 Goal 时提议该输入，待用户确认"]]],
-      ["workflow", [["proposed", "runtime:promoter:session", "从 Feed Item 创建 Goal 时提议该输入，待用户确认"]]],
-      ["mcp", [["proposed", "runtime:promoter:session", "从 Feed Item 创建 Goal 时提议该输入，待用户确认"]]],
+      ["person", [["confirmed", "web-user"]]],
+      ["agent", [["proposed", "runtime:promoter:session"]]],
+      ["workflow", [["proposed", "runtime:promoter:session"]]],
+      ["mcp", [["proposed", "runtime:promoter:session"]]],
     ]);
   } finally { await f.done(); }
 });
@@ -224,7 +224,6 @@ test("an item edited or ignored while Goals worked is still linked to the Goal j
 });
 
 test("RAC-2299 Feed promotion names the Goal by the item's whole title, however long", async () => {
-  const prefix = "处理 Feed Item：";
   const long = "x".repeat(5000) + "🙂".repeat(130) + "尾";
   const f = fixture([long, "a".repeat(200)]);
   try {
@@ -233,8 +232,8 @@ test("RAC-2299 Feed promotion names the Goal by the item's whole title, however 
       const promoted = await f.person.invoke(feedItemActions.promote, { item_id: item.item_id });
       titles.push((await f.person.invoke(goalsActions.contract, { goal_id: promoted.goal_id })).goal.title);
     }
-    assert.ok(titles[0] === prefix + long, "the whole title, emoji included");
-    assert.equal(titles[1], prefix + "a".repeat(200));
+    assert.ok(titles[0] === long, "the whole title, emoji included");
+    assert.equal(titles[1], "a".repeat(200));
   } finally { await f.done(); }
 });
 

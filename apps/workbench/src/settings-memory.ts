@@ -1,6 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { renderMemoryPreferences } from "./settings-memory-preferences.js";
-import { escapeHtml, t as uiText, renderListToolbar, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, localDate, t as uiText, renderListToolbar, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MEMORY_EDITORS_CLIENT_SCRIPT } from "./settings-memory-editors.js";
 const attributeJson = (value: unknown): string => escapeHtml(JSON.stringify(value));
 /**
@@ -731,7 +731,8 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       const blob = new Blob([JSON.stringify(body.package, null, 2)], { type: "application/json" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = "molis-memory-" + scope + "-" + new Date().toISOString().slice(0, 10) + ".json";
+      // The person's own calendar day, not the UTC one (CQ §8 R6).
+      link.download = "molis-memory-" + scope + "-" + (${localDate.toString()})() + ".json";
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     }, "workbench.settings-memory.exported"));

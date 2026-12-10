@@ -4,7 +4,7 @@ import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platfor
 import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore } from "./assistant-store.js";
-import { DAILY_CAP_KEY, LOOKBACK_KEY } from "./assistant-setting-values.js";
+import { LOOKBACK_KEY } from "./assistant-setting-values.js";
 import { REPORT_SCHEDULE_KEY, reportScheduleSchema } from "./assistant-report-preference.js";
 
 export const assistantSettingActions = defineSettingsActions({
@@ -23,8 +23,6 @@ const declaration: SettingsDeclaration = {
       summary: { key: "workbench.settings-assistant.report-effect" }, layers: ["personal"], consequence: ["schedule"], schema: reportScheduleSchema },
     { key: MODEL_IDLE_SETTING, title: { key: "workbench.settings-assistant.model-idle-minutes" }, layers: ["personal"],
       schema: MODEL_IDLE_MINUTES_SCHEMA },
-    { key: DAILY_CAP_KEY, title: { key: "workbench.settings-assistant.daily-cap" }, summary: { key: "workbench.settings-assistant.cap-range" },
-      layers: ["personal"], consequence: ["cost"], schema: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } },
   ],
   read: { capability_id: assistantSettingActions.read.capability_id },
   write: { capability_id: assistantSettingActions.write.capability_id },

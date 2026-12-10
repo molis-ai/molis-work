@@ -98,8 +98,6 @@ export interface StoredRound {
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;
   started_at: string;
-  /** The work's cap in force when the round started, when there was one: a stop at its token limit is that cap. */
-  work_budget?: number;
   /** The platform memory's recall receipt for this round: what it was given and what did not fit. */
   memory_receipt?: string;
   /** The Host started it only to report a task no conversation started (`reportOnlyAuthority`): the work did not go on in it. Rounds stored before the mark (2026-11-19) have none and count as they did. */
@@ -274,7 +272,7 @@ export class AssistantStore {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "session_id" | "draft" | "archived" | "executor" | "handover_brief" | "character" | "taskboard_id" | "delegated_by" | "budget_tokens" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "session_id" | "draft" | "archived" | "executor" | "handover_brief" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("这项工作已在别处更新，请刷新后再改");
     if (Object.hasOwn(patch, "session_id")) {
@@ -463,7 +461,7 @@ export class AssistantStore {
     this.setSetting(actorId, "attention_rules", JSON.stringify(rules));
   }
 
-  /** The works a work delegated (each a step on its graph), oldest first; those put away only when asked for ("any"): they still count toward its budget, limit and stop. */
+  /** The works a work delegated (each a step on its graph), oldest first; those put away only when asked for ("any"): they still count toward its usage and belong to its stop operation. */
   delegatedBy(actorId: string, parent: Pick<StoredWork, "taskboard_id">, archived: boolean | "any" = false): StoredWork[] {
     return this.list(actorId, { archived, limit: -1 }).filter(work => parent.taskboard_id !== undefined && work.delegated_by?.taskboard_id === parent.taskboard_id).sort((a, b) => a.created_at.localeCompare(b.created_at));
   }

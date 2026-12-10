@@ -12,7 +12,7 @@ import { streamsLines } from "./routes.js";
  * activation is withdrawn (it stops, crashes or is replaced), a request still waiting is answered at once with 403 and its route
  * ends, so what its code calls after the activation stopped does nothing (BL-411); a request that comes later, through a binding
  * someone kept, meets the same 403 and never reaches the handler. A streamed route is not answered early: the router's own watch
- * of the instance cancels the call (`watchInstance`). A route's failure that carries a code of ours is answered by its kind, the
+ * of the instance cancels the call (`PluginActiveInstance.watch`). A route's failure that carries a code of ours is answered by its kind, the
  * way every exit answers one (BL-404), so the plugin writes no catch of its own; any other failure goes on to the Host, which
  * answers it with its generic sentence and keeps the raw message out of the answer.
  */

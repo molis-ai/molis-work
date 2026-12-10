@@ -5,6 +5,7 @@ import { inferenceServiceUnavailableReason, isDispatchRefusal } from "@molis-ai/
 import { createHash } from "node:crypto";
 import type { PluginPlatformHome } from "./home-side.js";
 import { forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
+import { onPluginAuthorityChanged } from "./permission-host.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews, imagePortErrors } from "./plugin-image-connections.js";
 
@@ -25,7 +26,7 @@ export function pluginImageGenerationFor(home: PluginPlatformHome | null | undef
   for (const permission of [declaration.read_permission, declaration.write_permission, declaration.generate_permission, "model:invoke"]) {
     if (!permission || !declared.has(permission)) throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 未声明图片服务权限 ${permission}`);
   }
-  return createPluginImageGenerationClient(definition.manifest, pinnedImagePort(home.directory, pluginImageNamespace(definition.manifest.plugin_uuid)),
+  return createPluginImageGenerationClient(definition.manifest, pinnedImagePort(home.directory, pluginImageNamespace(definition.manifest.plugin_uuid), context),
     { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission) }, declaration);
 }
 
@@ -45,8 +46,8 @@ export function hasPluginImageBindings(home: string, pluginUuid: string): boolea
  * `generate` need the connection already pinned, by the person's own choice in the connection card, to the origin the call names, and refuse
  * otherwise without touching the connection's table.
  */
-function pinnedImagePort(home: string, namespace: string): PluginImageGenerationPort {
-  const shared = createPluginImageGenerationPort(home, namespace);
+function pinnedImagePort(home: string, namespace: string, activation: PluginStartContext): PluginImageGenerationPort {
+  const shared = createPluginImageGenerationPort(home, namespace, activation);
   return {
     ...shared,
     bind: (target, connectionId) => withConnectorConnections(home, store => {
@@ -72,7 +73,7 @@ function requirePinnedTo(pinned: string | null, baseUrl: string): void {
 }
 
 /** Connector owner manages bindings; agent-host owns every actual model dispatch. */
-export function createPluginImageGenerationPort(home: string, namespace: string): PluginImageGenerationPort {
+export function createPluginImageGenerationPort(home: string, namespace: string, activation?: PluginStartContext): PluginImageGenerationPort {
   return {
     connections: () => imageConnectionViews(home),
     inspect: target => imageConnectionSnapshot(home, namespace, target),
@@ -83,11 +84,11 @@ export function createPluginImageGenerationPort(home: string, namespace: string)
       store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "model-api", connectionId });
     }),
     unbind: slotId => { if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.unbind("home", namespace, slotId)); },
-    generate: (request, dispatch) => generate(home, namespace, request, dispatch),
+    generate: (request, dispatch) => generate(home, namespace, request, dispatch, activation),
   };
 }
 
-async function generate(home: string, namespace: string, request: PluginImageGenerationRequest, dispatch: PluginImageGenerationDispatch) {
+async function generate(home: string, namespace: string, request: PluginImageGenerationRequest, dispatch: PluginImageGenerationDispatch, activation: PluginStartContext | undefined) {
   const target = { slot_id: request.slot_id, base_url: imageBaseUrl(request.base_url) };
   const snapshot = imageConnectionSnapshot(home, namespace, target);
   if (!snapshot.available || !snapshot.connection_id || !snapshot.authorization_id || snapshot.revision !== request.expected_revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
@@ -106,8 +107,9 @@ async function generate(home: string, namespace: string, request: PluginImageGen
     if (!state.available || state.authorization_id !== snapshot.authorization_id) throw imagePortErrors.image_connection_changed("本次生成使用的账号已断开或停用");
   };
   const run = async (signal: AbortSignal) => {
-    // Decision 88 / Ruling 28 D8: no platform wall-clock timeout — image generation waits until cancelled, revoked, or completed.
-    const lifetime = createExecutionLifetime({ signal, monitor: { intervalMs: 200, check: current } });
+    // Decision 88 / Ruling 28 D8: no platform wall-clock timeout — image generation waits until cancelled, revoked, or completed. A changed
+    // connection or binding aborts `signal` (`withConnectorRequest`); a revocation or the plugin's stop re-checks at once (C-09, no polling).
+    const lifetime = createExecutionLifetime({ signal, watch: { check: current, subscribe: changed => onPluginAuthorityChanged(home, activation, changed) } });
     const beforeDispatch = async () => { lifetime.assertActive(); await dispatch.beforeEffect(); lifetime.assertActive(); current(); };
     try {
       const pending = (async () => {

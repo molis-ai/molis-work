@@ -5,7 +5,7 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 import { capability, isDirectHuman, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
+import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { listCatalogWorkspaceRoots } from "@molis-ai/molis-work-module-projects";
@@ -273,6 +273,16 @@ export function onHomePermissionRevoked(home: string, listener: (event: Permissi
     current.delete(listener);
     if (current.size === 0) homeRevocationListeners.delete(key);
   };
+}
+
+/**
+ * What a plugin's long-running platform service (a background execution, an Agent run, an image generation) re-checks its authority on:
+ * every committed revocation in `home` and the end of the plugin's `activation` (stopped, disabled, uninstalled, its Home or project
+ * closing). Event-driven, no timer (C-09); the returned function stops both subscriptions.
+ */
+export function onPluginAuthorityChanged(home: string, activation: PluginInstance | undefined, changed: () => void): () => void {
+  const stopRevocations = onHomePermissionRevoked(home, () => changed()), stopActivation = onPluginActivationRevoked(activation, changed);
+  return () => { stopRevocations(); stopActivation(); };
 }
 
 function homeKey(home: string): string {

@@ -36,7 +36,7 @@ PluginRuntime 使用注入的 repository 和 executor；启动或恢复产生新
 | [src/runtime-rules.ts](src/runtime-rules.ts) | 清单校验、安装身份、必需授权检查这些不碰状态的规则 |
 | [src/model-service.ts](src/model-service.ts)、[src/action-scope.ts](src/action-scope.ts) | `services.model` 的规则（谁能调、调之前问什么）与「正在执行哪个动作」的记录。Host 用 `pluginCallSignal` 将待审操作绑定到原激活、分区与 `review:<kind>`。激活结束或该项授权撤销时立即撤回 |
 | [src/background-service.ts](src/background-service.ts) | 一次已受理后台执行的原授权、取消与结束；不拥有任务状态或重放 |
-| [src/activation-jobs.ts](src/activation-jobs.ts) | 随激活存活的后台作业：在哪里能登记、作业的调用者与 control、共用的 200 ms 重核、按项目停与关闭；不落盘、不重放 |
+| [src/activation-jobs.ts](src/activation-jobs.ts) | 随激活存活的后台作业：在哪里能登记、作业的调用者与 control、事件驱动的重核（撤权与激活结束）、按项目停与关闭；不落盘、不重放 |
 | [src/memory-repository.ts](src/memory-repository.ts)、[src/native-executor.ts](src/native-executor.ts) | 内存里的安装记录；直接运行插件代码的执行器 |
 
 可对照现有调用方 [apps/local-host/src/plugin-development.ts](../../apps/local-host/src/plugin-development.ts) 阅读装配方式。
@@ -141,7 +141,7 @@ Host 使用 `runInPluginAction` 将已验证的安装、动作定义和调用控
 
 `services.background` 只在定义声明 `background_job` 或 Manifest `background.jobs` 时由 Host 提供，与模型是否配置、平台是否有 Home 无关；只能由本安装仍活跃的并发 command 受理。捕获 Kernel 保留的原注册与权限后，使用既有 `createExecutionLifetime` 建立一次有限执行；模型通过 `runInPluginAction` 读到这个新控制，原处理器的控制仍按时结束。两个执行器先关闭所有后台执行，再等待插件清理；撤权后的成功、失败都不能写业务事实，停止后不重放。公开回归：`tests/security-invariants-plugin-background.test.ts`、`tests/plugin-model-service.test.ts`。
 
-`keep(job, work)` 保留随激活存活的作业（PG-038，`docs/system/SECURITY-INVARIANTS.md` S-52）：只认 Manifest `background.jobs` 声明的作业，只在三处登记——本安装的命令通过了最后一次授权检查之后（`markPluginActionChecked`：动作自己的 `beforeEffect()` 返回、`assertPluginActionCurrent` 核过一次写入、宿主记下一个返回了的命令），登记时 `assertCapturedPluginActionCurrent` 再同步核一次原调用；激活的 `start()` 返回之前（Host 给的 `starting` 窗口）；同一激活的另一个作业里（`runInPluginJob` 的作用域，登记时同样核作业自己还在跑）。作业的调用者是安装自己（宿主给的 actor、`plugin` 受众、调用记录里自己的编号），不带原调用者；每次写与每个激活共用的 200 ms 定时器上同步重核运行状态、激活、Host 读到的安装记录与权限，停了就中止，之后经平台服务的写一律拒。`createPluginBackgroundClient` 的 `stopProject`（删项目）与 `stopProjectJobs`（关项目）停那个项目里的作业，`close()` 随激活停全部。公开回归：`tests/security-invariants-activation-jobs.test.ts`。
+`keep(job, work)` 保留随激活存活的作业（PG-038，`docs/system/SECURITY-INVARIANTS.md` S-52）：只认 Manifest `background.jobs` 声明的作业，只在三处登记——本安装的命令通过了最后一次授权检查之后（`markPluginActionChecked`：动作自己的 `beforeEffect()` 返回、`assertPluginActionCurrent` 核过一次写入、宿主记下一个返回了的命令），登记时 `assertCapturedPluginActionCurrent` 再同步核一次原调用；激活的 `start()` 返回之前（Host 给的 `starting` 窗口）；同一激活的另一个作业里（`runInPluginJob` 的作用域，登记时同样核作业自己还在跑）。作业的调用者是安装自己（宿主给的 actor、`plugin` 受众、调用记录里自己的编号），不带原调用者；每次写之前与每次撤权、激活结束的事件上同步重核运行状态、激活、Host 读到的安装记录与权限，停了就中止，之后经平台服务的写一律拒。`createPluginBackgroundClient` 的 `stopProject`（删项目）与 `stopProjectJobs`（关项目）停那个项目里的作业，`close()` 随激活停全部。公开回归：`tests/security-invariants-activation-jobs.test.ts`。
 
 `createPluginOwnerFilesClient` 绑定现有安装 gate 与真实 `currentPluginAction`，不另建实例寿命或关闭协议。读取检查读权限；`write` 等待原 `beforeEffect()` 后，每个同步原语重查写权限、原 caller 与取消。返回、抛错和异步回调都会撤销 writer。初始化入口只由可信 Host 调用，代码包、项目与升级预检不提供此服务；IO 端口没有授权判断。改动后运行 `tests/security-invariants-plugin-owner-files.test.ts`、`tests/security-invariants-plugin-owner-files-lifecycle.test.ts`。
 

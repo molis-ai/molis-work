@@ -101,7 +101,9 @@ export function createPrologueInference(runtime: Runtime,
       try {
         wait.signal.throwIfAborted();
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
+          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []),
+            // The local check carries no schema on the wire: the model is told it beside the owner's instructions.
+            ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
           params: { maxOutputTokens: input.max_output_tokens, ...route?.params }, ...(route?.kind === "tool" ? { tools: route.tools } : {}),
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
         const reader = input.text_materials?.length ? inferenceMaterialReader(input.text_materials, check, wait.timeoutMs) : undefined;

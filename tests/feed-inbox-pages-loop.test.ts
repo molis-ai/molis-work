@@ -13,7 +13,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID, type FeedInformationPlan } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { hostCompleteText } from "@molis-ai/molis-work-app-local-host";
@@ -319,12 +319,15 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     const feed = createLocalFeedApplication(store.db);
     let reply: unknown = null;
     const checked: unknown[] = [];
+    let reachable = true;
     const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
       model: { availability: () => ({ available: true }), choices: () => [], complete: async () => ({ text: "", value: reply, validateResult() {} }) },
       inboxEntries: async () => [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] as never,
-      // As the directory's check does: the target's own input schema, nothing run.
+      // As the directory's check does: a target this caller can no longer reach (a withdrawn grant) is refused, then the target's own
+      // input schema; nothing run.
       checkTarget: async (reference, input) => {
         assert.equal(reference.capability_id, FEED_PLAN_DRAFT_TARGET.capability_id); checked.push(input);
+        if (!reachable) throw new ActionError("actions.forbidden", "not granted");
         assertActionInput(inboxActions.generatePages.action.input_schema, input);
       },
     });
@@ -332,9 +335,13 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "周报", instructions: "按事实整理" } };
     const offered = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string } | null };
     assert.equal(offered.action?.kind, "draft_pages");
+    // Inbox's generation takes a title of any length (decision 91), so a long one is offered as the model wrote it.
     reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "长".repeat(81), instructions: "按事实整理" } };
+    const long = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string; title: string } | null };
+    assert.equal(long.action?.kind, "draft_pages"); assert.equal(long.action?.title, "长".repeat(81));
+    reachable = false;
     const held = await handler.handle(caller, { prompt: "整理" }) as { action: unknown; message: string };
     assert.equal(held.action, null); assert.match(held.message, /^可以整理\n\n/);
-    assert.equal(checked.length, 2);
+    assert.equal(checked.length, 3);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });

@@ -1,5 +1,6 @@
 import { goalRelationTypes } from "./goals.js";
-import { text, identifier, boolean, object, enumeration, nullable } from "./goal-event-action-schemas.js";
+import { nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, identifier, boolean, object, enumeration } from "./goal-event-action-schemas.js";
 
 const policyFields = { human_approval: boolean };
 export const goalPolicySchema = object(policyFields);

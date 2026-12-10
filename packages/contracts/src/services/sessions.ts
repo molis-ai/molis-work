@@ -21,7 +21,6 @@ import { defineConnectorUsagesAction, type ConnectorUsage, type ConnectorUsagesI
 export const servicesSessionsContract = {
   contractId: "io.molis.work.service.sessions.v1",
   kind: "service",
-  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/sessions-rebuild/contract-design.md",
 } as const satisfies ContractDescriptor;

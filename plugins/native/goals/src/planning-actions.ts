@@ -1,7 +1,8 @@
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalsPlanningApi } from "./contract/goals.js";
 import { goalAction } from "./action-contract.js";
-import { identifier, count, object, array } from "./contract/goal-actions.js";
+import { arraySchema as array } from "@molis-ai/molis-work-plugin-sdk";
+import { identifier, count, object } from "./contract/goal-actions.js";
 import { planningImpactSchema, planningGraphIssueSchema } from "./contract/goal-actions.js";
 
 export interface GoalsPlanningActionPorts {

@@ -201,6 +201,8 @@
     "coding.call.compact": "整理上下文",
     "coding.call.compact.count": "整理上下文 {count} 次",
     "coding.call.compact.doing": "正在整理上下文",
+    "coding.call.continue": "接着写",
+    "coding.call.continue.doing": "正在接着写",
     "coding.call.correct": "纠正工具调用",
     "coding.call.correct.count": "纠正工具调用 {count} 次",
     "coding.call.correct.doing": "正在纠正工具调用",

@@ -14,7 +14,7 @@ import type { ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-w
 import { FeedSourceScheduler, type FeedSourceSchedulerResult } from "./source-scheduler.js";
 
 const id = { type: "string", minLength: 1, maxLength: 200 };
-const text = { type: "string", maxLength: 2000 };
+const text = { type: "string" };
 const source = { type: "object", properties: { source_id: { type: "string" }, name: { type: "string" }, status: { type: "string" } }, required: ["source_id"] };
 const sourceResult: ActionSchema = { type: "object", properties: { source }, required: ["source"] };
 const SHARED: readonly ActionAudience[] = ["user", "agent", "mcp"];
@@ -39,7 +39,7 @@ export const feedSourceActions = {
       definition_id: text, query: text, channel_id: text, feed_url: text }, required: ["kind"] },
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   add_account: define<AddFeedAccountSourceInput, FeedSourceRegistered>("add_account", "添加账号来源", "为一个服务添加账号来源（service 是服务 id，如 github、gmail、notion、linear；只收 Feed 能按账号读的服务）；同一服务同名时返回原来源。账号由本人在来源设置里选，选好之前不能拉取", "local_write",
-    closed({ service: { enum: [...FEED_ACCOUNT_SERVICES] }, name: { type: "string", minLength: 1, maxLength: 80 } }, ["service", "name"]),
+    closed({ service: { enum: [...FEED_ACCOUNT_SERVICES] }, name: { type: "string", minLength: 1 } }, ["service", "name"]),
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   // The account is not a field of the source: it is the person's binding on the platform.
   update: define<{ source_id: string; name?: string; description?: string; scope?: string; feed_url?: string }, { source: FeedSourceRecord }>("update", "修改来源", "修改来源名称、说明、范围或订阅地址", "local_write",

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import type { ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { PluginRegistration } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
+import type { HostSurfaceRegistration } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, clientPluginDirectory, createWorkbenchUiHost, pluginSurfaceClients, pluginWorkbenchClientAsset, pluginWorkbenchPacks, renderHomePluginPage, sanitizePluginDirectory, WORKBENCH_UI_SLOTS } from '@molis-ai/molis-work-app-workbench';
 import { pluginOnDemandStylesheet, pluginSearchRows, pluginRecordRows } from '../apps/workbench/dist/plugin-workbench.js';
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
@@ -16,7 +16,7 @@ const action: ActionDefinition = { capability_id: 'fixture.future.read', operati
   action: { title: 'Read', description: 'Read a fixture value', kind: 'query', effect: "read", scope: 'project', audiences: ['mcp'], permissions: ['fixture:read'], subject_kinds: [],
     input_schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
     output_schema: { type: 'string' } } };
-function futurePlugin(): PluginRegistration {
+function futurePlugin(): HostSurfaceRegistration {
   const id = '760f271d-1119-4e07-ad4c-bf38070f77d8', contribution = id + '.panel';
   return { project_plugin_id: 'future',
     manifest: { plugin_uuid: id, name: 'Future', kind: 'native',
@@ -36,7 +36,7 @@ function futurePlugin(): PluginRegistration {
 }
 
 test('one unknown bundled entry supplies actual UI mounting, ordered assets, client initialization and search bindings', () => {
-  const entry = futurePlugin(), second: PluginRegistration = { ...entry, project_plugin_id: 'other', manifest: { ...entry.manifest, plugin_uuid: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb', ui: { contributions: [], views: [] } },
+  const entry = futurePlugin(), second: HostSurfaceRegistration = { ...entry, project_plugin_id: 'other', manifest: { ...entry.manifest, plugin_uuid: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb', ui: { contributions: [], views: [] } },
     workbench: { order: 20, contributions: [], stylesheet: '.other{color:blue}' } };
   const packs = pluginWorkbenchPacks([second, entry]);
   const host = createWorkbenchUiHost(packs);

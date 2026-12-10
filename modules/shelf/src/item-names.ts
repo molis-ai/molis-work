@@ -1,6 +1,5 @@
 import path from "node:path";
 import type { ShelfItemKind } from "./contract.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 export const MAX_EDIT_BYTES = 512 * 1024;
 const TEXT_EDIT_EXTENSIONS = new Set([
@@ -23,26 +22,35 @@ export function isEditableShelfItem(item: { kind: ShelfItemKind; name: string; s
   return TEXT_EDIT_EXTENSIONS.has(ext);
 }
 
-/** The name both stored names start from: a basename, no NUL, backslashes as "_", trimmed, never empty. */
-const cleanedName = (value: string): string => {
-  const base = path.basename(value).replaceAll("\0", "").replaceAll("\\", "_").trim() || "untitled";
-  return base === "." || base === ".." ? "untitled" : base;
-};
-
-/** A file's stored name: at most 180 UTF-16 units, cut between whole characters, keeping its trailing extension. */
-export function safeFilename(value: string): string {
-  const base = cleanedName(value);
-  if (base.length <= 180) return base;
-  const extension = /\.([A-Za-z0-9]{1,10})$/u.exec(base)?.[0] ?? "";
-  const room = 180 - extension.length;
-  const stem = base.slice(0, base.length - extension.length);
-  return cutHead(stem, room) + extension;
+/**
+ * An item's stored name: the file's or folder's own name, in full. Only its last path segment is kept, because a name never
+ * carries a folder (C-03); nothing else is cut or rewritten. The copy on disk goes by `diskName`.
+ */
+export function itemName(value: string): string {
+  const base = path.basename(value).trim();
+  return base && base !== "." && base !== ".." ? base : "untitled";
 }
 
-/** A folder's stored name: at most 180 UTF-16 units, cut between whole characters; a dotted tail is no extension here. */
-export function safeFolderName(value: string): string {
-  const base = cleanedName(value);
-  return cutHead(base, 180);
+/** A filesystem name segment holds at most 255 bytes (L5). */
+const DISK_NAME_BYTES = 255;
+
+/**
+ * The name the copy has on disk, which the person never sees: `/`, `\` and NUL become `_` (C-03), and a name over the
+ * filesystem's 255 bytes (L5) is cut between whole characters, keeping a short trailing extension. The item keeps its full `name`.
+ */
+export function diskName(name: string): string {
+  const flat = name.replace(/[/\\\0]/gu, "_");
+  const base = flat && flat !== "." && flat !== ".." ? flat : "untitled";
+  if (Buffer.byteLength(base, "utf8") <= DISK_NAME_BYTES) return base;
+  const extension = /\.[A-Za-z0-9]{1,10}$/u.exec(base)?.[0] ?? "";
+  let room = DISK_NAME_BYTES - extension.length;
+  let stem = "";
+  for (const character of base.slice(0, base.length - extension.length)) {
+    room -= Buffer.byteLength(character, "utf8");
+    if (room < 0) break;
+    stem += character;
+  }
+  return stem + extension;
 }
 
 /** Folder entries stay inside the folder: no absolute paths, no `..`. */

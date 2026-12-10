@@ -29,7 +29,7 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
       if (state.selected?.id !== id) return;
       const excerpts: string[] = [];
       if (markId) state.editor.view.state.doc.descendants(node => { if (node.isText && node.marks.some(mark => mark.type.name === 'comment' && mark.attrs.id === markId)) excerpts.push(node.text ?? ""); });
-      const detail = { tab: 'plugin:pages/comments', target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt: firstCharacters(excerpts.join(''), 2000) } };
+      const detail = { tab: 'plugin:pages/comments', target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt: excerpts.join('') } };
       state.messages.send({ type: 'molis:side-open', ...detail });
     } catch (error) { showNote(commentErrorMessage(error), true); }
   };
@@ -59,7 +59,7 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
       } else if (command.kind === 'save-note') {
         if (state.dirty || state.selected.version !== command.version) throw new Error(uiText.text('pages.comments.doc-changed'));
         const node = state.editor.view.state.doc.maybeChild(command.index);
-        if (!node || !('note' in node.attrs) || typeof command.note !== 'string' || command.note.length > 20000) throw new Error(uiText.text('pages.error.request'));
+        if (!node || !('note' in node.attrs) || typeof command.note !== 'string') throw new Error(uiText.text('pages.error.request'));
         let pos = 0; for (let i=0;i<command.index;i++) pos += state.editor.view.state.doc.child(i).nodeSize;
         state.editor.view.dispatch(state.editor.view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, note: command.note.trim() }));
         await persistCurrent(); answer.saved = true;

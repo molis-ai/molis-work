@@ -47,7 +47,7 @@ export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCa
     validate_permissions: async required => {
       await checkTransport?.();
       currentCatalog = await inspectCatalog(caller);
-      heldPermissions(required, "此客户端的场景权限已撤销，请重新检查对外接入设置");
+      heldPermissions(required, "This client's scene permissions were revoked; check the External access settings again");
       await checkTransport?.();
     },
     validate_authority: async action => {
@@ -58,12 +58,12 @@ export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCa
     },
     assert_authority_current: (action, requiredPermissions) => {
       caller.signal?.throwIfAborted();
-      requireSynchronous(assertTransportCurrent?.(), "最终运输检查必须同步完成");
-      requireSynchronous(caller.assert_authority_current?.(action, requiredPermissions), "最终授权检查必须同步完成");
+      requireSynchronous(assertTransportCurrent?.(), "The final transport check must complete synchronously");
+      requireSynchronous(caller.assert_authority_current?.(action, requiredPermissions), "The final authority check must complete synchronously");
       if (action) assertMcpActionAuthority(caller, currentCatalog, permissions(), action, fence);
-      if (requiredPermissions) heldPermissions(requiredPermissions, "此客户端的场景权限已撤销，请重新检查对外接入设置");
+      if (requiredPermissions) heldPermissions(requiredPermissions, "This client's scene permissions were revoked; check the External access settings again");
       caller.signal?.throwIfAborted();
-      requireSynchronous(assertTransportCurrent?.(), "最终运输检查必须同步完成");
+      requireSynchronous(assertTransportCurrent?.(), "The final transport check must complete synchronously");
     },
   };
   return { context, service: reference ? host.actionClient(reference) : host.homeActionClient() };
@@ -104,15 +104,15 @@ export async function authorizeMcpAction(
     },
     assert_authority_current: (target, requiredPermissions) => {
       caller.signal?.throwIfAborted();
-      requireSynchronous(assertTransportCurrent?.(), "最终运输检查必须同步完成");
-      requireSynchronous(caller.assert_authority_current?.(target, requiredPermissions), "最终授权检查必须同步完成");
+      requireSynchronous(assertTransportCurrent?.(), "The final transport check must complete synchronously");
+      requireSynchronous(caller.assert_authority_current?.(target, requiredPermissions), "The final authority check must complete synchronously");
       if (target) assertMcpActionAuthority(caller, currentCatalog, permissions(), target, fence);
       if (requiredPermissions) {
         const granted = resolveMcpActionContext(caller, currentCatalog, permissions(), fence).permissions;
-        if (!requiredPermissions.every(permission => granted.includes(permission))) throw mcpGrantErrors.permission_revoked("此客户端的场景权限已撤销，请重新检查对外接入设置");
+        if (!requiredPermissions.every(permission => granted.includes(permission))) throw mcpGrantErrors.permission_revoked("This client's scene permissions were revoked; check the External access settings again");
       }
       caller.signal?.throwIfAborted();
-      requireSynchronous(assertTransportCurrent?.(), "最终运输检查必须同步完成");
+      requireSynchronous(assertTransportCurrent?.(), "The final transport check must complete synchronously");
     },
   };
   return { context, service: reference ? host.actionClient(reference) : host.homeActionClient() };

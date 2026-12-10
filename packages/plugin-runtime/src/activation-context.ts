@@ -17,6 +17,18 @@ export interface PluginServiceUse { readonly read?: true }
 
 /** Each activation's read-only check, for the platform's own gates (`requirePluginReadGrant`); a plugin's code is never handed it. */
 const readChecks = new WeakMap<PluginStartContext, (permission: string) => void>();
+/** Each activation's live answer to whether it holds a permission, for the platform's own callers (`pluginHoldsNow`). */
+const holdChecks = new WeakMap<PluginStartContext, (permission: string) => boolean>();
+
+/**
+ * Whether this activation holds `permission` now: the Host's permission service answers (its `servicePermits`, perm-11b), and an ended
+ * activation holds nothing. `context.grants` is only what the installation was installed with (its Manifest's declarations), never the
+ * answer. A context no Runtime made (a test's hand-built one) answers from its own list.
+ */
+export function pluginHoldsNow(context: PluginStartContext, permission: string): boolean {
+  const check = holdChecks.get(context);
+  return check ? check(permission) : context.grants.includes(permission);
+}
 
 /** A pure read of a held service by this activation, as `PluginServiceUse.read` says; refuses like `requireGrant`. */
 export function requirePluginReadGrant(context: PluginStartContext, permission: string): void {
@@ -49,6 +61,7 @@ export function createActivationContext(record: PluginInstanceRecord, definition
       requirePluginPermission(context, permission, () => undefined);
     },
   });
+  holdChecks.set(context, permission => active && holds(permission));
   readChecks.set(context, permission => {
     if (!active || !holds(permission, { read: true })) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
   });

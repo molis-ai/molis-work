@@ -268,8 +268,8 @@ export class FunctionsStore {
     return getActionSceneBinding(this.db, sceneId, projectId);
   }
 
-  setActionSceneBinding(projectId: string, binding: ActionSceneBinding, expectedRevision?: string | null): ActionSceneBinding {
-    return setActionSceneBinding(this.db, projectId, binding, expectedRevision);
+  setActionSceneBinding(projectId: string, binding: ActionSceneBinding): ActionSceneBinding {
+    return setActionSceneBinding(this.db, projectId, binding);
   }
 
   recordJudgment(input: RecordJudgmentInput): JudgmentRecord {

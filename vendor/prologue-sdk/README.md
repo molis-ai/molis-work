@@ -1,6 +1,15 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `8f9ce64957`（2026-12-09，Wave 1 复查修复）
+## 当前包 · 官方 main `8c2d293676`（2026-12-10，单次调用带工具交答案）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,832,836 字节**，SHA-256 为 `b3de8282a4677680e4ad2e4f52d2fa12b46eacb9302b8697030a951dc19125cb`。源码取自官方 main 提交 `8c2d29367760b31708682413b6dcdaffba5e6541`，树为 `a96ba815878018e88b2a911f4ffb750e4d88947f`。用户 2026-12-10 确认先合上游、再换包（写死整改方案第 9 节 Q7，W0-1b）。相对 #244 多两个首父提交：[#245](https://github.com/molis-ai/molis-prologue/pull/245) · [#246](https://github.com/molis-ai/molis-prologue/pull/246)
+
+- #245：模型用 `read-image` 读工作区图片时，原图随下一次模型请求带上，并按会话的收件上限核大小。
+- #246：单次 Run（不带驱动器）新增 `StartRunInput.tools`，只声明、不执行；两条内置协议线都把工具与 `params.toolChoice` 送出。`collectRun()` 新增 `toolCalls`，原样交回解析后的参数。正常完成时按声明核每个调用：没声明的名字报 `TOOL_UNKNOWN`，参数对不上 schema 报 `TOOL_ARGUMENTS_INVALID`，这一跑以 `failed` 收场，调用仍留在 `toolCalls` 里。声明重名或 schema 坏了在发出前失败；带驱动器的 Agent 跑给了 `start.tools` 也在开跑前失败。没声明工具的调用行为与缓存指纹不变。
+
+用上游锁定的 Node 24.14.0 和 pnpm 11.9.0 在两份干净源码中分别离线构建，两个包字节一致；第三份干净源码用 Work 的 Node 24.15.0 构建，也与之逐字节一致。[上游 Quality 运行 48520839691](https://github.com/molis-ai/molis-prologue/actions/runs/48520839691) 在 `8c2d293676` 上成功。来源表累计记录 178 个 Prologue 提交，上一份 #244 包按 Git blob `94a61b01d3562900246d351d695c4c225396a519` 可找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：official main 8f9ce64957（2026-12-09，Wave 1 复查修复）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,829,226 字节**，SHA-256 为 `98bd042ecd1a6371d4bb022b64c02d6d5ffa460a33d0950f7548b3571bb320f9`。源码取自官方 main 提交 `8f9ce6495785f32ce271c0bea2abaf8881489911`，树为 `f98b47e96f810654608262b0b0ffd79886f3f4bc`。从 #240 到此提交依次包含文档整理 #241、Wave 1 加固 #242、授权、对账和取消修复 #244。[#241](https://github.com/molis-ai/molis-prologue/pull/241) · [#242](https://github.com/molis-ai/molis-prologue/pull/242) · [#244](https://github.com/molis-ai/molis-prologue/pull/244)
 

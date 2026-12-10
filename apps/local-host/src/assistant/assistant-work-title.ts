@@ -12,9 +12,12 @@ import type { WebLocale } from "../web-locale.js";
 /** The longest name the person may give a work, and so the longest an automatic one may be. */
 const TITLE_CHARS = 120;
 
-/** The person names a work: every conversation can be renamed (there is no main conversation named by who it is with). An automatic title never replaces theirs. */
-export function renameWork(store: Pick<AssistantStore, "update">, actorId: string, workId: string, revision: number, title: string): StoredWork {
-  return store.update(actorId, workId, revision, { title: checkText(title, "标题", TITLE_CHARS).trim(), renamed: true });
+/**
+ * The person names a work: every conversation can be renamed (there is no main conversation named by who it is with). An automatic title never
+ * replaces theirs. A local save, so the last name wins, also while a round is running (Decision 88 / D6): no revision is compared.
+ */
+export function renameWork(store: Pick<AssistantStore, "update">, actorId: string, workId: string, title: string): StoredWork {
+  return store.update(actorId, workId, null, { title: checkText(title, "标题", TITLE_CHARS).trim(), renamed: true });
 }
 
 /** Asks the text model for a work's title; null when there is no model or no usable answer. */

@@ -214,6 +214,7 @@ test("S-plugin-connection-card ASC-68 C3-4 C3-8 C3-9 ASC-67 a press counts only 
     reset: async () => { await child.evaluate("document.getElementById('card').remove()"); await browser.waitFor(`!document.querySelector(${JSON.stringify(CARD)})`); } });
   await p.settle(250);
   assert.deepEqual(await p.writes(), [], "C3-4 a card just shown does not act");
+  assert.equal(await p.note(), "刚移动过，请再点一次", "C3-4 it was refused for being just shown");
   await p.shown("cancel");
   const use = await browser.evaluate<string>(`${useControl}.dataset.framedControl`);
   // C3-4: the page moves its element just before the press.
@@ -341,6 +342,14 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   await browser.waitFor(`document.querySelector(${JSON.stringify(CARD)})?.dataset.stage === "unsupported"`, 10_000);
   await p.shown("settings");
   await p.ready();
+  // The connections page lands on the service it was opened for: once it has bound, it scrolls that service to the top of the settings
+  // column (smoothly, unless the person asked for less motion) and puts the focus on its toggle, which carries the return bar above it
+  // out of view. The smooth scroll runs off the main thread, so the page's own measures can still show the bar in place while it goes;
+  // a press then lands on what slides under it (CI: on the service's "not one-click yet" line). Noted from here: when the focus reached
+  // the service (the landing scroll began) and when the column last finished a scroll.
+  await browser.evaluate(`(() => { window.connectionsLanding = { focused: null, ended: null };
+    document.addEventListener("focusin", event => { if (event.target.closest?.('[data-connector-item="github"]')) window.connectionsLanding.focused ??= performance.now(); }, true);
+    document.addEventListener("scrollend", event => { if (event.target instanceof Element && event.target.matches(".settings-content")) window.connectionsLanding.ended = performance.now(); }, true); })()`);
   await p.press(p.control("settings"));
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings' && document.querySelector('[data-settings-return-bar]')", 15_000);
   const trip = await browser.evaluate<{ need: unknown; claim: boolean }>(`Object.values(JSON.parse(sessionStorage.getItem("molis-work:return-trips")))[0][0]`);
@@ -350,12 +359,9 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   p.account("Connected meanwhile");
   const reads = async () => (await p.sent()).filter(item => item.body?.operation === "read").length;
   const before = await reads();
-  // The settings page may still be laying out below the bar: bring it back into view whenever it moved, and press only once it has
-  // stayed put, in view, for a moment.
-  await browser.waitFor(`(() => { const box = document.querySelector('[data-return-bar-back]').getBoundingClientRect(), place = box.top + "," + box.left;
-    if (box.top < 0 || box.bottom > innerHeight) document.querySelector('[data-settings-return-bar]').scrollIntoView({ behavior: 'instant', block: 'center' });
-    if (window.returnBarPlace?.place !== place) window.returnBarPlace = { place, since: performance.now() };
-    return box.top >= 0 && box.bottom <= innerHeight && performance.now() - window.returnBarPlace.since >= 300; })()`);
+  // As a person does: wait for the page to stop moving (its landing scroll has ended), then scroll back up to the bar and press 回去.
+  await browser.waitFor(`(() => { const { focused, ended } = window.connectionsLanding; return focused !== null && ended !== null && ended > focused; })()`);
+  await browser.evaluate(`document.querySelector('[data-settings-return-bar]').scrollIntoView({ behavior: 'instant', block: 'center' })`);
   await browser.click("[data-settings-return-bar] [data-return-bar-back]");
   await browser.waitFor("document.body.dataset.desktopSurface === 'feed'", 15_000);
   await browser.waitFor(`document.querySelector(${JSON.stringify(CARD)})?.dataset.stage === "choose"`, 15_000);
@@ -625,17 +631,21 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   t.diagnostic(`measured ${measured}, space ${space}, floor ${floor}, flapping ${low}/${high}`);
   assert.ok(low > floor, `both flapping heights are above the card's floor (${low} and ${high}, floor ${floor}, measured ${measured}, space ${space})`);
   await forge(`frame => frame % 2 ? ${low} : ${high}`);
-  await browser.waitFor("document.querySelector('[data-connection-need-area]')");
+  // Looked at frame by frame: the card may come and go once as it starts to flap. The forge replays the page's last report, which can
+  // still be the box from before the room of 0 (the page has not yet answered the 0 height): the card mounts on it, the page's report
+  // of its emptied element unmounts it, and its report at the new height mounts it again. A frame without the card is not the two in a
+  // row; it does not end the look. Counted in frames, not in time, so a slow runner gives it as many looks as a fast one.
   await browser.evaluate(`new Promise((resolve, reject) => {
     const near = (a, b) => Math.abs(a - b) < .5;
-    let last = null, seen = [];
-    const deadline = setTimeout(() => reject(new Error('the flapping card was not wholly in view for two frames in a row: ' + seen.slice(-6).join(' '))), 10000);
+    let last = null, frames = 0;
+    const seen = [];
     const look = () => {
-      const now = ${view}, ok = !now.hidden && !now.cramped && now.whole;
+      const now = document.querySelector('[data-connection-need-area]') ? ${view} : null, ok = Boolean(now) && !now.hidden && !now.cramped && now.whole;
       seen.push(JSON.stringify(now));
       if (ok && last && near(now.top, last.top) && [now.height, last.height].some(height => near(height, ${low})) && [now.height, last.height].some(height => near(height, ${high}))) {
-        clearTimeout(deadline); resolve(true); return;
+        resolve(true); return;
       }
+      if (++frames >= 240) { reject(new Error('the flapping card was not wholly in view for two frames in a row: ' + seen.slice(-6).join(' '))); return; }
       last = ok ? now : null; requestAnimationFrame(look);
     };
     requestAnimationFrame(look);

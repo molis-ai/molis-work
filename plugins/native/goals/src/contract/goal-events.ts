@@ -176,8 +176,8 @@ export interface GoalWorkEventBase {
   goal_id: string;
   /** The author's own heading (a report's title, a note, an acknowledgement); empty for a record Goals wrote, which `heading` names. */
   title: string;
-  /** Set when read: what a record Goals wrote about an operation is called, as a code (plugins-10). */
-  heading?: GoalEventHeading | null;
+  /** What a record Goals wrote about an operation is called, as a code (plugins-10); null when the author's own `title` names it. */
+  heading: GoalEventHeading | null;
   actor_id: string;
   actor_kind: "user" | "runtime" | null;
   received_at: string;
@@ -386,7 +386,7 @@ export interface GoalEventTimelineItem {
   received_at: string;
   /** The author's own heading (a report's title, a note, an acknowledgement); empty for a record Goals wrote, which `heading` names. */
   title: string;
-  heading?: GoalEventHeading | null;
+  heading: GoalEventHeading | null;
   kind: "configuration" | "report" | "system";
   type_id: string | null;
   type_name: string | null;

@@ -1,8 +1,16 @@
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, instructed, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
-import { resolveTodoDate, todoDateExpression, wallClock, type TodoDateExpression } from "./date-reading.js";
+import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type TodoDateExpression } from "./date-reading.js";
+
+/**
+ * A note on a candidate in Todo's words (`todo.organize.*`), in the language of the person organizing; the phrase quoted in it is the
+ * material's own. Where no language is in scope, the key with its arguments, which names the same note in every language.
+ */
+const todoNote = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? (args ? `${key} ${JSON.stringify(args)}` : key);
 
 /** A material as the caller hands it: text already read from its owner, with where it came from. */
 export interface TodoOrganizeMaterial {
@@ -60,11 +68,10 @@ export function readDueWhen(phrase: string, when: TodoDateExpression, writtenAt:
   const received = wallClock(writtenAt);
   const reading = resolveTodoDate(when, received ?? new Date(`${today}T12:00:00`));
   if (!reading) return null;
-  const ambiguous = when.ambiguity ?? (when.kind !== "date" && !received ? `材料没有写时间，“${phrase}”按今天算是 ${reading.date}` : null);
+  const ambiguous = when.ambiguity ?? (when.kind !== "date" && !received ? todoNote("todo.organize.relative-day-no-time", { phrase, date: reading.date }) : null);
   return { ...reading, ambiguous };
 }
 
-const STAMP = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?:[T\s]*(\d{1,2})[:：](\d{2}))?/gu;
 
 /**
  * When the words were written: the nearest time written before the phrase (a chat line's stamp, a mail header), else the
@@ -72,14 +79,12 @@ const STAMP = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?:[T\s]*(\d{1,2})[:�
  */
 export function phraseWrittenAt(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string): string | null {
   const at = material.text.indexOf(phrase);
-  const stamp = (match: RegExpMatchArray) => `${match[1]}-${match[2]!.padStart(2, "0")}-${match[3]!.padStart(2, "0")}T${(match[4] ?? "12").padStart(2, "0")}:${match[5] ?? "00"}`;
   if (at >= 0) {
-    const before = [...material.text.slice(0, at).matchAll(STAMP)].at(-1);
-    if (before) return stamp(before);
+    const before = writtenStamps(material.text.slice(0, at)).at(-1);
+    if (before) return before.at;
   }
   if (material.received_at) return material.received_at;
-  const top = [...material.text.slice(0, 400).matchAll(STAMP)][0];
-  return top ? stamp(top) : null;
+  return writtenStamps(material.text.slice(0, 400))[0]?.at ?? null;
 }
 
 /** One model call's share of a material: the whole material, or one piece of a long one. */
@@ -220,7 +225,7 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
       const readings = when ? sources.map((material: TodoOrganizeMaterial) => readDueWhen(phrase, when, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDueWhen>>[] : [];
       const dates = [...new Set(readings.map(entry => entry.date))];
       const reading = dates.length > 1
-        ? { ...readings.at(-1)!, ambiguous: `不同材料里的“${phrase}”对应不同日期（${dates.join("、")}），请确认` }
+        ? { ...readings.at(-1)!, ambiguous: todoNote("todo.organize.dates-differ", { phrase, dates: dates.join(tryUiText("common.list.separator") ?? "、") }) }
         : readings[0] ?? null;
       if (reading?.ambiguous) {
         suggested = reading.date;
@@ -235,20 +240,20 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
         suggested = suggested ?? dueDate;
         dueDate = null;
         dueTime = null;
-        uncertain.push(`“${phrase}”没有写具体哪天，${suggested} 只是估计`);
+        uncertain.push(todoNote("todo.organize.day-estimated", { phrase, date: suggested }));
       }
     }
     if (dueDate && !quoted) {
       // A date the material does not state is at most a suggestion.
       suggested = suggested ?? dueDate;
       dueDate = null;
-      uncertain.push("原文没有写明截止日期，这是推测的日期");
+      uncertain.push(todoNote("todo.organize.due-guessed"));
     }
     const owner = value.owner && typeof value.owner === "object" ? value.owner : {};
     const ownerWho = text(owner.who, 40) || (kind === "waiting" ? "" : "你");
     const ownerStated = owner.stated === true;
     // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
-    if (!ownerStated) uncertain.push("原文没有写明由谁负责");
+    if (!ownerStated) uncertain.push(todoNote("todo.organize.owner-unstated"));
     const waiting = kind === "waiting" && value.waiting && typeof value.waiting === "object"
       ? { who: text(value.waiting.who, 80), what: cleanText(value.waiting.what) } : kind === "waiting" ? { who: ownerWho, what: title } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;

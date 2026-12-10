@@ -156,12 +156,6 @@ export function replacementRecord(stopped: PluginInstanceRecord, target: PluginM
   };
 }
 
-export function assertMutable(record: PluginInstanceRecord): void {
-  if (record.state === "uninstalled" || record.state === "quarantined") {
-    throw pluginErrors.state_invalid(`Plugin 当前状态 ${record.state} 不允许修改`);
-  }
-}
-
 export function normalizeGrants(manifest: PluginManifest, requested: string[]): string[] {
   const ceiling = new Set(manifest.permissions.map((permission) => permission.permission));
   const grants = [...new Set(requested.map((permission) => permission.trim()).filter(Boolean))].sort();

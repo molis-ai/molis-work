@@ -12,7 +12,7 @@ export function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: Readonl
       ...(item.version === ref.version ? {} : { content_changed: true }) };
   };
   const used = new Map<string, AssistantRoundMemory>(), uncertain = new Map<string, AssistantRoundMemory>();
-  for (const context of fact.contexts ?? []) {
+  for (const context of fact.contexts) {
     if (context.status !== "response-observed" && context.status !== "dispatched-or-unknown") continue;
     for (const ref of context.references) {
       const item = view(ref), key = JSON.stringify([ref.memory_id, ref.version]);
@@ -21,7 +21,8 @@ export function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: Readonl
   }
   for (const key of used.keys()) uncertain.delete(key);
   const omitted = fact.omitted.flatMap(ref => { const item = view(ref); return item ? [{ ...item, reason: "budget" as const }] : []; });
-  const unverified = !fact.contexts && (fact.injected.length > 0 || (fact.selected?.length ?? 0) > 0);
+  // Memories were chosen but no model call was ever prepared with them: nothing says the model saw them.
+  const unverified = !fact.contexts.length && (fact.injected.length > 0 || fact.selected.length > 0);
   if (!used.size && !uncertain.size && !omitted.length && !unverified && !fact.recording_error) return undefined;
   return { used: [...used.values()], omitted, ...(uncertain.size ? { uncertain: [...uncertain.values()] } : {}),
     ...(unverified ? { unverified: true } : {}), ...(fact.recording_error ? { recording_error: fact.recording_error } : {}) };

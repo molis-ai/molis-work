@@ -12,6 +12,7 @@ import type { FeedConnectorSyncPorts, FeedConnectorListener, ConnectorSyncMode }
 import { normalizeIdempotencyKey, stableId } from "./source-input.js";
 import { toFeedPublicError } from "./application-errors.js";
 import { resolveSourceFaults, safeErrorCode } from "./source-sync-result.js";
+import { journalReason } from "./journal-reason.js";
 
 type AfterAccepted = Parameters<FeedConnectorSyncPorts["createListener"]>[1];
 
@@ -96,7 +97,7 @@ export class FeedConnectorSync {
           this.projectId,
           source.source_id,
           "feed_connector.sync_interrupted",
-          `${source.name} 同步未取得终态，可安全重试`,
+          journalReason("feed.journal.connector-interrupted", { name: source.name }),
           { operation_id: operationId, error_code: errorCode },
         );
       });
@@ -134,7 +135,7 @@ export class FeedConnectorSync {
           last_error_code: listenerResult.error_code,
           updated_at: completedAt,
         });
-        this.ports.appendEvent(this.projectId, latest.source_id, "feed_connector.sync_failed", `${latest.name} 同步失败：${message}`, {
+        this.ports.appendEvent(this.projectId, latest.source_id, "feed_connector.sync_failed", journalReason("feed.journal.connector-failed", { name: latest.name, message }), {
           failure,
           ...(action ? { action } : {}),
           ...(retryAfterAt ? { retry_after_at: retryAfterAt } : {}),
@@ -158,7 +159,7 @@ export class FeedConnectorSync {
         last_error_code: mode === "live" ? null : "feed.fixture_not_live",
         updated_at: completedAt,
       });
-      this.ports.appendEvent(this.projectId, source.source_id, "feed_connector.sync_completed", `${source.name} 同步完成：新增 ${listenerResult.created_count}，去重 ${listenerResult.deduped_count}`, {
+      this.ports.appendEvent(this.projectId, source.source_id, "feed_connector.sync_completed", journalReason("feed.journal.connector-completed", { name: source.name, created: listenerResult.created_count, deduped: listenerResult.deduped_count }), {
         created: listenerResult.created_count,
         deduped: listenerResult.deduped_count,
       });
@@ -202,7 +203,7 @@ export class FeedConnectorSync {
       at,
     });
     if (stored.entry.status === "done" || stored.entry.status === "dismissed") {
-      this.feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open", stored.entry.revision);
+      this.feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open");
     }
   }
 

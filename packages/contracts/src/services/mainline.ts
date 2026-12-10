@@ -355,7 +355,7 @@ export const mainlineActions = {
     title: "回答后台任务要你定的事", description: "重新读取任务，确认它还在等这项决定。插件自己的问题交给它的动作，Agent 待审操作由本人按卡上版本交给平台审批。",
     kind: "operation", effect: "local_write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<BackgroundTaskDecideRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, decision: id, role: { enum: ["approve", "revise", "reject"] },
-      note: { type: "string", minLength: 1, maxLength: 2000 }, review_version: { ...id, maxLength: 240 } }, required: ["source", "subject", "decision", "role"] } as const),
+      note: { type: "string", minLength: 1 }, review_version: { ...id, maxLength: 240 } }, required: ["source", "subject", "decision", "role"] } as const),
     output_schema: { type: "object", properties: { role: { enum: ["approve", "revise", "reject"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskDecideRequest, BackgroundTaskDecideResult>,
 };
 

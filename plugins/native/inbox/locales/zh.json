@@ -160,6 +160,18 @@
     "inbox.actions.search-entries.description": "分批列出 Inbox 事项供系统搜索建立和更新索引；只读，不修改数据。",
     "inbox.actions.events.title": "Inbox 动态",
     "inbox.actions.events.description": "读取当前时间段内值得留意的 Inbox 动态和打开位置，供首页和简报展示；不执行任何操作。",
-    "inbox.project-deletion.data": "Inbox 的下一步规则配置与处理记录"
+    "inbox.project-deletion.data": "Inbox 的下一步规则配置与处理记录",
+    "inbox.work-event.attached-home": "首页",
+    "inbox.work-event.untitled": "待处理事项",
+    "inbox.work-event.source": "来源",
+    "inbox.work-event.view-source": "查看来源",
+    "inbox.work-event.open-item": "打开事项",
+    "inbox.work-event.view-item": "查看事项",
+    "inbox.work-event.source-needs-attention": "来源需要处理",
+    "inbox.work-event.waiting-decision": "等你决定",
+    "inbox.work-event.original-unavailable": "原事项暂时读不到。这条待处理记录还在，可以到原事项那里查看。",
+    "inbox.work-event.fact-from": "来自",
+    "inbox.work-event.fact-state": "状态",
+    "inbox.work-event.fact-attached": "挂在"
   }
 }

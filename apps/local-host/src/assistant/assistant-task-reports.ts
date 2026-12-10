@@ -55,7 +55,6 @@ const BUSY_REPORT_CODES = new Set(["assistant.state", "assistant.busy", "agent.s
 const NOTICE_ONLY_REPORT_CODES = new Set([
   "agent.model_not_configured",
   "assistant.model_missing",
-  "assistant.budget",
   "assistant.character_unavailable",
   "assistant.executor_unavailable",
   "assistant.unsupported",
@@ -251,7 +250,7 @@ export class AssistantReportRounds {
       const code = String((error as { code?: unknown } | undefined)?.code ?? "");
       // The round could not start yet: the report waits for the next change.
       if (BUSY_REPORT_CODES.has(code)) return "later";
-      // Permanent refusals (no model, budget, unavailable character/executor) cannot start a round: still tell the person once.
+      // Permanent refusals (no model, unavailable character/executor) cannot start a round: still tell the person once.
       // Any other error is transient: propagate so neither noticeReceipts nor #told silently swallows the report.
       if (!NOTICE_ONLY_REPORT_CODES.has(code)) throw error;
     }

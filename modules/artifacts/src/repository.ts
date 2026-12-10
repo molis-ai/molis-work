@@ -110,8 +110,10 @@ export function createArtifactsSchema(db: ArtifactsSqliteDatabase): void {
 export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionRecord> {
   /**
    * `homeOwner`: the person this Home belongs to. Every personal 成果 of the Home belongs to them, whoever produced it, so the
-   * owner of such a version (and of an identity written before this rule, which names its producer) is read as them; nothing
-   * stored is rewritten. Only the 成果库 reads this way: process items belong to the plugin that produced them.
+   * owner of a personal version is read as them. This is the rule itself, not a reading of old rows: an identity first
+   * registered for a `team_project` version names its producer and may later take personal versions, and the sync replica
+   * opens a repository whose `homeOwner` is the archiver it replays (`fixed-version-replication.ts`). Nothing stored is
+   * rewritten. Only the 成果库 reads this way: process items belong to the plugin that produced them.
    */
   constructor(readonly db: ArtifactsSqliteDatabase, readonly tables: VersionStoreTables = ARTIFACT_TABLES, private readonly homeOwner?: string) {}
 

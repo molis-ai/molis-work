@@ -137,8 +137,8 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
       else assert.equal((await request("/api/assistant/threads/stop", { work_id: accepted.work.work_id })).status, 200);
       release.resolve(); await observedStart;
       for (const res of pending) if (!res.destroyed) { res.writeHead(200, { "content-type": "text/event-stream" }); res.end(streamed("LATE_REPLY_MUST_NOT_COMMIT")); }
-      // reply-last-wait: the held write's own outcome. The stop race has no such call to await: its fence is the product's
-      // 500 ms delivery poll (AssistantThreads.watch), which takes no clock from here, so it keeps a wait past one poll.
+      // reply-last-wait: the held write's own outcome. The stop race has no such call to await: the late reply reaches a run the
+      // stop already ended, and nothing in the product reports that it was dropped, so it keeps a short wait for a late commit.
       assert.equal(late.call !== undefined, race === "reply-last-wait", "only the reply-last-wait race holds a late write");
       if (late.call) await late.call.writing!.catch(() => undefined);
       else await new Promise(resolve => setTimeout(resolve, 700));
@@ -297,7 +297,7 @@ test("decision 91 an over-long comment context is kept whole and reaches the rou
   const view = (role: "context" | "reply") => ({ capability_id: `pages.comments.${role}`, provider, availability: { available: true }, action: { thread_source: { role, subject_kind: "pages_document" } } });
   const text = `Page: 长文档\n正文:\n${"正文一段 🟢\n".repeat(16_000)}\n\n本评论线程:\n${"user [m]: 评论 🟢\n".repeat(4_000)}`;
   assert.ok(text.length > 150_000);
-  const context = { title: "长文档", revision: "1", text, truncated: false, message: { message_id: "m1", body: "请看一下", request_id: "r1" } };
+  const context = { title: "长文档", revision: "1", text, message: { message_id: "m1", body: "请看一下", request_id: "r1" } };
   const project = { project_id: "project", storage_key: "memory:project" };
   const threads = new AssistantThreads(store, service, { actorId: "web-user", host: async () => { throw new Error("no runtime in this test"); }, project: async () => project,
     client: () => ({ discover: async () => [view("context"), view("reply")], invoke: async () => structuredClone(context) }) as never, caller: async () => ({}) as never, alive: () => false });

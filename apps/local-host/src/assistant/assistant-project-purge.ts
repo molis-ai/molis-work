@@ -20,7 +20,7 @@ interface AssistantProjectLive {
   dropFollowUp?(followUpId: string): Promise<void>;
 }
 
-/** Everything a work keeps under its id, the work last. Usage counts stay: they are numbers the daily cap is read from. */
+/** Everything a work keeps under its id, the work last. Reported usage stays in the person's daily statistics. */
 const WORK_TABLES = ["assistant_rounds", "assistant_cards", "assistant_notices", "assistant_followups", "assistant_undos",
   "assistant_unsettled", "assistant_observed", "assistant_requests", "assistant_works"] as const;
 

@@ -276,7 +276,7 @@ export class ArtifactsService<
     identity: ArtifactIdentityRecord,
     input: Omit<FixedVersionRecord, "created_at">,
   ): void {
-    // An identity written before a Home named its owner still names its producer: it is read as the Home's owner.
+    // A personal version belongs to the Home's owner even when its identity names a producer (first registered for a team project).
     const owner = this.#repository.readOwner(identity.owner_actor_id, input.scope);
     if (owner !== input.owner_actor_id) {
       throw artifactErrors["artifacts.artifact.not_owner"]("只有成果 owner 可以注册新 version", {

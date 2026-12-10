@@ -150,6 +150,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
   readonly #pending = new Map<string, number>();
   readonly #gates = new Map<string, Promise<void>>();
   readonly #activationListeners = new Set<(pluginId: string) => void>();
+  /** Per Plugin, who is told when its instance may have stopped being active (`PluginActiveInstance.watch`). */
+  readonly #changeListeners = new Map<string, Set<() => void>>();
   readonly #peerSources?: (pluginId: string) => { readonly definition: PluginDefinition } | undefined;
   #generation = 0;
 
@@ -204,6 +206,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         code: diagnostic?.code ?? "plugin.dependency_unsatisfied",
         message: diagnostic?.message ?? "依赖未满足",
       });
+      this.#changed(pluginId);
     }
 
     // Each Plugin starts once the Plugins it requires have finished starting (running or failed); Plugins that do not wait on each other
@@ -319,6 +322,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         message: "插件已撤销启用",
       });
     }
+    this.#changed(pluginId);
     const installId = existing?.install_id ?? null;
     if (busy || installId === null || existing?.status === "blocked") return;
     let runtimeState: string | null = null;
@@ -381,7 +385,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
     if (!this.#isEnabled(pluginId)) return undefined;
     const record = this.#runtime.list().find(item => item.plugin_id === pluginId && item.state !== "uninstalled");
     return record ? { install_id: record.install_id, installation_generation: record.installation_generation, manifest_digest: record.manifest_digest,
-      running: record.state === "running" && this.#runtime.contribution(record.install_id) !== null, grants: [...record.grants] } : undefined;
+      running: record.state === "running" && this.#runtime.contribution(record.install_id) !== null,
+      holds: (permission: string) => this.#runtime.holds(record.install_id, permission) } : undefined;
   }
 
   manifest(pluginId: string): PluginManifest | undefined {
@@ -487,7 +492,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
 
   activeInstance(pluginId: string): PluginActiveInstance | undefined {
     return currentPluginInstance({pluginId, enabled:()=>this.#isEnabled(pluginId), state:()=>this.#states.get(pluginId),
-      tokens:this.#tokens, contribution:(id, source)=>this.#runtime.contribution(id, source)});
+      tokens:this.#tokens, contribution:(id, source)=>this.#runtime.contribution(id, source), changes:listener=>this.#observeChanges(pluginId, listener)});
   }
 
   async #restart(pluginId: string, releaseQuarantine = false): Promise<PluginSupervisorState> {
@@ -635,6 +640,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     };
     this.#states.set(pluginId, state);
     this.#tokens.delete(pluginId);
+    this.#changed(pluginId);
     return { ...state };
   }
 
@@ -670,7 +676,26 @@ export class PluginSupervisor implements PluginHostLifecycle {
       ...(details ? { details } : {}),
     };
     this.#states.set(pluginId, state);
+    this.#changed(pluginId);
     return { ...state };
+  }
+
+  /** Tells the Plugin's watchers that its state changed; each asks its own instance whether it is still active. */
+  #changed(pluginId: string): void {
+    for (const listener of [...this.#changeListeners.get(pluginId) ?? []]) {
+      try { listener(); } catch { /* Each watcher isolates its own failure. */ }
+    }
+  }
+
+  #observeChanges(pluginId: string, listener: () => void): () => void {
+    let listeners = this.#changeListeners.get(pluginId);
+    if (!listeners) this.#changeListeners.set(pluginId, listeners = new Set());
+    listeners.add(listener);
+    return () => {
+      const current = this.#changeListeners.get(pluginId);
+      if (!current?.delete(listener) || current.size) return;
+      this.#changeListeners.delete(pluginId);
+    };
   }
 
   #report(diagnostics: PluginResolutionDiagnostic[]): PluginSupervisorReport {

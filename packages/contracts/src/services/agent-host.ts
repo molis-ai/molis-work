@@ -33,13 +33,14 @@ export type {
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
-export { agentTextMaterialContent, AGENT_TEXT_MATERIAL_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
+export { agentTextMaterialContent, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
 export type {
   AgentActionReviewControl,
   AgentActionReviewAuthority,
   AgentWorkingDirectory,
   AgentWorkspace,
   AgentTextMaterial,
+  AgentOnDemandTextMaterial,
   AgentMaterialDeliveryMode,
   AgentMaterialChecklistItem,
   AgentMaterialOrigin,
@@ -95,6 +96,7 @@ export type {
   AgentTurnKind,
   AgentTurnView,
   AgentToolActivityState,
+  AgentToolActivityEnd,
   AgentToolActivity,
   AgentRunSkillRead,
   AgentTokenCount,

@@ -187,3 +187,24 @@ test("B35 P1-E1: LSP applyEdits clamps oversized character positions to each lin
     assert.equal(checked.checks.formatting.state, "failed", `${label}: formatting must report failed`);
   }
 });
+
+// Decision 90 / CQ §8 R4: why a write was not checked is the cause set where the failure was thrown, never read back from its words.
+test("A4-2 CLS-03: the cause of an unchecked write is the one thrown with it; words that read like a cause are not one", async (t) => {
+  const { root, intelligence } = round(t, { FAKE_LSP_UNVERSIONED: "1" });
+  const none = await intelligence.checkWrite({ path: "src/c.zig", before: undefined, after: "const x = 1;\n" });
+  assert.equal(none.checks.diagnostics.state === "unchecked" && none.checks.diagnostics.cause, "no-server", "no server for the file type");
+  const silent = await intelligence.checkWrite({ path: "src/new.go", before: undefined, after: "package test\n" });
+  assert.equal(silent.checks.diagnostics.state === "unchecked" && silent.checks.diagnostics.cause, "silent", "a server that gave no diagnostics for this version");
+  const absent = createCodeIntelligence({ findProgram: () => null, rootPath: root,
+    servers: languageServersFrom({ servers: [{ extensions: [".go"], command: "molis-no-such-language-server", languageId: "go" }] }) });
+  t.after(() => absent.close());
+  const missing = await absent.checkWrite({ path: "src/new.go", before: undefined, after: "package test\n" });
+  assert.equal(missing.checks.diagnostics.state === "unchecked" && missing.checks.diagnostics.cause, "missing", "its program is not on this machine");
+  // A failure whose own words happen to say "not on this machine" or "no language server is configured" is still only a failure.
+  const { checkProposedWrite } = await import("../horizontal/agent-host/dist/code-intelligence/write-check.js");
+  for (const words of ["the wrapper said: npm is not on this machine", "no language server is configured, it claims", "no diagnostics, it says"]) {
+    const checked = await checkProposedWrite({ clientFor: async () => { throw new Error(words); }, closeDocument: () => undefined },
+      { absolute: join(root, "src/x.go"), before: undefined, after: "package x\n" });
+    assert.deepEqual(checked.checks.diagnostics, { state: "unchecked", cause: "failed", reason: words }, words);
+  }
+});

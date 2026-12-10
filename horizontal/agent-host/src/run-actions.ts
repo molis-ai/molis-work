@@ -7,11 +7,10 @@ import { registerSubagentActions } from "./subagent-actions.js";
 
 /**
  * Following, waiting on and controlling the caller's own rounds, their subtasks, and the project's queued work as far as it
- * is the caller's. Every wait is one of the installation's limited places, and its answer is dropped if the caller lost its
- * authority while it waited.
+ * is the caller's. A wait's answer is dropped if the caller lost its authority while it waited.
  */
 export function registerRunActions<C extends Call>(register: Register<C>, ports: AgentCallPorts<C>): Array<() => void> {
-  const { pluginFor, denied, readScopedSession, requireRun, waits } = ports;
+  const { pluginFor, denied, readScopedSession, requireRun } = ports;
   return [
     ...registerSubagentActions(register, ports),
     register(agentHostCapabilities.readRun, async (context, [session, run]) => {
@@ -24,12 +23,9 @@ export function registerRunActions<C extends Call>(register: Register<C>, ports:
       const caller = pluginFor(context);
       if (!caller) throw denied();
       await requireRun(context, session, run);
-      const release = waits.hold(caller.install_id);
-      try {
-        const answer = await waitForRunChange(ports.agentHost(context).adapter(session.runtime_id), run, since, timeoutMs, context.invocation.signal);
-        await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
-        return answer;
-      } finally { release(); }
+      const answer = await waitForRunChange(ports.agentHost(context).adapter(session.runtime_id), run, since, timeoutMs, context.invocation.signal);
+      await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
+      return answer;
     }),
     register(agentHostCapabilities.listSubagents, async (context, [session, run]) => {
       await requireRun(context, session, run);

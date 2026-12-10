@@ -15,7 +15,7 @@ installHostUiText();
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -94,7 +94,7 @@ async function fixture(t: import("node:test").TestContext) {
   let editor: MemberState = "active", editorTools: string[] | null = null;
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), ...roleAuthority(() => editor, () => editorTools) }),
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), ...roleAuthority(() => editor, () => editorTools) }),
     characters: async scope => roleCatalog(scope, editor), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
   return { service, store, db, requests, project, set: (state: MemberState) => { editor = state; }, tools: (tools: string[] | null) => { editorTools = tools; }, async close() { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
@@ -238,7 +238,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
     characters: async scope => roleCatalog(scope, "active"),
     projectTitle: async () => "项目" }, "web-user");
   try {
@@ -275,7 +275,7 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
     characters: async scope => roleCatalog(scope, "active"),
     projectTitle: async () => "项目" }, "web-user");
   const editor = editorRef;

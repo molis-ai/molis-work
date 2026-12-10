@@ -76,7 +76,7 @@ export class MemoryMoves {
       // Not one this caller can see, and no earlier try of this erase to finish: nothing to erase, nothing written.
       throw memoryErrors.not_found("没有找到这条记忆（可能已删除，或你没有读它的权限）");
     } else source = operations.purgeRecovery(caller, request.memory_id, `change:${request.memory_id}`, kind,
-      scopes.scopesFor(caller, undefined, true), request.expected_version);
+      scopes.scopesFor(caller, undefined, true));
     const target = destinationOf(located ?? source), to = target.scope;
     this.ports.bindTarget?.({ scope: source.scope, owner: source.owner, project: source.scope === "project" ? source.owner : located?.project ?? null });
     const stamp = located ? operations.begin(caller, `change:${request.memory_id}`, { kind, scope: source.scope, owner: source.owner,

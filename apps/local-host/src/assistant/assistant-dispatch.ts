@@ -1,5 +1,5 @@
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
-import { numberArg, t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MethodHandoff } from "./assistant-method-materials.js";
 import { threadReplyMaterials } from "./assistant-thread-types.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
@@ -16,7 +16,6 @@ import { openSession, setExecutorMode } from "./assistant-executor-session.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
-import { readAssistantErrorWord } from "./assistant-error.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { assertStoredCharacter } from "./assistant-characters.js";
 import { randomUUID } from "node:crypto";
@@ -33,14 +32,13 @@ import { RELATION_WORDS, describeObjects, type CapabilityTitles } from "./assist
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
-import type { AssistantBudget } from "./assistant-budget.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /** The directory lists at most this many; the gateway itself searches all of them. */
 const MAX_ACTION_TOOLS = 1000;
 
-export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "publicWork"> & Pick<AssistantRoundMaterials, "readSubject" | "roundMaterials"> & Pick<AssistantBudget, "assertBudget" | "workUsage"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced"> };
+export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "publicWork"> & Pick<AssistantRoundMaterials, "readSubject" | "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced"> };
 
 /** Stop a round and wait (a bounded while) until it has ended. */
 async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind: "stop" }): Promise<unknown>; observe(ref: AgentRunRef, listener: (view: { phase: AgentRunView["phase"] }) => void): () => void }, ref: AgentRunRef): Promise<void> {
@@ -312,23 +310,6 @@ export class AssistantDispatch {
           : "这一轮还在进行，图片只能随新的一轮发送：等它结束后再发，或先停止这一轮"); } }, { ...intent, original_input });
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
-    await this.link.assertBudget();
-    // The work's own cap: none left means no round; otherwise the round may spend only what is left.
-    const spent = await this.link.workUsage(work);
-    if (spent.budget_tokens !== null && spent.tokens >= spent.budget_tokens) {
-      const message = spent.budget_of
-        ? readAssistantErrorWord("workbench.assistant-error.parent-work-budget-reached", textArgs({
-          title: spent.budget_of.title,
-          used: numberArg(spent.tokens, "decimal"),
-          limit: numberArg(spent.budget_tokens, "decimal"),
-        }))
-        : readAssistantErrorWord("workbench.assistant-error.work-budget-reached", textArgs({
-          used: numberArg(spent.tokens, "decimal"),
-          limit: numberArg(spent.budget_tokens, "decimal"),
-        }));
-      throw assistantErrors.budget(message, { action: readAssistantErrorWord("workbench.assistant-error.raise-work-budget"), action_kind: "raise_work_budget" });
-    }
-    const left = spent.budget_tokens === null ? undefined : spent.budget_tokens - spent.tokens;
     const previousWaitWithdrawn = !intent?.byHost && await this.link.continuations.withdraw(work, "用户更新了任务，接下来按最新要求处理", inputEffect);
     if (writtenBy) this.starting.delete(work.work_id); else this.starting.set(work.work_id, text);
     // The memories this round is given, chosen now so the round's materials can say how many did not fit.
@@ -368,7 +349,7 @@ export class AssistantDispatch {
         dispatchHanded = true;
         const delegation = !intent?.report_only && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
         // D-13 / AST-29: toggling Personal Space cross-space permissions governs subsequent reads only (C-09) and never wipes conversation history.
-        const started = await host.start(RUNTIME, roundStartInput(work, { history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task: text, text_materials: ready.materials, materials, tokens_left: left, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
+        const started = await host.start(RUNTIME, roundStartInput(work, { history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task: text, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
           { ...authority, ...(delegation ? { delegation } : {}), handing: () => intent?.handed?.() });
         handoff.accepted(); return started;
@@ -387,7 +368,7 @@ export class AssistantDispatch {
     }
     const persisted = stripExternalSessionPersistence(materials, context);
     this.store.markTold(this.actorId, prepared.told);
-    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(spent.budget_tokens === null ? {} : { work_budget: spent.budget_tokens }), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
+    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
     this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
     this.link.continuations.watch(work, handle.ref);
     return this.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

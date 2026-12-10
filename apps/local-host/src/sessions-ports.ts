@@ -420,14 +420,16 @@ export function createHostSessionsSuggester(
     return {
       promptVersion: () => SESSIONS_SUGGEST.version,
       async suggest(input: SessionSuggestInput, signal: AbortSignal, beforeDispatch?: () => void | Promise<void>): Promise<SessionSuggestDraft> {
-        if (input.groups.length === 0 || input.projects.length === 0) return { items: [] };
-        const outputSchema = buildSuggestionOutputSchema(input.groups.length, input.projects.length);
-        const wrapped = instructed(SESSIONS_SUGGEST, fencedMaterials(input, `MATERIALS_${randomUUID()}`));
+        const projectCount = input.project_catalog?.count ?? input.projects.length;
+        if (input.groups.length === 0 || projectCount === 0) return { items: [] };
+        const outputSchema = buildSuggestionOutputSchema(input.groups.length, projectCount);
+        const wrapped = instructed(SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
         const prompt = resolveModelPrompt(homeDirectory, wrapped, SESSIONS_SUGGEST.prompt_id);
         // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
         const result = await generate(prompt, {
           structured: { mode: "local", name: "session_attribution_suggestions", schema: outputSchema },
           signal, maxOutputTokens: "model-window", beforeDispatch,
+          ...(input.text_materials ? { text_materials: input.text_materials } : {}),
         });
         // A withdrawn model or connection, or the person's cancel, still drops the answer (C-09).
         result.validateResult();

@@ -15,7 +15,7 @@ import {promisify} from 'node:util';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
-import {ACTION_GATEWAY_PATH,connectResidentAccount,createMcpResidentStarter,initializeProjectDatabase,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER,LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
+import {ACTION_GATEWAY_PATH,cliAccountUncertain,connectResidentAccount,createMcpResidentStarter,initializeProjectDatabase,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER,LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
 import {cliEntryProbe} from './fixtures/cli-entry-probe.js';
 
 const listen=async(server:Server)=>{await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const a=server.address();assert.ok(a&&typeof a==='object');return 'http://127.0.0.1:'+a.port;};
@@ -76,7 +76,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   }
   const foreign=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Origin:'https://foreign.invalid',[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'foreign-native-origin','x-molis-work-operation':'account.connect'},body:JSON.stringify({operation:'account.connect'})});assert.equal(foreign.status,403);
   const a=(await json('/api/settings/projects',{display_name:'Alice process project',user_confirmed:true})).project;await request('/projects/'+a.project_id);
-  const attached=await connectResidentAccount(home,origin);assert.equal(attached.controlToken,token);assert.ok(attached.homeDirectory.startsWith(join(home,'spaces')));
+  const attached=await connectResidentAccount(home,origin,cliAccountUncertain);assert.equal(attached.controlToken,token);assert.ok(attached.homeDirectory.startsWith(join(home,'spaces')));
   await starter.ensure(attached.homeDirectory,origin,new AbortController().signal);
   const caller={actor_id:'runtime:account-process-test',project_id:null,audience:'mcp' as const, principal: { kind: "mcp_client" as const, client_id: 'runtime:account-process-test' },permissions:[]};
   const oldGateway=new LocalActionGatewayClient({url:origin,homeDirectory:attached.homeDirectory,credentialHomeDirectory:home,clientId:caller.actor_id,projectId:null});await oldGateway.discover(caller);

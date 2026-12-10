@@ -70,12 +70,12 @@ export interface CogniaActionPorts extends CogniaStores {
 }
 export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHandlerBinding[] {
   const model = () => { try { return ports.model(); } catch { return {}; } };
-  const available = (): ActionAvailability => { const ai = model(); return ai.completeText ? { available: true } : { available: false, code: "actions.connection_required", reason: ai.unavailableReason ?? "尚未配置可用的文字模型，请检查模型设置和服务连接" }; };
+  const available = (): ActionAvailability => { const ai = model(); return ai.complete ? { available: true } : { available: false, code: "actions.connection_required", reason: ai.unavailableReason ?? "尚未配置可用的文字模型，请检查模型设置和服务连接" }; };
   const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; const term = query?.trim().split(/\s+/u)[0], index = term ? body.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : index < 0 ? "" : body.slice(Math.max(0, index - 60), index + 120) }; };
   return [
     bind(cogniaActions.workspace, input => ports.read(store => {
       const ai = model(), page = store.workspacePage(input, input);
-      return { ...page, items: page.items.map(m => summarize(m, input.query ?? "")), ai_available: !!ai.completeText,
+      return { ...page, items: page.items.map(m => summarize(m, input.query ?? "")), ai_available: !!ai.complete,
         ai_runtime: ai.runtimeLabel ?? null, ai_unavailable_reason: ai.unavailableReason ?? null, limits: COGNIA_LIMITS };
     })),
     bind(cogniaActions.search, input => ports.read(store => {

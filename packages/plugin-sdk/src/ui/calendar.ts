@@ -16,6 +16,19 @@ function defaultWeekdays(): readonly string[] {
   }
 }
 
+/** The week's first day for the active UI language (1 = Monday … 7 = Sunday), or `requested` when it is a valid day. */
+export function calendarFirstDay(requested?: number): number {
+  return requested !== undefined && Number.isInteger(requested) && requested >= 1 && requested <= 7 ? requested : firstDayOfWeek(activeUiIntlLocale());
+}
+
+/**
+ * A calendar's seven column heads: narrow weekday names in the active UI language (or the `weekdays` given, in ISO order,
+ * Monday first), starting on `firstDay` (1 = Monday … 7 = Sunday; the language's own first day by default).
+ */
+export function calendarWeekdays(firstDay = calendarFirstDay(), weekdays: ReadonlyArray<string> = defaultWeekdays()): string[] {
+  return Array.from({ length: 7 }, (_, column) => weekdays[(firstDay - 1 + column) % 7] ?? "");
+}
+
 function formatCalendarTitle(year: number, month: number): string {
   const intlLocale = activeUiIntlLocale();
   if (intlLocale) {
@@ -51,10 +64,8 @@ export function renderCalendar(options: {
   className?: string;
   attrs?: Record<string, AttrValue>;
 }): string {
-  const isoWeekdays = options.weekdays ?? defaultWeekdays();
-  const requested = options.firstDayOfWeek;
-  const firstDay = requested !== undefined && Number.isInteger(requested) && requested >= 1 && requested <= 7 ? requested : firstDayOfWeek(activeUiIntlLocale());
-  const weekdays = Array.from({ length: 7 }, (_, column) => isoWeekdays[(firstDay - 1 + column) % 7] ?? "");
+  const firstDay = calendarFirstDay(options.firstDayOfWeek);
+  const weekdays = calendarWeekdays(firstDay, options.weekdays ?? defaultWeekdays());
   const start = new Date(options.year, options.month, 1);
   // Date#getDay counts Sunday as 0; the week's first day 7 (Sunday) is the same column.
   const offset = (start.getDay() - (firstDay % 7) + 7) % 7;

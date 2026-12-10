@@ -64,7 +64,21 @@ export interface AgentToolActivity {
   at: string | null;
   /** Position of the original call; a result updates it without moving it. */
   sequence?: number;
+  /**
+   * For a step that failed or whose outcome is unknown: the code it failed with, recorded when its result came in. The runtime's
+   * own code (`EFFECT_NOT_AUTHORIZED`, `TOOL_INTERRUPTED`, …), or, for a refusal the Host raised that crossed the runtime, the
+   * platform or owner code it carried (`assistant.action_revoked`, `actions.input_invalid`, `sessions.project_ai_read_off`, …).
+   * Readers decide by this and `ended_by`, never by the wording of `summary` or `output`.
+   */
+  error_code?: string;
+  /**
+   * How a step that never ran ended, when that is known: `person-declined` — the person declined it on its confirmation;
+   * `round-ended` — the round ended while it still waited for their approval.
+   */
+  ended_by?: AgentToolActivityEnd;
 }
+
+export type AgentToolActivityEnd = "person-declined" | "round-ended";
 
 export interface AgentTokenCount {
   input: number;

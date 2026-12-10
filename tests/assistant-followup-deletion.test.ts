@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
@@ -57,7 +57,7 @@ for (const stage of ["state", "materials", "runtime", "enqueue"] as const) {
     const barrier = async () => { if (barrierUsed || !key || schedule.find(key)?.state !== "running") return;
       barrierUsed = true; entered.resolve(); await release.promise; };
     const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-      authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
+      authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
       projectTitle: async () => { if (stage === "materials") await barrier(); return "Project"; }, timeZone: "UTC" }, "web-user");
     t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
@@ -140,7 +140,7 @@ for (const stage of ["session.read", "run.start"] as const) {
     const client = local.actionClient(project), store = new AssistantStore(db);
     const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC",
       // The person's client bound as the Host binds it: the follow-up's control joins its checks at each call (bindActionClient).
-      authority: async work => assistantAuthority(local, work, () => new Set()), personActions: async () => bindActionClient(client,
+      authority: async work => assistantRoundActions(local, work, () => new Set()), personActions: async () => bindActionClient(client,
         () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] })) }, "web-user");
     t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); executor.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
@@ -172,7 +172,7 @@ test("D0199 a second beforeStart refusal after Host acceptance adds no assistant
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   let accepted = false, refused = 0;
   const start = host.start.bind(host);

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { servicePermission } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe, withPartitionLibrary } from "./fixtures/partition-plugin-fixture-b.js";
@@ -104,10 +105,12 @@ for (const ending of ["cancel", "caller-revoke", "stop", "revoke", "uninstall"] 
       else if (ending === "stop") await platform.runtime.stop(install.install_id);
       else if (ending === "uninstall") await platform.runtime.uninstall(install.install_id, { retain_private_data: true }); // alone: it withdraws the running activation itself
       else {
-        // The grants a writer checks are its activation's: the Runtime never narrows a running installation's under it, so a revoke
-        // ends that activation, and the person's switch in the permission service (perm-11b) applies to the next one.
-        assert.throws(() => platform.runtime.grant(install.install_id, ["storage:private", probe.read]), { code: "plugin.state_invalid" });
+        // A revoke ends the writer's activation, and the person's switch in the permission service (perm-11b) is what the installation
+        // holds from then on: refused the write, while its record keeps what it was installed with.
         await platform.runtime.stop(install.install_id); await setServiceSwitch(f.host.permissions!.service, probe.id, space.project_id, probe.write, false);
+        const record = platform.runtime.get(install.install_id);
+        assert.equal(servicePermission(() => f.host.permissions!.service, space.project_id)(record, probe.write), false, "switched off, the installation does not hold the write");
+        assert.ok(record.grants.includes(probe.write), "the switch is not written onto the installation record");
       }
     } finally { release.resolve(); }
     await refused; await new Promise<void>(resolve => setImmediate(resolve));

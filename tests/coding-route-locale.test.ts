@@ -48,8 +48,8 @@ test("VUX-40: a Coding route answers in the language of the page that called it"
     // A field's name is worded in the same language as the sentence that names it, and so is every route's check.
     const en = { cookie: "molis_work_locale=en" }, zh = { cookie: "molis_work_locale=zh" };
     const rename = (language: Record<string, string>) => request(`${coding}/sessions/${id}`, "PATCH", { title: " " }, language);
-    assert.equal((await rename(en)).body.error, "Session name must be filled in, within 200 characters");
-    assert.equal((await rename(zh)).body.error, "会话名称不能为空，且不能超过 200 字符");
+    assert.equal((await rename(en)).body.error, "Session name must be filled in");
+    assert.equal((await rename(zh)).body.error, "会话名称不能为空");
     const delegation = (language: Record<string, string>) => request(`${coding}/sessions/${id}/delegations/missing`, "POST", { action: "accept" }, language);
     const missing = await delegation(en);
     assert.equal(missing.status, 400, JSON.stringify(missing.body));

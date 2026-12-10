@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -32,7 +32,7 @@ test("ASC-08 ASC-24: the Assistant preserves the original result link across a d
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895", kind: "plugin", title: "Receipts" }, definitions: [resultDefinition],
     handlers: [{ ...resultDefinition, async handle(context) { await context.beforeEffect(); calls++; return { saved: true, id: "request/1", project_id: "untrusted-project", unselected: "PRIVATE-FIXTURE" }; } }] });
   const service = () => new AssistantService(new AssistantStore(db), { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   let assistant = service();
   const placed = await assistant.offers.offerFromPage({ message_id: "result-page-0001", source: { surface: "fixture", title: "Receipts" },
     card: { title: "Prepare request", summary: "Prepare one request", reference: { capability_id: definition.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} } }, { project_ref: project });
@@ -72,7 +72,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
     const service = () => {
       const store = new AssistantStore(db);
       return new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-        authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+        authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
     };
     let assistant = service();
     const placed = await assistant.offers.offerFromPage({ message_id: "receipt-page-0001", source: { surface: "fixture", title: "Receipts" },
@@ -108,12 +108,12 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
       return { saved: outcome === "invalid-output" ? "invalid" : true, id: "request/1", unselected: "PRIVATE-RESULT-FIXTURE" };
     } }] });
   const make = (): AssistantService => new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async (work, origin) => assistantAuthority(local, work, () => new Set(), undefined,
+    authority: async (work, origin) => assistantRoundActions(local, work, () => new Set(), undefined,
       (view, input, output) => assistant.outcomes.recordResult(work, view, input, output, origin?.source !== "card")) }, "web-user");
   let assistant = make();
   t.after(async () => { assistant.continuations.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   const work = store.create({ actor_id: "web-user", title: "Connect a service", scope: { kind: "project", project_id: project.project_id }, project_ref: project, origin: null });
-  const authority = assistantAuthority(local, work, () => new Set(), undefined, (view, input, output) => assistant.outcomes.recordResult(work, view, input, output));
+  const authority = assistantRoundActions(local, work, () => new Set(), undefined, (view, input, output) => assistant.outcomes.recordResult(work, view, input, output));
   const client = await authority.actions!("prologue");
   const reference = { capability_id: action.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" };
   if (outcome === "unknown") {
@@ -165,7 +165,7 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
   const assistant = new AssistantService(store, {
     pages: async () => ["home"],
     host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set()),
+    authority: async work => assistantRoundActions(local, work, () => new Set()),
     scopeActions: async (_work, decision) => ({
       discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["receipts:write"] }),
       invoke: async (action, input) => {

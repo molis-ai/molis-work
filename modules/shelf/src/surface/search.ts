@@ -3,6 +3,7 @@ import { type ActionCallContext, bindActionHandler, type SubjectContextRequest, 
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfSnapshot } from "../contract.js";
+import { clipLabel } from "../clip-label.js";
 import { shelfErrors } from "../index.js";
 
 const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string): ActionDefinition<I, O> => ({
@@ -68,7 +69,7 @@ function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext):
 function shelfClipboardSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
   const untitled = tryUiText("shelf.search.clipboard") ?? "剪贴板";
   return snapshot.clipboard.map((clip): SearchEntry => ({ subject: { kind: "shelf_clip", id: clip.clip_id }, revision: clip.fingerprint,
-    title: clip.title || searchText(clip.body, 80) || untitled, summary: searchText(clip.body, 4000), updated_at: clip.created_at, content: "summary", open: { surface: "shelf", id: clip.clip_id } }));
+    title: clipLabel(clip) || untitled, summary: searchText(clip.body, 4000), updated_at: clip.created_at, content: "summary", open: { surface: "shelf", id: clip.clip_id } }));
 }
 
 /** The side panel's file tab (specs/archive/side-panel): what is on the shelf, originals previewed as themselves. Folders stay on the shelf. */

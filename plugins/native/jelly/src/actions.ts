@@ -24,7 +24,7 @@ const restoreUndo = { capability_id: "jelly.restore", input: { rows: "restore" }
 const read = { read_revision: s.revision } as const;
 /** Where a save names its target and the revision it read: what an evaluation checks the write against. */
 const readSubject = { input_subject: { id: "id", expected_revision: "read_revision" } } as const;
-const nameText = { type: "string", minLength: 1, maxLength: 100, pattern: "\\S" } as const;
+const nameText = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const changed = (key: "item" | "series" | "note") => ({ result_subject: { id: `${key}.id`, revision: `${key}.revision` } });
 /** A modified row may be deleted and recreated at the same revision. Keep its precise after-image compact in the undo receipt. */
 const rowDigest = (row: JellyRows[JellyRowKind]) => createHash("sha256").update(canonicalJsonText(row, "null")).digest("hex");
@@ -67,7 +67,7 @@ export const jellyActions = {
     object({ id: s.id, original_date: s.date, scope: s.scope }), object({ series: nullable(s.series), restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
   saveCategory: define<{ category: JellyCategory }>()("category.save", "新建或修改分类",
     "不带 id 或 id 不存在时新建（要名字）；改已有分类可改名字、颜色（#RRGGBB）和排序，带上读到的 revision（read_revision）与当时的名字（read_name）。这一条在你读过之后别处也改了名字、且和你改的不同时，你的名字照写，另一处的名字放在 other_name，下次改名时清掉；颜色和排序照写。不带 read_revision 视为有意整条替换，照写不合并；带了 read_revision 而这条已删掉会报 jelly.not_found。「未分类」只能改颜色", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
-    object({ id: s.id, name: nameText, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: s.revision, ...read, read_name: { type: "string", maxLength: 100 } }, []), object({ category: s.category }), readSubject),
+    object({ id: s.id, name: nameText, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: s.revision, ...read, read_name: { type: "string" } }, []), object({ category: s.category }), readSubject),
   deleteCategory: define<{ restore: JellyRestoreReceipt }>()("category.delete", "删除分类",
     "删除分类，它下面的日程归到「未分类」；可用 jelly.restore 撤销", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
     object({ id: s.id }), object({ restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: [] }),

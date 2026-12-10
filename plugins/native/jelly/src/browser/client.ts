@@ -1,9 +1,10 @@
-import { escapeHtml as escapeText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { escapeHtml as escapeText, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "../refresh.js";
 import { call, isConflict, messageOf, readPages } from "./api.js";
 import { noteName } from "./markdown.js";
-import { blankNote, civil, clockLabel, homeZone, parseClock } from "./util.js";
+import { blankNote, clockLabel, homeZone, isoWeekday, parseClock } from "./util.js";
 import { bindPageEvents } from "./events.js";
 import { noteMarks, period, renderCalendar, renderCategories, renderHeader, renderNotes, renderPanel } from "./views.js";
 import type {
@@ -49,7 +50,7 @@ function buildDraft(entry: JellyOccurrence | null, day: string): Draft {
       end_time: "10:00",
       reminder_minutes: "",
       repeat: false,
-      weekdays: [((new Date(`${day}T12:00:00`).getDay() + 6) % 7) + 1],
+      weekdays: [isoWeekday(day)],
       until: "",
       category_id: "uncategorized",
       notes: "",
@@ -124,7 +125,7 @@ export function mountJelly(host: JellyHost): void {
   if (!root || !view || root.dataset.jellyInitialized === "true") return;
   root.dataset.jellyInitialized = "true";
   const stop = new AbortController();
-  const today = civil();
+  const today = localDate();
   const state: JellyState = {
     tab: "calendar",
     mode: "month",
@@ -328,10 +329,8 @@ export function mountJelly(host: JellyHost): void {
             : "";
       box.dataset.mwState = editor.saving ? "saving" : editor.dirty ? "unsaved" : "saved";
     }
-    for (const box of view!.querySelectorAll<HTMLElement>("[data-jelly-note-marks]")) {
-      const html = noteMarks(box.closest("[data-jelly-day-note]") ? state.dayNote : state.note);
-      if (box.innerHTML !== html) box.innerHTML = html;
-    }
+    for (const box of view!.querySelectorAll<HTMLElement>("[data-jelly-note-marks]"))
+      setHtmlIfChanged(box, noteMarks(box.closest("[data-jelly-day-note]") ? state.dayNote : state.note));
   }
   /** Put a merged text into the open editor in place, keeping the caret where it was as far as the text allows. */
   function paintNoteText(editor: NoteEditor): void {

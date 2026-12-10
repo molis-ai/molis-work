@@ -13,7 +13,7 @@ installHostUiText();
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, holdingRule } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-rule-actions.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
@@ -63,7 +63,7 @@ test("a round that finishes while the person is elsewhere raises one notice; the
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
     service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不提醒，失败除外" });
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-1" }, { project_ref: project });
@@ -74,20 +74,23 @@ test("a round that finishes while the person is elsewhere raises one notice; the
     const onPages = service.notices.notices("pages");
     assert.equal(onPages.length, 1);
     assert.equal(onPages[0]!.kind, "completed");
-    assert.deepEqual(onPages[0]!.held, { rule_id: service.followUps.rules()[0]!.rule_id, reason: "写文档时不提醒，失败除外" }, "on Pages the person's rule holds it");
+    assert.deepEqual(onPages[0]!.held, { rule_id: service.followUps.rules()[0]!.rule_id, kind: "quiet", label: "写文档时不提醒，失败除外" }, "on Pages the person's rule holds it");
     assert.equal(service.notices.notices("coding")[0]!.held, undefined, "elsewhere it comes through");
     await service.list(); await service.list();
     assert.equal(service.notices.notices("coding").length, 1, "seeing the same state again raises nothing more");
     // A temporary pause holds it everywhere; removing the pause leaves the long-term rule as it was.
     const [, pause] = service.followUps.saveRule({ kind: "pause", surfaces: [], except: ["failed"], until: new Date(Date.now() + 3600_000).toISOString(), label: "这次先别提醒" });
-    assert.equal(service.notices.notices("coding")[0]!.held?.reason, "这次先别提醒");
+    assert.equal(service.notices.notices("coding")[0]!.held?.label, "这次先别提醒");
     service.followUps.removeRule(pause!.rule_id);
     assert.equal(service.notices.notices("coding")[0]!.held, undefined);
-    assert.equal(service.notices.notices("pages")[0]!.held?.reason, "写文档时不提醒，失败除外");
+    assert.equal(service.notices.notices("pages")[0]!.held?.label, "写文档时不提醒，失败除外");
     assert.equal(service.notices.settleNotices({ work_id: sent.work.work_id }, "seen"), 1);
     assert.deepEqual(service.notices.notices("coding"), [], "seen is settled");
     assert.throws(() => service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], label: "没有结束时间" }), /结束时间/);
-    assert.throws(() => service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "" }), /说法/);
+    // The words are display only (CQ §8 R4): a rule without them is kept, told apart by its kind, and named from it.
+    const unnamed = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "  " }).at(-1)!;
+    assert.deepEqual([unnamed.kind, unnamed.label], ["quiet", undefined]);
+    service.followUps.removeRule(unnamed.rule_id);
     // Decision 91: the person's words for a rule are kept as written, however long.
     const said = `写文档时不提醒 🟢\n${"除非很急".repeat(200)}`;
     const rule = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: ` ${said} ` }).at(-1)!;
@@ -107,7 +110,7 @@ test("a new work whose round fails at once, before anything looked, still raises
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
     service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不提醒，失败除外" });
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-fail" }, { project_ref: project });

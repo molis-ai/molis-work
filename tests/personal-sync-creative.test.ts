@@ -105,6 +105,7 @@ test('Host exposes and transfers all registered creative collections through the
   assert.doesNotMatch(JSON.stringify(f.events),/this-device-only-connection|this-device-only-reference/,'source setup never enters the transport');
 });
 
+const personalPrompt = 'Check the saved facts.\n' + 'Read the full instruction.\n'.repeat(800) + 'Done.';
 const configIds = ['appearance', 'surfaces', 'prompt_overrides', 'blueprints', 'judgment_rules', 'attention'];
 const promptKey = ASSISTANT_PLUGIN_ID + '/assistant-base';
 const configText = { literal: 'Personal planning' };
@@ -159,7 +160,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     });
   });
   const definitions = homeAgentDefinitions(source.home);
-  definitions.save(promptKey, 'Check the saved facts.', owner);
+  definitions.save(promptKey, personalPrompt, owner);
   const blueprints = new AdoptionStore(source.home);
   const scope = { actor_id: owner, project_id: null };
   const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
@@ -214,7 +215,7 @@ test('AC-M1-04 each platform configuration has independent consent, restores thr
   await target.sync.run();
   assert.deepEqual(source.sync.policy().selections, []);
   const original = await read(target);
-  const expected = [configAppearance, [2], 'Check the saved facts.', configText, 'Personal test rule', 'done'];
+  const expected = [configAppearance, [2], personalPrompt, configText, 'Personal test rule', 'done'];
   assert.notDeepEqual(original, expected);
   const selections: SyncSelection[] = [];
   for (const [index, id] of configIds.entries()) {

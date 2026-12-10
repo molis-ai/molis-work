@@ -334,7 +334,8 @@ export function feedSources(page: FeedPage) {
       // Deleting the local history is real deletion and is confirmed once (C-08); keeping it is undone by adding the same source again, so it
       // happens at once and says so (spec slimming §5.4: no extra confirmation for what can be undone).
       const local = remove.dataset.sourceDelete === "delete_local_history";
-      if (local) { const check = page.guard(); const yes = await host.confirm(uiText.text("feed.sources.delete-source-together-its-local-messages-materials-inbox")); check(); if (!yes) return; }
+      if (local) { const check = page.guard(); const yes = await host.confirm({ title: uiText.text("feed.sources.delete-source-together-its-local-messages-materials-inbox"),
+        confirmLabel: uiText.text("feed.ui.delete-local-history-too"), tone: "danger" }); check(); if (!yes) return; }
       await page.api("/sources/" + encodeURIComponent(remove.dataset.sourceId!), "DELETE", { history_decision: remove.dataset.sourceDelete });
       await changed(remove.dataset.sourceId); show("messages");
       if (!local) host.showToast(uiText.text("feed.sources.source-deleted-history-kept"));

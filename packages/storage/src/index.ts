@@ -1,5 +1,6 @@
 /** Local SQLite technical owner. */
 export { readSqliteKeysetPage } from "./sqlite-keyset-page.js";
+export { prepareOpaqueBlobStatements } from "./opaque-blob-statements.js";
 export { openSqliteConnection, sqliteErrorName, type SqliteAuthorizer } from "./sqlite-connection.js";
 export { readSqlStatementShape } from "./sqlite-statement-shape.js";
 export { LocalSqliteJournal, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, PLUGIN_JOURNAL_SCHEMA_SQL, onEventAppended, type JournalSqliteDatabase, type SqliteDatabase } from "./sqlite.js";

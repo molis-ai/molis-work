@@ -2405,6 +2405,7 @@
     "coding.server.continue-missing-task": "The original task for this turn couldn’t be read, so a continuation prompt can’t be prepared",
     "coding.server.queued-round-missing": "The queued next-turn request couldn’t be found; send it again or cancel the wait",
     "coding.dependency.git.reason": "Git provides sub-tasks’ separate worktrees and brings their results back; without Git, rounds write in the main workspace one after another",
-    "coding.server.writers-need-git": "Parallel writers need Git and a repository to create separate worktrees, which aren’t available here; run the steps one after another in the main workspace instead"
+    "coding.server.writers-need-git": "Parallel writers need Git and a repository to create separate worktrees, which aren’t available here; run the steps one after another in the main workspace instead",
+    "coding.work-events.artifact-delivered": "Artifact delivered"
   }
 }

@@ -1,3 +1,4 @@
+import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { randomUUID } from "node:crypto";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -61,6 +62,7 @@ export interface PageInstallView {
   publisher: { label: string };
   already_installed: boolean;
   permissions: PageInstallPermission[];
+  artifact_reads?: readonly PluginArtifactReadView[];
   jobs: Array<{ reason: string }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
   local_access?: { files: boolean; network: boolean; reason: string };
@@ -143,6 +145,7 @@ export async function pagePackageInstall(
       ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
       ...(shown.origins?.length ? { origins: shown.origins.map(({ title, origins, added }) => ({ title, origins, ...(added ? { added } : {}) })) } : {}),
+      artifact_reads: shown.preview.artifact_reads,
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
       // What its Agent prompts tell the AI is on this sheet too, as on the settings page's (title and the opening of each body).
       ...(shown.agent_prompts?.length ? { agent_prompts: shown.agent_prompts.map(({ prompt_id, title, excerpt, change }) => ({ prompt_id, title, excerpt, ...(change ? { change } : {}) })) } : {}),

@@ -44,7 +44,7 @@ const agentOptionOf = (value: unknown) => { const item = fieldsOf(value); return
   && (item.description === undefined || text(item.description)) && (item.recommended === undefined || typeof item.recommended === "boolean"); };
 const agentQuestionOf = (value: unknown) => { const item = fieldsOf(value); return !!item && number(item.index) && text(item.prompt) && QUESTION_TYPES.has(item.type)
   && typeof item.required === "boolean" && Array.isArray(item.options) && item.options.every(agentOptionOf) && typeof item.multiple === "boolean" && typeof item.allow_other === "boolean"
-  && optionalText(item, ["id", "help", "unit"]) && optionalBoolean(item, ["multiline", "integer"]) && optionalNumber(item, ["max_length", "max_count"])
+  && optionalText(item, ["id", "help", "unit"]) && optionalBoolean(item, ["multiline", "integer"]) && optionalNumber(item, ["max_count"])
   && questionDefaultOf(item.default) && (item.min === undefined || text(item.min) || number(item.min)) && (item.max === undefined || text(item.max) || number(item.max))
   && (item.ref_kinds === undefined || Array.isArray(item.ref_kinds) && item.ref_kinds.every(text)); };
 

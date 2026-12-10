@@ -126,11 +126,9 @@ test("AC-27-4 AC-28-5: the route reads the card's fields into values the publish
     answers: [{ question: 0, indexes: [1] }, { question: 1, value: "复盘" }, { question: 2, value: 45 }, { question: 3, value: null }, { question: 4, value: null }] });
   // A value is words, a number or nothing, and never beside picks; the rest is the Runtime's to judge against the question.
   rejected({ ...base, ...asked, answers: [{ question: 0, value: { at: "now" } }] });
-  for (const answer of [{ question: 0, value: "x".repeat(2001) }, { question: 0, indexes: [1], other: "文🟢".repeat(501) }]) {
-    const entire = { ...base, ...asked, answers: [answer] };
-    assertActionInput(schema, entire);
-    assert.deepEqual(await runControl(entire, async () => []), { kind: "answer", pending_id: asked.pending_id, pending_revision: asked.pending_revision, answers: [answer] });
-  }
+  const longAnswers = [{ question: 0, value: "x".repeat(2001) + "尾" }, { question: 1, indexes: [], other: "y".repeat(501) }];
+  const longInput = assertActionInput(schema, { ...base, ...asked, answers: longAnswers });
+  assert.deepEqual((await runControl(longInput, async () => []) as { answers: unknown }).answers, longAnswers);
   rejected({ ...base, ...asked, answers: [{ question: 0, indexes: [1], value: 1 }] });
   withPageText("zh", ["coding"], () => {
     assert.throws(() => control.toInput(request({ ...asked, values: {} })), /请回答每一道问题后再提交/, "a card with nothing in it is not sent");

@@ -197,6 +197,24 @@ test("IM commits messages, receipts and common events atomically; retries surviv
   } finally { await f.close(); }
 });
 
+test("Room and topic titles and a share note can exceed the client fields within the request body budget", async () => {
+  const f = await fixture();
+  try {
+    const person = await f.person("member");
+    const title = "群" + "g".repeat(80), topic = "题" + "t".repeat(120), note = "开头\n" + "s".repeat(12_000) + "末尾";
+    const room = (await f.post(person.session, "/rooms", { title })).body.room as ImRoom;
+    assert.equal(room.title, title);
+    const threads = `/rooms/${room.id}/threads`;
+    const thread = (await f.post(person.session, threads, { title: topic, body: "开场" })).body.thread;
+    assert.equal((await f.call(person.session, "GET", `${threads}/${thread.id}`)).body.thread.title, topic);
+    const message = (await f.post(person.session, `${threads}/${thread.id}/messages`, { body: "A reply" })).body.message;
+    const share = `${threads}/${thread.id}/share`;
+    assert.equal((await f.post(person.session, share, { message_id: message.id, body: note })).body.message.body, note);
+    assert.equal((await f.post(person.session, share, { message_id: message.id, body: note.repeat(6) })).status, 413);
+    assert.equal((await f.post(person.session, threads, { title: " ", body: "开场" })).status, 400);
+  } finally { await f.close(); }
+});
+
 test("IM input validation rejects arrays, malformed pagination, oversize bodies and expired or revoked sessions", async () => {
   const f = await fixture();
   try {

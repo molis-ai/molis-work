@@ -49,6 +49,7 @@ export function promptOverrideConfigReplica(db: ReplicaDatabase, actor: string, 
     return parsed;
   };
   return personalConfigReplica(db, namespace, { spaceId, authorize }, {
+    // The physical budget is for one portable sync record, independent of local editing and model delivery.
     maximumBytes: 384 * 1024,
     key: assertEditableKey,
     // Skip protected or malformed keys before outbox reading so tampered rows cannot head-of-line poison sync.

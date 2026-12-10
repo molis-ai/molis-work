@@ -1556,13 +1556,17 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     // Human types into parent search input with NO fresh child credential (solves gesture exhaustion!).
     assert.equal(nextCredential, undefined);
     const queryInput = overlay2.querySelector("[data-composer-picker-query]")!;
+    const longQuery = "原文  📝".repeat(200) + "尾";
+    queryInput.value = longQuery;
+    queryInput.dispatch("input");
+    await tick();
+    assert.ok(requests.some(call => call.url.endsWith("/api/composer/pick") && (call.body as { query?: string }).query === longQuery));
     queryInput.value = "alpha";
     queryInput.dispatch("input");
     await tick();
     assert.equal(gestureChecks, gesturesBefore + 1, "typing in parent overlay consumes zero child gestures");
     const pickReqs = requests.filter((r) => r.url.endsWith("/api/composer/pick"));
-    assert.equal(pickReqs.length, 2);
-    assert.equal((pickReqs[1]!.body as { query: string }).query, "alpha");
+    assert.deepEqual(pickReqs.map(call => (call.body as { query: string }).query), ["", longQuery, "alpha"]);
 
     // Human explicitly clicks item 0; only that single item crosses MessagePort (sibling never exposed).
     overlay2.querySelector("[data-composer-picker-item='0']")!.click();
@@ -1581,14 +1585,23 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
 
     // 4. Positive @ mention parity + C-11 zero snippet leak: search hits stay in parent DOM; choosing hit 0 returns MaterialRef without snippet.
     nextCredential = "gesture-3";
-    const mentionPromise = openPicker({ mode: "mention", layer: "ai" });
+    const boundary = "📝".repeat(200);
+    const mentionPromise = openPicker({ mode: "mention", layer: "ai", query: boundary + "尾" });
     await tick();
     const overlay3 = body.querySelector("[data-composer-frame-picker='mention']");
     assert.ok(overlay3);
     const mentionInput = overlay3.querySelector("[data-composer-picker-query]")!;
-    mentionInput.value = "note";
+    assert.equal(mentionInput.value, boundary + "尾");
+    assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === boundary + "尾"));
+    mentionInput.value = boundary;
     mentionInput.dispatch("input");
     await tick();
+    assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === boundary));
+    const typedMention = boundary + "本人键入";
+    mentionInput.value = typedMention;
+    mentionInput.dispatch("input");
+    await tick();
+    assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === typedMention));
     assert.equal(overlay3.querySelectorAll("[data-composer-picker-item]").length, 2);
     overlay3.querySelector("[data-composer-picker-item='0']")!.click();
     const mentioned = await mentionPromise;

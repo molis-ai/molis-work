@@ -163,7 +163,7 @@ export interface PromptOverridesFile {
   format: "molis.prompt-overrides";
   format_version: 1;
   exported_at: string;
-  /** Every edited prompt with its complete body. `title` is a reminder only. */
+  /** Every edited prompt, however many, each `body` whole. `title` is a reminder only. */
   overrides: Array<{ owner_id: string; prompt_id: string; title: string; base_version: number; body: string }>;
 }
 

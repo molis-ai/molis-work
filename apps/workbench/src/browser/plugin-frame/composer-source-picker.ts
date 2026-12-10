@@ -317,7 +317,7 @@ export function pageComposerSourcePicker(
       renderSearchable(
         root,
         label,
-        "",
+        initialQuery,
         backToSources,
         async (query, signal) => {
           const found = await molisWorkRequest<{ items?: ComposerPickItem[] }>(route("/api/composer/pick"), {

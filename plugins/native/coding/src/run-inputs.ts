@@ -54,7 +54,7 @@ export function controlInput(input: Record<string, unknown>): Record<string, unk
  */
 export const codingRunControlInput: ActionSchema = {
   oneOf: [
-    controlBranch("answer", { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 }, text: words(100_000) }, ["pending_id", "pending_revision", "text"]),
+    controlBranch("answer", { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 }, text: { type: "string", pattern: "\\S" } }, ["pending_id", "pending_revision", "text"]),
     controlBranch("answer", {
       pending_id: words(200), pending_revision: { type: "integer", minimum: 1 },
       answers: { type: "array", minItems: 1, maxItems: 10, items: answerItem },
@@ -140,9 +140,8 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
   const pending_revision = body.pending_revision;
   if (typeof pending_revision !== "number" || !Number.isInteger(pending_revision) || pending_revision < 1) throw codingFailure("coding.server.question-version");
   if (body.answers === undefined) {
-    text(body.text, "coding.field.answer", 100_000);
-    // Validate blank/oversized input without rewriting the user's answer.
-    return { kind: "answer", pending_id, pending_revision, text: body.text as string };
+    if (typeof body.text !== "string" || !body.text.trim()) throw codingFailure("coding.server.answer-every");
+    return { kind: "answer", pending_id, pending_revision, text: body.text };
   }
   if (body.text !== undefined || !Array.isArray(body.answers) || body.answers.length < 1 || body.answers.length > 10) throw codingFailure("coding.server.answers-shape");
   const answers = body.answers.map(value => {

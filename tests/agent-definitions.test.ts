@@ -28,10 +28,12 @@ import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
+import { bindPrologueInference } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { rolePromptDelivery, rolePromptReader } from "../horizontal/agent-host/dist/adapters/prologue-role-materials.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
@@ -207,10 +209,9 @@ test("the person's edit is kept apart from the default: saved, the last save win
   const definitions = registry(() => new Date(Date.UTC(2026, 8, 28, 0, 0, clock++)));
   const key = `${ASSISTANT_PLUGIN_ID}/assistant-base`;
   assert.throws(() => definitions.save(key, "   ", "web-user"), /不能为空/);
-  const long = "x".repeat(20_001) + "🟢尾";
-  assert.equal(registry().save(key, long, "web-user").body, long);
-  const saved = definitions.save(key, "只用中文回答。", "web-user");
-  assert.deepEqual([saved.effective, saved.body, saved.user?.revision, saved.user?.base_version, saved.default_updated], ["user", "只用中文回答。", 1, BASE_VERSION, false]);
+  const original = "行一  行二🌿\n".repeat(6000) + "全文结束";
+  const saved = definitions.save(key, original, "web-user");
+  assert.deepEqual([saved.effective, saved.body, saved.user?.revision, saved.user?.base_version, saved.default_updated], ["user", original, 1, BASE_VERSION, false]);
   // One person, one machine: a second save needs no revision to match and simply wins (AGENTS: no single-person CAS blocks a save).
   const second = definitions.save(key, "只用中文回答，简短。", "web-user");
   assert.equal(second.user?.revision, 2);
@@ -255,11 +256,42 @@ function reply(text: string): Response {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
+test("A role instruction that outgrows its model window is readable in full only within its session", async () => {
+  const body = "章节📚\n\t".repeat(6000) + "末尾", part = { prompt_id: "editor", user_revision: 1, body };
+  const { originals, materials, instructions } = rolePromptDelivery([part, { body: "protected" }], 4000);
+  assert.ok(materials.some(item => item.delivery === "on-demand") && instructions.includes("protected"));
+  const reader = rolePromptReader(originals, "mine", () => {}, 4000);
+  const read = async (session: string, offset: number) => JSON.parse(await reader.run({
+    args: { prompt: "editor", offset, characters: 20_000 }, origin: { session },
+  } as Parameters<typeof reader.run>[0]) as string) as { text: string; next_offset: number | null };
+  await assert.rejects(read("other", 0), /unavailable in this session/u, "another session cannot read this role instruction");
+  let copy = "", cursor: number | null = 0;
+  while (cursor !== null) {
+    const page = await read("mine", cursor);
+    copy += page.text;
+    if (page.next_offset !== null) assert.ok(page.next_offset > cursor);
+    cursor = page.next_offset;
+  }
+  assert.equal(copy, body);
+  assert.equal(rolePromptDelivery([part], 120_000).instructions, body);
+});
+
 test("a run starts with the person's version of a registered prompt, and its record says which version it used", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-definitions-"));
   const requests: any[] = [];
+  const prefix = "📚章节\n".repeat(16_000), tail = "过长角色指令末尾";
+  const materialBody = "附".repeat(30_000), materialTail = "本轮资料最后一句";
+  let nextRead: "role" | "material" | null = null;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
+    if (nextRead === "role") {
+      nextRead = "material";
+      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: "assistant-base", offset: prefix.length, characters: 100 } });
+    }
+    if (nextRead === "material") {
+      nextRead = null;
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: "material-document", offset: materialBody.length, length: 200 } });
+    }
     return reply("好的。");
   });
   const definitions = registry();
@@ -281,6 +313,21 @@ test("a run starts with the person's version of a registered prompt, and its rec
     const session = await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: store.get("web-user", sent.work.work_id).session_id! });
     const frozen = (session as any).latest_run.frozen.prompts.find((prompt: { prompt_id: string }) => prompt.prompt_id === "assistant-base");
     assert.deepEqual([frozen.version, frozen.user_revision], [BASE_VERSION, 1]);
+
+    definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, prefix + tail, "web-user");
+    const first = requests.length;
+    nextRead = "role";
+    const long = await service.send({ text: "读指令与资料", request_id: "req-00000202", materials: [
+      { material_id: "document", title: "长文", kind: "text", explicit: true, text: materialBody + materialTail },
+    ] }, {});
+    for (let i = 0; i < 400 && (await service.read(long.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(JSON.stringify(requests[first]?.system).includes("read-role-prompt"), "the long instruction points to its reader");
+    assert.ok(!JSON.stringify(requests[first]).includes(tail));
+    assert.ok(requests.slice(first + 1).some(request => JSON.stringify(request.messages).includes(tail)), "the model receives the last page of the saved instruction");
+    assert.ok(!JSON.stringify(requests[first]).includes(materialTail));
+    assert.ok(requests.slice(first + 2).some(request => JSON.stringify(request.messages).includes(materialTail)), "the same round reads its document through its own reader");
+    const longSession = await adapter.readSession({ runtime_id: "prologue", session_id: store.get("web-user", long.work.work_id).session_id! });
+    assert.ok(longSession.latest_run?.frozen.text_materials.some(m => m.material_id === "role-prompt:assistant-base" && m.delivery === "on-demand"));
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

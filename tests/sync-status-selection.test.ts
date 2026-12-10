@@ -249,6 +249,8 @@ test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a lo
   t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example','fixture','alice');
   ensureStorageSpace(home,space);
+  // The page bus is told at most once a second: that second is the fake clock's, ticked below.
+  t.mock.timers.enable({apis:['setTimeout']});
   let calls=0,active=true,title='Before';
   const check=()=>assert.ok(active);
   const registration:SyncRegistration={selection:{plugin_uuid:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items'},
@@ -270,9 +272,9 @@ test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a lo
   // A burst (a transfer reports every chunk) is said at most once a second, the last change always said.
   client.notifyLocalChange();client.notifyLocalChange();
   assert.deepEqual(heard,['sync']);
-  await new Promise(resolve=>setTimeout(resolve,1100));
+  t.mock.timers.tick(1000);
   assert.deepEqual(heard,['sync','sync']);
-  await new Promise(resolve=>setTimeout(resolve,1100));
+  t.mock.timers.tick(1000);
   assert.deepEqual(heard,['sync','sync'],'quiet once the changes stop');
   active=false;
   await assert.rejects(client.settingsStatus());

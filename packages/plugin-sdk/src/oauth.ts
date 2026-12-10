@@ -124,8 +124,8 @@ export function oauthPublicHostName(host: string): boolean {
 }
 
 /**
- * A tenant's origin under `domain` (the platform request table's `tenant.domain`; the rule `salesforceOrigin` had): `https://`, no
- * credentials, port, path, query or fragment, a public name equal to or under the domain. `undefined` when the value is not one.
+ * A tenant's origin under `domain` (the platform request table's `tenant.domain`): `https://`, no credentials, port, path, query or
+ * fragment, a public name equal to or under the domain. `undefined` when the value is not one.
  */
 export function oauthTenantOriginUnder(domain: string, raw: string): string | undefined {
   let url: URL | undefined;

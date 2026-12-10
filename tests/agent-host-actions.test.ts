@@ -14,7 +14,7 @@ import { CALLERS_WRITE, callerPlugin, startPlugin, withReaderRole } from "./fixt
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
@@ -505,7 +505,7 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = withReaderRole(callerPlugin("rounds", Object.fromEntries(optionalPermissions.map(permission => [permission, false]))));
   const bystander = callerPlugin("rounds-bystander");
-  const consumerRuntime = await startPlugin(localHost, reference, store, consumer, { actorId: "web-user", grants: optionalPermissions });
+  const consumerRuntime = await startPlugin(localHost, reference, store, consumer, { actorId: "web-user", grants: optionalPermissions, ...(home ? { permissionService: true as const } : {}) });
   await startPlugin(localHost, reference, store, bystander, { actorId: "web-user" });
   t.after(async () => { if (!home) composition.dispose(); store.close(); await localHost.closeProject(reference); await localHost.close(); await rm(directory, { recursive: true, force: true }); });
   return { localHost, reference, seen, owner, consumer, bystander, observers, consumerRuntime };
@@ -752,8 +752,11 @@ test("RAC-181 a wait under way when the person revokes a permission is refused o
   const settled = pending.then(answer => ({ answer }), (error: unknown) => ({ error }));
   await until(() => observers.size === 1, "the wait is following the round");
 
-  await setInstallGrant(consumerRuntime.runtime, consumerRuntime.install_id, CALLERS_WRITE, false);
-  assert.equal(consumerRuntime.runtime.get(consumerRuntime.install_id).grants.includes(CALLERS_WRITE), false, "the permission is off");
+  // The person stops the plugin, switches the permission off in the permission service (perm-11b) and starts it again.
+  await consumerRuntime.runtime.stop(consumerRuntime.install_id, { preserve_enabled: true });
+  await setServiceSwitch(localHost.permissions!.service, consumer.id, PROJECT, CALLERS_WRITE, false);
+  await consumerRuntime.runtime.start(consumerRuntime.install_id);
+  assert.throws(() => consumerRuntime.runtime.capturePermission(consumerRuntime.install_id, CALLERS_WRITE), { code: "plugin.grant_denied" }, "the permission is off");
   assert.equal(observers.size, 1, "the revocation alone has not answered the wait: it is still following the round");
   const secret = "这一轮的新内容";
   for (const listener of [...observers]) listener({ ...ROUND_VIEW, phase: "completed", turns: [{ text: secret }] } as never);

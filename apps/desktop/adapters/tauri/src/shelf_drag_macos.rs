@@ -3,7 +3,7 @@
 //! Desktop, an upload field or a chat composer all take it. Copy, never move:
 //! the shelf keeps its copy and a refusal simply springs back.
 
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use objc2::define_class;
 use objc2::rc::Allocated;
 use objc2::rc::Retained;
@@ -93,21 +93,11 @@ pub fn begin(app: &AppHandle, paths: &[String], item_ids: &[String]) -> Result<(
     })
     .map_err(|error| {
         eprintln!("shelf_drag_macos main-thread dispatch error: {error}");
-        tr(
-            "拖出文件没能开始，请稍后再试。",
-            "Couldn’t start dragging the file. Please try again.",
-            "ファイルのドラッグを開始できませんでした。もう一度お試しください。",
-        )
-        .to_string()
+        text(words::SHELF_COULDNT_START_DRAGGING_FILE_PLEASE).to_string()
     })?;
     rx.recv().map_err(|error| {
         eprintln!("shelf_drag_macos channel error: {error}");
-        tr(
-            "拖出文件没能开始，请稍后再试。",
-            "Couldn’t start dragging the file. Please try again.",
-            "ファイルのドラッグを開始できませんでした。もう一度お試しください。",
-        )
-        .to_string()
+        text(words::SHELF_COULDNT_START_DRAGGING_FILE_PLEASE).to_string()
     })?
 }
 
@@ -131,57 +121,30 @@ fn copy_files_under_home(
 
 fn resolve_plugin_file_urls(home: &Path, paths: &[String]) -> Result<Vec<Retained<NSURL>>, String> {
     // Matches `OWNER_FILES_DIRECTORY = "plugin-files"` in `packages/storage/src/owner-files.ts`.
-    let root = home.join("plugin-files").canonicalize().map_err(|_| {
-        tr(
-            "找不到插件文件目录。",
-            "Couldn’t find the plugin files folder.",
-            "プラグインファイルフォルダーが見つかりません。",
-        )
-    })?;
+    let root = home
+        .join("plugin-files")
+        .canonicalize()
+        .map_err(|_| text(words::SHELF_COULDNT_FIND_PLUGIN_FILES_FOLDER))?;
     let mut urls = Vec::new();
     for raw in paths {
         let candidate = Path::new(raw);
-        let metadata = std::fs::symlink_metadata(candidate).map_err(|_| {
-            tr(
-                "这份文件已不存在。",
-                "This file no longer exists.",
-                "このファイルはすでに存在しません。",
-            )
-        })?;
+        let metadata = std::fs::symlink_metadata(candidate)
+            .map_err(|_| text(words::SHELF_FILE_NO_LONGER_EXISTS))?;
         if metadata.file_type().is_symlink() || !metadata.is_file() {
-            return Err(tr(
-                "只能复制插件文件目录里的普通文件。",
-                "Only regular files stored in plugin-files can be copied.",
-                "plugin-files 内に保存された通常ファイルのみコピーできます。",
-            )
-            .into());
+            return Err(text(words::SHELF_ONLY_REGULAR_FILES_STORED_IN).into());
         }
-        let path = candidate.canonicalize().map_err(|_| {
-            tr(
-                "这份文件已不存在。",
-                "This file no longer exists.",
-                "このファイルはすでに存在しません。",
-            )
-        })?;
+        let path = candidate
+            .canonicalize()
+            .map_err(|_| text(words::SHELF_FILE_NO_LONGER_EXISTS))?;
         if !path.starts_with(&root) || path == root {
-            return Err(tr(
-                "只能复制插件文件目录里的文件副本。",
-                "Only files stored in plugin-files can be copied.",
-                "plugin-files 内に保存されたファイルのみコピーできます。",
-            )
-            .into());
+            return Err(text(words::SHELF_ONLY_FILES_STORED_IN_PLUGIN).into());
         }
         urls.push(NSURL::fileURLWithPath(&NSString::from_str(
             &path.to_string_lossy(),
         )));
     }
     if urls.is_empty() {
-        return Err(tr(
-            "请先选择要复制的文件。",
-            "Select a file to copy first.",
-            "コピーするファイルを選択してください。",
-        )
-        .into());
+        return Err(text(words::SHELF_SELECT_FILE_COPY_FIRST).into());
     }
     Ok(urls)
 }
@@ -193,12 +156,7 @@ fn write_file_urls(board: &NSPasteboard, urls: &[Retained<NSURL>]) -> Result<(),
     if ok {
         Ok(())
     } else {
-        Err(tr(
-            "没能写入剪贴板，请再试一次复制。",
-            "Couldn’t copy to the clipboard. Please try again.",
-            "クリップボードにコピーできませんでした。もう一度お試しください。",
-        )
-        .into())
+        Err(text(words::SHELF_COULDNT_COPY_CLIPBOARD_PLEASE_TRY).into())
     }
 }
 
@@ -268,59 +226,30 @@ fn dynamic_colour(lr: f64, lg: f64, lb: f64, dr: f64, dg: f64, db: f64) -> Retai
 }
 
 fn begin_on_main(app: &AppHandle, paths: &[String]) -> Result<(), String> {
-    let mtm = MainThreadMarker::new().ok_or_else(|| {
-        tr(
-            "拖出文件需要在主线程开始。",
-            "Dragging must start on the main thread.",
-            "ドラッグはメインスレッドで開始する必要があります。",
-        )
-    })?;
+    let mtm =
+        MainThreadMarker::new().ok_or_else(|| text(words::SHELF_DRAGGING_MUST_START_ON_MAIN))?;
     let files: Vec<&Path> = paths
         .iter()
         .map(Path::new)
         .filter(|path| path.exists())
         .collect();
     if files.is_empty() {
-        return Err(tr(
-            "当前没有可以拖出的文件。",
-            "No files available to drag out.",
-            "ドラッグできるファイルがありません。",
-        )
-        .into());
+        return Err(text(words::SHELF_NO_FILES_AVAILABLE_DRAG_OUT).into());
     }
-    let window = app.get_webview_window("main").ok_or_else(|| {
-        tr(
-            "找不到主窗口。",
-            "The main window isn’t available.",
-            "メインウィンドウが見つかりません。",
-        )
-    })?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| text(words::SHELF_MAIN_WINDOW_ISNT_AVAILABLE))?;
     let ptr = window.ns_window().map_err(|error| {
         eprintln!("shelf_drag_macos ns_window error: {error}");
-        tr(
-            "暂时无法访问应用窗口，请重试。",
-            "Couldn’t access the app window. Please try again.",
-            "アプリウィンドウにアクセスできませんでした。もう一度お試しください。",
-        )
-        .to_string()
+        text(words::SHELF_COULDNT_ACCESS_APP_WINDOW_PLEASE).to_string()
     })?;
     let ns_window = unsafe { &*(ptr as *const NSWindow) };
-    let view: Retained<NSView> = ns_window.contentView().ok_or_else(|| {
-        tr(
-            "窗口还没准备好，请稍后再试。",
-            "The window isn’t ready yet. Please try again.",
-            "ウィンドウの準備ができていません。もう一度お試しください。",
-        )
-    })?;
+    let view: Retained<NSView> = ns_window
+        .contentView()
+        .ok_or_else(|| text(words::SHELF_WINDOW_ISNT_READY_YET_PLEASE))?;
     let event: Retained<NSEvent> = NSApplication::sharedApplication(mtm)
         .currentEvent()
-        .ok_or_else(|| {
-            tr(
-                "请直接按住并拖动文件再试一次。",
-                "Click and drag the file again to start dragging.",
-                "ファイルをもう一度ドラッグしてみてください。",
-            )
-        })?;
+        .ok_or_else(|| text(words::SHELF_CLICK_DRAG_FILE_AGAIN_START))?;
 
     let workspace = NSWorkspace::sharedWorkspace();
     let mut items: Vec<Retained<NSDraggingItem>> = Vec::new();

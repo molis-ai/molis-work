@@ -66,10 +66,11 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     [/MODEL_HTTP_ERROR|MODEL_NOT_FOUND|MODEL_PROTOCOL_UNSUPPORTED|MODEL_PARAM_UNSUPPORTED/i, "provider"],
     [/MODEL_CONTEXT_OVERFLOW|MODEL_REQUEST_TOO_LARGE|CONTEXT_BUDGET_EXCEEDED/i, "context"],
     [/CONTEXT_COMPACTION_INVALID/i, "compaction"],
-    // What the Home is handling at once has filled the pool: not this round's own limit. The runtime gives it its own
-    // code; its other size limits stay RESOURCE_LIMIT_EXCEEDED and read as "budget".
+    // What the Home is handling at once has filled the pool: not this round's own limit. The runtime gives it its own code.
     [/RESOURCE_CAPACITY_FULL/i, "room"],
-    [/AGENT_BUDGET_EXCEEDED|MODEL_BUDGET_EXCEEDED|RESOURCE_LIMIT_EXCEEDED/i, "budget"],
+    // One piece too large, too many staged at once, one import too big: a new round does not get past it, splitting does.
+    [/RESOURCE_LIMIT_EXCEEDED/i, "too-large"],
+    [/AGENT_BUDGET_EXCEEDED|MODEL_BUDGET_EXCEEDED/i, "budget"],
     [/too many tool turns/i, "turns"],
     [/MODEL_RESPONSE_INVALID|MODEL_STRUCTURED_INVALID|MODEL_TOOL_NOT_DECLARED/i, "response"],
     [/MODEL_REFUSED/i, "refused"],

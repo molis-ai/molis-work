@@ -312,7 +312,7 @@
     "git.review.index-after": "Staged after approval",
     "git.permission.vcs-run.reason": "Run git and gh only in linked project folders, within the limits the platform sets, and nothing else",
     "git.permission.review-git-worktree.reason": "Request a review to create an isolated worktree; the folder is created and authorized only after you approve",
-    "git.permission.review-git-integration.reason": "Request a review to apply sub-task file changes back to the main workspace; files are written only after you approve",
+    "git.permission.review-git-integration.reason": "Request a review to apply file changes from a sub-task, or from a session that ran in its own worktree, back to the main workspace; files are written only after you approve",
     "git.review.git-worktree.title": "Create a separate worktree",
     "git.review.git-integration.title": "Integrate sub-task results",
     "git.review.repository": "Repository",

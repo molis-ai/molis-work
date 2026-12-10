@@ -10,7 +10,7 @@ export function ownsView(plugin: SurfacePlugin, view: ActionView): boolean {
     && (plugin.scope === "project") === (view.provider.project_id !== undefined);
 }
 
-export function declaredAction(ref: string, owner: SurfacePlugin, views: readonly ActionView[]): ActionView | undefined {
+function declaredAction(ref: string, owner: SurfacePlugin, views: readonly ActionView[]): ActionView | undefined {
   const matches = views.filter(view => viewRef(view) === ref);
   const own = matches.filter(view => ownsView(owner, view));
   const choices = own.length ? own : matches;

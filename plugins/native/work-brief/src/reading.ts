@@ -1,5 +1,5 @@
 import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReader, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -90,7 +90,7 @@ function overviewOf(value: unknown, owner: TextOwner): Pick<SourceRow, "summary"
  */
 export async function readBriefSources(directory: BriefDirectory, views: readonly ActionView[], before: readonly SourceRow[], at: string, signal: AbortSignal): Promise<SourceRow[]> {
   const known = new Map(before.map(row => [row.plugin_id, row]));
-  const readers = [...overviewReaders(views)].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const readers = [...overviewReaders(views)].sort(([a], [b]) => compareCodeUnits(a, b));
   return mapLimited(readers, async ([pluginId, matches]): Promise<SourceRow> => {
     const view = matches[0]!, name: OwnedTextRef = view.provider.title_text ?? { literal: view.provider.title }, old = known.get(pluginId);
     const failed = (read: "unreadable" | "unauthorized"): SourceRow => read === "unreadable" && old && (old.read === "ok" || old.read === "stale") && old.read_at

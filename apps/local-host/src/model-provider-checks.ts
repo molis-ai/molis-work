@@ -42,7 +42,7 @@ export function modelCheckReason(error: unknown): ModelProviderCheckReason {
     if (status === 404 || status === 400 || status === 422) return "request_refused";
     if (status >= 500) return "provider_failed";
   }
-  if (code === "MODEL_NETWORK_FAILED") return "unreachable";
+  if (code === "MODEL_NETWORK_FAILED" || code === "MODEL_CONNECTION_REFUSED" || code === "MODEL_HOST_NOT_FOUND") return "unreachable";
   if (code === "MODEL_KEYLESS_REMOTE") return "keyless_remote";
   if (code === "MODEL_TIMEOUT") return "timed_out";
   if (code === "MODEL_RESPONSE_INVALID") return "response_invalid";

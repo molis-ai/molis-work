@@ -152,6 +152,8 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
 export function modelCheckProblem(error: unknown): string {
   const { code, status = 0 } = error instanceof PrologueInferenceError ? error : {};
   const reason = code === "MODEL_HTTP_ERROR" ? httpReason(status)
+    : code === "MODEL_CONNECTION_REFUSED" ? uiText.text("workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base")
+    : code === "MODEL_HOST_NOT_FOUND" ? uiText.text("workbench.model-provider-setup.host-address-could-not-be-found-check-base")
     : code === "MODEL_NETWORK_FAILED" ? uiText.text("workbench.model-provider-setup.could-not-connect-address-check-base-url-network")
     : code === "MODEL_KEYLESS_REMOTE" ? uiText.text("workbench.model-provider-setup.keyless-service-only-reaches-this-machine")
     : code === "MODEL_RESPONSE_INVALID" ? uiText.text("workbench.model-provider-setup.service-answered-but-not-api-format-check-base")

@@ -237,12 +237,13 @@ export function createPrologueInference(runtime: Runtime,
         signal.throwIfAborted();
         const outcome = await runtime.probeModel({ ref, ...(credentialRef ? { credentialRef } : {}), signal, timeoutMs });
         // The probe hands back only its reason: a provider's refusal names its status as `(401` / `(429,`, anything else did not get through.
-        // Two reasons the person can act on get their own code: the runtime refusing to send a keyless request past this machine, and a wait
-        // that ran out.
+        // Decision 90: this SDK probe returns third-party diagnostic text only. Classify its transport errors here so the Host uses codes.
         if (!outcome.reachable) {
           const why = outcome.why ?? "模型没有响应", status = Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined;
           const code = status ? "MODEL_HTTP_ERROR" : /needs a credential/u.test(why) ? "MODEL_KEYLESS_REMOTE"
-            : /timed?[ -]?out|aborted due to timeout|UND_ERR_(?:HEADERS|BODY)_TIMEOUT/iu.test(why) ? "MODEL_TIMEOUT" : "MODEL_NETWORK_FAILED";
+            : /timed?[ -]?out|aborted due to timeout|UND_ERR_(?:HEADERS|BODY)_TIMEOUT/iu.test(why) ? "MODEL_TIMEOUT"
+            : /\bECONNREFUSED\b/u.test(why) ? "MODEL_CONNECTION_REFUSED"
+            : /\b(?:ENOTFOUND|EAI_AGAIN)\b|could not be resolved/iu.test(why) ? "MODEL_HOST_NOT_FOUND" : "MODEL_NETWORK_FAILED";
           throw new PrologueInferenceError(code, why, status);
         }
       } finally { if (credentialRef) await runtime.credentials.destroy(credentialRef).catch(() => undefined); }

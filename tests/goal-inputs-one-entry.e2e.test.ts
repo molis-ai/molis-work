@@ -171,14 +171,23 @@ test("BSH-08 SSC-28 a Goal follows a project-folder file with what was read, and
 
   // AC-T4-01: the workbench marks the change, opens the real file, and accepts the reviewed version via the keyboard.
   const review = '[data-goal-view="V1"] [data-event-reader-root]:not([hidden]) [data-source-review-pending="1"] [data-placement-source-review]:not([hidden] *)';
-  const reviewShown = shown(review);
-  await waitFor(reviewShown);
-  await click(review);
+  // Releasing an input refreshes the Goal. Its visible review button may be replaced
+  // before the harness measures it. Only reacquire on a pre-press lookup failure.
+  const openReview = async () => {
+    await waitFor(shown(review));
+    try {
+      await click(review);
+    } catch (error) {
+      if (!(error instanceof Error) || !/Missing click target:|Click target disappeared:/u.test(error.message)) throw error;
+      await waitFor(shown(review));
+      await click(review);
+    }
+  };
+  await openReview();
   await click("dialog.placement-dialog [data-placement-source-open]");
   await waitFor("document.querySelector('[data-side-materials-window]')?.textContent === " + JSON.stringify("第二版\n"), 15_000);
   await open();
-  await waitFor(reviewShown);
-  await click(review);
+  await openReview();
   await evaluate("document.querySelector('dialog.placement-dialog [data-placement-confirm]').focus()");
   for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", {
     type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}),

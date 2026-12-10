@@ -32,7 +32,7 @@ test("26-9 C-1: development keeps its Tauri, Node, ad-hoc and local Auth setting
   assert.throws(() => workEnvironment("constructor", undefined, { publicOnly: true }), /Choose dev, test or prod/u);
   assert.deepEqual(connectorApplicationReferences("dev", "github"), { primary: "OAUTH_APP_GITHUB", fallback: "OAUTH_APPS" });
   assert.deepEqual(connectorApplicationReferences("test", "google-calendar"), { primary: "OAUTH_APP_GOOGLE_CALENDAR", fallback: "OAUTH_APPS" });
-  assert.deepEqual(connectorApplicationReferences("release", "github"), { primary: undefined, fallback: undefined });
+  assert.deepEqual(connectorApplicationReferences("release", "github"), { primary: "OAUTH_APP_GITHUB", fallback: "OAUTH_APPS" });
 });
 
 test("V2-03: source and installed Work use distinct loopback clients and validate sync targets", async t => {
@@ -71,7 +71,7 @@ test("V2-03: source and installed Work use distinct loopback clients and validat
 test("26-9 C-1: report identifies the unfilled production fields and a mismatched carrier", () => {
   assert.deepEqual(missingProfileValues("release"), [
     "signingIdentity", "notarization", "entitlements",
-    "connectors.brokerOrigin", "connectors.applicationRefs", "connectors.applications",
+    "connectors.brokerOrigin", "connectors.applicationRefs",
     "updateChannel", "symbolUploadTarget",
   ]);
   assert.deepEqual(carrierIssues("dev", path => {

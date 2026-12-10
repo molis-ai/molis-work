@@ -8,6 +8,7 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/mol
 import { goalsActions, buildGoalMomentumView, goalMomentumInput } from "@molis-ai/molis-work-plugin-goals";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { localDate } from "@molis-ai/molis-work-plugin-sdk";
 
 test("reported work and an applied closure reach momentum activity and completion cadence", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "goal-work-event-momentum-"));
@@ -53,7 +54,7 @@ test("reported work and an applied closure reach momentum activity and completio
     const week = momentum.cadence[7];
     assert.deepEqual({ started: week.started, completed: week.completed, incomplete: week.history_incomplete },
       { started: 2, completed: 1, incomplete: 0 });
-    assert.equal(week.buckets.find(bucket => bucket.date === closedAt.slice(0, 10))?.completed, 1);
+    assert.equal(week.buckets.find(bucket => bucket.date === localDate(new Date(closedAt)))?.completed, 1);
 
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

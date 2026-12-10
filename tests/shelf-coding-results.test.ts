@@ -34,6 +34,8 @@ async function preview(platform: ReturnType<typeof fakePlatform>, reference: typ
 // before it was deleted, and the new path matched it byte for byte, key order included (the fingerprint hashes the source object's text).
 // Batch 113 (BM-59..67): Shelf no longer writes a heading or disclaimer of its own into the copy; the text is Coding's answer alone.
 // The producer is named by its UUID (batch 113 W1-c). Only the text and the fingerprints were taken again.
+// BL-coding-changeset-diff-field (#2896) dropped the change set's unused `diff` field from the payload, so its content hash and
+// fingerprint were taken again; the text is unchanged.
 test("W5-01-CODING-07 the preview of a fixed report is the very copy the host used to compose: source and fingerprint, the text as Coding gave it", async () => {
   const platform = fakePlatform({ artifacts: [reportRecord()] }, CONSUMED);
   const copy = await preview(platform, REPORT_REFERENCE);
@@ -51,8 +53,8 @@ test("W5-01-CODING-08 the preview of a fixed change set is the very copy the hos
   assert.deepEqual(await preview(platform, CHANGESET_REFERENCE), {
     title: "这一轮的固定变更",
     text: CHANGE_SET_MARKDOWN,
-    source: source(CHANGESET_REFERENCE, "9d6065d0946a3b148e32150f7b5d890d73b69f987debcc627292d0017cfd2f7e"),
-    fingerprint: "ac789c26381983333e885537f82b05a711111201292ba7af7dd13f65c9581e45",
+    source: source(CHANGESET_REFERENCE, "e01aae99eb61258f24533f94881b2a368d21aaa7eeca6d7b08a356ffa69115d5"),
+    fingerprint: "c8be2dd24904caf3031d1da1d18069fcc9be66aed297b91947758ede4d583fe4",
   });
 });
 

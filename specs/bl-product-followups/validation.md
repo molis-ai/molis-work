@@ -67,3 +67,12 @@ memory-owner-routing 的两项失败与较早的 [main 夜测](https://github.co
 | shelf-coding-results | W5-01-CODING-08 的内容哈希和指纹实际值、期望值均与[较早主线夜测](https://github.com/molis-ai/molis-work/actions/runs/48488131411/job/148953164726) 相同。 |
 
 候选构建、health、boundary、lint 通过。本地三个相关文件共 21 项通过，加上分区隔离 36 项。Coding 分工 HTTP 在项目运行器和远端第 4 组均 2/2 通过。远端 T1 原批、修正后的定向回归及 PR CI 独立记录。
+
+## 同步 #2954、#2955 后的验收
+
+同步前的 `acab395d726f23cedc75e0c79c78b05bf263b564` 通过 [CI / Verify](https://github.com/molis-ai/molis-work/actions/runs/48516271015) 与[四文件定向复验](https://github.com/molis-ai/molis-work/actions/runs/48516294478)（57/57）。本次合并 main `4a49b29cfca4d69fff9be82a83d6b04d04955613`，其中已含 #2960、#2954 与 #2955。
+
+- 对照共同祖先、产品头和 main，对六份词表逐键核对值、删除与新增，同时拒绝重复键。每种语言的工作台词表含产品新增 8 键、main 新增 6 键，均为 9,053 键；Coding 含产品新增 5 键、main 新增 1 键，均为 2,187 键。墓碑保留 main 全文，另含本线四行，各出现一次。141 个仅由 main 改动的路径与 main 一致。
+- 实际构建、health、boundary、lint 通过。两个原基线失败文件在合并结果中通过，memory-owner-routing 2/2、shelf-coding-results 8/8。词表与契约用例 plugin-client-bundles 6/6、coding-actions 1/1、skill-catalog-actions 14/14。五个文件合计 31/31。
+- 隔离 Home 和测试浏览器的 Goals、Skills、Coding 三条产品路径通过。另复核 #2954 涉及的首页最近会话与安装权限确认页，各一项通过。
+- 同步后产物的 pluginFrame 为 963,123 B，现有预算 950,000 B，超出 13,123 B；其余路由在预算内。950 文件的远端全批记录仍对应上文的 b14d61f3ec；本次同步采用定向检查。

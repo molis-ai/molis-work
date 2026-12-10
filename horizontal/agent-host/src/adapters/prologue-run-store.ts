@@ -8,6 +8,7 @@ import type { PrologueAdapterPorts, PrologueControlPort, PrologueModelConfigurat
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import {
   applyRunEvent,
+  classifyPrologueStopReason,
   prologuePhaseOf,
   withRunFacts,
   type PrologueEvent,
@@ -245,8 +246,9 @@ export class PrologueRunStore {
         if (label && held) Object.assign(held, label);
       }
       if (event.type === "completed" && ports.endedOnPromise?.(ref.run_id, ref.session_id)) {
+        record.state.ended_without_acting = true;
         const sequence = record.state.next_sequence++;
-        record.state.activity.push({ call_id: `model-end-${sequence}`, name: "只说未做", target: "续做后仍没有执行", state: "failed",
+        record.state.activity.push({ call_id: `model-end-${sequence}`, name: "ended-on-promise", target: "续做后仍没有执行", state: "failed",
           summary: "这一轮只说了接下来要做什么，续做一次后仍没有调用任何工具：什么都没有执行", at, sequence });
       }
       // An effect the Run is stopped on goes in front of the user before
@@ -317,6 +319,12 @@ export class PrologueRunStore {
       }
     }
     if (record.timingError) stopReason = [stopReason, record.timingError].filter(Boolean).join("；");
+    // The category comes with the stop: from the event that ended the round, from the runtime's own reason, or the person's stop.
+    const stopCategory = awaitingCommit ? undefined
+      : phase !== "stopped" ? record.state.stop_category
+      : record.state.phase === "stopped" && record.state.stop_reason ? record.state.stop_category
+      : record.control.stopReason ? classifyPrologueStopReason(record.control.stopReason) ?? undefined
+      : "stopped";
     // Display timing can finish later; execution facts and work authority follow the SDK ledger.
     const executionEnded = ledgerEnded;
     record.view = withRunFacts(record.state, Boolean(executionEnded), {
@@ -343,7 +351,7 @@ export class PrologueRunStore {
         allows_free_text: question.kind === "text",
         ...(this.#runtime.readPendingQuestion ? { answerable: false, unavailable_reason: "正在读取原问题" } : {}),
       })),
-      stop_reason: stopReason, stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
+      stop_reason: stopReason, stop_category: stopCategory, ...(record.state.ended_without_acting ? { ended_without_acting: true as const } : {}), stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
       ...(stampTerminal && executionEnded && record.view.ended_at === null
         ? { ended_at: record.observedEndAt ?? this.now().toISOString() }
         : {}),

@@ -1,0 +1,143 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { test } = require('node:test');
+const { runInNewContext } = require('node:vm');
+
+const html = readFileSync(process.env.PANORAMA_HTML, 'utf8');
+const snapshot = JSON.parse(html.match(/const D=(.*);\nconst STAGES=/)[1]);
+const template = readFileSync(join(__dirname, 'template.html'), 'utf8');
+function section(source, start, end) {
+  const first = source.indexOf(start);
+  const last = source.indexOf(end, first);
+  assert.ok(first >= 0 && last > first);
+  return source.slice(first, last);
+}
+const statusScript = section(html, 'const STAGES=', 'const el=');
+function project(data) {
+  const D = structuredClone(data);
+  runInNewContext(statusScript, { D }, { timeout: 1000 });
+  return D;
+}
+
+test('the published graph covers each delivery once in the source index, references existing nodes and has no hard cycles', () => {
+  assert.equal(statusScript, section(template, 'const STAGES=', 'const el='));
+  const nodes = new Map();
+  const anchors = new Set();
+  for (const batch of snapshot.batches) {
+    const covered = new Set();
+    for (const node of batch.nodes) {
+      assert.ok(!nodes.has(node.id), node.id);
+      nodes.set(node.id, node);
+      assert.ok(node.items.length, node.id);
+      for (const i of node.items) {
+        assert.ok(batch.items[i], node.id);
+        covered.add(i);
+      }
+    }
+    assert.equal(covered.size, batch.items.length, batch.id);
+    for (const item of batch.items) {
+      assert.ok(!anchors.has(item.anchor), item.anchor);
+      anchors.add(item.anchor);
+    }
+  }
+  assert.deepEqual(new Set(Object.keys(snapshot.progress)), anchors);
+  const visited = new Set();
+  function visit(id, stack) {
+    assert.ok(nodes.has(id), 'Missing prerequisite ' + id);
+    assert.ok(!stack.has(id), 'Hard prerequisite cycle at ' + id);
+    if (visited.has(id)) return;
+    stack.add(id);
+    const node = nodes.get(id);
+    for (const parent of node.hard) visit(parent, stack);
+    for (const parent of node.partial) assert.ok(nodes.has(parent), parent);
+    stack.delete(id);
+    visited.add(id);
+  }
+  for (const id of nodes.keys()) visit(id, new Set());
+  const batchMap = new Map(snapshot.batches.map(batch => [batch.id, batch]));
+  const checked = new Set();
+  function visitBatch(id, stack) {
+    assert.ok(batchMap.has(id) && !stack.has(id), 'Invalid batch prerequisite ' + id);
+    if (checked.has(id)) return;
+    stack.add(id);
+    for (const parent of batchMap.get(id).pre) visitBatch(parent, stack);
+    stack.delete(id);
+    checked.add(id);
+  }
+  for (const id of batchMap.keys()) visitBatch(id, new Set());
+});
+
+function batch(id, hard = [], partial = []) {
+  return { id, pre: [], stage: '0', items: [{ anchor: 'item-' + id, id: '1', t: id }],
+    nodes: [{ id, hard, partial, items: [0] }] };
+}
+
+test('only verified whole-item merges or moved tasks clear blockers; uncertain dependencies and progress cannot unlock work', () => {
+  const data = {
+    state: {}, progress: {}, batches: [batch('01'), batch('02', ['01']), batch('03', [], ['01']),
+      batch('04'), batch('05'), batch('06', ['05']), batch('07', ['04'])],
+  };
+  for (const id of ['02', '03', '04', '06', '07']) data.progress['item-' + id] = { s: '待认领' };
+  data.batches[3].nodes[0].dependencyReview = '先核对批次文件里的外部条件';
+  data.batches[4].nodes[0].moved = 1;
+  const D = project(data);
+  assert.equal(D.state['01'], 'unknown');
+  assert.equal(D.state['02'], 'wait');
+  assert.equal(D.state['03'], 'open');
+  assert.equal(D.batches[2].remainingParts.join(), '01');
+  assert.equal(D.state['04'], 'unknown');
+  assert.equal(D.state['05'], 'skip');
+  assert.equal(D.state['06'], 'open');
+  assert.equal(D.state['07'], 'wait');
+  data.progress['item-01'] = { s: '待评审', prs: ['1001'], who: 'developer' };
+  assert.equal(project(data).state['02'], 'wait');
+  data.progress['item-01'].s = '已合入';
+  assert.equal(project(data).state['02'], 'open');
+  assert.equal(project(data).batches[2].remainingParts.length, 0);
+});
+
+test('a reviewed external prerequisite only clears its own gate', () => {
+  const data = { state: {}, progress: {}, batches: [batch('01'), batch('02', ['01']), batch('03', ['02'])] };
+  for (const b of data.batches) data.progress[b.items[0].anchor] = { s: '待认领' };
+  const item = data.batches[1].items[0];
+  for (const status of ['待合入', '待核实', '已合入']) {
+    item.externalPrereqs = [{ contract: 'W0-P', status }];
+    assert.equal(project(data).state['02'], 'wait');
+  }
+  data.progress['item-01'].s = '已合入';
+  for (const status of ['待核实', '待合入']) {
+    item.externalPrereqs[0].status = status;
+    assert.equal(project(data).state['02'], 'wait');
+    assert.equal(project(data).batches[1].ready.length, 0);
+  }
+  item.externalPrereqs[0].status = '已合入';
+  assert.equal(project(data).state['02'], 'open');
+  assert.equal(project(data).state['03'], 'wait');
+  data.batches[1].nodes[0].dependencyReview = '路线书另有变动';
+  assert.notEqual(project(data).state['02'], 'open');
+});
+
+test('stage and topic layouts both place every batch once in its assigned stage', () => {
+  const all = section(html, 'const up={},down={};', 'const cards={};');
+  const result = runInNewContext(statusScript+'\n'+all+'\nSTAGES.flatMap(([stage])=>layout(stage).flat());',
+    { D: structuredClone(snapshot) }, { timeout: 1500 });
+  assert.deepEqual([...result].sort(), snapshot.batches.map(batch => batch.id).sort());
+  for (const [stage, topics] of Object.entries(snapshot.topics)) {
+    const ids = topics.flatMap(topic => topic.ids);
+    const expected = snapshot.batches.filter(batch => batch.stage === stage).map(batch => batch.id);
+    assert.deepEqual(ids.sort(), expected.sort(), stage);
+    assert.equal(new Set(topics.map(topic => topic.title)).size, topics.length, stage);
+    assert.ok(topics.every(topic => topic.title && topic.ids.length), stage);
+  }
+  for (const batch of snapshot.batches) {
+    assert.ok(Object.hasOwn(snapshot.topics, batch.stage), batch.id);
+  }
+});
+
+test('the public revision and all batch source links refer to the checkout used to generate the page', () => {
+  assert.match(snapshot.revision, /^[a-f0-9]{40}$/);
+  for (const batch of snapshot.batches) {
+    assert.ok(batch.url.includes('/blob/' + snapshot.revision + '/'), batch.id);
+  }
+});

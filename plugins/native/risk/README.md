@@ -4,7 +4,7 @@
 
 把项目的风险记成自己的对象：总览按状态分组，详情里看描述、影响 × 可能性、应对、关联对象与进展，到点由 Schedule 开一轮复查。别的插件引用风险（Goal 的顾虑写 `cited_subjects`，Work Brief 读 `risk.list` 与读取器），不复制它的内容。
 
-包名：`@molis-ai/molis-work-plugin-risk`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createRiskPlugin()`，登记上的 `project_runtime`），不在宿主里手写装配。需求见 [specs/risk-plugin/spec.md](../../../specs/risk-plugin/spec.md)，设计见 [implementation.md](../../../specs/risk-plugin/implementation.md)。
+包名：`@molis-ai/molis-work-plugin-risk`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createRiskPlugin()`，`src/registration.ts` 里 `registration` 声明的工厂；页面入口是同文件的 `workbench` 导出），不在宿主里手写装配。需求见 [specs/risk-plugin/spec.md](../../../specs/risk-plugin/spec.md)，设计见 [implementation.md](../../../specs/risk-plugin/implementation.md)。
 
 ## 从哪里读代码
 

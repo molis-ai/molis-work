@@ -5,7 +5,7 @@ import {builtinSyncBindings, discoverRuntimeSyncCollections, molisWorkHostProjec
 import {BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES} from '@molis-ai/molis-work-app-workbench';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {PLUGIN_PACKAGE_FILES} from '@molis-ai/molis-work-contracts/platform/plugin';
-import type {PluginRegistration as BuiltinPluginEntry} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
+import type { HostSurfaceRegistration } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import {codeBundle, packageAuthor} from './fixtures/code-package.js';
 import {ref as actionRef} from './fixtures/home-sandbox.js';
 import {syncOwnerPair} from './fixtures/runtime-personal-sync.js';
@@ -23,7 +23,7 @@ test('BLIND-11 a cascade written into a plugin manifest has no effect: selection
  // Only the Host's project-catalog selection declares cascade_children; a manifest field is never copied into a selection.
  const projects={id:'projects',title:'Projects',schema_version:1,requires:[],cascade_children:true};
  const items={id:'items',title:'Items',schema_version:1,requires:['projects'],cascade_children:true};
- const custom:BuiltinPluginEntry={...entry,manifest:{...entry.manifest,sync:{protocol_version:1,collections:[projects,items]}},sync:{projects:factory,items:factory}};
+ const custom:HostSurfaceRegistration={...entry,manifest:{...entry.manifest,sync:{protocol_version:1,collections:[projects,items]}},sync:{projects:factory,items:factory}};
  const bindings=builtinSyncBindings([custom]);
  assert.deepEqual(bindings.map(row=>row.selection),[{plugin_uuid:custom.manifest.plugin_uuid,collection_id:'projects'},{plugin_uuid:custom.manifest.plugin_uuid,collection_id:'items'}]);
  assert.deepEqual(bindings[1]!.dependencies,[{plugin_uuid:custom.manifest.plugin_uuid,collection_id:'projects'}]);
@@ -34,7 +34,7 @@ test('PCSYNC-03/25 each declared collection resolves its own explicit factory, i
  const calls:string[]=[];
  const factory=(id:string)=>({scope:'home' as const,open(){calls.push(id);return {close(){},replica():never{throw new Error('Discovery must not open a replica');}};}});
  const documents=factory('documents'),attachments=factory('attachments');
- const custom:BuiltinPluginEntry={...entry,manifest:{...entry.manifest,sync:{protocol_version:1,collections:[
+ const custom:HostSurfaceRegistration={...entry,manifest:{...entry.manifest,sync:{protocol_version:1,collections:[
   {id:'attachments',title:'Saved attachments',schema_version:1,requires:['documents']},
   {id:'documents',title:'Documents',schema_version:1,requires:[]},
   {id:'future',title:'Not connected',schema_version:1,requires:[]},
@@ -52,8 +52,8 @@ test('PCSYNC-03/25 each declared collection resolves its own explicit factory, i
 test('PCSYNC-22 current built-in bindings all name a declared collection exactly once',()=>{
  const bindings=builtinSyncBindings();assert.deepEqual(bindings.map(({entry,collection})=>[entry.manifest.plugin_uuid,collection.id]).sort(),[['system.shelf','copies']]);
  const identities=bindings.map(({entry,collection})=>JSON.stringify([entry.manifest.plugin_uuid,collection.id]));assert.equal(new Set(identities).size,identities.length);
- for(const entry of BUILTIN_PLUGIN_CATALOG)for(const collection of entry.manifest.sync?.collections??[])assert.ok(Object.hasOwn(entry.sync??{},collection.id)||collection.sections||collection.tracking||collection.aggregates,`${entry.manifest.plugin_uuid}.${collection.id} declares a Runtime binding`);
- for(const entry of BUILTIN_PLUGIN_CATALOG)for(const id of Object.keys(entry.sync??{}))assert.ok(entry.manifest.sync?.collections.some(c=>c.id===id),`${entry.project_plugin_id}.${id}`);
+ // A plugin's collections are its running instance's to serve: its catalog entry carries no owner binding (host-08 / 2c-5).
+ for(const entry of BUILTIN_PLUGIN_CATALOG){assert.equal('sync' in entry,false,`${entry.project_plugin_id} binds no collection in its catalog entry`);for(const collection of entry.manifest.sync?.collections??[])assert.ok(collection.sections||collection.tracking||collection.aggregates,`${entry.manifest.plugin_uuid}.${collection.id} declares a Runtime binding`);}
 });
 
 test('AC-M1-03 all 18 persistent built-ins resolve through static bindings or an active Runtime owner', {timeout: 120_000}, async t => {
@@ -65,7 +65,7 @@ test('AC-M1-03 all 18 persistent built-ins resolve through static bindings or an
  const catalog = [...BUILTIN_PLUGIN_CATALOG.filter(entry => !excluded.has(entry.project_plugin_id)), ...HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync !== undefined)];
  assert.deepEqual(HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync === undefined).map(entry => entry.project_plugin_id), ['plugin-builder']);
  assert.deepEqual(catalog.map(entry => entry.project_plugin_id).sort(), expected);
- const {source} = await syncOwnerPair(t, catalog.filter(entry => 'project_runtime' in entry && entry.project_runtime).map(entry => entry.project_plugin_id));
+ const {source} = await syncOwnerPair(t, catalog.filter(entry => 'create' in entry).map(entry => entry.project_plugin_id));
  const {spaceId} = source.sync.policy();
  const runtime = await discoverRuntimeSyncCollections(source.home, spaceId, source.host, source.withCatalog, () => {});
  const key = (plugin: string, collection: string) => JSON.stringify([plugin, collection]);

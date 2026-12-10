@@ -4,16 +4,15 @@ import type {
   FeedMaterialRecord,
 } from "../../contract/feed.js";
 import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 export type Row = Record<string, unknown>;
 
 export function normalizeTitle(value: string): string {
-  return cutHead(value.trim(), 300) || "未命名更新";
+  return value.trim() || "未命名更新";
 }
 
 export function normalizeSummary(value: string): string {
-  return cutHead(value.trim(), 2_000);
+  return value.trim();
 }
 
 export function mapFeedMaterial(row: Row, projectId: string): FeedMaterialRecord {

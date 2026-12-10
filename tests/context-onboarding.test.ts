@@ -307,7 +307,7 @@ test("SUP-11 adopts a material with a long heading and keeps the whole heading a
   } finally { pages.close(); }
 });
 
-test('long source and project titles fit Pages while full titles, original bodies and retry identity survive',async t=>{
+test('long source and project titles are kept whole in Pages, with original bodies and retry identity (decision 91)',async t=>{
   const dir=await home(t),id=randomUUID();
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
   withContextJourneys(dir,s=>s.create(id));
@@ -317,10 +317,10 @@ test('long source and project titles fit Pages while full titles, original bodie
   startContextJourney(dir,id,ports);const ready=await waitContextJourney(dir,id);assert.equal(ready.summary!.references[0]!.title,sourceTitle);
   const saved=await adoptContextJourney(dir,id,{title:projectTitle,body:ready.summary!.body},ports);assert.equal(saved.phase,'complete',saved.error??'');
   const pages=openPagesStore(dir,saved.project_id!);try{
-    const docs=pages.list();assert.equal(docs.length,2);assert.ok(docs.every(d=>[...d.title].length<=80&&d.title.isWellFormed()));
-    const source=docs.find(d=>d.id!==saved.summary_open!.id)!;assert.equal(source.title,'[S1] '+'A'.repeat(73)+'🙂…');
+    const docs=pages.list();assert.equal(docs.length,2);
+    const source=docs.find(d=>d.id!==saved.summary_open!.id)!;assert.equal(source.title,'[S1] '+sourceTitle);
     const sourceBody=JSON.stringify(pages.get(source.id).body);assert.ok(sourceBody.includes(sourceTitle));assert.match(sourceBody,/Original mail body/);
-    assert.ok(JSON.stringify(pages.get(saved.summary_open!.id).body).includes(projectTitle));
+    assert.ok(pages.get(saved.summary_open!.id).title.includes(projectTitle),'the summary is titled by the whole project name');
     await adoptContextJourney(dir,id,{title:'Ignored retry'},ports);assert.equal(pages.list().length,2);
   }finally{pages.close();}
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.equal(catalog.listProjects()[0]!.display_name,projectTitle);});
@@ -351,45 +351,18 @@ async function adoptedTitles(t: TestContext, headings: string[], project: string
   } finally { pages.close(); }
 }
 
-// A source document's title in Pages is "[S<n>] " and the material's title, cut to the 80 whole characters Pages holds (a 🙂 is one, though two UTF-16 units).
-const SOURCE_TITLES = [
-  { name: "a 🙂 is the 79th character: kept, then …", heading: "A".repeat(73) + "🙂" + "B".repeat(40), rest: "A".repeat(73) + "🙂…" },
-  { name: "75 🙂 and the label are exactly 80 characters: kept whole", heading: "🙂".repeat(75), rest: "🙂".repeat(75) },
-  { name: "76 🙂 are one too many: cut to 74, then …", heading: "🙂".repeat(76), rest: "🙂".repeat(74) + "…" },
-  { name: "75 one-unit characters and the label are exactly 80: kept whole", heading: "题".repeat(75), rest: "题".repeat(75) },
-  { name: "76 one-unit characters are one too many: cut to 74, then …", heading: "题".repeat(76), rest: "题".repeat(74) + "…" },
-];
-
-test("RAC-2107 a source document's title in Pages is counted and cut in whole characters, 80 at most with its label", async t => {
-  const { sources } = await adoptedTitles(t, SOURCE_TITLES.map(c => c.heading), "Titles");
-  for (const [index, c] of SOURCE_TITLES.entries()) await t.test(c.name, () => assert.equal(sources[index], `[S${index + 1}] ${c.rest}`));
+// A source document's title in Pages is "[S<n>] " and the material's whole title (decision 91).
+test("RAC-2107 a source document's title in Pages is its label and the material's whole title", async t => {
+  const headings = ["A".repeat(73) + "🙂" + "B".repeat(40), "🙂".repeat(300), "题".repeat(500)];
+  const { sources } = await adoptedTitles(t, headings, "Titles");
+  assert.deepEqual(sources, headings.map((heading, index) => `[S${index + 1}] ${heading}`));
 });
 
-// The summary document is titled "<project> · 工作摘要" (the suffix is 7 characters). A project name is at most 120 UTF-16 units, so at most 60 🙂.
-const SUMMARY_FITS = [
-  { name: "60 🙂 and the suffix are 67 characters, 127 units: kept whole", project: "🙂".repeat(60) },
-  { name: "26 A, 47 🙂 and the suffix are exactly 80 characters: kept whole", project: "A".repeat(26) + "🙂".repeat(47) },
-  { name: "73 one-unit characters and the suffix are exactly 80: kept whole", project: "A".repeat(73) },
-];
-const SUMMARY_CUTS = [
-  { name: "74 characters of one and two units and the suffix are 81: cut to 79, then …", project: "A".repeat(50) + "🙂".repeat(24), title: "A".repeat(50) + "🙂".repeat(24) + " · 工作…" },
-  { name: "the 79th character is a 🙂: kept, then …", project: "A".repeat(78) + "🙂", title: "A".repeat(78) + "🙂…" },
-  { name: "74 one-unit characters and the suffix are 81: cut to 79, then …", project: "A".repeat(74), title: "A".repeat(74) + " · 工作…" },
-];
-
-test("RAC-2108 a summary title of 80 whole characters or fewer is the Pages title whole, and the body does not repeat the project's name", { timeout: 120_000 }, async t => {
-  for (const c of SUMMARY_FITS) await t.test(c.name, async st => {
-    const { summary, body } = await adoptedTitles(st, ["Brief"], c.project);
-    assert.equal(summary, `${c.project} · 工作摘要`);
+test("RAC-2108 the summary's title is the whole project name and the suffix, and the body does not repeat the project's name", { timeout: 120_000 }, async t => {
+  for (const project of ["🙂".repeat(60), "A".repeat(50) + "🙂".repeat(24), "项目".repeat(50)]) await t.test(`${[...project].length} characters`, async st => {
+    const { summary, body } = await adoptedTitles(st, ["Brief"], project);
+    assert.equal(summary, `${project} · 工作摘要`);
     assert.ok(!body.includes("项目："), "the title is whole, so the project's name does not lead the body");
-  });
-});
-
-test("RAC-2109 a summary title over 80 whole characters is cut to 79, then …, and the body opens with the project's name instead", { timeout: 120_000 }, async t => {
-  for (const c of SUMMARY_CUTS) await t.test(c.name, async st => {
-    const { summary, body } = await adoptedTitles(st, ["Brief"], c.project);
-    assert.equal(summary, c.title);
-    assert.ok(body.includes("项目：" + c.project), "the project's name leads the body");
   });
 });
 

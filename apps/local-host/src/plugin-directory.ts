@@ -2,7 +2,7 @@ import { pluginManifestDigest, type PluginActiveInstance } from "@molis-ai/molis
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { directoryWordResolver, drawRegisteredText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByManifestId } from "./plugin-registry.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 
@@ -41,7 +41,7 @@ export function runningPluginDirectory(source: DirectorySource): PluginDirectory
 }
 
 /** The build's registration for this Manifest: its UUID, and the build's own Manifest; another Manifest that takes the UUID is not the built-in. */
-function buildRegistration(manifest: DirectoryWordSource): PluginRegistration | undefined {
+function buildRegistration(manifest: DirectoryWordSource): BuiltinPluginEntry | undefined {
   const registration = builtinPluginByManifestId(manifest.plugin_uuid);
   return registration && (registration.manifest === manifest
     || pluginManifestDigest(registration.manifest) === pluginManifestDigest(manifest as PluginManifest)) ? registration : undefined;
@@ -51,7 +51,7 @@ function hostedPart(manifest: { readonly plugin_uuid: string }): boolean {
   return HOST_SURFACE_REGISTRATIONS.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid);
 }
 
-function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
+function builtinMarks(builtin: BuiltinPluginEntry): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
   const companions = BUILTIN_PLUGIN_REGISTRY.companions(builtin.project_plugin_id);
   const requires = BUILTIN_PLUGIN_REGISTRY.requires?.(builtin.project_plugin_id) ?? companions;
   return { ...(builtin.manifest.runtime?.scope === "home" ? { home: true as const } : {}),

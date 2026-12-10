@@ -2,7 +2,7 @@
 
 状态：本地包导入、安装预览、确认替换、统一 `ExtensionHost` 沙箱执行（macOS + Linux）和设置页入口已实现。远程市场目录属于独立规划。
 
-由来：最初为「用户自行安装插件」给出方案，现已按第 1 节落地为官方与外部插件完全同构的运行模型；运行期签名信任分级与插件版本号已由决定 70 废除（第 4 节）。扩展点清单见 [EXTENSION-POINTS.md](EXTENSION-POINTS.md) §3.2，内置插件的迁移记录见 [RUNTIME-MIGRATION.md](RUNTIME-MIGRATION.md)。
+由来：最初为「用户自行安装插件」给出方案，现已按第 1 节落地为官方与外部插件完全同构的运行模型；运行期签名信任分级与插件版本号已由决定 70 废除（第 4 节）。
 
 ## 白话说明
 
@@ -29,7 +29,7 @@
 
 - **远程目录索引与官方上架审核**：插件市场目前展示内置目录与本地已装包；独立远程插件市场与签名/审核服务按 `BL-058` 后续规划，不进本机运行期。
 - **Windows 原生隔离沙箱**：Windows（`win32`）的 AppContainer / Job Object 隔离属后续跨端规划（当前 `win32` 按 `extension_host.unsupported_platform` 明确拒绝）。
-- **完整第三方轮询集成（自定义 `service_id` 接入 Feed）**：第三方集成包声明自定义 `service_id` 尚不能直接接入 Feed 账号来源（见 [EXTENSION-POINTS.md](EXTENSION-POINTS.md) §3.3 V-BASE-01）。
+- **完整第三方轮询集成（自定义 `service_id` 接入 Feed）**：第三方集成包声明自定义 `service_id` 尚不能直接接入 Feed 账号来源（V-BASE-01）。
 
 ## 2. 原则
 

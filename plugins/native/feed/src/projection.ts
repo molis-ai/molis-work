@@ -1,4 +1,3 @@
-import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedUiPreset } from "./ui.js";
 import type { FeedItemRecord as CanonicalFeedItem, FeedMaterialRecord as CanonicalFeedMaterial } from "./contract/feed.js";
@@ -66,18 +65,14 @@ export interface FeedSnapshot {
   out_rules: FeedOutRuleRecord[];
 }
 
-function bounded(value: string, maximum: number): string {
-  const normalized = value.trim();
-  return cutWithEllipsis(normalized, maximum);
-}
-
+/** The item as a Goal's context, every text whole (secrets redacted, C-02); the reader refuses at its own size limit, never a cut here. */
 export function feedItemContext(item: FeedItemRecord): string {
   // Every material the item has: none is dropped for how many there are (spec slimming §5.4, "feed 5+ 资料丢弃").
   const materials = item.materials
     .map((material, index) => {
       const location = material.canonical_url ? `\n   链接：${material.canonical_url}` : "";
-      const preview = material.preview ? `\n   摘要：${bounded(material.preview, 900)}` : "";
-      const content = material.content ? `\n   正文：${bounded(material.content, 6_000)}` : "";
+      const preview = material.preview ? `\n   摘要：${material.preview.trim()}` : "";
+      const content = material.content ? `\n   正文：${material.content.trim()}` : "";
       return `${index + 1}. ${material.title || material.source_name}${location}${preview}${content}`;
     })
     .join("\n");
@@ -87,8 +82,8 @@ export function feedItemContext(item: FeedItemRecord): string {
     item.author ? `作者/发送者：${item.author}` : "",
     item.url ? `原链接：${item.url}` : "",
     `标题：${item.title}`,
-    item.summary ? `摘要：${bounded(item.summary, 2_000)}` : "",
-    item.body ? `正文：\n${bounded(item.body, 6_000)}` : "",
+    item.summary ? `摘要：${item.summary.trim()}` : "",
+    item.body ? `正文：\n${item.body.trim()}` : "",
     materials ? `可引用资料：\n${materials}` : "",
   ].filter(Boolean).join("\n\n"));
 }

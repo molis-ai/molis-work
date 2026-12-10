@@ -70,7 +70,8 @@ import { closeHomeExtensionHost } from "./extension-host/home-extension-host.js"
 import { closeHomeEvaluation, evaluationEnabled, evaluationForHome } from "./evaluation-host.js";
 import type { HostCompleteText } from "./host-complete-text.js";
 import { SystemFunctionsActions } from "./judgment-rules-actions.js";
-import { seedSceneRules, type FunctionsHostOptions } from "./judgment-rules-host.js";
+import type { DeclaredSceneRule } from "@molis-ai/molis-work-module-judgment-rules";
+import { completeSceneRuleTargets, registeredSubjectOffers, seedSceneRules, subjectOfferRules, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
 import { admitProviderRules } from "./scene-rule-admission.js";
 import { backgroundWorkUnderWay, hostOverviewSource } from "./home-overview.js";
 import { currentInstalledPluginHost, installedPluginsStarting, releaseInstalledPlugins } from "./installed-plugin-host.js";
@@ -253,6 +254,9 @@ export class MolisWorkLocalHost {
   private activeWorkspaceRoots?: { readonly partitionId: string; readonly workspaceId: string; readonly roots: readonly string[] };
   get permissions(): HostPermissions | undefined { return this.permissionHome?.permissions ?? this.homelessPermissions; }
   private readonly callReports = hostCallReports(this, () => this.personalPlanningHome);
+  /** The declared rules of subject-offers scenes, by function key, and the offers they were last completed against (BL-531). */
+  private readonly subjectOfferRules = new Map<string, DeclaredSceneRule>();
+  private subjectOffersCompleted = "";
   /** Partitions opened solely by a single-plugin due wakeup without starting their project platform (S-partition-wake-scope). */
   private readonly dueWokenPartitions = new Set<string>();
 
@@ -279,9 +283,15 @@ export class MolisWorkLocalHost {
       pluginPermits: actionPermission(() => this.permissions?.service),
       actionProvidersChanged: (provider, scenes) => {
         this.search?.providerChanged(provider);
+        if (!options.homeDirectory) return;
         // A scene's own rule is written when the scene is registered, so an installed plugin's rule is there the same way a shipped one is.
-        if (!scenes?.length || !options.homeDirectory) return;
-        try { seedSceneRules(options.homeDirectory, provider, scenes, options.functions); } catch (error) { hostLog.warn("functions", "scene_rule_seed_failed", error); }
+        // A rule whose targets are other plugins' offers takes them from what is registered now, and gains the ones registered later (BL-531).
+        const offers = registeredSubjectOffers(this.host.capabilities.descriptors());
+        if (scenes?.length) {
+          for (const rule of subjectOfferRules(provider, scenes)) this.subjectOfferRules.set(rule.rule.function_key, rule);
+          try { seedSceneRules(options.homeDirectory, provider, scenes, options.functions, offers); } catch (error) { hostLog.warn("functions", "scene_rule_seed_failed", error); }
+        }
+        this.completeSubjectOfferTargets(options.homeDirectory, offers);
       },
       actionAvailability: options.actionAvailability,
       sceneAvailability: options.sceneAvailability,
@@ -711,6 +721,19 @@ export class MolisWorkLocalHost {
       const manifest = builtin(key) ?? packages.find(entry => entry.record.plugin_id === key)?.manifest;
       if (manifest) await recordInstallConsent(permissions, manifest, projectId, caller);
     }
+  }
+
+  /** Fills in the targets subject-offers rules still lack, once per change in the registered offers or the rules; the changed rules re-register. */
+  private completeSubjectOfferTargets(homeDirectory: string, offers: readonly SubjectOfferSource[]): void {
+    if (!this.subjectOfferRules.size) return;
+    const seen = JSON.stringify([[...this.subjectOfferRules.keys()].sort(), offers.map(offer => [offer.provider_id, offer.capability_id,
+      (offer.action.subject_offer_choices ?? []).map(choice => choice.offer_id)]).sort()]);
+    if (seen === this.subjectOffersCompleted) return;
+    try {
+      const changed = completeSceneRuleTargets(homeDirectory, [...this.subjectOfferRules.values()], offers);
+      this.subjectOffersCompleted = seen;
+      if (changed.length) this.systemFunctions?.refresh();
+    } catch (error) { hostLog.warn("functions", "scene_rule_targets_failed", error); }
   }
 
   private async prepareHomeActions(): Promise<void> {

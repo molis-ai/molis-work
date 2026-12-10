@@ -212,22 +212,15 @@ function reviewPriority(row: AgentReviewRow): number {
   return ["pending", "approved", "reconcile"].includes(reviewPhase(row)) ? 0 : reviewPhase(row) === "failed" ? 1 : 2;
 }
 
-function isReviewFieldNamed(field: { key?: string; label: string }, key: string, localizedLabel: string, aliases: readonly string[]): boolean {
-  return field.key === key || field.label === localizedLabel || aliases.includes(field.label);
-}
-
 function reviewLabel(row: Pick<AgentReviewRow, "request">): string {
   const document = row.request.document, documentReadable = isReviewDocumentReadable(document);
   // The heading names the thing itself, so a history list reads without opening every row.
-  const roleField = document.kind === "tool-operation" && document.tool === "dispatch-subagent"
-    ? document.fields.find(field => isReviewFieldNamed(field, "subtask-role", uiText.text("workbench.assistant-review.field.subtask-role"), ["子任务角色", "Subtask role", "サブタスクの役割"]))
-    : undefined;
   return document.kind === "text-edit" ? document.target_path
     : document.kind === "command" && documentReadable ? [document.command, ...document.args].map(shellWord).join(" ")
     // A plugin's operation is named by the title its kind declared, in that plugin's words.
     : (document.kind === "file-changes" || document.kind === "operation") && documentReadable ? say.text(document.title_text)
     : document.kind === "rewind" ? uiText.text("workbench.agent-review.rewind") : row.request.kind === "command" ? uiText.text("workbench.agent-review.execute-command")
-    : document.kind === "tool-operation" && document.tool === "dispatch-subagent" ? uiText.text("workbench.agent-review.dispatch") + (roleField ? " · " + roleField.value : "")
+    : document.kind === "tool-operation" && document.tool === "dispatch-subagent" ? uiText.text("workbench.agent-review.dispatch")
     : document.kind === "tool-operation" && document.tool === "steer-subagent" ? uiText.text("workbench.agent-review.steer") : uiText.text("workbench.agent-review.tool");
 }
 
@@ -307,7 +300,7 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, p: AgentReviewPri
     // New errors make sending them back the first choice; the person can still write the file as it is.
     const fix = row.request.document.kind === "text-edit" && row.request.run ? reviewChecks(row.request.document).note : undefined;
     // A round's own proposals (edits, commands, dispatches, MCP calls) of any plugin can be refused with a reason the round receives.
-    return `${blocked}${row.request.run && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind) ? `<label class="mw-field agent-review-feedback"><span class="mw-field__label">${uiText("workbench.agent-review.feedback")}</span><textarea class="mw-textarea" data-slot="textarea" data-agent-review-feedback aria-label="${uiText("workbench.agent-review.feedback")}" maxlength="2000" rows="1" placeholder="${uiText("workbench.agent-review.feedback-placeholder")}"></textarea><span class="mw-field__hint">${uiText("workbench.agent-review.feedback-hint")}</span></label>` : ""}<footer class="agent-review-actions">
+    return `${blocked}${row.request.run && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind) ? `<label class="mw-field agent-review-feedback"><span class="mw-field__label">${uiText("workbench.agent-review.feedback")}</span><textarea class="mw-textarea" data-slot="textarea" data-agent-review-feedback aria-label="${uiText("workbench.agent-review.feedback")}" rows="1" placeholder="${uiText("workbench.agent-review.feedback-placeholder")}"></textarea><span class="mw-field__hint">${uiText("workbench.agent-review.feedback-hint")}</span></label>` : ""}<footer class="agent-review-actions">
       ${canApprove && row.work_permission_available ? `<button class="mw-btn mw-btn--ghost" type="button" data-agent-review-permission>${p.escape(uiText.text("workbench.authorization.choose"))}</button>` : ""}
       ${canApprove && row.request.document.kind === "command" && row.request.document.escalate === false && row.request.document.grants === undefined && !row.request.document.session_rule_blocked && row.request.run ? `<label class="agent-review-remember"><input type="checkbox" data-agent-review-remember>${p.escape(uiText.text("workbench.agent-review.remember-session"))}</label>` : ""}
       ${row.decisions.reject.available ? `<button class="mw-btn${fix ? " mw-btn--primary" : ""}" type="button" data-agent-review-reject="${reviewId}"${fix ? ` data-agent-review-note="${p.escape(fix)}" data-agent-review-fix` : ""}>${p.escape(uiText.text(fix ? "workbench.agent-review.checks-fix-first" : "workbench.agent-review.reject"))}</button>` : ""}
@@ -381,8 +374,8 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
       // Exact arguments stay reviewable, folded under the readable fields rather than in front of them.
       const registered = document.plugin_review;
       const ownerCard = registered ? `<section data-plugin-review-kind="${p.escape(registered.kind)}"><h4>${p.escape(registered.title)}</h4><dl class="agent-review-fields">${registered.fields.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl></section>` : "";
-      const exactLabel = uiText.text("workbench.assistant-review.field.exact-arguments");
-      const isExact = (field: { key?: string; label: string }) => isReviewFieldNamed(field, "exact-arguments", exactLabel, ["本次完整参数", "完整参数", "Full parameters", "Exact arguments", "今回の全パラメーター", "詳細な引数"]);
+      // Which field holds the exact arguments is its key, set by the Host; its label is only for reading.
+      const isExact = (field: { key?: string }) => field.key === "exact-arguments";
       const exact = document.fields.filter(isExact), readable = document.fields.filter(field => !isExact(field));
       return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}<p class="agent-review-meta">${p.escape(document.summary)}</p>${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value)}</pre></details>`).join("")}</div>`;
     }

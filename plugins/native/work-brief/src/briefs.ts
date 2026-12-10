@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { canonicalJsonText, draftActionCard } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, compareCodeUnits, draftActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { workBriefActions, type BriefSaved, type BriefView } from "./actions.js";
 import { workBriefErrors } from "./error.js";
 import { compareBriefBodies, briefSubjectKey, sourceTurn, type AttentionItem, type BriefBody, type BriefRecord, type BriefVersion, type Cite, type Claim, type NextOption,
@@ -131,7 +131,7 @@ async function shownTo(version: BriefVersion, views: readonly ActionView[], read
 function keptSources(read: readonly SourceRow[], before: readonly SourceRow[]): SourceRow[] {
   const now = new Map(read.map(row => [row.plugin_id, row]));
   const kept = before.map(old => { const row = now.get(old.plugin_id); now.delete(old.plugin_id); return !row || row.read === "unauthorized" ? old : row; });
-  return [...kept, ...now.values()].sort((a, b) => a.plugin_id < b.plugin_id ? -1 : a.plugin_id > b.plugin_id ? 1 : 0);
+  return [...kept, ...now.values()].sort((a, b) => compareCodeUnits(a.plugin_id, b.plugin_id));
 }
 const subjectsOf = (version: BriefBody) => [...version.sources.flatMap(row => row.subjects), ...version.claims.flatMap(claim => claim.cites.map(cite => cite.subject)),
   ...version.attention.map(item => item.subject), ...version.next.flatMap(option => option.subject ? [option.subject] : [])];

@@ -51,8 +51,8 @@ test("Run review reads refresh original receipts and isolate project, session, r
   for (const request of [base, { ...base, review_id: "other-session", run: { ...run, session_id: "elsewhere" } },
     { ...base, review_id: "other-run", run: { ...run, run_id: "elsewhere" } }, { ...base, review_id: "other-plugin", plugin_id: "foreign" }, { ...base, review_id: "other-board", project_id: "foreign" }]) host.reviews.request({ ...request, reference: { ...base.reference, id: request.review_id, owner: { ...base.reference.owner, project_id: request.project_id, plugin_id: request.plugin_id } } });
   host.reviews.request({ ...base, review_id: "other-install", reference: { ...base.reference, id: "other-install", owner: { ...base.reference.owner, install_id: "install-2" } } });
-  await assert.rejects(read({ project_id: "foreign" }, [session, run]));
-  await assert.rejects(read(context, [session, { ...run, session_id: "foreign" }]));
+  await assert.rejects(read({ project_id: "foreign" }, [session, run]), { code: "agent.session_unknown" });
+  await assert.rejects(read(context, [session, { ...run, session_id: "foreign" }]), { code: "agent.run_unknown" });
   assert.equal(refreshes, 0);
   let rows = await read(context, [session, run]); assert.equal(rows.length, 1); assert.equal(rows[0].receipt.status, "pending");
   rows[0].request.document.after_text = "forged";
@@ -190,7 +190,7 @@ test('checkpoint capability enforces current project, authorized roots and decla
   const listed=handlers.get(agentHostCapabilities.listCheckpoints.capability_id)!,prepared_=handlers.get(agentHostCapabilities.prepareRewind.capability_id)!;
   const list=(ctx:object,input:unknown[])=>listed(ctx,input,asOwner),prepare=(ctx:object,input:unknown[])=>prepared_(ctx,input,asOwner);
   assert.deepEqual(await list(context,[session]),[cp]);
-  await assert.rejects(list({project_id:'foreign'},[session]));
+  await assert.rejects(list({project_id:'foreign'},[session]), { code: "agent.session_unknown" });
   await assert.rejects(prepare(context,[session,'cp','reader']),/当前方式不能回退/);
   await assert.rejects(prepare(context,[session,'foreign-root','writer']),/授权工作区/);assert.equal(prepared,0);
   await prepare(context,[session,'cp','writer']);assert.equal(prepared,1);
@@ -213,15 +213,15 @@ test("recovery capabilities bind project and exact session/run before allowing c
   const invocation = ownerInvocation();
   const inspect = (source: object, input: unknown[]) => handlers.get(agentHostCapabilities.inspectRecovery.capability_id)!(source, input, invocation);
   const close = (source: object, input: unknown[]) => handlers.get(agentHostCapabilities.recoverRun.capability_id)!(source, input, invocation);
-  await assert.rejects(inspect({ project_id: "other" }, [session]));
-  await assert.rejects(close({ project_id: "other" }, [session, run, 1]));
-  await assert.rejects(close({ project_id: "project-a" }, [session, { ...run, session_id: "other" }, 1]));
-  await assert.rejects(close({ project_id: "project-a" }, [session, { ...run, run_id: "foreign" }, 1]));
+  await assert.rejects(inspect({ project_id: "other" }, [session]), { code: "agent.session_unknown" });
+  await assert.rejects(close({ project_id: "other" }, [session, run, 1]), { code: "agent.session_unknown" });
+  await assert.rejects(close({ project_id: "project-a" }, [session, { ...run, session_id: "other" }, 1]), { code: "agent.run_unknown" });
+  await assert.rejects(close({ project_id: "project-a" }, [session, { ...run, run_id: "foreign" }, 1]), { code: "agent.run_unknown" });
   assert.equal(closes, 0);
   await close({ project_id: "project-a" }, [session, run, 1]); assert.equal(closes, 1);
   // A subtask's interrupted round is closed through its parent only while the parent's recovery lists it as the subtask's.
   await close({ project_id: "project-a" }, [session, { session_id: "session-1", run_id: "child-run" }, 1]); assert.equal(closes, 2);
-  await assert.rejects(close({ project_id: "project-a" }, [session, { session_id: "other", run_id: "child-run" }, 1]));
-  await assert.rejects(close({ project_id: "other" }, [session, { session_id: "session-1", run_id: "child-run" }, 1]));
+  await assert.rejects(close({ project_id: "project-a" }, [session, { session_id: "other", run_id: "child-run" }, 1]), { code: "agent.run_unknown" });
+  await assert.rejects(close({ project_id: "other" }, [session, { session_id: "session-1", run_id: "child-run" }, 1]), { code: "agent.session_unknown" });
   assert.equal(closes, 2);
 });

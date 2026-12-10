@@ -1,6 +1,7 @@
 import { isRecord } from "./json-value.js";
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
+  CONNECTION_ACCOUNT_SCOPES,
   connectorRequestServiceFrom,
   INTEGRATION_KINDS,
   type ConnectorRequestCredential,
@@ -25,7 +26,7 @@ const FULFILLMENTS = new Set(["live", "unfulfilled"]);
 const SERVICE_FIELDS = new Set([
   "service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities",
   "outbound_note", "setup_links", "origins", "account_origins", "tenant", "request_credential", "refresh",
-  "categories", "project_hints", "card",
+  "categories", "account_scope", "project_hints", "card",
 ]);
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder"]);
@@ -54,7 +55,8 @@ export function integrationDeclarationProblems(manifest: { kind?: unknown; plugi
     || presentations.some(id => typeof id !== "string" || !INTEGRATION_ID.test(id)) || new Set(presentations).size !== presentations.length)) {
     problems.push("source_presentations 必须是不为空且不重复的集成名字列表");
   }
-  const serviceIds = new Set<string>();
+  /** Each declared service with the kinds of the ways it declares to connect. */
+  const serviceIds = new Map<string, ReadonlySet<string>>();
   if (services !== undefined) {
     if (!Array.isArray(services) || services.length === 0) problems.push("connection_services 必须是至少一项的数组");
     else for (const service of services) problems.push(...serviceProblems(service, serviceIds, word));
@@ -71,13 +73,14 @@ export function integrationDeclarationProblems(manifest: { kind?: unknown; plugi
 
 type WordCheck = (input: unknown, optionalEmpty?: boolean) => boolean;
 
-function serviceProblems(value: unknown, seen: Set<string>, word: WordCheck): string[] {
+function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>, word: WordCheck): string[] {
   if (!isRecord(value) || typeof value.service_id !== "string" || !SERVICE_ID.test(value.service_id)) {
     return ["连接服务的 service_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字"];
   }
   const id = value.service_id;
   if (seen.has(id)) return [`连接服务重复：${id}`];
-  seen.add(id);
+  seen.set(id, new Set(isRecord(value.auth) && Array.isArray(value.auth.methods)
+    ? value.auth.methods.flatMap(method => isRecord(method) && typeof method.kind === "string" ? [method.kind] : []) : []));
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !SERVICE_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`连接服务 ${id} 不认这些字段：${unknown.join("、")}`);
@@ -101,6 +104,9 @@ function serviceProblems(value: unknown, seen: Set<string>, word: WordCheck): st
   if (value.outbound_note !== undefined && !word(value.outbound_note)) problems.push(`连接服务 ${id} 的 outbound_note 必须是非空文字`);
   if (value.setup_links !== undefined) problems.push(...linkProblems(id, value.setup_links, word));
   if (value.categories !== undefined) problems.push(...categoryProblems(id, value.categories));
+  if (value.account_scope !== undefined && !(CONNECTION_ACCOUNT_SCOPES as readonly unknown[]).includes(value.account_scope)) {
+    problems.push(`连接服务 ${id} 的 account_scope 只能是 ${CONNECTION_ACCOUNT_SCOPES.join("、")}`);
+  }
   if (value.project_hints !== undefined) problems.push(...projectHintProblems(id, value.project_hints));
   if (value.card !== undefined) problems.push(...cardProblems(id, value.card, value.auth, word));
   return problems;
@@ -335,7 +341,7 @@ function linkProblems(id: string, value: unknown, word: WordCheck): string[] {
   return bad ? [`连接服务 ${id} 的 setup_links 每项要有 label 和 https 地址`] : [];
 }
 
-function integrationProblems(value: unknown, serviceIds: ReadonlySet<string>, seen: Set<string>, word: WordCheck): string[] {
+function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, ReadonlySet<string>>, seen: Set<string>, word: WordCheck): string[] {
   if (!isRecord(value) || typeof value.integration_id !== "string" || !INTEGRATION_ID.test(value.integration_id)) {
     return ["集成的 integration_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字"];
   }
@@ -356,7 +362,7 @@ function integrationProblems(value: unknown, serviceIds: ReadonlySet<string>, se
   if (value.kind === "document_import") {
     if (typeof documentSource !== "string" || !DOCUMENT_SOURCE.test(documentSource)) problems.push(`文档导入集成 ${id} 要写 document_source`);
     if (value.title !== undefined && !word(value.title)) problems.push(`文档导入集成 ${id} 的 title 要写原文、通用键或本插件的无参键`);
-    problems.push(...connectionMethodProblems(id, value.connection_methods));
+    problems.push(...connectionMethodProblems(id, value.connection_methods, typeof value.service_id === "string" ? serviceIds.get(value.service_id) : undefined));
   } else {
     if (documentSource !== undefined) problems.push(`集成 ${id} 只有文档导入才写 document_source`);
     if (value.connection_methods !== undefined) problems.push(`集成 ${id} 只有文档导入才写 connection_methods`);
@@ -373,10 +379,16 @@ function integrationProblems(value: unknown, serviceIds: ReadonlySet<string>, se
   return problems;
 }
 
-function connectionMethodProblems(id: string, value: unknown): string[] {
+/**
+ * The ways a document import reads with are ways its service declares (BL-690). A client is the Host's fixed table, so `cli` may stand
+ * without a declared `cli` method, as a card's `preferred_method` may. An unknown service is reported by the `service_id` check alone.
+ */
+function connectionMethodProblems(id: string, value: unknown, declared: ReadonlySet<string> | undefined): string[] {
   if (!Array.isArray(value) || value.length === 0) return [`文档导入集成 ${id} 要写 connection_methods：它能用哪几种接入方式的连接读文档`];
   if (value.some(method => typeof method !== "string" || !METHOD_KINDS.has(method))) return [`文档导入集成 ${id} 的 connection_methods 只能是 oauth、cli、token、mcp`];
-  return new Set(value).size === value.length ? [] : [`文档导入集成 ${id} 的 connection_methods 有重复`];
+  if (new Set(value).size !== value.length) return [`文档导入集成 ${id} 的 connection_methods 有重复`];
+  const undeclared = declared ? value.filter(method => method !== "cli" && !declared.has(method)) : [];
+  return undeclared.length ? [`文档导入集成 ${id} 的 connection_methods 有服务没声明的接入方式：${undeclared.join("、")}`] : [];
 }
 
 function text(value: unknown): boolean {

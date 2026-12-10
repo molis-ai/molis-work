@@ -10,7 +10,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import {
-  assistantServiceFor, captureHostLog, closeAssistantService, ensureSystemAgentService, hostQuestionTypes, MolisWorkLocalHost,
+  assistantServiceFor, captureHostLog, closeAssistantService, ensureSystemAgentService, QUESTION_CARD_TYPES, MolisWorkLocalHost,
   type AssistantHttpPorts, type HostLogEntry,
 } from "@molis-ai/molis-work-app-local-host";
 import { currentCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -203,7 +203,7 @@ async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFi
   t.after(close);
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   const address = model.address(); assert.ok(address && typeof address === "object");
-  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "system.assistant-catch-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "question-sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), questionTypes: hostQuestionTypes(),
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "system.assistant-catch-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "question-sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), questionTypes: QUESTION_CARD_TYPES,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   f.agents.agentHost.register(adapter);
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };

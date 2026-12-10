@@ -1,7 +1,7 @@
 //! Metadata and bytes stay beneath an open authorized directory descriptor.
 //! openat/O_NOFOLLOW prevents a changed directory or symlink from redirecting access.
 use crate::context_directories::{DirectoryPreview, FilePreview, SkippedReasons};
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use std::ffi::{CStr, CString};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{Read, Write};
@@ -120,66 +120,33 @@ pub(crate) fn open_root(path: &Path) -> Result<File, String> {
         .and_then(|name| name.to_str())
         .is_some_and(ignored_folder)
     {
-        return Err(tr(
-            "请选择普通工作文件夹，隐藏文件夹和依赖文件夹不参与整理。",
-            "Choose a regular folder. Hidden and dependency folders aren’t included.",
-            "通常のフォルダーを選択してください。隠しフォルダーや依存関係フォルダーは対象外です。",
-        )
-        .into());
+        return Err(text(words::FOLDER_FILES_CHOOSE_REGULAR_FOLDER_HIDDEN_DEPENDENCY).into());
     }
     let molis_home = crate::web_service::molis_work_home();
     if let Ok(canonical) = path.canonicalize() {
         if is_blocked_root_with_home(&canonical, &molis_home) {
-            return Err(tr(
-                "出于安全保护，不能授权应用数据目录或密钥目录。",
-                "For safety, app data and sensitive key folders can’t be authorized.",
-                "安全のため、アプリデータフォルダーや鍵フォルダーは許可できません。",
-            )
-            .into());
+            return Err(text(words::FOLDER_FILES_SAFETY_APP_DATA_SENSITIVE_KEY).into());
         }
     }
     let directory = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path)
-        .map_err(|_| {
-            tr(
-                "文件夹已移动、无法访问或授权已失效，请重新选择。",
-                "This folder moved, can’t be read, or its permission expired. Please select it again.",
-                "フォルダーが移動されたか、アクセスできない状態です。もう一度選択してください。",
-            )
-        })?;
+        .map_err(|_| text(words::FOLDER_FILES_FOLDER_MOVED_CANT_READ_OR))?;
     if directory
         .metadata()
-        .map_err(|_| {
-            tr(
-                "无法确认文件夹状态。",
-                "Couldn’t check folder status.",
-                "フォルダーの状態を確認できませんでした。",
-            )
-        })?
+        .map_err(|_| text(words::FOLDER_FILES_COULDNT_CHECK_FOLDER_STATUS))?
         .st_flags()
         & libc::UF_HIDDEN
         != 0
     {
-        return Err(tr(
-            "隐藏文件夹不参与整理。",
-            "Hidden folders aren’t included.",
-            "隠しフォルダーは対象外です。",
-        )
-        .into());
+        return Err(text(words::FOLDER_FILES_HIDDEN_FOLDERS_ARENT_INCLUDED).into());
     }
     Ok(directory)
 }
 
 fn open_child(directory: &File, name: &str, is_directory: bool) -> Result<File, String> {
-    let name = CString::new(name).map_err(|_| {
-        tr(
-            "文件路径无效。",
-            "This file path isn’t valid.",
-            "ファイルパスが無効です。",
-        )
-    })?;
+    let name = CString::new(name).map_err(|_| text(words::FOLDER_FILES_FILE_PATH_ISNT_VALID))?;
     let flags = libc::O_RDONLY
         | libc::O_NOFOLLOW
         | libc::O_CLOEXEC
@@ -188,12 +155,7 @@ fn open_child(directory: &File, name: &str, is_directory: bool) -> Result<File, 
     // name is one validated component and the descriptor remains owned by directory.
     let fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags) };
     if fd < 0 {
-        Err(tr(
-            "文件已移走、是快捷方式或无法访问，刷新预览后再试即可。",
-            "This file moved, is a link, or can’t be read. Refresh the preview and try again.",
-            "ファイルが移動されたかリンクになっているため読み取れません。プレビューを更新してからお試しください。",
-        )
-        .into())
+        Err(text(words::FOLDER_FILES_FILE_MOVED_LINK_OR_CANT).into())
     } else {
         Ok(unsafe { File::from_raw_fd(fd) })
     }
@@ -256,24 +218,14 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
         )
     };
     if stream_fd < 0 {
-        return Err(tr(
-            "暂时无法预览这个文件夹，请重新选择。",
-            "Couldn’t preview this folder. Please select it again.",
-            "このフォルダーをプレビューできませんでした。もう一度選択してください。",
-        )
-        .into());
+        return Err(text(words::FOLDER_FILES_COULDNT_PREVIEW_FOLDER_PLEASE_SELECT).into());
     }
     let stream = unsafe { libc::fdopendir(stream_fd) };
     if stream.is_null() {
         unsafe {
             libc::close(stream_fd);
         }
-        return Err(tr(
-            "暂时无法预览这个文件夹，请重新选择。",
-            "Couldn’t preview this folder. Please select it again.",
-            "このフォルダーをプレビューできませんでした。もう一度選択してください。",
-        )
-        .into());
+        return Err(text(words::FOLDER_FILES_COULDNT_PREVIEW_FOLDER_PLEASE_SELECT).into());
     }
     // Collect and sort entries deterministically so a cancelled scan can resume from `resume_offset` without duplicating or dropping items.
     let mut raw_entries: Vec<(Vec<u8>, u8)> = Vec::new();
@@ -286,12 +238,7 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
             let entry = unsafe { libc::readdir(stream.0) };
             if entry.is_null() {
                 if unsafe { *libc::__error() } != 0 {
-                    return Err(tr(
-                        "部分子文件夹无法访问，请刷新预览。",
-                        "Some folders couldn’t be read. Refresh the preview and try again.",
-                        "一部のフォルダーを読み取れませんでした。プレビューを更新してください。",
-                    )
-                    .into());
+                    return Err(text(words::FOLDER_FILES_SOME_FOLDERS_COULDNT_READ_REFRESH).into());
                 }
                 break;
             }
@@ -336,13 +283,8 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
             output.record_skipped_file(name, reason);
             continue;
         }
-        let component = CString::new(name).map_err(|_| {
-            tr(
-                "文件名称无效。",
-                "This file name isn’t valid.",
-                "ファイル名が無効です。",
-            )
-        })?;
+        let component =
+            CString::new(name).map_err(|_| text(words::FOLDER_FILES_FILE_NAME_ISNT_VALID))?;
         let mut info = std::mem::MaybeUninit::<libc::stat>::uninit();
         let result = unsafe {
             libc::fstatat(
@@ -469,22 +411,11 @@ where
     F: FnMut(usize, usize, u64, &str),
 {
     if ![0, 7, 30, 90].contains(&days) {
-        return Err(tr(
-            "时间范围无效。",
-            "Invalid time range.",
-            "期間の設定が無効です。",
-        )
-        .into());
+        return Err(text(words::FOLDER_FILES_INVALID_TIME_RANGE).into());
     }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| {
-            tr(
-                "系统时间无效。",
-                "System clock isn’t valid.",
-                "システム時刻が無効です。",
-            )
-        })?
+        .map_err(|_| text(words::FOLDER_FILES_SYSTEM_CLOCK_ISNT_VALID))?
         .as_millis() as u64;
     let since_ms = if days == 0 {
         0
@@ -535,12 +466,7 @@ pub(crate) fn preview(directory: &File, days: u16) -> Result<DirectoryPreview, S
 
 fn relative_components(path: &str) -> Result<Vec<&str>, String> {
     if path.is_empty() || path.len() > 4096 || path.contains(['\\', '\0']) {
-        return Err(tr(
-            "文件路径无效。",
-            "This file path isn’t valid.",
-            "ファイルパスが無効です。",
-        )
-        .into());
+        return Err(text(words::FOLDER_FILES_FILE_PATH_ISNT_VALID).into());
     }
     let components = path.split('/').collect::<Vec<_>>();
     if components.len() > MAX_DEPTH + 1
@@ -552,12 +478,7 @@ fn relative_components(path: &str) -> Result<Vec<&str>, String> {
             .any(|part| ignored_folder(part))
         || skipped_file(components[components.len() - 1])
     {
-        return Err(tr(
-            "这份文件不在可预览的范围内。",
-            "This file isn’t within the allowed preview scope.",
-            "このファイルはプレビュー可能な範囲外です。",
-        )
-        .into());
+        return Err(text(words::FOLDER_FILES_FILE_ISNT_WITHIN_ALLOWED_PREVIEW).into());
     }
     Ok(components)
 }
@@ -571,51 +492,27 @@ pub(crate) enum StreamFailure {
 
 fn open_checked(directory: &File, expected: &FilePreview) -> Result<(File, Metadata), String> {
     let components = relative_components(&expected.path)?;
-    let mut parent = directory.try_clone().map_err(|_| {
-        tr(
-            "文件夹访问已中断。",
-            "Folder access was interrupted.",
-            "フォルダーへのアクセスが中断されました。",
-        )
-    })?;
+    let mut parent = directory
+        .try_clone()
+        .map_err(|_| text(words::FOLDER_FILES_FOLDER_ACCESS_WAS_INTERRUPTED))?;
     for component in &components[..components.len() - 1] {
         parent = open_child(&parent, component, true)?;
         if parent
             .metadata()
-            .map_err(|_| {
-                tr(
-                    "无法确认子文件夹状态。",
-                    "Couldn’t check subfolder status.",
-                    "サブフォルダーの状態を確認できませんでした。",
-                )
-            })?
+            .map_err(|_| text(words::FOLDER_FILES_COULDNT_CHECK_SUBFOLDER_STATUS))?
             .st_flags()
             & libc::UF_HIDDEN
             != 0
         {
-            return Err(tr(
-                "隐藏文件夹不参与整理。",
-                "Hidden folders aren’t included.",
-                "隠しフォルダーは対象外です。",
-            )
-            .into());
+            return Err(text(words::FOLDER_FILES_HIDDEN_FOLDERS_ARENT_INCLUDED).into());
         }
     }
     let file = open_child(&parent, components[components.len() - 1], false)?;
-    let before = file.metadata().map_err(|_| {
-        tr(
-            "无法确认文件状态。",
-            "Couldn’t check file status.",
-            "ファイルの状態を確認できませんでした。",
-        )
-    })?;
+    let before = file
+        .metadata()
+        .map_err(|_| text(words::FOLDER_FILES_COULDNT_CHECK_FILE_STATUS))?;
     if !before.is_file() || before.st_flags() & libc::UF_HIDDEN != 0 {
-        return Err(tr(
-            "只读取普通、非隐藏的文件。",
-            "Only regular, non-hidden files can be read.",
-            "通常の非隠しファイルのみ読み込めます。",
-        )
-        .into());
+        return Err(text(words::FOLDER_FILES_ONLY_REGULAR_NON_HIDDEN_FILES).into());
     }
     let identity = format!(
         "{}:{}:{}:{}:{}:{}",
@@ -630,12 +527,7 @@ fn open_checked(directory: &File, expected: &FilePreview) -> Result<(File, Metad
         || before.len() != expected.size
         || modified_ms(before.mtime(), before.mtime_nsec()) != expected.modified_ms
     {
-        return Err(tr(
-            "文件在预览后发生了变化，刷新后再重新选择即可。",
-            "This file changed after preview. Refresh and select it again.",
-            "プレビュー後にファイルが変更されました。更新してからもう一度選択してください。",
-        )
-        .into());
+        return Err(text(words::FOLDER_FILES_FILE_CHANGED_AFTER_PREVIEW_REFRESH).into());
     }
     Ok((file, before))
 }
@@ -653,14 +545,7 @@ pub(crate) fn stream_one(
     let mut copied = 0_u64;
     loop {
         let read = reader.read(&mut buffer).map_err(|_| {
-            StreamFailure::File(
-                tr(
-                    "没能读取文件内容。",
-                    "Couldn’t read the file content.",
-                    "ファイルの内容を読み込めませんでした。",
-                )
-                .into(),
-            )
+            StreamFailure::File(text(words::FOLDER_FILES_COULDNT_READ_FILE_CONTENT).into())
         })?;
         if read == 0 {
             break;
@@ -670,14 +555,7 @@ pub(crate) fn stream_one(
         copied += read as u64;
     }
     let after = file.metadata().map_err(|_| {
-        StreamFailure::File(
-            tr(
-                "没能确认读取后的文件状态。",
-                "Couldn’t verify the file after reading.",
-                "読み込み後のファイル状態を確認できませんでした。",
-            )
-            .into(),
-        )
+        StreamFailure::File(text(words::FOLDER_FILES_COULDNT_VERIFY_FILE_AFTER_READING).into())
     })?;
     if copied != before.len()
         || before.len() != after.len()
@@ -687,12 +565,7 @@ pub(crate) fn stream_one(
         || before.ctime_nsec() != after.ctime_nsec()
     {
         return Err(StreamFailure::File(
-            tr(
-                "文件在读取时发生了变化，刷新后再重新选择即可。",
-                "This file changed while being read. Refresh and select it again.",
-                "読み込み中にファイルが変更されました。更新してからもう一度選択してください。",
-            )
-            .into(),
+            text(words::FOLDER_FILES_FILE_CHANGED_WHILE_BEING_READ).into(),
         ));
     }
     Ok(())

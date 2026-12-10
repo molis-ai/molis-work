@@ -106,7 +106,7 @@ test("SYS-15-A2: outside, serial, read-only, undeclared and revoked calls cannot
   await assert.rejects(f.context.services!.agents!.run(input), { code: "actions.forbidden" });
   for (const action of [serial, query, denied]) await assert.rejects(f.invoke(input, action), { code: "actions.forbidden" });
   await assert.rejects(f.invoke({ ...input, role_id: "another-plugin-role" }), { code: "actions.forbidden" });
-  await assert.rejects(f.invoke(input, run, { permissions: ["storage:private"] }));
+  await assert.rejects(f.invoke(input, run, { permissions: ["storage:private"] }), { code: "actions.forbidden" });
   assert.equal(f.requests(), 0); assert.equal(f.count(), 0);
 });
 
@@ -121,7 +121,7 @@ for (const reason of ["cancel", "stop", "timeout"] as const) {
   test(`SYS-15-A3: ${reason} cancels the actual model request and cannot persist a late answer`, { timeout: 60_000 }, async t => {
     const f = await fixture(t, true), controller = new AbortController();
     const pending = f.invoke({ ...input, ...(reason === "timeout" ? { timeout_ms: 1500 } : {}) }, run, { signal: controller.signal });
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, { cancel: { message: "Original action cancelled" }, stop: { code: "actions.plugin_unavailable" }, timeout: { code: "actions.timeout" } }[reason]);
     await f.started;
     if (reason === "cancel") controller.abort(new Error("Original action cancelled"));
     if (reason === "stop") await f.platform.runtime.stop(f.installation().install_id);

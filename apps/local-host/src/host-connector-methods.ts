@@ -12,7 +12,7 @@ import { PLATFORM_OWNER, type RegisteredConnectionService } from "./integration-
 import { connectorLinks } from "./connectors/store.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { productMcpClientEligible } from "./connectors/mcp-transport.js";
-import { CONNECTOR_CLIS, cliAvailability } from "./connectors/cli.js";
+import { connectorCli, cliAvailability } from "./connectors/cli.js";
 import { connectorProductAuth, productApiLoginReady, productDeviceLoginReady } from "./connectors/oauth.js";
 
 function link(label: string, url: string): ConnectorSetupLink {
@@ -65,7 +65,7 @@ function projectMethods({ declaration, owner: declarer, word, guides }: Register
       oauth: { ...oauthMethodOption(oauth, word), ...(defaultOAuthCallbackPath(id) === OAUTH_CALLBACK ? {} : { callback_path: defaultOAuthCallbackPath(id) }),
         ...(defaultOAuthCallbackHost(id) ? { callback_host: defaultOAuthCallbackHost(id) } : {}),
         ...(device ? { device: { login_ready: productDeviceLoginReady(id) } } : {}) } };
-    if (kind === "cli" && CONNECTOR_CLIS[id]) return { kind, support: "in_app", links, note: t.text("workbench.connector-methods.cli-sign-in"), cli: cliAvailability(id) };
+    if (kind === "cli" && connectorCli(id)) return { kind, support: "in_app", links, note: t.text("workbench.connector-methods.cli-sign-in"), cli: cliAvailability(id) };
     if (kind === "mcp" && mcp) return mcpOption(id, links, guide.connected_note !== undefined ? word(guide.connected_note)
       : support === "in_app" ? word(guide.note) : "", mcp, owner);
     return { kind, support, links, note: word(guide.note) };

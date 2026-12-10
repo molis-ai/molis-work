@@ -187,7 +187,7 @@ export class IntegrationDeclarations {
     const word = connectorWords(pluginTextOwner(manifest), source?.reader ?? null, current);
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
-      const guides = source?.guides?.[declaration.service_id] ?? [];
+      const guides = source?.guides && Object.hasOwn(source.guides, declaration.service_id) ? source.guides[declaration.service_id]! : [];
       this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, word, guides });
     }
     for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid });

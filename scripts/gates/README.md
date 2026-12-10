@@ -66,11 +66,17 @@ shared with the rewrite tool `scripts/test-imports.mjs`; rules, limits and the f
 
 ## Refusal assertions (`test-assert-matchers.mjs`)
 
-F-TEST-03: a refusal test must check what was refused. Node treats the string second argument of `assert.throws(fn, "…")` and
-`assert.rejects(p, "…")` as a failure message only when nothing is thrown, and otherwise accepts any error, so such a test of a
-`C-01..C-12` refusal passes for the wrong reason. Every tracked `tests/**` file is read from the syntax tree; a two-argument
-call whose second argument is a string, a template, a string concatenation, `JSON.stringify(…)` or `undefined` fails. Three
-arguments (matcher plus message), an object, a `RegExp` or a function are fine. Tests:
+F-TEST-03: a refusal test must check what was refused. Two shapes accept any error, so a test of a `C-01..C-12` refusal written
+that way passes for the wrong reason (a `TypeError` from a typo, a missing fixture):
+
+1. One argument, `assert.throws(fn)` / `assert.rejects(p)`: nothing says which error is expected.
+2. A string second argument, `assert.throws(fn, "…")` / `assert.rejects(p, "…")`: Node treats it as a failure message only when
+   nothing is thrown. A template, a string concatenation, `JSON.stringify(…)` or `undefined` counts as a string.
+
+Every tracked `tests/**` file is read from the syntax tree; the receiver is `assert` / `strict` / `nodeAssert`, `t.assert`, or any
+name the file imports from `node:assert` (`import m_x_assert from "node:assert/strict"`, `import { rejects } from "node:assert"`).
+Pass the expected error as argument 2: prefer `{ code: "…" }` (codes are the public contract, message text is not), else an
+`Error` class, `{ name: "…" }`, a `RegExp` or a validation function; a message for the no-throw case goes in argument 3. Tests:
 `tests/health-gates-test-assert-matchers.test.ts`.
 
 ## Vendored packages (`vendored-provenance.mjs`)
@@ -105,7 +111,7 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | Module | Refuses | Tests |
 | --- | --- | --- |
 | `project-sqlite-driver.mjs` | Any code that opens `better-sqlite3`, including text handed to `node -e`, `eval`, `new Function`, `vm` or an eval worker. Two SQLite libraries on one file in one process drop each other's locks (S-46) | `tests/project-sqlite-driver-boundary.test.mjs` |
-| `platform-plugin-imports.mjs` | Platform code that imports a plugin package (PEQ-03, `specs/plugin-equal-standing/spec.md` §3); the remaining Host wiring is locked to its existing entry files | `tests/builtin-plugin-assembly-gate.test.ts`, `tests/goals-host-no-direct-reads.test.ts` |
+| `platform-plugin-imports.mjs` | Platform code that imports a plugin package (PEQ-03, `specs/plugin-equal-standing/spec.md` §3); the remaining Host wiring is locked to its existing entry files | `tests/builtin-plugin-assembly-gate.test.ts` |
 | `plugin-builtin-imports.mjs` | `child_process` in `plugins/native/{git,coding,diff}`; `fs`, `fs/promises` and `module` in `plugins/native/git` (with or without `node:`), via `import`, `export … from`, `import()`, `require`, `process.getBuiltinModule`, or a computed specifier. Processes go through the platform's restricted execution service, files through private storage, `scratch()` and reviewed writes (109-2) | `tests/plugin-builtin-imports-boundary.test.mjs` |
 | `plugin-package-integrity.mjs` | A plugin under `plugins/` or `examples/` that ships a `manifest.json` that does not parse, has no UUID `plugin_uuid`, no `entrypoints`, is missing from `package.json` `files`, or disagrees with the `plugin_uuid` literal in `src/index.ts` | `tests/package-boundary-must-contain.test.mjs` |
 | `action-contract-cycle.mjs` | The public action contract inside a static runtime import cycle (AC-07) | `tests/package-boundary-must-contain.test.mjs` |

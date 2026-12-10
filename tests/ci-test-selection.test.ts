@@ -12,7 +12,7 @@ const decideJob = rawDecideJob as (input: { job: string; list: unknown; affected
 const decideNative = rawDecideNative as (input: { affected?: unknown; failure?: string; root?: string; base?: string; ciYmlBase?: string; ciYmlHead?: string }) => ReturnType<typeof rawDecideNative>;
 import { decideChecks as rawDecideChecks } from "../scripts/ci-check-selection.mjs";
 const decideChecks = rawDecideChecks as (input: { affected?: unknown; failure?: string }) => ReturnType<typeof rawDecideChecks>;
-import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, stepScript, workflow } from "./fixtures/ci-workflow.js";
+import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, workflow } from "./fixtures/ci-workflow.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const directories: string[] = [];
@@ -210,10 +210,10 @@ test("CIP-12 end to end: a single changed gate test reaches the runner as a JSON
   assert.equal(outputs.gate_rules_mode, "some", text);
   assert.deepEqual(JSON.parse(outputs.gate_rule_files!), ["tests/ci-install.test.ts"]);
   assert.equal(outputs.documentation_mode, "code");
-  assert.deepEqual([outputs.macos_mode, outputs.macos_shards, outputs.macos_files], ["none", "[1]", ""], "a code PR can miss the Mac list");
+  assert.equal(outputs.macos_mode, undefined, "dead PR macOS selection outputs are not emitted (tests-05)");
 });
 
-test("RAC-1763 CIP-18 end to end: ordinary docs skip all three jobs, a plugin selects its own files, and security changes or faults run whole", () => {
+test("RAC-1763 CIP-18 end to end: ordinary docs skip runtime jobs, a plugin selects its own files, and security changes or faults run whole", () => {
   const { root, put, commit } = scratch();
   put("docs/guide.md", "# Guide\n\nMore words.\n");
   commit("docs");
@@ -223,7 +223,7 @@ test("RAC-1763 CIP-18 end to end: ordinary docs skip all three jobs, a plugin se
   assert.equal(docs.code, 0, docs.text);
   assert.deepEqual(docs.outputs, {
     security_mode: "none", security_shards: "[1]", security_files: "", product_mode: "none", product_shards: "[1]", product_only: "",
-    macos_mode: "none", macos_shards: "[1]", macos_files: "", native_mode: "none", documentation_mode: "only",
+    native_mode: "none", documentation_mode: "only",
     gate_rules_mode: "none", gate_rule_files: "", shell_mode: "none", account_login_mode: "none",
   }, docs.text);
 
@@ -235,10 +235,6 @@ test("RAC-1763 CIP-18 end to end: ordinary docs skip all three jobs, a plugin se
   assert.equal(demo.outputs.security_files, "tests/demo-guard.test.ts");
   assert.equal(demo.outputs.product_mode, "some");
   assert.equal(demo.outputs.product_only, "^(?:tests/demo-flow\\.test\\.ts)$");
-  assert.equal(demo.outputs.macos_mode, "some", demo.text);
-  assert.equal(demo.outputs.macos_files, "tests/demo-guard.test.ts tests/demo-native.test.ts tests/demo-window.test.mjs", "explicit and discovered Mac tests, with the Linux-only flow left out");
-  assert.equal(demo.outputs.macos_shards, "[1,2]", "three four-minute files exceed six minutes on one two-worker Mac");
-  assert.match(demo.text, /### Security invariants \(macOS\): some, 2 runners/);
   assert.equal(demo.outputs.native_mode, "none", "a plugin's TypeScript is not read by the Rust and Swift checks");
   assert.match(demo.text, /### Security invariants: some, 1 runner/);
 
@@ -247,19 +243,17 @@ test("RAC-1763 CIP-18 end to end: ordinary docs skip all three jobs, a plugin se
   const invariant = select(root);
   assert.equal(invariant.outputs.security_mode, "whole", invariant.text);
   assert.equal(invariant.outputs.security_shards, "[1,2,3,4,5]");
-  assert.deepEqual([invariant.outputs.macos_mode, invariant.outputs.macos_shards, invariant.outputs.macos_files], ["whole", "[1,2]", ""], invariant.text);
   assert.equal(invariant.outputs.product_mode, "none", "the invariant test is not in the product list");
 
   put("docs/system/security-invariants/S-example.md", "# An invariant record\n");
   commit("edit only a protected invariant record");
   const protectedDoc = select(root);
-  assert.deepEqual([protectedDoc.outputs.documentation_mode, protectedDoc.outputs.macos_mode, protectedDoc.outputs.macos_shards], ["code", "whole", "[1,2]"], protectedDoc.text);
+  assert.equal(protectedDoc.outputs.documentation_mode, "code", protectedDoc.text);
 
   const broken = select(root, "no-such-ref");
   assert.equal(broken.code, 0, broken.text);
   assert.equal(broken.outputs.security_mode, "whole");
   assert.equal(broken.outputs.product_mode, "whole");
-  assert.deepEqual([broken.outputs.macos_mode, broken.outputs.macos_shards, broken.outputs.macos_files], ["whole", "[1,2]", ""]);
   assert.equal(broken.outputs.native_mode, "whole", "a selection that failed runs the macOS checks");
   assert.match(broken.text, /affected-tests failed/);
 
@@ -267,7 +261,7 @@ test("RAC-1763 CIP-18 end to end: ordinary docs skip all three jobs, a plugin se
   commit("a list that breaks its rules");
   const badList = select(root);
   assert.equal(badList.code, 0, badList.text);
-  assert.deepEqual([badList.outputs.security_mode, badList.outputs.product_mode, badList.outputs.macos_mode], ["whole", "whole", "whole"], badList.text);
+  assert.deepEqual([badList.outputs.security_mode, badList.outputs.product_mode], ["whole", "whole"], badList.text);
   assert.match(badList.text, /the job lists could not be read/);
   assert.equal(badList.outputs.native_mode, "none", "the native decision reads no test list: an unreadable one does not make it run");
 
@@ -307,7 +301,7 @@ test("RAC-1763 end to end: a summary that cannot be written fails nothing, and a
   put("scripts/affected-tests.mjs", `console.log(JSON.stringify({ tests: [{ file: "tests/demo-guard.test.ts" }, { file: "tests/demo-flow.test.ts" }], full: [], changes: [{ path: "plugins/native/demo/src/thing.ts" }] }));\n`);
   const partial = select(root);
   assert.equal(partial.code, 0, partial.text);
-  assert.deepEqual([partial.outputs.security_mode, partial.outputs.product_mode, partial.outputs.macos_mode], ["whole", "whole", "whole"], partial.text);
+  assert.deepEqual([partial.outputs.security_mode, partial.outputs.product_mode], ["whole", "whole"], partial.text);
   assert.match(partial.text, /answered without uncovered/);
   // What this scratch repository needs copied for the selection to run at all is a trigger of both jobs.
   for (const item of SCRIPTS) for (const job of ["security", "product", "macos"] as const) {
@@ -345,8 +339,10 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   assert.match(security, /--no-sandbox/, "security-invariants wraps Linux Chrome with --no-sandbox");
   assert.match(security, /--fail-on-all-skipped/, "security-invariants selected-files path enforces --fail-on-all-skipped");
   assert.match(readFileSync(path.join(repoRoot, "package.json"), "utf8"), /"test:security":\s*"node scripts\/run-tests\.mjs --fail-on-all-skipped /, "test:security enforces --fail-on-all-skipped");
-  // Decision 44 (2026-11-14): a security file that fails is run once more and a pass on the retry is listed as flaky, as in the full suite.
-  assert.equal(security.match(/--retries 1\b/g)?.length, 2, "both the selected files and the whole test:security list retry a failed file once");
+  // Decision 88 / D15 ③ (2026-12-08) covers `security-invariants-*` files only: the job keeps one retry for its other files,
+  // and scripts/run-tests/pool.mjs refuses any retry to the security-invariant files (tests/run-tests-pool.test.ts).
+  assert.match(security, /--skip-macos-only --fail-on-all-skipped --retries 1 "\$\{files\[@\]\}"/);
+  assert.match(security, /pnpm test:security [^\n]*--retries 1\n/);
   const product = jobBlock("product-subset");
   assert.match(product, /set --\n\s+if \[ -n "\$ONLY" \]; then set -- --only "\$ONLY"; fi\n\s+exec node scripts\/ci-product-subset\.mjs --expect-platform linux "\$@" /, "--only only when files were chosen");
   // Evaluate the actual if/matrix/list expressions. Stale outputs from a failed selector, empty/unknown modes and
@@ -406,7 +402,6 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   for (const [name, key, env, files] of [
     ["security-invariants", "security", "SELECTED", "security_files"],
     ["product-subset", "product", "ONLY", "product_only"],
-    ["security-invariants-macos", "macos", "SELECTED", "macos_files"],
   ] as const) {
     const job = jobBlock(name);
     const expression = (pattern: RegExp) => { const found = pattern.exec(job)?.[1]; assert.ok(found, `${name}: ${pattern}`); return found; };
@@ -428,23 +423,24 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   assert.ok(blockingTestRuns().some((words) => words.includes("tests/ci-test-selection.test.ts")), "a blocking job runs this file");
 });
 
-test("CIP-18 the macOS step passes selected files literally or runs each whole shard with --with-macos-cases", () => {
+test("CIP-18 D15 tests-05 the macOS security job runs both full shards with one retry for files other than security-invariants-*, enforces --fail-on-all-skipped, and opens a nightly issue on failure", () => {
   const macos = jobBlock("security-invariants-macos");
   assert.doesNotMatch(macos, /^    continue-on-error:/m);
   assert.match(macos, /^      MOLIS_WORK_TEST_JOBS: 2$/m);
+  assert.match(macos, /^        shard: \[1, 2\]$/m, "dead PR matrix branch is removed (tests-05)");
+  assert.doesNotMatch(macos, /SELECTED:/, "dead PR SELECTED branch is removed (tests-05)");
+  assert.match(macos, /pnpm test:security:macos [^\n]*--retries 1 /, "macOS security job keeps one retry for its non-security-invariant files");
+  assert.match(readFileSync(path.join(repoRoot, "package.json"), "utf8"), /"test:security:macos":\s*"node scripts\/run-tests\.mjs --fail-on-all-skipped /, "test:security:macos enforces --fail-on-all-skipped (tests-05)");
   const step = macos.split("\n      - ").find(item => item.startsWith("name: Security invariants (macOS)"));
   assert.ok(step);
-  const run = (selected: string, shard: number, total: number) => {
-    const script = stepScript(step).replaceAll("${{ matrix.shard }}", String(shard)).replaceAll("${{ strategy.job-total }}", String(total));
-    // Record the two commands' argument vectors while executing the workflow's actual branching and quoting.
-    const capture = `node() { printf '%s\\n' node "$@"; }\npnpm() { printf '%s\\n' pnpm "$@"; }\n`;
-    return execFileSync("bash", ["-e", "-c", capture + script], { env: { ...process.env, SELECTED: selected }, encoding: "utf8" }).trimEnd().split("\n");
-  };
-  const selected = ["tests/a.test.ts", "tests/b.test.mjs"];
-  assert.deepEqual(run(selected.join(" "), 1, 1), ["node", "scripts/run-tests.mjs", "--shard", "1/1", "--retries", "1", ...selected]);
-  for (const shard of [1, 2]) {
-    assert.deepEqual(run("", shard, 2), ["pnpm", "test:security:macos", "--with-macos-cases", "--retries", "1", "--shard", `${shard}/2`]);
-  }
+  assert.match(step, /pnpm test:security:macos --with-macos-cases --retries 1 --shard \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/);
+
+  const report = jobBlock("nightly-security-report");
+  assert.match(report, /^    needs: \[security-invariants-macos\]$/m);
+  assert.match(report, /github\.event_name == 'schedule'/);
+  assert.match(report, /issues: write/);
+  assert.match(report, /gh issue create/);
+  assert.match(report, /gh issue close/);
 });
 
 /**
@@ -459,8 +455,7 @@ function evaluate(expression: string, scope: { event: string; result: string; ou
 
 test("RAC-1765 ci.yml: every output the script writes is passed on by the job, and the jobs read only those", () => {
   const security = decideJob({ job: "security", list: LIST, affected: null });
-  const macos = decideJob({ job: "macos", list: LIST, affected: null });
-  const written = outputLines({ security, product: security, macos, native: decideNative({ affected: null }), ...decideChecks({ affected: null }) }).map((line: string) => line.split("=")[0]).sort();
+  const written = outputLines({ security, product: security, native: decideNative({ affected: null }), ...decideChecks({ affected: null }) }).map((line: string) => line.split("=")[0]).sort();
   const selection = jobBlock("test-selection");
   const passed = [...selection.matchAll(/^      ([a-z_]+): \$\{\{ steps\.select\.outputs\.([a-z_]+) \}\}$/gm)].map((match) => { assert.equal(match[1], match[2]); return match[1]!; }).sort();
   assert.deepEqual(passed, written);

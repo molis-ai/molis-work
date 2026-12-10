@@ -72,23 +72,23 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   assert.equal(settled.risk.title, "Remote choice");
 
   const remote = structuredClone(conflict.remote) as { value: { item: { project_id?: string; status: string; title: string }; events: unknown[] } };
-  const receive = (value: unknown, revision: number) => b.withReplica(replica => {
+  const receive = (value: unknown, revision: number, expected: Parameters<typeof assert.throws>[1]) => b.withReplica(replica => {
     replica.receive({ ...initial, value, base: 3, operationId: `bad-${revision}`, revision });
     const refused = replica.inspectConflict!(initial.key);
     assert.ok(refused);
-    assert.throws(() => replica.resolve(initial.key, "remote", refused.revision, refused.state));
+    assert.throws(() => replica.resolve(initial.key, "remote", refused.revision, refused.state), expected);
   });
   // The partition comes from the library the row lands in; an item that names one carries a column the wire format does not have.
   const wrongProject = structuredClone(remote);
   wrongProject.value.item.project_id = source.project(1).project_id;
-  receive(wrongProject, 4);
+  receive(wrongProject, 4, { code: "risk.invalid" });
   const badField = structuredClone(remote);
   badField.value.item.status = "running";
-  receive(badField, 5);
+  receive(badField, 5, { code: "risk.invalid" });
   const duplicateEvent = structuredClone(remote);
   duplicateEvent.value.item.title = "This update must roll back";
   duplicateEvent.value.events.push(duplicateEvent.value.events[0]);
-  receive(duplicateEvent, 6);
+  receive(duplicateEvent, 6, { code: "ERR_SQLITE_ERROR", message: /UNIQUE constraint failed: risk_events\.event_id/ });
   assert.deepEqual(await call(target, riskActions.get, fields), settled, "failed writes preserve the item and history");
   assert.equal(b.withReplica(replica => replica.counts()).pending, 0, "the rolled-back write never queues a change");
   assert.equal(await code(call(target, riskActions.get, { risk_id: made.risk_id }, 1)), "risk.not_found");
@@ -558,6 +558,13 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
   assert.equal(closed.review_left, undefined);
   assert.deepEqual(deletedIds, [first.review.task_id, second.review.task_id], "closing a risk invokes schedule.tasks.delete@1");
   assert.equal(tasks.size, 0);
+
+  // Decision 91: the review task carries the risk's whole title, however long.
+  const longTitle = "依赖 🟢 a*b_c ".repeat(40) + "末尾";
+  const { risk: long } = await harness.boundActions.invoke(riskActions.create, { title: longTitle, statement: "说明", impact: "low", likelihood: "low" }) as { risk: RiskRecord };
+  const third = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: long.risk_id, at }) as { review: RiskReview };
+  assert.equal(tasks.get(third.review.task_id)?.title, long.title);
+  assert.ok([...long.title].length > 80);
 });
 
 test("RISK-07 C-08 risk.status.set declares destructive so non-human callers cannot close risks or delete Schedule reviews without approval", { timeout: 60_000 }, async t => {

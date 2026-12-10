@@ -97,7 +97,7 @@ test("RAC-1014 113 P 0a PW-4 PW-6: Home's dock judgment is reachable by a plugin
   await assert.rejects(plain.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })), { code: "actions.binding_invalid" });
   // Without the scene's model permission (refused in UPS per 113 P3 / P1-06 scope_default), the model is never asked.
   await f.refuseService("nobody", "model:invoke");
-  await assert.rejects(nobody.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })));
+  await assert.rejects(nobody.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })), { code: "actions.plugin_permission" });
   assert.equal(f.judged(), 0, "the model is never asked when model:invoke is refused");
   // The default rule covers Inbox entries; a Feed item is not its subject.
   await assert.rejects(judge.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [{ kind: "feed_item", id: f.item.item_id }] })), { code: "actions.subject_incompatible" });

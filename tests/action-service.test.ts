@@ -10,7 +10,9 @@ import { ACTION_USAGE_SCHEMA, ActionError, type ActionCallContext, type ActionDe
   type ActionSceneDefinition, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_MANAGE_LINK_SCHEMA } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
@@ -459,8 +461,12 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
       }, consume: (_caller, _input, result) => result,
     }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: context.project_id! } });
-  const installed = runtime.install({ definition: plugin, deployment: "local", grants: [] }).install;
+  // What the plugin may use is the person's switch in the permission service (perm-11b): both permissions start off there.
+  const permissions = testPermissionService(), pluginId = plugin.manifest.plugin_uuid;
+  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: context.project_id! },
+    servicePermits: servicePermission(() => permissions, context.project_id) });
+  for (const permission of ["notes:write", "notes:activate"]) await setServiceSwitch(permissions, pluginId, context.project_id, permission, false);
+  const installed = runtime.install({ definition: plugin, deployment: "local" }).install;
   await runtime.start(installed.install_id);
   try {
     const fn = { ...judgment, provider_id: provider.provider_id };
@@ -469,7 +475,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     assert.equal(target.availability.available, false, "the caller's permission is not a plugin installation grant");
     const value = { ...binding, binding_id: target.binding_id, function: fn, title: "forged title", href: "/forged" };
     await assert.rejects(service.bind(context, value, { provider_id: target.provider_id, expected_revision: null }), { code: "actions.plugin_permission" });
-    await setInstallGrant(runtime, installed.install_id, "notes:write", true);
+    await setServiceSwitch(permissions, pluginId, context.project_id, "notes:write", true);
     target = (await service.targets(context, fn))[0]!;
     assert.equal(target.availability.available, true);
     assert.equal((await service.targets({ ...context, permissions: [] }, fn))[0]!.availability.available, false);
@@ -484,7 +490,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     assert.notEqual(current()?.revision, beforeStale);
     needsActivation = true;
     const activationCaller = { ...context, permissions: [...context.permissions, "notes:activate"] };
-    await setInstallGrant(runtime, installed.install_id, "notes:activate", true);
+    await setServiceSwitch(permissions, pluginId, context.project_id, "notes:activate", true);
     await assert.rejects(service.bind(activationCaller, value, { provider_id: target.provider_id, expected_revision: current()!.revision!, before_write: () => {
       repository.save({ ...runtime.get(installed.install_id), grants: ["notes:write"] });
     } }), { code: "actions.plugin_permission" });

@@ -19,7 +19,7 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { PLACEMENT_LEDGER_ACCESS, PlacementService } from "@molis-ai/molis-work-service-placement";
@@ -133,6 +133,7 @@ function ledgerDatabase(db: DatabaseSync): ContextLedgerDatabase {
 /** The placement service over a Todo-only action client, with an in-memory ledger. */
 function placementOver(t: { after(fn: () => void): void }, client: ActionClient, language: "zh" | "en" = "zh"): PlacementService {
   const db = new DatabaseSync(":memory:");
+  createContextLedgerSchema(ledgerDatabase(db));
   t.after(() => db.close());
   const titles = new Map<string, string>();
   return new PlacementService({

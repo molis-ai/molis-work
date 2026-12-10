@@ -8,6 +8,7 @@ import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 
 const target: ActionDefinition = { capability_id: "dependency.write", operation: "command", action: {
   title: "Write", description: "Write after checking current authority", kind: "operation", effect: "local_write", scope: "project", audiences: ["plugin"], permissions: ["dependency:write"],
@@ -62,6 +63,8 @@ async function fixture(t: TestContext, plugins: readonly ReturnType<typeof depen
           mode === "query" ? plugin.read : plugin.command, {});
       },
       stop: () => platform.runtime.stop(install!.install_id),
+      /** The person switching every permission it declares off in the permission service (perm-11b). */
+      revokeAll: () => switchServicesTo(home.host.permissions!.service, plugin.id, project.project_id, install!.grants, []),
     };
   };
   return { ...home, space, running, stored: () => stored, caller: () => last!, hold: (value: typeof hold) => { hold = value; } };
@@ -95,8 +98,8 @@ test("SYS-15-D1 PW-6 PW-4 S-15: dynamic dependencies use the real installation, 
   await assert.rejects(limited.invoke(directory => directory.invoke(target, { text: "denied" })), { code: "actions.plugin_permission" });
   assert.equal(f.stored(), "in space");
   assert.equal(await source.invoke(directory => directory.invoke(target, { text: "kept" })), "kept", "the deny names one plugin only");
-  await assert.rejects(source.invoke(directory => directory.invoke(userOnly, { text: "forbidden" })));
-  await assert.rejects(source.invoke(directory => directory.invoke({ ...target, capability_id: "missing.target" }, { text: "forbidden" })));
+  await assert.rejects(source.invoke(directory => directory.invoke(userOnly, { text: "forbidden" })), { code: "actions.dependency_missing" });
+  await assert.rejects(source.invoke(directory => directory.invoke({ ...target, capability_id: "missing.target" }, { text: "forbidden" })), { code: "actions.dependency_missing" });
   assert.equal(f.stored(), "kept");
 });
 
@@ -109,7 +112,7 @@ test("SYS-15-D2: outside, undeclared, foreign installation/project, query writes
   const foreign = await f.running(plugins[0]!, elsewhere); foreign.borrow(a.directory!);
   await assert.rejects(foreign.invoke(directory => directory.discover()), { code: "actions.forbidden" });
   await a.invoke(async directory => { assert.ok((await directory.discover()).some(view => view.capability_id === target.capability_id)); }, "query");
-  await assert.rejects(a.invoke(directory => directory.invoke(target, { text: "query write" }), "query"));
+  await assert.rejects(a.invoke(directory => directory.invoke(target, { text: "query write" }), "query"), { code: "actions.dependency_missing" });
   // BL-411: once stopped, the refusal throws nothing outside every call: the call never answers.
   await a.stop(); assert.equal(await within(a.directory!.discover()), PENDING);
   assert.equal(f.stored(), "");
@@ -121,9 +124,9 @@ for (const reason of ["cancel", "stop", "revoke"] as const) test("SYS-15-D2: " +
   const plugin = dependent("source"), f = await fixture(t, [plugin]), source = await f.running(plugin, await f.space("Plugin dependencies"));
   f.hold({ entered: () => entered.resolve(), release: released.promise });
   const pending = source.invoke(directory => directory.invoke(target, { text: "late" }), "command", { signal: controller.signal });
-  const rejected = assert.rejects(pending); await entered.promise;
+  const rejected = assert.rejects(pending, reason === "cancel" ? { name: "AbortError" } : { code: "actions.plugin_unavailable" }); await entered.promise;
   if (reason === "cancel") controller.abort();
   else if (reason === "stop") await source.stop();
-  else { await source.stop(); source.platform.runtime.grant(source.install.install_id, []); }
+  else { await source.stop(); await source.revokeAll(); }
   released.resolve(); await rejected; assert.equal(f.stored(), "");
 });

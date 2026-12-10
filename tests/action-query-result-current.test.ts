@@ -91,9 +91,9 @@ test("A4-K subject capture rejects mismatched controls, Promise readers and forg
   try {
     await assert.rejects(f.service.invoke({ ...caller, subject_state_capture: { ...capture, reader: { ...capture.reader, provider_id: "" } } }, f.exact(f.state), { subject_id: "one" }), { code: "actions.subject_mismatch" });
     assert.equal(handled, 0);
-    for (const value of ["promise", "mismatch"]) {
+    for (const [value, code] of [["promise", "actions.async_required"], ["mismatch", "actions.subject_mismatch"]]) {
       mode = value;
-      await assert.rejects(f.service.invoke({ ...caller, subject_state_capture: capture }, f.exact(f.state), { subject_id: "one" }));
+      await assert.rejects(f.service.invoke({ ...caller, subject_state_capture: capture }, f.exact(f.state), { subject_id: "one" }), { code });
       assert.equal(accepted, 0, value + " cannot hand out an owner control");
     }
     // W1-b: output objects are open, so a field the owner adds to its JSON passes through as data. It forges nothing: the control handed out

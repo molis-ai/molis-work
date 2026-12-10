@@ -437,7 +437,7 @@ test("P1-02 C-09 UPS revocation synchronously aborts control.signal inside servi
   assert.equal(abortEvents, 1, "abort listener fired synchronously upon UPS revocation");
   assert.equal(activeListeners, 0, "revocation releases UPS onRevoked listener");
   hold.resolve();
-  await assert.rejects(lastHandle!.result);
+  await assert.rejects(lastHandle!.result, { code: "mcp.permission_revoked" });
 
   // 2. Normal completion disposes the retained authority and leaks zero onRevoked listeners.
   await person.switch(client.actor_id, "a", true);

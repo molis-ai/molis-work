@@ -91,7 +91,7 @@ test("变更集默认没有落盘：批准与写入是两件事", () => {
     applied: false,
     coverage: "text-reviews",
     origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" },
-    files: [{ path: "apps/local-host/src/connect.ts", kind: "modified", added_lines: 12, removed_lines: 3, diff: "",
+    files: [{ path: "apps/local-host/src/connect.ts", kind: "modified", added_lines: 12, removed_lines: 3,
       review: { review_id: "v", before_text: "a\n", after_text: "b\n", decision: "approved", execution: "applied" } }],
   };
   assert.equal(changeset.applied, false);

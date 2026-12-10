@@ -27,7 +27,7 @@
     "feed.information-plan.connect-text-model": "プランを作成するには、先に「設定 › モデル」でテキストモデルを接続してください。",
     "feed.information-plan.no-runnable-action": "この案には、そのまま実行できる操作がありません。内容を参考に自分で進めるか、言い方を変えて試してください。",
     "feed.information-plan.prompt-required": "何を絞り込みたいか、または整理したいかを1〜2文で入力してください。",
-    "feed.information-plan.rule-ready": "ルール案の準備ができました。実行すると下書きを作成して試運転を行います。結果を確認してから有効化を決められます。",
+    "feed.information-plan.rule-ready": "ルール案の準備ができました。確認すると保存した時点で有効になり、今後の新着記事にだけ適用されます。先にサンプル記事で試すこともでき、あとからいつでも変更・削除できます。",
     "feed.information-plan.writing-ready": "執筆要件の準備ができました。選んだ資料を確認して「生成」を押すと文書が保存されます。",
     "feed.rule-authoring.collect-source-content-first": "先にソースの内容を取得してください",
     "feed.rule-authoring.describe-messages-want-capture-first": "まず収集したいメッセージの条件を入力してください。",

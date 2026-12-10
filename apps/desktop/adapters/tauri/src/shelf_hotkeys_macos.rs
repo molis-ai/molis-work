@@ -1,7 +1,7 @@
 //! Carbon global hotkeys for Shelf: toggle, capture front page, admit front files.
 
 use crate::drop_wheel_macos;
-use crate::native_language::{tr, ShelfNoticeCode};
+use crate::native_language::{text, words, ShelfNoticeCode};
 use crate::shelf_hotkeys::{
     self, capture_decision, capture_failure, capture_hotkey_notice, classify_front, decide_front,
     document_title, html_to_markdown, no_browser_hotkey_notice, paths_from_text, website_markdown,
@@ -116,22 +116,11 @@ struct Host {
 static HOST: AtomicPtr<Host> = AtomicPtr::new(ptr::null_mut());
 
 pub fn install(app: &AppHandle) -> Result<(), String> {
-    let _ = MainThreadMarker::new().ok_or_else(|| {
-        tr(
-            "Shelf 快捷键需要在主线程注册。",
-            "Shelf shortcuts must be registered on the main thread.",
-            "Shelf のショートカットはメインスレッドで登録する必要があります。",
-        )
-        .to_string()
-    })?;
+    let _ = MainThreadMarker::new()
+        .ok_or_else(|| text(words::SHELF_SHELF_SHORTCUTS_MUST_REGISTERED_ON).to_string())?;
     let target = unsafe { GetApplicationEventTarget() };
     if target.is_null() {
-        return Err(tr(
-            "暂时无法注册全局快捷键。",
-            "Couldn’t register global shortcuts right now.",
-            "現在グローバルショートカットを登録できません。",
-        )
-        .into());
+        return Err(text(words::SHELF_COULDNT_REGISTER_GLOBAL_SHORTCUTS_RIGHT).into());
     }
     let host = Box::leak(Box::new(Host {
         app: app.clone(),
@@ -149,12 +138,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         unsafe { InstallEventHandler(target, hotkey_handler, 1, &spec, user, &mut host.handler) };
     if status != 0 {
         eprintln!("InstallEventHandler failed with status {status}");
-        return Err(tr(
-            "暂时无法注册全局快捷键。",
-            "Couldn’t register global shortcuts right now.",
-            "現在グローバルショートカットを登録できません。",
-        )
-        .into());
+        return Err(text(words::SHELF_COULDNT_REGISTER_GLOBAL_SHORTCUTS_RIGHT).into());
     }
     let (toggle, capture, files) = shelf_hotkeys::default_chords();
     reregister(host, toggle, capture, files)?;
@@ -186,22 +170,10 @@ fn register_chord(
 }
 
 pub fn apply(toggle: HotKeyChord, capture: HotKeyChord, files: HotKeyChord) -> Result<(), String> {
-    let _ = MainThreadMarker::new().ok_or_else(|| {
-        tr(
-            "Shelf 快捷键需要在主线程更新。",
-            "Shelf shortcuts must be updated on the main thread.",
-            "Shelf のショートカットはメインスレッドで更新する必要があります。",
-        )
-        .to_string()
-    })?;
-    let host = host_mut().ok_or_else(|| {
-        tr(
-            "全局快捷键还没初始化完成，请稍后再试。",
-            "Global shortcuts aren’t initialized yet. Please try again in a moment.",
-            "グローバルショートカットがまだ初期化されていません。少し待ってからもう一度お試しください。",
-        )
-        .to_string()
-    })?;
+    let _ = MainThreadMarker::new()
+        .ok_or_else(|| text(words::SHELF_SHELF_SHORTCUTS_MUST_UPDATED_ON).to_string())?;
+    let host = host_mut()
+        .ok_or_else(|| text(words::SHELF_GLOBAL_SHORTCUTS_ARENT_INITIALIZED_YET).to_string())?;
     reregister(host, toggle, capture, files)
 }
 
@@ -212,12 +184,7 @@ fn reregister(
     files: HotKeyChord,
 ) -> Result<(), String> {
     if !toggle.has_modifier() || !capture.has_modifier() || !files.has_modifier() {
-        return Err(tr(
-            "全局快捷键需要包含 ⌃、⌥、⇧ 或 ⌘。",
-            "Global shortcuts must include ⌃, ⌥, ⇧, or ⌘.",
-            "グローバルショートカットには ⌃、⌥、⇧、または ⌘ を含めてください。",
-        )
-        .into());
+        return Err(text(words::APP_GLOBAL_SHORTCUTS_MUST_INCLUDE_OR).into());
     }
     unsafe {
         if !host.toggle_ref.is_null() {
@@ -235,12 +202,7 @@ fn reregister(
     }
     let target = unsafe { GetApplicationEventTarget() };
     if target.is_null() {
-        return Err(tr(
-            "暂时无法注册全局快捷键。",
-            "Couldn’t register global shortcuts right now.",
-            "現在グローバルショートカットを登録できません。",
-        )
-        .into());
+        return Err(text(words::SHELF_COULDNT_REGISTER_GLOBAL_SHORTCUTS_RIGHT).into());
     }
     let toggle_reg = register_chord(target, toggle, 0x4D4C5331, HOTKEY_TOGGLE);
     let capture_reg = register_chord(target, capture, 0x4D4C5332, HOTKEY_CAPTURE);
@@ -350,11 +312,7 @@ fn start_io(
     if IO_RUNNING.swap(true, Ordering::AcqRel) {
         let code = ShelfNoticeCode::key("busy");
         notice_coded(
-            tr(
-                "正在收取上一项内容，稍后再试一次。",
-                "Still saving the previous item. Try again in a moment.",
-                "前の項目を取り込み中です。少し待ってからもう一度お試しください。",
-            ),
+            text(words::SHELF_STILL_SAVING_PREVIOUS_ITEM_TRY),
             Some(&code),
         );
         return;

@@ -8,9 +8,9 @@ export const FUNCTIONS_STYLES = `
   }
   .functions-steps { display: flex; flex: none; gap: 8px; padding: 16px 24px; border-bottom: 1px solid var(--line); }
   .functions-steps button { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
-  .functions-steps button span { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .functions-steps .functions-step-number { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 12px; font-variant-numeric: tabular-nums; }
   .functions-steps button[aria-current] { background: var(--nav-active); color: var(--ink); }
-  .functions-steps button[aria-current] span { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .functions-steps button[aria-current] .functions-step-number { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   .functions-steps button:hover { color: var(--ink); background: var(--nav-hover); }
   .functions-columns { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   .functions-col { max-width: 800px; margin: 0 auto; min-width: 0; display: flex; flex-direction: column; gap: 24px; padding: 32px 32px 32px; animation: craft-rise var(--dur-move) var(--ease-quint); }
@@ -166,8 +166,12 @@ export const FUNCTIONS_STYLES = `
   }
   @media (max-width: 760px) {
     .functions-steps { gap: 4px; padding: 12px 12px; }
-    .functions-steps button { flex: 1; justify-content: center; gap: 6px; padding: 8px 4px; min-height: 44px; font-size: 12px; }
-    .functions-steps button span { width: 19px; height: 19px; }
+    /* Narrow: the current step keeps its name on one line and takes the room; the others keep only their number, the name still read out. */
+    .functions-steps button { flex: none; justify-content: center; gap: 6px; padding: 8px 12px; min-width: 44px; min-height: 44px; font-size: 12px; }
+    .functions-steps button[aria-current] { flex: 1; min-width: 0; justify-content: flex-start; }
+    .functions-steps .functions-step-number { width: 19px; height: 19px; }
+    .functions-steps .functions-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .functions-steps button:not([aria-current]) .functions-step-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
     .functions-col { padding: 24px 16px; gap: 24px; }
     .functions-section-heading h2 { font-size: 20px; }
     .functions-editor-footer { padding: 12px 16px; align-items: stretch; flex-direction: column; gap: 8px; }

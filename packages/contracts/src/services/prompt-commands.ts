@@ -28,7 +28,7 @@ interface PromptCommandPlace {
   readonly path: string;
 }
 export interface PromptCommand extends PromptCommandPlace {
-  /** The front matter's `description`, else the first line of the text, shortened. */
+  /** The front matter's `description`, else the first line of the text, as written (a menu shortens it only where it draws it). */
   readonly description: string;
   /** The front matter's `argument-hint`; null when the text names no `$ARGUMENTS` and gives no hint. */
   readonly argument_hint: string | null;
@@ -44,7 +44,7 @@ const text = (maxLength: number) => ({ type: "string", maxLength });
 const place = { name: text(PROMPT_COMMAND_LIMITS.name), location: { enum: [...PROMPT_COMMAND_LOCATIONS] }, path: text(400) };
 const commandFile = { oneOf: [
   { type: "object", required: ["name", "location", "path", "description", "argument_hint", "takes_arguments", "text"],
-    properties: { ...place, description: text(400), argument_hint: { type: ["string", "null"], maxLength: 200 }, takes_arguments: { type: "boolean" }, text: text(PROMPT_COMMAND_LIMITS.bytes) } },
+    properties: { ...place, description: text(PROMPT_COMMAND_LIMITS.bytes), argument_hint: { type: ["string", "null"], maxLength: PROMPT_COMMAND_LIMITS.bytes }, takes_arguments: { type: "boolean" }, text: text(PROMPT_COMMAND_LIMITS.bytes) } },
   { type: "object", required: ["name", "location", "path", "unreadable"],
     properties: { ...place, unreadable: { enum: ["front-matter", "too-large", "not-text", "link", "unreadable"] } } },
 ] };

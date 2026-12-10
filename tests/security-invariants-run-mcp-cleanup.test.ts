@@ -157,7 +157,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   note = "Different note"; run = await start();
   const changed = await pending(run.ref.run_id);
   directoryAvailable = false;
-  await assert.rejects(queue.respond({ review_id: changed.review_id, version: changed.reference.version, decision: "approve", actor_id: owner.actor_id }));
+  await assert.rejects(queue.respond({ review_id: changed.review_id, version: changed.reference.version, decision: "approve", actor_id: owner.actor_id }), { code: "agent.review_not_permitted" });
   await adapter.control(run.ref, { kind: "stop" }); await settled(run.ref);
   assert.deepEqual(await notes(), ["Exact note", "Exact note"], "withdrawn directory receives zero additional pipe writes");
 

@@ -25,7 +25,8 @@ import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { WebServerOptions, ResolvedWebRequest } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { redirectProjectShellEvents, sendLocalWebJson as sendJson } from "./web-http.js";
-import { t as uiText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readErrorWord, readWorkbenchText } from "./ui-error-words.js";
 import fs from "node:fs";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { cachedMolisWorkWebView, type MolisWorkWebView, type MolisWorkWebViewCache } from "./web-view.js";
@@ -191,10 +192,10 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
     if (fs.existsSync(options.databasePath)) return false;
     if (await respondIfProjectDeleted(context)) return true;
     if (url.pathname.startsWith("/api/")) {
-      sendJson(response, 404, { error: "Molis Work 数据库不存在，请先初始化" });
+      sendJson(response, 404, { error: readErrorWord("common.error.not-found"), code: "actions.missing" });
     } else {
       response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      response.end(`Molis Work 项目数据库不存在（${options.databasePath}），请先在工作台创建项目或运行 molis-work projects create。\n`);
+      response.end(`${readWorkbenchText("workbench.request.project-database-missing", null, textArgs({ path: options.databasePath }))}\n`);
     }
     return true;
   } },

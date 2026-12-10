@@ -59,13 +59,14 @@ async function sourceSide(vcs: PluginVcsClient, source: PluginVcsDirectory, segm
  * conflict whole (with the original base between them): the default style trims lines both sides share out of the block, so "keep both"
  * would silently drop a shared closing brace. The three sides are written in this call's scratch area, never in a folder.
  */
+// The conflict labels are written into the person's file, so they are neutral names, the same in every language.
 async function mergeThreeWay(vcs: PluginVcsClient, workspaceId: string, current: string, base: string, other: string): Promise<{ text: string; clean: boolean; conflicts: number }> {
   const scratch = await vcs.scratch();
   await scratch.write("current", current);
   await scratch.write("base", base);
   await scratch.write("other", other);
   try {
-    const out = await runGit(vcs, folder(workspaceId), ["merge-file", "-p", "--diff3", "-L", "主工作区", "-L", "原基线", "-L", "子任务",
+    const out = await runGit(vcs, folder(workspaceId), ["merge-file", "-p", "--diff3", "-L", "workspace", "-L", "base", "-L", "subtask",
       scratchArgument(scratch, "current"), scratchArgument(scratch, "base"), scratchArgument(scratch, "other")]);
     return { text: out, clean: true, conflicts: 0 };
   } catch (error) {

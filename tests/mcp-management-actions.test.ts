@@ -182,7 +182,7 @@ test("R-MCP-OWNER-01: MCP presentation and Runtime approval refusals keep their 
   assert.throws(() => mcpWebUrl("/projects/example", "invalid-base", createError), error => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "mcp.url_invalid");
-    assert.equal(error.message, "无效的 Molis Work Web 地址: invalid-base");
+    assert.equal(error.message, "Invalid Molis Work web address: invalid-base");
     assert.equal(actionHttpStatus(error), 400);
     return true;
   });
@@ -192,7 +192,7 @@ test("R-MCP-OWNER-01: MCP presentation and Runtime approval refusals keep their 
     "molis_work_v1_review_decide", { project_id: "example" }, { audience: "runtime", createError }), error => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "mcp.authority_denied");
-      assert.match(error.message, /受保护的管理入口或 Web/u);
+      assert.match(error.message, /protected management entry or the Web/u);
       assert.equal(actionHttpStatus(error), 400);
       return true;
     });

@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-// The board's keep-edits specimens (`primitives/catalog-keep-edits.ts`) made to feel real: putting back and swapping back in the
+// The board's keep-edits specimens (`../catalog-keep-edits.ts`) made to feel real: putting back and swapping back in the
 // same slot with the focus staying on the button, the fold that appears only when the text is really cut, the dot that goes once
 // you reach its step, the alert's hop and the moments played again. Presentation only; nothing here is a product control.
 

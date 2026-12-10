@@ -18,7 +18,7 @@ import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { reviewPresentation, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningHomePluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
 import { runWithRegisteredText } from "./web-locale.js";
@@ -165,7 +165,7 @@ export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldRev
   const summary = reviewSourceSummary(row).title.trim();
   return { id: request.review_id, reference: request.reference, ask: summary || uiText.text("workbench.agent-review.tool"),
     ...(!decisions.approve.available ? { why: say.text(decisions.approve.reason) } : {}),
-    changes: [], review_html: renderAgentReviewDocument(request.document, { escape: value => escapeHtml(String(value)), icon }),
+    changes: [], review_html: renderAgentReviewDocument(request.document, { escape: escapeHtml, icon }),
     answers: (["approve", "reject"] as const).filter(role => decisions[role].available).map(role => ({ role })) };
 }
 
@@ -196,45 +196,6 @@ async function exactReviewPermission(ports: AgentReviewHttpPorts, id: string, ve
 const STATUSES: readonly AgentReviewStatus[] = [
   "pending", "approved", "rejected", "cancelled",
 ];
-
-const REVIEW_FIELD_KEY_PREFIX = "workbench.assistant-review.field.";
-const INTERNAL_REVIEW_FIELD_KEYS: Readonly<Record<string, string>> = {
-  "网站": "site",
-  "注意": "warning",
-  "应用": "app",
-  "动作": "action",
-  "详情": "detail",
-  "子任务角色": "subtask-role",
-  "本次完整参数": "exact-arguments",
-  "完整参数": "exact-arguments",
-};
-
-function toolOperationFieldKey(
-  document: Extract<AgentReviewRequest["document"], { kind: "tool-operation" }>,
-  index: number,
-  field: { readonly key?: string; readonly label: string },
-): string | undefined {
-  if (typeof field.key === "string" && field.key) return field.key;
-  const presented = reviewPresentation(document)?.fields?.[index]?.label;
-  if (presented) {
-    for (const part of presented) {
-      if (typeof part !== "string" && "key" in part && part.key.startsWith(REVIEW_FIELD_KEY_PREFIX)) {
-        return part.key.slice(REVIEW_FIELD_KEY_PREFIX.length);
-      }
-    }
-  }
-  return INTERNAL_REVIEW_FIELD_KEYS[field.label];
-}
-
-function projectReviewRowForWire(row: AgentReviewRow): AgentReviewRow {
-  const document = row.request.document;
-  if (document.kind !== "tool-operation") return row;
-  const fields: Array<{ label: string; value: string; key?: string }> = document.fields.map((field, index) => {
-    const key = toolOperationFieldKey(document, index, field);
-    return key ? { ...field, key } : field;
-  });
-  return { ...row, request: { ...row.request, document: { ...document, fields } } };
-}
 
 export async function handleAgentReviewHttp(
   request: IncomingMessage,
@@ -268,7 +229,6 @@ export async function handleAgentReviewHttp(
     return true;
   }
   if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/agent/reviews/recovery") {
-    const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
     if (request.method === "POST") {
       const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
       const body = await readLocalWebBody(request);
@@ -278,7 +238,7 @@ export async function handleAgentReviewHttp(
         const { view } = await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent },
           agentReviewActions.recover.definition, { review_id: body.review_id, action: body.action,
           ...(typeof body.revision === "string" ? { revision: body.revision } : {}), ...(typeof body.reason === "string" ? { reason: body.reason } : {}) });
-        sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escape) });
+        sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escapeHtml) });
       } catch (error) { refuse(response, error); }
       return true;
     }
@@ -291,7 +251,7 @@ export async function handleAgentReviewHttp(
     if (!ports.observe) { sendLocalWebJson(response, 409, { error: uiText.text("workbench.agent-review.reconcile-unavailable") }); return true; }
     try {
       const view = await ports.agentHost.reviews.inspectRecovery(reviewId, ports.observe);
-      sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escape) });
+      sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escapeHtml) });
     } catch (error) {
       const message = error instanceof Error ? localizeWebErrorMessage(error, "common.error.conflict") : uiText.text("workbench.agent-review.check-failed");
       sendLocalWebJson(response, 409, { error: message });
@@ -326,15 +286,13 @@ export async function handleAgentReviewHttp(
     const settled = matched.filter(row => !open(row));
     const kept = limit === undefined ? null : new Set(settled.sort((a, b) => b.request.requested_at.localeCompare(a.request.requested_at)).slice(0, limit));
     const rows = (kept ? matched.filter(row => open(row) || kept.has(row)) : matched).map(row => {
-      const projectedRow = projectReviewRowForWire(row);
-      return projectedRow.decisions.approve.available && ports.agentHost.reviews.hasExactPermission(projectedRow.request.review_id)
-        ? { ...projectedRow, work_permission_available: true as const }
-        : projectedRow;
+      return row.decisions.approve.available && ports.agentHost.reviews.hasExactPermission(row.request.review_id)
+        ? { ...row, work_permission_available: true as const }
+        : row;
     });
     const rowWords = await reviewRowWords(rows, ports.pluginWords);
     const html = renderAgentReviewSurface({ rows, primitives: {
-      escape: value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!),
-      icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
+      escape: escapeHtml, icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
     } });
     sendLocalWebJson(response, 200, { reviews: rows, html, total: matched.length, omitted: matched.length - rows.length });
     return true;

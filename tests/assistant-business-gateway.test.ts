@@ -541,7 +541,8 @@ test("a JSON-string input is refused like any input that does not match the cont
 });
 
 test("APR-07 BL-360: switching an action off while it waits refuses approval and keeps the original wait rejectable", { timeout: 60_000 }, async t => {
-  const reason = "这项能力已被关闭，不要保存";
+  // Decision 91: the person's reason goes to the review and to the round whole, however long.
+  const reason = `这项能力已被关闭，不要保存🟢${"原因说明".repeat(600)}`;
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "held" } } }),
     body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply(undefined, "这项能力已被关闭，没有保存。"); },
@@ -563,6 +564,7 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "rejecting the same wait does not run either");
     assert.deepEqual(f.queue.receipt(original.review_id)?.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.queue.receipt(original.review_id)?.status, "rejected");
+    assert.equal(f.queue.receipt(original.review_id)?.note, reason);
     const change = done.rounds[0]!.activity.find(item => item.verb === "change")!;
     assert.deepEqual([change.state, change.reason], ["failed", "declined"]);
     assert.equal(done.work.state, "completed");
@@ -1111,6 +1113,9 @@ test("a round with a structured write-claim signal has its ending reviewed again
     assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue").map(item => item.state), ["completed"]);
     // Nothing called after the continuation: the round says plainly that nothing was done, instead of leaving the promise standing.
     assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "ended-on-promise").map(item => [item.state, item.target]), [["failed", "续做后仍没有执行"]]);
+    // The run says so as a fact other readers can take, without reading the reply's words (decision 90).
+    const run = await f.adapter.read({ session_id: f.store.get("web-user", sent.work.work_id).session_id!, run_id: sent.run_id! });
+    assert.equal(run.ended_without_acting, true);
   } finally { await f.close(); }
 });
 
@@ -1726,7 +1731,7 @@ test("a card a page prepared from the person's selection is checked like the Ass
     assert.deepEqual([again.work_id, again.card.card_id], [placed.work_id, placed.card.card_id]);
     assert.equal((await f.service.read(placed.work_id)).cards.length, 1);
     // A page cannot place what the Assistant may not do, nor an input the capability would refuse.
-    await assert.rejects(f.service.offers.offerFromPage({ message_id: "page-message-0002", source, card: { ...card, input: { text: 42 } } }, { project_ref: f.project }));
+    await assert.rejects(f.service.offers.offerFromPage({ message_id: "page-message-0002", source, card: { ...card, input: { text: 42 } } }, { project_ref: f.project }), { code: "actions.input_invalid" });
     f.store.setActionEnabled("web-user", actionKey(card.reference), false);
     // RAC-2675: the card rules' refusal of an action switched off for the Assistant is one by its kind.
     await assert.rejects(f.service.offers.offerFromPage({ message_id: "page-message-0003", source, card }, { project_ref: f.project }), (error: unknown) => error instanceof ActionError && error.code === "assistant.action_revoked" && error.kind === "forbidden");

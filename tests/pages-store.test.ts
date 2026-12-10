@@ -36,7 +36,7 @@ test("113-6 Pages sends only the committed document or discussion, including acr
   });
   const request = { request_id: randomUUID(), request_hash: "two-documents", documents: [{ title: "A", body: body("a") }, { title: "B", body: body("b") }] };
   database.exec("CREATE TRIGGER reject_import BEFORE INSERT ON page_imports BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
-  await assert.rejects(pages.bound.invoke(pagesActions.importDocuments, request));
+  await assert.rejects(pages.bound.invoke(pagesActions.importDocuments, request), { code: "ERR_SQLITE_ERROR", message: "not authorized" });
   assert.deepEqual([count("pages"), observed], [0, []], "the receipt rolled both rows back before a reader could be notified");
   database.exec("DROP TRIGGER reject_import");
   const { documents } = await pages.bound.invoke(pagesActions.importDocuments, request);
@@ -52,7 +52,7 @@ test("113-6 Pages sends only the committed document or discussion, including acr
   await pages.http("/" + first.id + "/comments", comment);
   assert.deepEqual(observed.splice(0), [{ target: { topics: ["view:comments"], subjects: [subjects[0]] }, documents: 2, threads: 1 }]);
   await pages.http("/" + first.id + "/comments", comment);
-  await assert.rejects(pages.client.invoke({ ...pages.caller, permissions: ["pages:read"] }, pagesActions.update, { id: first.id, title: "denied" }));
+  await assert.rejects(pages.client.invoke({ ...pages.caller, permissions: ["pages:read"] }, pagesActions.update, { id: first.id, title: "denied" }), { code: "actions.forbidden" });
   assert.equal((await pages.bound.invoke(pagesActions.get, { id: first.id })).document.title, first.title);
   assert.equal(observed.length, 0, "the duplicate comment and denied edit send no notice");
 

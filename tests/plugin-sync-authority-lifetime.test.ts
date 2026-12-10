@@ -218,23 +218,23 @@ test('Runtime sync authority confines a callback to its current collection and e
   f.registration.withReplica(replica => {
     assert.equal(replica.counts().pending, 1);
     assert.equal(f.current().project('current').title, 'Current');
-    assert.throws(() => f.current().project('foreign'));
-    assert.throws(() => pluginSyncAuthority(f.home, { ...identity, collection_id: 'other' }));
+    assert.throws(() => f.current().project('foreign'), { code: "actions.forbidden" });
+    assert.throws(() => pluginSyncAuthority(f.home, { ...identity, collection_id: 'other' }), { code: "actions.forbidden" });
   });
-  assert.throws(f.current);
+  assert.throws(f.current, { code: "actions.forbidden" });
   f.unselect();
-  assert.throws(() => f.registration.withReplica(replica => replica.counts()));
+  assert.throws(() => f.registration.withReplica(replica => replica.counts()), { code: "actions.forbidden" });
 });
 
 test('a content read crossing policy or account revocation cannot return its old authority result', async () => {
-  for (const revoke of ['policy', 'account']) {
+  for (const [revoke, refusal] of [['policy', { code: 'actions.forbidden' }], ['account', { message: 'REVOKED' }]] as const) {
     const f = runtimeAuthorityFixture();
     await f.authority.refresh();
     const pending = f.registration.content!.decode('key', { retained: true }, async () => new Uint8Array());
     if (revoke === 'policy') f.unselect();
     else f.revoke();
     f.release();
-    await assert.rejects(pending);
+    await assert.rejects(pending, refusal);
   }
 });
 

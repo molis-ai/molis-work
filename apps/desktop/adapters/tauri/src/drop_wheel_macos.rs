@@ -533,10 +533,8 @@ pub(crate) fn shelf_panel() -> Option<PanelBox> {
 
 pub fn install(app: &AppHandle) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or_else(|| {
-        crate::native_language::tr(
-            "拖放轮盘需要在主线程初始化。",
-            "The drop wheel must be initialized on the main thread.",
-            "ドロップホイールはメインスレッドで初期化する必要があります。",
+        crate::native_language::text(
+            crate::native_language::words::SHELF_DROP_WHEEL_MUST_INITIALIZED_ON,
         )
         .to_string()
     })?;

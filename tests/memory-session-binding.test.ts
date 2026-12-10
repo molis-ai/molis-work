@@ -8,7 +8,7 @@ import { AssistantStore, DEMO_PROJECT_ID, HOST_CODE_OWNERS } from "@molis-ai/mol
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 test("A4-M binding: Coding accepts one execution identity and retains it after a competing first binding and reopen", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-coding-"));
@@ -222,14 +222,14 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
     if (failure === "ledger-closed-before-response" && args[0].kind === "removed" && fault) { fault = false; throw new Error("committed ledger response lost"); }
   });
   const service = new MemoryService({ ledger: f.ledger(), backend });
-  await assert.rejects(service.change(who, request)); assert.equal(fault, false);
+  await assert.rejects(service.change(who, request), failure === "accepted-before-sdk-cleanup" ? { code: "memory.unavailable" } : { message: "committed ledger response lost" }); assert.equal(fault, false);
   assert.equal(f.ledger().forgetting.read().decisions.length, 1); assert.deepEqual(f.ledger().revisions(saved.memory_id), []);
   await f.close(); const reopened = await f.open();
   const result = await reopened.change(who, request); assert.equal(result.memory, null);
   assert.equal((await f.raw(who).list("project", "project-a")).some(one => one.memory_id === saved.memory_id), false);
   assert.equal(f.ledger().changesOf(saved.memory_id).filter(one => one.kind === "removed").length, 1);
   assert.deepEqual((await reopened.change(who, request)), result);
-  await assert.rejects(reopened.change({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "other-business" } } }, request));
+  await assert.rejects(reopened.change({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "other-business" } } }, request), { code: "memory.conflict" });
 });
 
 test("accepted bound removal is discoverable on its bound page and the reopened Home can globally continue only its explicit original request", { timeout: 60_000 }, async t => {
@@ -280,7 +280,7 @@ test("accepted bound removal is discoverable on its bound page and the reopened 
   assert.equal((await read<{ items: unknown[] }>(prefix + "/api/memory/operations?scope=project")).items.length, 0);
   assert.deepEqual((await web.post<{ memory: unknown }>(prefix + base + "/change", body)).memory, null);
   const { expected_version: _version, ...missing } = body;
-  await assert.rejects(web.post(prefix + "/api/memory/change", missing));
+  await assert.rejects(web.post(prefix + "/api/memory/change", missing), { code: "memory.conflict" });
   } finally { await close(); }
 });
 
@@ -339,7 +339,9 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.ok(platform, "Alt Coder platform running");
   const altInstallId = alt.installId(project);
   assert.ok(altInstallId, "Alt Coder activated in project");
-  await setInstallGrant(platform.runtime, altInstallId, "artifact:read", true);
+  // The person's switch for Alt Coder's artifact:read in the permission service (perm-11b).
+  const altArtifactRead = (enabled: boolean) => setServiceSwitch(f.host.permissions!.service, ALT_CODER_PLUGIN_ID, project, "artifact:read", enabled);
+  await altArtifactRead(true);
   const altProviderId = alt.providerId(project)!;
   // Alt Coder is the test's own object, not code the Host owns; like every in-process installation it answers as its plugin id
   // (`resolveActionProviderId`), which no shipped plugin can share (`assertInstallIdentity`).
@@ -493,7 +495,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal(codingAfterClear.body.items.some(item => item.memory_id === codingMem.body.memory!.memory_id), true, "Coding's colliding session memory survives Alt Coder clear");
 
   // 4. Revocation (撤权): revoking Alt Coder's grant fails Alt Coder closed with ZERO fallback to Coding; Coding keeps working.
-  await setInstallGrant(platform.runtime, altInstallId, "artifact:read", false);
+  await altArtifactRead(false);
   const revokedAlt = await f.call(project, altBase + "/overview?scope=project");
   assert.notEqual(revokedAlt.status, 200, "revoked Alt Coder session memory entry fails closed");
   const codingStillUp = await f.call<{ session_owner: { plugin_id: string } }>(project, codingBase + "/overview?scope=project");
@@ -501,7 +503,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal(codingStillUp.body.session_owner.plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
 
   // Re-grant then stop/disable Alt Coder installation: both session binding and runtime state fail closed while Coding stays healthy.
-  await setInstallGrant(platform.runtime, altInstallId, "artifact:read", true);
+  await altArtifactRead(true);
   assert.equal((await f.call(project, altBase + "/overview?scope=project")).status, 200, "re-granted Alt Coder opens again");
   await platform.runtime.stop(altInstallId);
   assert.equal(platform.runtime.get(altInstallId)?.state, "disabled");

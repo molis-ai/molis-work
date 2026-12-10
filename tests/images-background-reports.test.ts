@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
-import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
+import { IMAGE_JOB_FAILURES, type ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
@@ -22,19 +22,31 @@ test("PWA-155 Images' tasks report to the Assistant: a running generation, and o
   const { tasks } = imagesBackgroundTasksOf([
     job("running", "running", null),
     job("done", "succeeded", 60_000, { images: [{} as never, {} as never] }),
-    job("failed", "failed", 5 * 60_000, { error: "厂商拒绝了这个提示" }),
+    job("failed", "failed", 5 * 60_000, { error: "no_image" }),
     job("stale", "succeeded", ENDED_SHOWN_MS + 1),
     job("stopped", "cancelled", 60_000),
   ], NOW);
   assert.deepEqual(tasks.map(task => [task.subject.id, task.state, task.reports_to, task.step?.text, task.details.map(line => line.text), task.commands.map(command => command.role)]), [
     ["running", "generating", "assistant", "正在用 m1 生成", [], ["stop"]],
     ["done", "done", "assistant", "生成好了 2 张", [], []],
-    ["failed", "failed", "assistant", "没有生成出来", ["厂商拒绝了这个提示"], []],
+    ["failed", "failed", "assistant", "没有生成出来", [uiText.text("images.failure.no_image")], []],
   ]);
   assert.equal(tasks[1]!.updated_at, ago(60_000), "an ended row is dated by when it ended: its report key is that end");
   // Decision 91: the row's title is the person's whole prompt; the panel shortens it in display.
   const prompt = "第一行 🟢\n" + "长".repeat(2000);
   assert.equal(imagesBackgroundTasksOf([job("long", "running", null, { prompt })], NOW).tasks[0]!.title, prompt);
+});
+
+// BL-b32 ①: a failed job stores a reason code, and the reader's language puts it into words: an English reader sees no stored Chinese.
+test("Images' failed rows read the stored reason in the reader's language", t => {
+  t.after(installTextForTest({ locale: "en", packs: [packOf("plugins/native/images/locales/en.json")] }));
+  const { tasks } = imagesBackgroundTasksOf(IMAGE_JOB_FAILURES.map(reason => job(reason, "failed", 60_000, { error: reason })), NOW);
+  assert.equal(tasks.length, IMAGE_JOB_FAILURES.length);
+  for (const task of tasks) {
+    const [line] = task.details.map(detail => detail.text);
+    assert.ok(line && line !== `images.failure.${task.subject.id}`, `${task.subject.id} has words in English`);
+    assert.doesNotMatch(line, /[\u3040-\u30ff\u3400-\u9fff]/u, `${task.subject.id} carries no CJK for an English reader`);
+  }
 });
 
 // UPP-37 (V17): the same rule as the overview row Images writes with the job, in neutral fields only: no step words, no commands.
@@ -98,7 +110,7 @@ test("S12 Images publishes the changed job subjects only after recovery commits"
   database.raw.exec(`CREATE TRIGGER refuse_report BEFORE INSERT ON ${OVERVIEW_TABLE}
     BEGIN SELECT RAISE(ABORT, 'refused report'); END`);
   const control = { beforeEffect: async () => {} };
-  await assert.rejects(service.recover(control));
+  await assert.rejects(service.recover(control), { code: "ERR_SQLITE_ERROR", errcode: 1811 });
   assert.equal(service.getJob("p", "blocked").status, "running");
   assert.deepEqual(notices, []);
   database.raw.exec("DROP TRIGGER refuse_report");

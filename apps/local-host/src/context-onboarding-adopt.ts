@@ -76,7 +76,8 @@ export async function importAdoptedMaterialsAndSummary(options: {
     }
     if (ref.artifact) handed.push({ version: ref.artifact, title: ref.title });
   }
-  const sources = refs.map(r => `[${r.label}] [${r.title.replace(/[\[\]]/gu, "")}](${objectLink(journey.project_id, { surface: r.parts![0]!.open.surface, id: r.parts![0]!.open.id, title: r.title })}) · ${r.path} · 版本 ${r.version}`).join("\n\n");
+  // C-05: brackets in a title are escaped so it stays one link's text; the title itself is kept as given.
+  const sources = refs.map(r => `[${r.label}] [${r.title.replace(/[\\[\]]/gu, "\\$&")}](${objectLink(journey.project_id, { surface: r.parts![0]!.open.surface, id: r.parts![0]!.open.id, title: r.title })}) · ${r.path} · 版本 ${r.version}`).join("\n\n");
   const text = journey.adoption!.body + (sources ? "\n\n## " + uiText.text("workbench.context-onboarding-service.sources") + "\n\n" + sources : "");
   const summaryTitle = uiText.text("workbench.context-onboarding-service.title-work-summary", { title: journey.adoption!.title });
   // The accepted text and the fixed references identify an import across journeys. Draft selections are a separate write.

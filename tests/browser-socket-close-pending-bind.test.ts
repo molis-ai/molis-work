@@ -231,3 +231,19 @@ test("P1-F1: closing during takeoverFirst prevents navigate from running on the 
   await settle();
   assert.equal(h.pages.get("held")!.calls.some(entry => entry.startsWith("navigate:")), false, "navigate does not run after close during takeover");
 });
+
+// BL-side-browser-socket-drops-last-frame: frames that come while two are still being written are not lost wholesale.
+// The newest is held and sent once the channel frees, so the panel ends on the page's last picture. Three frames handed
+// over in one turn always find two in flight: the socket's write callbacks run only after this turn.
+test("BL-side-browser-socket-drops-last-frame: the last frame still arrives when the channel is backed up", async t => {
+  const h = await harness(t, { p1: true });
+  const { ws } = await h.connect();
+  const frames: string[] = [];
+  ws.on("message", (raw, binary) => { if (binary) frames.push(String(raw)); });
+  sendTo(ws, { type: "watch", project_id: "p1" });
+  await until(() => h.pages.get("p1")?.listeners.size === 1, "the page to be watched");
+  const [listener] = h.pages.get("p1")!.listeners;
+  for (const name of ["first", "second", "dropped", "last"]) listener!.frame(Buffer.from(name));
+  await until(() => frames.at(-1) === "last", "the last frame to reach the panel");
+  assert.deepEqual(frames, ["first", "second", "last"], "only the newest held frame is sent; older held frames are replaced");
+});

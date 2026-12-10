@@ -81,7 +81,7 @@ test("Issue deletion and malformed payload are isolated to the authenticated own
   assert.equal(deleted.value, null);
   f.replicas[1]!.receive({ ...deleted, revision: 3 });
   f.replicas[1]!.resolve(f.replicas[1]!.conflicts()[0]!.key, "remote");
-  assert.throws(() => b!.read(original.id), /不存在/);
+  assert.throws(() => b!.read(original.id), { code: "actions.missing" });
 });
 
 test("large Issue images remain exact portable content for the attachment transport", async t => {
@@ -106,5 +106,5 @@ test("F-plugins-rest-w2-01: Issue sync counts Unicode code points and rejects wh
   const received = b!.read(issue.id);
   assert.equal(received.title, title);
   assert.equal(received.description, description);
-  assert.throws(() => f.replicas[1]!.receive({ ...event, key: JSON.stringify(["issue", "   "]), operationId: "blank-key", revision: 2 }), /不合法/);
+  assert.throws(() => f.replicas[1]!.receive({ ...event, key: JSON.stringify(["issue", "   "]), operationId: "blank-key", revision: 2 }), { text_key: "issues.error.sync-invalid" });
 });

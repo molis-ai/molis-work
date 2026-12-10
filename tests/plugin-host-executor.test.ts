@@ -234,8 +234,8 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     assert.deepEqual(runtime.get(installed.install_id).grants, installed.grants);
     failStart = true;
     await runtime.reportCrash(installed.install_id);
-    await assert.rejects(runtime.recover(installed.install_id));
-    await assert.rejects(runtime.recover(installed.install_id));
+    await assert.rejects(runtime.recover(installed.install_id), { code: "plugin.executor_failed" });
+    await assert.rejects(runtime.recover(installed.install_id), { code: "plugin.quarantined" });
     assert.equal(runtime.get(installed.install_id).state, "quarantined");
     await assert.rejects(runtime.recover(installed.install_id), /只有 crashed/);
     await assert.rejects(runtime.recover(installed.install_id, { release_quarantine: true }), /已隔离/);

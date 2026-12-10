@@ -90,7 +90,7 @@ test("A4-K Coding archive retains both cards, gates subject/ref/read/outline/gre
   const located = await client.invoke(agent, knowledgeActions.locate, { question: "原件讲了什么？", subjects: subjects.map(subject => knowledgeRef(subject)) }) as KnowledgeLocateResponse;
   assert.deepEqual([located.sections, located.unread.length], [[], 2]);
   // Missing state cannot be interpreted as deleted. A still-current but unprivileged caller receives no original.
-  await assert.rejects(client.invoke({ ...agent, permissions: [] }, knowledgeActions.read, { subject: subjects[0] }));
+  await assert.rejects(client.invoke({ ...agent, permissions: [] }, knowledgeActions.read, { subject: subjects[0] }), { code: "actions.forbidden" });
   assert.ok(subjects.every(subject => cards.get(project, subject)?.state === "missing"));
   // Simulate the actual stale-card window without changing owner data; the real Assistant opening still checks each source.
   for (const card of before) cards.put(card);

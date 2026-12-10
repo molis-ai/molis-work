@@ -53,10 +53,13 @@ function assertScopeInPartition(scope: SkillScope, who: Who): void {
 
 const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId}/${CONTENT_PACKAGE_FILES.body}`;
 
-/** The fields as they are kept: trimmed, the body's line ends as `\n`. Only structural emptiness, single-line name, and Prologue's body budget are checked (A7). */
+/**
+ * The fields as they are kept: as written, only trimmed, the body's own line ends included (decision 91). Only structural
+ * emptiness, a single-line name and Prologue's body budget are checked (A7).
+ */
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   const refuse = (field: string, message: string): never => { throw skillErrors.authored_invalid(message, { field }); };
-  const name = input.name.trim(), description = input.description.trim(), body = input.body.replace(/\r\n?/gu, '\n').trim();
+  const name = input.name.trim(), description = input.description.trim(), body = input.body.trim();
   const whenNot = input.when_not_to_use?.trim(), hint = input.argument_hint?.trim();
   if (!name) refuse('name', '请给技能起个名称');
   if (/[\r\n]/u.test(name)) refuse('name', '名称只能写一行');
@@ -66,6 +69,8 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
+// `summary` is the package's short listing line (the SDK takes at most 300 characters): display-only, the description is kept whole
+// next to it, and the form, the catalog and the model read that.
 const declarationOf = (skillId: string, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
   skill_id: skillId, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
   ...(fields.when_not_to_use ? { when_not_to_use: fields.when_not_to_use } : {}), applies_to: fields.applies_to,

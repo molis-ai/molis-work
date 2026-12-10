@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createImDomain, ImError, type ImSession, type ImEvents, type ImIdentity } from "../modules/local-collab/src/im/index.js";
-import type { ImMember, ImMessagePage, ImMessage, ImRoom, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImMember, ImMessagePage, ImMessage, ImRoom, ImSearchPage, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "molis-im-domain-"));
@@ -210,6 +210,9 @@ test("IM input validation rejects arrays, malformed pagination, oversize bodies 
     for (const query of ["before=0", "before=-1", "before=1.5", "before=9007199254740992", "before=a", "limit=101", "limit=0", "limit=2&limit=3"]) {
       assert.equal((await f.call(person.session, "GET", `${route}?${query}`)).status, 400, query);
     }
+    for (const query of ["cursor=0", "cursor=a", "page_size=0", "page_size=1.5", "page_size=2&page_size=3"]) {
+      assert.equal((await f.call(person.session, "GET", `/rooms/${room.id}/search?q=x&${query}`)).status, 400, query);
+    }
     assert.equal((await f.call(person.session, "PUT", route)).status, 405);
     assert.equal((await f.call(person.session, "GET", "/rooms/%2F/messages")).status, 400);
     const response = await f.call(person.session, "GET", route);
@@ -266,7 +269,7 @@ test("project main group uses live project access; tags, quotes, search and read
     assert.equal(reply.quoted_message.thread_id,thread.id);
     const secret=(await f.post(alice.session,`/rooms/${legacy.id}/messages`,{body:'Private decision'})).body.message;
     assert.equal((await f.post(bob.session,`/rooms/${room.id}/messages`,{body:'forged',quote_id:secret.id})).status,404);
-    assert.deepEqual((await f.call(bob.session,'GET',`/rooms/${room.id}/search?q=decision`)).body.messages.map((m: { id: string })=>m.id),[messages[0].id]);
+    assert.deepEqual((await f.call(bob.session,'GET',`/rooms/${room.id}/search?q=decision`)).body.items.map((m: { id: string })=>m.id),[messages[0].id]);
     assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[thread.id],true);
     await f.post(bob.session,`/rooms/${room.id}/read`,{message_id:messages[0].id});
     assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[''],true,'reading a thread never clears the group');
@@ -279,6 +282,30 @@ test("project main group uses live project access; tags, quotes, search and read
     assert.equal((await f.call(bob.session,'GET','/rooms')).body.rooms.length,0);
     assert.deepEqual(f.db.pragma('foreign_key_check'),[]);
   } finally {await f.close();}
+});
+
+test("IM search pages through every match at the size the caller asks, newest first, and says when more remain", async () => {
+  const f = await fixture();
+  try {
+    const person = await f.person("测试"), room = (await f.post(person.session, "/rooms", { title: "搜索群" })).body.room as ImRoom;
+    const sent: string[] = [];
+    for (let n = 0; n < 5; n++) sent.push((await f.post(person.session, `/rooms/${room.id}/messages`, { body: `match ${n}` })).body.message.id);
+    await f.post(person.session, `/rooms/${room.id}/messages`, { body: "unrelated" });
+    const search = async (query: string) => (await f.call(person.session, "GET", `/rooms/${room.id}/search?q=match&${query}`)).body as ImSearchPage;
+    const found: string[] = [];
+    let page = await search("page_size=2"), pages = 1;
+    for (; page.next_cursor !== null; pages++) {
+      assert.equal(page.items.length, 2, "a page that has a next page is full");
+      found.push(...page.items.map(m => m.id));
+      page = await search(`page_size=2&cursor=${encodeURIComponent(page.next_cursor)}`);
+    }
+    found.push(...page.items.map(m => m.id));
+    assert.equal(pages, 3);
+    assert.deepEqual(found, sent.toReversed(), "every match once, newest first");
+    const whole = await search("");
+    assert.equal(whole.next_cursor, null, "one page holds them all at the default size");
+    assert.deepEqual(whole.items.map(m => m.id), found);
+  } finally { await f.close(); }
 });
 
 // RAC-2716: a join only takes a current invitation credential — 64 lowercase hex digits. Anything else is refused at the entry with

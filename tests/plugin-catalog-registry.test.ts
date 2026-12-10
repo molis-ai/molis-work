@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  builtinPluginDirectory, clientPluginDirectory, creatableKinds, homeStarts, islandEntries, pluginTabTitles, railEntries, settingsEntries,
+  builtinPluginDirectory, clientPluginDirectory, creatableKinds, islandEntries, pluginTabTitles, railEntries, settingsEntries,
 } from "@molis-ai/molis-work-app-workbench";
 import { UiViewRegistry, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
 
@@ -9,7 +9,7 @@ const sharedId = "io.molis.example.shared";
 const directory: PluginDirectory = [
   { id: "selected", plugin_id: sharedId, name: "项目插件", chosen: true, ui: { views: [
     { view_id: "open", slot: "navigator", title: "项目入口", order: 20, group: "advance", rail: "core", pinned_default: true,
-      creates: { station: "one", title: "新文稿" }, start: { title: "从文稿开始", hint: "开始一项工作" } },
+      creates: { station: "one", title: "新文稿" } },
     { view_id: "side", slot: "side", title: "项目侧栏", order: 20 },
     { view_id: "settings", slot: "settings", title: "项目设置" },
   ] } },
@@ -29,7 +29,7 @@ const directory: PluginDirectory = [
   ] } },
   { id: "island", plugin_id: "1104b0ab-5503-4b74-9847-7049cc3bb729", name: "岛屿插件", chosen: true, ui: { views: [
     { view_id: "open", slot: "island", title: "岛屿入口", order: 1, group: "personal",
-      creates: { station: "two", title: "新笔记" }, start: { title: "从笔记开始", hint: "记录一段内容" } },
+      creates: { station: "two", title: "新笔记" } },
     { view_id: "stage", slot: "stage", title: "岛屿舞台", order: 1 },
   ] } },
 ];
@@ -67,7 +67,6 @@ test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => 
   // Shelf's settings come last: it is a platform part framed in every project (44B PR2b), not a plugin a project enables.
   assert.deepEqual(settingsEntries(enabled, directory).map(view => view.title), ["项目设置", "旧安装设置", "Shelf"]);
   assert.deepEqual(creatableKinds(enabled, directory).map(({ id, title }) => [id, title]), [["selected", "新文稿"], ["island", "新笔记"]]);
-  assert.deepEqual(homeStarts(enabled, directory).map(({ id, title }) => [id, title]), [["selected", "从文稿开始"], ["island", "从笔记开始"]]);
   const titles = pluginTabTitles(directory);
   assert.equal(titles.selected, "项目入口");
   assert.equal(titles["stalled-package"], "旧安装入口");

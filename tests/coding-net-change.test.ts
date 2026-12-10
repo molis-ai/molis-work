@@ -6,7 +6,7 @@ import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/wor
 type Write = { path: string; before: string | null; after: string; kind?: "added" | "modified" | "deleted"; decision?: string; execution?: string };
 const change = (...writes: Write[]) => ({
   scope: "run-frozen", run_id: "r", applied: true, coverage: "text-reviews",
-  files: writes.map((write, index) => ({ path: write.path, kind: write.kind ?? (write.before === null ? "added" : "modified"), added_lines: 0, removed_lines: 0, diff: "",
+  files: writes.map((write, index) => ({ path: write.path, kind: write.kind ?? (write.before === null ? "added" : "modified"), added_lines: 0, removed_lines: 0,
     review: { review_id: `v${index}`, before_text: write.before, after_text: write.after, decision: write.decision ?? "approved", execution: write.execution ?? "applied" } })),
 }) as unknown as CodingChangeSet;
 

@@ -474,6 +474,7 @@ export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap
 
 /** Keep a partial line in the same order as a complete read. */
 export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
+  // The Workbench browser program inlines this function's source, so the comparator lives inside it rather than imported.
   const compareCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
   const ahead = (event: WorkLineEvent) => event.scheduled_at ?? event.occurred_at;
   const order: Record<WorkLineEvent["wing"], (a: WorkLineEvent, b: WorkLineEvent) => number> = {

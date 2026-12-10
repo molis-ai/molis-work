@@ -7,13 +7,13 @@ import { readSnapshotFile, snapshotFileStat } from "../snapshot-files.js";
 import { atomicWriteFileSync } from "./atomic-write.js";
 import { assertStorageOwner, hasOnlyStorageOwnerFiles, type StorageOwner } from "./storage-owner.js";
 import { readStorageSpace } from "../space.js";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 export const MEMORY_FORGETTING_HOME_STORE: HomeStoreDeclaration = { path: "memory-forgetting.json" };
 const filePath = (home: string) => join(home, MEMORY_FORGETTING_HOME_STORE.path);
 
 const invalid = () => Object.assign(new Error("独立遗忘决定缺失、损坏或不是受支持的完整格式"), { code: "memory.forgetting_invalid" });
 const conflict = () => Object.assign(new Error("同一次遗忘决定不能改为另一份固定选择"), { code: "memory.conflict" });
-const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 const operationKey = (item: MemoryForgettingDecision) => JSON.stringify([item.actor_id, item.operation_id]);
 function object(value: unknown, fields: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
@@ -29,7 +29,7 @@ function list<T>(value: unknown, decode: (item: unknown) => T, key: (item: T) =>
   if (!Array.isArray(value)) throw invalid();
   const decoded = value.map(decode), keys = decoded.map(key);
   if (new Set(keys).size !== keys.length) throw invalid();
-  return decoded.sort((left, right) => compare(key(left), key(right)));
+  return decoded.sort((left, right) => compareCodeUnits(key(left), key(right)));
 }
 function target(value: unknown, kind: "memory_id" | "candidate_id") {
   const item = object(value, [kind, "version"]), id = text(item[kind]), version = item.version;
@@ -78,7 +78,7 @@ export function mergeMemoryForgetting(current: MemoryForgettingFacts, incoming: 
     if (previous && !isDeepStrictEqual(previous, item)) throw conflict();
     if (!previous) selected.set(key, item);
   }
-  return { format_version: 1, decisions: [...selected.values()].sort((left, right) => compare(operationKey(left), operationKey(right))) };
+  return { format_version: 1, decisions: [...selected.values()].sort((left, right) => compareCodeUnits(operationKey(left), operationKey(right))) };
 }
 
 /** Stable ordinary-file inspection is shared by startup, snapshots and offline restore. */

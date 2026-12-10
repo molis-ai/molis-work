@@ -44,7 +44,7 @@ test("113 P 0a PW-4 sync and async dispatch share registration, schemas, the per
   assert.equal(await service.invoke(caller, definition, 3), 3);
   assert.throws(() => service.invokeSync(caller, definition, 0), errorCode("actions.input_invalid"));
   assert.throws(() => service.invokeSync(deniedCaller, definition, 1), errorCode("actions.plugin_permission"));
-  assert.throws(() => service.invokeSync({ ...caller, project_id: "other" }, definition, 1));
+  assert.throws(() => service.invokeSync({ ...caller, project_id: "other" }, definition, 1), { code: "actions.missing" });
   assert.throws(() => service.invokeSync(caller, { ...definition, provider_id: "replacement" }, 1), errorCode("actions.provider_changed"));
   assert.throws(() => service.invokeSync({ ...caller, validate_authority: async () => { throw new Error("revoked"); } }, definition, 1), errorCode("actions.async_required"));
   assert.throws(() => service.invokeSync({ ...caller, validate_authority: () => { dispose(); dispose = register(); } }, definition, 1), errorCode("actions.provider_changed"));
@@ -108,7 +108,7 @@ test("Host sync dispatch cannot bypass policy, cancellation or project lifetime"
     policy = Promise.resolve({ available: true });
     assert.throws(() => client.invokeSync(caller, definition, 1), errorCode("actions.async_required"));
     policy = { available: true };
-    assert.throws(() => client.invokeSync({ ...caller, signal: AbortSignal.abort() }, definition, 1));
+    assert.throws(() => client.invokeSync({ ...caller, signal: AbortSignal.abort() }, definition, 1), { name: "AbortError" });
     assert.throws(() => client.invokeSync({ ...caller, project_id: "other" }, definition, 1), errorCode("actions.scope_mismatch"));
     assert.throws(() => client.invokeSync({ ...caller, audience: "mcp" }, definition, 1), errorCode("actions.forbidden"));
     assert.equal(writes, 1);

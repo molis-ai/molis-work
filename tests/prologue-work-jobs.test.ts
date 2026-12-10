@@ -174,7 +174,7 @@ test("W2-18-JOB-STEP-06: a step whose wait could not be armed is taken back and 
   const heard: string[] = [];
   t.after(w.works().onJobEnded(ended => heard.push(ended.node_id)));
   // A deadline that is already over: the SDK refuses the wait before it is armed.
-  await assert.rejects(w.follow("k9", "job-9", 0));
+  await assert.rejects(w.follow("k9", "job-9", 0), { code: "WAIT_CONDITION_INVALID" });
   const step = await w.step("job.k9");
   assert.deepEqual([step?.state, step?.job], ["cancelled", undefined], "taken back, and not shown as a job followed since some made-up time");
   t.after(w.works().onJobEnded(ended => heard.push(ended.node_id)));

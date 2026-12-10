@@ -10,10 +10,10 @@ import { sessionGeneration } from '../scripts/environment-session.mjs';
 
 test('ENV-01: environment selection is explicit and source startup forbids prod', () => {
   for (const args of [[], ['dev'], ['--env', 'prod'], ['--env', 'staging'], ['--env', 'dev', '--port', '1']])
-    assert.throws(() => selectEnvironment(args, 'start'));
+    assert.throws(() => selectEnvironment(args, 'start'), { message: /^Usage: start --env/ });
   assert.equal(selectEnvironment(['--env', 'test'], 'start'), 'test');
   assert.equal(selectEnvironment(['--env', 'prod'], 'deploy'), 'prod');
-  assert.throws(() => selectEnvironment(['--env', 'dev'], 'deploy'));
+  assert.throws(() => selectEnvironment(['--env', 'dev'], 'deploy'), { message: /^Usage: deploy --env/ });
 });
 
 test('ENV-02/03: properties are strict and are the sole business configuration input', t => {

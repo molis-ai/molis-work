@@ -76,7 +76,7 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     const before = requests.length;
     await assert.rejects(service.outcomes.answer(sent.work.work_id, { run_id: round.run_id, pending_id: question.pending_id, text: "三段" }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.stale" && error.kind === "conflict");
-    await assert.rejects(service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "approve" }));
+    await assert.rejects(service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "approve" }), { code: "agent.review_already_decided" });
     assert.equal(requests.length, before, "a late answer or approval starts no model call");
     assert.deepEqual(written, [], "and revives no old action");
 
@@ -96,6 +96,10 @@ test("an answered question shows what was asked and what the person answered, wh
   assert.deepEqual([written!.verb, written!.target, written!.answer], ["ask", "截止日期定在哪天？", "下周一"]);
   assert.equal(picked!.answer, "本项目；等我回来再定");
   assert.equal(open!.answer, undefined, "not answered yet");
+  // Decision 91: what the person answered is shown back whole, however long (a page may fold it, never cut it).
+  const long = "第一行 🟢 答复\n".repeat(6_000);
+  const [whole] = presentActivity([{ call_id: "q4", name: "ask-user", target: "细节？", state: "completed", summary: "ask-user", output: JSON.stringify({ kind: "text", value: long }), at: null }] as never, undefined);
+  assert.equal(whole!.answer, long);
 });
 
 test("stopOriginalRun holds the ending barrier past 50ms for running rounds and rejects when no terminal event arrives", async () => {

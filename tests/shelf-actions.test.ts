@@ -160,7 +160,7 @@ for (const mode of ["cancel", "abort", "revoke"] as const) {
       await saveShelfSettings(store, { shortcuts: [{ id: "custom", name: "摘要", prompt: "总结", kinds: ["markdown"] }] });
       const pending = store.runJob({ recipe: "summarize", item_id: item.item_id },
         { signal: controller.signal, beforeEffect: async () => { if (!valid) throw new Error("revoked"); } });
-      const rejected = assert.rejects(pending);
+      const rejected = assert.rejects(pending, mode === "cancel" ? { code: "shelf.cancelled" } : { message: mode === "abort" ? "aborted" : "revoked" });
       await started;
       const job = (await store.snapshot()).running_jobs[0]!;
       if (mode === "cancel") await store.cancelJob(job.job_id);
@@ -220,7 +220,7 @@ for (const [label, failure] of [["timeout", () => new ActionError("actions.timeo
     const store = openTestShelfStore(home, {}, shelfTestAi(async () => { throw failure(); }));
     try {
       const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
-      await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }));
+      await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }), { code: "shelf.job_failed" });
       const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as {
         jobs: Array<{ status: string; error: string | null }>; items: Array<{ group: string; status?: string; failure_reason?: string | null; source_item_ids?: string[] }> };
       assert.equal(catalog.jobs[0]!.status, "failed");

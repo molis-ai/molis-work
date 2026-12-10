@@ -148,7 +148,7 @@ m_draft_references_test("D0225 draft references expire, consume once and refuse 
     await m_draft_references_assert.rejects(clients[1]!.invoke(caller(1), take, input), { code: "contextual.draft_owner" });
     await m_draft_references_assert.rejects(clients[0]!.invoke(caller(), take, { ...input, purpose: "another-place" }), { code: "contextual.draft_owner" });
     const controller = new AbortController(); controller.abort();
-    await m_draft_references_assert.rejects(clients[0]!.invoke({ ...caller(), signal: controller.signal }, take, input));
+    await m_draft_references_assert.rejects(clients[0]!.invoke({ ...caller(), signal: controller.signal }, take, input), { name: "AbortError" });
     m_draft_references_assert.deepEqual(await clients[0]!.invoke(caller(), take, input), { text });
     await m_draft_references_assert.rejects(clients[0]!.invoke(caller(), take, input), { code: "contextual.draft_missing" });
     const expiring = await clients[0]!.invoke(caller(), issue, { purpose: "project-guidance", text }) as { reference: string; expires_at: string };

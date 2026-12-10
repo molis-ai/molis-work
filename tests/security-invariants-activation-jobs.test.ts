@@ -181,10 +181,10 @@ test("S-52 PG-038 stopping the plugin stops its jobs, and the platform refuses a
   const { actions, caller, platform, install_id } = await partitionJobs(t, probe);
   assert.equal(await actions.invoke(caller(), probe.keep, { id: "stopped" }), "kept");
   await entered.promise;
-  const stopped = assert.rejects(probe.kept[0]!.done);
+  const stopped = assert.rejects(probe.kept[0]!.done, { code: "actions.plugin_unavailable" });
   await platform.runtime.stop(install_id); await stopped;
   assert.equal(probe.controls[0]!.signal.aborted, true);
-  await assert.rejects(probe.controls[0]!.beforeEffect());
+  await assert.rejects(probe.controls[0]!.beforeEffect(), { code: "actions.expired" });
   release.resolve(); await wrote.promise;
   assert.ok(refusal instanceof Error && "code" in refusal, "the platform's storage refused the stopped job's write itself");
   await platform.supervisor.restart(probe.id);
@@ -204,7 +204,7 @@ test("S-52 PG-038 the person turning the job's permission off stops it on the sh
   await toggle(false);
   await stopped;
   assert.ok(Date.now() - since < 2_000, "the job heard of it while it was still waiting");
-  assert.throws(() => probe.controls[0]!.assert_authority_current());
+  assert.throws(() => probe.controls[0]!.assert_authority_current(), { code: "actions.expired" });
   await toggle(true);
   release.resolve(); await finished.promise;
   assert.equal(probe.stored("result.revoked"), null, "turning it on again does not bring the stopped job back");

@@ -18,9 +18,12 @@ All model calls and Agent turns flow through Local Host → `horizontal/agent-ho
 ## Context over Control & Prompt Hygiene
 
 - **Context over Control**: When AI behavior falls short, improve goal clarity, truthful tool receipts, and structured state rather than adding keyword routers, broad regex blocks, or stacking "NEVER do X" prohibitions in the system prompt.
+- **No keyword routing, no cut words (decisions 90, 91)**: Let the model judge intent and act on its structured answer; keep a word list only as a `C-01..C-12` guard or a one-way veto. Record the parts of a composed prompt instead of splitting the stored text on a heading. Never `.slice` the person's words and still call them theirs: pass them whole, as an on-demand material when they do not fit.
 - **Single-source English prompts**: Register every model-facing prompt (enforced by `tests/prompt-registration.test.ts`) in single-source English; Host injects `reply_language` once at the tail of `Dynamic system`.
 - **KV-Cache prefix stability**: Keep `Static system` and stable tool declarations byte-identical across turns; never embed volatile UUIDs, timestamps, or per-turn state in the static prefix. Deliver mid-run reminders as tail incremental fact messages.
+- **Results come back through tools**: Never ask a model to answer in a text format (JSON, headings, first line, marker words, tags) and parse it. A single call passes a schema (`output: { schema }` / `structured`) and the Host uses native structured output or one required answer tool; an Agent run gets real tools from the owning plugin or module (submit plan, mark step done, report blocker), and state is read only from tool calls.
 - **Keep paid AI output**: Never discard generated AI drafts because of loose schema mismatch or local revision drift — retain with explicit structured flags (`json_invalid: true` / `kept: "structure_invalid" | "truncated"`) so the person can inspect or salvage it.
+- **Schema output for plugins**: Pass `output: { schema, name? }` to `services.model.complete` and read the decoded `value` (a non-fitting answer comes back as `text` with `json_invalid: true`); never strip fences or scan for braces in plugin code.
 - **Real-task verification**: Test model/prompt changes with loopback or live runs rather than mocking `globalThis.fetch` or writing prompt-text regex assertions.
 
 ## Security Boundaries & Recovery

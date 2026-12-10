@@ -15,9 +15,9 @@ test("AQD-03 actual dispatch and fresh bound callers retain query_only, includin
   ] });
   const restricted = { ...caller, query_only: true as const };
   assert.deepEqual(service.discover(restricted).map(view => view.capability_id), [query.capability_id]);
-  await assert.rejects(service.invoke(restricted, command, {}));
-  assert.throws(() => service.invokeSync(restricted, command, {}));
-  await assert.rejects(service.invoke(restricted, query, {}));
+  await assert.rejects(service.invoke(restricted, command, {}), { code: "actions.forbidden" });
+  assert.throws(() => service.invokeSync(restricted, command, {}), { code: "actions.forbidden" });
+  await assert.rejects(service.invoke(restricted, query, {}), { code: "actions.forbidden" });
   assert.equal(commands, 0);
   assert.equal(await service.invoke(caller, command, {}), 1);
 });
@@ -46,5 +46,5 @@ test("AQD-03 a discovered query replaced with a command cannot run under its old
   remove();
   const changed: ActionDefinition = { ...query, operation: "command", action: { ...query.action, kind: "operation" } };
   service.registerProvider({ provider, definitions: [changed], handlers: [{ ...changed, handle: () => ++commands }] });
-  await assert.rejects(service.invoke(restricted, old, {})); assert.equal(commands, 0);
+  await assert.rejects(service.invoke(restricted, old, {}), { code: "actions.forbidden" }); assert.equal(commands, 0);
 });

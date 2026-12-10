@@ -57,7 +57,7 @@ test("APR-07/12: absent source recovery retries only its original history and co
   const receipt = f.queue.receipt(r.review_id)!;
   assert.equal(receipt.status, "approved"); assert.equal(receipt.decided_by, "original-person"); assert.equal(receipt.source, undefined);
   assert.equal(receipt.decision_save_error, undefined); assert.equal(f.answers(), 0);
-  assert.throws(() => f.queue.consumeApproval(r.review_id));
+  assert.throws(() => f.queue.consumeApproval(r.review_id), { code: "agent.review_not_approved" });
 });
 
 test("APR-08: a history placeholder cannot replace a live in-flight decision claim", { timeout: 10_000 }, async t => {

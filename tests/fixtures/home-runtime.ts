@@ -18,6 +18,7 @@ import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { addProjectPlugin, createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { testPluginUuid } from "./plugin-uuids.js";
+import { setServiceSwitch } from "./runtime-grants.js";
 
 /** Count self invalidations published by the actual activation, after the current publication turn. */
 export function watchSelfRefresh(t: TestContext, home: string, partition: string | null) {
@@ -112,6 +113,9 @@ export async function serveHomeRuntime(t: TestContext, options: NonNullable<Cons
 /**
  * The running instance of a plugin in one partition (batch 107/108: one instance per plugin and partition), its installation, and a way to
  * change that installation's grants and restart it. The partition must be open with the plugin started (a route or action reached it first).
+ * `regrant` stays on the Runtime's own grant() (perm-11b, left): the suites using it assert refusals of the action directory and of route
+ * admission, which read the installation's grants (the supervisor's `grantsOf`), not the person's switch in the permission service; a test
+ * of what the person turns off uses `setServiceSwitch` (./runtime-grants.ts).
  */
 export async function partitionInstallation(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, pluginId: string) {
   const platform = await host.withProject(space.reference, runtime => runningPluginPlatform(runtime.store, space.project_id, pluginId));
@@ -188,8 +192,9 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
 /**
  * A Host fixture plugin's instance in one partition (batch 109-3: a Host's `pluginFixtures.project` run in every partition, in its main-library
  * group instance, installed once in the Home's one install table). Opens the partition's plugins if they are not running yet, and gives the
- * installation `grants` (stopped, granted, started again) the way the person's settings do. Without `grants` the installation keeps its own.
- * Either way the held services among them are answered in the permission service as the person agreed (`holdServicesAsGranted`).
+ * installation `grants` (stopped, granted, started again). Without `grants` the installation keeps its own. Either way the held services
+ * among them are answered in the permission service as the person agreed (`holdServicesAsGranted`). Narrowing stays on the Runtime's own
+ * grant() for the reason `partitionInstallation` gives (perm-11b, left).
  */
 export async function grantPartitionFixture(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, pluginId: string,
   grants?: readonly string[]) {
@@ -209,11 +214,13 @@ export async function grantPartitionFixture(host: MolisWorkLocalHost, space: { p
 /**
  * The person's answer, in the Host's permission service, for the platform services a plugin uses only on a stored allow (batch 113 P3:
  * running a command or a local tool, sending out): what `grants` lists is on, as the install sheet records it, and what it leaves out is
- * turned off, as the person's toggle does. Read and local-write services follow the space's default and are not touched.
+ * turned off, as the person's toggle does. Read and local-write services follow the space's default and are not touched, except that every
+ * permission of `declared` that `grants` leaves out is switched off for the plugin in the space (`setServiceSwitch`, perm-11b).
  */
-export async function holdServicesAsGranted(host: MolisWorkLocalHost, projectId: string, pluginId: string, grants: readonly string[]) {
+export async function holdServicesAsGranted(host: MolisWorkLocalHost, projectId: string, pluginId: string, grants: readonly string[], declared: readonly string[] = []) {
   const service = host.permissions?.service;
   if (!service) return;
+  for (const permission of declared) if (!grants.includes(permission)) await setServiceSwitch(service, pluginId, projectId, permission, false);
   const caller = { principal: { kind: "human", entry: "workbench" }, project_id: projectId } as const;
   await recordInstallConsent(service, { plugin_uuid: pluginId, permissions: grants.map(permission => ({ permission, reason: "test grant" })) }, projectId, caller);
   const subjectKey = pluginSubjectKey(pluginId), prefix = capability.service("");

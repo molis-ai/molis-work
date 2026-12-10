@@ -7,6 +7,7 @@ import type { PluginDefinition, PluginOwnerFilesWriter } from "@molis-ai/molis-w
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe, withPartitionLibrary } from "./fixtures/partition-plugin-fixture-b.js";
 import { grantOwnerFiles, ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 // The probes are per-partition plugins (batch 109-3: no Home runtime runs an ordinary plugin; a per-partition instance has files of its own
 // in its partition, `partitionOwnerFiles`), called as the person in their project.
@@ -95,7 +96,7 @@ for (const ending of ["cancel", "caller-revoke", "stop", "revoke", "uninstall"] 
       try { writer.writeFile("catalog.json", Buffer.from("after the ending"), "replace"); } catch (error) { late = error; throw error; }
     });
     const refused = assert.rejects(f.host.actionClient(space.reference).invoke({ ...probe.caller(space.project_id), signal: abort.signal,
-      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.writeAction, {}));
+      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.writeAction, {}), ending === "cancel" ? { name: "AbortError" } : { code: "actions.forbidden" });
     try {
       await paused.promise;
       if (ending === "cancel") abort.abort();
@@ -104,9 +105,9 @@ for (const ending of ["cancel", "caller-revoke", "stop", "revoke", "uninstall"] 
       else if (ending === "uninstall") await platform.runtime.uninstall(install.install_id, { retain_private_data: true }); // alone: it withdraws the running activation itself
       else {
         // The grants a writer checks are its activation's: the Runtime never narrows a running installation's under it, so a revoke
-        // ends that activation, and the narrower grants apply to the next one.
+        // ends that activation, and the person's switch in the permission service (perm-11b) applies to the next one.
         assert.throws(() => platform.runtime.grant(install.install_id, ["storage:private", probe.read]), { code: "plugin.state_invalid" });
-        await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private", probe.read]);
+        await platform.runtime.stop(install.install_id); await setServiceSwitch(f.host.permissions!.service, probe.id, space.project_id, probe.write, false);
       }
     } finally { release.resolve(); }
     await refused; await new Promise<void>(resolve => setImmediate(resolve));
@@ -157,7 +158,7 @@ test("SHF-IO-S04 every writer primitive rechecks the original signal inside a sy
     writer.writeFile("catalog.json", Buffer.from("legal prefix"), "create");
     abort.abort();
     for (const operation of [() => writer.read("catalog.json"), () => writer.writeFile("documents/late", Buffer.from("bad"), "create"),
-      () => writer.setAccess("catalog.json", "readonly"), () => writer.removeTree("catalog.json")]) assert.throws(operation);
+      () => writer.setAccess("catalog.json", "readonly"), () => writer.removeTree("catalog.json")]) assert.throws(operation, { name: "AbortError" });
     checked = true;
   });
   // The gateway may also reject the now-cancelled command; its callback's own assertions must still have run.
@@ -185,14 +186,14 @@ for (const invalidation of ["cancel", "caller-revoke", "stop", "revoke", "reinst
       validate_authority: async () => { if (started && !paused) { paused = true; entered.resolve(); await release.promise; } },
       assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); },
     }, probe.writeAction, {});
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, invalidation === "cancel" ? { name: "AbortError" } : { code: invalidation === "caller-revoke" ? "actions.forbidden" : "actions.provider_changed" });
     try {
       await entered.promise;
       if (invalidation === "cancel") abort.abort();
       else if (invalidation === "caller-revoke") allowed = false;
       else {
         await platform.runtime.stop(install.install_id);
-        if (invalidation === "revoke") platform.runtime.grant(install.install_id, ["storage:private", probe.read]);
+        if (invalidation === "revoke") await setServiceSwitch(f.host.permissions!.service, probe.id, space.project_id, probe.write, false);
         if (invalidation === "reinstall") {
           await platform.runtime.uninstall(install.install_id, { retain_private_data: true });
           const installed = platform.runtime.install({ definition: probe.definition, deployment: "local", grants: probe.permissions });
@@ -204,10 +205,11 @@ for (const invalidation of ["cancel", "caller-revoke", "stop", "revoke", "reinst
     await refused;
     assert.equal(committed, false); assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "original");
     assert.equal(statSync(join(root, "catalog.json")).mode & 0o777, 0o600); assert.equal(existsSync(join(root, "documents")), false);
-    if (["stop", "revoke"].includes(invalidation)) { platform.runtime.grant(install.install_id, probe.permissions); await platform.supervisor.restart(probe.id); }
+    if (invalidation === "revoke") await setServiceSwitch(f.host.permissions!.service, probe.id, space.project_id, probe.write, true);
+    if (["stop", "revoke"].includes(invalidation)) await platform.supervisor.restart(probe.id);
     if (!["cancel", "caller-revoke"].includes(invalidation)) {
       probe.behavior.write = () => old.write(writer => writer.removeTree("catalog.json"));
-      await assert.rejects(actions.invoke(probe.caller(space.project_id), probe.writeAction, {}));
+      await assert.rejects(actions.invoke(probe.caller(space.project_id), probe.writeAction, {}), { code: "actions.forbidden" });
     }
     await run.write(writer => writer.writeFile("catalog.json", Buffer.from("new action"), "replace"));
     assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "new action");
@@ -221,7 +223,7 @@ test("SHF-IO-S02 SHF-IO-S07 RAC-307 stop callback loses file authority and upgra
   await run.write(writer => writer.writeFile("catalog.json", Buffer.from("keep"), "create"));
   let stopChecked = false;
   probe.behavior.stop = async context => {
-    await assert.rejects(context.services!.ownerFiles!.write(writer => writer.removeTree("catalog.json")));
+    await assert.rejects(context.services!.ownerFiles!.write(writer => writer.removeTree("catalog.json")), { code: "actions.forbidden" });
     stopChecked = true;
   };
   // A per-partition instance is given files by its own Manifest, under its installation in its partition (batch 108 §4.2③): the Home's

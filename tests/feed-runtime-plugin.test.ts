@@ -33,6 +33,7 @@ import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { libraryGit, publishLibrary } from "./fixtures/research-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 /** A station's answer (`{ subject, title }`) as the Feed item it made. */
 const itemOf = (made: unknown) => { const { subject, title } = made as WorkflowItemRef; return { item_id: subject.id, title }; };
@@ -351,7 +352,7 @@ test("RAC-506 a Runtime Feed registers a source from the platform's vocabulary, 
   const youtube = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "youtube_channel", channel_id: "UCabcdefghijklmnopqrstuv" }) as { registered: boolean };
   assert.equal(youtube.registered, true);
   // An address the platform refuses is refused, and nothing is left behind.
-  await assert.rejects(client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "custom_rss", feed_url: "http://127.0.0.1/feed.xml" }));
+  await assert.rejects(client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "custom_rss", feed_url: "http://127.0.0.1/feed.xml" }), { code: "rss.custom_url_invalid" });
   assert.equal(sources(), before + 2);
 });
 
@@ -944,7 +945,7 @@ test("RAC-507 feed.goals.context reads the Goal as the caller, then the item the
   const receiveItem = async (id: string) => (await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, receive(id)) as WorkflowItemRef).subject.id;
   const [linked, newer, unlinked] = [await receiveItem("linked"), await receiveItem("newer"), await receiveItem("unlinked")];
   // The link is Feed's edge in Feed's own partition Context Ledger, stored under Feed's namespace and read by the platform's service.
-  const ledger = createContextLedger(f.feedDb, { authorize: () => true, initializeSchema: false });
+  const ledger = createContextLedger(f.feedDb, { authorize: () => true });
   const scope = { kind: "personal" as const, id: DEMO_PROJECT_ID };
   for (const id of [linked, newer]) {
     ledger.commands.put({ actor_id: FEED_PLUGIN_ID, scope }, { key: `${FEED_PLUGIN_ID}:feed.goal:${id}`, type: "feed.goal", source: { module: "plugins", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type: "feed_item", id, version: null, scope },
@@ -1314,7 +1315,7 @@ test("RAC-1029 feed.content.receive is one write: a delivery that fails after th
   const before = [sources(), items()];
   // The item cannot be written (Feed's database refuses it), after the source it would belong to has been.
   f.feedDb.exec("CREATE TRIGGER refuse_item BEFORE INSERT ON feed_items WHEN NEW.title = 'refused' BEGIN SELECT RAISE(ABORT, 'the item is refused'); END");
-  await assert.rejects(f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "refused", title: "refused", body: "b" }));
+  await assert.rejects(f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "refused", title: "refused", body: "b" }), { code: "ERR_SQLITE_ERROR", errcode: 23 });
   assert.deepEqual([sources(), items()], before, "nothing of the failed delivery remains");
   // The same delivery with an item the database takes is one source and one item.
   f.feedDb.exec("DROP TRIGGER refuse_item");
@@ -1992,10 +1993,11 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
     }
     if (fault === "cancel") abort.abort(new ActionError("actions.cancelled", "调用已取消"));
     if (fault === "grant") {
-      // Required grants are changed only after stopping the real activation; no copied context or fake control revokes this pull.
+      // The real activation is stopped and the person switches connections:use off in the permission service (perm-11b); no copied
+      // context or fake control revokes this pull.
       await platform.runtime.stop(install.install_id);
-      platform.runtime.grant(install.install_id, install.grants.filter(permission => permission !== "connections:use"));
-      assert.equal(platform.runtime.get(install.install_id).grants.includes("connections:use"), false);
+      await setServiceSwitch(f.host.permissions!.service, FEED_PLUGIN_ID, project.project_id, "connections:use", false);
+      assert.equal(f.host.permissions!.service.holdsService({ plugin_uuid: FEED_PLUGIN_ID, space: project.project_id, permission: "connections:use", effect: "external_send" }), false);
     }
     release.resolve();
     const refusal = await pending;
@@ -2003,7 +2005,7 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
     if (fault === "swap" || fault === "unbind") assert.equal(refusal.code, "feed.source_connection_changed");
     if (fault === "cancel") assert.equal(refusal.code, "actions.cancelled");
     if (fault === "grant") {
-      platform.runtime.grant(install.install_id, install.grants);
+      await setServiceSwitch(f.host.permissions!.service, FEED_PLUGIN_ID, project.project_id, "connections:use", true);
       await platform.runtime.start(install.install_id);
     }
     const after = await read();

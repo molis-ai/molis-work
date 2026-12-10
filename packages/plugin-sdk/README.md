@@ -46,6 +46,7 @@
 
 - **游标分页**：根入口导出 `pageByKey`、`pageCursor`、`readPages`、`collectPages`、`subjectContextPage` 与 `workflowStartPage`，用于替代任何硬编码业务列表上限或静默 `.slice()` 截断。消费者原样传回不透明 `next_cursor`，每页均重核当前授权并响应 `execution_signal` 取消。
 - **并发编辑合并（`/merge`）**：导出 `mergeUnseenItems` 与 `liveMarks`，支持按格/按行/按块三方合并；单机编辑严禁以 CAS 冲突阻断用户保存或丢弃付费 AI 成果，同处冲突保留双版并附三语结构化「另一处的修改」标记。
+- **本地日期与周首日**：根入口与 `/ui` 导出 `localDate(at?, timeZone?)`（本机或指定时区的日历日 `YYYY-MM-DD`）、`addLocalDays(date, days)` 与 `firstDayOfWeek(locale?)`（`Intl.Locale` 周信息，1 = 周一 … 7 = 周日，引擎无数据时回落周一）；「今天」不得用 `toISOString().slice(0, 10)`（那是 UTC 日），`renderCalendar` 按界面语言的周首日排列。
 - **多端同步文档**：`createSyncDocument`、`createSyncConflictState` 与 `SyncDocumentOwner`（`authorizeKey` / `locate` / `belongsToProject`）提供 additive-only 宽容同步辅助，严禁经同步中转密钥（`C-02`）。
 
 ## 设置
@@ -63,7 +64,7 @@
 这三个解析与消毒依赖声明为 SDK 的**可选 `peerDependencies`**，避免普通插件离线安装时拉取额外第三方包。使用 `/rich-text` 的插件需在自己的 `package.json` 中显式添加对应范围依赖：
 - `micromark@^4.0.2`
 - `micromark-extension-gfm@^3.0.0`
-- `sanitize-html@^2.17.7`（TypeScript 项目可加 `@types/sanitize-html`）
+- `sanitize-html@^2.18.2`（TypeScript 项目可加 `@types/sanitize-html`）
 
 根入口、`/highlight` 及其他子路径不加载上述三个包。
 

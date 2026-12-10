@@ -1,6 +1,7 @@
 import type { ShelfClipboardRecord, ShelfExecutionControl, ShelfItemRecord } from "./contract.js";
 import type { ShelfAdmissions } from "./admissions.js";
-import { newId, now, type ShelfCatalogAccess } from "./catalog.js";
+import { now, type ShelfCatalogAccess } from "./catalog.js";
+import { newId } from "./ids.js";
 import { clipFingerprint, isConcealedClipboard, isHttpUrl } from "./clipboard.js";
 import { shelfErrors } from "./errors.js";
 

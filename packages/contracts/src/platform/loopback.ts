@@ -7,6 +7,9 @@
  * browser and the desktop shell address the host by it, and refused where a caller asks for `numeric` (a process talking
  * to the host, which has no reason to trust a resolver).
  *
+ * It also keeps the one list of names public DNS never answers for ({@link isLocalOnlyHostname}): the connector declarations,
+ * the material reader and the release sync origin refuse them by name.
+ *
  * It also writes this machine's addresses once: the address the Host listens on, its default port and the origin of a service here
  * ({@link loopbackOrigin}); nothing else spells out `127.0.0.1` by hand.
  */
@@ -55,6 +58,30 @@ export function isLoopbackHostname(hostname: string, options: LoopbackOptions = 
   // Self-contained: the Workbench browser program carries this function's source as is, so it reads no module-level name.
   const name = hostname.toLowerCase();
   return name === "127.0.0.1" || name === "[::1]" || name === "::1" || (!options.numeric && name === "localhost");
+}
+
+// C-04 safety floor (R8): the names public DNS never answers for. `localhost` and its subdomains are this machine (RFC 6761);
+// the rest name the person's own network or no network at all: mDNS `.local` (RFC 6762), `.internal` (reserved for private use),
+// `.home.arpa` (RFC 8375) under the infrastructure zone `.arpa`, the never-delegated `.lan`, `.home` and `.corp`, and Tor's `.onion` (RFC 7686).
+const MACHINE_SUFFIXES = Object.freeze(["localhost"]);
+const LOCAL_ONLY_SUFFIXES = Object.freeze([...MACHINE_SUFFIXES, "local", "internal", "arpa", "lan", "home", "corp", "onion"]);
+
+export interface LocalOnlyHostnameOptions {
+  /** Only the names of this machine: the loopback spellings, `localhost` and its subdomains. The person's network names are not counted. */
+  readonly machineOnly?: boolean;
+}
+
+/**
+ * Whether a hostname names this machine or a network public DNS does not reach, so that a public-only address can refuse it by
+ * name before anything is looked up (C-04). True for every {@link isLoopbackHostname} spelling and for a name that is, or ends
+ * in a label of, a local-only suffix; case and trailing dots do not matter (`Printer.Local.` counts). It answers about names only:
+ * an address literal such as 10.0.0.1 is the public-address table's to judge, and a public name that resolves to a private address
+ * is the resolver check's. A `false` never means "public": it means "not local by its name".
+ */
+export function isLocalOnlyHostname(hostname: string, options: LocalOnlyHostnameOptions = {}): boolean {
+  const name = hostname.toLowerCase().replace(/\.+$/u, "");
+  if (isLoopbackHostname(name)) return true;
+  return (options.machineOnly ? MACHINE_SUFFIXES : LOCAL_ONLY_SUFFIXES).some(suffix => name === suffix || name.endsWith(`.${suffix}`));
 }
 
 // URL.hostname normalizes IPv6 spellings and includes the brackets. These exact ULAs serve cloud metadata or workload credentials.

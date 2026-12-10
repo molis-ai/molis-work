@@ -1,4 +1,5 @@
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { findHistoryIndexItem, type GoalEventDocumentPorts } from "./event-document-model.js";
 import { renderHistoryItemBody } from "./event-history-body.js";
 import type { GoalWorkEventRecord } from "./contract/goals.js";
@@ -22,7 +23,7 @@ export function readGoalHistory(input: { projectId: string; goalId: string; item
     : { journal: input.events.find(row => row.event_id === item.original_id) ?? null, requirementNames };
   const html = renderHistoryItemBody(item, lookups, {
     translate: (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values?.[key] ?? "")),
-    escapeHtml: value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;"),
+    escapeHtml,
   });
   return { item, html };
 }

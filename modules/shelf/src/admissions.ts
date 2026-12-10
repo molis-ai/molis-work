@@ -12,7 +12,8 @@ import type {
 } from "./contract.js";
 import { isHttpUrl } from "./clipboard.js";
 import { clipLabel } from "./clip-label.js";
-import { newId, now, publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
+import { now, publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
+import { newId } from "./ids.js";
 import { within } from "./copy-tree.js";
 import { beforeShelfEffect } from "./effect.js";
 import { shelfErrors, readShelfCopy } from "./errors.js";

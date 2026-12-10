@@ -3,6 +3,7 @@ import { lstatSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, type StudioBuildInput, type StudioBuildResult } from "./build.js";
 import { studioErrors } from "./errors.js";
@@ -15,7 +16,6 @@ import { studioErrors } from "./errors.js";
 
 /** The Studio's owner-files name: a platform package's slug, not a plugin installation. */
 export const PLUGIN_STUDIO_OWNER = "plugin-studio";
-const BUILD_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /** What a new draft starts with: the smallest standard plugin that builds. 114-2 brings real samples. */
 function skeleton(pluginUuid: string, title: string): Record<string, string> {
@@ -61,7 +61,7 @@ export class StudioDrafts {
 
   /** The draft's folder and its build folder. The id is checked to be a UUID before it becomes a path segment (C-03). */
   folders(buildUuid: string): { draft: string; build: string } {
-    if (!BUILD_UUID.test(buildUuid)) throw studioErrors.draft_missing("没有这份草稿", { build_uuid: buildUuid });
+    if (!isUuid(buildUuid)) throw studioErrors.draft_missing("没有这份草稿", { build_uuid: buildUuid });
     const base = ensurePlatformOwnerFilesBase(this.partitionRoot(), PLUGIN_STUDIO_OWNER);
     const folders = { draft: join(base, "drafts", buildUuid), build: join(base, "builds", buildUuid) };
     // The owner folder is checked by storage; nothing below it may be a link either, or a write or delete could follow it out.
@@ -181,7 +181,7 @@ export class StudioDrafts {
   async remove(buildUuid: string): Promise<{ removed: boolean }> {
     withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_sessions WHERE build_uuid = ?").run(buildUuid));
     const result = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid));
-    if (BUILD_UUID.test(buildUuid)) {
+    if (isUuid(buildUuid)) {
       const folders = this.folders(buildUuid);
       await rm(folders.draft, { recursive: true, force: true });
       await rm(folders.build, { recursive: true, force: true });

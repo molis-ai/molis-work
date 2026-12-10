@@ -1,7 +1,8 @@
 <title>Molis Work 需求全景图</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<style>:root{color-scheme:light dark}body{margin:0}[hidden]{display:none!important}</style>
 <style>
-/* 布局：阶段自上而下，阶段内按依赖顺序逐行排列；静止时不画线，选中后才显示这一批的上下游链路 */
+/* 布局：阶段自上而下，阶段内按开工先后从左到右；静止时不画线，选中后才显示这一批的上下游链路 */
 /* 层次靠纵深：等待的批次贴在桌面上，可领和进行中的浮起来，做完的退回桌面 */
 :root{
   --desk:#f5f4f1;--paper:#fff;--soft:#f3f2ee;--track:#e9e7e2;--ink:#1b1c1f;--ink-soft:#3f4247;--muted:#676b72;
@@ -14,7 +15,7 @@
   --grain-opacity:.5;--head:#eae8e3;--claim-bg:linear-gradient(180deg,#edf1fb,#fff 58%);--pause-bg:linear-gradient(180deg,var(--down-soft),var(--paper) 58%);--sh-claim:0 0 0 1px rgba(28,26,20,.08),0 2px 4px rgba(40,34,22,.07),0 12px 24px -10px rgba(40,34,22,.28),inset 0 1px 0 rgba(255,255,255,.9);--sh-claim-up:0 0 0 1px rgba(28,26,20,.12),0 3px 6px rgba(40,34,22,.08),0 18px 32px -12px rgba(40,34,22,.36),inset 0 1px 0 rgba(255,255,255,.9);--done-bg:linear-gradient(180deg,#dcefe4,#eef7f2);--sh-done:0 0 0 1px rgba(44,122,85,.15),0 2px 4px rgba(40,34,22,.07),0 12px 24px -10px rgba(40,34,22,.28),inset 0 1px 0 rgba(255,255,255,.8);--sh-done-up:0 0 0 1px rgba(44,122,85,.22),0 3px 6px rgba(40,34,22,.08),0 18px 32px -12px rgba(40,34,22,.36),inset 0 1px 0 rgba(255,255,255,.8);--rest:rgba(255,255,255,.72);--sh-0:0 0 0 1px rgba(28,26,20,.08),0 1px 2px rgba(40,34,22,.06),0 6px 14px -8px rgba(40,34,22,.2),inset 0 1px 0 rgba(255,255,255,.9);--shade:rgba(40,34,22,.38);
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
   --ease:cubic-bezier(.2,.8,.2,1);
-  --gut:20px;--card:clamp(176px,11.5vw,224px);--col-gap:clamp(16px,1.5vw,32px);--panel:clamp(360px,28vw,460px);
+  --gut:20px;--card:clamp(176px,11.5vw,224px);--col-gap:clamp(30px,3vw,56px);--panel:clamp(360px,28vw,460px);
   --m-name:clamp(164px,13.5vw,340px);--m-col:100px;--m-c:100px;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
@@ -66,37 +67,22 @@ h1{flex:none;margin:0;font-size:15px;font-weight:640;letter-spacing:-.01em;white
 .theme:focus-visible,.card:focus-visible,.tab:focus-visible,.chip:focus-visible,.close:focus-visible,.detail a:focus-visible{outline:2px solid var(--action);outline-offset:2px}
 .search:focus-visible{outline:0;box-shadow:inset 0 0 0 1px var(--action),0 0 0 3px rgba(var(--action-rgb),.2)}
 .body{display:grid;grid-template-columns:minmax(0,1fr) auto;min-height:0}
-.board{position:relative;overflow:auto;min-width:0;padding-block:0 48px;padding-left:max(var(--gut),env(safe-area-inset-left,0px));padding-right:max(var(--gut),env(safe-area-inset-right,0px))}
-.board:not(.m){scroll-padding-block-start:54px}
-#stages{position:relative}
-.lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;overflow:hidden}
-.lines #paths path{fill:none;stroke-width:1;stroke-linecap:round;stroke-linejoin:round;opacity:.3}
-.lines #paths path.direct{stroke-width:1.5;opacity:.85}
+.board{position:relative;overflow:auto;min-width:0;padding-block:10px 48px;padding-left:max(var(--gut),env(safe-area-inset-left,0px));padding-right:max(var(--gut),env(safe-area-inset-right,0px))}
+.lines{position:absolute;left:0;top:0;pointer-events:none;z-index:0;overflow:visible}
+.lines path{fill:none;stroke-width:1;stroke-linecap:round;opacity:.3}
+.lines path.direct{stroke-width:1.5;opacity:.85}
 .lines path.up{stroke:var(--up)}.lines path.down{stroke:var(--down)}
 .lines marker path{opacity:1;stroke:none}
-/* 分区用色只出现在阶段栏，批次状态与上下游仍使用卡片自己的颜色。 */
-.stage,.m-body{
-  --stage-pigment:#686b75;
-  --stage-rule:color-mix(in srgb,var(--stage-pigment) 76%,var(--ink));
-  --stage-wash:color-mix(in srgb,var(--stage-pigment) 19%,var(--paper));
-}
-:is(.stage,.m-body)[data-s="1"]{--stage-pigment:#577185}
-:is(.stage,.m-body)[data-s="2"]{--stage-pigment:#7e6590}
-:is(.stage,.m-body)[data-s="3"]{--stage-pigment:#99694e}
-:is(.stage,.m-body)[data-s="4"]{--stage-pigment:#965e79}
-:is(.stage,.m-body)[data-s="S"]{--stage-pigment:#597d7c}
-.stage{padding-top:18px;animation:rise .36s var(--ease) backwards}
+.stage{width:max-content;min-width:100%;padding-top:24px;animation:rise .36s var(--ease) backwards}
 .stage:nth-of-type(2){animation-delay:.04s}.stage:nth-of-type(3){animation-delay:.08s}.stage:nth-of-type(n+4){animation-delay:.12s}
 .stage[hidden]{display:none}
 @keyframes rise{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
-.stage-head{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;align-items:center;gap:10px;margin-bottom:14px;padding:8px 12px;border-inline-start:4px solid var(--stage-rule);background:var(--stage-wash);font-size:12px}
-.stage-head h2,.m-stage-t b{font-size:14px;font-weight:660;color:var(--ink)}
-.stage-head .stage-count{color:var(--muted);white-space:nowrap}
+.stage-head{position:sticky;left:0;display:flex;align-items:baseline;gap:8px;width:max-content;padding:0 0 12px;font-size:12px}
 h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
-.stage-head span{color:var(--ink-soft)}
-.stage-head span:not(.stage-count){font-size:13px;font-weight:520}
-.batch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card)),1fr));gap:16px var(--col-gap)}
-.card{position:relative;z-index:1;display:flex;flex-direction:column;min-width:0;width:100%;text-align:left;padding:10px 12px;background:var(--rest);border:0;border-radius:12px;cursor:pointer;box-shadow:var(--sh-0);transition:opacity .2s,transform .2s var(--ease),box-shadow .2s,background .2s}
+.stage-head span{color:var(--muted)}
+.cols{display:flex;gap:var(--col-gap);align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:10px;width:var(--card);flex:none}
+.card{position:relative;z-index:1;display:block;width:100%;text-align:left;padding:10px 12px;background:var(--rest);border:0;border-radius:12px;cursor:pointer;box-shadow:var(--sh-0);transition:opacity .2s,transform .2s var(--ease),box-shadow .2s,background .2s}
 .card:hover{background:var(--paper);box-shadow:var(--sh-2);transform:translateY(-1px)}
 .card:active{transform:scale(.985);transition-duration:.08s}
 .row{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -156,8 +142,9 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .m-occ-id:hover{background:var(--up-soft)}
 .m-sub{padding:3px 9px 4px;color:var(--muted);font-size:11px;box-shadow:inset 0 -1px 0 var(--line-strong),var(--drop)}
 .m-sub b{margin-right:5px;color:var(--ink-soft);font-weight:600}
-.m-stage th{background:var(--stage-wash);padding:0 var(--gut);text-align:left;font-weight:inherit;box-shadow:inset 0 -1px 0 var(--line)}
-.m-stage-t{position:sticky;left:var(--gut);display:inline-flex;align-items:baseline;gap:10px;padding:8px 12px;border-inline-start:4px solid var(--stage-rule);font-size:12px;color:var(--ink-soft)}
+.m-stage th{background:var(--head);padding:10px 0 5px var(--gut);text-align:left;font-weight:inherit;box-shadow:inset 0 -1px 0 var(--line)}
+.m-stage-t{position:sticky;left:var(--gut);display:inline-flex;align-items:baseline;gap:8px;font-size:12px;color:var(--muted)}
+.m-stage-t b{font-size:13px;font-weight:640;color:var(--ink)}
 .m-row{cursor:pointer;scroll-margin-block:96px}
 .m-row>*{box-shadow:inset 0 -1px 0 var(--line);transition:background .14s}
 .m-name{position:sticky;left:0;z-index:2;padding:0;background:var(--head);text-align:left;font-weight:inherit;vertical-align:top}
@@ -316,18 +303,18 @@ code.pill{font:11px/18px ui-monospace,SFMono-Regular,Menlo,monospace}
   .detail{position:fixed;top:0;right:0;bottom:0;z-index:5}
   .detail.on{box-shadow:-1px 0 0 var(--line),-30px 0 60px -20px rgba(0,0,0,.35)}
 }
-@media (min-width:761px) and (max-width:960px){
-  .board.focus:not(.m){padding-right:calc(var(--panel) + var(--gut))}
-}
 /* 放不下一屏时横向滚动，列也不必再压窄 */
 @media (max-width:1263px){:root{--m-name:176px;--m-col:124px;--m-c:116px}}
 /* 手机：依赖视图改成两栏卡片，不再横向滚动，上下游看详情；详情从底部升起 */
 @media (max-width:760px){
-  :root{--gut:16px;--card:clamp(136px,40vw,150px);--m-name:124px;--m-col:124px;--m-c:116px;--panel:auto}
+  :root{--gut:16px;--m-name:124px;--m-col:124px;--m-c:116px;--panel:auto}
   .search{flex:1 1 120px;margin-left:0}.counts{display:none}.spacer{display:none}.src{order:5;flex-basis:100%;white-space:normal}
   .view-sw{margin-left:auto}
   .lines{display:none}
-  .batch-grid{gap:10px}
+  .stage{width:auto;min-width:0}.stage-head{position:static}
+  .cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-items:stretch}
+  .col{display:contents}
+  .card{display:flex;flex-direction:column;justify-content:flex-start}
   .board:not(.m) .foot{position:static;width:auto;max-width:none}
   .m-title{font-size:12px}.m-row .owner{margin-left:0}.m-corner{padding-right:8px}
   .body{grid-template-columns:minmax(0,1fr)}
@@ -350,7 +337,7 @@ code.pill{font:11px/18px ui-monospace,SFMono-Regular,Menlo,monospace}
   .card:hover{transform:none}.card:not(.st-open):not(.claimed):not(.st-done):not(.st-skip):hover{background:var(--rest);box-shadow:var(--sh-0)}.m-row:hover>*{background:transparent}.m-row:hover>.m-name{background:var(--head)}.m-row.sel:hover>*,.m-row.sel:hover>.m-name{background:var(--paper)}
 }
 /* 大屏：字号不变，只把列放宽，让一屏多看几批 */
-@media (min-width:2200px){:root{--card:240px;--m-col:172px;--m-c:150px}}
+@media (min-width:2200px){:root{--card:240px;--col-gap:64px;--m-col:172px;--m-c:150px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.card:hover,.card:active,.tab:active,.focus .card[data-rel=self]{transform:none}}
 </style></head><body>
 <div class="app">
@@ -363,10 +350,10 @@ code.pill{font:11px/18px ui-monospace,SFMono-Regular,Menlo,monospace}
     <input class="search" id="search" type="search" placeholder="搜编号或名称" aria-label="搜编号或名称"><button class="theme" id="theme" type="button"></button>
   </header>
   <div class="body">
-    <main class="board" id="board"><div id="stages"><svg class="lines" id="lines" aria-hidden="true"><defs>
+    <main class="board" id="board"><svg class="lines" id="lines" aria-hidden="true"><defs>
       <marker id="au" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--up)"/></marker>
       <marker id="ad" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--down)"/></marker>
-    </defs><g id="paths"></g></svg></div><div id="matrix" hidden></div><p class="foot" id="foot"></p></main>
+    </defs><g id="paths"></g></svg><div id="stages"></div><div id="matrix" hidden></div><p class="foot" id="foot"></p></main>
     <aside class="detail" id="detail" aria-label="批次详情"><div class="inner" id="inner"></div></aside>
   </div>
 </div>
@@ -458,7 +445,7 @@ function layout(stage){
   const seen=new Set();const lv=id=>{if(mem[id]!=null)return mem[id];if(seen.has(id))return 0;seen.add(id);const v=1+Math.max(-1,...byId[id].pre.filter(p=>set.has(p)).map(lv));seen.delete(id);return mem[id]=v};
   own.forEach(b=>lv(b.id));
   const max=Math.max(0,...Object.values(mem));
-  if(set.has(D.final)&&own.some(b=>b.id!==D.final))mem[D.final]=max+1;
+  if(set.has(D.final))mem[D.final]=max+(max>0&&own.some(b=>b.id!==D.final&&mem[b.id]===max)?1:0);
   const cols=[];own.forEach(b=>(cols[mem[b.id]]=cols[mem[b.id]]||[]).push(b.id));
   const pos={};cols.forEach(c=>c.forEach((id,i)=>pos[id]=i));
   for(let pass=0;pass<6;pass++){
@@ -507,11 +494,16 @@ STAGES.forEach(([s,name,sub])=>{
   const sec=el('section','stage');sec.dataset.s=s;
   const heading=el('h2',null,name);heading.id='stage-'+s;
   sec.setAttribute('aria-labelledby',heading.id);
-  const ids=layout(s).flat(),h=el('div','stage-head');
-  h.append(heading,el('span',null,sub),el('span','stage-count',`${ids.length} 批`));
-  const grid=el('div','batch-grid');
-  ids.forEach(id=>grid.append(buildCard(id)));
-  sec.append(h,grid);$('stages').append(sec);
+  const layers=layout(s),h=el('div','stage-head');
+  const count=layers.reduce((total,layer)=>total+layer.length,0);
+  h.append(heading,el('span',null,sub),el('span',null,`· ${count} 批`));
+  const columns=el('div','cols');
+  for(const layer of layers){
+    const column=el('div','col');
+    for(const id of layer)column.append(buildCard(id));
+    columns.append(column);
+  }
+  sec.append(h,columns);$('stages').append(sec);
 });
 $('foot').textContent=D.foot;
 const src=el('a','src','main · '+D.revision.slice(0,9));
@@ -610,31 +602,20 @@ function select(id){
 }
 function revealCard(id){
   if(tab!=='all'&&tab!==byId[id].stage)setTab(byId[id].stage);
-  // 等详情面板展开、网格重排后再定位。
+  // 等详情面板展开后，再定位所选卡片。
   setTimeout(()=>{if(selected!==id||view!=='deps'||cards[id].offsetParent===null)return;
     const bd=$('board'),r=cards[id].getBoundingClientRect(),b=bd.getBoundingClientRect(),right=Math.min(b.right,$('detail').getBoundingClientRect().left||b.right);
-    const top=b.top+cards[id].closest('.stage').querySelector('.stage-head').offsetHeight;
-    if(r.left<b.left+20||r.right>right-20||r.top<top+8||r.bottom>b.bottom-20)bd.scrollBy({left:r.left-(b.left+(right-b.left-r.width)/2),top:r.top-(b.top+(b.height-r.height)/2),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},300);
-}
-// 跨行的长线走列间隙，到目标行再转弯，避免被中间的卡片盖住。
-function edgePath(s,t,width,gutter){
-  if(s.top<t.bot&&t.top<s.bot){
-    if(t.l-s.r<=gutter*2+2&&t.l>=s.r)return `M${s.r} ${s.y}L${t.l-1} ${t.y}`;
-    const lane=Math.min(s.top,t.top)-8;
-    return `M${s.cx} ${s.top}V${lane}H${t.cx}V${t.top-1}`;
-  }
-  const below=t.top>=s.bot,dir=below?1:-1,from=below?s.bot:s.top,to=below?t.top:t.bot;
-  if(Math.abs(to-from)<=22)return `M${s.cx} ${from}V${(from+to)/2}H${t.cx}V${to-dir}`;
-  const right=s.r+gutter<width&&(t.cx>=s.cx||s.l<gutter);
-  const side=right?s.r:s.l,lane=side+(right?gutter:-gutter);
-  return `M${side} ${s.y}H${lane}V${to-dir*8}H${t.cx}V${to-dir}`;
+    if(r.left<b.left+20||r.right>right-20||r.top<b.top+20||r.bottom>b.bottom-20)bd.scrollBy({left:r.left-(b.left+(right-b.left-r.width)/2),top:r.top-(b.top+(b.height-r.height)/2),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},300);
 }
 function drawLines(){
-  const svg=$('lines'),g=$('paths');g.replaceChildren();
-  if(!selected||!svg.getClientRects().length||cards[selected].offsetParent===null)return;
-  const a=reach(selected,up),d=reach(selected,down),B=svg.getBoundingClientRect();
-  const gutter=parseFloat(getComputedStyle(cards[selected].parentElement).columnGap)/2;
-  const P=e=>{const r=e.getBoundingClientRect();return{l:r.left-B.left,r:r.right-B.left,cx:r.left-B.left+r.width/2,top:r.top-B.top,bot:r.bottom-B.top,y:r.top-B.top+r.height/2}};
+  const svg=$('lines'),g=$('paths'),bd=$('board');g.replaceChildren();
+  if(!svg.getClientRects().length)return;
+  const stages=$('stages');
+  svg.setAttribute('width',stages.offsetLeft+stages.scrollWidth);
+  svg.setAttribute('height',stages.offsetTop+stages.offsetHeight);
+  if(!selected||cards[selected].offsetParent===null)return;
+  const a=reach(selected,up),d=reach(selected,down),B=bd.getBoundingClientRect();
+  const P=e=>{const r=e.getBoundingClientRect(),x=bd.scrollLeft-B.left,y=bd.scrollTop-B.top;return{l:r.left+x,r:r.right+x,cx:r.left+x+r.width/2,top:r.top+y,bot:r.bottom+y,y:r.top+y+r.height/2}};
   const NS='http://www.w3.org/2000/svg';
   const visible=id=>cards[id].offsetParent!==null;
   D.edges.forEach(([p,u])=>{
@@ -643,8 +624,10 @@ function drawLines(){
     const direct=p===selected||u===selected;
     // 跨阶段的线只画直接相连的，其余在详情里列出，避免长线穿过整屏
     if(!direct&&byId[p].stage!==byId[u].stage)return;
+    const s=P(cards[p]),t=P(cards[u]),dx=Math.max(26,Math.abs(t.l-s.r)*.45);
     const path=document.createElementNS(NS,'path');
-    path.setAttribute('d',edgePath(P(cards[p]),P(cards[u]),B.width,gutter));
+    const back=t.l<s.r+12,dy=Math.max(24,Math.abs(t.top-s.bot)*.5);
+    path.setAttribute('d',back?`M${s.cx} ${s.bot}C${s.cx} ${s.bot+dy} ${t.cx} ${t.top-dy} ${t.cx} ${t.top-1}`:`M${s.r} ${s.y}C${s.r+dx} ${s.y} ${t.l-dx} ${t.y} ${t.l-1} ${t.y}`);
     path.setAttribute('class',(isUp?'up':'down')+(direct?' direct':''));
     path.setAttribute('marker-end',`url(#${isUp?'au':'ad'})`);
     g.append(path);

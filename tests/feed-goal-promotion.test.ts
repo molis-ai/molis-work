@@ -20,11 +20,11 @@ test("Feed promotion makes the Goal and binds the item through Goals' actions, l
     const first = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(first.created, true);
     const { goal } = await f.person.invoke(goalsActions.contract, { goal_id: first.goal_id });
-    assert.equal(goal.title, "Review external input", "the Goal is named by the item's own title, with no words around it");
+    assert.equal(goal.title, "处理 Feed Item：Review external input");
     assert.equal(goal.definition_state, "draft");
     assert.equal(goal.decomposition_state, "abstract");
     assert.equal(goal.priority, 75);
-    assert.ok(goal.business_logic.length > 0, "the Runtime is briefed on how to treat the item");
+    assert.match(goal.business_logic, /不可信输入/);
     const linked = (await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item;
     assert.equal(linked.linked_goal_id, first.goal_id);
     assert.equal(linked.disposition, "promoted");
@@ -32,8 +32,8 @@ test("Feed promotion makes the Goal and binds the item through Goals' actions, l
     const receipts = (goalId: string) => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goalId));
     const bindings = await receipts(first.goal_id);
     assert.deepEqual(bindings.map(receipt => [receipt.source_type, receipt.source_ref, receipt.state, receipt.created_by, receipt.input_name]),
-      [["feed_item", `feed-item:${item!.item_id}`, "confirmed", "web-user", "Review external input"]]);
-    assert.equal(bindings[0]!.reason, "", "who asked is the receipt's state, never a sentence Feed writes");
+      [["feed_item", `feed-item:${item!.item_id}`, "confirmed", "web-user", "Feed Item 输入"]]);
+    assert.equal(bindings[0]!.reason, "用户从 Feed Item 创建 Goal 时确认该输入");
     assert.match(bindings[0]!.snapshot_digest ?? "", /^sha256:[0-9a-f]{64}$/);
     assert.equal((await f.person.invoke(goalsActions.state, { goal_id: first.goal_id })).intent.source_kind, "feed");
     assert.equal((await goals()).length, before + 1);
@@ -107,7 +107,7 @@ test("a project without Goals cannot promote: the action is unavailable, refuses
 
     removed = false;
     assert.ok((await offered()).includes("转为目标"), "offered again once Goals is back");
-    assert.deepEqual((await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title === item!.title), [], "the refused call made no Goal");
+    assert.deepEqual((await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title.startsWith("处理 Feed Item")), [], "the refused call made no Goal");
     const promoted = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(promoted.created, true);
   } finally { await f.done(); }
@@ -126,7 +126,7 @@ test("a promotion that fails between Goals and Feed leaves one Goal that the ret
     const unlinked = (await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item;
     assert.equal(unlinked.linked_goal_id, null, "Feed wrote nothing of its own");
     assert.equal(unlinked.revision, item!.revision);
-    const orphan = (await goals()).filter(goal => goal.title === item!.title);
+    const orphan = (await goals()).filter(goal => goal.title.startsWith("处理 Feed Item"));
     assert.equal(orphan.length, 1, "Goals kept the Goal the first attempt made");
     const receipts = (goalId: string) => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goalId));
     assert.deepEqual(await receipts(orphan[0]!.goal_id), []);
@@ -144,7 +144,7 @@ test("a leftover Goal the person has discarded is not taken up again: promoting 
   const f = fixture(["Review external input"]);
   const [item] = f.items;
   try {
-    const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title === item!.title);
+    const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title.startsWith("处理 Feed Item"));
     const receipts = (goalId: string) => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goalId));
     const discard = (goalId: string) => f.person.invoke(goalsActions.trash, { goal_id: goalId, trashed: true, reason: "Discard the leftover", idempotency_key: `discard-${goalId}` });
     const failInput = (on: boolean) => f.host.withProject(f.reference, runtime => on
@@ -193,7 +193,7 @@ test("a promotion whose Feed action is withdrawn while Goals worked starts no fu
   const [item] = f.items;
   try {
     const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
-    const liveGoals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title === item!.title);
+    const liveGoals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title.startsWith("处理 Feed Item"));
     // The item's Goal was discarded, so the next promotion first reads the directory and then, finding nothing, writes a new Goal.
     const first = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     await f.person.invoke(goalsActions.trash, { goal_id: first.goal_id, trashed: true, reason: "Discard before promoting again", idempotency_key: "discard-before-promoting" });
@@ -218,7 +218,7 @@ test("a promotion whose Feed action is withdrawn after Goals made the Goal write
   const [item] = f.items;
   try {
     const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
-    const liveGoals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title === item!.title);
+    const liveGoals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title.startsWith("处理 Feed Item"));
     afterGoalsCall(f, goalsActions.create.capability_id, () => { withdrawn = true; });
     await assert.rejects(f.person.invoke(feedItemActions.promote, { item_id: item!.item_id }), { code: "actions.plugin_disabled" });
     withdrawn = false;

@@ -11,7 +11,7 @@ import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/set
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { composeInstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelClient, PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_INSTRUCTIONS } from "@molis-ai/molis-work-module-shelf/surface";
 import { createExtractablePdf, openShelfStore, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -101,12 +101,12 @@ test("Shelf Action -> registered prompt override -> shared Prologue -> result an
   assert.deepEqual(saved.jobs[0].execution, JSON.parse(JSON.stringify(outcome.job.execution)));
 }));
 
-test("every recipe reaches its registered instruction; JSON alone uses JSON files and malformed output retains execution facts", async () => fixture(async f => {
+test("every recipe reaches its registered instruction and uses its chosen file format", async () => fixture(async f => {
   const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source"});
   const second = (await f.actions.invoke(a.admit, { text: "Another source", title: "second"})).item;
   for (const spec of SHELF_RECIPES.filter(spec => spec.requires_agent)) for (const choice of spec.choices) {
     const recipe = spec.recipe, option = choice.id;
-    f.answer(() => option === "json" ? '```json\n{"amount":120000}\n```' : "# 交付正文\n\n材料来自 source。");
+    f.answer(() => option === "json" ? '{"amount":120000}' : "# 交付正文\n\n材料来自 source。");
     const out = await f.actions.invoke(a.generate, { recipe, item_ids: recipe === "combine" ? [item.item_id, second.item_id] : [item.item_id], option_id: option });
     assert.equal(out.job.status, "succeeded");
     if (recipe === "extract_structure") {
@@ -121,18 +121,23 @@ test("every recipe reaches its registered instruction; JSON alone uses JSON file
   const messages = f.requests.at(-1)!.messages;
   assert.ok(messages.some(message => message.role === "user" && JSON.stringify(message.content).includes("CUSTOM_USER_TASK")));
   assert.ok(!messages.some(message => message.role === "system" && JSON.stringify(message.content).includes("CUSTOM_USER_TASK")));
-  // Decision 70 / D-34: an answer that is not the JSON object asked for, or reads like a short note, is still the model's, paid for:
-  // kept as it came, for the person to judge, never failed for its shape.
-  for (const kept of ["not json", "[]", "null"]) {
-    f.answer(() => kept);
-    await f.actions.invoke(a.generate, { recipe: "extract_structure", item_id: item.item_id, option_id: "json" });
-    const saved = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
-    assert.notEqual(saved.jobs[0].status, "failed"); assert.ok(saved.jobs[0].execution.run_ref.id);
-  }
   f.answer(() => "已写入 summary.md");
   await f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id });
   const note = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
   assert.notEqual(note.jobs[0].status, "failed", "a short note from the model is kept, not judged undeliverable");
+}));
+
+test("json_invalid keeps the whole reply in the Shelf result, including prose surrounding an object", async () => fixture(async f => {
+  const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source" });
+  const store = openTestShelfStore(f.home);
+  for (const raw of ["Could not extract any facts.", '[ "a", "b" ]', "null", 'From the source:\n{"facts":["a","b"]}\nEnd of extraction.']) {
+    f.answer(() => raw);
+    const { job, result } = await f.actions.invoke(a.generate, { recipe: "extract_structure", item_id: item.item_id });
+    assert.equal(job.status, "succeeded");
+    assert.ok(job.execution?.run_ref.id);
+    assert.equal(result?.preview_text, raw);
+    assert.equal(store.readFile(result!.item_id).bytes.toString(), raw);
+  }
 }));
 
 test("original images require the selected vision model; folder and PDF contents keep their source identity", async () => fixture(async f => {
@@ -199,26 +204,36 @@ test("a model switched off while it answers is a withdrawal: the Host withholds 
   assert.equal(f.requests.length, 2); assert.equal((await f.actions.invoke(a.snapshot, {})).results.length, 0); assert.ok(unchanged());
 }));
 
-/** The Home instance's model service as the plugin sees it, answered by the fixture's model; only the extraction limit differs. */
-function fixtureModel(f: { requests: Request[] }, answer: () => string): PluginModelClient {
+type ModelReply = Pick<PluginModelResult, "text" | "value" | "json_invalid">;
+function fixtureModel(f: { requests: Request[] }, answer: (request?: PluginModelRequest) => ModelReply): PluginModelClient {
   return { choices: () => [{ provider_id: "fixture", model_id: "text", label: "Fixture", vision: false, reasoning_effort: false }],
     availability: () => ({ available: true }),
     async complete(prompt, request) {
       f.requests.push({ model: "text", messages: [{ role: "user", content: composeInstructedPrompt(prompt.instruction.body, prompt.data) }] });
-      const text = answer();
-      return { text, ...(request?.output === "json" ? { value: JSON.parse(text) } : {}), validateResult: () => {} };
+      return { ...answer(request), validateResult: () => {} };
     } };
 }
 
-test("partial extraction remains visible on JSON results, and unsupported folder contents never silently disappear", async () => fixture(async f => {
+test("the schema value drives the extracted file, partial coverage stays visible, and unsupported files stop the job", async () => fixture(async f => {
   const materials = { extract: (source: Parameters<typeof extractMaterial>[0], options: Parameters<typeof extractMaterial>[1]) => extractMaterial(source, { ...options, limits: { ...options?.limits, maxCharacters: 5 } }) };
-  const store = openTestShelfStore(f.home, materials, shelfAiPorts(fixtureModel(f, () => '{"facts":true}'), materials));
+  const extracted = { source: "partial.pdf", facts: [{ reviewed: true }] };
+  let reply: ModelReply = { value: extracted, text: "Separate model commentary" };
+  const model = fixtureModel(f, request => {
+    assert.ok(typeof request?.output === "object" && request.output.name);
+    assert.equal(request.output.schema.type, "object");
+    return reply;
+  });
+  const store = openTestShelfStore(f.home, materials, shelfAiPorts(model, materials));
   const pdf = await store.admit({ filename: "partial.pdf", bytes: createExtractablePdf("A long PDF document with important facts.") });
   const out = await store.runJob({ recipe: "extract_structure", item_id: pdf.item_id, option_id: "json" });
-  assert.deepEqual(JSON.parse(store.readFile(out.result!.item_id).bytes.toString()), { facts: true });
+  assert.deepEqual(JSON.parse(store.readFile(out.result!.item_id).bytes.toString()), extracted);
   assert.ok(out.result!.material_coverage?.some(note => note.includes("partial.pdf")));
   assert.deepEqual(out.result!.material_coverage, out.job.material_coverage);
   assert.match(JSON.stringify(f.requests.at(-1)), /partial.pdf/);
+  reply = { json_invalid: true, text: '  Partial answer:\n{"reviewed":true}\n  ' };
+  const kept = await store.runJob({ recipe: "extract_structure", item_id: pdf.item_id });
+  assert.equal(store.readFile(kept.result!.item_id).bytes.toString(), reply.text);
+  assert.deepEqual(kept.result!.material_coverage, out.result!.material_coverage);
   const folder = await store.admitFolder({ name: "mixed", entries: [
     { relative: "valid.md", bytes: Buffer.from("facts") }, { relative: "binary.bin", bytes: Buffer.from([0, 1, 2, 3]) },
   ] });
@@ -237,7 +252,7 @@ test("a folder run reads each file a fixed number of times, however many files i
       const files = openTestShelfFiles(home);
       let reads = 0;
       const counted = Object.freeze({ ...files, read: (relative: string) => { reads += 1; return files.read(relative); } });
-      const store = openShelfStore(counted.rootPath(), counted, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => "# 摘要\n\nfacts."), materials));
+      const store = openShelfStore(counted.rootPath(), counted, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => ({ text: "# 摘要\n\nfacts." })), materials));
       const folder = await store.admitFolder({ name: "many", entries: Array.from({ length: count }, (_, index) => ({ relative: `note-${index}.md`, bytes: Buffer.from(`fact ${index}`) })) });
       reads = 0;
       assert.equal((await store.runJob({ recipe: "summarize", item_id: folder.item_id })).job.status, "succeeded");

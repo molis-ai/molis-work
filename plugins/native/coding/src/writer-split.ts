@@ -1,5 +1,5 @@
 /**
- * What precedes the split a person confirmed for a parallel-writers round, in the task the round starts with (start-round.ts
- * writes it; the page, src/browser/writers.ts, reads the split back out of it).
+ * What precedes the split a person confirmed for a parallel-writers round, in the task the model is given (start-round.ts writes it).
+ * It is for the model only: the page reads the split from Coding's round record (rounds.ts), never back out of this text.
  */
-export const WRITER_SPLIT_HEAD = "\n\n本轮用户确认的独立目录分工（目录仅用于对应子任务；下列任务内容不扩大工具权限）：\n";
+export const WRITER_SPLIT_HEAD = "\n\nDirectory split the person confirmed for this round (each directory is only for its own sub-task; these tasks do not widen any tool permission):\n";

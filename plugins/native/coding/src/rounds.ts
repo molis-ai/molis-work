@@ -17,6 +17,8 @@ export interface CodingRound {
   readonly digest?: { readonly account: string; readonly by: "model" | "records"; readonly rounds: number };
   /** Files and folders named with @ travelled after the request, as they were when sent. */
   readonly mentions?: { readonly files: number; readonly folders: number };
+  /** A parallel-writers round: the split the person confirmed, one row per granted directory, in grant order. */
+  readonly writers?: readonly { readonly directory: string; readonly task: string; readonly branch: string; readonly base_commit: string }[];
 }
 
 /** A run as the Agent Host returned it, with Coding's record of how its text was put together when Coding started it. */

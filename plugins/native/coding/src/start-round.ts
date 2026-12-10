@@ -1,5 +1,5 @@
 import { recordDigestUsage } from "./session-window.js";
-import { saveRound, withRound } from "./rounds.js";
+import { type CodingRound, saveRound, withRound } from "./rounds.js";
 import { tellSessionChanged } from "./session-notice.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -241,6 +241,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   let attached: readonly string[] = [];
   if (!tree) ({ task, attached } = await attachMentions(workspaceFileReader(context), workspace.workspace_id, task));
   const subagent_workspaces: AgentSubagentWorkspace[] = [];
+  let writers: CodingRound["writers"];
   if (role === "writers") {
     const assignments = codingWriterAssignments(body.writer_assignments, true);
     // A listed directory with a problem (its branch was switched by hand) is shown to the person, never assigned. Each writer works in a
@@ -256,6 +257,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       return { ...assignment, directory: child.canonical_path, branch: child.branch, base_commit: child.base_commit };
     });
     task += WRITER_SPLIT_HEAD + JSON.stringify(tasks, null, 2);
+    writers = tasks.map(row => ({ directory: row.directory, task: row.task, branch: row.branch, base_commit: row.base_commit }));
     if (task.length > 100_000) throw codingFailure("coding.server.task-too-long");
   } else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingFailure("coding.server.parallel-only");
   // The one model list the platform keeps (`services.model`, PG-047): the chosen model must be on it and able to run now.
@@ -373,7 +375,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     const folders = attached.filter(path => path.endsWith("/")).length;
     saveRound(context.services!.storage!, run.ref, { request, origin_task: originTask, ...(line ? { continues: { line } } : {}),
       ...(history === "digest" && digest ? { digest: { account: digest.account, by: digest.source, rounds: digest.rounds } } : {}),
-      ...(attached.length ? { mentions: { files: attached.length - folders, folders } } : {}) });
+      ...(attached.length ? { mentions: { files: attached.length - folders, folders } } : {}), ...(writers ? { writers } : {}) });
     context.services!.storage!.set(`last-start:${record.session_id}`, JSON.stringify({ intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
       ...(effort ? { reasoning_effort: effort } : {}),
       workspace_id: body.workspace_id, ...(tree ? { worktree_id: tree.worktree_id } : {}),

@@ -1,4 +1,5 @@
 import type { AcceptanceCheck, AcceptanceEvidenceRef, AcceptanceHistoryEntry, AcceptancePersonDecision, AcceptanceRequirementState, AcceptanceSubject, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 /** The rows of one subject, as the store keeps them (requirements and deliveries in this library's order; checks and decisions by clock). */
 export interface RequirementRow { seq: number; requirement_id: string; version: number; statement: string; expected: string | null; part: string | null; requires_person: boolean; withdrawn: boolean; position: number; by_person: boolean; created_at: string }
@@ -12,7 +13,7 @@ export type DecisionVoucher = (decisionId: string) => boolean;
 const touched = (delivery: DeliveryRow, id: string) => delivery.touches === null || delivery.touches.includes(id);
 
 /** The order every device gives checks and decisions of one subject: the subject's logical clock, ties broken by id (§10.5). */
-export const byClock = <T extends { clock: number }>(id: (row: T) => string) => (a: T, b: T) => a.clock - b.clock || (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0);
+export const byClock = <T extends { clock: number }>(id: (row: T) => string) => (a: T, b: T) => a.clock - b.clock || compareCodeUnits(id(a), id(b));
 export const checkOrder = byClock<CheckRow>(row => row.check_id);
 export const decisionOrder = byClock<DecisionRow>(row => `${row.decision_id}\u0000${row.requirement_id}`);
 

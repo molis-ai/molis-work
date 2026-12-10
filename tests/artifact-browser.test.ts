@@ -471,7 +471,7 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
   const fixedId = "coding-changeset:session-fixed:run-original";
   const payload = { scope: "run-frozen", run_id: "run-original", applied: false, coverage: "text-reviews",
     origin: { session_id: "session-fixed", runtime_session_id: "sdk", workspace_id: "w", workspace_name: "授权工作区" },
-    files: [{ path: "cart.mjs", kind: "modified", added_lines: 1, removed_lines: 1, diff: "",
+    files: [{ path: "cart.mjs", kind: "modified", added_lines: 1, removed_lines: 1,
       review: { review_id: "review-0", before_text: "before\n", after_text: "after\n", decision: "approved", execution: "applied" } }] };
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.changeset.v1",
     producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },

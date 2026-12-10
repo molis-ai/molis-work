@@ -15,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import {
-  BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, creatableKinds, homeStarts, hostSurfaceDirectory,
+  BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, creatableKinds, hostSurfaceDirectory,
   islandEntries, pluginDirectoryFor, railEntries, renderPluginDirectoryData, sanitizePluginDirectory, scriptJson, settingsEntries, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -109,7 +109,6 @@ test("RAC-605 a plugin's name and declared texts come out escaped, and the direc
     // BLIND-21: the kinds a view opens in place reach the client as plain keys only.
     record_kinds: ["memo", HOSTILE, 7 as unknown as string, "memo"],
     creates: { station: "notes", title: HOSTILE },
-    start: { title: HOSTILE, hint: `${HOSTILE} hint`, icon: "<svg onload=x>" },
   }, HOSTILE);
   const html = renderMolisWorkWeb(view([hostile]));
   const data = directoryData(html);
@@ -163,14 +162,13 @@ test("U1 directory labels keep the full text and replace control characters with
   const stem = "跨项目工作记录📖".repeat(50);
   const raw = `\u0000${stem}\u0007结尾\u007f`, display = `${stem} 结尾`;
   const plugin = { ...installed("notebook", {
-    title: raw, creates: { station: "capture", title: raw, label: raw }, start: { title: raw, hint: raw },
+    title: raw, creates: { station: "capture", title: raw, label: raw },
   }, raw), summary: raw };
   const [entry] = sanitizePluginDirectory([plugin]);
   assert.deepEqual([entry!.name, entry!.summary], [display, display]);
   const [view] = entry!.ui.views;
   assert.equal(view!.title, display);
   assert.deepEqual(view!.creates, { station: "capture", title: display, label: display });
-  assert.deepEqual(view!.start, { title: display, hint: display });
   assert.equal(railEntries([], pluginDirectoryFor([plugin])).find(row => row.id === plugin.id)?.label, display);
 });
 
@@ -215,8 +213,6 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
     const rail = railEntries(["pages"], directory);
     assert.deepEqual(rail.filter(entry => entry.label === "Other publisher").map(entry => [entry.id, entry.surface, entry.chosen]), [[pluginId, pluginId, false]]);
     assert.deepEqual(creatableKinds(["pages"], directory).filter(entry => entry.station === "publisher-notes"), [{ id: pluginId, plugin_id: pluginId, station: "publisher-notes", title: "Other note", label: "Other note" }]);
-    const start = { id: pluginId, plugin_id: pluginId, title: "Start other publisher", hint: "Keep this publisher's surface", glyph: "note" };
-    assert.deepEqual(homeStarts(["pages"], directory).find(entry => entry.title === start.title), start);
     const html = renderMolisWorkWeb({ ...view(running), enabled_plugins: ["pages"] });
     assert.ok(html.includes(`data-plugin-tile="${pluginId}"`), "the actual rail points to this publisher's shell surface");
     assert.equal(html.includes(`data-plugin-toggle="${pluginId}"`), false, "sharing a Manifest id does not turn it into a built-in project choice");
@@ -348,8 +344,6 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
     // The installed fixture's start is its station's blank create, so it is also one of the kinds; every built-in's stays as it was.
     assert.deepEqual(creatableKinds(EVERYTHING, taken).filter(kind => kind.id !== pluginId), creatableKinds(EVERYTHING), "creates survive being taken in");
     assert.deepEqual(creatableKinds(EVERYTHING, taken).filter(kind => kind.id === pluginId).map(kind => [kind.station, kind.title]), [["directory-notes", "笔记"]]);
-    assert.deepEqual(homeStarts(EVERYTHING, taken).filter(start => start.id === pluginId).map(start => [start.title, start.hint]), [["写一条笔记", "先写下来。"]], "the installed plugin's start is read from its intake");
-    assert.deepEqual(homeStarts(EVERYTHING, taken).filter(start => start.id !== pluginId), homeStarts(EVERYTHING), "starts survive being taken in");
     // RAC-609: a plugin turned off leaves the directory at the next read.
     platform.supervisor.revoke(pluginId);
     assert.equal(directory().some(entry => entry.plugin_id === pluginId), false, "turned off, it has no entry");
@@ -451,16 +445,15 @@ test("RAC-607 the rail lists an installed plugin under the group its view names,
     ["order-b", "order-a"], "order is the declared order");
 });
 
-test("RAC-608 creatableKinds and homeStarts read an installed plugin like a built-in one, and the Goal's page writes its declared texts escaped", async () => {
-  const notes = installed("notes", { creates: { station: "notes", title: "笔记" }, start: { title: "写一条笔记", hint: "先写下来。" } });
+test("RAC-608 creatableKinds reads an installed plugin like a built-in one, and the Goal's page writes its declared texts escaped", async () => {
+  const notes = installed("notes", { creates: { station: "notes", title: "笔记" } });
   const directory = pluginDirectoryFor([notes]);
   assert.deepEqual(creatableKinds(["goals"], directory).map(kind => [kind.id, kind.station, kind.title]), [["notes", "notes", "笔记"]]);
-  assert.deepEqual(homeStarts(["goals"], directory).filter(start => start.id === "notes").map(start => [start.title, start.hint, start.glyph]), [["写一条笔记", "先写下来。", "note"]]);
   await withGoal([notes], render => {
     const html = render();
     assert.ok(createButtons(html).some(button => button.station === "notes" && button.title === "笔记"), "the Goal's new buttons take it in");
   });
-  const hostile = installed("evil", { creates: { station: "notes", title: HOSTILE }, start: { title: HOSTILE, hint: HOSTILE } }, "Evil");
+  const hostile = installed("evil", { creates: { station: "notes", title: HOSTILE } }, "Evil");
   await withGoal([hostile], render => {
     const html = render();
     assert.equal(createButtons(html).find(button => button.station === "notes")?.title, HOSTILE, "the button keeps the publisher's full title");

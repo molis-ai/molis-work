@@ -55,17 +55,6 @@ export interface PluginCreatableKind {
   readonly label?: string;
 }
 
-/** One way to start something from the project home, as the plugin's view declares it (`start`); it opens that plugin. */
-export interface PluginHomeStart {
-  readonly id: ProjectPluginId;
-  /** The plugin (its Manifest `plugin_id`) whose words translate `title` and `hint`. */
-  readonly plugin_id: string;
-  readonly title: string;
-  readonly hint: string;
-  readonly glyph: string;
-  readonly icon_svg_data_uri?: string;
-}
-
 function entryFor(projectPluginId: ProjectPluginId): BuiltinPluginEntry | undefined {
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.project_plugin_id === projectPluginId);
 }
@@ -233,13 +222,6 @@ export function creatableKinds(enabled: readonly ProjectPluginId[], directory: P
       const create = entry.ui.views.find(item => item.view_id === view.view_id)?.creates;
       return create ? [{ id, plugin_id: entry.plugin_id, ...create }] : [];
     });
-}
-
-/** The project home's ways to start with the enabled plugins (their views' `start`), in the same order as `creatableKinds`. */
-export function homeStarts(enabled: readonly ProjectPluginId[], directory: PluginDirectory = builtinPluginDirectory()): PluginHomeStart[] {
-  return launchViews(enabled, directory).flatMap(({ id, entry, view }) => view.start
-    ? [{ id, plugin_id: entry.plugin_id, title: view.start.title, hint: view.start.hint, glyph: view.start.icon ?? view.icon ?? "package",
-      ...(!view.start.icon && view.icon_svg_data_uri ? { icon_svg_data_uri: view.icon_svg_data_uri } : {}) }] : []);
 }
 
 /**

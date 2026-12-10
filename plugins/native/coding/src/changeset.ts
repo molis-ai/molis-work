@@ -80,7 +80,7 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
         parseFilePath(file.path.split("/"));
         const kind = file.before_text === null ? "added" as const : file.after_text === null ? "deleted" as const : "modified" as const;
         return { path: file.path, kind, ...codingChangedLines(file.before_text, file.after_text ?? ""),
-          diff: "", review: { review_id: request.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: receipt.status, execution } };
+          review: { review_id: request.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: receipt.status, execution } };
       });
     }
     if (document.kind !== "text-edit") return [];
@@ -88,7 +88,7 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
     if (document.exists !== (document.before_text !== null)) throw codingLocalFailure("coding.server.change-file-state-mismatch", "原审查文件状态不一致");
     return [{ path: document.target_path, kind: document.exists ? "modified" as const : "added" as const,
       ...codingChangedLines(document.before_text, document.after_text),
-      diff: "", review: { review_id: request.review_id, before_text: document.before_text, after_text: document.after_text, decision: receipt.status, execution } }];
+      review: { review_id: request.review_id, before_text: document.before_text, after_text: document.after_text, decision: receipt.status, execution } }];
   });
   // A child writes in its own session, so its own reviews are not this round's; what it brought back is proven here, file by file, once
   // the person approved and Git ran the integration. Only a child's: Git made its worktree for this round. A worktree the session ran in
@@ -102,7 +102,7 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
       parseFilePath(file.path.split("/"));
       const kind = file.before_text === null ? "added" as const : file.after_text === null ? "deleted" as const : "modified" as const;
       return { path: file.path, kind, ...codingChangedLines(file.before_text, file.after_text ?? ""),
-        diff: "", review: { review_id: result.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: "approved" as const, execution: "applied" as const } };
+        review: { review_id: result.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: "approved" as const, execution: "applied" as const } };
     });
   });
   const files = [...written, ...brought];

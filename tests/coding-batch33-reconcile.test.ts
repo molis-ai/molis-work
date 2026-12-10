@@ -498,6 +498,19 @@ test("BL-222 / F-horiz-runtime-02: applyRunEvent maps EFFECT_RECONCILE_REQUIRED 
   assert.equal(interruptedBoard.nodes[0]?.unknown_outcome, undefined, "TOOL_INTERRUPTED unexecuted command must NOT flag unknown_outcome");
   assert.equal(interruptedBoard.terminal, true);
   assert.equal(interruptedBoard.progress_summary?.completed_points, 3);
+
+  // Only the person's recorded decision settles an unknown outcome; a later note that merely reads like one does not.
+  const later = Date.parse(at) + 1_000;
+  const withReport = (report: AgentStepBoard["nodes"][number]["reports"][number]): AgentStepBoard => {
+    const board = baseBoard();
+    return { ...board, nodes: board.nodes.map(node => ({ ...node, reports: [...node.reports, report] })) };
+  };
+  const lookalike = applyUnknownCommandOutcomes({ phase: reconcileState.phase, activity: reconcileState.activity },
+    withReport({ note: "用户核对完成：都好了", at_ms: later, by: { kind: "session", label: "本会话" } }));
+  assert.equal(lookalike.nodes[0]?.unknown_outcome, true, "a holder's note cannot settle an unknown outcome");
+  const decided = applyUnknownCommandOutcomes({ phase: reconcileState.phase, activity: reconcileState.activity },
+    withReport({ note: "核对过了", at_ms: later, by: { kind: "person", label: "用户" }, decision: "confirm-done" }));
+  assert.equal(decided.nodes[0]?.unknown_outcome, undefined, "the person's confirm-done decision settles it");
 });
 
 interface ReconcileSdkRuntime {

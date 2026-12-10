@@ -15,7 +15,7 @@ import type {
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_ROUTE_PREFIX } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
+import { afterTransaction, ArtifactsModule, onVersionStoreWrite, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import {
   DEMO_PROJECT_ID,
   LocalProjectDatabase,
@@ -322,7 +322,7 @@ test("bindings, port values and undelivered events survive reopening the project
   }
 });
 
-test('committed changes to a port\'s process item refresh existing inputs across connections and stop at project close', { timeout: 18000 }, async () => {
+test('committed changes to a port\'s process item refresh existing inputs across connections and stop at project close', { timeout: 18000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'artifact-input-journal-'));
   const { store, platform, artifacts, processItems } = project(directory);
   const other = new LocalProjectDatabase(join(directory, 'board.db'));
@@ -336,9 +336,21 @@ test('committed changes to a port\'s process item refresh existing inputs across
   const consumer: PluginDefinition = { ...base, async start(context) { return { ...await base.start(context) as PluginAppContribution,
     onUpstreamReady: (_inputs, delivery) => { delivery.beforeEffect(); contexts.push(delivery); },
     onUpstreamUnavailable: () => { unavailable++; onUnavailable.resolve(); } }; } };
-  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-  // W4-09-03: the watcher is told about writes in this process; its only timer is the slow fallback for other processes.
+  // W4-09-03: the watcher is told about writes in this process; its only timer is the slow fallback for other processes. That
+  // fallback runs on the fake clock, so the test makes it read the journal when it wants to instead of waiting it out.
+  t.mock.timers.enable({ apis: ['setInterval'] });
   const intervals: number[] = [], setIntervalBefore = globalThis.setInterval;
+  const fallback = () => t.mock.timers.tick(Math.max(...intervals));
+  // Once the project database has no open transaction, after the watcher's own read queued before it (both wait the same way).
+  const afterWatcher = () => new Promise<void>(resolve => afterTransaction(store.db, resolve));
+  // The next write to the project's 成果库/过程项, as everyone listening in this process hears it: a listener added after the
+  // watcher's is told after it, so once this resolves the watcher has read the journal for that write and handed on what changed.
+  const heard = () => {
+    const told = Promise.withResolvers<void>(), stop = onVersionStoreWrite(store.db, () => { stop(); afterTransaction(store.db, told.resolve); });
+    return async () => { await told.promise; await platform.wiring.drain(); };
+  };
+  // A few turns of the event loop: an announcement not held back for an open transaction would have been read by then.
+  const turns = async () => { for (let turn = 0; turn < 4; turn++) await new Promise(resolve => setImmediate(resolve)); };
   globalThis.setInterval = ((handler: Parameters<typeof setInterval>[0], ms?: number, ...rest: unknown[]) => { intervals.push(ms ?? 0); return setIntervalBefore(handler, ms, ...rest); }) as typeof setInterval;
   try {
     try {
@@ -350,30 +362,33 @@ test('committed changes to a port\'s process item refresh existing inputs across
     assert.ok(intervals.every(ms => ms >= 30_000), `W4-09-03: no interval shorter than the fallback (${intervals.join(', ')})`);
     platform.wiring.bind({ project_id: DEMO_PROJECT_ID, target_plugin_id: CONSUMER, target_port: 'payload',
       source_plugin_id: PRODUCER, source_port: 'payload', origin: 'user', actor_id: 'tester' });
+    const firstHeard = heard();
     const first = outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'first' } }).artifact;
     await platform.wiring.drain(); assert.equal(contexts.length, 1);
-    // Let the watcher establish its cursor; repeating the current projection is idempotent.
-    await delay(1100); assert.equal(contexts.length, 1);
+    // The watcher reads the write and establishes its cursor; repeating the current projection is idempotent.
+    await firstHeard(); assert.equal(contexts.length, 1);
     store.db.prepare('INSERT INTO project_root (project_id, created_at) VALUES (?, ?)').run('other-board', new Date().toISOString());
     const originalEvaluate = platform.wiring.evaluateAll.bind(platform.wiring); let refreshes = 0;
     platform.wiring.evaluateAll = () => { refreshes++; originalEvaluate(); };
     store.appendEvent({ eventId: 'other-project-artifact', projectId: 'other-board', actorId: 'tester', type: 'artifact.published',
       objectType: 'artifact', objectId: 'unrelated@1', reason: 'Other project', payload: {}, at: new Date().toISOString() });
-    await delay(1100); assert.equal(refreshes, 0, 'another project does not invalidate this input graph');
+    fallback(); await afterWatcher(); assert.equal(refreshes, 0, 'another project does not invalidate this input graph');
     assert.throws(() => createPluginPlatform({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID,
       actor_id: 'tester', db: store.db, journal: other, artifacts, processItems, ui: new UiHost(), home: null,
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), /当前项目连接/u);
     store.db.exec('BEGIN IMMEDIATE');
+    const rolledBackHeard = heard();
     processItems.commands.markUnavailable({ actor_id: 'tester', ...first, reason: 'rolled back' });
-    await delay(1100);
+    fallback(); await turns(); await platform.wiring.drain();
     assert.equal(unavailable, 0); assert.equal(contexts[0]!.signal.aborted, false);
-    store.db.exec('ROLLBACK'); await delay(1100);
+    store.db.exec('ROLLBACK'); await rolledBackHeard();
     assert.equal(unavailable, 0); contexts[0]!.beforeEffect();
     assert.equal(processItems.query.getArtifactVersion(DEMO_PROJECT_ID, first)!.availability, 'available');
 
     other.db.exec('BEGIN IMMEDIATE');
     remote.commands.markUnavailable({ actor_id: 'tester', ...first, reason: 'removed remotely' });
-    await delay(1100); assert.equal(unavailable, 0, 'uncommitted work on another connection is invisible');
+    fallback(); await afterWatcher(); await platform.wiring.drain();
+    assert.equal(unavailable, 0, 'uncommitted work on another connection is invisible');
     // W4-09-03: the commit on another connection is announced, not found by the 30-second fallback (this test stops at 18 s).
     const committedAt = Date.now(); other.db.exec('COMMIT'); await onUnavailable.promise;
     assert.ok(Date.now() - committedAt < 1000, 'the input learns of the commit within a second');
@@ -392,8 +407,9 @@ test('committed changes to a port\'s process item refresh existing inputs across
     assert.equal(contexts.length, 4, 'a new activation receives the existing fixed input');
     assert.throws(() => contexts[2]!.beforeEffect()); contexts[3]!.beforeEffect();
     await platform.closeCoordination(); assert.equal(contexts[3]!.signal.aborted, true);
+    const closedHeard = heard();
     outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'after close' } });
-    await delay(1100); assert.equal(contexts.length, 4); assert.equal(unavailable, 2);
+    await closedHeard(); fallback(); await afterWatcher(); assert.equal(contexts.length, 4); assert.equal(unavailable, 2);
   } finally {
     if (store.db.inTransaction) store.db.exec('ROLLBACK');
     if (other.db.inTransaction) other.db.exec('ROLLBACK');

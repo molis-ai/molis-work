@@ -1,3 +1,4 @@
+import { hostWorkTitler } from "./assistant-work-title.js";
 import { assistantAttachmentImage, assistantAttachments } from "./assistant-attachments.js";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -158,6 +159,7 @@ const services = new WeakMap<MolisWorkLocalHost, { home: string; service: Assist
 
 /** The Host owns the shared Assistant; closing a borrowed HTTP transport does not release it. */
 export function closeAssistantService(host: MolisWorkLocalHost): void {
+  services.get(host)?.service.close();
   services.get(host)?.service.continuations.close();
   services.get(host)?.reports.close();
   services.get(host)?.workChanges();
@@ -190,7 +192,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const servicePorts: AssistantServicePorts = {
     onProgress: notifyAssistantChanged,
     reminderSourceName: (pluginId, installId) => existingPartitionPluginHost(ports.homeDirectory)?.installationName(pluginId, installId),
-    lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory),
+    lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: hostWorkTitler(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
     setupMaterial: (work, offered, withdrawn) => assistantSetupMaterial(ports.homeDirectory, work, offered, withdrawn),
     host: async () => { await ports.agentReady(); return ports.agentHost; },
@@ -616,6 +618,8 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       if (parts[0] !== "works" || !parts[1]) return null;
       const workId = parts[1];
       if (method === "GET" && parts.length === 2) return { status: 200, body: await service.read(workId) };
+      // The earlier rounds of a work, a page at a time before the round named (`AssistantWorkView.earlier_rounds`).
+      if (method === "GET" && parts.length === 3 && parts[2] === "rounds") return { status: 200, body: await service.rounds(workId, url.searchParams.get("before") ?? "") };
       if (method === "GET" && parts.length === 3 && parts[2] === "sdk-subtasks") return { status: 200, body: { children: await service.sdkSubtasks.list(workId) } };
       if (method === "GET" && parts.length >= 5 && parts[2] === "sdk-subtasks") {
         const parentRun = parts[3]!, child = parts[4]!;

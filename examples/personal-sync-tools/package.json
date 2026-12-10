@@ -6,5 +6,6 @@
     "db:migrate":"wrangler d1 migrations apply DB --cwd ../../apps/sync-worker --config wrangler.jsonc --local",
     "test":"node --import tsx --test --import ./environment.mjs ../../apps/sync-worker/test.mjs ../../apps/sync-worker/*.test.mjs"
   },
-  "devDependencies":{"wrangler":"4.135.0","miniflare":"5.20260918.0-alpha"}
+  "devDependencies":{"wrangler":"4.135.0","miniflare":"5.20260918.0-alpha"},
+  "overrides":{"undici":"7.30.2","sharp":"0.35.5"}
 }

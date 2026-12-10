@@ -118,11 +118,21 @@ test('a reviewed external prerequisite only clears its own gate', () => {
   assert.notEqual(project(data).state['02'], 'open');
 });
 
-test('the published layout includes each batch in exactly one stage', () => {
+test('stage and topic layouts both place every batch once in its assigned stage', () => {
   const all = section(html, 'const up={},down={};', 'const cards={};');
   const result = runInNewContext(statusScript+'\n'+all+'\nSTAGES.flatMap(([stage])=>layout(stage).flat());',
     { D: structuredClone(snapshot) }, { timeout: 1500 });
   assert.deepEqual([...result].sort(), snapshot.batches.map(batch => batch.id).sort());
+  for (const [stage, topics] of Object.entries(snapshot.topics)) {
+    const ids = topics.flatMap(topic => topic.ids);
+    const expected = snapshot.batches.filter(batch => batch.stage === stage).map(batch => batch.id);
+    assert.deepEqual(ids.sort(), expected.sort(), stage);
+    assert.equal(new Set(topics.map(topic => topic.title)).size, topics.length, stage);
+    assert.ok(topics.every(topic => topic.title && topic.ids.length), stage);
+  }
+  for (const batch of snapshot.batches) {
+    assert.ok(Object.hasOwn(snapshot.topics, batch.stage), batch.id);
+  }
 });
 
 test('the public revision and all batch source links refer to the checkout used to generate the page', () => {

@@ -258,7 +258,7 @@
     "git.review.index-after": "批准后的暂存内容",
     "git.permission.vcs-run.reason": "只在项目关联目录里、按平台限定的范围运行 git 与 gh，不另起其他程序",
     "git.permission.review-git-worktree.reason": "发起创建独立工作树的审查，经你批准后才创建目录并授权",
-    "git.permission.review-git-integration.reason": "发起把子任务的文件改动应用回主工作区的审查，经你批准后才写入",
+    "git.permission.review-git-integration.reason": "发起把子任务或在独立工作树里运行的会话的文件改动应用回主工作区的审查，经你批准后才写入",
     "git.review.git-worktree.title": "创建独立工作树",
     "git.review.git-integration.title": "整合子任务成果",
     "git.review.repository": "仓库",

@@ -53,7 +53,7 @@ test("W5-01-CODING-03 a fixed change set is answered as each file's reviewed tex
 // integration deleted reads as deleted, with its text before and no text after. Which files a change set holds (only what a confirmed
 // integration brought back, nothing a command or an unknown outcome may have) is decided where it is made: coding-changeset-http.test.ts.
 test("DEL-08 a deleted file in a fixed change set reads as deleted, with its text before and nothing after", async () => {
-  const deleted = { path: "src/gone.ts", kind: "deleted" as const, added_lines: 0, removed_lines: 2, diff: "",
+  const deleted = { path: "src/gone.ts", kind: "deleted" as const, added_lines: 0, removed_lines: 2,
     review: { review_id: "review-gone", before_text: "was\nhere\n", after_text: "", decision: "approved" as const, execution: "applied" as const } };
   const change = changeSetRecord({ payload: { scope: "run-frozen", run_id: "run-1", applied: true, coverage: "text-reviews",
     origin: { session_id: "session-a", runtime_session_id: "runtime-1", workspace_id: "workspace-1", workspace_name: "demo" }, files: [deleted] } });

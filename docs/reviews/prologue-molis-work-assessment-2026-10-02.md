@@ -114,7 +114,7 @@
 
 ### 14. 沿已有 Work 关系完善助理委托的交回与续做
 
-**长任务机会，现有能力应保留。** 助理使用自定义 `delegate-work` 创建独立 Work，已能等待、读取结果、追加、停止和收回，并共享父工作用量上限。它与 Coding 的 SDK `dispatch-subagent` 是两条路径；主线 App 模式不允许 SDK `dispatch-subagent`。助理委托（`apps/local-host/src/assistant/assistant-service.ts:2524`）、App 工具边界（Prologue `packages/sdk/src/composition/core/agent-run-admission.ts:182`）、完成通知（`apps/local-host/src/assistant/assistant-service.ts:595`）。
+**长任务机会，现有能力应保留。** 助理使用自定义 `delegate-work` 创建独立 Work，已能等待、读取结果、追加、停止和收回，用量计入委托工作。它与 Coding 的 SDK `dispatch-subagent` 是两条路径；主线 App 模式不允许 SDK `dispatch-subagent`。助理委托（`apps/local-host/src/assistant/assistant-service.ts:2524`）、App 工具边界（Prologue `packages/sdk/src/composition/core/agent-run-admission.ts:182`）、完成通知（`apps/local-host/src/assistant/assistant-service.ts:595`）。
 
 建议沿独立 Work 关系接通完成后的交回与原工作续做，保留用户停止和收回的含义，失败保留报告及可续引用。成本中到大；不能直接套用 SDK `onWake`。验证父工作已结束后的子工作处理、收回、重复通知、累计预算、当前授权和重启，用户工作在约定成立后才呈现完成。
 

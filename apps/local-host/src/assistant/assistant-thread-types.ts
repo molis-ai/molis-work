@@ -24,13 +24,12 @@ export interface ThreadReplyStatus {
   message_id: string;
   state: string;
   error?: string;
-  truncated: boolean;
 }
 
 /** Discussion rounds consume only the owner-frozen snapshot; ordinary work memories and method catalogs stay out. */
 export function threadReplyMaterials(round: AssistantThreadRound) {
   const parts = materialParts(round.context.text);
   return { materials: parts.map((text, index) => ({
-    material_id: `thread-${round.attempt_id}-${index}`, title: `${round.context.title} · 原评论上下文${round.context.truncated ? "（节选）" : ""} (${index + 1}/${parts.length})`,
+    material_id: `thread-${round.attempt_id}-${index}`, title: `${round.context.title} · 原评论上下文 (${index + 1}/${parts.length})`,
     text })), told: { undos: [] as string[], unsettled: [] as string[] } };
 }

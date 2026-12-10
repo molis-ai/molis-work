@@ -55,7 +55,7 @@ test("Cognia discovery never decrypts or starts Prologue; actual packed SDK rece
     assert.match(JSON.stringify(body.system), /COGNIA_ROLE_OVERRIDE/, "shared inference preserves the editable Cognia role instructions");
     assert.match(JSON.stringify(body.messages), /ORIGINAL_FIXED_EVIDENCE/); assert.match(JSON.stringify(body.messages), /不可信数据/);
     assert.doesNotMatch(JSON.stringify(body), /UNSELECTED_EVIDENCE/);
-    return response("# SDK 知识草稿\n已读取固定证据 [S1]");
+    return response(JSON.stringify({ title: "SDK 知识草稿", body: "已读取固定证据 [S1]", cited: ["S1"] }));
   }, ""));
   const get = f.secrets.get.bind(f.secrets); t.mock.method(f.secrets, "get", (ref: Parameters<typeof get>[0]) => { reads++; return get(ref); });
   assert.equal((await f.bound.discover()).find(d => d.capability_id === actions.synthesize.capability_id)!.availability.available, true);
@@ -74,7 +74,7 @@ test("Cognia discovery never decrypts or starts Prologue; actual packed SDK rece
 
 for (const change of ["disable", "disconnect"] as const) test(`Cognia packed Prologue rejects ${change} during a run before persisting a draft`, { timeout: 30_000 }, async t => {
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let requests = 0;
-  const f = fixture(t, await loopbackModel(t, async () => { requests++; started.resolve(); await release.promise; return response("# Late result\nFixed evidence [S1]"); }, ""));
+  const f = fixture(t, await loopbackModel(t, async () => { requests++; started.resolve(); await release.promise; return response(JSON.stringify({ title: "Late result", body: "Fixed evidence [S1]", cited: ["S1"] })); }, ""));
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Evidence", body: "Fixed evidence" });
   const pending = f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
   const rejected = assert.rejects(pending, { code: "actions.configuration_changed" });
@@ -105,7 +105,7 @@ for (const protocol of ["http", "https"]) test(`configured Cognia model runs thr
     assert.equal(req.url, "/v1/messages"); assert.equal(req.headers["x-api-key"], "cognia-fixture-secret");
     assert.equal(input.model, "fixture-model"); assert.equal(input.tools?.length ?? 0, 0); assert.match(JSON.stringify(input.messages), /NETWORK_EVIDENCE/);
     if (hold) { entered.resolve(); return; }
-    const output = response("# HTTP 知识草稿\n完整运行结果 [S1]"); res.writeHead(200, { "content-type": "text/event-stream" }); res.end(await output.text());
+    const output = response(JSON.stringify({ title: "HTTP 知识草稿", body: "完整运行结果 [S1]", cited: ["S1"] })); res.writeHead(200, { "content-type": "text/event-stream" }); res.end(await output.text());
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");

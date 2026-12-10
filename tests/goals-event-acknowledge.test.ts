@@ -445,6 +445,7 @@ test("F-goals-09: agent-channel acknowledgement renders localized actor without 
     kind: "system",
     type: null,
     title: "Agent note ack",
+    heading: null,
     actor_id: "agent:codex",
     actor_kind: "runtime",
     received_at: "2026-11-26T00:00:00.000Z",

@@ -202,10 +202,10 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     scene_id: HOME_DOCK_SCENE_ID, version: 1, bindings: () => { const value = binding(); return value ? [value] : []; },
     targets: () => { const value = binding(); return [{ binding_id: homeDockBindingId(projectId), title: "首页下一步",
       href: `/projects/${encodeURIComponent(projectId)}/`, revision: value?.revision ?? null }]; },
-    bind: (caller, value, options) => {
+    bind: (caller, value) => {
       if (!caller.permissions.includes("home:write")) throw new ActionError("actions.forbidden", "缺少首页规则配置权限");
       if (value.binding_id !== homeDockBindingId(projectId)) throw new ActionError("actions.binding_invalid", "首页只接受当前项目的绑定");
-      read(service => service.saveActionSceneBinding(projectId, value, options?.expected_revision));
+      read(service => service.saveActionSceneBinding(projectId, value));
     },
     prepare: async (caller, event) => {
       const subject = event as HomeSubject;

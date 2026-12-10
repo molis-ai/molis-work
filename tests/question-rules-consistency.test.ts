@@ -15,7 +15,7 @@ type Sdk = Parameters<typeof projectQuestion>[0];
 const questions: Sdk[] = [
   { index: 0, id: "format", prompt: "方式", options: [{ index: 0, label: "一起" }, { index: 1, label: "异步" }], allowOther: true },
   { index: 1, prompt: "渠道", options: [{ index: 0, label: "邮件" }, { index: 1, label: "群聊" }, { index: 2, label: "电话" }], multiple: true, required: false, allowOther: false },
-  { index: 2, id: "notes", prompt: "要求", options: [], type: "text", maxLength: 10 },
+  { index: 2, id: "notes", prompt: "要求", options: [], type: "text" },
   { index: 3, prompt: "人数", options: [], type: "number", min: 1, max: 10, integer: true, unit: "人" },
   { index: 4, prompt: "截止", options: [], type: "date", min: "2026-01-01", max: "2026-12-31" },
   { index: 5, prompt: "开始", options: [], type: "datetime", min: "2026-10-01T00:00:00+08:00" },
@@ -42,7 +42,7 @@ const cases: Array<[string, AgentQuestionAnswer[]]> = [
   ["the same option twice", swap(1, { indexes: [1, 1] })],
   ["an answer of their own where allowed", swap(0, { indexes: [], other: "看情况" })],
   ["an answer of their own where not allowed", swap(1, { indexes: [], other: "看情况" })],
-  ["text too long", swap(2, { value: "长".repeat(11) })],
+  ["long free text", swap(2, { value: "长".repeat(3000) })],
   ["text given a number", swap(2, { value: 3 })],
   ["required text left blank", swap(2, { value: "   " })],
   ["optional text left blank", swap(7, { value: "" })],
@@ -88,12 +88,11 @@ test("S1 a question set a plugin's model wrote is checked before anyone is asked
   assert.equal(questionSetFlaw(shown), null);
   const one = (change: Record<string, unknown>) => questionSetFlaw([{ ...shown[3]!, ...change }]);
   assert.equal(questionSetFlaw([]), "A question set needs at least one question.");
-  assert.equal(questionSetFlaw(Array.from({ length: 11 }, (_, index) => ({ ...shown[2]!, index, id: undefined, max_length: 4000 }))), null);
+  assert.equal(questionSetFlaw(Array.from({ length: 11 }, (_, index) => ({ ...shown[2]!, index, id: undefined }))), null);
   const long = swap(0, { indexes: [], other: "长".repeat(501) });
   assert.deepEqual(questionProblems(shown, long), []);
   assert.match(questionSetFlaw([shown[0]!, shown[0]!]) ?? "", /appears twice/);
   assert.match(one({ type: "rating" }) ?? "", /unknown type/);
-  assert.match(one({ max_length: 4 }) ?? "", /does not apply/);
   // A unit is for showing beside a number field: one short line, on number questions only (Prologue's rule too).
   assert.equal(shown[3]?.unit, "人");
   assert.equal(one({ unit: "x".repeat(25) }), null);

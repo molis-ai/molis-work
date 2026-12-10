@@ -25,17 +25,28 @@ export class AssistantUsageLedger {
       .run(usage.run_id, actorId, usage.work_id, usage.ended_at, usage.input, usage.output, usage.cached, usage.complete ? 1 : 0);
   }
 
-  /** Runs whose usage is already kept, among these. */
-  recorded(runIds: readonly string[]): Set<string> {
-    if (!runIds.length) return new Set();
-    return new Set(this.db.prepare(`SELECT run_id FROM assistant_usage WHERE run_id IN (${runIds.map(() => "?").join(",")})`).all(...runIds).map(row => String(row.run_id)));
+  /** The work and every part on its graph, including archived work. */
+  workIds(actorId: string, work: { work_id: string; taskboard_id?: string }): string[] {
+    if (!work.taskboard_id) return [work.work_id];
+    const children = this.db.prepare("SELECT work_id FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.delegated_by.taskboard_id')=?")
+      .all(actorId, work.taskboard_id);
+    return [work.work_id, ...children.map(row => String(row.work_id))];
+  }
+
+  /** A round can finish today even if it started yesterday. Only its runtime receipt knows the end time. */
+  unrecorded(actorId: string, workIds?: readonly string[]): Array<{ work_id: string; run_id: string; session_id: string }> {
+    const scope = workIds ? "AND w.work_id IN (SELECT value FROM json_each(?))" : "";
+    return this.db.prepare(`SELECT r.work_id, r.run_id, json_extract(w.body,'$.session_id') AS session_id
+      FROM assistant_works w JOIN assistant_rounds r ON r.work_id=w.work_id
+      WHERE w.actor_id=? ${scope} AND session_id IS NOT NULL AND json_extract(r.body,'$.executor') IS NOT 'plugin'
+      AND NOT EXISTS (SELECT 1 FROM assistant_usage u WHERE u.run_id=r.run_id)`)
+      .all(actorId, ...(workIds ? [JSON.stringify(workIds)] : [])) as Array<{ work_id: string; run_id: string; session_id: string }>;
   }
 
   /** Kept usage of these works' rounds. */
   of(actorId: string, workIds: readonly string[]): UsageTotals {
-    if (!workIds.length) return { input: 0, output: 0, cached_input: 0, rounds: 0, unreported_rounds: 0 };
-    return totals(this.db.prepare(`SELECT ${TOTALS} FROM assistant_usage WHERE actor_id=? AND work_id IN (${workIds.map(() => "?").join(",")})`)
-      .get(actorId, ...workIds) as TotalsRow);
+    return totals(this.db.prepare(`SELECT ${TOTALS} FROM assistant_usage WHERE actor_id=? AND work_id IN (SELECT value FROM json_each(?))`)
+      .get(actorId, JSON.stringify(workIds)) as TotalsRow);
   }
 
   since(actorId: string, since: string): UsageTotals {

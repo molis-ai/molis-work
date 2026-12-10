@@ -70,19 +70,28 @@ function acted(driver: ComputerDriver, action: HostSurfaceAction = click()): Pro
   return performSurface(driver.surface(), action, TEST_CONTEXT) as Promise<HostSurfaceActReceipt>;
 }
 
-test("CU-G07: a step that leaves the tree unchanged says so, and the fourth identical click is refused", async () => {
+// Decision 78 / §5.9 rule 6: repeating is never refused; how many identical steps in a row changed nothing is a fact for the model.
+test("CU-G07: a step that leaves the tree unchanged says so, and identical repeats are counted, never refused", async () => {
   const steps: Step[] = [];
   const driver = new ComputerDriver(desk({ steps }));
-  await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT);
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  const look = async () => new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT) as Uint8Array);
+  await look();
+  const notes: string[] = [];
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
     const receipt = await acted(driver);
     assert.match(receipt.tree, /没有变化/, `attempt ${attempt} should say the tree did not change`);
+    notes.push(receipt.tree.slice(receipt.tree.indexOf("\n\n")));
+    if (attempt > 1) assert.ok(notes.at(-1)!.includes(String(attempt)), `attempt ${attempt} carries how many times in a row`);
   }
-  await assert.rejects(() => acted(driver), /3 次/);
-  assert.equal(steps.filter(step => step.kind === "failed").length, 1);
+  assert.notEqual(notes[1], notes[0], "a repeat is told apart from a first unchanged step");
+  assert.equal(steps.filter(step => step.kind === "failed").length, 0, "no repeat was refused or recorded as failed");
+  assert.equal(steps.filter(step => step.kind === "act").length, 5, "every identical click was sent");
+  // The act receipt reaches the model only as a picture: the next look says what the last step left, once.
+  assert.ok((await look()).endsWith(notes.at(-1)!));
+  assert.doesNotMatch(await look(), /没有变化/);
 });
 
-test("CU-G07: a changed tree resets the count, so a later unchanged click is not called stuck", async () => {
+test("CU-G07: a changed tree resets the count, so a later unchanged click is not counted as a repeat", async () => {
   const driver = new ComputerDriver(desk({ trees: [[button], [saved], [saved]] }));
   await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT);
   const changed = await acted(driver);
@@ -91,7 +100,7 @@ test("CU-G07: a changed tree resets the count, so a later unchanged click is not
   assert.match(unchanged.tree, /没有变化/);
 });
 
-test("CU-G07: a key that changes nothing is reported, not refused as stuck", async () => {
+test("CU-G07: a key that changes nothing is reported, not refused", async () => {
   const steps: Step[] = [];
   const driver = new ComputerDriver(desk({ steps }));
   await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT);
@@ -101,14 +110,12 @@ test("CU-G07: a key that changes nothing is reported, not refused as stuck", asy
   assert.equal(steps.filter(step => step.kind === "failed").length, 0);
 });
 
-test("CU-G07: alternating actions do not count as the same stuck action", async () => {
+test("CU-G07: alternating actions do not count as the same repeated action", async () => {
   const driver = new ComputerDriver(desk());
   await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT);
-  await acted(driver);
+  const first = (await acted(driver)).tree;
   await performSurface(driver.surface(), { what: "scroll", x: 1, y: 1, dx: 0, dy: 10 }, TEST_CONTEXT);
-  await acted(driver);
-  await acted(driver);
-  await acted(driver);
+  assert.equal((await acted(driver)).tree, first, "a click after a scroll starts its count again");
 });
 
 test("CU-G09: the Window menu names the app's other windows, and the typed menu action switches", async () => {

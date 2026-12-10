@@ -15,7 +15,7 @@ import { activeLocale } from "../web-locale.js";
 import { agentDisplayModel, cloneAgentRegistration, displayAgentPrompt, promptPlaces, rememberComposedRoles } from "./display-words.js";
 import { isTrustedReplyLanguagePrompt } from "../reply-language.js";
 import {
-  AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors,
+  agentDefinitionErrors,
   type AgentDefinitionRegistration, type AgentDefinitionSource, type AgentPromptRegistration, type AgentPromptUse,
   type AgentPromptView, type AgentRoleRegistration, type AgentRoleView, type AgentDefinitionsDiagnostics,
   type AgentSkillRegistration, type AgentSkillView,
@@ -269,7 +269,6 @@ export class AgentDefinitions {
       throw agentDefinitionErrors.prompt_override_protected("这段 Prompt 受安全策略保护，不能改写", { key });
     }
     if (typeof body !== "string" || !body.trim()) throw agentDefinitionsErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”");
-    if (body.length > AGENT_PROMPT_MAX_CHARS) throw agentDefinitionsErrors.invalid(`Prompt 最长 ${AGENT_PROMPT_MAX_CHARS} 字`);
     const revision = this.nextRevision(key);
     const at = this.now().toISOString();
     this.transaction(() => {

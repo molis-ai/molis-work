@@ -110,7 +110,7 @@ export const agentReviewActions = {
   }),
   decide: door.define({ capability_id: "agent.reviews.decide", scope: "home", effect: "local_write",
     title: "决定一条待审操作", description: "本人批准或拒绝 Agent 请求的一项操作；批准不等于已经发生，回执另说。",
-    input_schema: { type: "object", properties: { review_id: reviewId, version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", maxLength: 2000 },
+    input_schema: { type: "object", properties: { review_id: reviewId, version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string" },
       remember: { enum: ["permanent"] }, lifespan: { enum: ["permanent", "once"] } }, required: ["review_id", "version", "decision"] } },
   async ({ ports, page }, input, caller) => {
     const review = ports.agentHost.reviews.get(input.review_id);
@@ -135,7 +135,7 @@ export const agentReviewActions = {
   recover: door.define({ capability_id: "agent.reviews.recover", scope: "home", effect: "local_write",
     title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，一步按未发生收口，或撤销未发生收口（SUP-04）。",
     input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "not-happened", "undo"] },
-      revision: { type: "string", maxLength: 200 }, reason: { type: "string", maxLength: 2000 } }, required: ["review_id", "action"] } },
+      revision: { type: "string", maxLength: 200 }, reason: { type: "string" } }, required: ["review_id", "action"] } },
   async ({ ports, page }, input, caller) => {
     const assertCurrent = () => {
       caller.signal?.throwIfAborted();
@@ -309,8 +309,8 @@ export async function handleAgentReviewHttp(
       sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.decision-required") });
       return true;
     }
-    if (body.note !== undefined && (typeof body.note !== "string" || body.note.length > 2000)) {
-      sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.feedback-too-long") }); return true;
+    if (body.note !== undefined && typeof body.note !== "string") {
+      sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.feedback-invalid") }); return true;
     }
     if (body.remember !== undefined && body.remember !== "permanent") {
       sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.bad-remember") }); return true;

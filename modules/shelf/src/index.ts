@@ -89,5 +89,6 @@ export {
   shortcutSlotId,
 } from "./settings.js";
 
-export { isConcealedClipboard, isHttpUrl, clipFingerprint, clipTitleFor } from "./clipboard.js";
+export { isConcealedClipboard, isHttpUrl, clipFingerprint } from "./clipboard.js";
+export { clipLabel } from "./clip-label.js";
 export { SHELF_CATALOG_FILE } from "./files-catalog.js";

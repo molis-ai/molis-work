@@ -157,6 +157,7 @@ test("F-goals-08: history timeline and bodies localize all types, effects, conce
       event_id: `ev-${op}`,
       kind: "system" as const,
       title: `Title ${op}`,
+      heading: null,
       actor_id: "actor-1",
       actor_kind: "runtime" as const,
       received_at: `2026-11-26T00:${String(index).padStart(2, "0")}:00.000Z`,
@@ -168,17 +169,17 @@ test("F-goals-08: history timeline and bodies localize all types, effects, conce
       lane: "other" as const,
     })),
     {
-      event_id: "ev-report", kind: "report", title: "Title report", actor_id: "actor-1", actor_kind: "runtime",
+      event_id: "ev-report", kind: "report", title: "Title report", heading: null, actor_id: "actor-1", actor_kind: "runtime",
       received_at: "2026-11-26T00:20:00.000Z", journal_seq: 20, system_operation: null,
       type_id: "t1", type_name: null, semantic_family: "delivery", lane: "result",
     },
     {
-      event_id: "ev-config", kind: "configuration", title: "Title config", actor_id: "actor-1", actor_kind: "runtime",
+      event_id: "ev-config", kind: "configuration", title: "Title config", heading: null, actor_id: "actor-1", actor_kind: "runtime",
       received_at: "2026-11-26T00:21:00.000Z", journal_seq: 21, system_operation: null,
       type_id: null, type_name: null, semantic_family: null, lane: "other",
     },
     {
-      event_id: "ev-system-other", kind: "system", title: "Title sys", actor_id: "actor-1", actor_kind: "runtime",
+      event_id: "ev-system-other", kind: "system", title: "Title sys", heading: null, actor_id: "actor-1", actor_kind: "runtime",
       received_at: "2026-11-26T00:22:00.000Z", journal_seq: 22, system_operation: "unknown_op",
       type_id: null, type_name: null, semantic_family: null, lane: "other",
     },
@@ -228,7 +229,7 @@ test("F-goals-08: history timeline and bodies localize all types, effects, conce
   // user_decision body: authorize_agreement_change, concern_ids label, and single HTML escaping of '&'.
   const decisionEvent: GoalWorkEventRecord = {
     event_id: "ev-dec", project_id: "p1", goal_id: "goal-a", kind: "system", type: null,
-    title: "Decision", actor_id: "web-user", actor_kind: "user", received_at: "2026-11-26T00:10:00.000Z", journal_seq: 10, config_version: 1,
+    title: "Decision", heading: null, actor_id: "web-user", actor_kind: "user", received_at: "2026-11-26T00:10:00.000Z", journal_seq: 10, config_version: 1,
     payload: {
       operation: "user_decision",
       decision_id: "d-1", governance_decision_id: "gd-1", request_id: null, selected_option_id: null,

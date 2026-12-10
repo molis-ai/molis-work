@@ -45,7 +45,7 @@ export const ASSISTANT_LINE_ACTIONS = {
     description: "同意或拒绝一项助理工作里等你确认的那一步操作；拒绝时可以带上怎么改，这项工作按你说的接着办。只作用于这一条待确认的操作。", kind: "operation", effect: "local_write", scope: "project",
     audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
     input_schema: inputSchemaFor<AssistantDecideInput>()({ type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 }, review_id: { type: "string", minLength: 1, maxLength: 200 },
-      version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["work_id", "review_id", "version", "decision"] } as const),
+      version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", minLength: 1 } }, required: ["work_id", "review_id", "version", "decision"] } as const),
     output_schema: { type: "object", properties: { decided: { enum: ["approve", "reject"] } }, required: ["decided"] } } } as ActionDefinition<AssistantDecideInput, { decided: "approve" | "reject" }>),
   servesList: own(defineTaskServesAction("list", "assistant.serves.list", [ASSISTANT_WORK_KIND], "助理任务为哪个事件办", [])),
   servesBind: own(defineTaskServesAction("bind", "assistant.serves.bind", [ASSISTANT_WORK_KIND], "把助理任务挂到事件", [])),

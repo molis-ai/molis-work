@@ -24,8 +24,11 @@ async function material(f: Host, text: string) {
   return { ref: { subject: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, pin: { mode: "fixed", version: pinned.body.reference } }, title: "材".repeat(1000) };
 }
 
-async function session(f: Host) {
-  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", {});
+// A named session unless a case passes `null`: these cases count the model requests, so the untitled-session naming a started round sets
+// off in the background (decision 91) must not add one of its own. An untitled session is kept where the case proves a refused round
+// changes nothing about it, its title included.
+async function session(f: Host, title: string | null = "核对所选材料") {
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", title === null ? {} : { title });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const path = `${prefix}/sessions/${created.body.session.session_id}`;
   const start = async (extra: Record<string, unknown> = {}) => {
@@ -94,7 +97,7 @@ test("QEA-42 QEA-43: a selected fixed material and its 1000-character title reac
 test("QEA-44: a real overlapping round refuses unreadable materials before queue writes and rereads admitted materials when the wait ends", { timeout: 60_000 }, async t => {
   const release = Promise.withResolvers<void>(); t.after(() => release.resolve());
   const f = await codingProductHost(t, async (_request, turn) => { if (turn === 1) await release.promise; return cogniaModelResponse("完成 src/label.ts 核对。"); });
-  const picked = await material(f, "等待时仍须有读取权限的材料。"), first = await session(f), waiting = await session(f);
+  const picked = await material(f, "等待时仍须有读取权限的材料。"), first = await session(f), waiting = await session(f, null);
   const active = await first.start({ task: "核对 src/label.ts 的格式" });
   await untilSetup(async () => f.requests.length ? true : undefined, "first real SDK round is waiting for its provider");
   const task = { task: "再核对 src/label.ts 的说明", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", materials: [picked] };
@@ -120,7 +123,7 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
   release.resolve(); await f.ended(active);
   const stopped = await untilSetup(async () => { const view = await waiting.view(); return view.body.session.queued?.note ? view.body : undefined; }, "queued round reports its now-unreadable material");
   assert.equal(stopped.runs.length, 0);
-  assert.equal(f.requests.length, 1, "revoked queued material starts no model");
+  assert.equal(f.requests.length, 1, "revoked queued material starts no model, nor a title for the untitled session it never began");
   assert.equal((await f.call(f.project.project_id, waiting.path + "/queued", { action: "cancel" })).status, 200);
 });
 

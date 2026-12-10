@@ -1,3 +1,4 @@
+import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   ShelfItemKind,
   ShelfRecipeAvailability,
@@ -256,17 +257,10 @@ export function recipeAvailability(
   };
 }
 
-/** DropAgent `RecipeOutput`. Progress chatter is never a deliverable. */
-
-/** SDK owns JSON syntax; Shelf owns deliverable meaning, output format and coverage presentation. */
-export function finalizeShelfRecipeResult(recipe: ShelfRecipeId, optionId: string | null, text: string,
-  decodeJson: (text: string) => { ok: true; value: unknown } | { ok: false }, coverage: readonly string[] = []): string {
-  if (recipe === "extract_structure" && resolvedChoiceId(recipe, optionId) === "json") {
-    const decoded = decodeJson(text);
-    if (decoded.ok && decoded.value && typeof decoded.value === "object" && !Array.isArray(decoded.value)) return JSON.stringify(decoded.value, null, 2);
-    // An answer that is not a JSON object is still the model's, paid for: kept as it came, for the person to read and fix (decision 70, D-34).
-    return text;
-  }
-  // Whatever the model wrote is the deliverable, even a short note: the person judges it, Shelf does not guess (decision 70).
+/** Extraction keeps coverage on the item so the file contains just the checked object or the complete paid reply. */
+export function finalizeShelfRecipeResult(result: Pick<PluginModelResult, "value" | "json_invalid" | "text">, coverage: readonly string[] = []): string {
+  if (result.json_invalid) return result.text;
+  if (result.value !== undefined) return JSON.stringify(result.value, null, 2);
+  const text = result.text;
   return coverage.length ? `${text}\n\n---\n材料覆盖说明：\n${coverage.map(note => `- ${note}`).join("\n")}\n` : text;
 }

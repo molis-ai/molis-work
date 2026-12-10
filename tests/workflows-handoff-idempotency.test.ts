@@ -30,7 +30,7 @@ test("a handoff is delivered once: a lost race delivers nothing but keeps its mo
   const source = createLocalFeedSourceService(db.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
   for (const id of ["a", "b"]) feed.ingestItem({ source, externalId: id, title: `消息 ${id}`, summary: "摘要", body: `消息 ${id} 的正文`, occurredAt: new Date().toISOString(), attention: false });
   let prompts = 0;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => { const n = ++prompts; await new Promise(resolve => setTimeout(resolve, 30)); return `整理稿 ${n}\n\n只交一次。`; } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => { const n = ++prompts; await new Promise(resolve => setTimeout(resolve, 30)); return JSON.stringify({ title: `整理稿 ${n}`, body: "只交一次。" }); } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
   const caller = { actor_id: "test-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
@@ -105,7 +105,7 @@ for (const stage of ["preparation", "response"] as const) test(`workflow AI revo
     await options?.beforeDispatch?.();
     dispatched++;
     if (stage === "response") { entered.resolve(); await release.promise; }
-    return "整理稿\n\n已获授权的正文。";
+    return JSON.stringify({ title: "整理稿", body: "已获授权的正文。" });
   } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
   const caller = { actor_id: "user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS],
@@ -141,7 +141,7 @@ test("an AI handoff whose run changed while the model wrote is written over the 
   const item = createLocalFeedApplication(db.db).ingestItem({ source, externalId: "ai-kept", title: "原材料", summary: "摘要", body: "回来的整理稿要留下。", occurredAt: new Date().toISOString(), attention: false }).item;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => {
-    entered.resolve(); await release.promise; return "留下的整理稿\n\n运行变了也照样留下。";
+    entered.resolve(); await release.promise; return JSON.stringify({ title: "留下的整理稿", body: "运行变了也照样留下。" });
   } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
   const caller = { actor_id: "user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] };
@@ -173,7 +173,7 @@ test("QEA-64 · a real generated pending handoff can finish after its model is d
   t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); });
   const secondEntered = Promise.withResolvers<void>(), releaseSecond = Promise.withResolvers<void>();
   t.after(() => releaseSecond.resolve());
-  const model = await scriptedModelServer(t, () => "已生成的固定标题\n\n这一份生成正文只交付一次。");
+  const model = await scriptedModelServer(t, () => JSON.stringify({ title: "已生成的固定标题", body: "这一份生成正文只交付一次。" }));
   const home = await realpath(await mkdtemp(join(tmpdir(), "workflow-pending-model-")));
   await seedConfiguredModels(home, [{ provider_id: "workflow-model", model_id: "fixture" }], model.base);
   const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });

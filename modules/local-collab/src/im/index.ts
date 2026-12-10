@@ -45,7 +45,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
       if (parts.length === 1 && parts[0] === "session") {
         if (current.member_id) identity.requireMember(current);
         result = get ? { member: identity.member(current) } : mutation(() => {
-          const named = identity.name(current, textInput(body.display_name, "名字", 40));
+          const named = identity.name(current, body.display_name);
           writes.memberChanged(named.member.id);
           return named;
         });

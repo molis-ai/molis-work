@@ -37,7 +37,7 @@ const status = choices([["open", "待处理"], ["doing", "进行中"], ["waiting
 const view = choices([["today", "今天"], ["waiting", "等待中"], ["unscheduled", "未安排"], ["upcoming", "即将到期"], ["all", "全部进行中"], ["closed", "已完成或已取消"], ["search", "全部未归档待办"]], "视图");
 const subject = object({ kind: { ...id, maxLength: 80 }, id });
 const open = object({ surface: { ...text, pattern: "^[a-z0-9_-]{1,40}$" }, id });
-const waiting = object({ who: { ...text, maxLength: 80 }, what: text, follow_up_on: nullable(date) });
+const waiting = object({ who: text, what: text, follow_up_on: nullable(date) });
 const sourceKind = choices([["manual", "手动"], ["material", "材料"], ["assistant", "助理"], ["onboarding", "开始使用时"], ["inbox", "Inbox"], ["lingguang", "灵光"]], "来源种类");
 const source = object({ source_id: id, kind: sourceKind, title: text, excerpt: text, reason: text, subject: nullable(subject), open: nullable(open), added_at: text });
 const linkKind = choices([["goal", "Goal"], ["material", "材料"], ["todo", "另一件待办"], ["outcome", "产出"], ["work", "助理工作"]], "关联的种类");
@@ -118,7 +118,7 @@ function onCommit<I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I,
 
 export const todoActions = {
   list: define<ListInput, TodoListResult>("items.list", "列出待办", "按视图读取这里（个人空间或这个项目）的待办：today 今天要做、waiting 在等别人、unscheduled 没安排、upcoming 7 天内截止、all 全部进行中、closed 已完成或已取消、search 同时查进行中与已关闭。按 next_cursor 继续读取", "query",
-    object({ ...pageFields, view, query: { ...text, maxLength: 200 }, archived: { type: "boolean" }, today: date }, []),
+    object({ ...pageFields, view, query: text, archived: { type: "boolean" }, today: date }, []),
     object({ today: date, ...pageOutput(listed).properties, total: { type: "integer" }, counts: object(Object.fromEntries(["today", "waiting", "unscheduled", "upcoming", "all", "closed"].map(key => [key, { type: "integer", minimum: 0 }]))) })),
   get: define<Identity & PageRequest, { item: TodoItem; flags: TodoFlag[]; history: Page<TodoChange>; backlinks: { item_id: string; title: string; relation: string | null }[] }>("items.get", "读取待办", "读取一件待办的全部内容、提示标记、可翻页的修改记录，以及关联到它的其他待办", "query",
     object({ id, ...pageFields }, ["id"]), object({ item, flags: array(flag), history: object({ ...pageOutput(change).properties, total: { type: "integer" } }), backlinks: array(object({ item_id: id, title: text, relation: nullable(relation) })) })),

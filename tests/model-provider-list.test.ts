@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { listProviderModels, modelListRequest, readModelList } from "@molis-ai/molis-work-service-agent-host";
+import { listProviderModels, modelListRequest, readModelListPage } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // ASC-56: the settings page asks a model service for its models (spec assistant-service-connections §13.2, PF-A04).
@@ -18,7 +18,7 @@ const listen = async (server: Server) => {
   return `http://127.0.0.1:${address.port}`;
 };
 
-test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排序、有上限的模型名", async () => {
+test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排序的模型名", async () => {
   const anthropic = modelListRequest("https://api.anthropic.com/", "anthropic-messages", "k-anthropic");
   assert.equal(anthropic.url.href, "https://api.anthropic.com/v1/models?limit=1000");
   assert.equal(anthropic.headers["x-api-key"], "k-anthropic");
@@ -36,13 +36,12 @@ test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排�
   assert.deepEqual(modelListRequest("http://127.0.0.1:11434/v1", "openai-chat-completions", "").headers, { accept: "application/json" });
   assert.equal("x-api-key" in modelListRequest("http://127.0.0.1:1234", "anthropic-messages", "").headers, false);
 
-  const listed = readModelList(JSON.stringify({ data: [
+  const listed = await listProviderModels({ base_url: "https://example.com", api_format: "openai-chat-completions", api_key: "k" }, { send: async () => ({ status: 200, body: JSON.stringify({ data: [
     { id: "b-model", display_name: "B" }, { id: "a-model" }, { id: "b-model" }, { id: "" }, { id: 7 }, null, { id: "c", display_name: "c" },
-  ] }));
+  ] }) }) });
   assert.deepEqual(listed, [{ model_id: "a-model" }, { model_id: "b-model", display_name: "B" }, { model_id: "c" }]);
-  assert.equal(readModelList(JSON.stringify({ data: Array.from({ length: 700 }, (_, index) => ({ id: `m-${String(index).padStart(3, "0")}` })) })).length, 500);
-  assert.throws(() => readModelList("<html>"), (error: { code?: string }) => error.code === "agent.model_list.response_invalid");
-  assert.throws(() => readModelList(JSON.stringify({ models: [] })), (error: { code?: string }) => error.code === "agent.model_list.response_invalid");
+  assert.throws(() => readModelListPage("<html>"), (error: { code?: string }) => error.code === "agent.model_list.response_invalid");
+  assert.throws(() => readModelListPage(JSON.stringify({ models: [] })), (error: { code?: string }) => error.code === "agent.model_list.response_invalid");
 
   const answers: Array<[number, string]> = [[401, "agent.model_list.key_rejected"], [403, "agent.model_list.key_rejected"], [404, "agent.model_list.unsupported"],
     [405, "agent.model_list.unsupported"], [429, "agent.model_list.rate_limited"], [500, "agent.model_list.provider_failed"], [302, "agent.model_list.provider_failed"]];
@@ -50,6 +49,48 @@ test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排�
     await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "secret-key-value" },
       { send: async () => ({ status, body: "" }) }), (error: { code?: string; message: string }) => error.code === code && !error.message.includes("secret-key-value"));
   }
+});
+
+test("ASC-56 服务分页时取完每一页，不设条数上限；没说还有下一页就不再取；游标指回已取过的页就报错", async () => {
+  const ids = (from: number, count: number) => Array.from({ length: count }, (_, index) => ({ id: `m-${String(from + index).padStart(4, "0")}`, display_name: `${"名".repeat(300)}${from + index}` }));
+  const pages = [ids(0, 1000), ids(1000, 1000), ids(2000, 3)];
+  const asked: URL[] = [];
+  const listed = await listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, { send: async ({ url }) => {
+    asked.push(url);
+    const index = asked.length - 1, data = pages[index];
+    return { status: 200, body: JSON.stringify({ data, has_more: index < pages.length - 1, first_id: data[0].id, last_id: data.at(-1)?.id }) };
+  } });
+  assert.deepEqual(asked.map((url) => url.searchParams.get("after_id")), [null, pages[0].at(-1)?.id, pages[1].at(-1)?.id]);
+  assert.equal(listed.length, pages.flat().length, "every page's models come back, none dropped");
+  assert.equal(listed.at(-1)?.model_id, pages[2].at(-1)?.id);
+  assert.equal(listed[0].display_name, pages[0][0].display_name, "a provider's long display name comes back whole");
+
+  // An OpenAI-style list pages with `after`, falling back to the last entry when the page names no `last_id`.
+  const openaiAsked: URL[] = [];
+  const openai = await listProviderModels({ base_url: "https://example.com/v1", api_format: "openai-chat-completions", api_key: "k" }, { send: async ({ url }) => {
+    openaiAsked.push(url);
+    return { status: 200, body: JSON.stringify(openaiAsked.length === 1 ? { data: [{ id: "x-1" }, { id: "x-2" }], has_more: true } : { data: [{ id: "x-3" }], has_more: false }) };
+  } });
+  assert.deepEqual(openaiAsked.map((url) => url.searchParams.get("after")), [null, "x-2"]);
+  assert.deepEqual(openai.map((model) => model.model_id), ["x-1", "x-2", "x-3"]);
+
+  // Looks like paging but is not: a `last_id` without `has_more: true` ends the list after one request.
+  let sent = 0;
+  await listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, { send: async () => {
+    sent += 1;
+    return { status: 200, body: JSON.stringify({ data: [{ id: "only" }], has_more: "true", last_id: "only" }) };
+  } });
+  assert.equal(sent, 1);
+
+  // A cursor that points back at a page already asked for is a broken answer, not a reason to ask forever.
+  await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, {
+    send: async () => ({ status: 200, body: JSON.stringify({ data: [{ id: "loop" }], has_more: true, last_id: "loop" }) }),
+  }), (error: { code?: string; details?: { reason?: string } }) => error.code === "agent.model_list.response_invalid" && error.details?.reason === "paging");
+  // A later page refused by the service is refused like the first.
+  let call = 0;
+  await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, {
+    send: async () => (call += 1) === 1 ? { status: 200, body: JSON.stringify({ data: [{ id: "a" }], has_more: true, last_id: "a" }) } : { status: 429, body: "" },
+  }), (error: { code?: string }) => error.code === "agent.model_list.rate_limited");
 });
 
 test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已存密钥去它绑定的地址或本人在表单上改的地址，别处在用就拒；什么都不写", async () => {

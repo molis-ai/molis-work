@@ -239,16 +239,6 @@ ${ASSISTANT_SIDE_PATH_PART}
     });
   };
 
-  /* What this work used (its sub-tasks with it) and the cap the person gave it; a sub-task shows its delegating work's. */
-  const renderUsage = (work) => usagePane.paint(work);
-  // Raising a work's cap is done in its usage box, among the work's details.
-  const openUsage = () => {
-    setDetails(true);
-    const details = usageBox?.querySelector("details");
-    if (details) details.open = true;
-    usageBox?.querySelector("input")?.focus();
-  };
-
 ${ASSISTANT_STRIP_PART}
   // 上下文, the last card of 信息: who the words go to, how it works, what the next words carry, where the work is kept.
   // Read from what the input is set to; a row with nothing to say is left out.
@@ -354,14 +344,13 @@ ${ASSISTANT_STRIP_PART}
       metaEl.replaceChildren(...rows);
     });
   }
-  // Something in the side pane wants a look (an object changed or gone, a sub-task waiting, a suggestion, a cap reached).
+  // Something in the side pane wants a look (an object changed or gone, a sub-task waiting, or a suggestion).
   const paintSideDot = (work) => {
     if (!sideDot) return;
     const objects = work && view.objects ? view.objects : [];
     const children = work && view.delegated ? view.delegated : [];
-    const usage = work && view.usage ? view.usage : null;
     const look = objects.some((o) => o.state !== "current") || children.some((child) => WAITING.has(child.state))
-      || Boolean(work && (view.memory_candidates === null || view.memory_candidates?.length)) || Boolean(usage && usage.budget_tokens !== null && usage.tokens >= usage.budget_tokens);
+      || Boolean(work && (view.memory_candidates === null || view.memory_candidates?.length));
     sideDot.hidden = !look;
   };
 
@@ -409,7 +398,7 @@ ${ASSISTANT_HEAD_PART}
         + "/settings/memory?memory_session_kind=assistant&memory_session_id=" + encodeURIComponent(work.work_id);
       else memoryButton.removeAttribute("href");
     }
-    renderAttention(work); renderPath(work); surroundings.paint(work); sideContext.paint(); renderResults(work); renderUsage(work);
+    renderAttention(work); renderPath(work); surroundings.paint(work); sideContext.paint(); renderResults(work); usagePane.paint(work);
     if (empty) { empty.hidden = Boolean(curId || curEvent); empty.textContent = readText("workbench.assistant-dock.empty-line", { name: project ? project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal") }); }
     paintEmpty(); receipts.paint(work && view.rounds[view.rounds.length - 1]);
     const rounds = work ? view.rounds : [];
@@ -476,15 +465,6 @@ ${ASSISTANT_HEAD_PART}
       }
       if (shown.action_kind || shown.action) {
         if (shown.action_kind === "open_model_settings") { const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.open-model-settings")); link.href = "/settings/models"; link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link); }
-        // A work's own cap is raised right here, in its usage box; the daily cap lives in the Assistant's settings.
-        else if (shown.action_kind === "raise_work_budget") {
-          if (usageBox) {
-            const raise = el("button", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.raise-work-budget")); raise.type = "button";
-            raise.addEventListener("click", openUsage);
-            box.append(raise);
-          } else box.append(el("p", "assistant-muted", readText("workbench.assistant-island.raise-work-budget")));
-        }
-        else if (shown.action_kind === "open_assistant_settings") { const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.open-assistant-settings")); link.href = "/settings/assistant"; link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link); }
         else if (shown.action) box.append(el("p", "assistant-muted", shown.action));
       }
       thread.append(box);

@@ -210,6 +210,18 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
   });
 });
 
+test("决定 91: a long copied text is kept whole in the clipboard history and in the material made from it", async () => {
+  await withHome(async (home) => {
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    // Over the old 256 KB cut, with a three-byte character sitting across that boundary.
+    const body = `${"a".repeat(256 * 1024 - 1)}报${"第二段。".repeat(5_000)}结尾`;
+    const clip = await store.addClipboard(`  ${body}\n`);
+    assert.equal(clip?.body, body, "only the invisible edges are trimmed");
+    const material = await store.clipboardToMaterial(clip!.clip_id);
+    assert.equal(store.readFile(material.item_id).bytes.toString("utf8"), body);
+  });
+});
+
 test("hide, delete, clipboard, and use-as-material keep copies off the original path", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home, { extract: extractMaterial });

@@ -374,7 +374,7 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
       // Exact arguments stay reviewable, folded under the readable fields rather than in front of them.
       const registered = document.plugin_review;
       const ownerCard = registered ? `<section data-plugin-review-kind="${p.escape(registered.kind)}"><h4>${p.escape(registered.title)}</h4><dl class="agent-review-fields">${registered.fields.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl></section>` : "";
-      // The field says what it is by its key (a review field without one is never the exact arguments): no guessing from its label.
+      // Which field holds the exact arguments is its key, set by the Host; its label is only for reading.
       const isExact = (field: { key?: string }) => field.key === "exact-arguments";
       const exact = document.fields.filter(isExact), readable = document.fields.filter(field => !isExact(field));
       return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}<p class="agent-review-meta">${p.escape(document.summary)}</p>${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value)}</pre></details>`).join("")}</div>`;

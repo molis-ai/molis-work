@@ -43,7 +43,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
           await runtime.boards.add({
             ref,
             expectedVersion: board.version,
-            nodes: [{ id: node.id, title: node.title.slice(0, 120) || "工作", dependsOn: [], ...(node.parent ? { parent: node.parent } : {}), onFailure: "block-for-human", assignee: session }],
+            nodes: [{ id: node.id, title: node.title || "工作", dependsOn: [], ...(node.parent ? { parent: node.parent } : {}), onFailure: "block-for-human", assignee: session }],
           });
         } catch (error) {
           if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) {

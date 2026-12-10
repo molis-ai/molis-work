@@ -65,9 +65,10 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
       // exclusively governed by that supervisor (so `supervisor.revoke` disables it immediately, `C-09`).
       const unmanaged = (pluginId: string) => !supervisors.some(supervisor => supervisor.state(pluginId) != null);
       const direct: EnabledPlugins = {
-        enabledPluginIds: () => activeIssuedPluginCallers(partitionId).filter(item => unmanaged(item.plugin_id)).map(item => item.plugin_id),
-        manifest: pluginId => unmanaged(pluginId) ? activeIssuedPluginCallers(partitionId).find(item => item.plugin_id === pluginId)?.manifest : undefined,
-        grantsOf: pluginId => unmanaged(pluginId) ? activeIssuedPluginCallers(partitionId).find(item => item.plugin_id === pluginId)?.grants : undefined,
+        // Only an unmanaged plugin's callers are asked whether they are still active: the supervisors' plugins are theirs to answer.
+        enabledPluginIds: () => activeIssuedPluginCallers(partitionId, unmanaged).map(item => item.plugin_id),
+        manifest: pluginId => unmanaged(pluginId) ? activeIssuedPluginCallers(partitionId, id => id === pluginId)[0]?.manifest : undefined,
+        grantsOf: pluginId => unmanaged(pluginId) ? activeIssuedPluginCallers(partitionId, id => id === pluginId)[0]?.grants : undefined,
       };
       return [...supervisors, direct, ...sources.beside?.(partitionId) ?? []];
     },

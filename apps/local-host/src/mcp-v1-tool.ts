@@ -7,6 +7,10 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpErrorKind, mcpErrors } from "./mcp-errors.js";
 import { bindStandaloneReviewActions, catalogManagementProject, residentManagementActions } from "./management-action-client.js";
 import path from "node:path";
+import { modelUncertainDelivery } from "./resident-host-request.js";
+
+/** A management call whose result is unknown: the model behind the management MCP reads this. */
+const managementUncertain = modelUncertainDelivery("Check the result by its call number first; do not start another management operation.");
 
 export const createPresentationError: McpPresentationErrorFactory = (code, message, details) => {
   const kind = mcpErrorKind(code);
@@ -39,7 +43,7 @@ export async function callMcpV1Tool(caller: McpV1ToolCaller, name: string, argum
   if (audience === "management" && caller.resident?.ensureResident) {
     // The production MCP forwards even validation to this Home; it never prepares or opens a local project/catalog.
     return dispatchMcpProjectTool(residentManagementActions({ home: caller.resident.home, origin: caller.resident.origin, controlToken:caller.resident.controlToken, signal: caller.resident.signal,
-      ensureResident: caller.resident.ensureResident, databasePath: path.resolve(location),
+      ensureResident: caller.resident.ensureResident, databasePath: path.resolve(location), uncertain: managementUncertain,
       projectId: String(arguments_.project_id), fallback: () => { throw new ActionError("actions.service_unavailable", "The production MCP does not run management operations locally"); } }),
       name, arguments_, { audience, createError: createPresentationError });
   }
@@ -64,7 +68,7 @@ export async function callMcpV1Tool(caller: McpV1ToolCaller, name: string, argum
   if (!owned) await caller.localHost.client(reference).withScope(() => undefined);
   const actions = audience !== "management" ? null : owned && caller.resident ? residentManagementActions({
     home: caller.resident.home, origin: caller.resident.origin, controlToken:caller.resident.controlToken, signal: caller.resident.signal,
-    databasePath: owned.database_path, projectId: owned.project_id, fallback }) : fallback();
+    databasePath: owned.database_path, projectId: owned.project_id, fallback, uncertain: managementUncertain }) : fallback();
 
   return dispatchMcpProjectTool(actions, name, arguments_, {
     audience,

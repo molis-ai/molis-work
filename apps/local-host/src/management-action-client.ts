@@ -11,7 +11,7 @@ import { invokeProjectReviewManagement } from "./project-review-entry.js";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
-import { postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
+import { postToResidentHost, residentHostOrigin, type UncertainDelivery } from "./resident-host-request.js";
 import type { ManagementActionReference } from "./management-reference.js";
 
 /** Catalog ownership is read without creating or writing a Home. Project facts stay in Projects. */
@@ -76,6 +76,8 @@ export function residentManagementActions(options: {
   home: string; origin: string; controlToken?:string; databasePath: string; projectId: string; signal?: AbortSignal;
   ensureResident?(): Promise<void>;
   fallback(): Pick<ReviewManagementActions, "invoke">;
+  /** What the caller's reader (a person at the command line, or the model behind the management MCP) is told when the result is unknown. */
+  uncertain: UncertainDelivery;
 }): ReviewManagementActions {
   const origin = residentHostOrigin(options.origin);
   let delivered = false;
@@ -88,7 +90,7 @@ export function residentManagementActions(options: {
     }
     const callId = currentCallId() ?? newCallId();
     const answer = await postToResidentHost({ origin, homeDirectory: options.home, controlToken:options.controlToken, homeId:actionGatewayHomeId(options.home), path: ACTION_GATEWAY_PATH, signal: options.signal,
-      retryHint: "请先按调用编号核对结果，不要另起一次管理操作",
+      uncertain: options.uncertain,
       body: { operation: "management.invoke", home_id: actionGatewayHomeId(options.home), database_path: options.databasePath, project_id: options.projectId, call_id: callId,
         capability: { capability_id: reference.capability_id }, input, ...(evidence !== undefined ? { evidence } : {}) } });
     if (!answer) {

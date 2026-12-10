@@ -5,7 +5,7 @@ import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { currentCallId, markCallRecorded, newCallId } from "@molis-ai/molis-work-kernel";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { closedRecord, runtimeHostMetadata, type ContextCacheUpdate } from "./mcp-context-envelope.js";
-import { postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
+import { modelUncertainDelivery, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 
 /** One explicitly pinned request. An unavailable or ambiguous resident never causes a local catalog fallback. */
 export async function forwardMcpContext(options: {
@@ -22,7 +22,7 @@ export async function forwardMcpContext(options: {
   const request = async (body: Record<string, unknown>) => {
     options.checkCurrent(); options.signal.throwIfAborted();
     const answer = await postToResidentHost({ origin, homeDirectory: home, controlToken:options.controlToken, homeId, path: ACTION_GATEWAY_PATH,
-      signal: options.signal, retryHint: "请重新解析当前连接并核对原请求结果，不会自动重发",
+      signal: options.signal, uncertain: modelUncertainDelivery("Resolve the current connection again and check the original request's result; it is not resent automatically."),
       body: { ...body, home_id: homeId } });
     options.checkCurrent(); options.signal.throwIfAborted();
     if (!answer) throw new ActionError("actions.service_unavailable", "The resident service for this Home is not connected yet");

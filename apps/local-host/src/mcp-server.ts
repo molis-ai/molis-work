@@ -1,4 +1,4 @@
-import { connectResidentAccount, type ResidentAccountConnection } from "./resident-account-connection.js";
+import { connectResidentAccount, modelAccountUncertain, type ResidentAccountConnection } from "./resident-account-connection.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { mcpErrors } from "./mcp-errors.js";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -127,7 +127,7 @@ export class LocalMcpServer {
 
   /**
    * The project's folders as this MCP server's own Host reads them from the catalog, as the web server's does: the folders and their roles,
-   * the output (what names no folder uses, SSC-17), and the check before a folder is touched on disk (§3 「碰磁盘的调用方」).
+   * the output (what names no folder uses, SSC-17), and the check before a folder is touched on disk (the §3 list of callers that touch the disk, specs/shared-sources-and-surfaces/spec.md).
    */
   private directoryPorts(homeDirectory: string) {
     const catalog = <T>(operation: (catalog: MolisWorkProjectCatalog) => T) => this.withCatalog({ homeDirectory }, operation);
@@ -176,7 +176,7 @@ export class LocalMcpServer {
       const created: NonNullable<LocalMcpServer["residentAccount"]> = {
         home,
         controller,
-        promise: connectResidentAccount(home, this.actionServiceUrl!, controller.signal),
+        promise: connectResidentAccount(home, this.actionServiceUrl!, modelAccountUncertain, controller.signal),
         waiters: 0,
         settled: false,
       };

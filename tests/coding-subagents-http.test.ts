@@ -53,13 +53,13 @@ test('Coding child controls bind original run, keep acceptance separate, reject 
     assert.equal(unknown.status,400);
     assert.notDeepEqual(unknown.body,(await post({action:'stop',request_id:'stale-stop',child_run:{session_id:'child-session',run_id:'old-child-run'}})).body);
     assert.equal(cancels,1);
-    // P1-07 & P1-06: rework notes are optional (only >4000 chars rejected) and self-verdict updates use LWW with previous_verdict for undo.
+    // P1-07 & P1-06: rework notes are optional and kept whole however long (decision 91); self-verdict updates use LWW with previous_verdict for undo.
     state='completed';
-    assert.equal((await post({action:'needs-work',notes:'x'.repeat(4001)})).status,400);
     const blankVerdict=await post({action:'needs-work',expected_revision:0,notes:''});
     assert.equal(blankVerdict.status,200);assert.equal((blankVerdict.body as {verdict:{revision:number;notes:string}}).verdict.revision,1);assert.equal((blankVerdict.body as {verdict:{notes:string}}).verdict.notes,'');
-    const updated=await post({action:'needs-work',expected_revision:0,notes:'缺少文件依据'});
-    assert.equal(updated.status,200);assert.equal((updated.body as {verdict:{revision:number};previous_verdict:{revision:number}}).verdict.revision,2);assert.equal((updated.body as {previous_verdict:{revision:number}}).previous_verdict.revision,1);
+    const longNotes='缺少文件依据，逐条列出。'.repeat(500);
+    const updated=await post({action:'needs-work',expected_revision:0,notes:longNotes});
+    assert.equal(updated.status,200);assert.equal((updated.body as {verdict:{notes:string}}).verdict.notes,longNotes);assert.equal((updated.body as {verdict:{revision:number};previous_verdict:{revision:number}}).verdict.revision,2);assert.equal((updated.body as {previous_verdict:{revision:number}}).previous_verdict.revision,1);
     await releaseProjectPlugins(store,DEMO_PROJECT_ID);store.close();store=new LocalProjectDatabase(dbPath);
     const accepted=await post({action:'accepted',expected_revision:0,notes:'已独立核对'});
     assert.equal(accepted.status,200,'revision and verdict persist after reopen and advance monotonically');

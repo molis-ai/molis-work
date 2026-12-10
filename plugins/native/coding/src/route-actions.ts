@@ -61,7 +61,7 @@ const fromRequest = (request: PluginRouteRequest, keys: readonly string[] = []) 
     return [[key, NUMERIC_QUERY_KEYS.has(key) && raw !== "" ? Number(raw) : raw]];
   })) });
 
-const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "string" }, state: { type: "string" }, archived: { type: "boolean" },
+const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "string" }, delegated: { type: "boolean" }, state: { type: "string" }, archived: { type: "boolean" },
   goal_id: { type: ["string", "null"] }, runtime_id: id, runtime_session_id: { type: ["string", "null"] }, created_at: { type: "string" }, updated_at: { type: "string" },
   execution_state: { enum: ["active", "archived", null] } });
 const listSessions = define("sessions.list", "浏览编码会话", "本人分页查看活动或已归档会话；不读取执行正文",

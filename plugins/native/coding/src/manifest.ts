@@ -87,9 +87,9 @@ export const codingManifest: PluginManifest = {
     { permission: "workspace:read", reason: "读取已关联项目目录里的目录与文本，用于任务中 @ 提到的文件与目录", reason_text: { key: "coding.permission.workspace-read.reason" } },
     { permission: "materials:read", reason: "把你贴进来的图片存成这次对话的附件，随本轮发给模型", reason_text: { key: "coding.permission.materials-read.reason" } },
     { permission: "model:read", reason: "读取全局模型设置里可用的模型，供每一轮选用；不发起模型请求", reason_text: { key: "coding.permission.model-read.reason" } },
-    // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's two explicit drafts (`agent.draft-text`):
-    // the commit message and the digest of earlier rounds. Turned off, only those two stop (PG-035).
-    { permission: "model:invoke", reason: "可选：起草提交说明与历史摘要（仅在你显式触发时调用）", reason_text: { key: "coding.permission.model-invoke.reason" } },
+    // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's three drafts (`agent.draft-text`): the
+    // commit message, the digest of earlier rounds and the title of an untitled session. Turned off, only those three stop (PG-035).
+    { permission: "model:invoke", reason: "可选：起草提交说明与历史摘要，并给未命名的会话起标题", reason_text: { key: "coding.permission.model-invoke.reason" } },
   ],
   capabilities: {
     provides: [],
@@ -202,7 +202,6 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.compact-next", method: "POST", path: "/sessions/:sessionId/compact" },
     { route_id: "coding.delegations", method: "GET", path: "/sessions/:sessionId/delegations" },
     { route_id: "coding.delegate", method: "POST", path: "/sessions/:sessionId/delegations" },
-    { route_id: "coding.session-title", method: "POST", path: "/sessions/:sessionId/title/auto" },
     { route_id: "coding.delegation-action", method: "POST", path: "/sessions/:sessionId/delegations/:delegationId" },
     { route_id: "coding.delegation-deliver", method: "POST", path: "/sessions/:sessionId/delegations/:delegationId/deliveries" },
     { route_id: "coding.delegation-decide", method: "POST", path: "/sessions/:sessionId/delegations/:delegationId/deliveries/:deliveryId" },

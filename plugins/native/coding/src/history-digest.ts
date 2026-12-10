@@ -39,16 +39,23 @@ const clip = (text: string, size: number) => {
 };
 /**
  * The person's words are never cut (decision 91): a digest quotes a request or supplement whole when it fits, and
- * otherwise says where it is whole — in the material every digest round carries (`earlierWordsMaterial`).
+ * otherwise says where it is whole — in the material every digest round carries (`earlierWordsMaterial`). The words the
+ * model reads around them are the model's, in English; the person's own stay as they wrote them.
  */
-export const EARLIER_WORDS_TITLE = "前面各轮你说过的话（原话全文）";
-const quote = (text: string, room: number) => text.length <= room ? text : `（原话 ${text.length} 字，全文在材料「${EARLIER_WORDS_TITLE}」里）`;
+export const EARLIER_WORDS_TITLE = "The person's words in earlier rounds, in full";
+/**
+ * Where a reader finds words too long to quote here. `carried`: the reader has the material (a digest round); the model
+ * writing the summary does not, so it is told the words reach the next round whole instead (`historySummaryMaterial`).
+ */
+const wordsAre = (carried: boolean) => carried ? `in full in the material "${EARLIER_WORDS_TITLE}"`
+  : `not included here; the round after this summary carries them in full in the material "${EARLIER_WORDS_TITLE}", so refer to them rather than restate them`;
+const quote = (text: string, room: number, carried: boolean) => text.length <= room ? text : `(the person's words, ${text.length} characters, ${wordsAre(carried)})`;
 
 /** Every earlier round's request and supplements, whole, for the model to read when the digest points to them. */
 export function earlierWordsMaterial(runs: readonly CodingRunView[]): AgentTextMaterial | null {
   if (!runs.length) return null;
-  const sections = runs.map((run, index) => [`## 第 ${index + 1} 轮`, `要求：\n${roundTask(run)}`,
-    ...run.turns.filter(turn => turn.kind === "user" && turn.steer && turn.text.trim()).map(turn => `补充（输入 ${turn.steer!.id}）：\n${turn.text}`)].join("\n\n"));
+  const sections = runs.map((run, index) => [`## Round ${index + 1}`, `Request:\n${roundTask(run)}`,
+    ...run.turns.filter(turn => turn.kind === "user" && turn.steer && turn.text.trim()).map(turn => `Supplement (input ${turn.steer!.id}):\n${turn.text}`)].join("\n\n"));
   return { material_id: `coding-earlier-words-${runs.at(-1)!.ref.run_id}`, title: EARLIER_WORDS_TITLE, text: sections.join("\n\n") };
 }
 
@@ -88,14 +95,14 @@ function roundVerificationFacts(run: AgentRunView): {
   return { failedCommands, unknownCommands, staleAfterEdit, unfinishedSteps };
 }
 
-function round(run: CodingRunView, number: number, detailed: boolean): string {
+function round(run: CodingRunView, number: number, detailed: boolean, carried: boolean): string {
   const asked = roundTask(run), answer = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
   const files = changedFiles(run);
   const verify = roundVerificationFacts(run);
   const phaseLabel = run.phase === "completed"
     ? (verify.unknownCommands.length ? "本轮结束，含待核对结果" : verify.unfinishedSteps.length ? "本轮结束，计划未做完" : PHASE.completed)
     : (PHASE[run.phase] ?? run.phase);
-  const lines = [`第 ${number} 轮（${phaseLabel}）`, `- 要求：${quote(asked.trim(), detailed ? 1500 : 300)}`];
+  const lines = [`第 ${number} 轮（${phaseLabel}）`, `- 要求：${quote(asked.trim(), detailed ? 1500 : 300, carried)}`];
   if (answer.trim()) lines.push(`- 结论：${clip(answer, detailed ? 3000 : 600)}`);
   if (files.length) lines.push(`- 改动文件：${files.slice(0, 20).join("、")}${files.length > 20 ? ` 等 ${files.length} 个` : ""}`);
   if (verify.failedCommands.length) lines.push(`- 失败命令：${verify.failedCommands.slice(0, 8).join(" | ")}`);
@@ -121,14 +128,14 @@ function standingSupplements(runs: readonly AgentRunView[]): Array<{ round: numb
 }
 
 /** The standing supplements as the person's words, quoted with their source; the oldest give way first, named. */
-function standingSection(runs: readonly AgentRunView[]): string {
+function standingSection(runs: readonly AgentRunView[], carried: boolean): string {
   const entries = standingSupplements(runs);
   if (!entries.length) return "";
-  let lines = entries.map(entry => `- 用户在第 ${entry.round} 轮补充（输入 ${entry.input_id}）：${entry.text.length <= STANDING_LIMIT / 2 ? `“${entry.text}”` : quote(entry.text, 0)}`);
+  let lines = entries.map(entry => `- 用户在第 ${entry.round} 轮补充（输入 ${entry.input_id}）：${entry.text.length <= STANDING_LIMIT / 2 ? `“${entry.text}”` : quote(entry.text, 0, carried)}`);
   const left: string[] = [];
   while (lines.length > 1 && lines.reduce((sum, line) => sum + line.length + 1, 0) > STANDING_LIMIT) { left.push(entries[left.length]!.input_id); lines = lines.slice(1); }
   return [`用户在执行中补充过、仍然有效的话（原话，按发送顺序；后面说的与前面冲突时以后说的为准）：`,
-    ...(left.length ? [`- 更早的 ${left.length} 条因篇幅没有写在这里（原话全文在材料「${EARLIER_WORDS_TITLE}」里）：输入 ${left.join("、")}`] : []), ...lines].join("\n");
+    ...(left.length ? [`- ${left.length} earlier supplements are not written out here for space (the person's words are ${wordsAre(carried)}): inputs ${left.join(", ")}`] : []), ...lines].join("\n");
 }
 
 /** The digest of every earlier round, newest in most detail, fitted to a fixed size by shortening the oldest first. */
@@ -142,14 +149,14 @@ export function codingHistoryDigest(runs: readonly CodingRunView[], task: string
 /** The Host's own record-based account of every earlier round, newest in most detail, fitted by shortening the oldest first. */
 function recordsAccount(runs: readonly CodingRunView[]): string {
   const head = `本会话前 ${runs.length} 轮的记录由宿主根据执行记录整理。工具输出的原文没有带入这一轮：需要文件内容时请重新读取，不要凭记忆。已改动的文件以工作区当前内容为准。`;
-  const detailed = new Set(runs.slice(-3)), standing = standingSection(runs);
-  let parts = runs.map((run, index) => round(run, index + 1, detailed.has(run)));
+  const detailed = new Set(runs.slice(-3)), standing = standingSection(runs, true);
+  let parts = runs.map((run, index) => round(run, index + 1, detailed.has(run), true));
   let omitted = 0;
   const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.length + 2, 0);
   // Oldest rounds give way first: to one line pointing at their words, then left out with a count, never silently and never cut.
-  for (let index = 0; size() > LIMIT && index < parts.length - 3; index++) parts[index] = `第 ${index + 1} 轮（${PHASE[runs[index]!.phase] ?? runs[index]!.phase}）：要求的原话全文在材料「${EARLIER_WORDS_TITLE}」里`;
+  for (let index = 0; size() > LIMIT && index < parts.length - 3; index++) parts[index] = `Round ${index + 1} (${runs[index]!.phase}): its request is ${wordsAre(true)}.`;
   while (size() > LIMIT && parts.length > 3) { parts = parts.slice(1); omitted++; }
-  return [head, ...(standing ? [standing] : []), ...(omitted ? [`更早的 ${omitted} 轮从略（这些轮你说过的话全文在材料「${EARLIER_WORDS_TITLE}」里）。`] : []), ...parts].join("\n\n");
+  return [head, ...(standing ? [standing] : []), ...(omitted ? [`${omitted} earlier rounds are left out here (what the person said in them is ${wordsAre(true)}).`] : []), ...parts].join("\n\n");
 }
 
 /** The account a digest round carried ahead of its own request, as Coding recorded it when the round started. */
@@ -168,11 +175,11 @@ export function historySummaryMaterial(runs: readonly CodingRunView[]): string {
     if (carried) { from = index; previous = carried; break; }
   }
   const later = runs.slice(from);
-  let parts = later.map((run, index) => round(run, from + index + 1, true));
+  let parts = later.map((run, index) => round(run, from + index + 1, true, false));
   let omitted = 0;
-  const head = previous ? `此前的摘要（概括第 1–${from} 轮）：\n${clip(previous, 24_000)}` : "", standing = standingSection(runs);
+  const head = previous ? `此前的摘要（概括第 1–${from} 轮）：\n${clip(previous, 24_000)}` : "", standing = standingSection(runs, false);
   const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.length + 2, 0);
-  for (let index = 0; size() > MATERIAL_LIMIT && index < parts.length - 3; index++) parts[index] = round(later[index]!, from + index + 1, false);
+  for (let index = 0; size() > MATERIAL_LIMIT && index < parts.length - 3; index++) parts[index] = round(later[index]!, from + index + 1, false, false);
   // Whole rounds give way, never a cut through the middle of what the person said.
   while (size() > MATERIAL_LIMIT && parts.length > 1) { parts = parts.slice(1); omitted++; }
   return [head, standing, ...(omitted ? [`之后又有 ${omitted} 轮从略。`] : []), ...parts].filter(Boolean).join("\n\n");
@@ -191,9 +198,9 @@ function modelAccount(runs: readonly CodingRunView[], summary: string): string {
   const facts = [
     `宿主核实的事实：`,
     files.length ? `- 前 ${runs.length} 轮改动过的文件：${files.slice(0, 60).join("、")}${files.length > 60 ? ` 等 ${files.length} 个` : ""}` : `- 前 ${runs.length} 轮没有改动文件`,
-    `- 最近一轮：\n${round(runs.at(-1)!, runs.length, true)}`,
+    `- 最近一轮：\n${round(runs.at(-1)!, runs.length, true, true)}`,
   ].join("\n");
-  const standing = standingSection(runs);
+  const standing = standingSection(runs, true);
   return [head, text, facts, ...(standing ? [standing] : [])].join("\n\n");
 }
 

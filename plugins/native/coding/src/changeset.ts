@@ -164,7 +164,7 @@ export function codingChangeFeedback(change: CodingChangeSet, value: unknown): s
   if (!Array.isArray(value) || value.length < 1 || value.length > 30) throw codingFailure("coding.server.change-feedback-count");
   const parts = value.map((item, index) => {
     if (!item || typeof item !== "object" || !Number.isSafeInteger(item.change_index) || !["before", "after"].includes(item.side)
-      || !Number.isSafeInteger(item.line) || item.line < 1 || typeof item.comment !== "string" || !item.comment.trim() || item.comment.length > 5000) throw codingFailure("coding.server.change-feedback-shape");
+      || !Number.isSafeInteger(item.line) || item.line < 1 || typeof item.comment !== "string" || !item.comment.trim()) throw codingFailure("coding.server.change-feedback-shape");
     const file = change.files[item.change_index], review = file?.review;
     if (!review) throw codingFailure("coding.server.change-feedback-review");
     const lines = splitLines(item.side === "before" ? review.before_text ?? "" : review.after_text), line = lines[item.line - 1];

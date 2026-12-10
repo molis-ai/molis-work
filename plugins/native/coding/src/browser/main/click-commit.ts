@@ -6,16 +6,19 @@ import { api, sessionPath, status } from "./request.js";
 import type { RunView } from "./shapes.js";
 import { useProjectWorkspace } from "./workspace.js";
 
-/** The person's own request titles the commit: the task the round serves, as Coding recorded it (rounds.ts). */
+/** The person's own request, which opens the rule draft: the task the round serves, as Coding recorded it (rounds.ts). */
 const requestOf = (run: RunView): string => roundTask(run);
 
-/** A message drafted by rule from the round: its request as the title, the points of its answer, and the files it wrote. */
+/**
+ * A message drafted by rule from the round, for when the model's draft is not there: the person's request opens it whole (decision 91;
+ * Git takes its first line as the subject, and the person edits the draft before committing), then the points of its answer and the
+ * files it wrote.
+ */
 function ruleDraft(_page: Page, run: RunView): string {
-  const asked = requestOf(run).trim().split("\n")[0]!, answer = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text || "";
+  const asked = requestOf(run).trim(), answer = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text || "";
   const points = answer.split("\n").map(line => line.replace(/^[#>*\-\s\d.、]+/, "").replace(/[*`]/g, "").trim()).filter(line => line.length > 4).slice(0, 5);
   const files = [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target))];
-  const title = asked;
-  return [title, "", ...points.map(point => "- " + point), "", uiText.text("coding.commit.files"), ...files.map(file => "- " + file)].join("\n").trim();
+  return [asked, "", ...points.map(point => "- " + point), "", uiText.text("coding.commit.files"), ...files.map(file => "- " + file)].join("\n").trim();
 }
 
 /** The model drafts from every recent round that changed files (a call that costs a little); the rule draft stays as the fallback. */

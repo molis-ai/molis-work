@@ -1,49 +1,110 @@
+import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CODING_DATABASE, CodingSessionStore, DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
-import { codingFixtureRoutes as codingRoutes } from "./fixtures/coding-surface.js";
-import { noEffect } from "./fixtures/coding-sessions.js";
-import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:http";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
+import { agentHostCapabilities as agent, type AgentDraftTextRequest, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const FIRST = "## 修复 `login` 重试\nnpm test 现在是失败的。请找出原因并修复，细节在下面……";
 
-async function harness(title: string, drafted: string) {
-  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
-  const sessions = new CodingSessionStore(db), at = "2026-12-09T00:00:00Z";
-  await sessions.create(noEffect, { project_id: "board", session_id: "app", title, runtime_id: "prologue", at });
-  await sessions.setRuntimeSession(noEffect, "board", "app", "sdk", at);
-  const drafts: Array<{ prompt: string; material: string }> = [];
-  const host = async (definition: { capability_id: string }, input: unknown) => {
-    if (definition.capability_id === agent.readSession.capability_id) return { runs: [{ session_id: "sdk", run_id: "first" }] };
-    if (definition.capability_id === agent.readRun.capability_id) return { ref: { session_id: "sdk", run_id: "first" }, turns: [{ turn_id: "u", kind: "user", text: FIRST, at: null }] };
-    if (definition.capability_id === agent.draftText.capability_id) { drafts.push(input as { prompt: string; material: string }); return { text: drafted, usage: null }; }
-    throw new Error("unexpected capability " + definition.capability_id);
+/**
+ * A project with one session, started by its round route the way the page, a queued round or a delegation's first round starts it.
+ * The model answers the title draft with `reply`; `gate` holds that answer until the test releases it.
+ */
+async function harness(title: string, reply: () => string, gate: Promise<void> = Promise.resolve()) {
+  const root = mkdtempSync(join(tmpdir(), "coding-session-title-")), dbPath = join(root, "board.db");
+  await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
+  const sessions = codingSessions(root, DEMO_PROJECT_ID);
+  await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title, runtime_id: "prologue", at: new Date().toISOString() });
+  await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", new Date().toISOString());
+  const runs: AgentRunView[] = [], drafts: AgentDraftTextRequest[] = [], asked = Promise.withResolvers<void>();
+  const actions = pluginActions(store, DEMO_PROJECT_ID);
+  actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
+    handlers: [{ ...agent.draftText, handle: async (_caller, input) => {
+      drafts.push(structuredClone(input as AgentDraftTextRequest)); asked.resolve(); await gate;
+      return { text: reply(), usage: null };
+    } }] });
+  const host = { store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
+    escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
+    agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
+      if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
+      if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
+      if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
+      if (definition.capability_id === agent.readSession.capability_id) return { runs: runs.map(item => item.ref) } as Output;
+      if (definition.capability_id === agent.readRun.capability_id) return runs.find(item => item.ref.run_id === (args as any[])[1].run_id) as Output;
+      if (definition.capability_id === agent.startRun.capability_id) {
+        const request = structuredClone((args as any[])[1]) as AgentStartRequest, ref = { session_id: "sdk", run_id: `r${runs.length + 1}` };
+        runs.push({ ref, phase: "running", started_at: new Date().toISOString(), frozen: { role_id: "builder", model_id: "m", text_materials: [] },
+          turns: [{ turn_id: "u", kind: "user", text: request.task, at: null }], activity: [], command_outputs: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [] } as unknown as AgentRunView);
+        return { ref, frozen: {} } as Output;
+      }
+      throw new Error(`Unexpected capability ${definition.capability_id}`);
+    } },
   };
-  const context = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    services: { storage: { get: () => null, set: () => {}, delete: () => true },
-      actions: { invoke: async (definition: { capability_id: string }, input: unknown, control?: { beforeEffect(): Promise<void> }) => { await control?.beforeEffect(); return host(definition, Array.isArray(input) ? input[1] ?? input : input); } } } } as unknown as PluginStartContext;
-  const route = codingRoutes(context, sessions).find(item => item.route_id === "coding.session-title")!;
-  const call = async () => (await route.handle({ params: { sessionId: "app" }, body: {} } as unknown as PluginRouteRequest)).body as { session: { title: string } };
-  return { db, sessions, drafts, call };
+  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host, [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const send = async (task: string) => {
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/${CODING}/sessions/app/runs`, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" }) });
+    return { status: result.status, body: await result.json() };
+  };
+  const titled = () => drafts.filter(draft => draft.prompt === "coding.session-title");
+  /** Waits until the session's title is no longer `from`, or `ms` passes; returns what it is then. */
+  const titleAfter = async (from: string, ms = 5_000) => {
+    for (const end = Date.now() + ms; Date.now() < end && sessions.get(DEMO_PROJECT_ID, "app").title === from;) await new Promise(resolve => setTimeout(resolve, 20));
+    return sessions.get(DEMO_PROJECT_ID, "app").title;
+  };
+  const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
+  return { sessions, send, titled, titleAfter, asked: asked.promise, close };
 }
 
-test("decision 91: an untitled session is named by the model from its first request, which is handed over whole", async () => {
-  const { db, sessions, drafts, call } = await harness(DEFAULT_SESSION_TITLE, "修复登录重试导致的测试失败\n（多余的一行）");
+test("decision 91: once a round starts, Coding itself names an untitled session from the model's structured answer; the request reaches the model whole", { timeout: 30_000 }, async () => {
+  const h = await harness(DEFAULT_SESSION_TITLE, () => JSON.stringify({ title: "修复登录重试导致的测试失败" }));
   try {
-    const named = await call();
-    assert.equal(named.session.title, "修复登录重试导致的测试失败", "the model's title, one line");
-    assert.equal(drafts.length, 1);
-    assert.equal(drafts[0]!.material, FIRST.trim(), "the person's request reaches the model whole: nothing cut, no Markdown stripped");
-    assert.equal(sessions.get("board", "app").title, "修复登录重试导致的测试失败");
-  } finally { db.close(); }
+    const started = await h.send(FIRST);
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    // Nobody asks the page's way: the round's own follower names it, so a queued round or a delegation's first round is named too.
+    assert.equal(await h.titleAfter(DEFAULT_SESSION_TITLE), "修复登录重试导致的测试失败", "the title field of the model's answer, whole");
+    assert.equal(h.titled().length, 1);
+    assert.equal(h.titled()[0]!.material, FIRST.trim(), "the person's request reaches the model whole: nothing cut, no Markdown stripped");
+    assert.deepEqual(h.titled()[0]!.model_selection, { provider_id: "p", model_id: "m" }, "named by the model the round runs on");
+  } finally { await h.close(); }
 });
 
-test("decision 91: a session the person already named keeps its name and no title is drafted", async () => {
-  const { db, drafts, call } = await harness("我自己起的名字", "不该用到");
+test("decision 90: an answer that reads like a title but is not the structured answer names nothing; the marker stays for the person", { timeout: 30_000 }, async () => {
+  // Looks like a title, one short line, but is not `{"title": ...}`: no first line is cut out of it.
+  const h = await harness(DEFAULT_SESSION_TITLE, () => "修复登录重试导致的测试失败\n（多余的一行）");
   try {
-    assert.equal((await call()).session.title, "我自己起的名字");
-    assert.equal(drafts.length, 0);
-  } finally { db.close(); }
+    assert.equal((await h.send(FIRST)).status, 200);
+    await h.asked;
+    assert.equal(await h.titleAfter(DEFAULT_SESSION_TITLE, 300), DEFAULT_SESSION_TITLE);
+  } finally { await h.close(); }
+});
+
+test("decision 91: a session the person named keeps its name, before the round and while the model writes", { timeout: 30_000 }, async () => {
+  const named = await harness("我自己起的名字", () => JSON.stringify({ title: "不该用到" }));
+  try {
+    assert.equal((await named.send(FIRST)).status, 200);
+    assert.equal(await named.titleAfter("我自己起的名字", 300), "我自己起的名字");
+    assert.equal(named.titled().length, 0, "no title is drafted for a named session");
+  } finally { await named.close(); }
+
+  const gate = Promise.withResolvers<void>();
+  const racing = await harness(DEFAULT_SESSION_TITLE, () => JSON.stringify({ title: "模型起的名字" }), gate.promise);
+  try {
+    assert.equal((await racing.send(FIRST)).status, 200);
+    await racing.asked;
+    await racing.sessions.rename(noEffect, DEMO_PROJECT_ID, "app", "写的时候改的名字", new Date().toISOString());
+    gate.resolve();
+    assert.equal(await racing.titleAfter("写的时候改的名字", 300), "写的时候改的名字", "a rename while the model wrote is not overwritten");
+  } finally { gate.resolve(); await racing.close(); }
 });

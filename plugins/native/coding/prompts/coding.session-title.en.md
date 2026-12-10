@@ -4,4 +4,4 @@ Write one short title, at most 30 characters, that says what the work is about. 
 
 The title is a name for the list, not the request itself: do not copy the request, quote it, or start with a verb like "Please". The person's own words stay unchanged elsewhere.
 
-Return only the title, on one line, without quotes or other text.
+Answer with one JSON object and nothing else: {"title": "<the title>"}. The title is one line of plain text.

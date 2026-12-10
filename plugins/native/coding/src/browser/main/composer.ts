@@ -7,7 +7,6 @@ import { readCurrent } from "./read.js";
 import { readRecovery } from "./recovery.js";
 import { api, sessionPath, status } from "./request.js";
 import type { ContinuationRead, RecoveryReport, RoundSelection, StartedRound } from "./shapes.js";
-import { DEFAULT_SESSION_TITLE } from "../../session-title.js";
 
 /** What the Host said about the digest a round started from: written by the model (with its cost) or by the Host. */
 function digestNote(page: Page, started: StartedRound | null) {
@@ -142,10 +141,6 @@ export async function startRound(page: Page, id: string, task: string | undefine
   if (id === s.current) showMaterialRecovery(page, id, null);
   if (task !== undefined) page.refs.inputEditor.accepted(id, started?.cleared_input_revision, task);
   if (id === s.current) digestNote(page, started);
-  // An untitled session gets a title the model writes from its first request; the request itself is never cut into one.
-  if (s.state?.sessions.find(item => item.session_id === id)?.title === DEFAULT_SESSION_TITLE) {
-    void api(page, sessionPath(id) + "/title/auto", "POST").then(() => refreshState(page), () => undefined);
-  }
 }
 
 /** The choices the session holds for its next round. */

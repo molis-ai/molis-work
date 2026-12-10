@@ -91,7 +91,6 @@ function assignmentFields(state: Dialog, row: HTMLElement, directory: WriterDire
   task.setAttribute("aria-label", uiText.text("coding.writers.task-label", { path: directory.canonical_path }));
   task.className = "mw-textarea";
   task.rows = 3;
-  task.maxLength = 8000;
   task.value = draft.task;
   task.disabled = !draft.selected;
   field.append(el("span", uiText.text("coding.writers.task")), task);

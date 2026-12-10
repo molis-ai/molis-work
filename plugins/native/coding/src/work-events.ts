@@ -25,7 +25,7 @@ export function codingWorkEvents(sessions: CodingSessionStore, projectId: string
   for (const session of sessions.list(projectId)) {
     const active = held.has(session.session_id);
     if (!active && (!withinWorkEventWindow(session.updated_at, window) || ++ended > MAX_ENDED)) continue;
-    const label = uiText.text("coding.home-background.open-session"), standing = CODING_STANDING[session.state], title = sessionTitleFor(session.title);
+    const label = uiText.text("coding.home-background.open-session"), standing = CODING_STANDING[session.state], title = sessionTitleFor(session);
     events.push({ event_id: "coding-session:" + session.session_id, subject: { kind: "coding_session", id: session.session_id }, title: title || label,
       summary: standing ? uiText.text(standing) : uiText.text("coding.home-background.the-round-ended"), content: "", facts: [], category: "personal",
       placement: active ? "active" : "occurred", occurred_at: session.updated_at, state: CODING_RING[session.state] ?? "round-ended", needs_attention: false,

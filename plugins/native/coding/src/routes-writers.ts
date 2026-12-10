@@ -101,7 +101,6 @@ const ROUTES: RouteMaker[] = [
       } else {
         if (!["accepted", "needs-work"].includes(String(body.action)) || child.state !== "completed") throw codingFailure("coding.server.rate-ended-only");
         const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-        if (notes.length > 4000) throw codingFailure("coding.server.rework-reason");
         await beforeWrite(); beforeWrite.assert_current();
         const key = `subagent-verdict:${record.session_id}:${run.run_id}:${child.subagent_id}`;
         const priorRaw = context.services!.storage!.get(key);

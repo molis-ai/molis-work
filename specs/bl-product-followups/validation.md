@@ -76,3 +76,12 @@ memory-owner-routing 的两项失败与较早的 [main 夜测](https://github.co
 - 实际构建、health、boundary、lint 通过。两个原基线失败文件在合并结果中通过，memory-owner-routing 2/2、shelf-coding-results 8/8。词表与契约用例 plugin-client-bundles 6/6、coding-actions 1/1、skill-catalog-actions 14/14。五个文件合计 31/31。
 - 隔离 Home 和测试浏览器的 Goals、Skills、Coding 三条产品路径通过。另复核 #2954 涉及的首页最近会话与安装权限确认页，各一项通过。
 - 同步后产物的 pluginFrame 为 963,123 B，现有预算 950,000 B，超出 13,123 B；其余路由在预算内。950 文件的远端全批记录仍对应上文的 b14d61f3ec；本次同步采用定向检查。
+
+## 同步 #2962 后的 Goals 验收
+
+合并 main `84667ab1f8c4a0d1a776ad0770804b45e2be0943`，含 #2962、#2961、#2937。前一产品头 `5395cb9580` 的 [CI / Verify 已通过](https://github.com/molis-ai/molis-work/actions/runs/48521677140)。
+
+- 三份 Goals 词表各保留 main 的全部 1,241 个键值，再加本线 10 个键，共 1,251 个，逐键相等且无重复。九个引用词条放在记录新问题的表单文案旁，搜索权限说明放在读取权限旁。
+- 核对两个方向的代码差异：event-document 既保留引用选择器的装载、刷新和清理，也保留按读者语言呈现收尾原因的逻辑；event-history-body 同时保留事件标题、重开原因的本地化与引用对象名称展示。
+- 全仓构建、health、lint 通过。五个定向文件 81/81 通过：事件状态 47、事件确认 18、文档界面 9、历史 1、插件词表与浏览器包 6。
+- 隔离 Home、独立测试浏览器实际搜索风险、改查无结果的词、取消旧选择、重新选择并保存；后端读回一致的 kind/id。重新打开目标，从事件历史看到对象「供应商交付延期」。中英、浅深色和 390/1024/1440 宽度的选择器实操通过。

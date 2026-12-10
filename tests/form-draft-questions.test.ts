@@ -26,6 +26,12 @@ const DONE = { status: "done", questions: [
   { title: "给内部试用打分", type: "rating" },
 ] };
 
+/**
+ * What the Host hands Form for each scripted reply: an object stands for an answer that fit the call's schema (`value`), a string
+ * for one that did not (its text, marked `json_invalid`). hardcoding-remediation Q7: Form reads only `value`, never parses text.
+ */
+const answer = (next: unknown) => typeof next === "string" ? { text: next, json_invalid: true as const } : { text: JSON.stringify(next), value: next };
+
 /** Either reply, read without narrowing: each test knows which one it expects. */
 type Drafted = { status: string; interaction: { interaction_id: string; why: string; questions: AgentQuestion[] }; form: FormRecord; raw_reply?: string };
 
@@ -33,14 +39,14 @@ async function fixture(t: import("node:test").TestContext, replies: unknown[], r
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
-  const heard: string[] = [];
+  const heard: string[] = [], outputs: unknown[] = [];
   const notices: Array<InvalidateTarget | undefined> = [];
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
-    completeText: async prompt => { heard.push(JSON.stringify(prompt)); const next = replies.shift(); return typeof next === "string" ? next : JSON.stringify(next); } });
+    complete: async (prompt, request) => { heard.push(JSON.stringify(prompt)); outputs.push(request.output); return answer(replies.shift()); } });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
-  return { forms, form, heard, notices, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
+  return { forms, form, heard, outputs, notices, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
 }
 
 test("AC-09 AC-26 a request that does not say enough is asked about first, in questions the shared card draws", async t => {
@@ -108,16 +114,27 @@ test("AC-26 BP form drafted questions kept: a second follow-up after an answer i
   assert.match(again.heard[2]!, /做一份试用反馈问卷/, "the original request goes on");
 });
 
+test("hardcoding-remediation B2 the call asks for the reply's structure, and an answer that fits it drives the result", async t => {
+  const f = await fixture(t, [DONE]);
+  const done = await f.call({});
+  const [output] = f.outputs as Array<{ schema?: unknown }>;
+  assert.equal(typeof output?.schema, "object", "the reply's shape travels as the call's schema, not as words in the prompt");
+  assert.equal(done.status, "done");
+  assert.equal(done.raw_reply, undefined, "an answer that fit is read as a value, not kept as text");
+  assert.deepEqual(done.form.questions.map((question: { type: string; title: string; required: boolean }) => [question.type, question.title, question.required]),
+    [["text", "你最常用的工具是什么？", false], ["singleChoice", "你对内部试用满意吗？", true], ["rating", "给内部试用打分", false]]);
+});
+
 test("AC-26 BP form drafted questions kept: a reply with nothing Form can hold writes nothing", async t => {
-  for (const reply of ["   ", { status: "done", questions: [] }, { status: "done", questions: [{}, null] },
-    { status: "needs_input", questions: [{ prompt: "问什么？", options: [] }] }, { status: "maybe" }]) {
+  for (const reply of ["   ", { status: "done", questions: [] }, { status: "done", questions: [{ type: "text" }, { type: "text", title: "  " }] },
+    { status: "needs_input", questions: [{ prompt: "问什么？", options: [] }] }]) {
     const f = await fixture(t, [reply]);
     await assert.rejects(f.call({}), (error: { code?: string }) => error.code === "form.invalid", JSON.stringify(reply));
     assert.equal(f.forms.get(f.form.id).questions.length, 0);
   }
 });
 
-test("P1-07 non-JSON model reply preserves raw reply text as an editable draft instead of discarding paid AI output", async t => {
+test("P1-07 an answer outside the schema (json_invalid) keeps its raw text as an editable draft instead of discarding paid AI output", async t => {
   const rawText = "1. 你最常用的功能是什么？\n2. 还有哪些建议？";
   const f = await fixture(t, ["  " + rawText + "  "]);
   const done = await f.call({});
@@ -128,24 +145,33 @@ test("P1-07 non-JSON model reply preserves raw reply text as an editable draft i
   assert.equal(f.forms.get(f.form.id).questions[0]!.title, rawText, "persisted on the form for editing");
 });
 
+test("hardcoding-remediation B2 a scene change: the model wraps its answer in prose, the Host hands it back json_invalid, and the whole text is kept", async t => {
+  // Asked for a structure, a model may still talk around it. Nothing digs the JSON out of the prose (Q7), so Form gets the text marked
+  // json_invalid; it is paid for, so it is kept whole as a draft the person can see and edit, prose and all.
+  const prose = `好的，下面是为你拟的问卷：\n${JSON.stringify(DONE)}\n如需调整题量请告诉我。`;
+  const f = await fixture(t, [prose]);
+  const done = await f.call({});
+  assert.equal(done.status, "done");
+  assert.equal(done.raw_reply, prose, "the whole answer comes back to the page");
+  assert.deepEqual(done.form.questions.map((question: { type: string; title: string }) => [question.type, question.title]), [["text", prose]],
+    "nothing is parsed out of the prose: the answer is one text question to finish");
+  assert.equal(f.forms.get(f.form.id).questions[0]!.title, prose, "persisted on the form for editing");
+});
+
 test("BP form drafted questions kept: valid questions are kept as written, and one Form cannot hold becomes a text question to finish", async t => {
-  const f = await fixture(t, [{ status: "partial", questions: [
+  const f = await fixture(t, [{ status: "done", questions: [
     { title: "你最常用的工具是什么？", type: "text" },
     { title: "选一个", type: "singleChoice", options: ["只有一个"] },
-    { title: "未知题型", type: "slider" },
     { type: "dropdown", options: ["甲", "乙"] },
-    "直接写成一句话的题",
-    {},
+    { type: "text" },
   ] }]);
   const done = await f.call({});
-  assert.equal(done.status, "done", "a status other than done keeps what was drafted so far");
+  assert.equal(done.status, "done");
   assert.deepEqual(done.form.questions.map((question: { type: string; title: string; options?: readonly { label: string }[] }) => [question.type, question.title, question.options?.map(option => option.label)]), [
     ["text", "你最常用的工具是什么？", undefined],
     ["text", "选一个", undefined],
-    ["text", "未知题型", undefined],
-    ["dropdown", "问题 4", ["甲", "乙"]],
-    ["text", "直接写成一句话的题", undefined],
-  ], "a choice with one option and an unknown type become text questions; a question without a title gets the form's own name to finish");
+    ["dropdown", "问题 3", ["甲", "乙"]],
+  ], "a choice with one option becomes a text question; a question without a title gets the form's own name to finish; an empty row is left out");
 });
 
 test("LOGIC-05 questions the form cannot store leave the answers in place, so the same card can be sent again", async t => {
@@ -168,7 +194,7 @@ test("LOGIC-05 a failed save keeps the answers until the questions are actually 
   const stores = ownFormStores(run => run(forms));
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
     write: async (caller, run) => { if (failWrite) { failWrite = false; throw new Error("落库失败"); } return stores.write(caller, run); },
-    completeText: async () => JSON.stringify(replies.shift()) });
+    complete: async () => answer(replies.shift()) });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });

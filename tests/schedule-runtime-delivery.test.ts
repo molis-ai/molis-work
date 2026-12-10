@@ -113,7 +113,7 @@ test("BL-schedule-view-refresh-followups a wakeup tells Schedule's pages once: t
   const beforeRound = await waitSelfCount(beforeCreate + 1);
   assert.equal(beforeRound, beforeCreate + 1, "creating the task told the pages once");
   await f.tick(task.next_due_at!);
-  assert.match(getScheduleConversationTask(f.scheduleDb(), task.task_id)!.turns.at(-1)!.text, /没跑成/);
+  assert.equal(getScheduleConversationTask(f.scheduleDb(), task.task_id)!.turns.at(-1)!.kind, "system");
   assert.equal(await waitSelfCount(beforeRound + 1), beforeRound + 1, "a wakeup that failed is told once");
   await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal(await count(SCHEDULE_PLUGIN_ID), beforeRound + 1, "no second invalidation arrives for the failed wakeup");

@@ -57,6 +57,8 @@ test("BL Goals: generic search, selection, persisted references and visible owne
   await g.waitFor("!document.querySelector('[data-event-form=" + '"concern"' + "]')?.checkVisibility()", 20000);
   const state = await b.web.get<{ concerns: { cited_subjects: unknown; title: string }[] }>(goalsApi + "/" + goalId + "/event-state");
   assert.deepEqual(state.concerns.find(row => row.title === "交付依赖需要跟进")?.cited_subjects, [{ kind: "risk", id: risk.risk_id }]);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + route }, b.sessionId));
+  await b.openGoalWork(goalId);
   await g.click("[data-timeline-item]");
   await g.waitFor("Boolean(document.querySelector('[data-goal-cited]'))");
   try { await b.waitFor("document.body.textContent.includes('供应商交付延期')", 20000); } catch(error) { await screenshot(b, "goals-name-failure"); t.diagnostic(await g.evaluate("document.body.innerText")); throw error; }

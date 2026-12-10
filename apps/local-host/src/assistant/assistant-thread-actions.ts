@@ -10,7 +10,7 @@ const define = (name: string, title: string, input: ActionSchema, model = false,
     execution: { cost: model ? "metered" : "none", timeout_ms: 120000 } }), provider_id: "system.assistant.rules" });
 export const assistantThreadActions = {
   start: define("start", "请助理回复原评论", object({ target, message_id: id,
-    draft: object({ text: { type: "string", maxLength: 100000 }, revision: id }) }, ["target", "message_id"]), true),
+    draft: object({ text: { type: "string" }, revision: id }) }, ["target", "message_id"]), true),
   status: define("status", "查看原评论的助理状态", object({ target }), false, true),
   retry: define("retry", "重试原评论的助理回复", object({ work_id: id, revision: { type: "integer", minimum: 1 } }), true),
   stop: define("stop", "停止原评论的助理回复", object({ work_id: id })),

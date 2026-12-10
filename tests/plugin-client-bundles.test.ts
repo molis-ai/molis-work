@@ -524,13 +524,9 @@ test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bu
   assert.equal(gitFactory({ root: { querySelector: () => null }, translate: (key: string) => key, route: (p: string) => p, pluginRoute: (p: string) => p, reviews: { show: async () => {} } }), null);
   // Goals has no legacy pageClient
   assert.equal("pageClient" in goalsWorkbench, false);
-  // Pages comment side client uses pluginRoute and ships both oversize keys
+  // Pages comment side client uses pluginRoute
   const ports = readFileSync("plugins/native/pages/src/comment-browser-types.ts", "utf8").split("export interface CommentDraft")[0]!;
   assert.doesNotMatch(ports, /\broute\(/u);
-  for (const key of ["pages.comments.draft-too-long", "pages.comments.saved-offer-too-long"]) {
-    assert.ok(PAGES_CLIENT_FACTORY_SCRIPT.includes(key));
-    assertPageWords("pages", [key]);
-  }
   // Shelf recipes, hotkeys, settings bridge, and no @xterm deps
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-occupied"), HOTKEY_OCCUPIED);
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-recording"), HOTKEY_RECORDING);

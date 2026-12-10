@@ -1,7 +1,7 @@
 import type { ShelfClipboardRecord, ShelfExecutionControl, ShelfItemRecord } from "./contract.js";
 import type { ShelfAdmissions } from "./admissions.js";
 import { newId, now, type ShelfCatalogAccess } from "./catalog.js";
-import { clipFingerprint, clipTitleFor, isConcealedClipboard, isHttpUrl } from "./clipboard.js";
+import { clipFingerprint, isConcealedClipboard, isHttpUrl } from "./clipboard.js";
 import { shelfErrors } from "./errors.js";
 
 export const CLIPBOARD_LIMIT = 10;
@@ -34,7 +34,6 @@ export class ShelfClipboard {
     }
     const kind = isHttpUrl(text) ? "url" : "text";
     const fingerprint = clipFingerprint(kind, text);
-    const title = clipTitleFor(kind, text);
     let recorded: ShelfClipboardRecord | null = null;
     await this.access.update((catalog) => {
       const existing = catalog.clipboard.find((entry) => entry.fingerprint === fingerprint);
@@ -42,7 +41,6 @@ export class ShelfClipboard {
         const moved: ShelfClipboardRecord = {
           ...existing,
           kind,
-          title,
           body: text,
           created_at: now(),
           fingerprint,
@@ -55,7 +53,6 @@ export class ShelfClipboard {
       const clip: ShelfClipboardRecord = {
         clip_id: newId("clip"),
         kind,
-        title,
         body: text,
         created_at: now(),
         fingerprint,
@@ -84,6 +81,6 @@ export class ShelfClipboard {
       const latest = this.access.read().clipboard.find(entry => entry.clip_id === clipId);
       if (!latest || latest.fingerprint !== clip.fingerprint) throw shelfErrors.item_not_found("这条剪贴板已删除或改变，未保存材料");
     };
-    return this.admissions.admitText(clip.body, clip.title, true, control, assertCurrent);
+    return this.admissions.admitText(clip.body, undefined, true, control, assertCurrent);
   }
 }

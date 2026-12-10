@@ -73,7 +73,7 @@ export class AssistantThreads {
       ? this.guards.has(workId) && !this.failures.has(workId) ? "delivering" : "delivery-pending" : run?.phase ?? "needs-check";
     if (state === "starting") state = "needs-check";
     return { work_id: work.work_id, revision: work.revision, message_id: round.message_id, state,
-      ...(this.failures.has(workId) ? { error: this.failures.get(workId) } : {}), truncated: round.context.truncated };
+      ...(this.failures.has(workId) ? { error: this.failures.get(workId) } : {}) };
   }
 
   async list(target: StartThreadReply["target"], projectId: string): Promise<ThreadReplyStatus | null> {
@@ -157,8 +157,7 @@ export class AssistantThreads {
     try {
       const result = await this.service.send({ work_id: work.work_id, text: round.context.message.body, request_id: round.attempt_id },
       { project_ref: work.project_ref, thread_request: round.attempt_id, thread_context: { material_id: `thread-${round.attempt_id}`, kind: "text",
-          title: round.context.title + " · " + uiText.text("workbench.assistant-threads.original-comment-context")
-            + (round.context.truncated ? uiText.text("common.punctuation.in-parens", { value: uiText.text("workbench.assistant-threads.partial-content") }) : ""),
+          title: round.context.title + " · " + uiText.text("workbench.assistant-threads.original-comment-context"),
           text: round.context.text, explicit: true }, beforeStart: async () => { await this.authorize(work); await caller.beforeEffect(); },
         assertBeforeStart: () => { this.assertRoundCurrent(work); this.guards.get(work.work_id)?.assertCurrent(); requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成"); } }, "page");
       await this.authorize(work);
@@ -274,7 +273,7 @@ export class AssistantThreads {
   private context(value: unknown): AssistantThreadContext {
     const context = value as Partial<AssistantThreadContext> | null;
     if (!context || typeof context.title !== "string" || typeof context.revision !== "string" || typeof context.text !== "string"
-      || typeof context.truncated !== "boolean" || typeof context.message?.body !== "string" || typeof context.message.message_id !== "string" || typeof context.message.request_id !== "string") throw new ActionError("actions.output_invalid", "评论提供方返回了无效的上下文");
+      || typeof context.message?.body !== "string" || typeof context.message.message_id !== "string" || typeof context.message.request_id !== "string") throw new ActionError("actions.output_invalid", "评论提供方返回了无效的上下文");
     return context as AssistantThreadContext;
   }
 }

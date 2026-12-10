@@ -257,7 +257,7 @@ function rail(state: JellyState): string {
     <h2>${esc(near || dateLabel(day))}${near ? `<small>${esc(dateLabel(day))}</small>` : ""}</h2>
     <section><p class="jelly-sec">${icon("calendar")}${uiText("jelly.rail.schedule")}</p>
       ${entries.length ? entries.map((entry) => renderRow(state, entry)).join("") : `<p class="jelly-muted">${uiText("jelly.rail.nothing")}</p>`}
-      <label class="jelly-quick">${icon("plus")}<input class="mw-input" data-jelly-quick placeholder="${uiText("jelly.rail.quick")}" aria-label="${uiText("jelly.rail.quick")}" maxlength="500"></label></section>
+      <label class="jelly-quick">${icon("plus")}<input class="mw-input" data-jelly-quick placeholder="${uiText("jelly.rail.quick")}" aria-label="${uiText("jelly.rail.quick")}"></label></section>
     <section class="jelly-day-note-box" data-jelly-day-note><p class="jelly-sec">${icon("note")}${uiText("jelly.rail.note")}</p>${state.dayNote.day === day ? noteBox(state.dayNote, "jelly.rail.note", false) : ""}</section>
   </aside>`;
 }
@@ -366,7 +366,7 @@ export function renderPanel(state: JellyState, draft: Draft): string {
     <header><h2 id="jelly-panel-title">${uiText(existing ? "jelly.item.edit" : "jelly.item.new")}</h2>${button("jelly.action.close", { "data-jelly-act": "close" }, { icon: "x", iconOnly: true })}</header>
     <form class="jelly-form" data-jelly-form novalidate>
       ${conflict}
-      <input class="mw-input jelly-title-in" name="title" value="${esc(draft.title)}" maxlength="500" required placeholder="${uiText("jelly.field.title-placeholder")}" aria-label="${uiText("jelly.field.title")}">
+      <input class="mw-input jelly-title-in" name="title" value="${esc(draft.title)}" required placeholder="${uiText("jelly.field.title-placeholder")}" aria-label="${uiText("jelly.field.title")}">
       <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("jelly.field.kind")}">${(["event", "task"] as const).map((kind) => `<button type="button" class="mw-toggle" aria-pressed="${draft.kind === kind}" data-jelly-kind="${kind}">${uiText(`jelly.kind.${kind}`)}</button>`).join("")}</span>
       <div class="jelly-line">${icon("clock")}<span class="jelly-grow">${uiText("jelly.item.all-day")}</span>${renderSwitch({ name: "all_day", checked: draft.allDay, label: tx("jelly.item.all-day"), attrs: { "data-jelly-all-day": true } })}</div>
       <div class="jelly-grid">
@@ -383,7 +383,7 @@ export function renderPanel(state: JellyState, draft: Draft): string {
       ${ruleShown ? `<div class="jelly-weekdays" role="group" aria-label="${uiText("jelly.field.weekdays")}">${weekdays}</div><label class="jelly-until">${uiText("jelly.field.repeat-until")}<input class="mw-input" type="date" name="until" value="${esc(draft.until)}"></label>` : ""}
       <label class="jelly-field">${uiText("jelly.field.reminder")}<input class="mw-input" type="number" name="reminder_minutes" min="0" max="10080" step="1" value="${esc(draft.reminder_minutes)}" placeholder="${uiText("jelly.field.no-reminder")}"></label>
       <div class="jelly-field"><span>${uiText("jelly.field.category")}</span><div class="jelly-chips">${chips}</div></div>
-      <label class="jelly-field"><span>${uiText("jelly.field.notes")}</span><textarea class="mw-textarea" name="notes" rows="3" maxlength="20000" placeholder="${uiText("jelly.field.notes-placeholder")}">${esc(draft.notes)}</textarea></label>
+      <label class="jelly-field"><span>${uiText("jelly.field.notes")}</span><textarea class="mw-textarea" name="notes" rows="3" placeholder="${uiText("jelly.field.notes-placeholder")}">${esc(draft.notes)}</textarea></label>
       ${scope}
       <p class="jelly-form-error" role="alert" ${draft.error ? "" : "hidden"}>${esc(draft.error)}</p>
     </form>
@@ -401,7 +401,7 @@ export function renderCategories(state: JellyState): string {
           `<button type="button" class="jelly-swatch" data-tone="${tone}" style="--jelly-c:${TONE_COLORS[tone]}" aria-pressed="${category.color.toLowerCase() === TONE_COLORS[tone].toLowerCase()}" aria-label="${uiText(`jelly.tone.${tone}`)}" data-jelly-colour="${tone}" data-jelly-category="${esc(category.id)}"></button>`,
       ).join("");
       return `<li class="jelly-cat-row" data-jelly-category-row="${esc(category.id)}"><i class="jelly-dot" style="--jelly-c:${colour(state, category.id)}"></i>
-      ${fixed ? `<span class="jelly-grow">${esc(categoryName(category))}</span>` : `<input class="mw-input jelly-grow" maxlength="100" value="${esc(category.name)}" data-jelly-category-name="${esc(category.id)}" aria-label="${uiText("jelly.category.name")}">`}
+      ${fixed ? `<span class="jelly-grow">${esc(categoryName(category))}</span>` : `<input class="mw-input jelly-grow" value="${esc(category.name)}" data-jelly-category-name="${esc(category.id)}" aria-label="${uiText("jelly.category.name")}">`}
       <span class="jelly-swatches">${swatches}</span>${fixed ? "" : button("jelly.category.delete", { "data-jelly-category-delete": category.id }, { icon: "trash", iconOnly: true })}${
         category.other_name ? renderNote({ text: tx("jelly.category.other-edit", { name: category.other_name }), className: "jelly-other-edit jelly-cat-other" }) : ""}</li>`;
     })
@@ -409,6 +409,6 @@ export function renderCategories(state: JellyState): string {
   return `<div class="jelly-scrim" data-jelly-act="close-categories"></div><section class="jelly-panel" role="dialog" aria-modal="true" aria-labelledby="jelly-categories-title">
     <header><h2 id="jelly-categories-title">${uiText("jelly.category.manage")}</h2>${button("jelly.action.close", { "data-jelly-act": "close-categories" }, { icon: "x", iconOnly: true })}</header>
     <ul class="jelly-cats">${rows}</ul>
-    <form class="jelly-cat-new" data-jelly-category-new><input class="mw-input jelly-grow" name="name" maxlength="100" required placeholder="${uiText("jelly.category.new-placeholder")}" aria-label="${uiText("jelly.category.new")}">${renderButton({ variant: "secondary", size: "md", type: "submit", icon: "plus", label: tx("jelly.category.new") })}</form>
+    <form class="jelly-cat-new" data-jelly-category-new><input class="mw-input jelly-grow" name="name" required placeholder="${uiText("jelly.category.new-placeholder")}" aria-label="${uiText("jelly.category.new")}">${renderButton({ variant: "secondary", size: "md", type: "submit", icon: "plus", label: tx("jelly.category.new") })}</form>
   </section>`;
 }

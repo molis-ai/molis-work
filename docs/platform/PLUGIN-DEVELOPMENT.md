@@ -684,7 +684,7 @@ Todo 与 Form 的浏览器工厂使用 `@molis-ai/molis-work-contracts/platform/
 
 ## Reading paged plugin results
 
-Placement candidates and Home preview subjects use `PageRequest` and return `items` with `next_cursor`. Resume summaries put that page in `progress`, alongside `total` and `done` for the complete collection. An owner chooses its ordering and default page size. A caller may request a different size and must pass the returned cursor unchanged to the same action and provider.
+Placement candidates and Home preview subjects use `PageRequest` and return `items` with `next_cursor`. Resume summaries put that page in `progress`, alongside `total` and `done` for the complete collection. An owner chooses its ordering and default page size. A caller may request a different size and must pass the returned cursor unchanged to the same action and provider. Every list page has the shape `Page<T>` (`{ items, next_cursor, omitted? }`, `platform/refresh`). A page that stops short says so: `next_cursor` reaches the rest, and `omitted` counts items the owner left out that no page returns.
 
 Keep the caller and its authority on every continuation. When a complete collection is required, use the SDK’s `collectPages`. For an assembled Home preview, use `readPresentationOverview` from `platform/presentation` to keep the first page’s header and collect the subjects in the order the owner published. Pass the caller’s AbortSignal to the SDK paging helpers. Resolve titles when the picker requests that page.
 
@@ -692,4 +692,4 @@ A material reference can carry the owner’s complete identifier, revision and a
 
 Skill body reads and explicit round selections accept every unique exact reference in the request. Each reference keeps its installation scope and manual or automatic provenance. Context tool publications carry all valid groups, actions and labels.
 
-Subject readers accept `{ subject_id, cursor?, page_size? }`. Use the SDK’s `subjectContextPage(snapshot, request, caller)`. A plain read returns the entire text. A paged read counts Unicode code points and returns an opaque continuation bound to the caller, object and revision. Authorize each read and pass its `next_cursor` back unchanged until it is null. The declared schema includes all input fields and guarantees the common output fields. Owners can add fields and choose their own business limits.
+Subject readers accept `{ subject_id, cursor?, page_size? }`. Use the SDK’s `subjectContextPage(snapshot, request, caller)`. A plain read returns the entire text. A paged read counts Unicode code points and returns an opaque continuation bound to the caller, object and revision. Authorize each read and pass its `next_cursor` back unchanged until it is null. The declared schema includes all input fields and guarantees the common output fields. Owners can add fields and choose their own business limits. An owner that cuts its own text sets `truncated` and can count the cut, in code points, as `omitted`.

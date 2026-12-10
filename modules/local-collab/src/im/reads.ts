@@ -1,5 +1,6 @@
-import type { ImReadState, ImSearchResult, ImMember, ImMessage, ImMessagePage, ImRoom, ImRoomState, ImThread, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImReadState, ImSearchPage, ImMember, ImMessage, ImMessagePage, ImRoom, ImRoomState, ImThread, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { finishCursorPage } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ImDatabase } from "./types.js";
 import { ImError } from "./errors.js";
 import { messageSubjects } from "./subjects.js";
@@ -16,13 +17,15 @@ export class ImReads {
     return { positions, unread: Object.fromEntries(latest.map(row => [row.target,row.sequence > (positions[row.target] ?? 0)])) };
   }
 
-  searchMessages(roomId: string, query: string): ImSearchResult {
-    if (!query.trim()) return { messages: [] };
+  /** Newest first, `size` at a time; the cursor is the last returned sequence. */
+  searchMessages(roomId: string, query: string, before: number | null, size: number): ImSearchPage {
+    if (!query.trim()) return { items: [], next_cursor: null };
     if (query.length > 200) throw new ImError('im.search_too_long','搜索词最多 200 字');
-    const rows = this.db.prepare(`SELECT m.id FROM im_messages m LEFT JOIN im_threads t ON t.id=m.thread_id
-      WHERE m.room_id=? AND (instr(lower(m.body),lower(?))>0 OR instr(lower(t.title),lower(?))>0)
-      ORDER BY m.sequence DESC LIMIT 80`).all(roomId,query,query) as {id:string}[];
-    return { messages: rows.map(row => this.message(roomId,row.id)) };
+    const rows = this.db.prepare(`SELECT m.id,m.sequence FROM im_messages m LEFT JOIN im_threads t ON t.id=m.thread_id
+      WHERE m.room_id=? AND (? IS NULL OR m.sequence<?) AND (instr(lower(m.body),lower(?))>0 OR instr(lower(t.title),lower(?))>0)
+      ORDER BY m.sequence DESC LIMIT ?`).all(roomId,before,before,query,query,size + 1) as {id:string;sequence:number}[];
+    const page = finishCursorPage(rows, size, last => String(last.sequence));
+    return { items: page.items.map(row => this.message(roomId,row.id)), next_cursor: page.next_cursor };
   }
 
   assertMember(roomId: string, memberId: string): void {

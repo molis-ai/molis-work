@@ -31,7 +31,7 @@ import type { SourceRecord } from '@molis-ai/molis-work-plugin-feed/contract';
 import m_context_history_replication_assert from 'node:assert/strict';
 import m_context_history_replication_test from 'node:test';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { createContextLedger, createContextHistoryReplication } from '@molis-ai/molis-work-module-context-ledger';
+import { createContextLedger, createContextLedgerSchema, createContextHistoryReplication } from '@molis-ai/molis-work-module-context-ledger';
 import type { ObjectRef, ContextEdge } from '@molis-ai/molis-work-contracts/modules/context-ledger';
 
 test('PCSYNC-26 all 26 idle collections use one authenticated summary request, never 26 empty pulls',async t=>{
@@ -471,7 +471,7 @@ const source=(id='session'):ObjectRef=>({module:'private-work-context',id,versio
 const target=(id:string):ObjectRef=>({module:'plugins',plugin_id:'1bb0edb2-133e-4ec8-a8aa-f6461b1ba891',object_type:'goal',id,project_id:'project',version:null,scope});
 const relations={'work.goal':{targetModule:'plugins',targetType:'goal'}} as const;
 function fixture(){
-  const db=openTestSqlite(':memory:'),ledger=createContextLedger(db,{authorize:()=>true});
+  const db=openTestSqlite(':memory:');createContextLedgerSchema(db);const ledger=createContextLedger(db,{authorize:()=>true});
   const ports=(authorize=()=>{})=>createContextHistoryReplication(db,{scope,sourceModule:'private-work-context',relations,authorize});
   const put=(key:string,id:string,from=source())=>ledger.commands.put({actor_id:'person',scope},{key,type:'work.goal',source:from,target:target(id),cause:'work.goal_associated',recorded_at:'2026-10-18T00:00:00.000Z'});
   return {db,ledger,ports,put};

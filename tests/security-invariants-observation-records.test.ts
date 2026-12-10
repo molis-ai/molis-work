@@ -190,6 +190,7 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
     const homeCaller = audience === "plugin" ? plugin("notes", { project_id: null }) : person({ audience, principal: simulatedPrincipal(audience), actor_id: `${audience}-1`, project_id: null });
     await assert.rejects(service.invoke(homeCaller, observationActions.recordsQuery, { use: "assistant" }), refused("observation.forbidden"), `${audience} Home query`);
     await assert.rejects(service.invoke(homeCaller, observationActions.evidenceGet, { use: "assistant", record_id: recHome }), refused("observation.forbidden"), `${audience} Home evidence`);
+    await assert.rejects(service.invoke(homeCaller, observationActions.evidenceList, { use: "assistant", record_ids: [recHome] }), refused("observation.forbidden"), `${audience} Home evidence list`);
     await assert.rejects(service.invoke(homeCaller, observationActions.coverageGet, { use: "assistant" }), refused("observation.forbidden"), `${audience} Home coverage`);
   }
 
@@ -204,6 +205,11 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
   await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: "assistant", project_id: "proj-b" }), refused("observation.forbidden"), "agent cross project_id");
   await assert.rejects(service.invoke(agentInA, observationActions.evidenceGet, { use: "assistant", record_id: recB }), refused("observation.forbidden"), "agent cross evidence");
   await assert.rejects(service.invoke(agentInA, observationActions.evidenceGet, { use: "assistant", record_id: recHome }), refused("observation.forbidden"), "agent Home evidence from project");
+  // BL-evaluation-read-cost: the batched read checks every record, so one out-of-reach record refuses the whole call.
+  const listedInA = await service.invoke(agentInA, observationActions.evidenceList, { use: "assistant", record_ids: [recA, recA] });
+  assert.deepEqual(listedInA.records.map(record => record.record_id), [recA], "a record in reach is read once");
+  await assert.rejects(service.invoke(agentInA, observationActions.evidenceList, { use: "assistant", record_ids: [recA, recB] }), refused("observation.forbidden"), "agent cross evidence list");
+  await assert.rejects(service.invoke(agentInA, observationActions.evidenceList, { use: "assistant", record_ids: [recA, recHome] }), refused("observation.forbidden"), "agent Home evidence list from project");
   await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "assistant", all_projects: true }), refused("observation.forbidden"), "agent coverage all_projects");
   await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "assistant", project_id: "proj-b" }), refused("observation.forbidden"), "agent coverage cross project_id");
 
@@ -279,12 +285,16 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
   assert.ok(replayRecord);
   await assert.rejects(service.invoke(agentInA, observationActions.evidenceGet, { use: "assistant", record_id: replayRecord.record_id }), refused("observation.forbidden"),
     "assistant cannot unseal replay/demo evidence by record_id");
+  await assert.rejects(service.invoke(agentInA, observationActions.evidenceList, { use: "assistant", record_ids: [realRecord.record_id, replayRecord.record_id] }), refused("observation.forbidden"),
+    "assistant cannot unseal replay/demo evidence inside a batch");
 
   await service.invoke(person(), observationActions.settingsSet, { uses: { assistant: false, evaluation: false } });
   await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: "assistant" }), refused("observation.use_disabled"), "assistant query disabled");
   await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "assistant" }), refused("observation.use_disabled"), "assistant coverage disabled");
   await assert.rejects(service.invoke(agentInA, observationActions.evidenceGet, { use: "assistant", record_id: realRecord.record_id }), refused("observation.use_disabled"),
     "cached record_id immediately refused once assistant is turned off");
+  await assert.rejects(service.invoke(agentInA, observationActions.evidenceList, { use: "assistant", record_ids: [realRecord.record_id] }), refused("observation.use_disabled"),
+    "cached record_ids in a batch are refused once assistant is turned off");
   await assert.rejects(service.invoke(person({ project_id: "proj-a" }), observationActions.recordsQuery, { use: "evaluation" }), refused("observation.use_disabled"), "evaluation disabled");
   const lookbackStillWorks = await service.invoke(person({ project_id: "proj-a" }), observationActions.evidenceGet, { use: "lookback", record_id: realRecord.record_id, role: "input" });
   assert.match(JSON.stringify(lookbackStillWorks.items), /real-work-body/u, "person's own lookback remains open");

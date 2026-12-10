@@ -338,6 +338,18 @@ export interface ObservationEvidenceGetOutput {
   readonly items: readonly ObservationEvidenceItemView[];
 }
 
+/** At most this many records per `observation.evidence.list@1` call; a larger set is read in pages of this size. */
+export const OBSERVATION_EVIDENCE_LIST_MAX_RECORDS = 100;
+export interface ObservationEvidenceListInput {
+  readonly record_ids: readonly string[];
+  readonly role?: string;
+  readonly use?: ObservationUse;
+}
+/** One entry per distinct requested record, in request order, each authorized exactly as `observation.evidence.get@1` would. */
+export interface ObservationEvidenceListOutput {
+  readonly records: readonly ObservationEvidenceGetOutput[];
+}
+
 export const OBSERVATION_COVERAGE_SCOPE_FILTERS = ["all", "entry", "plugin", "flow"] as const;
 export type ObservationCoverageScopeFilter = (typeof OBSERVATION_COVERAGE_SCOPE_FILTERS)[number];
 
@@ -566,6 +578,22 @@ export const observationActions = {
         items: { type: "array" },
       }) },
   } as ActionDefinition<ObservationEvidenceGetInput, ObservationEvidenceGetOutput>,
+
+  /** Unseal the evidence of several records in one call, each record gated exactly as `evidenceGet` (BL-evaluation-read-cost). */
+  evidenceList: {
+    capability_id: "observation.evidence.list",
+    operation: "query",
+    action: { title: "批量读取工作记录证据", description: "按一组记录编号一次读取各自的证据快照或核对主人版本引用，逐条遵守用途开关与跨项目边界，任一条越界整次拒绝",
+      kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<ObservationEvidenceListInput>()(objectSchema({
+        record_ids: { type: "array", minItems: 1, maxItems: OBSERVATION_EVIDENCE_LIST_MAX_RECORDS, items: token },
+        role: token,
+        use: { enum: OBSERVATION_USES },
+      }, ["record_ids"])),
+      output_schema: objectSchema({
+        records: { type: "array" },
+      }) },
+  } as ActionDefinition<ObservationEvidenceListInput, ObservationEvidenceListOutput>,
 
   /** Read coverage entries and gaps across entries, plugins, background flows and platform versions (§16.2). */
   coverageGet: {

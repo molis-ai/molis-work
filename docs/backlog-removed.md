@@ -28,6 +28,12 @@
 | BL-d16-keep-edits-catalog-leftovers | 已完成并删除 | 2026-12-09：组件板（现在在 `tooling/design-board/src/catalog-keep-edits.ts`）「提示里的按钮」「你写的」「步骤上的小点」「字段到达光」四节的标本改成编辑一条团队笔记的中性场景，三语词条都在组件板按需词包 `workbench.catalog-keep-edits.*`；只剩组件板在用的 23 个工作台词条（`workbench.client-keep.*` 9 个、`workbench.client-records.publish-first-version`、`workbench.ui.rule-changed-*` 等 13 个）从 `zh`/`en`/`ja` 主词包删除。设置帮助里判断规则的 `how`/`scope` 三语改成「自动保存、保存即生效」与「试一试不执行动作、插件规则另存一份」。 |
 | BL-b42-acceptance | 随 Skill 去版本关闭并删除 | 2026-12-09 BL 复查：第 113 批 c24a0e3c0b（#2665）删除 `skills.drafts.*`、`skills.versions.list` 与 `skill_drafts` 表（决定 70 ⑤），草稿、采纳与版本对照都不在了；保存即生效的验收留在 BL-b41-acceptance。 |
 | BL-n14-rule-stale-reload-listen | 随后写者赢关闭并删除 | 2026-12-09 BL 复查：c0aa5f2bf2（#2600）删除判断规则页的「载入最新版／放回」常驻提示，规则改为后写者赢（spec §5.9 口径二十八第 6 项，D6），要听、要走的提示格已不存在。 |
+| BL-647 | 已修复并删除 | 2026-12-09 BL 复查：恢复之后才装上的产出插件，其声明的成果类型照常校验与登记（S-81 不放宽），回归在 `tests/security-invariants-artifact-declarations.test.ts`。 |
+| BL-531 | 已修复并删除 | 2026-12-09 BL 复查：主体提议的默认规则按当前目录补齐目标（`modules/judgment-rules` 的 `completeDeclaredRuleTargets`，Host 在 `judgment-rules-host.ts` 传入现行目录），不再用登记时的快照。 |
+| BL-690 | 已修复并删除 | 2026-12-09 BL 复查：集成声明的 `connection_methods` 按服务自己声明的认证方式校验（`packages/plugin-sdk/src/integration-declarations.ts`），未声明的方式报结构化错误。 |
+| BL-938 | 已退场并删除 | 2026-12-09 BL 复查：Goal 页的「最近结果」贡献（Goals `decision-results.ts`、`decision-results-ui.ts` 及其样式与文案）删除。 |
+| BL-evaluation-read-cost | 已修复并删除 | 2026-12-09 BL 复查：观察服务新增公开动作 `observation.evidence.list`（每次最多 100 条，权限与 `evidence.get` 逐条一致），评测按页批量读证据，不再每条一次调用。 |
+| BL-context-ledger-initialize-schema | 已修复并删除 | 2026-12-09 BL 复查：关系账本不再建表，只核对 `context_edges` 存在；建表归库的 owner 显式调 `createContextLedgerSchema`（`CREATE TABLE IF NOT EXISTS`，C-12），`initializeSchema` 选项删除。 |
 | BL-1014 | 随 CAS 退场关闭并删除 | 2026-12-09 BL 复查：针对的 `tests/memory-settings-cas.e2e.test.ts` 与记忆设置 CAS 已由 467af9589f（slim-15）删除；AGENTS「不以单人 CAS 阻断本机保存」。 |
 | BL-174 | 按不干涉原则关闭并删除 | 2026-12-09 BL 复查：无模型时按内容形状猜去处（短句记待办、长段记灵光）即「用脆正则猜意图」，与 AGENTS 不干涉原则及决定 70 ① 相悖。 |
 | BL-962 | 随角色去版本关闭并删除 | 2026-12-09 BL 复查：decb32d4fc（#2645，113 A2）删除 `selectPublication`，`modules/characters` 已无发布版本（决定 70 ④）。 |

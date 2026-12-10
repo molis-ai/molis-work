@@ -39,7 +39,7 @@ export const CONTEXT_LEDGER_HOME_TABLES = {
   schema: CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS "),
 };
 
-/** For databases that do not have a baseline yet (project databases): creates the ledger's tables when missing. */
+/** The owner of a database calls this when it creates its tables (`CREATE ... IF NOT EXISTS`, C-12); the ledger itself never creates them. */
 export function createContextLedgerSchema(db: ContextLedgerDatabase): void {
   db.exec(CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS "));
 }
@@ -56,9 +56,9 @@ function edge(row: Row): ContextEdge {
 }
 
 export class ContextLedgerRepository {
-  constructor(private readonly db: ContextLedgerDatabase, initializeSchema = true) {
-    if (initializeSchema) createContextLedgerSchema(db);
-    else db.prepare('SELECT scope_kind,scope_id,edge_key,revision,relation_type,source_json,target_json,actor_id,cause,recorded_at,state FROM context_edges LIMIT 0').all();
+  /** The tables must already exist: the database's owner created them with its baseline or `createContextLedgerSchema`. */
+  constructor(private readonly db: ContextLedgerDatabase) {
+    db.prepare('SELECT scope_kind,scope_id,edge_key,revision,relation_type,source_json,target_json,actor_id,cause,recorded_at,state FROM context_edges LIMIT 0').all();
   }
 
   transaction<T>(operation: () => T): T { return this.db.transaction(operation).immediate(); }

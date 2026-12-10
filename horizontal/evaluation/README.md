@@ -29,7 +29,7 @@
 
 ## 当前限制
 
-- 证据快照目前逐条调用 `observation.evidence.get`；一个有 N 条证据记录的大样本会产生 N 次动作调用（记录查询本身已分页，且默认读完整个样本，不再停在 500 条）。批量解封需要 observation 提供新的公开读取动作，记 [BL-evaluation-read-cost](../../specs/backlog/BL-evaluation-read-cost.md)。
+- 证据快照按每页 100 条记录调用 `observation.evidence.list` 批量解封（BL-evaluation-read-cost）；记录查询本身按 500 条分页，默认读完整个样本。
 - 隔离回放严格按动作声明的 `effect`／`external`／MCP 写／网络或连接器写权限阻断外部副作用，并对未声明动作 fail-closed 拒绝（不靠能力名正则猜测）；场景内的本地业务写按设计要在隔离临时项目里做，不能把“外部无副作用”理解成“任何写都不发生”。
 
 ## 本地开发
@@ -51,7 +51,7 @@ node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invar
 - 公开入口：`@molis-ai/molis-work-service-evaluation`（`src/index.ts`）；合同 `@molis-ai/molis-work-contracts/services/evaluation`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。依赖方向只向下：不 import `apps/`、任何插件包或另一个横向服务的实现（隔离回放作用域由宿主通过 `runInReplayScope` 端口注入）。
 - 不变量：
-  - 只经公开动作读取采集层：读取记录、证据、覆盖与管理样本留存一律经注入的 `ActionClient` 调用 `observation.records.query`、`observation.evidence.get`、`observation.coverage.get`、`observation.holds.{put,release}@1` 并传 `use: "evaluation"`，绝不直连 `observation/observation.db`（安全不变量 `S-evaluation-isolation`）。
+  - 只经公开动作读取采集层：读取记录、证据、覆盖与管理样本留存一律经注入的 `ActionClient` 调用 `observation.records.query`、`observation.evidence.list`、`observation.coverage.get`、`observation.holds.{put,release}@1` 并传 `use: "evaluation"`，绝不直连 `observation/observation.db`（安全不变量 `S-evaluation-isolation`）。
   - 样本版本冻结不可变（`PWA-54`）：同一 `(sample_id, version)` 写入不同预期、窗口或基线条件拒 `evaluation.sample_version_immutable`；调优（`tuning`）与独立验证（`validation`）分开汇总与对比，不得混算。
   - 未知与失败严格区分（`OCL-08`、`OCL-14`、`PWA-55`、`PWA-56`）：到期清理、暂停记录、插件清除、记录丢失、证据缺失、观察窗口未结束、未向用户曝光及待人工复查一律报 `verdict: "unknown"` 与结构化 `unknown_reasons`，不归入 `failed` 或 `passed`。
   - 人工复查追加不覆盖自动结论、不回写历史事实（`PWA-52`、`OCL-17`）：`evaluation.reviews.record` 只向 `evaluation_reviews` 追加记录并更新 `effective_verdict`（保留 `automated_verdict`），绝不改动采集层记录或插件业务表。

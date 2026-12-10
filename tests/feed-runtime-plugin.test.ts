@@ -945,7 +945,7 @@ test("RAC-507 feed.goals.context reads the Goal as the caller, then the item the
   const receiveItem = async (id: string) => (await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, receive(id)) as WorkflowItemRef).subject.id;
   const [linked, newer, unlinked] = [await receiveItem("linked"), await receiveItem("newer"), await receiveItem("unlinked")];
   // The link is Feed's edge in Feed's own partition Context Ledger, stored under Feed's namespace and read by the platform's service.
-  const ledger = createContextLedger(f.feedDb, { authorize: () => true, initializeSchema: false });
+  const ledger = createContextLedger(f.feedDb, { authorize: () => true });
   const scope = { kind: "personal" as const, id: DEMO_PROJECT_ID };
   for (const id of [linked, newer]) {
     ledger.commands.put({ actor_id: FEED_PLUGIN_ID, scope }, { key: `${FEED_PLUGIN_ID}:feed.goal:${id}`, type: "feed.goal", source: { module: "plugins", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type: "feed_item", id, version: null, scope },

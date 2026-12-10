@@ -1,6 +1,7 @@
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import { ALL_MODEL_API_FORMATS } from "../modules/model-providers.js";
 import {
@@ -364,10 +365,11 @@ export const evaluationActions = {
         purpose: { enum: EVALUATION_SAMPLE_PURPOSES },
         execution_kind: { enum: EVALUATION_EXECUTION_KINDS },
         verdict: { enum: EVALUATION_VERDICTS },
-        limit: { type: "integer", minimum: 1 },
+        ...PAGE_REQUEST_PROPERTIES,
       }, [])),
       output_schema: objectSchema({
         runs: { type: "array" },
+        next_cursor: NEXT_CURSOR_SCHEMA,
       }),
     },
   } as ActionDefinition<EvaluationRunListInput, EvaluationRunListOutput>,

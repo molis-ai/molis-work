@@ -375,7 +375,7 @@ test("SCAF-03 AUT-08 undo preserves a previously enabled skill and a skill the p
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...SKILLS_PERMISSIONS] };
   const skills = async () => (await client.invoke(person, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills;
   const set = (skill: SkillCatalogEntry, state: "manual" | "auto") => client.invoke(person, skillCatalogActions.setState,
-    { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state, expected_revision: skill.settings_revision });
+    { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state });
   const named = (rows: SkillCatalogEntry[], label: string) => rows.find(row => row.name === label)!;
   await set(named(await skills(), sample.on.label), "manual");
   const before = named(await skills(), sample.on.label);

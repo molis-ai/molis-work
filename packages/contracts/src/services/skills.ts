@@ -250,8 +250,6 @@ export interface SkillSettingsSetRequest {
   install_id: string;
   skill_id: string;
   state: SkillState;
-  /** Optional legacy field; ignored because single-user skill settings always apply the latest write (decision 70). */
-  expected_revision?: number;
 }
 export interface SkillImportConfirmRequest {
   preview_id: string;
@@ -517,7 +515,7 @@ export const skillCatalogActions = {
       sha256: { type: "string", pattern: "^[0-9a-f]{64}$" }, encoding: { enum: ["utf8", "base64"] }, content: text }) } } as ActionDefinition<SkillResourceReadRequest, SkillResourceContent>,
   setState: { capability_id: "skills.settings.set", operation: "command", action: { ...person,
     title: "设置技能的状态", description: "本人把一个技能在这个项目（scope 为 project）或个人空间（home）里设成关、自动或仅手动，一次改一项，保存即生效；改成关就删掉设置。插件停用、正文或附带文件坏了的技能不能改。",
-    input_schema: inputSchemaFor<SkillSettingsSetRequest>()(object({ scope, install_id: id, skill_id: id, state, expected_revision: count }, ["scope", "install_id", "skill_id", "state"])),
+    input_schema: inputSchemaFor<SkillSettingsSetRequest>()(object({ scope, install_id: id, skill_id: id, state })),
     output_schema: SKILL_CATALOG_ENTRY_SCHEMA } } as ActionDefinition<SkillSettingsSetRequest, SkillCatalogEntry>,
 };
 

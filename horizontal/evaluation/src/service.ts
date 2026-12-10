@@ -327,7 +327,8 @@ export class EvaluationService {
       }),
       defineAction(evaluationActions.runsList, (caller, input: EvaluationRunListInput): EvaluationRunListOutput => {
         assertPersonCaller(caller);
-        return { runs: this.store.listRuns(input) };
+        const page = this.store.listRuns(caller.actor_id, input);
+        return { runs: page.items, next_cursor: page.next_cursor };
       }),
       defineAction(evaluationActions.runsCompare, (caller, input: EvaluationRunCompareInput): EvaluationRunComparison => {
         assertPersonCaller(caller);

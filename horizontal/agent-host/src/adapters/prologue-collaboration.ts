@@ -78,7 +78,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
       if (!check) return { admit: false, code: "agent.collaboration_not_bound", note: "这一轮没有可用的派出检查" };
       try { const fence = await check(); requireSynchronous(fence?.(), "最终派发检查必须同步完成"); } catch (error) {
         return { admit: false, code: (error as { code?: unknown }).code === undefined ? "agent.dispatch_refused" : String((error as { code: unknown }).code).slice(0, 64),
-          note: (error instanceof Error ? error.message : String(error)).slice(0, 200) };
+          note: (error instanceof Error ? error.message : String(error)) };
       }
       try {
         await checks.onAdmitted?.({
@@ -93,7 +93,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
         return {
           admit: false,
           code: "agent.storage_busy",
-          note: `子任务节点索引保存失败：${(error instanceof Error ? error.message : String(error)).slice(0, 160)}`,
+          note: `子任务节点索引保存失败：${(error instanceof Error ? error.message : String(error))}`,
         };
       }
       return { admit: true };
@@ -101,5 +101,8 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
   };
 }
 
-/** A reason the runtime records: a code and an optional note, both bounded. */
-const bounded = (reason: { code: string; note?: string }) => ({ code: reason.code.slice(0, 64), ...(reason.note ? { note: reason.note.slice(0, 200) } : {}) });
+/**
+ * A reason the runtime records. The code is cut to the runtime's 64-character code (a longer one makes the whole answer unreadable to it,
+ * \`HOST_FAILED\`); the note goes whole, and the runtime marks any shortening it does itself with "…".
+ */
+const bounded = (reason: { code: string; note?: string }) => ({ code: reason.code.slice(0, 64), ...(reason.note ? { note: reason.note } : {}) });

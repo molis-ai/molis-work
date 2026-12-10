@@ -630,7 +630,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
     [{ session_id: "session-1", error: "当前项目找不到这条会话" }]);
   const [owned] = await registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]) as Array<AgentSessionStatus | { session_id: string; error: string }>;
   assert.ok(owned && !("error" in owned) && owned.session_id === "session-1" && owned.recovery === false, JSON.stringify(owned));
-  await assert.rejects(() => registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", [""]]));
+  await assert.rejects(() => registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", [""]]), { code: "agent.session_unknown" });
   await assert.rejects(() => registry.invoke(context, agentHostCapabilities.controlRun, [ownedSession,{run_id:"other-run",session_id:"other-session"},{kind:"stop"}]),
     (error:unknown) => (error as {code?:string}).code === "agent.run_unknown");
 

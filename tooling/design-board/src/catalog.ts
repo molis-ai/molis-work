@@ -282,7 +282,6 @@ function typefaceSection(say: CatalogSay): string {
 
 /** Soft Workbench space, depth, corners, motion and the few moments that get one. */
 function craftSection(say: CatalogSay): string {
-  const escape = (value: string) => value.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char] ?? char);
   const lifts = [
     ["--sheet-shadow", say("workbench.catalog-board.ds.craft-lift-sheet")],
     ["--lift-1", say("workbench.catalog-board.ds.craft-lift-1")],
@@ -297,7 +296,7 @@ function craftSection(say: CatalogSay): string {
     ["Research", "project-research"],
     [say("workbench.catalog-board.ds.craft-mono-brand"), "project-brand"],
     ["Onboarding", "project-onboard"],
-  ].map(([name, id]) => `<span class="mw-craft-mono">${renderProjectMonogram(name!, id!, escape)}<span>${escape(name!)}</span></span>`).join("");
+  ].map(([name, id]) => `<span class="mw-craft-mono">${renderProjectMonogram(name!, id!, escape)}<span>${escapeHtml(name!)}</span></span>`).join("");
   const expandLabel = escapeHtml(say("workbench.catalog-board.ds.craft-inset-expand"));
   return section("craft", escapeHtml(say("workbench.catalog-board.ds.craft-title")), `
     <div class="mw-catalog__specimens">
@@ -361,7 +360,6 @@ function iconInventorySection(pluginIcons: readonly CatalogPluginIcon[], say: Ca
  * the motion section, above the grammar that says which change gets which motion: one table of clocks, one of changes.
  */
 function motionTokenSpecimens(say: CatalogSay): string {
-  const escape = (value: string) => value.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char] ?? char);
   const motion = [
     ["--dur-press", "130ms", say("workbench.catalog-board.ds.craft-dur-press")],
     ["--dur-move", "250ms", say("workbench.catalog-board.ds.craft-dur-move")],
@@ -372,7 +370,7 @@ function motionTokenSpecimens(say: CatalogSay): string {
   ].map(([token, value, role]) => `<tr><td><code>${escapeHtml(token!)}</code></td><td>${value}</td><td>${escapeHtml(role!)}</td></tr>`).join("") +
     // The curves' values are read from the baseline, the one place they are written (POLISH-33).
     [["ease-quint", say("workbench.catalog-board.ds.craft-ease-quint")], ["ease-spring", say("workbench.catalog-board.ds.craft-ease-spring")]]
-      .map(([name, role]) => `<tr><td><code>--${name}</code></td><td>${escape(baselineToken(name!).replace(/^[^:]*:\s*|;\s*$/gu, ""))}</td><td>${escapeHtml(role!)}</td></tr>`).join("");
+      .map(([name, role]) => `<tr><td><code>--${name}</code></td><td>${escapeHtml(baselineToken(name!).replace(/^[^:]*:\s*|;\s*$/gu, ""))}</td><td>${escapeHtml(role!)}</td></tr>`).join("");
   return `
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-motion")), `<div class="mw-lang-scroll"><table class="mw-table mw-craft-motion"><thead><tr><th>Token</th><th>${escapeHtml(say("workbench.catalog-board.ds.craft-col-duration"))}</th><th>${escapeHtml(say("workbench.catalog-board.ds.craft-col-usage"))}</th></tr></thead><tbody>${motion}</tbody></table></div>`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-try")), `<div class="mw-craft-row">
@@ -407,7 +405,7 @@ function motionSection(say: CatalogSay): string {
 
 /** The parts the opening, the Welcome questions, the project chooser and the new-project journey share. */
 function arrivalSection(say: CatalogSay): string {
-  const monogram = renderProjectMonogram("FlyLeaf-V0.1", "flyleaf", (value) => value.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char] ?? char));
+  const monogram = renderProjectMonogram("FlyLeaf-V0.1", "flyleaf", escapeHtml);
   const focusGoalTitle = say("workbench.catalog-board.ds.arrival-goal-5");
   const goals = [
     [say("workbench.catalog-board.ds.arrival-goal-1"), "done"],

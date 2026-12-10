@@ -4,7 +4,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import type { ContextAccess, ContextLedgerApi, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { createContextLedger, relationEdgesReplicationDefinition } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, relationEdgesReplicationDefinition } from "@molis-ai/molis-work-module-context-ledger";
 import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { FEED_ITEMS_SCHEMA_SQL, fromProjectConnection, FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { feedLedgerKey, feedLedgerPort } from "./fixtures/feed-ledger.js";
@@ -20,6 +20,7 @@ const pluginObject = (plugin: "goals" | "feed", object_type: string, id: string)
 test("Ledger retains exact reference revisions, idempotent replay, removal and scope isolation", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: (request) => request.actor_id === "alice" });
     const input = { key: "output", type: "goal.output", source: pluginObject("goals", "goal", "goal-1"),
       target: reference("artifacts", "artifact-1", 2), cause: "published" };
@@ -51,6 +52,7 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
     assert.equal(ledger.query.get(access, "output"), null);
     assert.deepEqual(ledger.query.list(access), []);
     assert.equal(ledger.commands.put(access, input).revision, 4);
+    createContextLedgerSchema(db);
     const restarted = createContextLedger(db, { authorize: () => true });
     assert.deepEqual(restarted.query.history(access, "output").map((item) => [item.revision, item.state]),
       [[1, "active"], [2, "active"], [3, "removed"], [4, "active"]]);
@@ -60,6 +62,7 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
 test("Ledger keeps a reference to an input an agent run holds as given, without reading it (RCPT-390)", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: (request) => request.actor_id === "alice" });
     const input: ObjectRef = { ...reference("agent-host", "sess-1/inp-2"), object_type: "agent_input", project_id: "project-a" };
     const proposal = { key: "goal.conversation_input.proposal:goal-1:sess-1/inp-2", type: "goal.conversation_input.proposal",
@@ -77,6 +80,7 @@ test("Ledger keeps a reference to an input an agent run holds as given, without 
 test("SCS-17 the Ledger batch returns only active edges between exact candidates in the authorized scope", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: request => request.actor_id === access.actor_id && request.scope.id === access.scope.id });
     const source = { ...reference("plugins", "same"), object_type: "note", project_id: "project-a" };
     const target = { ...reference("plugins", "same"), object_type: "document", project_id: "project-a" };
@@ -102,6 +106,7 @@ function feedHarness() {
   // A Feed library holds one project (batch 109-1): another project's items live in its own library, so isolation is the library's, not a column's.
   // Feed's tables are its declaration's (FI-5): the platform makes them when it opens a library, and Feed's store does not.
   db.exec(FEED_ITEMS_SCHEMA_SQL);
+  createContextLedgerSchema(db);
   const ledger = createContextLedger(db, { authorize: (request) => request.scope.kind === "personal" });
   let feed: FeedModule;
   let fail = false;
@@ -168,6 +173,7 @@ test("Feed link and Attention changes roll back with Ledger when event persisten
 test("D0195: exact-key ledger batches are bounded, isolated and preserve removals", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: request => request.actor_id === "alice" });
     for (let n = 0; n < 205; n++) ledger.commands.put(access, { key: `edge-${n}`, type: "feed.goal", source: pluginObject("feed", "feed_item", `item-${n}`), target: pluginObject("goals", "goal", `goal-${n}`), cause: "test" });
     const keys = Array.from({ length: 200 }, (_, n) => `edge-${n}`);
@@ -263,6 +269,7 @@ test("D0195: Feed pages fetch only the materials they show and one exact-key led
 test("F-modules-server-11 remove rejects blank key/cause and relationEdges replication validates agent-host, JSON, state, timestamp and source invariance", () => {
   const db = openTestSqlite(":memory:");
   try {
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: () => true });
     ledger.commands.put(access, {
       key: "agent-edge", type: "goal.conversation_input.proposal",

@@ -147,8 +147,8 @@ export function pluginContextLedgerFor(manifest: PluginManifest, context: Plugin
   const bare = (edge: ContextEdge): ContextEdge => ({ ...edge, key: names.bare(edge.key) });
   const bareOrNull = (edge: ContextEdge | null) => edge === null ? null : bare(edge);
   const authorize = (access: { readonly scope: { readonly kind: string; readonly id: string } }) => access.scope.kind === "personal" && access.scope.id === projectId;
-  const readerLedger = createContextLedger(readerDb, { authorize, initializeSchema: false });
-  const writerLedger = writerDb === readerDb ? readerLedger : createContextLedger(writerDb, { authorize, initializeSchema: false });
+  const readerLedger = createContextLedger(readerDb, { authorize });
+  const writerLedger = writerDb === readerDb ? readerLedger : createContextLedger(writerDb, { authorize });
   const access = (scope: Scope) => ({ actor_id: actorOf(scope, ports.actor_id), scope: { kind: "personal" as const, id: projectId } });
   return Object.freeze<PluginContextLedgerClient>({
     get: key => bareOrNull(readerLedger.query.get(access(gate.read(PLUGIN_CONTEXT_LEDGER_READ_PERMISSION)), named(key))),

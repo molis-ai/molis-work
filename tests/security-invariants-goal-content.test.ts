@@ -40,27 +40,28 @@ test('S-126 PCSYNC-11 large Goal content preserves Unicode and exact bytes with 
 test('S-126 PCSYNC-01 malformed or foreign Goal manifests are refused before any byte read', async t => {
   const f = fixture(t);
   type Wire = { format: number; spaceId: string; project: { id: string; title: string }; content: { size: number; digest: string; parts: SyncBlobReference[] } };
-  const edits: Array<(wire: Wire) => void> = [
-    w => { w.spaceId = 'foreign'; }, w => { w.project.id = 'foreign'; }, w => { w.format = 3; },
-    w => { w.content.size = 100000001; }, w => { w.content.parts.pop(); },
-    w => { w.content.parts.at(-1)!.digest = '../../file'; }, w => { w.content.parts.at(-1)!.size++; },
+  const foreign = 'host.replica_scope_mismatch', invalid = 'host.replica_invalid';
+  const edits: Array<[(wire: Wire) => void, string]> = [
+    [w => { w.spaceId = 'foreign'; }, foreign], [w => { w.project.id = 'foreign'; }, foreign], [w => { w.format = 3; }, invalid],
+    [w => { w.content.size = 100000001; }, invalid], [w => { w.content.parts.pop(); }, invalid],
+    [w => { w.content.parts.at(-1)!.digest = '../../file'; }, invalid], [w => { w.content.parts.at(-1)!.size++; }, invalid],
   ];
-  for (const edit of edits) {
+  for (const [edit, code] of edits) {
     const wire = structuredClone(f.encoded.value) as Wire; edit(wire); let reads = 0;
-    await assert.rejects(() => f.codec.decode(f.key, wire, async ref => { reads++; return f.read(ref); }));
+    await assert.rejects(() => f.codec.decode(f.key, wire, async ref => { reads++; return f.read(ref); }), { code });
     assert.equal(reads, 0, 'even a bad last part is rejected before reading the first');
   }
-  await assert.rejects(() => f.codec.decode(JSON.stringify(['project', 'artifact', 'project']), f.encoded.value, f.read));
+  await assert.rejects(() => f.codec.decode(JSON.stringify(['project', 'artifact', 'project']), f.encoded.value, f.read), { message: "INVALID_KEY" });
 });
 
 test('S-126 PCSYNC-06/12 Goal decode rejects damaged, reordered, relabelled and late content', async t => {
   const f = fixture(t);
-  await assert.rejects(() => f.codec.decode(f.key, f.encoded.value, async ref => { const bytes = Buffer.from(await f.read(ref)); bytes[0] ^= 1; return bytes; }));
+  await assert.rejects(() => f.codec.decode(f.key, f.encoded.value, async ref => { const bytes = Buffer.from(await f.read(ref)); bytes[0] ^= 1; return bytes; }), { code: "host.replica_invalid" });
   const wire = structuredClone(f.encoded.value) as { content: { parts: SyncBlobReference[] }; project: { title: string } };
   [wire.content.parts[0], wire.content.parts[1]] = [wire.content.parts[1]!, wire.content.parts[0]!];
   await assert.rejects(() => f.codec.decode(f.key, wire, f.read), { code: 'host.replica_invalid' }, 'whole body digest rejects reordered individually valid parts');
   const relabelled = structuredClone(f.encoded.value) as { project: { title: string } }; relabelled.project.title = '另一个标题';
-  await assert.rejects(() => f.codec.decode(f.key, relabelled, f.read));
+  await assert.rejects(() => f.codec.decode(f.key, relabelled, f.read), { code: "host.replica_invalid" });
   await assert.rejects(() => f.codec.decode(f.key, f.encoded.value, async ref => { const bytes = await f.read(ref); f.revoke(); return bytes; }), /REVOKED/);
   assert.throws(() => f.codec.encode(f.key, f.value), /REVOKED/);
 });
@@ -84,25 +85,25 @@ test('S-115 PCSYNC-01/14 Goal content cannot create a target project or owner, a
   const original=goalWire(next.value) as Unit;assert.ok(original.journal.events.length>0);
   // SLIM-08 / decision 105: a field this version does not know is kept, so the refusals are a missing key, a cell of the wrong type and another project.
   const goal=(wire:Unit)=>wire.facts.goals!.goals![0]! as Record<string,unknown>;
-  const mutations:((wire:Unit)=>void)[]=[
-    wire=>{delete goal(wire)[Object.keys(goal(wire))[0]!];},
-    wire=>{goal(wire)[Object.keys(goal(wire))[0]!]={not:'a cell'};},
-    wire=>{wire.project.id='foreign';},
-    wire=>{wire.journal.events.push({...wire.journal.events[0]!});},
-    wire=>{wire.journal.events[0]!.payload_json=JSON.stringify({event_cursor:'@event:missing'});},
-    wire=>{wire.journal.events[0]!.type='unrelated.owner.event';},
+  const mutations:[(wire:Unit)=>void,string][]=[
+    [wire=>{delete goal(wire)[Object.keys(goal(wire))[0]!];},'storage.replica_identity_invalid'],
+    [wire=>{goal(wire)[Object.keys(goal(wire))[0]!]={not:'a cell'};},'storage.replica_value_invalid'],
+    [wire=>{wire.project.id='foreign';},'host.replica_scope_mismatch'],
+    [wire=>{wire.journal.events.push({...wire.journal.events[0]!});},'storage.replica_journal_invalid'],
+    [wire=>{wire.journal.events[0]!.payload_json=JSON.stringify({event_cursor:'@event:missing'});},'storage.replica_sequence_missing'],
+    [wire=>{wire.journal.events[0]!.type='unrelated.owner.event';},'storage.replica_journal_invalid'],
   ];
   active=false;await assert.rejects(()=>target!.prepare(event),/REVOKED/);active=true;
   assert.deepEqual(await runtimes[1]!.withCatalog({homeDirectory:homes[1]},catalog=>catalog.listProjects()),[]);
   await assert.rejects(()=>target!.prepare(event),/SYNC_OWNER_NOT_INSTALLED/,'even valid Goal content cannot install a project owner');
   await runtimes[1]!.withCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},authorize);await catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'goals',actor_id:'alice'});});
   await target!.refresh();
-  for(const [index,mutate] of mutations.entries()){
+  for(const [index,[mutate,code]] of mutations.entries()){
     const value=structuredClone(next.value);mutate(goalWire(value) as Unit);
     target!.withReplica(replica=>replica.receive({...event,operationId:'invalid-'+index,revision:index+1,value}));
     assert.equal(target!.withReplica(replica=>replica.conflicts().length),1);
-    assert.throws(()=>target!.withReplica(replica=>replica.resolve(event.key,'remote')));
-    const database=new LocalProjectDatabase((await catalogProjects())[0]!.database_path);try{assert.throws(()=>new GoalProjectApplication(database).goalQueries.getGoal(project.project_id,'goal'));}finally{database.close();}
+    assert.throws(()=>target!.withReplica(replica=>replica.resolve(event.key,'remote')),{code});
+    const database=new LocalProjectDatabase((await catalogProjects())[0]!.database_path);try{assert.throws(()=>new GoalProjectApplication(database).goalQueries.getGoal(project.project_id,'goal'), { code: "goals.not_found" });}finally{database.close();}
   }
   active=false;assert.throws(()=>target!.withReplica(replica=>replica.receive({...event,revision:10})),/REVOKED/);active=true;
   await target!.prepare(event);target!.withReplica(replica=>{replica.receive({...event,revision:10});if(replica.conflicts().length)replica.resolve(event.key,'remote');});

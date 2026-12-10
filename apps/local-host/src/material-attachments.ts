@@ -7,8 +7,8 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import {
   CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND, type ConversationAttachment, type ConversationAttachmentContent,
   type ConversationAttachmentImageType, type ConversationAttachmentRequest, type ConversationAttachmentUploadRequest, type MaterialUpload,
+  materialTypeOf,
 } from "@molis-ai/molis-work-contracts/services/materials";
-import { supportsMaterialExtension } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial } from "./material-home.js";
@@ -124,7 +124,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       },
     };
   }
-  if (!supportsMaterialExtension(extension)) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word、Excel、PowerPoint 或文字；音视频不转写");
+  if (materialTypeOf(name) === null) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word、Excel、PowerPoint 或文字；音视频不转写");
   // Respect material-extraction's ceiling (`defaults.maxCharacters = 2_000_000`) while still avoiding premature 200K truncation.
   const read = await extractHomeMaterial({ file_name: name, bytes }, { ...(signal ? { signal } : {}), textFormat: "markdown" });
   return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };

@@ -75,7 +75,7 @@ test("SLIM-17 a send cancelled before the round is handed over starts no round a
     const { draft } = await call("plugin_builder.drafts.create", { title: "Notes" }) as { draft: { build_uuid: string } };
     const controller = new AbortController();
     controller.abort();
-    await assert.rejects(call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }, { ...person, signal: controller.signal }));
+    await assert.rejects(call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }, { ...person, signal: controller.signal }), { name: "AbortError" });
     assert.equal(starts.length, 0);
     assert.equal(sessions.length, 0);
     assert.equal(drafts.session(draft.build_uuid), null);

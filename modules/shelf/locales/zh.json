@@ -265,7 +265,7 @@
     "shelf.settings.accessibility-off": "辅助功能：还没授权。加入前台选中文件时系统会询问。",
     "shelf.settings.accessibility-on": "辅助功能：已授权。",
     "shelf.settings.browsers-found": "已装浏览器：",
-    "shelf.settings.browsers-none": "没找到 Safari、Chrome 或 Edge。",
+    "shelf.settings.browsers-none": "没找到支持的浏览器。",
     "shelf.settings.clipboard-blocked": "剪贴板：这台 Mac 不让后台程序读剪贴板。打开 Shelf 面板按 ⌘V 仍可把当前剪贴板上架。",
     "shelf.settings.hotkey-occupied": "这个组合被占用。",
     "shelf.settings.hotkey-recording": "按下…",

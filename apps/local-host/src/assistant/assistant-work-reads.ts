@@ -37,6 +37,9 @@ const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "rol
 
 export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles" | "rememberTitle" | "rememberedTitle"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
 
+/** How many of its own rounds a work view carries at a time; the earlier ones are read a page at a time (`earlier_rounds`). */
+const ROUND_PAGE = 30;
+
 /**
  * Reading a work: its rounds in the Assistant's session and the executor's, its state, the objects it relates to as
  * their owners have them now, the methods its scope offers, and diagnostics. Only its ports reach the Host; the other
@@ -54,22 +57,30 @@ export class AssistantWorkReads {
     return title ? { ...work, scope_title: title } : work;
   }
 
-  /** The rounds run in the Assistant's own session. */
-  async assistantPart(work: StoredWork): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
+  /**
+   * The rounds run in the Assistant's own session, a page at a time (the latest page, or the one before the round `before` names):
+   * none is dropped, `earlier_rounds` says where the page before this one ends.
+   */
+  async assistantPart(work: StoredWork, before?: string): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
     memory: Map<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>;
     queued: Pick<AssistantWorkView, "queued_inputs"> }> {
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
     const stored = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin");
-    const { session, views } = await readAssistantInputs(adapter, sessionRef(work), stored.map(round => round.run_id));
+    const end = before === undefined ? stored.length : stored.findIndex(round => round.run_id === before);
+    if (end < 0) throw assistantErrors.not_found("这一轮不在这项工作里");
+    const start = Math.max(0, end - ROUND_PAGE);
+    const page = stored.slice(start, end);
+    const { session, views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
     const recovery = session?.recovery;
     const titles = await this.link.capabilityTitles(work);
-    const rounds: AssistantRound[] = stored.slice(-30).map(round => ({ ...this.roundView(round, views.get(round.run_id), titles), executor: "assistant" as const }));
+    const rounds: AssistantRound[] = page.map(round => ({ ...this.roundView(round, views.get(round.run_id), titles), executor: "assistant" as const }));
+    const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
     // Only a round that is really waiting on a decision shows one; a review left behind by an ended round is not offered.
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
     // What each run really took from memory, from the runtime's own event.
     const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
-    return { rounds, sourceViews: [...views.values()], reviews: [...(await this.reviewsFor(host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
+    return { rounds, ...earlier, sourceViews: [...views.values()], reviews: [...(await this.reviewsFor(host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
       queued: queuedInputs(session),
       ...sessionProblem(recovery, rounds, session) };
   }

@@ -61,7 +61,7 @@ test("ASC-16 ASC-25: stopping a connection aborts its pending record read even i
     });
   });
   const pending = home.host.homeActionClient().invoke(caller, connectorRecordActions.read, { connection_id: selected.connection_id });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { code: "connector.request.changed" });
   await entered.promise;
   withConnectorConnections(home.home, store => { store.setEnabled(selected.connection_id, false); store.setEnabled(selected.connection_id, true); });
   await rejected;

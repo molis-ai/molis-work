@@ -314,7 +314,7 @@ test("MEM-35: a Run cancelled during source authorization cannot persist a candi
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>(); t.after(() => released.resolve()); let lookups = 0;
   f.installation(async () => { if (++lookups === 2) { entered.resolve(); await released.promise; } return true; });
   const ref = sourceRef(f.session.session_id, id), pending = f.propose(ref, { ...f.caller, source_use: "explicit" });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { code: "agent.memory_read_changed" });
   await entered.promise; await f.adapter.control(run.ref, { kind: "cancel" });
   await untilSetup(async () => (await f.adapter.read(run.ref)).phase === "cancelled" ? true : undefined, "source cancellation observed");
   released.resolve(); await rejected;
@@ -333,7 +333,7 @@ test("MEM-35: running originals are explicit-only; current grant loss and forgot
   const ref = sourceRef(f.session.session_id, id), explicit = { ...f.caller, source_use: "explicit" as const };
   assert.deepEqual(await f.sources.resolve(f.caller, f.request([ref])), []);
   assert.equal((await f.sources.resolve(explicit, f.request([ref]))).length, 1);
-  await assert.rejects(f.propose(ref));
+  await assert.rejects(f.propose(ref), { code: "MEMORY_NOT_ACCEPTED" });
   assert.ok((await f.propose(ref, explicit)).candidate_id);
   const checked = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let checks = 0;
   f.installation(async () => { if (++checks === 2) { checked.resolve(); await release.promise; return false; } return true; });
@@ -345,7 +345,7 @@ test("MEM-35: running originals are explicit-only; current grant loss and forgot
   await f.service.change({ actor_id: actor, project_id: project, consumer: "ui", person: true, operation_id: "forget-original" }, { memory_id: saved.memory.memory_id, action: "remove", expected_version: saved.memory.version });
   assert.deepEqual(await f.sources.resolve(f.caller, f.request([ref])), [], "the existing no-body source suppression survives a new SDK command");
   assert.deepEqual(await f.sources.resolve(personDecision(f.caller), f.request([ref])), [], "a person cannot accept a source already forgotten");
-  await assert.rejects(f.propose(ref));
+  await assert.rejects(f.propose(ref), { code: "MEMORY_NOT_ACCEPTED" });
   await f.reopen(); assert.deepEqual(await f.sources.resolve(f.caller, f.request([ref])), []);
 });
 

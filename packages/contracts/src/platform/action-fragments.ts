@@ -60,9 +60,8 @@ export interface FragmentTarget {
   readonly role?: FragmentRole;
   /** For `object` targets (several objects selected): which object this part is. */
   readonly ref?: { readonly kind: string; readonly id: string; readonly version?: string | number; readonly title?: string };
-  /** Bounded text of this part; `truncated` says it was cut. */
+  /** The text of this part, whole as the person selected it (decision 91). */
   readonly text: string;
-  readonly truncated?: boolean;
 }
 
 export interface FragmentOffersInput {
@@ -113,7 +112,7 @@ const text = { type: "string" } as const;
 const OBJECT_REF_SCHEMA = { type: "object", properties: { kind: id, id, version: { type: ["string", "integer"] }, title: { type: "string" } }, required: ["kind", "id"] } as const;
 const TARGET_SCHEMA = {
   type: "object",
-  properties: { kind: { enum: ["text_range", "block", "object"] }, role: { enum: [...FRAGMENT_ROLES] }, text, truncated: { type: "boolean" },
+  properties: { kind: { enum: ["text_range", "block", "object"] }, role: { enum: [...FRAGMENT_ROLES] }, text,
     ref: OBJECT_REF_SCHEMA },
   required: ["kind", "text"],
 } as const;

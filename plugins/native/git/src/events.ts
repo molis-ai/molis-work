@@ -35,11 +35,11 @@ export interface GitFileChanged {
 const MAX_PATHS = 256;
 
 export function parseGitFileChanged(payload: unknown): GitFileChanged {
-  if (!isRecord(payload)) throw new Error("file-changed 不是对象");
+  if (!isRecord(payload)) throw new Error("file-changed must be an object");
   const workspace_id = requireText(payload.workspace_id, "workspace_id");
   const operation_id = requireText(payload.operation_id, "operation_id");
-  if (!Array.isArray(payload.paths)) throw new Error("paths 必须是数组");
-  if (payload.paths.length > MAX_PATHS) throw new Error("paths 超出上限");
+  if (!Array.isArray(payload.paths)) throw new Error("paths must be an array");
+  if (payload.paths.length > MAX_PATHS) throw new Error("paths exceeds its limit");
   return {
     workspace_id,
     operation_id,
@@ -52,7 +52,7 @@ export const gitEventTypes: readonly PluginEventType[] = [
     event_type_id: GIT_OPERATION_UPDATED_EVENT,
     type_version: 1,
     validate(payload: unknown): GitOperationUpdate {
-      if (!isRecord(payload) || typeof payload.outcome !== "string" || !["succeeded", "failed", "unknown"].includes(payload.outcome)) throw new Error("operation-updated 无效");
+      if (!isRecord(payload) || typeof payload.outcome !== "string" || !["succeeded", "failed", "unknown"].includes(payload.outcome)) throw new Error("operation-updated is invalid");
       return { workspace_id: requireText(payload.workspace_id, "workspace_id"), operation_id: requireText(payload.operation_id, "operation_id"), outcome: payload.outcome as GitOperationUpdate["outcome"] };
     },
   },
@@ -64,7 +64,7 @@ export const gitEventTypes: readonly PluginEventType[] = [
 ];
 
 function requireText(value: unknown, field: string): string {
-  if (typeof value !== "string" || value.trim() === "") throw new Error(`${field} 无效`);
-  if (value.length > 256) throw new Error(`${field} 超出上限`);
+  if (typeof value !== "string" || value.trim() === "") throw new Error(`${field} is invalid`);
+  if (value.length > 256) throw new Error(`${field} exceeds its limit`);
   return value;
 }

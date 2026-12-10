@@ -14,11 +14,6 @@ import { boundReferenceKinds, type ReferenceKindCandidate } from "@molis-ai/moli
  */
 export const QUESTION_CARD_TYPES: readonly AgentQuestionType[] = ["choice", "text", "number", "date", "datetime", "reference"];
 
-/** The types the Runtime may offer: the ones the question card can draw. */
-export function hostQuestionTypes(): AgentQuestionType[] {
-  return [...QUESTION_CARD_TYPES];
-}
-
 type Declared = Parameters<typeof isSubjectReader>[0] & {
   audiences: readonly string[];
   subject_kinds: readonly string[];

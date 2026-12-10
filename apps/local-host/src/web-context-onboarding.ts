@@ -2,6 +2,7 @@ import { builtinMailboxDrivers } from "./builtin-drivers.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
 import { sendLocalWebJson as json } from "./web-http.js";
+import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { connectorLoginReady } from "./connectors/directory.js";
 import { withContextJourneys } from "./context-onboarding-store.js";
@@ -56,7 +57,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         json(res, 201, await door.invoke(as(), actions.create.definition, { id: String(input.id ?? ""), ...(typeof input.project_id === "string" ? { project_id: input.project_id } : {}) })); return true;
       }
       const match = url.pathname.match(/^\/api\/onboarding\/context\/([a-z0-9-]+)(?:\/(selection|start|adopt|draft|reopen|files|secret|words)|\/text\/([0-9a-f]{64}))?$/u);
-      if (!match) { json(res, 404, { error: "找不到这项整理操作" }); return true; }
+      if (!match) { json(res, 404, { error: readErrorWord("common.error.endpoint-not-found") }); return true; }
       const id = match[1]!;
       // One chosen file per request, as the raw body (no size limit, user 2026-10-22); the selection names it by the digest returned.
       if (req.method === "POST" && match[2] === "files") json(res, 201, await door.invoke(as({ body: req }), actions.stageFile.definition, { journey: id, path: url.searchParams.get("path") }));
@@ -76,8 +77,8 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       else if (req.method === "POST" && match[2] === "draft") json(res, 200, await door.invoke(as(), actions.draft.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else if (req.method === "POST" && match[2] === "adopt") json(res, 200, await door.invoke(as(), actions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else if (req.method === "POST" && match[2] === "secret") json(res, 200, await door.invoke(as(), actions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
-      else json(res, 405, { error: "不支持这项整理操作" });
-    } catch (error) { json(res, 400, { error: error instanceof Error ? error.message : "整理请求失败，请重试" }); }
+      else json(res, 405, { error: readErrorWord("common.error.method-not-allowed") });
+    } catch (error) { json(res, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") }); }
     return true;
   };
 }
@@ -112,7 +113,7 @@ function draftWords(home: string, journey: ContextJourney, host: MolisWorkLocalH
     const now = partitionPlatform
       ? existingPartitionPluginHost(home)?.platform(owner, partitionId)?.installRecords.get(record.install_id)
       : host.shelf?.installation(record.install_id);
-    if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(record, now)) throw new ActionError("actions.forbidden", "草稿文字的来源已变化");
+    if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(record, now)) throw new ActionError("actions.forbidden", "the source of the draft words changed", { text_key: "common.error.forbidden" });
   });
   return ref ? [{ ref, owner, positions: ["onboarding:drafts"], ...(sourceProjectId !== null ? { partition_id: sourceProjectId } : {}) }] : [];
 }

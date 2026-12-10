@@ -276,6 +276,15 @@ test("--retries: retry in the same slot, keep going, and report recovered and pe
   assert.match(again, /\[retry 1\] FAIL\s+\S*broken\.test\.mjs/);
   assert.match(again, /1 of 2 files passed in/);
   assert.match(again, /failed \(1\):\n\s+fail\s+\S*broken\.test\.mjs/);
+
+  // Decision 88 / D15 ③: security-invariants-* files never auto-retry even when --retries 1 is passed (e.g. full-suite shards).
+  const secMarker = path.join(made, "sec-tried");
+  const secFlaky = write("security-invariants-no-retry.test.mjs", `if (!existsSync(${JSON.stringify(secMarker)})) { writeFileSync(${JSON.stringify(secMarker)}, ""); throw new Error("first security try fails"); }`);
+  const secRun = spawnSync(process.execPath, [runner, "--retries", "1", "--jobs", "1", secFlaky, steady], { encoding: "utf8", timeout: 120_000 });
+  const secOut = `${secRun.stdout}${secRun.stderr}`;
+  assert.equal(secRun.status, 1, secOut);
+  assert.doesNotMatch(secOut, /\[retry 1\].*security-invariants-no-retry\.test\.mjs/, "security-invariants-* must never auto-retry");
+  assert.match(secOut, /failed \(1\):\n\s+fail\s+\S*security-invariants-no-retry\.test\.mjs/);
 });
 
 test("--bail: a file that still fails after its retry stops the run, so the files after it never start; a flaky one does not", () => {

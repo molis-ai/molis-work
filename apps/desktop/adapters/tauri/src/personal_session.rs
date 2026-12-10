@@ -1,5 +1,5 @@
 use crate::loopback_http;
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use serde::Serialize;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,27 +12,15 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(35);
 
 fn account_url(path: &str, method: &str) -> Result<Url, String> {
-    let unsupported = || {
-        tr(
-            "不支持这项账号请求。",
-            "This account request isn’t supported.",
-            "このアカウントリクエストには対応していません。",
-        )
-        .to_string()
-    };
+    let unsupported = || text(words::SESSION_ACCOUNT_REQUEST_ISNT_SUPPORTED).to_string();
     if path.len() > 8192
         || !path.starts_with("/api/personal/")
         || path.contains(['\r', '\n', '\\', '#'])
     {
         return Err(unsupported());
     }
-    let url = Url::parse(&format!("{}{path}", crate::host_port::origin())).map_err(|_| {
-        tr(
-            "账号服务地址无效。",
-            "The account service address isn’t valid.",
-            "アカウントサービスのアドレスが無効です。",
-        )
-    })?;
+    let url = Url::parse(&format!("{}{path}", crate::host_port::origin()))
+        .map_err(|_| text(words::SESSION_ACCOUNT_SERVICE_ADDRESS_ISNT_VALID))?;
     let allowed = match method {
         "GET" => url.path() == "/api/personal/status",
         "POST" => matches!(
@@ -58,25 +46,14 @@ fn read_token(name: &str) -> Result<String, String> {
             .join("config")
             .join(name),
     )
-    .map_err(|_| {
-        tr(
-            "读不到本地账号凭据，请重新打开 Molis Work 后再试。",
-            "Couldn’t read local account credentials. Reopen Molis Work and try again.",
-            "ローカルのアカウント認証情報を読み込めませんでした。Molis Work を開き直してからお試しください。",
-        )
-    })?;
+    .map_err(|_| text(words::SESSION_COULDNT_READ_LOCAL_ACCOUNT_CREDENTIALS))?;
     let value = value.trim();
     if !(32..=512).contains(&value.len())
         || !value
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     {
-        return Err(tr(
-            "本地账号凭据无效，请重新打开 Molis Work 后再试。",
-            "Local account credentials aren’t valid. Reopen Molis Work and try again.",
-            "ローカルのアカウント認証情報が無効です。Molis Work を開き直してからお試しください。",
-        )
-        .into());
+        return Err(text(words::SESSION_LOCAL_ACCOUNT_CREDENTIALS_ARENT_VALID).into());
     }
     Ok(value.to_owned())
 }
@@ -99,39 +76,19 @@ struct PersonalHttpRequest<'a> {
 }
 
 fn unreachable_message() -> String {
-    tr(
-        "暂时连不上本地账号服务，本地工作不受影响，稍后再试即可。",
-        "Can’t reach the local account service right now. Your local work is safe — try again in a moment.",
-        "ローカルのアカウントサービスに接続できません。ローカルの作業には影響ありませんので、少し待ってからもう一度お試しください。",
-    )
-    .to_string()
+    text(words::SESSION_CANT_REACH_LOCAL_ACCOUNT_SERVICE).to_string()
 }
 
 fn incomplete_message() -> String {
-    tr(
-        "账号服务响应不完整，请稍后再试。",
-        "The account response was incomplete. Please try again.",
-        "アカウントサービスからの応答が不完全でした。もう一度お試しください。",
-    )
-    .to_string()
+    text(words::SESSION_ACCOUNT_RESPONSE_WAS_INCOMPLETE_PLEASE).to_string()
 }
 
 fn too_large_message() -> String {
-    tr(
-        "账号服务返回的内容过大。",
-        "The account response is too large.",
-        "アカウントサービスからの応答が大きすぎます。",
-    )
-    .to_string()
+    text(words::SESSION_ACCOUNT_RESPONSE_TOO_LARGE).to_string()
 }
 
 fn invalid_format_message() -> String {
-    tr(
-        "账号服务返回的数据格式无效，请稍后再试。",
-        "The account response format isn’t valid. Please try again.",
-        "アカウントサービスからの応答形式が無効です。もう一度お試しください。",
-    )
-    .to_string()
+    text(words::SESSION_ACCOUNT_RESPONSE_FORMAT_ISNT_VALID).to_string()
 }
 
 fn format_request_target(url: &Url) -> String {
@@ -144,14 +101,7 @@ fn format_request_target(url: &Url) -> String {
 fn idempotency_key() -> Result<String, String> {
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| {
-            tr(
-                "系统时间无效。",
-                "System clock isn’t valid.",
-                "システム時刻が無効です。",
-            )
-            .to_string()
-        })?
+        .map_err(|_| text(words::FOLDER_FILES_SYSTEM_CLOCK_ISNT_VALID).to_string())?
         .as_nanos();
     Ok(format!(
         "native-account-{time}-{}",

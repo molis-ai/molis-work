@@ -1,6 +1,6 @@
 import type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentPromptRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { AUTOMATION_FIT, COMPUTER_ACTION_RISK, CONTEXTUAL_DRAFT, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE, MEMORY_EXTRACT, MEMORY_TIDY, ONBOARDING_NOTES, ONBOARDING_PROPOSAL, SESSIONS_SUGGEST, SKILL_DRAFT, SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
+import { ASSISTANT_WORK_TITLE, AUTOMATION_FIT, COMPUTER_ACTION_RISK, CONTEXTUAL_DRAFT, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE, MEMORY_EXTRACT, MEMORY_TIDY, ONBOARDING_NOTES, ONBOARDING_PROPOSAL, SESSIONS_SUGGEST, SKILL_DRAFT, SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
 import { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "@molis-ai/molis-work-service-agent-host";
 
 /**
@@ -10,7 +10,7 @@ import { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "@molis-ai/molis-work-s
  */
 export const BUILTIN_INSTRUCTIONS: readonly InstructionPrompt[] = [
   ONBOARDING_NOTES, ONBOARDING_PROPOSAL, MEMORY_EXTRACT, MEMORY_TIDY,
-  CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, CONTEXTUAL_DRAFT, KNOWLEDGE_ORGANIZE, KNOWLEDGE_LOCATE, SKILL_DRAFT, SKILL_TRIAL, SKILL_TRIAL_JUDGE, SKILL_REVISE, SESSIONS_SUGGEST, AUTOMATION_FIT, COMPUTER_ACTION_RISK,
+  CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, CONTEXTUAL_DRAFT, KNOWLEDGE_ORGANIZE, KNOWLEDGE_LOCATE, SKILL_DRAFT, SKILL_TRIAL, SKILL_TRIAL_JUDGE, SKILL_REVISE, SESSIONS_SUGGEST, AUTOMATION_FIT, COMPUTER_ACTION_RISK, ASSISTANT_WORK_TITLE,
 ];
 
 /**
@@ -31,4 +31,5 @@ export const SYSTEM_INSTRUCTION_SOURCES: Readonly<Record<string, { module: strin
   "system:sessions": { module: "sessions", title: "外部会话" }, "system:agent-host": { module: "agent-host", title: "任务板" },
   "system:automation": { module: "automation", title: "项目自动化建议" },
   "system:computer": { module: "computer", title: "电脑控制" },
+  "system:assistant": { module: "assistant", title: "个人工作助理" },
 };

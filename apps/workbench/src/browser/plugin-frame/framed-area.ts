@@ -9,9 +9,9 @@ import type { FrameBox, FrameScope, Translate } from "./types.js";
  */
 
 /** Narrower than this the area is not drawn; a page narrower than it hides the area. */
-export const FRAMED_AREA_MIN_WIDTH = 280;
+const FRAMED_AREA_MIN_WIDTH = 280;
 /** The width from which an area takes its wide height step. */
-export const FRAMED_AREA_WIDE_FROM = 480;
+const FRAMED_AREA_WIDE_FROM = 480;
 /**
  * The floor under the lowered height: every scrolling part of the area shows at least this much of what it holds (all of it when
  * it holds less, about two rows of a list), and the header, the foot and every control outside a scrolling part show whole.
@@ -29,7 +29,7 @@ export const FRAMED_AREA_STEADY_MS = 500;
  */
 export type FramedAreaRefusal = { reason: "silent" } | { reason: "cramped" } | { reason: "moved" } | { reason: "partial"; reveal: boolean } | { reason: "covered" };
 
-export interface FramedAreaOptions {
+interface FramedAreaOptions {
   /**
    * The area's height for each step: it follows the width alone, never what the area shows (§3.1). Where the frame, the window or
    * a clipping box of the shell around it is lower than the step, or the room the page reports it can scroll its element into

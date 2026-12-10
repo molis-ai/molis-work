@@ -1,7 +1,6 @@
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { roleKey } from "./assistant-characters.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { broughtText } from "./assistant-send-materials.js";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
 import { numberArg, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -181,9 +180,9 @@ export class AssistantDelegations {
           // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
           ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track || !parent.project_ref ? {} : { serves: eventBehind(parent) }),
           ...(input.track && parent.project_ref ? { line_event: true as const } : {}) });
-        // The texts a part is handed keep the rule for brought text: a longer one brings its beginning and its title says so.
+        // The texts a part is handed go whole: the part's round splits a long one into parts.
         const materials: AssistantMaterial[] = (input.materials ?? []).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text",
-          ...broughtText(cutHead(material.title, 200), material.text), explicit: true, source: { surface: "assistant", title: parent.title } }));
+          title: cutHead(material.title, 200), text: material.text, explicit: true, source: { surface: "assistant", title: parent.title } }));
         try {
           // A conversation with a Character hands its parts to that Character unless it names another role: the task is done, and
           // reported back, by the one the person is talking to (WLN-40).

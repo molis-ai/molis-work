@@ -4,6 +4,7 @@ import { WORKFLOWS_AI_HANDOFF } from "./prompts.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
+import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
  * What a step holds: the station it is at (`plugin`, the station id) and that station's object there. Saved in the run's steps, so it
@@ -150,7 +151,7 @@ export interface WorkflowStep {
 const withoutStepMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: _undone, kept_handoffs: _kept, ...step }: WorkflowStep) => step;
 /** JSON with every object's keys in order, so two reads of the same steps compare equal however their objects were built. */
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
-  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
+  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => compareCodeUnits(a, b))) : item);
 
 /** The same undo command and input, however its objects were built: what was checked is what is sent. */
 export const sameUndo = (a: WorkflowStep["undo"], b: WorkflowStep["undo"]): boolean => canonical(a) === canonical(b);

@@ -2176,7 +2176,7 @@ test("D0193 decision JOIN and owner state remain isolated by project and Goal", 
       assert.equal(state.owner?.kind, "event_work");
       assert.equal(state.applied_decisions.length, 1);
       assert.equal(state.applied_decisions[0]?.conclusion, "Decision " + index);
-      assert.throws(() => data.app.goalEvents.readState("foreign", goalId));
+      assert.throws(() => data.app.goalEvents.readState("foreign", goalId), { code: "goals.not_found" });
     }
   } finally { close(data); }
 });

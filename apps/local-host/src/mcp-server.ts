@@ -263,10 +263,8 @@ export class LocalMcpServer {
     let localGrants: ActionCallContext["allowed_actions"];
     let actionServiceError: ActionError | undefined;
     let instanceId: string | undefined;
-    let locale: string | undefined;
     try {
       const actions = await this.authorizedActions();
-      locale = actions.context.locale;
       discovered = await actions.service.discover(actions.context);
       instanceId = actions.service instanceof LocalActionGatewayClient ? actions.service.instanceId : undefined;
       localGrants = actions.context.allowed_actions;
@@ -281,7 +279,6 @@ export class LocalMcpServer {
       audience: this.audience,
       actions: discovered,
       actionToolName: molisWorkActionToolName,
-      ...(locale ? { locale } : {}),
       authorized_actions: this.actionServiceUrl ? discovered.map(view => ({ capability_id: view.capability_id,
         provider_id: view.provider.provider_id })) : localGrants,
     });

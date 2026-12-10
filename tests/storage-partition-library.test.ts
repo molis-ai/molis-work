@@ -97,7 +97,7 @@ test("SLIM-05 113-4① C-11 a library from another Home's space is refused befor
   rmSync(pluginLibraryFile(partitionRoot, UUID) + "-wal", { force: true });
   rmSync(pluginLibraryFile(partitionRoot, UUID) + "-shm", { force: true });
   let initialized = false;
-  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize: () => { initialized = true; } }));
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize: () => { initialized = true; } }), { message: "SPACE_OWNERSHIP_MISMATCH" });
   assert.equal(initialized, false);
 });
 

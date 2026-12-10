@@ -200,13 +200,13 @@ test('T6 merges interleaved journals with exact totals, stable cursors and parti
   const filtered = withConflictPartition('even',()=>page(first.nextConflict!));
   assert.ok(filtered.restarted);
   assert.deepEqual([filtered.decisionCount,filtered.waitingCount,filtered.conflicts[0].key],[51,50,'000']);
-  assert.throws(()=>withConflictPartition('foreign',()=>page()));
+  assert.throws(()=>withConflictPartition('foreign',()=>page()), { code: "actions.forbidden" });
   databases[1].prepare('UPDATE replica_conflicts SET waiting=0 WHERE key=?').run('200');
   assert.equal(page(first.nextConflict!).restarted,true);
   owners.delete('odd');
   assert.equal(page(first.nextConflict!).decisionCount,52);
   active=false;
-  assert.throws(()=>page());
+  assert.throws(()=>page(), { code: "ERR_ASSERTION" });
 });
 
 test('T6 a failed or aborted cycle closes all borrowed owner connections and rejects late uses', async () => {
@@ -221,7 +221,7 @@ test('T6 a failed or aborted cycle closes all borrowed owner connections and rej
     assert.equal(borrow('project',open).db,db);
     control.abort(); await Promise.resolve();
     assert.equal(db.isOpen,false);
-    assert.throws(()=>borrow('project',open));
+    assert.throws(()=>borrow('project',open), { message: "SYNC_CYCLE_CLOSED" });
     throw new Error('cycle failed');
   }), /cycle failed/);
   const separate = borrow('project',open);
@@ -249,6 +249,8 @@ test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a lo
   t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example','fixture','alice');
   ensureStorageSpace(home,space);
+  // The page bus is told at most once a second: that second is the fake clock's, ticked below.
+  t.mock.timers.enable({apis:['setTimeout']});
   let calls=0,active=true,title='Before';
   const check=()=>assert.ok(active);
   const registration:SyncRegistration={selection:{plugin_uuid:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items'},
@@ -270,10 +272,10 @@ test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a lo
   // A burst (a transfer reports every chunk) is said at most once a second, the last change always said.
   client.notifyLocalChange();client.notifyLocalChange();
   assert.deepEqual(heard,['sync']);
-  await new Promise(resolve=>setTimeout(resolve,1100));
+  t.mock.timers.tick(1000);
   assert.deepEqual(heard,['sync','sync']);
-  await new Promise(resolve=>setTimeout(resolve,1100));
+  t.mock.timers.tick(1000);
   assert.deepEqual(heard,['sync','sync'],'quiet once the changes stop');
   active=false;
-  await assert.rejects(client.settingsStatus());
+  await assert.rejects(client.settingsStatus(), { code: "ERR_ASSERTION" });
 });

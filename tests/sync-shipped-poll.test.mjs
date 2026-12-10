@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
-import { setTimeout as wait } from 'node:timers/promises';
 
 // Install the counter before importing the Host so each package sees the same SQLite constructor.
 test('T6 polls all declared shipped collections without reopening a library or rereading its conflict journal', { timeout: 180_000 }, async t => {
@@ -38,8 +37,11 @@ test('T6 polls all declared shipped collections without reopening a library or r
   assert.ok(selections.some(row => row.collection_id === 'copies'));
   await sync.save({ spaceId: space.spaceId, revision: 0, selections });
   const measurements = [];
+  // The settings page polls every five seconds: those seconds pass on the fake clock, so every timer the Host set that falls
+  // due within them (an idle handle's close, the page-bus throttle) fires between the polls as it would on the wall clock.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   for (let poll = 0; poll < 3; poll++) {
-    if (poll) await wait(5000);
+    if (poll) t.mock.timers.tick(5000);
     sample = { opens: 0, statements: 0, journalReads: 0 };
     const start = performance.now(), status = await sync.settingsStatus();
     measurements.push({ ...sample, ms: performance.now() - start, selected: status.policy.selections.length });

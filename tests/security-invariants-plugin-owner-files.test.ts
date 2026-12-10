@@ -57,8 +57,8 @@ test("SHF-IO-S03 SHF-IO-S06 owner files keep Unicode bytes, exclusive creates an
     writer.mkdir("documents/保留 空格"); writer.writeFile("documents/保留 空格/原件.txt", bytes, "create"); bytes.fill(0);
     assert.equal(Buffer.from(writer.read("documents/保留 空格/原件.txt")!).toString(), "中文\u0000original", "synchronous writes consume bytes before returning");
     writer.copyFile("documents/保留 空格/原件.txt", "documents/copy.txt");
-    assert.throws(() => writer.copyFile("documents/copy.txt", "documents/copy.txt"));
-    assert.throws(() => writer.writeFile("documents/copy.txt", Buffer.from("overwrite"), "create"));
+    assert.throws(() => writer.copyFile("documents/copy.txt", "documents/copy.txt"), { code: "host.owner_file_exists" });
+    assert.throws(() => writer.writeFile("documents/copy.txt", Buffer.from("overwrite"), "create"), { code: "host.owner_file_exists" });
     assert.throws(() => writer.writeFile("documents/missing.txt", Buffer.from("missing"), "replace"), { code: "ENOENT" });
     writer.writeFile("documents/copy.txt", Buffer.from("short"), "replace");
     writer.replaceFileAtomic("catalog.json", Buffer.from("complete catalog"));
@@ -86,8 +86,8 @@ test("SHF-IO-S03 invalid paths fail before creating any parent and undeclared ro
     await assert.rejects(run.read(client => client.stat(relative)), /路径|声明/u, relative);
     assert.equal(existsSync(root), false, relative);
   }
-  await assert.rejects(run.write(writer => writer.mkdir("catalog.json")));
-  await assert.rejects(run.write(writer => writer.removeTree("documents")));
+  await assert.rejects(run.write(writer => writer.mkdir("catalog.json")), { code: "host.owner_file_invalid" });
+  await assert.rejects(run.write(writer => writer.removeTree("documents")), { code: "host.owner_file_invalid" });
   assert.equal(existsSync(root), false);
 });
 
@@ -107,18 +107,18 @@ test("SHF-IO-S03 symlinks, special nodes, file parents and directory-as-file are
   await assert.rejects(run.read(client => client.list("documents")), { code: "host.owner_file_unsafe" });
   await assert.rejects(run.read(client => client.stat("documents/pipe")), { code: "host.owner_file_unsafe" });
   for (const relative of ["documents/linked", "documents/pipe"]) {
-    await assert.rejects(run.write(writer => writer.setAccess(relative, "readonly")));
-    await assert.rejects(run.write(writer => writer.removeTree(relative)));
-    await assert.rejects(run.write(writer => writer.replaceFileAtomic(relative, Buffer.from("refused"))));
+    await assert.rejects(run.write(writer => writer.setAccess(relative, "readonly")), { code: "host.owner_file_unsafe" });
+    await assert.rejects(run.write(writer => writer.removeTree(relative)), { code: "host.owner_file_unsafe" });
+    await assert.rejects(run.write(writer => writer.replaceFileAtomic(relative, Buffer.from("refused"))), { code: "host.owner_file_unsafe" });
   }
   assert.equal(readFileSync(join(outside, "original"), "utf8"), "another owner");
   assert.equal(existsSync(join(outside, "child")), false);
   rmSync(directory, { recursive: true }); symlinkSync(outside, directory);
-  await assert.rejects(run.write(writer => writer.mkdir("documents/new")));
-  await assert.rejects(run.read(client => client.list("documents")));
+  await assert.rejects(run.write(writer => writer.mkdir("documents/new")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.read(client => client.list("documents")), { code: "host.owner_file_unsafe" });
   rmSync(directory); rmSync(root, { recursive: true }); symlinkSync(outside, root);
-  await assert.rejects(run.read(client => client.stat("documents")));
-  await assert.rejects(run.write(writer => writer.writeFile("catalog.json", Buffer.from("refused"), "create")));
+  await assert.rejects(run.read(client => client.stat("documents")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.writeFile("catalog.json", Buffer.from("refused"), "create")), { code: "host.owner_file_unsafe" });
   assert.deepEqual(readdirSync(outside), ["original"]);
 });
 
@@ -131,12 +131,12 @@ test("SHF-IO-S03 hard links are refused by every file primitive and unsafe remov
   for (const read of [(client: ReturnType<typeof probe.client>) => client.stat("documents/tree/hard"), (client: ReturnType<typeof probe.client>) => client.read("documents/tree/hard"), (client: ReturnType<typeof probe.client>) => client.list("documents/tree")]) {
     await assert.rejects(run.read(read), { code: "host.owner_file_unsafe" });
   }
-  await assert.rejects(run.write(writer => writer.copyFile("documents/tree/hard", "documents/new")));
-  await assert.rejects(run.write(writer => writer.copyFile("documents/source", "documents/tree/hard")));
-  await assert.rejects(run.write(writer => writer.writeFile("documents/tree/hard", Buffer.from("bad"), "replace")));
-  await assert.rejects(run.write(writer => writer.replaceFileAtomic("documents/tree/hard", Buffer.from("bad"))));
-  await assert.rejects(run.write(writer => writer.setAccess("documents/tree/hard", "readonly")));
-  await assert.rejects(run.write(writer => writer.removeTree("documents/tree")));
+  await assert.rejects(run.write(writer => writer.copyFile("documents/tree/hard", "documents/new")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.copyFile("documents/source", "documents/tree/hard")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.writeFile("documents/tree/hard", Buffer.from("bad"), "replace")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.replaceFileAtomic("documents/tree/hard", Buffer.from("bad"))), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.setAccess("documents/tree/hard", "readonly")), { code: "host.owner_file_unsafe" });
+  await assert.rejects(run.write(writer => writer.removeTree("documents/tree")), { code: "host.owner_file_unsafe" });
   assert.equal(readFileSync(join(directory, "tree/good"), "utf8"), "keep");
   assert.equal(readFileSync(outside, "utf8"), "outside");
   assert.equal(statSync(outside).mode, outsideMode);
@@ -157,7 +157,7 @@ test("SHF-IO-S06 atomic rename failure keeps old bytes and removes only its temp
     try { return rename(source, target); } finally { chmodSync(root, 0o700); }
   });
   syncBuiltinESMExports();
-  try { await assert.rejects(run.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("new catalog")))); }
+  try { await assert.rejects(run.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("new catalog"))), { code: "EACCES" }); }
   finally { failing.mock.restore(); syncBuiltinESMExports(); }
   assert.equal(attempted, true);
   assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "old catalog");
@@ -542,7 +542,7 @@ m_plugin_owner_files_registration_test("SHF-IO-S01 deep-frozen declaration canno
   const { run, root } = await m_plugin_owner_files_registration_partitionOwnerFiles({ ...f, project: async () => space }, probe);
   await run.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("original")));
   m_plugin_owner_files_registration_assert.equal(await run.read(client => Buffer.from(client.read("catalog.json")!).toString()), "original");
-  await m_plugin_owner_files_registration_assert.rejects(run.write(writer => writer.writeFile("outside.json", Buffer.from("bad"), "create")));
+  await m_plugin_owner_files_registration_assert.rejects(run.write(writer => writer.writeFile("outside.json", Buffer.from("bad"), "create")), { code: "host.owner_file_invalid" });
   m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(root, "outside.json")), false);
   m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_readFileSync(m_plugin_owner_files_registration_join(root, "catalog.json"), "utf8"), "original");
 });

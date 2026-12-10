@@ -105,14 +105,15 @@ test("SYS-15-I2: turned off by the person, revoked, foreign and stopped installa
   await asked.turnOff(undeclared.id, "plugins:read");
   assert.throws(() => undeclared.client!.list(), { code: "plugin.grant_denied" }, "turned off by the person");
   await assert.rejects(undeclared.read(), { code: "plugin.grant_denied" }, "and inside its own action too");
-  const f = fixture(t), a = await f.start("installation-reader"), b = await f.start("other-reader");
+  const f = fixture(t, DEMO_PROJECT_ID, { permissionService: true }), a = await f.start("installation-reader"), b = await f.start("other-reader");
   b.borrow(a.client!); await assert.rejects(b.read(), { code: "actions.forbidden" });
   const other = fixture(t, "another-project"), elsewhere = await other.start("installation-reader");
   elsewhere.borrow(a.client!); await assert.rejects(elsewhere.read(), { code: "actions.forbidden" });
   const captured = a.client!;
   await a.platform.runtime.stop(a.installation().install_id);
   assert.equal(captured.list(), undefined, "BL-411: a stopped activation's reader is refused and, outside every call, throws nothing");
-  a.platform.runtime.grant(a.installation().install_id, []);
+  // Revoked: the person switches plugins:read off for it in the permission service (perm-11b), and it starts again.
+  await f.turnOff(a.id, "plugins:read");
   await a.platform.runtime.start(a.installation().install_id);
   assert.throws(() => a.client!.list(), { code: "plugin.grant_denied" });
 });

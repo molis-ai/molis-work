@@ -10,7 +10,7 @@
 
 - Runtime context binding、binding event、目录默认绑定（`binding_scope: "workspace_default"`，`runtime_workspace_defaults`，支持按目录自动解析与默认项目绑定）、setup request 和 suggestion rejection。
 - Runtime 工作入口到 Project 的当前关联：personal `work.binding_project` 边，由 Context Ledger 唯一保存。
-- 绑定语义的错误码（`work.context.*`，如 `work.context.project_relation_missing`：项目关系缺失时拒绝，不猜测绑定）。
+- 绑定语义的错误码（`work.context.*`，如 `work.context.project_relation_missing`：项目关系缺失或指向非项目对象时拒绝，不猜测、不补写绑定；这是库内数据损坏，归 `internal`，公共错误出口返回 500）。
 
 ## 本模块不拥有
 

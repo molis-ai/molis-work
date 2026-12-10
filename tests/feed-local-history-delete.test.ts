@@ -52,7 +52,7 @@ test("the evidence store deletes only the unreferenced bodies it is asked about"
     const result = store.collect({ candidates: [kept, gone, gone, "research:pkg", "not a reference"], isReferenced: (contentRef) => contentRef === kept });
     assert.deepEqual(result, { deleted: [gone], kept: [kept] });
     assert.equal(store.has(gone), false);
-    assert.throws(() => store.read(gone));
+    assert.throws(() => store.read(gone), { message: /content unavailable/ });
     assert.match(store.read(kept), /Another source/);
     assert.match(store.read(untouched), /Not a candidate/);
     assert.equal(store.delete(gone), false, "an absent body is not an error");

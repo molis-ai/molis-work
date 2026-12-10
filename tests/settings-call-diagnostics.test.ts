@@ -160,14 +160,16 @@ test("an empty log says there is nothing to look into", { timeout: 60_000 }, asy
   });
 });
 
-test("what is typed into the lookup is escaped and cut, and a call of a deleted project has no link to its history", { timeout: 60_000 }, async () => {
+test("what is typed into the lookup is escaped and shown back whole, and a call of a deleted project has no link to its history", { timeout: 60_000 }, async () => {
   await withPages(async context => {
     seed(context);
     const { read, record } = context;
     const hostile = await read(`/settings/diagnostics?call=${encodeURIComponent('"><script>alert(1)</script>')}`);
     assert.doesNotMatch(hostile, /<script>alert\(1\)<\/script>/);
     assert.match(hostile, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-    assert.doesNotMatch(await read(`/settings/diagnostics?call=${"x".repeat(500)}`), /x{65}/, "an address pasted whole is not echoed back whole");
+    // Decision 91: what the person pasted is theirs, shown back as it is (as long as an address the HTTP server takes).
+    const pasted = `${"x".repeat(5_000)}🙂${"y".repeat(5_000)}`;
+    assert.ok((await read(`/settings/diagnostics?call=${encodeURIComponent(pasted)}`)).includes(pasted), "a long paste is echoed back whole");
     record(GONE, "test.fixture.gone", "已删项目的操作", { ok: false, code: "test.broken", message: "x" }, { project_id: "removed-project" });
     const gone = rowsOf(await read("/settings/diagnostics?call=f4000004"))[0]!;
     assert.match(gone, /已不存在的项目/);

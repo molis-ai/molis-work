@@ -5,7 +5,8 @@
 //   - stable numeric or semantic IDs are unique and match their independent filename;
 //   - every row names at least one test, and every test file it names exists;
 //   - each test file reference in either column has a non-blank title fragment (`tests/x.test.ts`「first」「second」…);
-//   - every title fragment occurs in its named file, so a renamed or deleted test cannot leave the row pointing at nothing;
+//   - every title fragment matches a real test/it/describe call title (AST-parsed, never comments or arbitrary code lines),
+//     so a renamed or deleted test cannot leave the row pointing at a stale comment;
 //   - the tests in the CI column are run by CI: the file is named (or matched by a glob) in the root package.json scripts
 //     `test:security` or `test:contracts`, or in .github/workflows/ci.yml, or it is an entry of the product subset that Verify runs
 //     (tests/ci-product-subset.txt, read the way its runner reads it) and is not in tests/quarantine.json; a subset plan with a problem
@@ -15,10 +16,10 @@
 //   - every tests/security-invariants-*.test.ts or .e2e.test.ts file is named by some row, so a new invariant test cannot sit outside
 //     the table, and a tree with such a test and no document is the document having been deleted;
 //   - every `.ts` file the code column names in backticks (`path.ts` or `path.ts:12`; the line is not checked) is a tracked file,
-//     written in full from the repository root: a short name, a path out of the root or a file of the same name elsewhere is reported
-//     with the record, line and text. Upstream sources are Markdown links, and history is said in words, not as a code path.
-// Not read: whether a named test asserts anything about its row. That is review; the tests themselves are mutation-verified
-// (tests/security-invariants-doc.test.ts) and each states the refusal it checks.
+//     written in full from the repository root, and every code symbol attributed directly next to a tracked code path
+//     (e.g. `` `path.ts` 的 `sym` `` or `` `path.ts`（`sym1`、`sym2`） ``) actually appears in that file.
+// Not read: whether a named test's body asserts the exact refusal described in prose (that is code review; the gate rules
+// themselves are self-tested in tests/security-invariants-doc.test.ts).
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,13 +46,25 @@ const LOCAL_COLUMN = 4;
 const SECURITY_TEST = /^tests\/security-invariants-[a-z0-9-]+(?:\.e2e)?\.test\.ts$/;
 /** A `.ts` path in backticks, with an optional line or range; what has a space in it is a phrase, not a path. */
 const CODE_PATH = /`([^`\s]+\.ts)(?::\d+(?:[-–]\d+)?)?`/g;
+/** A tracked source file path in the code column that may carry attributed code symbols right after it. */
+const CODE_SYMBOL_PATH = /`([^`\s]+\.(?:ts|rs|mjs|swift))(?::\d+(?:[-–]\d+)?)?`/g;
+const CODE_SYMBOL_IDENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?$/;
+const GENERIC_CODE_WORDS = new Set([
+  "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS",
+  "true", "false", "null", "undefined", "home", "project", "local", "read", "write",
+  "user", "agent", "mcp", "host", "none", "once", "always", "current", "default", "self",
+  "path", "kind", "type", "name", "mode", "scope", "layer", "state", "status", "error",
+  "value", "result", "input", "output", "index", "limit", "query", "near", "token", "secret",
+  "cookie", "origin", "header", "body", "method", "url", "uri", "port", "code", "key", "id",
+  "ref", "uid", "uuid", "WeakSet", "Map", "Set", "Promise", "Error", "Date", "JSON",
+  "Object", "Array", "String", "Number", "Boolean", "RegExp", "URL",
+]);
 const DARWIN_HEADER = /^\/\/ @requires-platform darwin\r?$/u;
-const DARWIN_MENTION = /\b(?:darwin|mac|macOnly|darwinOnly)\b/;
 
 /** Cached per-file static analyses so repeated mutation calls in self-tests stay O(1). */
-const darwinAnalysisCache = new Map();
+const testFileAnalysisCache = new Map();
 const hasMacOnlyCache = new Map();
-const fragmentPresenceCache = new Map();
+const codeSymbolWordCache = new Map();
 const rustSourceCache = new Map();
 const recordParseCache = new Map();
 const snapshotIndexCache = new WeakMap();
@@ -62,18 +75,67 @@ const packageJsonCache = { raw: null, scripts: {}, error: false };
 const ciYmlCache = { raw: null, active: "", rustInCi: false, prTokens: [], macosMeta: null, scriptsRaw: null, coversCi: null, coversPrStatic: null, coversNightlyStatic: null };
 const docRowCache = { text: null, hasRow: false };
 
-function sourceContainsFragment(file, source, fragment) {
-  let entry = fragmentPresenceCache.get(file);
+function codeFileContainsSymbol(file, source, symbol) {
+  let entry = codeSymbolWordCache.get(file);
   if (!entry || entry.source !== source) {
     entry = { source, found: new Map() };
-    fragmentPresenceCache.set(file, entry);
+    codeSymbolWordCache.set(file, entry);
   }
-  let present = entry.found.get(fragment);
+  let present = entry.found.get(symbol);
   if (present === undefined) {
-    present = source.includes(fragment);
-    entry.found.set(fragment, present);
+    const parts = symbol.split(".");
+    present = parts.every((part) => new RegExp(`\\b${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(source));
+    entry.found.set(symbol, present);
   }
   return present;
+}
+
+/**
+ * Extract code symbols directly attributed right after a source file path in the code column:
+ *   `` `path.ts` 的 `fnA`、`fnB` ``
+ *   `` `path.ts`（`fnA`、`fnB`） ``
+ *   `` `path.ts` `fnA` ``
+ * Prose later in the clause is ignored so non-symbol tokens (HTTP verbs, error codes, config keys) do not false-positive.
+ */
+function extractCitedSymbols(codeCell) {
+  const out = [];
+  const matches = [...codeCell.matchAll(CODE_SYMBOL_PATH)];
+  const accept = (raw) => CODE_SYMBOL_IDENT.test(raw) && raw.length >= 3 && !GENERIC_CODE_WORDS.has(raw);
+  const collect = (str, allowDeInside) => {
+    const syms = [];
+    let pos = 0;
+    while (pos < str.length) {
+      const lm = /^(?:\s*(?:的|[、,，/]|与|和|及)\s*|\s+)?`([^`]+)`/.exec(str.slice(pos));
+      if (!lm) break;
+      const raw = lm[1].trim();
+      if (accept(raw)) syms.push(raw);
+      pos += lm[0].length;
+      const sep = allowDeInside
+        ? /^\s*(?:的|[、,，/]|与|和|及)\s*/.exec(str.slice(pos))
+        : /^(?:\s*(?:[、,，/]|与|和|及)\s*|\s*（\s*)/.exec(str.slice(pos));
+      if (!sep) break;
+      if (!allowDeInside && sep[0].includes("（")) {
+        pos += sep[0].length;
+        syms.push(...collect(str.slice(pos), true));
+        break;
+      }
+      pos += sep[0].length;
+    }
+    return syms;
+  };
+  for (let i = 0; i < matches.length; i++) {
+    const match = matches[i];
+    const file = match[1];
+    const afterStart = match.index + match[0].length;
+    const nextPathStart = i + 1 < matches.length ? matches[i + 1].index : codeCell.length;
+    const rest = codeCell.slice(afterStart, nextPathStart);
+    let syms = [];
+    if (/^\s*的\s*`/.test(rest)) syms = collect(rest, false);
+    else if (/^\s*（\s*`/.test(rest)) syms = collect(rest.replace(/^\s*（\s*/, ""), true);
+    else if (/^\s+`/.test(rest)) syms = collect(rest, false);
+    for (const sym of syms) out.push({ file, symbol: sym });
+  }
+  return out;
 }
 
 function indexSnapshotFiles(fileList) {
@@ -109,15 +171,18 @@ function parseRecordFile(file, raw) {
     rowCount++;
     const cells = line.split("|").slice(1, -1).map((cell) => cell.trim());
     if (cells.length !== EXPECTED_COLUMNS) {
-      rows.push({ lineNumber: index + 1, id: row[1], columnCount: cells.length, codePaths: [], ci: [], local: [] });
+      rows.push({ lineNumber: index + 1, id: row[1], columnCount: cells.length, codePaths: [], codeSymbols: [], ci: [], local: [] });
       continue;
     }
-    const codePaths = [...(cells[CODE_COLUMN] ?? "").matchAll(CODE_PATH)].map((match) => match[1]);
+    const codeCell = cells[CODE_COLUMN] ?? "";
+    const codePaths = [...codeCell.matchAll(CODE_PATH)].map((match) => match[1]);
+    const codeSymbols = extractCitedSymbols(codeCell);
     rows.push({
       lineNumber: index + 1,
       id: row[1],
       columnCount: cells.length,
       codePaths,
+      codeSymbols,
       ci: references(cells[CI_COLUMN] ?? ""),
       local: references(cells[LOCAL_COLUMN] ?? ""),
     });
@@ -145,20 +210,48 @@ function cachedRustTestSource(file, read) {
   return value;
 }
 
-function analyzeDarwinSkips(file, source) {
-  const cached = darwinAnalysisCache.get(file);
+/**
+ * AST analysis of a JS/TS test file: extracts real test/it/describe/subtest call titles (never comments or unrelated code
+ * strings) alongside per-test darwin-skip metadata. Resolves aliased `node:test` imports (e.g. `m_*_test`), helper functions
+ * that wrap `test(...)`, template interpolations referencing `const` / enclosing `for..of` string tables, and `t.test(...)`
+ * subtests.
+ */
+function analyzeTestFile(file, source) {
+  const cached = testFileAnalysisCache.get(file);
   if (cached && cached.source === source) return cached.analysis;
   const firstLine = source.split("\n", 1)[0] ?? "";
   const hasHeader = DARWIN_HEADER.test(firstLine);
-  if (!hasHeader && !DARWIN_MENTION.test(source)) {
-    const analysis = { allDarwin: false, tests: [] };
-    darwinAnalysisCache.set(file, { source, analysis });
-    return analysis;
-  }
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const testFns = new Set(["test", "it", "describe"]);
   const darwinOpts = new Set();
+  const constStrings = new Map();
   const isDarwinSkipExpr = (node) => DARWIN_SKIP_TEXT.test(node.getText(sf));
+
+  const collectLiterals = (rootNode) => {
+    const lits = [];
+    const walk = (n) => {
+      if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) lits.push(n.text);
+      else if (ts.isTemplateExpression(n)) {
+        lits.push(n.head.text);
+        for (const span of n.templateSpans) { lits.push(span.literal.text); walk(span.expression); }
+      }
+      ts.forEachChild(n, walk);
+    };
+    walk(rootNode);
+    return lits;
+  };
+
   const visitDecl = (node) => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === "node:test") {
+      const clause = node.importClause;
+      if (clause?.name) testFns.add(clause.name.text);
+      if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+        for (const el of clause.namedBindings.elements) {
+          const orig = (el.propertyName ?? el.name).text;
+          if (orig === "test" || orig === "it" || orig === "describe") testFns.add(el.name.text);
+        }
+      }
+    }
     if (ts.isImportSpecifier(node)) {
       const imported = (node.propertyName ?? node.name).text;
       const local = node.name.text;
@@ -167,23 +260,96 @@ function analyzeDarwinSkips(file, source) {
         darwinOpts.add(local);
       }
     }
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && isDarwinSkipExpr(node.initializer)) {
-      darwinOpts.add(node.name.text);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      if (isDarwinSkipExpr(node.initializer)) darwinOpts.add(node.name.text);
+      const lits = collectLiterals(node.initializer);
+      if (lits.length) constStrings.set(node.name.text, lits);
     }
     ts.forEachChild(node, visitDecl);
   };
   visitDecl(sf);
+
+  const isDirectTestCall = (node) => {
+    if (!ts.isCallExpression(node) || node.arguments.length < 2) return false;
+    const callee = node.expression;
+    if (ts.isIdentifier(callee) && testFns.has(callee.text)) return true;
+    if (ts.isPropertyAccessExpression(callee)) {
+      if (ts.isIdentifier(callee.expression) && testFns.has(callee.expression.text)
+        && ["only", "skip", "todo", "run"].includes(callee.name.text)) return true;
+      // Subtest call `t.test("...", fn)` / `st.test("...", opts, fn)` inside a node:test callback
+      // (requires >=2 args with a function callback so `regex.test(str)` never matches).
+      const lastArg = node.arguments[node.arguments.length - 1];
+      if (ts.isIdentifier(callee.expression) && callee.name.text === "test"
+        && (ts.isArrowFunction(lastArg) || ts.isFunctionExpression(lastArg))) return true;
+    }
+    return false;
+  };
+
+  const helperFns = new Set();
+  const containsTestCall = (rootNode) => {
+    let found = false;
+    const walk = (n) => {
+      if (found) return;
+      if (isDirectTestCall(n)) { found = true; return; }
+      ts.forEachChild(n, walk);
+    };
+    walk(rootNode);
+    return found;
+  };
+  const findHelpers = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name && node.body && containsTestCall(node.body)) helperFns.add(node.name.text);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer
+      && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+      && containsTestCall(node.initializer.body)) helperFns.add(node.name.text);
+    ts.forEachChild(node, findHelpers);
+  };
+  findHelpers(sf);
+
+  const evalTitleTexts = (node, ancestors, depth = 0) => {
+    if (depth > 6) return [];
+    const parts = [];
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      parts.push(node.text);
+    } else if (ts.isTemplateExpression(node)) {
+      const raw = node.getText(sf);
+      if (raw.length >= 2) parts.push(raw.slice(1, -1));
+      let combined = node.head.text;
+      parts.push(node.head.text);
+      for (const span of node.templateSpans) {
+        const inner = evalTitleTexts(span.expression, ancestors, depth + 1);
+        parts.push(...inner, span.literal.text);
+        combined += (inner.length ? inner.join(" ") : "${...}") + span.literal.text;
+      }
+      parts.push(combined);
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      const left = evalTitleTexts(node.left, ancestors, depth + 1);
+      const right = evalTitleTexts(node.right, ancestors, depth + 1);
+      parts.push(...left, ...right, left.join(" ") + right.join(" "));
+    } else if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const rootIdent = ts.isIdentifier(node) ? node.text : ts.isIdentifier(node.expression) ? node.expression.text : null;
+      if (rootIdent && constStrings.has(rootIdent)) parts.push(...constStrings.get(rootIdent));
+      for (const anc of ancestors) {
+        if (ts.isForOfStatement(anc)) {
+          parts.push(...collectLiterals(anc.expression));
+          if (ts.isIdentifier(anc.expression) && constStrings.has(anc.expression.text)) {
+            parts.push(...constStrings.get(anc.expression.text));
+          }
+        }
+      }
+    } else {
+      ts.forEachChild(node, (child) => { parts.push(...evalTitleTexts(child, ancestors, depth + 1)); });
+    }
+    return parts;
+  };
+
   const tests = [];
+  const ancestors = [];
   const visit = (node) => {
+    ancestors.push(node);
     if (ts.isCallExpression(node)) {
-      const callee = node.expression;
-      const isTest = (ts.isIdentifier(callee) && callee.text === "test")
-        || (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === "test" && callee.name.text === "only");
-      if (isTest && node.arguments.length >= 2) {
+      if (isDirectTestCall(node)) {
         const titleArg = node.arguments[0];
-        let title = "";
-        if (ts.isStringLiteral(titleArg) || ts.isNoSubstitutionTemplateLiteral(titleArg)) title = titleArg.text;
-        else if (ts.isTemplateExpression(titleArg)) title = titleArg.head.text + titleArg.templateSpans.map((span) => `\${...}${span.literal.text}`).join("");
+        const texts = evalTitleTexts(titleArg, ancestors);
         let darwinSkipped = hasHeader;
         if (!darwinSkipped && node.arguments.length >= 3) {
           const opt = node.arguments[1];
@@ -198,21 +364,34 @@ function analyzeDarwinSkips(file, source) {
             }
           }
         }
-        tests.push({ title, raw: titleArg.getText(sf), darwinSkipped });
+        tests.push({ texts, darwinSkipped });
+      } else if (ts.isIdentifier(node.expression) && helperFns.has(node.expression.text)) {
+        const texts = node.arguments.flatMap((arg) => evalTitleTexts(arg, ancestors));
+        if (texts.length) tests.push({ texts, darwinSkipped: hasHeader });
       }
     }
     ts.forEachChild(node, visit);
+    ancestors.pop();
   };
   visit(sf);
   const allDarwin = hasHeader || (tests.length > 0 && tests.every((entry) => entry.darwinSkipped));
-  const analysis = { allDarwin, tests };
-  darwinAnalysisCache.set(file, { source, analysis });
+  const analysis = { allDarwin, tests, matched: new Map() };
+  testFileAnalysisCache.set(file, { source, analysis });
   return analysis;
+}
+
+function testTitleContainsFragment(analysis, fragment) {
+  let present = analysis.matched.get(fragment);
+  if (present === undefined) {
+    present = analysis.tests.some((entry) => entry.texts.some((text) => text.includes(fragment)));
+    analysis.matched.set(fragment, present);
+  }
+  return present;
 }
 
 function isFragmentDarwinOnly(analysis, fragment) {
   if (analysis.allDarwin) return true;
-  const matched = analysis.tests.filter((entry) => entry.title.includes(fragment) || entry.raw.includes(fragment));
+  const matched = analysis.tests.filter((entry) => entry.texts.some((text) => text.includes(fragment)));
   return matched.length > 0 && matched.every((entry) => entry.darwinSkipped);
 }
 
@@ -533,6 +712,13 @@ export function securityInvariantProblems(snapshot) {
       for (const code of row.codePaths) {
         if (!files.has(code)) problems.push(`${where}: ${id} names \`${code}\` in its code column, which is not a tracked file written from the repository root`);
       }
+      for (const { file: codeFile, symbol } of row.codeSymbols) {
+        if (!files.has(codeFile)) continue;
+        if (!sources.has(codeFile)) sources.set(codeFile, snapshot.read(codeFile) ?? "");
+        if (!codeFileContainsSymbol(codeFile, sources.get(codeFile), symbol)) {
+          problems.push(`${where}: ${id} names \`${symbol}\` in \`${codeFile}\`, which does not appear in that file`);
+        }
+      }
       const ci = row.ci, local = row.local;
       if (!ci.length && !local.length) problems.push(`${where}: ${id} names no test`);
       for (const [column, list] of [["CI", ci], ["local", local]]) {
@@ -551,13 +737,14 @@ export function securityInvariantProblems(snapshot) {
           }
           if (!sources.has(file)) sources.set(file, snapshot.read(file) ?? "");
           const source = sources.get(file);
-          const darwinAnalysis = column === "CI" ? analyzeDarwinSkips(file, source) : null;
-          let allDarwinFragments = fragments.length > 0;
+          const testAnalysis = analyzeTestFile(file, source);
+          let allDarwinFragments = fragments.some((fragment) => fragment.trim().length > 0);
           for (const fragment of fragments) {
-            if (!sourceContainsFragment(file, source, fragment)) {
-              problems.push(`${where}: ${id} names 「${fragment}」 in ${file}, which says nothing of the sort`);
+            if (!fragment.trim()) continue;
+            if (!testTitleContainsFragment(testAnalysis, fragment)) {
+              problems.push(`${where}: ${id} names 「${fragment}」 in ${file}, which has no matching test title`);
               allDarwinFragments = false;
-            } else if (column === "CI" && isFragmentDarwinOnly(darwinAnalysis, fragment)) {
+            } else if (column === "CI" && isFragmentDarwinOnly(testAnalysis, fragment)) {
               if (!coversPrMacos(file, source)) {
                 if (coversNightlyMacos(file, source)) {
                   if (!nightlyMacos) {

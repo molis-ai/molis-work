@@ -66,11 +66,17 @@ shared with the rewrite tool `scripts/test-imports.mjs`; rules, limits and the f
 
 ## Refusal assertions (`test-assert-matchers.mjs`)
 
-F-TEST-03: a refusal test must check what was refused. Node treats the string second argument of `assert.throws(fn, "…")` and
-`assert.rejects(p, "…")` as a failure message only when nothing is thrown, and otherwise accepts any error, so such a test of a
-`C-01..C-12` refusal passes for the wrong reason. Every tracked `tests/**` file is read from the syntax tree; a two-argument
-call whose second argument is a string, a template, a string concatenation, `JSON.stringify(…)` or `undefined` fails. Three
-arguments (matcher plus message), an object, a `RegExp` or a function are fine. Tests:
+F-TEST-03: a refusal test must check what was refused. Two shapes accept any error, so a test of a `C-01..C-12` refusal written
+that way passes for the wrong reason (a `TypeError` from a typo, a missing fixture):
+
+1. One argument, `assert.throws(fn)` / `assert.rejects(p)`: nothing says which error is expected.
+2. A string second argument, `assert.throws(fn, "…")` / `assert.rejects(p, "…")`: Node treats it as a failure message only when
+   nothing is thrown. A template, a string concatenation, `JSON.stringify(…)` or `undefined` counts as a string.
+
+Every tracked `tests/**` file is read from the syntax tree; the receiver is `assert` / `strict` / `nodeAssert`, `t.assert`, or any
+name the file imports from `node:assert` (`import m_x_assert from "node:assert/strict"`, `import { rejects } from "node:assert"`).
+Pass the expected error as argument 2: prefer `{ code: "…" }` (codes are the public contract, message text is not), else an
+`Error` class, `{ name: "…" }`, a `RegExp` or a validation function; a message for the no-throw case goes in argument 3. Tests:
 `tests/health-gates-test-assert-matchers.test.ts`.
 
 ## Vendored packages (`vendored-provenance.mjs`)

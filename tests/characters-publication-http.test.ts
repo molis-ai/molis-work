@@ -72,7 +72,7 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   // ROLE-08: a turned-off member is offered with Characters' reason and refused as a new choice, while the current content remains readable.
   const turnedOff = await a("POST", `/members/${member}/state`, { state: "disabled" });
   assert.equal(turnedOff.status, 200, JSON.stringify(turnedOff.body));
-  assert.throws(() => resolveRoleCharacter(home, "web-user", first.project_id, choice));
+  assert.throws(() => resolveRoleCharacter(home, "web-user", first.project_id, choice), { code: "characters.disabled" });
   assert.deepEqual((await choices(first.project_id)).members.map(item => item.availability), [{ available: false, reason: "disabled" }]);
   assert.equal(readCurrentRole(home, "web-user", first.project_id, frozen.ref).instructions, "新的做事方式");
   const fromOtherProject = await b("POST", "/roles/content", { role: choice });

@@ -1,5 +1,6 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import type { MolisWorkProjectCatalog, RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -15,6 +16,12 @@ import test from "node:test";
 const refused = (code: string) => (error: unknown) => {
   assert.ok(error instanceof ActionError, String(error));
   assert.equal(error.code, code);
+  return true;
+};
+// BL-969: a broken stored relation is our own data error, so the public error exit answers 500, never a 400 the caller could fix.
+const brokenRelation = (error: unknown) => {
+  refused("work.context.project_relation_missing")(error);
+  assert.equal(actionHttpStatus(error), 500);
   return true;
 };
 
@@ -37,7 +44,7 @@ async function withCatalog<T>(run: (catalog: MolisWorkProjectCatalog, directory:
   }
 }
 
-test("RAC-1520 a binding whose Ledger relation is gone or points outside projects is refused, never guessed", async () => {
+test("RAC-1520 BL-969 a binding whose Ledger relation is gone or points outside projects is refused, never guessed", async () => {
   await withCatalog(async (catalog) => {
     const project = await catalog.createProject({ display_name: "Alpha", actor_id: "owner" });
     catalog.bindRuntimeContext({ context: session("relation-missing"), project_id: project.project_id, actor_id: "runtime-codex" });
@@ -52,14 +59,16 @@ test("RAC-1520 a binding whose Ledger relation is gone or points outside project
       assert.equal(catalog.resolveRuntimeContext(session("relation-missing")).project?.project_id, project.project_id);
       ledger.commands.remove(access, key, "test.relation_removed", new Date().toISOString());
       // (b)(c) the edge is gone: reading the binding refuses instead of guessing a project.
-      assert.throws(() => catalog.resolveRuntimeContext(session("relation-missing")), refused("work.context.project_relation_missing"));
-      assert.throws(() => catalog.listRuntimeContextBindings(), refused("work.context.project_relation_missing"));
+      assert.throws(() => catalog.resolveRuntimeContext(session("relation-missing")), brokenRelation);
+      assert.throws(() => catalog.listRuntimeContextBindings(), brokenRelation);
+      assert.equal(ledger.query.get(access, key) ?? null, null, "the refusal writes no relation back");
       // (d)(e) the edge now points into another module: still not a project relation.
       ledger.commands.put(access, { key, type: "work.binding_project", source,
         target: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "goal-1", version: null, scope, project_id: project.project_id },
         cause: "test.relation_retargeted", recorded_at: new Date().toISOString() });
-      assert.throws(() => catalog.resolveRuntimeContext(session("relation-missing")), refused("work.context.project_relation_missing"));
-      assert.throws(() => catalog.listRuntimeContextBindings(), refused("work.context.project_relation_missing"));
+      assert.throws(() => catalog.resolveRuntimeContext(session("relation-missing")), brokenRelation);
+      assert.throws(() => catalog.listRuntimeContextBindings(), brokenRelation);
+      assert.equal(ledger.query.get(access, key)?.target.module, "plugins", "the refusal does not rewrite the relation to a guessed project");
       // (f) putting the project relation back restores the binding.
       ledger.commands.put(access, { key, type: "work.binding_project", source, target: projectTarget,
         cause: "test.relation_restored", recorded_at: new Date().toISOString() });

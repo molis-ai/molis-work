@@ -22,7 +22,7 @@ async function login(auth:PersonalAuth,email='alice@example.test'){
 test('V2U-04 installation requires the complete Auth v1 environment, with one registered client',()=>{
  assert.deepEqual(personalCloudConfig({MOLIS_WORK_ACCOUNT_CONFIG:JSON.stringify(config)}),config);
  assert.equal(personalCloudConfig({MOLIS_WORK_AUTH_ORIGIN:config.authOrigin,MOLIS_WORK_AUTH_CLIENT_ID:config.clientId}),null);
- assert.throws(()=>personalCloudConfig({MOLIS_WORK_ACCOUNT_CONFIG:'{}'}));
+ assert.throws(()=>personalCloudConfig({MOLIS_WORK_ACCOUNT_CONFIG:'{}'}), { code: "account.invalid_configuration" });
 });
 
 test('Auth v1 never restores or probes an installation record in the retired namespace', async t => {
@@ -99,19 +99,19 @@ test('V2U-04 validated identity selects the Home; credentials stay in the secret
 });
 test('V2U-04 malformed persisted state never becomes an installation identity',async()=>{
  const f=fixture();await login(f.auth);for(const key of f.values.keys())f.values.set(key,JSON.stringify({user:{userId:'attacker',displayName:'Forged'}}));
- const restarted=new PersonalAuth(config,f.store,f.peer.fetch);await assert.rejects(restarted.currentIdentity());assert.equal(restarted.identity(),null);f.auth.suspend();restarted.suspend();
+ const restarted=new PersonalAuth(config,f.store,f.peer.fetch);await assert.rejects(restarted.currentIdentity(), { code: "account.unavailable" });assert.equal(restarted.identity(),null);f.auth.suspend();restarted.suspend();
 });
 test('V2U-07 suspension and cancellation fence delayed token adoption and preserve saved login on normal stop',async()=>{
  const f=fixture();let reached!:()=>void,release!:()=>void;const waiting=new Promise<void>(r=>{reached=r;}),gate=new Promise<void>(r=>{release=r;});f.waits.token=async()=>{reached();await gate;};
- const pending=login(f.auth);await waiting;f.auth.cancelLogin();release();await assert.rejects(pending);assert.equal(f.auth.identity(),null);
- f.waits.token=undefined;await login(f.auth);const lease=f.auth.accountLease(),saved=[...f.values];f.auth.suspend();assert.throws(()=>lease.assertCurrent());assert.deepEqual([...f.values],saved);
+ const pending=login(f.auth);await waiting;f.auth.cancelLogin();release();await assert.rejects(pending, { code: "account.invalid_request" });assert.equal(f.auth.identity(),null);
+ f.waits.token=undefined;await login(f.auth);const lease=f.auth.accountLease(),saved=[...f.values];f.auth.suspend();assert.throws(()=>lease.assertCurrent(), { message: "REPLICA_ACCOUNT_MISMATCH" });assert.deepEqual([...f.values],saved);
 });
 test('V2U-04 current-account leases and browser cookies cannot cross an account switch',async()=>{
  const f=fixture();await login(f.auth);const lease=f.auth.accountLease(),web=new PersonalWebSessions(),old=web.adopt(f.auth),cookie=web.cookie(old,false);
- await f.auth.logout();assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent());f.setUser('bob');await login(f.auth,'bob@example.test');assert.equal(web.get(cookie),null);assert.equal(f.auth.identity()?.userId,'bob');web.close();f.auth.suspend();
+ await f.auth.logout();assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent(), { message: "REPLICA_ACCOUNT_MISMATCH" });f.setUser('bob');await login(f.auth,'bob@example.test');assert.equal(web.get(cookie),null);assert.equal(f.auth.identity()?.userId,'bob');web.close();f.auth.suspend();
 });
 test('V2U-04 entry nonce is local, canceled before reuse, and never a remote code/token',async()=>{
- const f=fixture();const url=new URL(await f.auth.begin(config.productOrigin+'/account/callback'));assert.equal(url.origin,config.productOrigin);assert.equal(url.pathname,'/');assert.equal(url.searchParams.get('accountLogin'),f.auth.callbackState());assert.throws(()=>f.auth.cancel('forged'));f.auth.cancelLogin();assert.equal(f.auth.loginPending(),false);f.auth.suspend();
+ const f=fixture();const url=new URL(await f.auth.begin(config.productOrigin+'/account/callback'));assert.equal(url.origin,config.productOrigin);assert.equal(url.pathname,'/');assert.equal(url.searchParams.get('accountLogin'),f.auth.callbackState());assert.throws(()=>f.auth.cancel('forged'), { message: "INVALID_LOGIN_CALLBACK" });f.auth.cancelLogin();assert.equal(f.auth.loginPending(),false);f.auth.suspend();
 });
 
 // S-account-refresh (the user's choice, 2026-12-02): an account page session lasts as long as it is used. Each request that finds it
@@ -168,7 +168,7 @@ test('S-account-refresh an account session held by an open page connection does 
 test('WUA-30 signing in to the same user replaces the login lease and refuses old browser cookies',async()=>{
  const f=fixture(),web=new PersonalWebSessions();
  try{await login(f.auth);const lease=f.auth.accountLease(),cookie=web.cookie(web.adopt(f.auth),false);await login(f.auth);
- assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent());assert.equal(web.get(cookie),null);assert.equal(f.auth.identity()?.userId,'alice');
+ assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent(), { message: "REPLICA_ACCOUNT_MISMATCH" });assert.equal(web.get(cookie),null);assert.equal(f.auth.identity()?.userId,'alice');
  }finally{web.close();f.auth.suspend();}
 });
 
@@ -224,7 +224,7 @@ test('BLIND-10 C-11 a login Auth ended before its time (revoked, account gone) l
   f.revoke();
   assert.equal(await f.auth.currentIdentity(),null,'nobody is signed in on this computer any more');
   assert.equal(f.auth.expired(),false);assert.notEqual(f.auth.accountGeneration(),generation,'pages of the old login leave');
-  assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent());
+  assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent(), { message: "REPLICA_ACCOUNT_MISMATCH" });
   const restarted=new PersonalAuth(config,f.store,f.http,f.now);
   try{assert.equal(await restarted.currentIdentity(),null,'a restart does not bring the person back');}finally{restarted.suspend();}
   f.resume();await login(f.auth);
@@ -258,6 +258,6 @@ test('BLIND-10 C-11 after expiry a full sign-in by another account switches as b
   f.end();await f.auth.currentIdentity();f.resume();
   f.setUser('bob');await loginAs(f.auth,'bob@example.test',false);
   assert.equal(f.auth.identity()?.userId,'bob');assert.equal(f.auth.expired(),false);
-  assert.notEqual(f.auth.accountGeneration(),generation);assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent());
+  assert.notEqual(f.auth.accountGeneration(),generation);assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent(), { message: "REPLICA_ACCOUNT_MISMATCH" });
  }finally{f.auth.suspend();}
 });

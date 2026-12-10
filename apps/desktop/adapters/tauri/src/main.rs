@@ -35,7 +35,7 @@ mod web_service;
 
 #[cfg(target_os = "macos")]
 use native_language::ShelfNoticeCode;
-use native_language::{tr, NativeLanguage, NativeLanguageState, TrayStatusKind};
+use native_language::{text, words, NativeLanguage, NativeLanguageState, TrayStatusKind};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicU8, Ordering},
@@ -151,14 +151,9 @@ fn update_tray_menu(
 }
 
 fn set_tray_status(app: &tauri::AppHandle, title: &str, tooltip: &str) -> Result<(), String> {
-    let tray = app.tray_by_id("molis-work-status").ok_or_else(|| {
-        tr(
-            "找不到 Molis Work 菜单栏状态图标。",
-            "The Molis Work menu bar item isn’t available.",
-            "Molis Work のメニューバー項目が見つかりません。",
-        )
-        .to_string()
-    })?;
+    let tray = app
+        .tray_by_id("molis-work-status")
+        .ok_or_else(|| text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string())?;
     tray.set_title(Some(title))
         .map_err(|error| error.to_string())?;
     tray.set_tooltip(Some(tooltip))
@@ -493,21 +488,21 @@ fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
     let zoom_in = MenuItem::with_id(
         handle,
         "zoom_in",
-        tr("放大", "Zoom In", "拡大"),
+        text(words::APP_ZOOM_IN),
         true,
         Some("CmdOrCtrl+="),
     )?;
     let zoom_out = MenuItem::with_id(
         handle,
         "zoom_out",
-        tr("缩小", "Zoom Out", "縮小"),
+        text(words::APP_ZOOM_OUT),
         true,
         Some("CmdOrCtrl+-"),
     )?;
     let actual = MenuItem::with_id(
         handle,
         "zoom_reset",
-        tr("实际大小", "Actual Size", "実際のサイズ"),
+        text(words::APP_ACTUAL_SIZE),
         true,
         Some("CmdOrCtrl+0"),
     )?;
@@ -528,7 +523,7 @@ fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
         )?,
         None => menu.append(&Submenu::with_items(
             handle,
-            tr("显示", "View", "表示"),
+            text(words::APP_VIEW),
             true,
             &[&actual, &zoom_in, &zoom_out],
         )?)?,
@@ -770,12 +765,7 @@ fn native_set_locale(
     projection: NativeLanguage,
 ) -> Result<(), String> {
     if !native_language_source(window.label(), window.url().ok().as_ref()) {
-        return Err(tr(
-            "界面语言来源无效。",
-            "Invalid interface language source.",
-            "表示言語の送信元が無効です。",
-        )
-        .into());
+        return Err(text(words::APP_INVALID_INTERFACE_LANGUAGE_SOURCE).into());
     }
     let mut language = state.locale.lock().map_err(|error| error.to_string())?;
     let status_kind = state.current_status();
@@ -871,26 +861,15 @@ async fn platform_choose_file(app: tauri::AppHandle) -> Result<Option<ShelfFound
         };
         let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
         let molis_home = web_service::molis_work_home();
-        let (real, found) = found_file(&chosen, &molis_home, &home).ok_or_else(|| {
-            tr(
-                "这份文件不能从这里添加。",
-                "This file can’t be added from here.",
-                "このファイルはここから追加できません。",
-            )
-            .to_string()
-        })?;
+        let (real, found) = found_file(&chosen, &molis_home, &home)
+            .ok_or_else(|| text(words::APP_FILE_CANT_ADDED_FROM_HERE).to_string())?;
         selected_file::admit_search_results(&[real]);
         Ok(Some(found))
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
-        Err(tr(
-            "当前系统暂不支持选择文件。",
-            "Choosing a file isn’t supported on this platform yet.",
-            "このプラットフォームではファイルの選択にまだ対応していません。",
-        )
-        .into())
+        Err(text(words::APP_CHOOSING_FILE_ISNT_SUPPORTED_ON).into())
     }
 }
 
@@ -917,24 +896,12 @@ async fn choose_file_on_main_thread(app: &tauri::AppHandle) -> Result<Option<Pat
         });
         let _ = sender.send(chosen);
     })
-    .map_err(|_| {
-        tr(
-            "暂时打不开系统文件选择器，请再试一次。",
-            "Couldn’t open the file chooser right now. Please try again.",
-            "ファイル選択ダイアログを開けませんでした。もう一度お試しください。",
-        )
-        .to_string()
-    })?;
+    .map_err(|_| text(words::APP_COULDNT_OPEN_FILE_CHOOSER_RIGHT).to_string())?;
     tauri::async_runtime::spawn_blocking(move || receiver.recv().ok().flatten())
         .await
         .map_err(|error| {
             eprintln!("platform_choose_file join error: {error}");
-            tr(
-                "文件选择没能完成，请再试一次。",
-                "Choosing a file didn’t finish. Please try again.",
-                "ファイルの選択を完了できませんでした。もう一度お試しください。",
-            )
-            .to_string()
+            text(words::APP_CHOOSING_FILE_DIDNT_FINISH_PLEASE).to_string()
         })
 }
 
@@ -946,12 +913,7 @@ async fn shelf_find_files(query: String) -> Result<Vec<ShelfFoundFile>, String> 
         .await
         .map_err(|error| {
             eprintln!("shelf_find_files join error: {error}");
-            tr(
-                "文件搜索没能完成，请稍后再试。",
-                "File search couldn’t finish. Please try again.",
-                "ファイル検索を完了できませんでした。もう一度お試しください。",
-            )
-            .to_string()
+            text(words::APP_FILE_SEARCH_COULDNT_FINISH_PLEASE).to_string()
         })
 }
 
@@ -1020,46 +982,26 @@ async fn files_open(endpoint: String, page_id: String, paths: Vec<String>) -> Re
         .await
         .map_err(|error| {
             eprintln!("files_open join error: {error}");
-            tr(
-                "没能打开这份文件，请稍后再试。",
-                "Couldn’t open this file. Please try again.",
-                "このファイルを開けませんでした。もう一度お試しください。",
-            )
-            .to_string()
+            text(words::APP_COULDNT_OPEN_FILE_PLEASE_TRY).to_string()
         })?
 }
 
 fn files_open_blocking(endpoint: &str, page_id: &str, paths: &[String]) -> Result<(), String> {
     let files = page_files::plugin_page_files(endpoint, page_id, paths)?;
     let [path] = files.as_slice() else {
-        return Err(tr(
-            "请选择一份文件。",
-            "Select one file to open.",
-            "開くファイルを 1 つ選択してください。",
-        )
-        .into());
+        return Err(text(words::APP_SELECT_ONE_FILE_OPEN).into());
     };
     let status = std::process::Command::new("/usr/bin/open")
         .arg(path)
         .status()
         .map_err(|error| {
             eprintln!("files_open spawn error: {error}");
-            tr(
-                "没能打开这份文件，请稍后再试。",
-                "Couldn’t open this file. Please try again.",
-                "このファイルを開けませんでした。もう一度お試しください。",
-            )
-            .to_string()
+            text(words::APP_COULDNT_OPEN_FILE_PLEASE_TRY).to_string()
         })?;
     if status.success() {
         Ok(())
     } else {
-        Err(tr(
-            "系统没能打开这份文件。",
-            "Your system couldn’t open this file.",
-            "システムでこのファイルを開けませんでした。",
-        )
-        .into())
+        Err(text(words::APP_SYSTEM_COULDNT_OPEN_FILE).into())
     }
 }
 
@@ -1077,11 +1019,11 @@ fn shelf_setup_status() -> ShelfSetupStatus {
     let accessibility = shelf_hotkeys_macos::accessibility_trusted();
     #[cfg(not(target_os = "macos"))]
     let accessibility = false;
-    let browsers = ["Safari", "Google Chrome", "Microsoft Edge"]
-        .into_iter()
-        .filter(|name| std::path::Path::new(&format!("/Applications/{name}.app")).exists())
-        .map(|name| name.to_string())
-        .collect();
+    let mut app_dirs = vec![std::path::PathBuf::from("/Applications")];
+    if let Ok(home) = std::env::var("HOME") {
+        app_dirs.push(std::path::PathBuf::from(home).join("Applications"));
+    }
+    let browsers = shelf_hotkeys::installed_browsers(&app_dirs);
     #[cfg(target_os = "macos")]
     let clipboard_readable = clipboard_watch_macos::clipboard_readable();
     #[cfg(not(target_os = "macos"))]
@@ -1099,12 +1041,7 @@ async fn files_copy(endpoint: String, page_id: String, paths: Vec<String>) -> Re
         .await
         .map_err(|error| {
             eprintln!("files_copy join error: {error}");
-            tr(
-                "没能复制文件，请稍后再试。",
-                "Couldn’t copy the file. Please try again.",
-                "ファイルをコピーできませんでした。もう一度お試しください。",
-            )
-            .to_string()
+            text(words::APP_COULDNT_COPY_FILE_PLEASE_TRY).to_string()
         })?
 }
 
@@ -1117,12 +1054,7 @@ fn files_copy_blocking(endpoint: &str, page_id: &str, paths: &[String]) -> Resul
     #[cfg(not(target_os = "macos"))]
     {
         let _ = files;
-        Err(tr(
-            "当前系统暂不支持复制文件。",
-            "Copying files isn’t supported on this platform yet.",
-            "このプラットフォームではファイルのコピーにまだ対応していません。",
-        )
-        .into())
+        Err(text(words::APP_COPYING_FILES_ISNT_SUPPORTED_ON).into())
     }
 }
 
@@ -1144,24 +1076,14 @@ async fn files_drag_out(
             #[cfg(not(target_os = "macos"))]
             {
                 let _ = (&app, files, item_ids);
-                Err(tr(
-                    "当前系统暂不支持拖出文件。",
-                    "Dragging files out isn’t supported on this platform yet.",
-                    "このプラットフォームではファイルのドラッグアウトにまだ対応していません。",
-                )
-                .into())
+                Err(text(words::APP_DRAGGING_FILES_OUT_ISNT_SUPPORTED).into())
             }
         })
     })
     .await
     .map_err(|error| {
         eprintln!("files_drag_out join error: {error}");
-        tr(
-            "拖出文件没能完成，请稍后再试。",
-            "Couldn’t drag the file out. Please try again.",
-            "ファイルのドラッグを完了できませんでした。もう一度お試しください。",
-        )
-        .to_string()
+        text(words::APP_COULDNT_DRAG_FILE_OUT_PLEASE).to_string()
     })?
 }
 
@@ -1221,12 +1143,7 @@ fn apply_shelf_chords(
     #[cfg(not(target_os = "macos"))]
     {
         if !toggle.has_modifier() || !capture.has_modifier() || !files.has_modifier() {
-            return Err(tr(
-                "全局快捷键需要包含 ⌃、⌥、⇧ 或 ⌘。",
-                "Global shortcuts must include ⌃, ⌥, ⇧, or ⌘.",
-                "グローバルショートカットには ⌃、⌥、⇧、または ⌘ を含めてください。",
-            )
-            .into());
+            return Err(text(words::APP_GLOBAL_SHORTCUTS_MUST_INCLUDE_OR).into());
         }
         shelf_hotkeys::adopt_chords(toggle, capture, files);
         shelf_hotkeys::set_availability(shelf_hotkeys::HotKeyAvailability {
@@ -1426,11 +1343,7 @@ fn main() {
         invoke.message.webview_ref().url().ok().as_ref(),
       );
       if !caller_ok {
-        invoke.resolver.reject(tr(
-          "当前页面没有权限执行这项操作。",
-          "This page isn’t allowed to perform this action.",
-          "このページではこの操作を実行できません。",
-        ));
+        invoke.resolver.reject(text(words::APP_PAGE_ISNT_ALLOWED_PERFORM_ACTION));
         return true;
       }
       let verified = match ipc_auth_tier(command) {
@@ -1438,11 +1351,7 @@ fn main() {
         IpcAuthTier::HighRisk => web_healthy(),
       };
       if !verified {
-        invoke.resolver.reject(tr(
-          "本地服务身份校验未通过，请稍后重试。",
-          "Couldn’t verify the local service. Please try again.",
-          "ローカルサービスを確認できませんでした。もう一度お試しください。",
-        ));
+        invoke.resolver.reject(text(words::APP_COULDNT_VERIFY_LOCAL_SERVICE_PLEASE));
         return true;
       }
       let handle: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![

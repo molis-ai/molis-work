@@ -99,10 +99,11 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
         const unsaved = kept ? globalThis.t.text("workbench.settings-models.nothing-was-saved-current-setup-keeps-working") : globalThis.t.text("workbench.settings-models.not-saved-yet-what-typed-still-here");
         if (error?.code === 'model_provider.key_rejected') {
           progress(0, 'failed');
-          // A saved provider is replacing its key only when a new one was typed or another connection chosen; otherwise the key
-          // refused is the one it uses now, and "the old one keeps working" would be untrue.
+          // A saved provider is replacing its key only when a new one was typed or another saved connection chosen; otherwise the
+          // key refused is the one it uses now, and "the old one keeps working" would be untrue. "Use a new key" with the field left
+          // empty chooses no connection (an empty value), so it sends nothing new.
           const select = find('[data-model-connection]'), typed = find('[data-model-key-field]:not([hidden]) [data-model-api-key]')?.value.trim();
-          const replacing = !kept || Boolean(typed) || Boolean(select && select.value !== (select.querySelector('option[selected]') ?? select.options[0])?.value);
+          const replacing = !kept || Boolean(typed) || Boolean(select?.value && select.value !== (select.querySelector('option[selected]') ?? select.options[0])?.value);
           const control = keyControl(), note = document.createElement('p');
           note.className = 'mw-field__error'; note.setAttribute('role', 'alert'); note.dataset.modelKeyError = '';
           note.textContent = !kept ? globalThis.t.text("workbench.settings-models.name-refused-key-may-have-expired-been-copied", { name })

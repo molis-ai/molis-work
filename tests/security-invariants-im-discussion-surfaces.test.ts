@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
 import { openServerDatabase } from "@molis-ai/molis-work-module-local-collab";
-import type { ImMessage, ImMessagePage, ImRoom, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImMessage, ImMessagePage, ImRoom, ImSearchPage, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -79,8 +79,8 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const history = await json<ImMessagePage>(await get(messages + "?limit=2", guest.cookie));
   assert.equal(history.has_more, true);
   assert.equal(JSON.stringify(history).includes(subjects[0]!.id), false);
-  const search = await json<ImMessagePage>(await get(base + "/search?q=ordered", guest.cookie));
-  assert.equal(search.messages[0]?.id, duplicate.message.id);
+  const search = await json<ImSearchPage>(await get(base + "/search?q=ordered", guest.cookie));
+  assert.equal(search.items[0]?.id, duplicate.message.id);
   assert.equal(JSON.stringify(search).includes(subjects[4]!.id), false);
 
   const ask = { views: [{ message_id: message.id, part: "message" }, { message_id: quote.message.id, part: "quote", expanded: true },

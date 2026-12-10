@@ -87,7 +87,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
       assert.deepEqual(await outcome(client.invoke(trusted, goalsActions.treeSubmit, { ...input, ...identity } as never)), plainSubmit, JSON.stringify(identity));
     }
     assert.deepEqual(await bound.invoke(goalsActions.treeRead, { proposal_id: old.proposal.proposal_id }).then(read => read.proposals.map(item => item.proposal_id)), [old.proposal.proposal_id]);
-    await assert.rejects(bound.invoke(goalsActions.treeSubmit, { ...input, summary: "Changed request" }));
+    await assert.rejects(bound.invoke(goalsActions.treeSubmit, { ...input, summary: "Changed request" }), { code: "goals.request.idempotency_key_reused" });
     const proposal_id = old.proposal.proposal_id;
     const check = { proposal_id, idempotency_key: "check" };
     const checked = await bound.invoke(goalsActions.treeCheck, check);

@@ -21,6 +21,7 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // S-50 (PG-009, specs/coding-migration C5; batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(b)): a
@@ -233,10 +234,10 @@ test("S-50 PG-009 a review whose installation stopped while it was asked, or sto
     await host.runtime.start(holder);
     await assert.rejects(respond(first.review_id, "approve"), WITHDRAWN);
     await assert.rejects(respond(first.review_id, "reject"), WITHDRAWN);
-    // The grant taken back: the person stops the plugin, withdraws review:holder-op and starts it again.
+    // The grant taken back: the person stops the plugin, switches review:holder-op off in the permission service and starts it again.
     const second = await ask("operation-withdrawn");
     await host.runtime.stop(holder, { preserve_enabled: true });
-    host.runtime.grant(holder, ["holder:ask"]);
+    await setServiceSwitch(host.permissions, pluginId("holder"), host.projectId, "review:holder-op", false);
     await host.runtime.start(holder);
     await assert.rejects(respond(second.review_id, "approve"), WITHDRAWN);
     await assert.rejects(ask("operation-after-withdrawal"), refused);
@@ -604,7 +605,7 @@ test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not decl
     assert.deepEqual(executed, []);
     // Declared, and the grant taken back: refused when asked, and the waiting review can no longer be approved.
     await host.runtime.stop(holder, { preserve_enabled: true });
-    host.runtime.grant(holder, ["asker:ask"]);
+    await setServiceSwitch(host.permissions, pluginId("asker"), host.projectId, "review:asker-op", false);
     await host.runtime.start(holder);
     await assert.rejects(host.asPerson(own.ask, { kind: "asker-op", operation_id: "operation-ungranted" }, ["asker:ask"]), refused);
     // The stop already withdrew the waiting review (batch 113 P1, C-09), so approving it is refused as decided.

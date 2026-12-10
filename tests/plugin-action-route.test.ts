@@ -59,7 +59,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
     const old = contexts[0]!.services!.actions!;
     const backend = { capability_id: "unknown.backend", operation: "query" as const };
     assert.equal(old.availability(backend).available, true);
-    await assert.rejects(old.invoke({ ...action, capability_id: "foreign.action" }, { value: 1 }));
+    await assert.rejects(old.invoke({ ...action, capability_id: "foreign.action" }, { value: 1 }), { code: "actions.dependency_missing" });
     assert.equal(calls, 1);
     await runtime.reportCrash(installed.install_id);
     await runtime.recover(installed.install_id);
@@ -77,7 +77,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
     assert.equal(calls, 2);
     await runtime.stop(installed.install_id);
     failStart = true;
-    await assert.rejects(runtime.start(installed.install_id));
+    await assert.rejects(runtime.start(installed.install_id), { code: "plugin.executor_failed" });
     const failedClient = contexts.at(-1)!.services!.actions!;
     failStart = false;
     await runtime.recover(installed.install_id);

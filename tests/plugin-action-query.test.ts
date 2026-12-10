@@ -5,6 +5,7 @@ import { PAGES_PLUGIN_ID, pagesActions as pagesPluginActions, pagesContentAction
 import { openTestHome } from "./fixtures/test-home.js";
 import { queryProbe } from "./fixtures/action-query.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 
 // W1-f: an allow-list entry without a provider admits only platform providers, so every plugin ref here names its plugin.
 const pinPages = <T extends object>(actions: T) =>
@@ -96,7 +97,8 @@ test("AQD-02/AQD-07 no action scope, a finished inherited scope, and a different
   release.resolve(); await assert.rejects(late!, { code: "actions.expired" });
 });
 
-for (const mutation of ["source-stop", "source-grant", "target-replace", "parent-revoke", "cancel"] as const) {
+for (const [mutation, expected] of [["source-stop", { code: "actions.plugin_unavailable" }], ["source-grant", { code: "actions.plugin_unavailable" }],
+  ["target-replace", { code: "actions.provider_changed" }], ["parent-revoke", { code: "actions.forbidden" }], ["cancel", { name: "AbortError" }]] as const) {
   test(`AQD-02 ${mutation} while query waits prevents result delivery`, async t => {
     const s = await setup(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     const target: ActionDefinition = { capability_id: "query.target", operation: "query", action: { title: "Held query", description: "Read while authority changes", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } } };
@@ -105,11 +107,12 @@ for (const mutation of ["source-stop", "source-grant", "target-replace", "parent
     let remove = s.host.actionRegistry(s.project.reference).registerProvider(registration), active = true;
     const abort = new AbortController();
     const pending = s.read({ ...s.caller, signal: abort.signal, assert_authority_current: () => { if (!active) throw new ActionError("actions.forbidden", "Origin revoked"); } });
-    const rejected = assert.rejects(pending);
+    const rejected = assert.rejects(pending, expected);
     try {
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed query wait"); })]);
       if (mutation === "source-stop") await s.platform.runtime.stop(s.install.install_id);
-      if (mutation === "source-grant") { await s.platform.runtime.stop(s.install.install_id); s.platform.runtime.grant(s.install.install_id, ["storage:private"]); }
+      if (mutation === "source-grant") { await s.platform.runtime.stop(s.install.install_id);
+        await switchServicesTo(s.host.permissions!.service, s.probe.id, s.project.project_id, s.install.grants, ["storage:private"]); }
       if (mutation === "target-replace") { remove(); remove = s.host.actionRegistry(s.project.reference).registerProvider(registration); }
       if (mutation === "parent-revoke") active = false;
       if (mutation === "cancel") abort.abort();
@@ -127,7 +130,7 @@ for (const target of ["query.command", "query.missing", "provider", "schema"] as
   if (target === "provider") s.probe.target.current = { ...pagesContentActions.read, provider_id: "wrong" };
   else if (target === "schema") s.probe.target.current = { ...pagesContentActions.read, action: { ...pagesContentActions.read.action, input_schema: {} } } as typeof pagesContentActions.read;
   else s.probe.target.current = { ...command, capability_id: target, operation: "query" } as typeof s.probe.target.current;
-  if (target === "schema") await assert.rejects(s.client.invoke(s.caller, s.probe.action, {})); else await assert.rejects(s.read());
+  if (target === "schema") await assert.rejects(s.client.invoke(s.caller, s.probe.action, {}), { code: "actions.input_invalid" }); else await assert.rejects(s.read(), { code: "actions.dependency_missing" });
   assert.equal(commands, 0); assert.equal(s.probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
 });
 

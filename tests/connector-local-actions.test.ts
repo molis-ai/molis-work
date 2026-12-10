@@ -28,7 +28,7 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
   const manage = `/api/settings/connectors/connections/${result.connectionId}/manage`;
   await home.web.post(manage, { action: "disable" });
   const ref = { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}` };
-  await assert.rejects(actions.invoke(caller, ref, { note: "must not write" }));
+  await assert.rejects(actions.invoke(caller, ref, { note: "must not write" }), { code: "actions.connection_unavailable" });
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 1);
   await home.web.post(manage, { action: "enable" });
   await actions.invoke(caller, ref, { note: "after re-enabling" });
@@ -36,7 +36,7 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
     [{ note: "through the common directory" }, { note: "after re-enabling" }]);
   await home.web.post(manage, { action: "remove" });
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
-  await assert.rejects(actions.invoke(caller, ref, { note: "removed connection must not write" }));
+  await assert.rejects(actions.invoke(caller, ref, { note: "removed connection must not write" }), { code: "actions.connection_unavailable" });
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 2);
 });
 test("S-36 ASC-08 ASC-14: only the protected local form supplies environment values and cannot substitute a prepared launch", async t => {
@@ -47,8 +47,8 @@ test("S-36 ASC-08 ASC-14: only the protected local form supplies environment val
   const body = { setup_id: prepared.authorization_id, environment: { SERVICE_KEY: "fixture-page-only" } };
   const refused = await fetch(home.origin + "/api/settings/connectors/methods/local/connect", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   assert.equal(refused.status, 403);
-  await assert.rejects(home.web.post("/api/settings/connectors/methods/local/connect", { ...body, executable: "/other/program" }));
-  await assert.rejects(home.web.post("/api/settings/connectors/methods/local/connect", { ...body, environment: { SERVICE_KEY: "fixture-page-only", NODE_OPTIONS: "--inspect" } }));
+  await assert.rejects(home.web.post("/api/settings/connectors/methods/local/connect", { ...body, executable: "/other/program" }), { code: "connector.mcp.configuration" });
+  await assert.rejects(home.web.post("/api/settings/connectors/methods/local/connect", { ...body, environment: { SERVICE_KEY: "fixture-page-only", NODE_OPTIONS: "--inspect" } }), { code: "connector.mcp.configuration" });
   const result = await home.web.post<{ status: string; connectionId: string }>("/api/settings/connectors/methods/local/connect", body);
   assert.equal(result.status, "connected");
   const status = await actions.invoke(caller, connectorManagementActions.authorization, { authorization_id: prepared.authorization_id });

@@ -46,6 +46,8 @@ export const gmailIntegrationManifest = {
     summary: { key: "gmail.connection.summary" },
     auth_kind: "oauth",
     categories: ["email"],
+    // What its account brings in is filed as organization work (work events of Feed and Inbox).
+    account_scope: "organization",
     card: { purpose: { key: "gmail.connection.purpose" }, provider: "Google" },
     auth: { methods: [{
       kind: "oauth", grant: "authorization_code", authorize_url: "https://accounts.google.com/o/oauth2/v2/auth",

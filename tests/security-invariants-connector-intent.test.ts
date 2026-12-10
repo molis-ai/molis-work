@@ -37,7 +37,7 @@ test("S-37 Decision 70 / SLIM-04: protected token submission activates immediate
   await home.close(); await home.host.close();
   const host = new MolisWorkLocalHost({ homeDirectory: home.home }), server = { ...await serveTestHost(null, { home: home.home, host }), host };
   try {
-    await assert.rejects(saveToken(server, prepared.authorization_id));
+    await assert.rejects(saveToken(server, prepared.authorization_id), { code: "connector.connection.invalid" });
     assert.equal((await read(server, prepared.authorization_id)).status, "connected");
     assert.equal(withConnectorConnections(home.home, store => store.list()).length, 1);
   } finally { await server.close(); await host.close(); }
@@ -73,7 +73,7 @@ test("S-37 Decision 70: OAuth completion activates immediately on valid loopback
   assert.equal((await read(home, prepared.authorization_id)).status, "connected");
   assert.equal(withConnectorConnections(home.home, store => store.resolveToken(result.connection.connection_id, "asana")), "fixture-oauth-direct");
   assert.equal(secret(home.home, prepared.authorization_id), null);
-  await assert.rejects(home.web.post("/api/settings/connectors/methods/oauth/complete", callback));
+  await assert.rejects(home.web.post("/api/settings/connectors/methods/oauth/complete", callback), { name: "LocalHostHttpError" });
 });
 
 /** The provider sending the person back: the redirect address names the host the person's browser arrives at (Notion's is `localhost`), the socket is the test Host's. */
@@ -104,7 +104,7 @@ test("S-37: malformed credentials are rejected before any completion or existing
   const home = await openTestHome(t);
   for (const token of ["tiny", "fixture\nsecret", "x".repeat(16_385)]) {
     const request = await prepare(home);
-    await assert.rejects(home.web.post("/api/settings/connectors/connections", { service_id: "model-api", display_name: "Intent account", token, setup_id: request.authorization_id }));
+    await assert.rejects(home.web.post("/api/settings/connectors/connections", { service_id: "model-api", display_name: "Intent account", token, setup_id: request.authorization_id }), { code: "connector.connection.invalid" });
     assert.equal(secret(home.home, request.authorization_id), null);
     assert.equal((await read(home, request.authorization_id)).status, "prepared");
     assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);

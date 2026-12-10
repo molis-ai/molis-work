@@ -3,7 +3,7 @@
 //!
 //! Each value is read on its own and a missing or unreadable one is its default; a write changes
 //! only its own key and keeps every other one, so no format number gates the file (BLIND-08).
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -78,14 +78,7 @@ pub(crate) fn write_key(home: &Path, key: &str, value: serde_json::Value) -> Res
     let _turn = WRITING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let save_err = || {
-        tr(
-            "没能保存这项设置，请稍后再试。",
-            "Couldn’t save this setting. Please try again.",
-            "この設定を保存できませんでした。もう一度お試しください。",
-        )
-        .to_string()
-    };
+    let save_err = || text(words::SERVICE_COULDNT_SAVE_SETTING_PLEASE_TRY).to_string();
     let mut object = read_object(home);
     object.insert(key.to_string(), value);
     let directory = home.join("config");

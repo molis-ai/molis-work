@@ -43,7 +43,7 @@
     "@molis-ai/molis-work-plugin-sdk": "workspace:*",
     "micromark": "^4.0.2",
     "micromark-extension-gfm": "^3.0.0",
-    "sanitize-html": "^2.17.7"
+    "sanitize-html": "^2.18.2"
   },
   "molis-work": {
     "maturity": "slice",
@@ -59,7 +59,7 @@
     "extraDependencies": {
       "micromark": "^4.0.2",
       "micromark-extension-gfm": "^3.0.0",
-      "sanitize-html": "^2.17.7"
+      "sanitize-html": "^2.18.2"
     }
   },
   "devDependencies": {

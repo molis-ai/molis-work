@@ -69,7 +69,7 @@ async function listRuntimeProjects(ports: McpRuntimeContextPorts, callContext: M
 function refuseIdentity(ports: McpRuntimeContextPorts, arguments_: Record<string, unknown>): void {
   const named = IDENTITY_FIELDS.filter(field => Object.hasOwn(arguments_, field));
   if (named.length) {
-    throw ports.createError("mcp.unexpected_field", `不能使用未许可字段：${named.join("、")}。操作者由宿主从 MCP 客户端与当前 Session 取得，参数里不要带身份`, { fields: named });
+    throw ports.createError("mcp.unexpected_field", `Fields not allowed: ${named.join(", ")}. The host takes the operator from the MCP client and the current Session; do not pass identity in the arguments.`, { fields: named });
   }
 }
 

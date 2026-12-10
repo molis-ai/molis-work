@@ -1,6 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包：official main cd6db35d22（2026-12-06，第 113 批第三次换包：放开记忆草稿 16 条 / 1000 字 / 引用 200 字硬上限）
+## 当前包 · 官方 main `8f9ce64957`（2026-12-09，Wave 1 复查修复）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,829,226 字节**，SHA-256 为 `98bd042ecd1a6371d4bb022b64c02d6d5ffa460a33d0950f7548b3571bb320f9`。源码取自官方 main 提交 `8f9ce6495785f32ce271c0bea2abaf8881489911`，树为 `f98b47e96f810654608262b0b0ffd79886f3f4bc`。从 #240 到此提交依次包含文档整理 #241、Wave 1 加固 #242、授权、对账和取消修复 #244。[#241](https://github.com/molis-ai/molis-prologue/pull/241) · [#242](https://github.com/molis-ai/molis-prologue/pull/242) · [#244](https://github.com/molis-ai/molis-prologue/pull/244)
+
+Work 分别从模型配置与 MCP 连接器解析账号，并按用途和原引用缓存 SDK 句柄。消费验收覆盖模型调用、MCP Bearer 重启、OAuth 刷新和撤权。#244 新建的加密会话索引可以跨进程重开。#240 所写的旧加密索引在 #244 上会报 `STORAGE_ENCRYPTION_UNAVAILABLE`，原记录仍可由 #240 打开。
+
+用上游锁定的 Node 24.14.0 和 pnpm 11.9.0 在两份干净源码中分别离线构建，两个包字节一致。Work 使用 Node 24.15.0 和 pnpm 11.9.0 消费。来源表累计记录 176 个 Prologue 提交，旧 #240 包按 Git blob `2b1c953f1d8d643b1eb74316f62052b3d425fd18` 可找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：official main cd6db35d22（2026-12-06，第 113 批第三次换包：放开记忆草稿 16 条 / 1000 字 / 引用 200 字硬上限）
 
 运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,803,522 字节**，SHA-256 `5d8aad9c32078f2fbfe62327cdfc827f684d2d7898fce73cf1d18ee8072f1464`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `cd6db35d22e23e2c3635c0e83c260aa2128d5e9d`（[Prologue #240](https://github.com/molis-ai/molis-prologue/pull/240)，树 `5dc2a6b310aa061a1ff84162136f7cbfaac4a0be`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。用户 2026-12-06 确认放开上游记忆上限并换包至合入后的官方 main 提交 `cd6db35d22`。
 

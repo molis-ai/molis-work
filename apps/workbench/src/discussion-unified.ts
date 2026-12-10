@@ -407,11 +407,8 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
   const stackRoot = document.querySelector("[data-work-stack]");
   if (stackRoot) new MutationObserver(syncPrimaryYield).observe(stackRoot, { childList: true, subtree: true, attributes: true });
 
-  const formatTime = (iso) => {
-    if (!iso) return "";
-    try { return globalThis.format?.date ? globalThis.format.date(iso, "time") : String(iso).slice(11, 16); }
-    catch { return String(iso).slice(11, 16); }
-  };
+  // In the person's language and zone; a time that does not read shows as it was written (format.date never throws for one).
+  const formatTime = (iso) => iso ? globalThis.format.date(String(iso), "time") : "";
 
   const bridges = new Map();
   const bridgeFor = (container) => {
@@ -885,23 +882,39 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
         clearTimeout(timer);
         const q = searchInput.value.trim();
         if (!q || !state.room) { searchResults.hidden = true; searchResults.replaceChildren(); return; }
+        const showError = (error) => {
+          const errRow = el("div", "mw-disc-search-error", errorText(error));
+          errRow.setAttribute("role", "alert");
+          searchResults.replaceChildren(errRow);
+          searchResults.hidden = false;
+        };
+        // Twelve hits at a time; a further page is one click away rather than silently left out.
+        const searchPage = async (cursor) => {
+          const res = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/search?q=" + encodeURIComponent(q) + "&page_size=12"
+            + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+          const rows = (res?.items || []).map((m) => {
+            const b = el("button", "mw-disc-topic-item", (m.author?.display_name || "") + ": " + (m.body || "").slice(0, 60));
+            b.type = "button";
+            b.addEventListener("click", () => { void selectTarget(m.thread_id || ""); searchResults.hidden = true; });
+            return b;
+          });
+          if (res?.next_cursor) {
+            const more = el("button", "mw-disc-topic-item", say("search-more"));
+            more.type = "button";
+            more.addEventListener("click", () => {
+              more.disabled = true;
+              searchPage(res.next_cursor).then((next) => more.replaceWith(...next), showError);
+            });
+            rows.push(more);
+          }
+          return rows;
+        };
         timer = setTimeout(async () => {
           try {
-            const res = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/search?q=" + encodeURIComponent(q));
-            const hits = res?.messages || [];
-            searchResults.replaceChildren(...(hits.length ? hits.slice(0, 12).map((m) => {
-              const b = el("button", "mw-disc-topic-item", (m.author?.display_name || "") + ": " + (m.body || "").slice(0, 60));
-              b.type = "button";
-              b.addEventListener("click", () => { void selectTarget(m.thread_id || ""); searchResults.hidden = true; });
-              return b;
-            }) : [el("p", "mw-disc-empty", say("search-empty"))]));
+            const rows = await searchPage(null);
+            searchResults.replaceChildren(...(rows.length ? rows : [el("p", "mw-disc-empty", say("search-empty"))]));
             searchResults.hidden = false;
-          } catch (error) {
-            const errRow = el("div", "mw-disc-search-error", errorText(error));
-            errRow.setAttribute("role", "alert");
-            searchResults.replaceChildren(errRow);
-            searchResults.hidden = false;
-          }
+          } catch (error) { showError(error); }
         }, 220);
       });
     }

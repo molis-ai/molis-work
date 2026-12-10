@@ -72,7 +72,7 @@ test('S-140 PCSYNC-01 tampered, foreign, library-shaped and incomplete process b
   ];
   for (const mutate of corrupt) {
     const value = structuredClone(snapshot); mutate(value);
-    assert.throws(() => b.replication.apply(value)); assert.equal(b.replication.read('coding-plan:session:1'), null);
+    assert.throws(() => b.replication.apply(value), { code: "artifacts.sync_invalid" }); assert.equal(b.replication.read('coding-plan:session:1'), null);
   }
   b.replication.apply(snapshot);
   const before = b.replication.read('coding-plan:session:1');

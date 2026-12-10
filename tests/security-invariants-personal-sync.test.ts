@@ -229,6 +229,36 @@ for(const usedBytes of [0,100000000])test('PCSYNC-10 coordinator pauses positive
   assert.equal(uploads,usedBytes===0?1:0,'full accounts avoid positive body transfer; stale preflight is rejected atomically by the server');
 });
 
+test('PCSYNC-10 one item above the cloud single-item bound is parked with a readable reason while the rest of the queue syncs',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'sync-item-too-large-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
+  const selection={plugin_uuid:'58428a6b-851a-40e2-93d3-8aae2772b3fd',collection_id:'records'};
+  const queue=new Map([['big',{operationId:'op-big',key:'big',base:0,value:{text:'large'}}],['small',{operationId:'op-small',key:'small',base:0,value:{text:'fits'}}]]);
+  const acknowledged:string[]=[];let revision=0;
+  const service=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[{selection,title:'Content',refresh:async()=>{},prepare:async()=>{},withReplica:run=>run({
+    next:options=>options?.deletionsOnly?null:[...queue.values()].find(item=>!options?.excludeKeys?.includes(item.key))??null,cursor:()=>0,
+    receive(){throw new Error('no incoming events expected');},acknowledge(key:string){acknowledged.push(key);queue.delete(key);},
+    counts:()=>({pending:queue.size,conflicts:0}),conflicts:()=>[],resolve(){throw new Error('no conflict');}})}],fetch:async(input,init)=>{
+    const route=new URL(String(input)).pathname;
+    if(route==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},0);
+    if(route==='/v1/policy')return Response.json({spaceId:space.spaceId,revision:1,selections:[selection]});
+    if(route==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
+    if(init?.method==='POST'){
+      const body=String(init.body);
+      if(body.includes('op-big'))return Response.json({error:'ITEM_TOO_LARGE'},{status:413});
+      const receipt={accepted:true,revision:++revision};
+      return body.trimStart().startsWith('{"changes"')?Response.json({receipts:[receipt]}):Response.json(receipt);
+    }
+    return Response.json({events:[],more:false});
+  }});t.after(()=>service.close());
+  await service.run();
+  assert.deepEqual(acknowledged,['small'],'the item that fits still syncs');
+  const [collection]=service.status().collections;
+  assert.equal(collection.pending,1,'the oversized item stays local');
+  assert.deepEqual(collection.failures.map(failure=>[failure.key,failure.direction]),[['big','upload']]);
+  assert.doesNotMatch(JSON.stringify(service.status()),/ITEM_TOO_LARGE/,'the person sees a reason, not the raw server code');
+});
+
 for (const outcome of ['accepted', 'still unauthorized', 'refresh failed'] as const) {
   test('T3 a 401 rechecks one credential and bounds replay when ' + outcome, async t => {
     const home = mkdtempSync(join(tmpdir(), 'sync-401-'));
@@ -409,6 +439,26 @@ m_source_sync_test('S-131 PCSYNC-14/17 Sources restores retirement without reviv
  m_source_sync_assert.throws(()=>replicaTransaction(b.port,()=>{b.section.write(valid);}), { code: "ERR_SQLITE_ERROR", errcode: 1299 });m_source_sync_assert.deepEqual(b.owner.query.get('project','source'),original);
  const at='2026-10-18T01:00:00.000Z';a.owner.commands.retire('project','source','retain_history',at);const retired=b.section.validate(a.section.read());replicaTransaction(b.port,()=>{b.section.write(retired);});
  const value=b.owner.query.get('project','source');m_source_sync_assert.equal(sourceDeletedAt(value),at);m_source_sync_assert.equal(value.enabled,false);m_source_sync_assert.deepEqual(value.schedule,{mode:'manual'});m_source_sync_assert.equal(value.connection_ref,null);m_source_sync_assert.equal(b.owner.events.list('project').length,2);
+});
+// BL-feed-source-readd-replica: deleted on one device and added again there, the source lands on the other the way its own delete and
+// re-add would (source-service revive): back, paused, with what deleting turned off still off and its own setup kept. The history decision
+// decides the rest: deleted with its history, the last pull is forgotten; with its history kept, it stays.
+m_source_sync_test('S-131 PCSYNC-14 a source deleted and added again on one device comes back on the other the way a local re-add would',t=>{
+ for(const decision of ['retain_history','delete_local_history'] as const){
+  const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.close()));
+  a.owner.commands.save(source('source-device'));b.owner.commands.save(source('target-device'));
+  const send=()=>{const rows=b.section.validate(a.section.read());replicaTransaction(b.port,()=>{b.section.write(rows);});};
+  send();
+  a.owner.commands.retire('project','source',decision,'2026-10-18T01:00:00.000Z');send();
+  m_source_sync_assert.ok(sourceDeletedAt(b.owner.query.get('project','source')),decision);
+  a.owner.commands.save({...source('source-device'),updated_at:'2026-10-18T02:00:00.000Z'});send();
+  const back=b.owner.query.get('project','source'),target=source('target-device'),kept=decision==='retain_history';
+  m_source_sync_assert.equal(sourceDeletedAt(back),null,`${decision}: the deletion mark is cleared`);
+  m_source_sync_assert.equal(back.enabled,false,decision);m_source_sync_assert.equal(back.status,'paused',decision);
+  m_source_sync_assert.deepEqual(back.schedule,{mode:'manual'},`${decision}: what deleting turned off stays off`);m_source_sync_assert.equal(back.connection_ref,null,decision);
+  m_source_sync_assert.deepEqual(back.config,target.config,`${decision}: this device's own setup is kept`);
+  m_source_sync_assert.equal(back.last_sync_at,kept?target.last_sync_at:null,decision);m_source_sync_assert.equal(back.last_outcome,kept?target.last_outcome:null,decision);
+ }
 });
 }
 

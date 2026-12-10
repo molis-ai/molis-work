@@ -1111,6 +1111,9 @@ test("a round with a structured write-claim signal has its ending reviewed again
     assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue").map(item => item.state), ["completed"]);
     // Nothing called after the continuation: the round says plainly that nothing was done, instead of leaving the promise standing.
     assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "ended-on-promise").map(item => [item.state, item.target]), [["failed", "续做后仍没有执行"]]);
+    // The run says so as a fact other readers can take, without reading the reply's words (decision 90).
+    const run = await f.adapter.read({ session_id: f.store.get("web-user", sent.work.work_id).session_id!, run_id: sent.run_id! });
+    assert.equal(run.ended_without_acting, true);
   } finally { await f.close(); }
 });
 

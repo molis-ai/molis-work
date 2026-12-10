@@ -8,6 +8,17 @@ import type { AgentProjectBoardCapability, AgentSessionMessagesCapability, Agent
 import type { AgentCollaborationPort } from "./agent-collaboration.js";
 import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.js";
 
+/**
+ * What kind of end a Run's `stop_reason` describes. The Host sets it where it learned the end (an SDK code or event), so
+ * no reader has to parse the reason's words to tell a guardrail from a timeout.
+ */
+export const AGENT_STOP_CATEGORIES = [
+  "memory-permission", "turn-limit", "budget", "time-limit", "auth", "rate-limit", "service-unavailable", "network", "context-overflow",
+  "refused", "output-truncated", "interrupted", "compaction-failed", "compaction-cancelled", "guardrail", "guardrail-error", "cancelled",
+  "stopped", "outcome-unknown", "path-protected", "storage-unavailable", "room-full", "model-error",
+] as const;
+export type AgentStopCategory = (typeof AGENT_STOP_CATEGORIES)[number];
+
 export const AGENT_RUNTIME_CAPABILITIES = [
   "session.create",
   "session.read",

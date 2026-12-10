@@ -16,6 +16,7 @@ import {
   paginateAndSearchTranscript,
 } from "./shared.js";
 
+// 兜底（决定 90）：GitHub CLI 只给文字不给错误码；结果只决定提示「登录过期」还是「读取失败」。
 function isGhPermissionOrLoginFailure(stderr: string): boolean {
   const lower = stderr.toLowerCase();
   return lower.includes("auth login")

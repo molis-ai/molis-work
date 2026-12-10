@@ -15,3 +15,8 @@ Local-first Agent OS, collaborative workbench, and multi-plugin platform (`docs/
 - **T1 (pre-PR)**: `pnpm t1` (`build`, `affected-tests`, `health:check`, `boundary:check`, `lint:ci`, `secrets:check`). Never run the full 14-shard `T2` suite locally.
 - **Isolation**: Always work in a dedicated git worktree (`pnpm worktree:new <lane>`) unless already inside one; never edit the main checkout directly; stop processes by `pid` only (never `pkill` / `killall`).
 - **Source of truth**: Read TypeScript contracts, `pnpm health:check`, `pnpm boundary:check`, `pnpm lint:ci`, `docs/SSOT-MATRIX.md`, `docs/system/SECURITY-INVARIANTS.md`, and neighboring files in the package you are editing.
+
+## Product Rules (User Decisions)
+
+- **Word lists guard floors only (decision 90)**: Keyword lists and natural-language regexes may only make a `C-01..C-12` guard stricter, classify third-party text that has no structured code, or act as a one-way veto; comment each one. Intent, content and matching go to the model as structured output; text the system wrote itself is never read back with a regex, store a structured field instead (`docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` §6).
+- **Never alter what the person typed (decision 91)**: Store, send and show it exactly as written (only trimming leading/trailing whitespace). Too long for a model call means passing it whole as an on-demand material; refuse only at an `L5` limit and say why. Titles are separate, AI-written and editable (§7).

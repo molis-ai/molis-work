@@ -379,6 +379,11 @@ export class LocalHost<Runtime> {
     return this.line.isBusy(storageKey);
   }
 
+  /** Settled once no call is under way in the project or waiting for it (`ProjectLine.unused`). */
+  projectUnused(storageKey: string): Promise<void> {
+    return this.line.unused(storageKey.trim());
+  }
+
   /** Synchronously lists currently opened project runtimes without opening asleep or closed projects. */
   openRuntimes(): Runtime[] {
     return this.line.openRuntimes();

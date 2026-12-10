@@ -93,7 +93,7 @@ function stateChip(readText: Translate, delegation: Delegation) {
 }
 
 const sessionLink = (coop: Coop, side: Side | null | undefined) => side?.title
-  ? button(coop, uiText.text("coding.coop.quoted", { title: sessionTitle(side.title) }), "ghost", () => void coop.ports.openSession(side.session_id, sessionTitle(side.title)))
+  ? button(coop, uiText.text("coding.coop.quoted", { title: sessionTitle(side) }), "ghost", () => void coop.ports.openSession(side.session_id, sessionTitle(side)))
   : el("span", uiText.text("coding.coop.gone"), "coding-coop-gone");
 
 /** A form that asks for an optional note, then hands it to the handler. */
@@ -106,7 +106,7 @@ function reasonForm(coop: Coop, label: string, confirm: string, handler: (reason
   form.append(input, send);
   coop.ports.lifetime.listen(form, "submit", event => {
     event.preventDefault();
-    void handler(input.value);
+    void handler(input.value.trim());
   });
   return form;
 }
@@ -213,7 +213,7 @@ export function drawBanner(coop: Coop, incoming: Delegation | null) {
   const head = el("div", "", "coding-coop-head");
   head.append(el("strong", uiText.text("coding.coop.incoming")), stateChip(readText, incoming));
   const from = el("p", "", "coding-coop-line");
-  from.append(document.createTextNode(uiText.text("coding.coop.from")), sessionLink(coop, incoming.from), document.createTextNode(" · " + sessionTitle(incoming.title)));
+  from.append(document.createTextNode(uiText.text("coding.coop.from")), sessionLink(coop, incoming.from), document.createTextNode(" · " + sessionTitle({ title: incoming.title })));
   const ended = ENDED.includes(incoming.state);
   banner.classList.toggle("is-ended", ended);
   if (ended) {

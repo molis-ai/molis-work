@@ -24,28 +24,12 @@ export interface NormalizedRuntimeWorkspaceContext extends RuntimeWorkspaceConte
   display_name: string;
 }
 
-export interface RuntimeProjectSuggestionClue {
-  kind: RuntimeProjectSuggestionClueKind;
-  value: string;
-}
-
-export type RuntimeProjectSuggestionClueKind =
-  | "workspace"
-  | "path"
-  | "directory"
-  | "repository"
-  | "session_title"
-  | "runtime"
-  | "recent_project"
-  | "project_name";
-
 export interface RuntimeSessionHostSignals {
   runtime_id: string;
   molis_work_session_id: string | null;
   native_runtime_session_id: string | null;
   surface_id: string | null;
   runtime_context: RuntimeWorkContext;
-  project_suggestion_clues: RuntimeProjectSuggestionClue[];
 }
 
 export interface RuntimeContextBindingRecord {

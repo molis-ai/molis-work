@@ -224,6 +224,11 @@ function homeProtocolProblems(key: string, operation: unknown, a: ActionBody): s
       problems.push(`${key} 首页事件查询必须使用完整规范合同`);
     }
   }
+  if (a.recent_event_kinds !== undefined && (a.input_type !== WORK_EVENTS_INPUT_TYPE || a.output_type !== WORK_EVENTS_OUTPUT_TYPE
+    || !isStrings(a.recent_event_kinds) || a.recent_event_kinds.some(kind => !kind.trim())
+    || new Set(a.recent_event_kinds).size !== a.recent_event_kinds.length)) {
+    problems.push(`${key} recent_event_kinds 只能在工作事件查询上声明不重复的非空事件类型`);
+  }
   if (a.input_type === DUE_REMINDERS_INPUT_TYPE || a.output_type === DUE_REMINDERS_OUTPUT_TYPE) {
     if (operation !== "query" || a.kind !== "query" || a.scope !== "home"
       || a.input_type !== DUE_REMINDERS_INPUT_TYPE || a.output_type !== DUE_REMINDERS_OUTPUT_TYPE

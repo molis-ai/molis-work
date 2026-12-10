@@ -12,7 +12,7 @@ import { roundReport } from "./routes-changesets.js";
 import type { CodingExecution } from "./routes.js";
 import { text } from "./run-inputs.js";
 import { requireSessionLetters } from "./runtime-choice.js";
-import { codingSessionTitleFrom } from "./session-title.js";
+import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import { projectFolders } from "./project-folders.js";
 import type { PluginActionClient, PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -21,6 +21,13 @@ import { codingFailure, codingText } from "./words.js";
 
 /** Coding routes for sessions working together: delegating, answering a delegation, delivering and deciding on what was delivered. */
 
+/**
+ * The most of a note a delegation letter's history keeps: the Runtime's delivery record (the vendored SDK) holds no more of it. A longer
+ * reason is refused, said in so many words, rather than sent on to be cut there (decision 91); the page itself never cuts what is typed.
+ */
+// R8 上限依据：vendored `@prologue/sdk` 投递记录的 `MAX_NOTE_CHARS`（dist/delivery/core/envelope.js）会把说明静默截到 2000 字；
+// 这里明确拒收而不是让它被悄悄截掉。SDK 放开后一并去掉，见 specs/backlog/BL-decision-91-remaining-input-caps.md ⑥。
+const LETTER_NOTE_CHARS = 2000;
 /** A delegation's letters are the people's to answer, at their pace: they are kept a year before they lapse. */
 const DELEGATION_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 /** Letters for a delegation go between runtime sessions: a session that has not run yet gets its own now. */
@@ -47,8 +54,6 @@ const delegationOf = async (a: CodingActivation, record: CodingSessionRecord, ex
   return { letter, letters, view, mine: record.runtime_session_id! };
 };
 /** After the delegation ended, an action is kept on its history as late, and changes nothing. */
-/** The person's optional note, kept whole as typed (decision 91); one with nothing but spaces is no note. */
-const personalNote = (value: unknown): string => typeof value === "string" && value.trim() ? value : "";
 const lateOnly = async (actions: PluginActionClient, runtimeId: string, letter: AgentSessionMessage, state: DelegationState, event: string, note?: string): Promise<never> => {
   await actions.invoke(agent.actOnPeopleMessage, [runtimeId, letter.message_id, "record", { event, ...(note ? { note } : {}) }]);
   throw Object.assign(codingFailure("coding.server.delegation-ended", { state: { key: DELEGATION_STATE_KEY[state] } }), { code: "coding.cooperation_ended" });
@@ -96,7 +101,10 @@ const ROUTES: RouteMaker[] = [
     return route("coding.delegate", async (request, api, execution, beforeWrite) => {
       const actions = codingActions(a.context, beforeWrite);
       const record = selected(a, request, execution), body = bodyOf(request);
-      const task = text(body.task, "coding.field.delegation-task", 20_000), title = text(body.title ?? codingSessionTitleFrom(task), "coding.field.delegation-title", 80);
+      // The task becomes the new session's draft and its first round's request: it takes the room both have (a round's task, the
+      // session's draft: 100 000 characters), no less. The title is a session title like any other (created, renamed or delegated),
+      // so it meets the one rule they share.
+      const task = text(body.task, "coding.field.delegation-task", 100_000), title = text(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.delegation-title");
       const materials = materialSelection(body.materials ?? []);
       await resolveMaterials(context, materials, codingActionControl(beforeWrite));
       await requireSessionLetters(actions, record.runtime_id);
@@ -116,7 +124,8 @@ const ROUTES: RouteMaker[] = [
       const actions = codingActions(a.context, beforeWrite);
       const record = selected(a, request, execution), body = bodyOf(request);
       const { letter, view, mine } = await delegationOf(a, record, execution, text(request.params.delegationId, "coding.field.delegation"), body.expected_revision, actions);
-      const reason = personalNote(body.reason);
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (reason.length > LETTER_NOTE_CHARS) throw codingFailure("coding.server.note-2000");
       const act = (action: AgentPeopleMessageAction, detail: { event?: string; note?: string } = {}) => actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, letter.message_id, action, detail]);
       const ended = DELEGATION_ENDED.includes(view.state);
       let next: AgentSessionMessage;
@@ -150,7 +159,7 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), body = bodyOf(request);
       const { letter, view, mine } = await delegationOf(a, record, execution, text(request.params.delegationId, "coding.field.delegation"), body.expected_revision, actions);
       if (letter.to_session !== mine) throw codingFailure("coding.server.receiver-only-deliver");
-      const runId = text(body.run_id, "coding.field.delivery-run", 200), note = personalNote(body.note);
+      const runId = text(body.run_id, "coding.field.delivery-run", 200), note = typeof body.note === "string" ? body.note.trim() : "";
       const kind: "report" | "changeset" = body.kind === "changeset" ? "changeset" : body.kind === "report" ? "report" : (() => { throw codingFailure("coding.server.deliver-kind"); })();
       if (["received", "delivered", "accepted"].includes(view.state)) throw codingFailure("coding.server.deliver-run-first");
       if (DELEGATION_ENDED.includes(view.state)) return lateOnly(actions, record.runtime_id, letter, view.state, "delivery-sent", note);
@@ -179,7 +188,8 @@ const ROUTES: RouteMaker[] = [
       const reply = letters.find(one => one.message_id === request.params.deliveryId);
       if (!delivery || !reply) throw codingFailure("coding.server.delivery-missing");
       if (delivery.state !== "sent") throw codingFailure("coding.server.delivery-handled");
-      const reason = personalNote(body.reason);
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (reason.length > LETTER_NOTE_CHARS) throw codingFailure("coding.server.note-2000");
       if (body.decision !== "accept" && body.decision !== "reject") throw codingFailure("coding.server.delivery-decision");
       if (DELEGATION_ENDED.includes(view.state)) return lateOnly(actions, record.runtime_id, letter, view.state, body.decision === "accept" ? "delivery-accepted" : "delivery-rejected", reason);
       const on = (id: string, action: AgentPeopleMessageAction, detail: { event?: string; note?: string; attachments?: AgentMessageAttachment[] } = {}) =>

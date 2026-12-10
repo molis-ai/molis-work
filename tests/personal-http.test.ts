@@ -614,7 +614,6 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
       nativeRuntimeSessionId: null,
       hostWorkContextId: 'notify-session',
       panelId: null,
-      projectSuggestionClues: [],
     }, undefined, origin);
     const created = await mcpServer.callTool('molis_work_v1_context_create_and_bind', {
       display_name: 'MCP转发触发同步项目',

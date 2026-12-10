@@ -20,6 +20,7 @@
 - Plugin 不声明对另一个 Plugin implementation 的依赖。
 - 人要留存、引用的固定版本走成果（`artifacts.produces`），交给别的插件的数据走过程项（`process_items.produces`）；插件自己的事实留在私有存储，别人经它的动作读取；即时查询/操作直接调用动作目录。
 - Artifact consumer 由 `artifact_type_id + schema_version` 匹配，不限制生产者 Plugin。
+- 固定成果/过程项正文导出（`molis.artifacts.document.request.v1` → `molis.artifacts.document.v1`）同样按消费方 Manifest 的 `artifacts.consumes` / `process_items.consumes` 授权；安装确认列出可读类型与 schema。Host 从当前项目的原版本核对类型、提供方和可用状态，并检查直接调用者、页面来源和委托链中的每个插件，执行前与返回前都检查。动作权限本身不授予任意成果正文；自身产物无需自消费声明，平台置物架仍按生产者 `copy_out`。身份链保留原 Host 签发安装（含 Home 路由），不可变且不进入插件 handler、availability 或 scene 回调；原身份撤销后不能由同 UUID 的其他实例代替。
 - **插件调用宿主与别的插件的动作**：每个插件都有 `services.actions`，用 `services.actions.invoke` 按插件受众、以自己的身份调那一个确切的动作（没指明提供方时钉在项目目录里唯一的那一个）。能不能调只问宿主的统一权限服务（`UnifiedPermissionService.check`）：同一分区里已启用插件之间的读和普通写默认按 `scope_default` 放行，**但外部私人账号 Feed 条目除外**——同分区插件读取外部私人账号 Feed 条目必须显式声明 Feed 读取权限（不走 `scope_default`）；命令、外发与删除仍要授权或问人（问人时这次调用照拒绝算），其余能力不必在 Manifest 的 `capabilities.consumes` 里列出对方，也不必申报对方要的权限；受众、可用性和入参 schema 由内核照常检查，停止的实例也拒绝，入场与每次写之前都再问一次。动作没有它就不能工作时，写进自己的 `action.required_actions`。整份文件（`kind: "bytes"`，图片与 PDF 预览）只给宿主确认身份的插件（`host_plugin`），用户、内置 Agent、工作流、MCP 客户端以及无此身份的调用均被拒绝（`actions.forbidden`）；用例：`tests/workspace-read-one-id.test.ts`。另有动作目录委托：声明并持有 `actions:delegate` 的插件，在自己运行中的动作里用 `services.actions.directory`，以原调用者的身份、工作流受众调目录里的动作，只受原调用者的权限约束，调用记录带 `delegated_by`（S-43；用例 `tests/security-invariants-plugin-action-delegation.test.ts`）。
 - **插件用本人的服务账号发请求**：Manifest 声明 `connections:use` 和 `connections.slots`（每个槽指向平台登记了的服务），宿主自己跑的插件就有 `services.connections`，在自己的并发动作或保留的后台作业里向该服务的固定来源发请求；按租户分地址的服务（Salesforce、Jira、Confluence）只发到所绑账号连接时钉住的那个站点（BL-595）。槽绑哪个账号只由人选（`connectors.plugin_slot.bind`，只对 `user`）；绑了的由宿主加凭据，插件看不到，没绑就不带凭据；别的来源、内网地址一律拒，跳转只在这些来源之内跟随、离开原来源不带凭据，去别处的跳转原样交回（S-57，用户 2026-10-20 定方案 A；用例 `tests/security-invariants-plugin-connections.test.ts`；写法见 [PLUGIN-DEVELOPMENT](PLUGIN-DEVELOPMENT.md#用本人的服务账号发请求servicesconnections)）。
 
@@ -178,3 +179,12 @@ Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有
 Workflow station list actions accept `PageRequest` and return `Page<WorkflowStartItem>`. A consumer needing every starting point follows the owner’s cursors with its current authority.
 
 The installed publisher chooses its event payload. The bus validates the declared event and isolates its serialized JSON for every subscriber. Delivery remains scoped to the authorized installation and its cursor.
+
+
+### 首页「最近」事件
+
+工作事件查询通过 `defineWorkEventsAction(capability, subjectKinds, title, permissions, recentEventKinds)` 声明 `action.recent_event_kinds`，返回的事件用 `event_kind` 标识。Host 从当前可访问来源按声明汇总；没有声明、事件类型不在声明内、时间不在窗口内或尚未发生的事件不会进入「最近」，仍可用于事项线与待办。首页和项目预览简报共用这份筛选，打开前重读来源并核对事件目标。插件只负责自己的事件语义，平台不维护插件名单或识别文案。
+
+Feed、Inbox、Todo 声明既有事件；Coding 声明轮次结束和成果交付。助理、记忆是平台服务，按相同动作合同声明工作结束、记忆写入。记忆源仅返回当前调用方可读的当前空间有效条目。实现与验证见 [插件最近与正文授权](../../specs/plugin-recent-and-artifact-read/spec.md)。
+
+首页「最近」在调用前筛选声明了 `recent_event_kinds` 的来源，不等待只有事项线用途的来源。首屏先呈现展示预算内已返回的事件。已声明的插件迟到时，Host 通知原页面取回该安装的结果，局部刷新保留其他来源的事件。平台记忆等系统来源按 provider 与项目标识领取迟到结果，同一浏览器会话的标签页共享通知流，只有本次读取标识匹配的首页才领取该结果。Host 按会话和读取标识区分分片，领取时复核当前权限。Coding 轮次事件取 `agent.runs.finished` 的真实 `run_id` 与 `ended_at`，会话改名、改挂目标、再次开轮不改变已结束事件；原会话摘要继续供事项线使用。该入口沿原会话归属检查，只读已启动运行时，冷态返回空。记忆当前公共存储由运行时提供，冷态最近也返回空，启动后沿记忆服务的空间及权限过滤读取；不直接读取 SDK 私有文件。

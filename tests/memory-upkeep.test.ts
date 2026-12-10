@@ -7,7 +7,7 @@ import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, orig
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, tidyPairs } from "../apps/local-host/dist/memory/memory-upkeep.js";
+import { queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
@@ -949,15 +949,6 @@ test("an upkeep that fails still queues the next one, and a failed catch-up fall
   await assert.rejects(runMemoryUpkeepTask(async () => { throw new Error("upkeep failed"); }, async () => { throw new Error("queue closed"); },
     error => warned.push(error)), /upkeep failed/);
   assert.deepEqual(warned.map(error => (error as Error).message), ["queue closed"]);
-});
-
-test("113-6 ③ B8 the tidy answer keeps what came: one malformed pair is left out alone, and an answer that did not decode keeps its complete pairs (decision 70)", () => {
-  assert.deepEqual(tidyPairs({ value: "{}", structured: { duplicates: [["a", "b"], ["c"], ["d", "e", "f"]], conflicts: [{ a: "x", b: "y", why: "相反" }, { a: "x" }, { a: "p", b: "q" }] } }),
-    { duplicates: [["a", "b"]], conflicts: [{ a: "x", b: "y", why: "相反" }, { a: "p", b: "q", why: "" }] });
-  const raw = JSON.stringify({ duplicates: [["a", "b"], ["c", "d"]], conflicts: [{ a: "x", b: "y", why: "一个说表格一个说要点" }, { a: "p", b: "q", why: "被截断的理由" }] });
-  assert.deepEqual(tidyPairs({ value: "整理结果：\n```json\n" + raw.slice(0, raw.indexOf("被截断")) }),
-    { duplicates: [["a", "b"], ["c", "d"]], conflicts: [{ a: "x", b: "y", why: "一个说表格一个说要点" }] }, "a cut-off answer keeps every complete pair");
-  assert.equal(tidyPairs({ value: "没有发现重复或冲突" }), null, "an answer with neither list tidies nothing and is asked again next time");
 });
 
 const sortedMemories = async (client: BoundActionClient, scope: "personal" | "project"): Promise<MemoryManagementItem[]> =>

@@ -290,18 +290,18 @@ test("RAC-2551 S-103 a plugin that does not declare terminal:run has no terminal
   await projectInstall(f, project, bare);
   assert.ok(bare.services.project, "the project half started");
   assert.equal(bare.services.project.terminal, undefined, "project instance: no terminal service without terminal:run");
-  // The person did not approve it: off in the permission service (perm-11b). The person's call is offered only what the installation
-  // holds there (the action directory asks the same service), so the kernel refuses the action before the handler runs.
+  // The person did not approve it: off in the permission service (perm-11b). A platform service is answered at the action's door, so the
+  // person's call is refused there before the handler runs (`actions.plugin_permission`, 统筹 12-05 ruling A; S-103).
   const { platform, install: before } = await projectInstall(f, project, unapproved);
   await platform.runtime.stop(before.install_id);
   await holdServicesAsGranted(f.host, project.project_id, unapproved.id, [WORKSPACE], before.grants);
   await platform.supervisor.restart(unapproved.id);
   const install = platform.runtime.get(before.install_id);
   const marker = f.marker();
-  // The person's call does not hold an ungranted permission, so the kernel refuses the action that declares it before the handler runs;
+  // Refused at the action's door before the handler runs, as S-103 says for a plugin without the agreement (`actions.plugin_permission`);
   // a grant taken away while the call runs is the service's own check (RAC-2556).
   const answer = await run(f, unapproved, "project", "run", own => opened(own, launch(f, "main", marker, { root: "workspace", workspace_id })), { project });
-  await refused(f, answer, "actions.forbidden", marker, panelOf(install.install_id, project.project_id, "main"), "terminal:run declared optional and not approved");
+  await refused(f, answer, "actions.plugin_permission", marker, panelOf(install.install_id, project.project_id, "main"), "terminal:run declared optional and not approved");
 });
 
 test("RAC-2552 S-103 revoking terminal:run, disabling, uninstalling and stopping the project end the terminal; a handle kept from that activation starts nothing", { timeout: 90_000 }, async t => {
@@ -379,11 +379,10 @@ test("X-3 S-103 S-84 C-09 C-11 the terminal is the person's stored service:termi
   assert.deepEqual(await f.withCatalog({ homeDirectory: f.home }, projects => projects.terminalPanels.get(runningPanel)), recordBefore,
     "ending it writes nothing: its record is as it was");
   const off = f.marker();
-  // Refused at the action's door (batch 113 P3): the action names terminal:run, and the Host's one permission service answers it there.
-  // The person's call is offered only what the installation holds in that service (perm-11b: the action directory asks it too), so the
-  // kernel refuses it before availability is read (`actions.forbidden`, as RAC-2551's never-approved case); nothing starts or is recorded.
+  // Refused at the action's door (batch 113 P3): the action names terminal:run, and the Host's one permission service answers it there
+  // (`actions.plugin_permission`, 统筹 12-05 ruling A); nothing starts and nothing is recorded, as before.
   await refused(f, await run(f, agreed, "project", "run", own => opened(own, launch(f, "after", off, { root: "workspace", workspace_id })), { project }),
-    "actions.forbidden", off, panelOf(install.install_id, project.project_id, "after"), "service:terminal:run turned off");
+    "actions.plugin_permission", off, panelOf(install.install_id, project.project_id, "after"), "service:terminal:run turned off");
   // It reaches only that allow: the other plugin's terminal in this project and this plugin's terminal in the other project still run.
   assert.deepEqual(await panelState(f, siblingPanel), { started: false, attached: true }, "another plugin's terminal in the same project keeps running");
   assert.deepEqual(await panelState(f, elsewherePanel), { started: false, attached: true }, "the same plugin's terminal in another project keeps running");
@@ -394,8 +393,8 @@ test("X-3 S-103 S-84 C-09 C-11 the terminal is the person's stored service:termi
   await platform.supervisor.restart(never.id);
   const stranger = f.marker();
   await refused(f, await run(f, never, "project", "run", own => opened(own, launch(f, "never", stranger, { root: "workspace", workspace_id })), { project }),
-    // Refused at the action's door as well, as above.
-    "actions.forbidden", stranger, panelOf(other.install_id, project.project_id, "never"), "a same-project plugin without the agreement");
+    // Refused at the action's door as well (统筹 12-05 ruling A, as above).
+    "actions.plugin_permission", stranger, panelOf(other.install_id, project.project_id, "never"), "a same-project plugin without the agreement");
 });
 
 test("X-3 S-103 C-09 turned off while an open is starting its terminal: nothing is left running, whether the revocation lands as the program starts or right after the open's transaction", { timeout: 90_000 }, async t => {

@@ -67,11 +67,10 @@ test("T405-FULL17-D query delegation removes stage metadata before target availa
 });
 
 // Batch 113 W1-f ①b: each refusal names its reason. A target the nested caller may not see (the person's own permission, the run's allow-list,
-// the plugin's declared permission) is not in its directory at all, so it is the missing dependency; one it sees but may not keep is
-// forbidden. A permission the person switched off for the plugin is the permission service's answer to the plugin's own check before it
-// delegates (`requireGrant`, perm-11b): refused as the plugin's missing grant.
+// the plugin's grant, now the permission service's answer, perm-11b, or its declared permission) is not in its directory at all, so it is
+// the missing dependency (S-43); one it sees but may not keep is forbidden.
 const QUERY_REFUSALS = { "caller-permission": "actions.dependency_missing", "direct-ref": "actions.dependency_missing", "nested-ref": "actions.forbidden",
-  "source-grant": "plugin.grant_denied", "source-declaration": "actions.dependency_missing" } as const;
+  "source-grant": "actions.dependency_missing", "source-declaration": "actions.dependency_missing" } as const;
 for (const missing of Object.keys(QUERY_REFUSALS) as Array<keyof typeof QUERY_REFUSALS>) {
   test(`AQD-01 ${missing} refuses query delegation without delivering or storing content`, async t => {
     const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration");

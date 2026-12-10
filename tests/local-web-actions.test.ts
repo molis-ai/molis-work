@@ -22,6 +22,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { bindLocalWebAction, bindLocalWebActions, invokeLocalWebCatalogAction, localWebActionContext } from "../apps/local-host/dist/local-web-actions.js";
 import { HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
 import { deferred, serveHomeRuntime, homeProbe, grantHomeProbe, partitionInstallation } from "./fixtures/home-runtime.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 
@@ -31,8 +32,9 @@ import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js"
  * record is narrowed in place, as a Host-internal narrowing would leave it, and widened back the same way.
  */
 async function narrowRunning(host: MolisWorkLocalHost, space: Parameters<typeof partitionInstallation>[1], pluginId: string) {
-  const { platform, install } = await partitionInstallation(host, space, pluginId);
-  const set = (grants: readonly string[]) => platform.installRecords.save({ ...platform.installRecords.get(install.install_id)!, grants: [...grants] });
+  const { install } = await partitionInstallation(host, space, pluginId);
+  // The person's switch in the permission service, while the plugin keeps running (perm-11b): each declared permission on when listed.
+  const set = (grants: readonly string[]) => switchServicesTo(host.permissions!.service, pluginId, space.project_id, install.grants, grants);
   return { install, set };
 }
 
@@ -184,7 +186,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
   try {
     // Install means grant: the fixture holds what it declares, so the case first narrows it to nothing, as the Host would.
     const { platform } = await grantPartitionFixture(host, space, plugin.manifest.plugin_uuid, []);
-    runtime = platform.runtime; const repository = platform.installRecords;
+    runtime = platform.runtime;
     installId = platform.supervisor.state(plugin.manifest.plugin_uuid)!.install_id!;
     const imposter = { ...definition, capability_id: "ungranted.same-permission" };
     stopImposter = host.actionRegistry(reference).registerProvider({ provider: { provider_id: "no-installation-grant", plugin_id: "ae8741b6-8886-481c-8a01-c74ec1b3cf7d", title: "No grant", kind: "plugin" },
@@ -212,9 +214,11 @@ test("real Home HTTP and capability library use installed plugin grants without 
     assert.doesNotThrow(() => local.assert_authority_current!(exact, [...definition.action.permissions, "goals:read"]), "the person's consumer permission is not an extra permission declaration for this installation");
     assert.ok(!local.permissions.includes("fixture:not-held"));
     assert.throws(() => local.assert_authority_current!(exact, ["fixture:not-held"]), { code: "actions.forbidden" });
-    repository.save({ ...accepted, grants: [] });
+    // The person switches everything off for it in the permission service, then back to what it held (perm-11b): the check reads the switch each time.
+    await switchServicesTo(host.permissions!.service, plugin.manifest.plugin_uuid, project.project_id, accepted.grants, []);
     assert.throws(() => local.assert_authority_current!(exact, definition.action.permissions), { code: "actions.forbidden" });
-    repository.save(accepted); local.assert_authority_current!(exact, definition.action.permissions);
+    await switchServicesTo(host.permissions!.service, plugin.manifest.plugin_uuid, project.project_id, accepted.grants, ["newcomer:read"]);
+    local.assert_authority_current!(exact, definition.action.permissions);
     await assert.rejects(host.actionClient(reference).invoke(local, imposter, { subject_id: "note" }), { code: "actions.forbidden" });
     await assert.rejects(host.actionClient(reference).invoke({ actor_id: "external-client", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "external-client" }, permissions: [] }, definition, { subject_id: "note" }), { code: "actions.forbidden" });
     // Another project runs its own instance of the same installation (batch 109: a fixture runs in every partition), so a read there no
@@ -255,13 +259,14 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
   // A test fixture, run in the project's partition (batch 109), installed holding what it declares.
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", pluginFixtures: { project: [plugin] } });
   const { platform, install: installed } = await grantPartitionFixture(host, { project_id: project.project_id, reference }, plugin.manifest.plugin_uuid);
-  const runtime = platform.runtime, repository = platform.installRecords;
+  const runtime = platform.runtime;
   try {
     const caller = await localWebActionContext(host, reference, []);
     assert.ok(caller.permissions.includes("scene-only:read")); assert.ok(caller.permissions.includes("scene-only:configure"));
     const target = (await host.sceneClient(reference).targets(caller)).find(value => value.scene_id === scene.scene_id)!;
     assert.equal(target.binding_id, "original-slot"); assert.equal(target.configuration_availability.available, true);
-    repository.save({ ...runtime.get(installed.install_id), grants: [...scene.permissions] });
+    // The person switches its configuration permissions off in the permission service (perm-11b).
+    await switchServicesTo(host.permissions!.service, plugin.manifest.plugin_uuid, project.project_id, installed.grants, [...scene.permissions]);
     const revoked = await localWebActionContext(host, reference, []);
     assert.ok(!revoked.permissions.includes("scene-only:configure"));
     assert.equal((await host.sceneClient(reference).targets(revoked)).find(value => value.scene_id === scene.scene_id)!.configuration_availability.available, false);
@@ -368,14 +373,14 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
   await granted.validate_authority!({ ...create, provider_id: offered.provider_id });
 
   const { install, set } = await narrowRunning(host, space, TODO_PLUGIN_ID);
-  set(install.grants.filter(permission => permission !== "todo:write"));
+  await set(install.grants.filter(permission => permission !== "todo:write"));
 
   const before = await listed();
   const refused = await request(items, { method: "POST", body: { title: "撤权之后不该记下的待办" } });
   const refusal = await refused.json() as { code: string };
-  // The dispatch reads the installation's current record, which no longer holds todo:write: the write is refused (`actions.forbidden`)
-  // before anything reaches Todo's action.
-  assert.deepEqual([refused.status, refusal.code], [403, "actions.forbidden"]);
+  // The route's call is checked against what the installation holds now, as the permission service answers it (perm-11b): the write is
+  // refused by Todo's own activation check (`plugin.grant_denied`) before anything reaches Todo's action.
+  assert.deepEqual([refused.status, refusal.code], [400, "plugin.grant_denied"]);
   assert.equal(await listed(), before, "reading still works, and nothing was written");
   await assert.rejects(async () => granted.validate_authority!({ ...create, provider_id: offered.provider_id }), { code: "actions.forbidden" });
   const revoked = await localWebActionContext(host, space.reference, owner);
@@ -493,12 +498,12 @@ test("VUX-35 a bound client refuses a write revoked after it was bound, and a gr
   const granted = bindLocalWebActions(host, space.reference, owner);
   await granted.invoke(create, { title: "绑定之后记下的待办" });
   const without = install.grants.filter(permission => permission !== "todo:write");
-  set(without);
+  await set(without);
   await assert.rejects(granted.invoke(create, { title: "撤权之后同一个客户端记不下" }), { code: "actions.forbidden" });
 
   const boundWhileRevoked = bindLocalWebActions(host, space.reference, owner);
   await boundWhileRevoked.discover();
-  set([...without, "todo:write"]);
+  await set([...without, "todo:write"]);
   await assert.rejects(boundWhileRevoked.invoke(create, { title: "授权之前绑定的客户端看不到新授权" }), { code: "actions.forbidden" });
   await bindLocalWebActions(host, space.reference, owner).invoke(create, { title: "授权之后新绑定的客户端记得下" });
 });
@@ -526,7 +531,7 @@ test("S-15 with cognia:read revoked from its installation, Cognia's read route i
   const library = `/projects/${space.project_id}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   const opened = await request(library); assert.equal(opened.status, 200, await opened.clone().text());
   const { install, set } = await narrowRunning(host, space, COGNIA_PLUGIN_ID);
-  set(install.grants.filter(permission => permission !== "cognia:read"));
+  await set(install.grants.filter(permission => permission !== "cognia:read"));
   const refused = await request(library);
   assert.deepEqual([refused.status, (await refused.json() as { code: string }).code], [403, "actions.forbidden"]);
 });

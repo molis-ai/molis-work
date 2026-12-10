@@ -1,3 +1,4 @@
+import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -22,6 +23,7 @@ interface HostTextRequestBase {
   system?: string;
   /** Trusted Host sources; refused only for a configured model marked as not seeing images (decision 51 ③). */
   images?: readonly PrologueInputImage[];
+  text_materials?: readonly AgentOnDemandTextMaterial[];
   structured?: PrologueStructuredRequest;
   onProgress?(event: PrologueTextProgress): void;
   /** The terminal Prologue receipt, when obtained. No prompt or reply crosses this callback. */
@@ -308,6 +310,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         prompt, ...(signal ? { signal } : {}), max_output_tokens: maxOutputTokens, timeout_ms: timeoutMs,
         ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
         ...(request.system === undefined ? {} : { system: request.system }),
+        ...(request.text_materials?.length ? { text_materials: request.text_materials } : {}),
         ...(request.images === undefined ? {} : { images: request.images }),
         ...(request.structured === undefined ? {} : { structured: request.structured }),
         onProgress: event => {

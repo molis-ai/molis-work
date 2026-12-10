@@ -3,7 +3,7 @@ import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
-import { AGENT_TEXT_MATERIAL_CHARS, AGENT_REASONING_EFFORTS, agentTextMaterialContent, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -121,8 +121,9 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
   };
 }
 
+export { RUN_MATERIAL_BYTES };
+
 /** UTF-8 includes the source header. Each staged resource file and its record consume at least one 4 KiB allocation in the batch budget. */
-export const RUN_MATERIAL_BYTES = { item: 32 * 1024 * 1024, batch: 128 * 1024 * 1024, minimumPerResource: 4 * 1024 } as const;
 export function addMaterialBytes(total: number, text: string): number {
   const size = Buffer.byteLength(text);
   if (size > RUN_MATERIAL_BYTES.item) throw agentErrors.material_too_large("单份材料太大，请选择较小的片段后再发送");

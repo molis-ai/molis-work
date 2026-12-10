@@ -1,7 +1,7 @@
 import { constants as bufferLimits } from "node:buffer";
 import { checkLocalStructure, collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
-import { roundTextReader, ROUND_TEXT_READER } from "./prologue-text-reader.js";
-import { withInferenceImages } from "./prologue-inference-materials.js";
+import { roundTextReader } from "./prologue-text-reader.js";
+import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
@@ -98,20 +98,27 @@ export function createPrologueInference(runtime: Runtime,
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
         wait.signal.throwIfAborted();
-        const reader = input.readText;
-        const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
-          params: { maxOutputTokens: input.max_output_tokens, ...(input.structured && !(reader && input.structured.mode === "local") ? { structured: input.structured } : {}) },
-          ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
-        const run = reader ? (await runtime.startAgentRun({ session, start,
-          agent: { mode: "read-only", toolNames: [ROUND_TEXT_READER], skillNames: [], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
-          grants: { toolNames: [ROUND_TEXT_READER], paths: [] }, tools: [roundTextReader(async (id, offset, length) => {
+        const readers = [];
+        const readText = input.readText;
+        if (readText) {
+          readers.push(roundTextReader(async (id, offset, length) => {
             await check();
-            const page = await reader(id, offset, length);
+            const page = await readText(id, offset, length);
             input.assertDispatchCurrent?.();
             wait.current().throwIfAborted();
             return page;
-          })] })).run : await session.startRun(start);
+          }));
+        }
+        if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, check, wait.timeoutMs));
+        const toolNames = readers.map(tool => tool.registration.name);
+        const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
+          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
+          params: { maxOutputTokens: input.max_output_tokens, ...(input.structured && !(readers.length && input.structured.mode === "local") ? { structured: input.structured } : {}) },
+          ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
+        const run = readers.length ? (await runtime.startAgentRun({
+          session, start, tools: readers, grants: { toolNames, paths: [] },
+          agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
+        })).run : await session.startRun(start);
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
         const maxTextChars = Math.min(bufferLimits.MAX_STRING_LENGTH, input.max_output_tokens * TEXT_UNITS_PER_TOKEN);
@@ -123,7 +130,7 @@ export function createPrologueInference(runtime: Runtime,
             if (event.type === "text-delta") {
               streamedText += event.text;
               wait.answered();
-            } else if (reader && event.type === "tool-result") {
+            } else if (readers.length && event.type === "tool-result") {
               // Text before a tool request is commentary. The card comes from the answer after the last read.
               textBeforeLastRead += streamedText.length;
               streamedText = "";
@@ -148,7 +155,7 @@ export function createPrologueInference(runtime: Runtime,
         if (result.truncated) await run.cancel();
         const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
         input.onReceipt?.(execution);
-        const value = reader ? result.text.slice(textBeforeLastRead) : result.text;
+        const value = readers.length ? result.text.slice(textBeforeLastRead) : result.text;
         const kept = (reason: NonNullable<PrologueTextResult["kept"]>): PrologueTextResult => ({ ...execution, state: "completed", value, kept: reason });
         if (result.truncated) {
           if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
@@ -169,7 +176,7 @@ export function createPrologueInference(runtime: Runtime,
         wait.current().throwIfAborted();
         if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
         if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value };
-        if (reader && input.structured.schema) {
+        if (readers.length && input.structured.schema) {
           try { return { ...execution, state: "completed", value, structured: checkLocalStructure(value, input.structured.schema).value }; }
           catch { return kept("structure_invalid"); }
         }

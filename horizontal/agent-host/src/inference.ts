@@ -1,3 +1,4 @@
+import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { listBuiltInProtocols, type ExactRef, type ModelEvent, type StructuredRequest, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
 
 export { decodeJsonOutput as decodePrologueJsonOutput, checkLocalStructure as checkPrologueLocalStructure } from "@prologue/sdk";
@@ -21,6 +22,7 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   protocol: string; endpoint: string; model: string; prompt: string;
   system?: string;
   structured?: PrologueStructuredRequest;
+  text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Original images selected by the trusted Host; never roots supplied by a model or serialized action. */
   images?: readonly PrologueInputImage[];
   /** A read-only capability for this ephemeral Run, bound by the Host to its own source. */

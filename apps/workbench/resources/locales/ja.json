@@ -6992,6 +6992,7 @@
     "workbench.session-source-specimens.you-person": "あなた（ユーザー）",
     "workbench.sessions.account-switched-back": "端末で元のアカウントに戻しました · 再確認",
     "workbench.sessions.ai-panel-intro": "既定ではプロジェクトAIは外部チャットを読めません。オン時もこのプロジェクトに分類され許可フォルダ内のみ対象です。",
+    "workbench.sessions.ai-suggest-material-too-large": "このグループの資料は1回の処理で使えるメモリの上限を超えています。プロジェクトを手動で選択できます。",
     "workbench.sessions.ai-suggest-unavailable": "AIのプロジェクト提案を利用できません。手動でプロジェクトを選んでください。",
     "workbench.sessions.ai-suggested-project": "AIの提案：「{project}」に分類",
     "workbench.sessions.ai-suggestion-alternatives": "その他の候補：{projects}",

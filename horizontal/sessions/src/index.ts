@@ -232,3 +232,5 @@ export class SessionsService {
     return runConnectorUsages(input, caller, this.store);
   }
 }
+
+export { SUGGEST_INPUT_BUDGET_CHARS } from "./suggest-input.js";

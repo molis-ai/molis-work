@@ -78,7 +78,7 @@ export function resolveSourceFaults(feed: FeedApplication, projectId: string, so
       && entry.subject_id === sourceId
       && (entry.status === "open" || entry.status === "in_progress")
     ) {
-      feed.setInboxEntryStatus(projectId, entry.entry_id, "done", entry.revision);
+      feed.setInboxEntryStatus(projectId, entry.entry_id, "done");
     }
   }
 }

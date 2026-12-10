@@ -239,6 +239,10 @@ export interface ConnectorRequestService {
 /** Allowed HTTP methods a `source` integration may declare for read-only pulls (default `["GET", "HEAD"]`). */
 export type IntegrationSourceReadMethod = "GET" | "HEAD" | "POST";
 
+/** Whose work an account of a service brings in; the same two words as a work event's `category`. */
+export const CONNECTION_ACCOUNT_SCOPES = ["organization", "personal"] as const;
+export type ConnectionAccountScope = (typeof CONNECTION_ACCOUNT_SCOPES)[number];
+
 /** A service the plugin works with and the card shown for it where a person connects accounts. The declaring plugin owns the card. */
 export interface PluginConnectionServiceDeclaration {
   readonly service_id: string;
@@ -275,6 +279,12 @@ export interface PluginConnectionServiceDeclaration {
    * skill that names one is resolved to a connected account of a service that declares it (§13.7, ASC-38～40). At most 8.
    */
   readonly categories?: readonly string[];
+  /**
+   * Whose work an account of this service brings in: `organization` (what reaches the person from an organization or other people,
+   * such as notifications and mail) or `personal` (the person's own). Readers that file what a source of this service brings in, such
+   * as a work event's `category`, read it here instead of keeping their own list of services. Absent means `personal`.
+   */
+  readonly account_scope?: ConnectionAccountScope;
   /**
    * What in a project says the person works with this service, read by the project's automation suggestions (specs/automation-recommender
    * §7): a Git remote on one of `git_hosts`, a file or folder at one of `files` (a relative path, `/` at the end for a folder), or a

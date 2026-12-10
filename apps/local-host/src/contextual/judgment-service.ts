@@ -207,7 +207,6 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         if (controller.signal.aborted) return respond(request, candidates, null, { digest: null, screened, fallback: "aborted" });
 
         const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal, ...(locale ? { locale } : {}) });
-        screened.push(...state.clipped.map(label => `截断：${label}`));
         const cleaned = ports.screen ? ports.screen(state.text) : { text: state.text, notes: [] };
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);

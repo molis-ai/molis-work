@@ -16,6 +16,7 @@ import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
@@ -181,8 +182,9 @@ test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or kee
     const pending = host.actionClient(a.reference).invoke({ ...user("a"), validate_authority: async () => { entered.resolve(); await release.promise; } }, issuesActions.create, input);
     const refusal = assert.rejects(pending);
     await entered.promise;
+    // The person stops Issues and switches issues:write off in the permission service (perm-11b).
     await platform.runtime.stop(install.install_id);
-    platform.runtime.grant(install.install_id, ["issues:read", "storage:private"]); release.resolve(); await refusal;
+    await setServiceSwitch(host.permissions!.service, ISSUES_PLUGIN_ID, a.project_id, "issues:write", false); release.resolve(); await refusal;
     // BL-403: the Host routes requests to the running activation only. Held directly, the stopped activation's route is refused by
     // the Runtime with 403 before its handler runs, so nothing calls the refused client (no log line), and the list below shows the
     // write did not land.
@@ -193,7 +195,7 @@ test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or kee
     assert.equal(value.body.code, "actions.forbidden");
     assert.ok(!logged.some(entry => entry.event === "stopped_service_call" && entry.fields?.plugin_id === ISSUES_PLUGIN_ID
       && entry.fields.service === "actions" && entry.fields.method === "invoke"));
-    platform.runtime.grant(install.install_id, ["issues:read", "issues:write", "storage:private"]); await platform.runtime.start(install.install_id);
+    await setServiceSwitch(host.permissions!.service, ISSUES_PLUGIN_ID, a.project_id, "issues:write", true); await platform.runtime.start(install.install_id);
     const list = await host.actionClient(a.reference).invoke(user("a"), issuesActions.list, {}) as { items: Issue[] };
     assert.equal(list.items.length, 0);
   } finally { restore(); release.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); }

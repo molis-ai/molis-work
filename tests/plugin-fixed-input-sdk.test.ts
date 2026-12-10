@@ -7,13 +7,15 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginDefinition, PluginInputsClient, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { createDiffPlugin, DIFF_PLUGIN_ID, diffActions, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 test.beforeEach(t => { if ("after" in t) t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("diff") })); });
 
@@ -37,6 +39,9 @@ function portPlugin(pluginId: string, outputs: boolean, library = true): PluginM
   };
 }
 
+/** The Home's permission service the project's plugins answer to, kept across a project's reopening as the Home keeps it (perm-11b). */
+const permissions = testPermissionService();
+
 function openProject(databasePath: string) {
   const store = new LocalProjectDatabase(databasePath);
   const options = { db: store.db, appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event),
@@ -44,7 +49,7 @@ function openProject(databasePath: string) {
   const artifacts = new ArtifactsModule(options), processItems = new ProcessItemsModule(options);
   const actions = pluginActions(store, DEMO_PROJECT_ID);
   const platform = createPluginPlatform({ actions, db: store.db, project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
-    artifacts, processItems, ui: new UiHost(), home: null,
+    artifacts, processItems, ui: new UiHost(), home: null, servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   return { store, artifacts, processItems, platform, actions };
 }
@@ -151,10 +156,9 @@ test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SD
     pinSnapshot(project, "after", 3, "latest\n");
     assertRead(started.clients, first, "fixed\n"); assertRows(await readDiff(project), "fixed");
 
-    const installId = project.platform.supervisor.state(PROBE)!.install_id!;
     const oldProbe = started.clients.get(PROBE)!;
-    await project.platform.runtime.stop(installId);
-    project.platform.runtime.grant(installId, []);
+    // The person switches the probe's artifact:read off in the permission service, and the probe is started again.
+    await setServiceSwitch(permissions, PROBE, DEMO_PROJECT_ID, "artifact:read", false);
     assert.equal((await project.platform.supervisor.restart(PROBE)).status, "running");
     const denied = started.clients.get(PROBE)!;
     assert.notEqual(denied, oldProbe, "the denied client belongs to a fresh activation without a read grant");
@@ -165,8 +169,7 @@ test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SD
     assert.equal(oldProbe.status(), undefined);
     assert.equal(oldProbe.reference("after"), undefined);
     assert.equal(oldProbe.read("after"), undefined);
-    await project.platform.runtime.stop(installId);
-    project.platform.runtime.grant(installId, ["artifact:read"]);
+    await setServiceSwitch(permissions, PROBE, DEMO_PROJECT_ID, "artifact:read", true);
     assert.equal((await project.platform.supervisor.restart(PROBE)).status, "running");
     assertRead(started.clients, first, "fixed\n");
 

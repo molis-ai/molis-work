@@ -7,6 +7,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { deferred } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { gif, modelRuntimeFixture, png } from "./fixtures/plugin-model-runtime.js";
 
 for (const format of ["openai-chat-completions", "anthropic-messages"] as const) {
@@ -119,7 +120,8 @@ for (const change of ["unchanged", "vision", "connection", "disabled", "revoke",
       if (change === "revoke") revoked = true;
       if (change === "grant") {
         await f.platform.runtime.stop(f.install.install_id);
-        f.platform.runtime.grant(f.install.install_id, f.probe.permissions.filter(permission => permission !== "model:invoke"));
+        // The person switches model:invoke off for it in the permission service (perm-11b).
+        await setServiceSwitch(f.host.permissions!.service, f.probe.id, f.project.project_id, "model:invoke", false);
         await f.platform.supervisor.restart(f.probe.id);
       }
       if (change === "restart") { await f.platform.runtime.stop(f.install.install_id); await f.platform.supervisor.restart(f.probe.id); }

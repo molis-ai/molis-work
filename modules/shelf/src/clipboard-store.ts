@@ -7,10 +7,6 @@ import { shelfErrors } from "./errors.js";
 
 export const CLIPBOARD_LIMIT = 10;
 
-function clipText(body: string): string {
-  return body.trim();
-}
-
 function isFileUrl(text: string): boolean {
   return /^file:/iu.test(text);
 }
@@ -29,7 +25,8 @@ export class ShelfClipboard {
       });
       return null;
     }
-    const text = clipText(body);
+    // The copied text is kept whole; `shelf.clipboard.add` refuses, never cuts, text over its 2,000,000-character input limit.
+    const text = body.trim();
     if (!text || isFileUrl(text)) {
       await this.access.update((catalog) => {
         catalog.current_clip_id = null;

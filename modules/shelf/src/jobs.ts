@@ -17,7 +17,7 @@ import { assertOriginsUntouched, contentHash } from "./copy-checks.js";
 import { appendEvent, removeShelfTree, safeShelfChild } from "./copy-tree.js";
 import { beforeShelfEffect } from "./effect.js";
 import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
-import { previewFor, resultKind, resultMime, uniqueTitle } from "./item-names.js";
+import { diskName, previewFor, resultKind, resultMime, uniqueTitle } from "./item-names.js";
 import { activeJobs, jobKey } from "./job-registry.js";
 import {
   assertStagedCopy,
@@ -178,7 +178,7 @@ export class ShelfJobs {
     let relative = "";
     let bytes: Buffer | null = null;
     if (options.outputFile && writer.stat(options.outputFile)) {
-      relative = `files/${resultId}/${name}`;
+      relative = `files/${resultId}/${diskName(name)}`;
       writer.copyFile(options.outputFile, relative);
       bytes = readShelfCopy(writer, relative);
     }

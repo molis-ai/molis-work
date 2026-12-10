@@ -13,8 +13,7 @@ import { fixture, person, ref } from './home-sandbox.js';
 import { packageAuthor, codeBundle } from './code-package.js';
 import { projectInstallation } from './installed-package-host.js';
 import { serveTestHost, type TestProject } from './test-home.js';
-import { partitionInstallation } from './home-runtime.js';
-import { setInstallGrant } from './runtime-grants.js';
+import { setServiceSwitch } from './runtime-grants.js';
 
 export const BACKGROUND_ID = '4dbb4476-dd90-443e-b89d-a4263be9ddf3';
 /** Every permission the package declares; a person's call carries them all unless a test takes one away. */
@@ -155,8 +154,8 @@ export async function backgroundRig(t: TestContext) {
     return served.web.post(`${base}/installed/${action}`,{plugin_id:BACKGROUND_ID,...(keep_data===undefined?{}:{keep_data}),
       ...(action==='uninstall'&&target?{target}:{}),...(action==='enable'&&target?{expected_installation:projectInstallation(target)}:{})});
   };
-  /** One permission taken from or given back to the installation through the Runtime's own grant(): installing granted every declared one. */
-  const set = async (permission: string,granted: boolean) => {const {platform,install}=await partitionInstallation(h.host,main,BACKGROUND_ID);await setInstallGrant(platform.runtime,install.install_id,permission,granted);};
+  /** One permission the person switches off or back on for the package in the permission service (perm-11b): installing granted every declared one. */
+  const set = (permission: string,granted: boolean) => setServiceSwitch(h.host.permissions!.service,BACKGROUND_ID,main.project_id,permission,granted);
   const call = (id: keyof typeof BACKGROUND_ACTIONS,input: unknown,who=caller(),project: TestProject = main) =>
     client(project).invoke(who,{capability_id:BACKGROUND_ACTIONS[id]},input);
   const root = (project: TestProject = main) => partitionRoot(realpathSync(h.home),project.project_id);

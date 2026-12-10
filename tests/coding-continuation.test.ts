@@ -57,8 +57,8 @@ test("未结束或已完成的轮次不能一键继续；读不到的回执如�
   assert.match(unknown.task, /回执无法读取，结果未知：npm test/);
 });
 
-test("服务中断后继续时，说明是中断而不是模型出错", () => {
-  const next = codingContinuation({ number: 3, run: run({ phase: "failed", stop_reason: "本轮因中断结束。已核实的操作已保留，可输入新要求继续。" }), reviews: [], commands: [] });
+test("服务中断后继续时，说明是中断而不是模型出错（按停止类别，不看原因的措辞）", () => {
+  const next = codingContinuation({ number: 3, run: run({ phase: "failed", stop_category: "interrupted", stop_reason: "The service restarted." }), reviews: [], commands: [] });
   assert.match(next.task, /第 3 轮没有完成：服务中断，中断前已发生的操作已核对。请从断点继续/);
   assert.doesNotMatch(next.task, /。。/);
 });

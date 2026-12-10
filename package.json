@@ -158,14 +158,14 @@
     "@molis-ai/molis-work-service-surfaces": "workspace:*",
     "@molis-ai/molis-work-storage": "workspace:*",
     "@molis-ai/molis-work-ui-host": "workspace:*",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   },
   "optionalDependencies": {
     "node-pty": "1.1.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
-    "@modelcontextprotocol/sdk": "^1.31.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@molis-ai/molis-work-design-board": "workspace:*",
     "@molis-ai/molis-work-module-local-collab": "workspace:*",
     "@molis-ai/molis-work-test-kit": "workspace:*",

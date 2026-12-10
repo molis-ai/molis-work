@@ -5,7 +5,7 @@ import { now, saveCatalog, sha256, type CatalogFile, type StoredItem } from "./c
 import { newId } from "./ids.js";
 import { readLocalShelfCatalog } from './files-catalog.js';
 import { shelfErrors } from "./errors.js";
-import { classify, mimeFor, previewFor } from "./item-names.js";
+import { classify, diskName, mimeFor, previewFor } from "./item-names.js";
 import { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 
 export const SAMPLE_NAME = "试用示例.pdf";
@@ -50,7 +50,7 @@ export function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile,
     saveCatalog(writer, catalog);
     return item;
   }
-  const relative = `files/${itemId}/${filename}`;
+  const relative = `files/${itemId}/${diskName(filename)}`;
   writer.writeFile(relative, bytes, "create");
   const item: StoredItem = {
     item_id: itemId,

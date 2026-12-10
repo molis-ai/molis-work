@@ -23,6 +23,14 @@
     "gmail.mail.no-subject": "件名なしのメール",
     "gmail.mail.from": "差出人：",
     "gmail.mail.date": "日時：",
-    "gmail.mail.original": "元のメール："
+    "gmail.mail.original": "元のメール：",
+    "gmail.scope.unread-inbox": "未読の受信トレイ",
+    "gmail.scope.unread-inbox-description": "受信トレイにあって未読のメールだけを読み込みます",
+    "gmail.scope.inbox": "受信トレイ全体",
+    "gmail.scope.inbox-description": "受信トレイの最近のメールを、既読のものも含めて読み込みます",
+    "gmail.scope.starred": "スター付きメール",
+    "gmail.scope.starred-description": "Gmail でスターを付けたメールだけを読み込みます",
+    "gmail.scope.important": "重要なメール",
+    "gmail.scope.important-description": "Gmail が重要と判断したメールだけを読み込みます"
   }
 }

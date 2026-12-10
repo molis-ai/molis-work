@@ -284,7 +284,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       if (!session || !cell) return;
       const ref = await conversation(session), node = runtime.boards.get(ref).nodes.find(one => one.id === cell);
       if (node && !ENDED_CELL.includes(node.state)) await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined,
-        human: { kind: "human", id: person }, override: true, note: note.slice(0, 480), atMs: Date.now(), to: "cancelled" });
+        human: { kind: "human", id: person }, override: true, note, atMs: Date.now(), to: "cancelled" });
       await serial(projectId, async () => {
         const now = await scopesOf(projectId), scope = now[session];
         if (scope?.queue?.cell !== cell) return;
@@ -405,7 +405,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         owners.set(ref.id, { kind: "conversation", session, project: saved.owner.project_id });
         opening.set(key, Promise.resolve(ref));
         try { await project.sync(saved.owner.project_id, session); }
-        catch (error) { failures.push({ board: ref.id, error: (error instanceof Error ? error.message : String(error)).slice(0, 300) }); }
+        catch (error) { failures.push({ board: ref.id, error: error instanceof Error ? error.message : String(error) }); }
       }
       return failures;
     },

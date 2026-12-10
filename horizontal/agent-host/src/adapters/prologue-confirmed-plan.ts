@@ -700,7 +700,7 @@ export function createConfirmedPlanBoards(
       try { await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes }); }
       catch (error) {
         if (runtime.boards.get(ref).nodes.some(node => node.id === nodes[0]!.id)) return place;
-        throw agentErrors.plan_not_admitted(`计划没能放上任务板：${(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+        throw agentErrors.plan_not_admitted(`计划没能放上任务板：${(error instanceof Error ? error.message : String(error))}`);
       }
       return place;
     },

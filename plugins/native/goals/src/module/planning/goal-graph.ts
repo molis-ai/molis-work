@@ -57,13 +57,10 @@ const RELATION_TYPES = new Set<GoalRelationRecord["type"]>([
   "replaces", "corrects", "invalidates", "migrates_from",
 ]);
 
+/** One relation per item: its payload is the relation. */
 function proposalRelationValues(item: ProposalItem): Record<string, unknown>[] {
-  if (item.kind !== "relation") return [];
-  const payload = object(item.payload);
-  if (!payload) return [];
-  const nested = payload.relations ?? payload.relation;
-  const values = Array.isArray(nested) ? nested : nested == null ? [payload] : [nested];
-  return values.map(object).filter((value): value is Record<string, unknown> => value != null);
+  const payload = item.kind === "relation" ? object(item.payload) : null;
+  return payload ? [payload] : [];
 }
 
 export function validatePlanningProposalGraph(
@@ -75,9 +72,7 @@ export function validatePlanningProposalGraph(
   const changes: PlanningRelationChange[] = [];
   for (const item of items) {
     if (item.kind === "goal") {
-      const payload = object(item.payload);
-      const goal = object(payload?.goal) ?? payload;
-      const goalId = String(goal?.goal_id ?? payload?.goal_id ?? "").trim();
+      const goalId = String(object(item.payload)?.goal_id ?? "").trim();
       if (goalId && item.operation !== "deactivate") goals.set(goalId, { goal_id: goalId, trashed_at: null });
     }
     if (item.kind !== "relation") continue;

@@ -76,7 +76,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
     if (request.method === "POST" && url.pathname === "/api/onboarding/dismiss") {
       const body = await readBody(request);
       const kind = body.kind === "first_run" || body.kind === "update" ? body.kind : null;
-      if (!kind || body.user_confirmed !== true) {
+      if (!kind) {
         sendJson(response, 400, { error: uiText.text("workbench.onboarding.confirm-which-onboarding-section-want-dismiss") });
         return true;
       }

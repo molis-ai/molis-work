@@ -121,8 +121,8 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
       if (Number.isFinite(declared) && declared > maxBytes) { response.destroy(); reject(materialSourceErrors.too_large(`来源超过 ${Math.round(maxBytes / 1024 / 1024)} MB 读取限制`)); return; }
       void readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", maxBytes).then(data => resolve({ data, type: response.headers["content-type"] ?? "", final_url: url.href, status }), reject);
     });
-    const timer = setTimeout(() => req.destroy(materialSourceErrors.timeout("读取来源超时，请稍后重试")), 20_000);
-    req.on("close", () => clearTimeout(timer)); req.on("error", (error: NodeJS.ErrnoException) => {
+    // No wall clock (decision 88 D8): a remote that never answers is stopped by the caller's signal, which also ends the body read.
+    req.on("error", (error: NodeJS.ErrnoException) => {
       if (options.signal?.aborted) reject(materialSourceErrors.cancelled("来源读取已取消"));
       else if (error.code === "ERR_PROXY_TUNNEL") reject(materialSourceErrors.unavailable("系统代理未能连接来源网站"));
       else reject(error);

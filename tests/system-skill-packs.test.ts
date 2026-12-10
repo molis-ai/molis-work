@@ -77,16 +77,16 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [] } };
     const seen = async () => (await client.invoke(agent, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.some(skill => skill.ref.skill_id === "work-analyze-decide" && skill.pack.plugin_id === PLUGIN_ID);
     assert.equal(await seen(), true, "an Agent sees it without anyone having enabled it");
-    const set = (state: "off" | "auto" | "manual", expected_revision: number) => client.invoke(person, ref(skillCatalogActions.setState),
-      { scope: "project", install_id: pick(zh).ref.install_id, skill_id: "work-analyze-decide", state, expected_revision }) as Promise<SkillCatalogEntry>;
-    const off = await set("off", 0);
+    const set = (state: "off" | "auto" | "manual") => client.invoke(person, ref(skillCatalogActions.setState),
+      { scope: "project", install_id: pick(zh).ref.install_id, skill_id: "work-analyze-decide", state }) as Promise<SkillCatalogEntry>;
+    const off = await set("off");
     assert.equal(off.state, "off");
     assert.ok(off.settings_revision > 0, "off is the person's choice here, so it is kept");
     assert.equal(pick(await ours("zh")).state, "off");
     assert.equal(await seen(), false);
     const closed = await body("zh");
     assert.equal(closed.ok ? "read" : closed.reason, "off");
-    assert.equal((await set("auto", off.settings_revision)).state, "auto");
+    assert.equal((await set("auto")).state, "auto");
     assert.equal(await seen(), true);
   } finally { await host.close(); await rm(base, { recursive: true, force: true }); }
 });

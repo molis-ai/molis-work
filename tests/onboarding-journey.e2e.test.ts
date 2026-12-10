@@ -1,3 +1,4 @@
+import { onboardingText } from "./fixtures/onboarding-model.js";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -461,9 +462,9 @@ test("ONB-LIM-10 while organizing, bars go by bytes and by calls, the time left 
   const id = journey.seed(item => { item.sources = [{ kind: "files", selected: true, references: [{ ...reference(1, "长材料"), text: { sha256, bytes, chars: text.length }, original: { filename: "长材料.md", mime: "text/markdown", sha256, size_bytes: bytes } }] }]; });
   for (const kind of ["files", "texts"]) writeFileSync(join(homeDirectory, "context-onboarding", "journeys", id, kind, sha256), text);
   let first!: () => void, hold!: (error: Error) => void;
-  const firstGate = new Promise<void>(resolve => { first = resolve; }), held = new Promise<string>((_, reject) => { hold = reject; });
+  const firstGate = new Promise<void>(resolve => { first = resolve; }), held = new Promise<never>((_, reject) => { hold = reject; });
   let calls = 0;
-  const completeText = async () => { if (++calls > 1) return held; await firstGate; return "# 要点\n普通的工作背景 [S1]"; };
+  const completeText = async () => { if (++calls > 1) return held; await firstGate; return onboardingText("普通的工作背景 [S1]"); };
   startContextJourney(homeDirectory, id, { model: async () => ({ runtimeLabel: "stub", completeText }) } as never);
   // On a failure the round is let go here; the Home goes in the browser's own clean-up, which runs before this one.
   const release = () => { first(); hold(new Error("test over")); };
@@ -772,14 +773,13 @@ test("RAC-2251 the onboarding's two project-name fields keep a long paste of two
   withContextJourneys(homeDirectory, store => {
     const journey = store.create(id);
     journey.phase = "review";
-    journey.summary = { title: "草稿", body: "正文", references: [] };
+    journey.summary = { title: "", body: "正文", references: [] };
     return store.save(journey);
   });
   await navigate(() => command("Page.navigate", { url: `${origin}/onboarding?mode=new-project&journey=${id}` }, sessionId));
   await waitFor("Boolean(document.getElementById('cx-project-title'))");
   await evaluate("document.getElementById('cx-project-title').focus()");
-  // The field holds the journey's prefilled title. Select it, so the insert replaces it.
-  await evaluate("document.getElementById('cx-project-title').select()");
+  assert.equal(await evaluate("document.getElementById('cx-project-title').value"), "", "an untitled proposal opens ready for the person to name");
   await command("Input.insertText", { text: wide }, sessionId);
   assert.equal(await evaluate("document.getElementById('cx-project-title').value"), wide, "the whole paste is in the field");
   await command("Input.insertText", { text: "尾" }, sessionId);

@@ -1,3 +1,4 @@
+import { onboardingProposal } from "./fixtures/onboarding-model.js";
 // Batch 35 item 1 (SRB-09, specs/sessions-rebuild/spec.md; contract design §7.4 and §12 row 16): onboarding brings existing work in AI
 // tools into a project. The round reads the sessions filed to an existing project as that project's AI, so the project's AI read permit
 // decides: off, the organizing does not run and says why, and only the person turns it on. What it reads becomes sourced material the
@@ -116,7 +117,7 @@ test("SRB-09 with the project's AI read permit off, the sessions are not read, t
   const refused = await readOnboardingSessions(sessionsClient([DB_SESSION], { off: true }));
   assert.ok("refused" in refused && /许可没打开/.test(refused.refused), "the reader answers why, and reads nothing");
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { off: true }),
-    model: async () => ({ completeText: async () => { modelCalls++; return "# x\ny [S1]"; } }) });
+    model: async () => ({ completeText: async () => { modelCalls++; return onboardingProposal("x", "y", ["S1"]); } }) });
   const failed = await waitContextJourney(dir, id);
   assert.equal(failed.phase, "failed");
   assert.match(failed.error!, /许可没打开.*只有你能打开它.*这一步不整理会话/);
@@ -129,7 +130,7 @@ test("SRB-09 a new project's round leaves the sessions for the step after the pr
   withContextJourneys(dir, store => store.create(id));
   selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true }, { kind: "browser", selected: true, text: "The launch is on October 8." }] });
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => { throw new Error("must not read sessions before the project exists"); },
-    model: async () => ({ completeText: async () => "# Launch\nOctober 8 [S1]" }) });
+    model: async () => ({ completeText: async () => onboardingProposal("Launch", "October 8", ["S1"]) }) });
   const round = await waitContextJourney(dir, id);
   assert.equal(round.phase, "review", round.error ?? "");
   const sessions = round.sources.find(source => source.kind === "sessions")!;
@@ -150,7 +151,7 @@ test("SRB-09 a failed organizing keeps the sessions read, a retry reads none of 
   assert.equal(kept[0]!.title, "Pick the database");
   const reads: string[] = [];
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { reads }),
-    model: async () => ({ completeText: async (input: ModelPromptInput) => { prompts.push(modelPromptText(input)); return "# App\n## 决定\n用 Postgres（2026-09-01）[S1]\n## 未完成\n登录页 [S1]"; } }) });
+    model: async () => ({ completeText: async (input: ModelPromptInput) => { prompts.push(modelPromptText(input)); return onboardingProposal("App", "## 决定\n用 Postgres（2026-09-01）\n## 未完成\n登录页", ["S1"]); } }) });
   const review = await waitContextJourney(dir, id);
   assert.deepEqual(reads, [], "reauthorizing cached materials does not read original history again");
   assert.equal(review.phase, "review", review.error ?? "");
@@ -166,7 +167,7 @@ test("B35-R2 revoking during a history page keeps the earlier page and allows a 
   selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true }, { kind: "browser", selected: true, text: "April launch" }] });
   const reads: string[] = [], prompts: string[] = [];
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { reads, stopAfter: 1 }),
-    model: async () => ({ completeText: async (input: ModelPromptInput) => { prompts.push(modelPromptText(input)); return "# Calendar\nApril [S1]"; } }) });
+    model: async () => ({ completeText: async (input: ModelPromptInput) => { prompts.push(modelPromptText(input)); return onboardingProposal("Calendar", "April", ["S1"]); } }) });
   const review = await waitContextJourney(dir, id);
   assert.equal(review.phase, "review", review.error ?? "");
   assert.equal(review.sources.find(source => source.kind === "sessions")?.references?.length, 1);
@@ -204,7 +205,7 @@ function projectPorts(dir: string, hosts: MolisWorkLocalHost[]) {
 test("SRB-09 B35-R3 adopting the same session and summary again reuses the original page, the summary and the fixed artifacts", { timeout: 180_000 }, async t => {
   const hosts: MolisWorkLocalHost[] = [], dir = await home(t, hosts);
   const project = await withMolisWorkProjectCatalog({ homeDirectory: dir }, catalog => catalog.createProject({ display_name: "App", actor_id: LOCAL_PERSON_ACTOR_ID }));
-  const ports = { ...projectPorts(dir, hosts), model: async () => ({ completeText: async () => "# App\n## 决定\n用 Postgres（2026-09-01）[S1]" }) };
+  const ports = { ...projectPorts(dir, hosts), model: async () => ({ completeText: async () => onboardingProposal("App", "## 决定\n用 Postgres（2026-09-01）", ["S1"]) }) };
   const round = async (session: Session, body = "## 决定\n用 Postgres（2026-09-01）[S1]") => {
     const id = existingRound(dir, project.project_id);
     startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient([session]) });
@@ -282,7 +283,7 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   const marker = "B35 real fixture conversation";
   await writeFile(join(source, "alpha.jsonl"), JSON.stringify({ sessionId: "alpha", cwd: repo, timestamp: "2026-11-12T10:00:00Z", message: { role: "user", content: marker } }) + "\n");
   const entered = deferred(), release = deferred();
-  const model = await startModelStandIn("fixture-key", "# Alpha\nUse the launch checklist. [S1]", { beforeReply: async body => {
+  const model = await startModelStandIn("fixture-key", JSON.stringify({ title: "Alpha", body: "Use the launch checklist.", cited: ["S1"] }), { beforeReply: async body => {
     if (body.includes(marker)) { entered.resolve(); await release.promise; }
   } });
   t.after(async () => { release.resolve(); await model.close(); });

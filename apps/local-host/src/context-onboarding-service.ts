@@ -39,20 +39,19 @@ import {
   stagedJourneyIds,
 } from "./context-onboarding-staging.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
-import { ONBOARDING_TEXT_MODEL_MISSING, onboardingTextModel, type TextModelPort } from "./configured-text-port.js";
-import type { HostTextCommitResult } from "./host-complete-text.js";
+import { ONBOARDING_TEXT_MODEL_MISSING, onboardingTextModel, type OnboardingModelAnswer, type TextModelPort } from "./configured-text-port.js";
 import { sessionReadRefusal } from "./context-onboarding-sessions.js";
 import { readContextMaterials, type SessionReadGuard } from "./context-onboarding-read.js";
 import { partTitle, textParts } from "./context-onboarding-parts.js";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
-import { cutCharacters, cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { assertOnboardingWritable, completeMolisWorkOnboarding } from "./onboarding.js";
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog } from "./host-log.js";
 import { contextOnboardingErrors } from "./context-onboarding-errors.js";
-import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
+import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding-takers.js";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 
@@ -60,7 +59,7 @@ export interface ContextOnboardingPorts {
   withCatalog: LocalWebCatalogRunner;
   /** The person's actions in the new project; with `original_file`, for one import that comes with a file the Host staged. */
   actions?: (home: string, projectId: string, original_file?: HostOfferedOriginalFile) => Promise<BoundActionClient>;
-  model?: (home: string) => Promise<TextModelPort<string>>;
+  model?: (home: string) => Promise<TextModelPort>;
   readSource?: typeof readContextSource;
   /**
    * The actions of an existing project's AI (not the person): the round reads the external sessions filed to that project through them,
@@ -349,14 +348,16 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
     signal.throwIfAborted();
     if (!isCurrent()) throw STALE_EPOCH;
     answer.validateResult();
-    const parsed = parseContextSummary(answer.value, unique);
-    const citedLabels = new Set(parsed.references.filter(r => r.used_in_summary).map(r => r.label));
+    // The Host checks the proposal schema. A paid reply outside it stays whole for the person to review (decision 70).
+    const proposal = answer.structured as OnboardingProposal | undefined;
+    const citedLabels = new Set(proposal?.cited);
     for (const source of selectedSources) {
       for (const ref of source.references ?? []) {
         ref.used_in_summary = (source !== sessionSource || Boolean(sessionGuard)) && !ref.duplicate_of && citedLabels.has(ref.label);
       }
     }
-    journey.summary = parsed;
+    journey.summary = { title: proposal?.title ?? "", body: proposal?.body ?? answer.value,
+      references: unique.map(ref => ({ ...ref, used_in_summary: citedLabels.has(ref.label) })) };
     journey.stale_summary = null;
     journey.scope_delta = null;
     journey.failure_kind = null;
@@ -393,6 +394,18 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
     });
   }
 }
+
+interface OnboardingProposal { title: string; body: string; cited: string[] }
+const PROPOSAL_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    body: { type: "string", minLength: 1 },
+    cited: { type: "array", items: { type: "string" } },
+  },
+  required: ["title", "body", "cited"],
+  additionalProperties: false,
+} as const;
 
 type Evidence = { body: string; labels: string[]; title?: string; part?: number };
 const BATCH_LIMIT = 80_000;
@@ -451,12 +464,12 @@ async function* batchesOf(items: AsyncIterable<Evidence>): AsyncGenerator<Eviden
 async function summarizeContext(
   home: string,
   references: ContextReference[],
-  ai: TextModelPort<HostTextCommitResult>,
+  ai: TextModelPort,
   journey: ContextJourney,
   signal: AbortSignal,
   save: () => unknown,
   sessionGuard?: SessionReadGuard,
-): Promise<HostTextCommitResult> {
+): Promise<OnboardingModelAnswer> {
   const cacheKey = JSON.stringify([journey.model, references.map(r => [r.source_id, r.version, r.label]), ...(sessionGuard ? [sessionGuard.revision] : [])]);
   if (journey.synthesis?.key !== cacheKey || !Array.isArray(journey.synthesis.notes)) journey.synthesis = { key: cacheKey, stage: 1, completed: 0, total: 0, notes: [], batches: { done: 0, all: 0 }, timing: { ms: 0, calls: 0 } };
   const checkpoint = journey.synthesis;
@@ -468,9 +481,9 @@ async function summarizeContext(
   const wrap = (instruction: InstructionPrompt, data: unknown) => instructed(instruction, fencedMaterials(data, "MATERIALS_" + randomUUID()));
   // Only the round's own cancellation travels as the signal. The text model's clock (`onboardingTextModel`) ends only the wait for an
   // answer; an answer that came back is kept however late (decision 70).
-  const complete = async (instruction: InstructionPrompt, data: unknown) => {
+  const complete = async (instruction: InstructionPrompt, data: unknown, structured?: PrologueStructuredRequest) => {
     await sessionGuard?.check();
-    return ai.completeText!(wrap(instruction, data), { signal, ...(sessionGuard ? { beforeDispatch: sessionGuard.check } : {}) });
+    return ai.completeText!(wrap(instruction, data), { signal, ...(structured ? { structured } : {}), ...(sessionGuard ? { beforeDispatch: sessionGuard.check } : {}) });
   };
   let evidence = () => materialEvidence(home, journey.id, references), stage = 1;
   for (;;) {
@@ -518,30 +531,13 @@ async function summarizeContext(
   for await (const item of evidence()) final.push(item);
   signal.throwIfAborted();
   checkpoint.stage = stage; checkpoint.completed = 0; checkpoint.total = 1; checkpoint.batches = { done: before, all: before + 1 }; save();
-  const result = await timedCall(checkpoint.timing, () => complete(ONBOARDING_PROPOSAL, final));
+  const result = await timedCall(checkpoint.timing, () => complete(ONBOARDING_PROPOSAL, final, { name: "onboarding_proposal", schema: PROPOSAL_SCHEMA }));
   signal.throwIfAborted();
   await sessionGuard?.check();
   checkpoint.completed = 1; checkpoint.batches = { done: before + 1, all: before + 1 }; save();
   return result;
 }
 
-/**
- * The model's proposal, kept as it came back for the person to review (decision 70: an answer is not refused for its shape or size).
- * A leading heading of at most 120 characters over some text is the title; otherwise the whole answer is the body and the title is its
- * first line, at most 120 characters, for the person to change. `[S<n>]` marks the materials it cites; a label of no material cites nothing.
- */
-export function parseContextSummary(raw: string, references: ContextReference[]): NonNullable<ContextJourney["summary"]> {
-  const text = raw.trim();
-  if (!text) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试");
-  const heading = /^#{1,6}[ \t]+([^\r\n]+)\r?\n([\s\S]*\S[\s\S]*)$/u.exec(text);
-  const titled = heading && !exceedsCharacters(heading[1]!.trim(), 120) ? heading : null;
-  const body = titled ? titled[2]!.trim() : text;
-  const title = titled ? titled[1]!.trim() : cutCharacters(text.split(/\r?\n/u, 1)[0]!.replace(/^#+[ \t]*/u, "").trim(), 120).trim();
-  const cited = new Set([...body.matchAll(/\[S(\d+)\]/gu)].map(m => "S" + m[1]));
-  return { title, body, references: references.map(r => ({ ...r, used_in_summary: cited.has(r.label) })) };
-}
-
-/**
 /**
  * The taker of `kind` this round uses (contract-design §2.5): the only one, or the one the person chose among several. Undefined when
  * there is none, or several and no choice.

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createPrologueError, decodeJsonOutput, MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
 import { windowOutputCeiling } from "./prologue-frozen.js";
-import { readKeptJson } from "../kept-json.js";
 
 /** The model selects coordinates; only the Host copies bytes from the original. */
 function parts(text: string): string[] {
@@ -23,16 +22,14 @@ function parts(text: string): string[] {
 }
 
 /**
- * The selection the model's answer holds, read as far as it goes (decision 70: an answer that came back is kept). Models sometimes fence
- * it, put prose around it or are cut off by their output tokens: the object starting with its "selections" key is read from wherever it
- * starts, and a cut-off one is closed after its last complete pick. Each pick that names real parts is copied from the original; an end
- * past the record's last part is read as its last part; a pick that names nothing real is skipped, the way the SDK skips one. Only an
- * answer that carries no selection record, or whose picks all name nothing real, is refused: there is nothing in it to keep.
+ * The selection the model's answer holds. The whole answer is the record (one code fence around it allowed); a record is never dug out
+ * of prose around it (decision Q7). Each pick that names real parts is copied from the original; an end past the record's last part is
+ * read as its last part; a pick that names nothing real is skipped, the way the SDK skips one. An answer that is no selection record, or
+ * whose picks all name nothing real, is refused: there is nothing in it to keep.
  */
 export function compactionSelection(text: string, older: readonly ContextCompactionRecord[]): { excerpts: ContextCompactionExcerpt[] } {
-  const at = text.search(/\{\s*"selections"\s*:/u);
-  const read = readKeptJson(at >= 0 ? text.slice(at) : text);
-  if (!read) throw invalid("整理结果不是有效的选择记录");
+  const read = decodeJsonOutput(text, { allowCodeFence: true });
+  if (!read.ok) throw invalid("整理结果不是有效的选择记录");
   const value = read.value;
   if (!value || typeof value !== "object" || !("selections" in value) || !Array.isArray(value.selections)) throw invalid("整理结果缺少原文选择");
   const excerpts: ContextCompactionExcerpt[] = [];
@@ -48,8 +45,8 @@ export function compactionSelection(text: string, older: readonly ContextCompact
     if (startPart > original.length) { refused ??= `原文选择超出记录范围：记录 ${record} 只有 ${original.length} 个片段，返回了 ${startPart}–${endPart}`; continue; }
     excerpts.push({ record, text: original.slice(startPart - 1, Math.min(endPart, original.length)).join("") });
   }
-  // Picks that all name nothing real are no choice of "nothing new to keep"; nor is a cut-off record that got no pick in before its end.
-  if (!excerpts.length && (refused || read.cut)) throw invalid(refused ?? "整理结果在选出原文前就断了");
+  // Picks that all name nothing real are no choice of "nothing new to keep".
+  if (!excerpts.length && refused) throw invalid(refused);
   return { excerpts };
 }
 

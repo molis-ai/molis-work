@@ -16,7 +16,7 @@ import {
   externalSessionConnectionRoute,
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { readKeptJson, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { hostSearchPath, LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
@@ -394,18 +394,15 @@ function buildSuggestionOutputSchema(groupCount: number, projectCount: number) {
 }
 
 /**
- * The suggestion as the model gave it, kept although it may not be all it was asked to be (decision 70): a structure that did not check
- * out or a reply cut off is read as far as it goes, and each item that names a group is handed on; what an item's fields hold is checked
- * where it is stored (`horizontal/sessions`). An answer in prose names no group: its words are kept as every group's reason, with no
- * project chosen, so the person still reads what the model said and decides.
+ * The suggestion as the model gave it, kept although it may not be all it was asked to be (decision 70): each item of an answer that fits
+ * the schema is handed on; what an item's fields hold is checked where it is stored (`horizontal/sessions`). An answer that does not fit
+ * names no group: it is kept whole as every group's reason, with no project chosen, so the person still reads what the model said and
+ * decides. Nothing is dug out of its text (decision Q7).
  */
 function keptSuggestionDraft(result: { structured?: unknown; value: string }, groupCount: number): SessionSuggestDraft {
-  const read = result.structured === undefined ? readKeptJson(result.value) : { value: result.structured };
-  const value = read?.value;
-  const items: unknown[] | undefined = Array.isArray(value) ? value
-    : value && typeof value === "object" && Array.isArray((value as { items?: unknown }).items) ? (value as { items: unknown[] }).items : undefined;
+  const value = result.structured;
+  const items: unknown[] | undefined = value && typeof value === "object" && Array.isArray((value as { items?: unknown }).items) ? (value as { items: unknown[] }).items : undefined;
   if (items) return { items: items.filter((item): item is SessionSuggestDraftItem => Boolean(item) && typeof item === "object" && !Array.isArray(item)) };
-  if (read) return { items: [] };
   const reason = result.value.trim();
   return { items: Array.from({ length: groupCount }, (_, group) => ({ group, project: null, alternatives: [], reason, evidence: [] })) };
 }
@@ -426,7 +423,7 @@ export function createHostSessionsSuggester(
         const prompt = resolveModelPrompt(homeDirectory, wrapped, SESSIONS_SUGGEST.prompt_id);
         // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
         const result = await generate(prompt, {
-          structured: { mode: "local", name: "session_attribution_suggestions", schema: outputSchema },
+          structured: { name: "session_attribution_suggestions", schema: outputSchema },
           signal, maxOutputTokens: "model-window", beforeDispatch,
         });
         // A withdrawn model or connection, or the person's cancel, still drops the answer (C-09).

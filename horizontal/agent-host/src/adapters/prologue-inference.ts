@@ -1,6 +1,7 @@
 import { constants as bufferLimits } from "node:buffer";
-import { collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
+import { collectRun, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
 import { withInferenceImages } from "./prologue-inference-materials.js";
+import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
@@ -89,13 +90,14 @@ export function createPrologueInference(runtime: Runtime,
     if (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1) {
       throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
     }
+    const route = input.structured && structuredRoute(input.protocol, input.structured);
     return withInferenceImages(runtime, input.images, check, async attachments => {
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
         wait.signal.throwIfAborted();
         const run = await session.startRun({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
           credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user", text: input.prompt }], timeoutMs: wait.timeoutMs,
-          params: { maxOutputTokens: input.max_output_tokens, ...(input.structured ? { structured: input.structured } : {}) },
+          params: { maxOutputTokens: input.max_output_tokens, ...route?.params }, ...(route?.kind === "tool" ? { tools: route.tools } : {}),
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) });
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
@@ -129,7 +131,9 @@ export function createPrologueInference(runtime: Runtime,
         if (result.truncated) await run.cancel();
         const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
         input.onReceipt?.(execution);
-        const kept = (reason: NonNullable<PrologueTextResult["kept"]>): PrologueTextResult => ({ ...execution, state: "completed", value: result.text, kept: reason });
+        const kept = (reason: NonNullable<PrologueTextResult["kept"]>, value = result.text): PrologueTextResult => ({ ...execution, state: "completed", value, kept: reason });
+        // On the tool route the submitted arguments are the answer, kept as JSON text whether or not they fit (decision 70).
+        const call = route?.kind === "tool" ? submittedCall(result.toolCalls) : undefined;
         if (result.truncated) {
           if (!result.text.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
           return kept("truncated");
@@ -138,6 +142,10 @@ export function createPrologueInference(runtime: Runtime,
           const error = result.terminal.type === "failed" ? safeError(result.terminal.error) : undefined;
           // Prologue checked a requested structure after the model finished and found it wanting: the answer is still the model's.
           if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && result.text.trim()) return kept("structure_invalid");
+          // The model called the answer tool, or another name, with arguments that do not fit: those arguments are its answer.
+          if (error instanceof PrologueInferenceError && (error.code === "TOOL_ARGUMENTS_INVALID" || error.code === "TOOL_UNKNOWN") && result.toolCalls.length) {
+            return kept("structure_invalid", JSON.stringify((call ?? result.toolCalls[0]!).input));
+          }
           // A run stopped mid-stream after producing text keeps the paid partial output (Decision 88 / D8).
           if (result.state === "cancelled" && result.text.trim() && (!input.signal?.aborted || input.keep_partial_on_cancel) && !wait.closeSignal.aborted) {
             await checkAuthorityOnly();
@@ -147,11 +155,14 @@ export function createPrologueInference(runtime: Runtime,
             error instanceof PrologueInferenceError ? error.status : undefined, execution);
         }
         wait.current().throwIfAborted();
+        // Prologue checked the submitted arguments against the schema before completing the run.
+        if (call && route?.kind === "tool") return { ...execution, state: "completed", value: JSON.stringify(call.input), structured: route.answerOf(call) };
         if (!result.text.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
-        if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value: result.text };
-        // Decoded the way Prologue checked it (a code fence around the JSON is allowed).
-        const decoded = decodeJsonOutput(result.text, { allowCodeFence: true });
-        return decoded.ok ? { ...execution, state: "completed", value: result.text, structured: decoded.value } : kept("structure_invalid");
+        if (!route) return { ...execution, state: "completed", value: result.text };
+        // Native and local answers passed Prologue's check of the text; a provider that ignored the required tool answered in text, which
+        // gets the same local check and nothing more.
+        const checked = locallyChecked(result.text, route.schema);
+        return checked ? { ...execution, state: "completed", value: result.text, structured: checked.value } : kept("structure_invalid");
       } finally { await session.archive(); }
     });
   }));

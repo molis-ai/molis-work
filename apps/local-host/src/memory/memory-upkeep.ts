@@ -51,7 +51,7 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
     projects: input.projects,
     ...(generate ? { tidy: async entries => {
       const result = await generate(resolveModelPrompt(input.homeDirectory, instructed(MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex"))), "memory.tidy"), {
-        structured: { mode: "local", name: "memory_pairs", schema: PAIRS_SCHEMA as never }, maxOutputTokens: "model-window" });
+        structured: { name: "memory_pairs", schema: PAIRS_SCHEMA as never }, maxOutputTokens: "model-window" });
       return tidyPairs(result);
     } } : {}),
     objectState: ref => objectState(input.localHost, ref, contextFor),

@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, readKeptJson } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { compactionSelection, createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -90,33 +90,19 @@ test("compaction copies original Unicode and line endings, keeps every pick that
   // MiniMax once picked part 1 of an empty record: there is nothing to keep, so that pick is dropped rather than failing the round.
   assert.deepEqual(compactionSelection('{"selections":[{"record":1,"startPart":1,"endPart":1},{"record":0,"startPart":1,"endPart":1}]}', [...older, { role: "assistant", text: "" }]),
     { excerpts: [{ record: 0, text: "未执行\r\n" }] });
-  // A fenced answer, or a line of prose before the object, still carries exactly one selection.
+  // A fenced answer is the whole answer; an end past the record's last part is read as its last part.
   const pick = '{"selections":[{"record":0,"startPart":1,"endPart":1}]}', kept = { excerpts: [{ record: 0, text: "未执行\r\n" }] };
   assert.deepEqual(compactionSelection("```json\n" + pick + "\n```", older), kept);
-  assert.deepEqual(compactionSelection("按要求保留第 1 段：\n" + pick, older), kept);
-  // Decision 70: what came back is read as far as it goes. Prose around the object, a second block, an end past the record's last part.
-  assert.deepEqual(compactionSelection("说明 " + pick + " 之后还有话", older), kept);
-  assert.deepEqual(compactionSelection("```json\n" + pick + "\n```\n```json\n" + pick + "\n```", older), kept);
   assert.deepEqual(compactionSelection('{"selections":[{"record":0,"startPart":2,"endPart":9}]}', older), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
-  // A pick naming nothing real is skipped beside one that does; an answer cut off by its output tokens keeps its complete picks.
+  // A pick naming nothing real is skipped beside one that does.
   assert.deepEqual(compactionSelection('{"selections":[{"record":7,"startPart":1,"endPart":1},{"record":0,"startPart":1,"endPart":1}]}', older), kept);
-  assert.deepEqual(compactionSelection('{"selections":[{"record":0,"startPart":1,"endPart":1},{"record":0,"startPa', older), kept);
-  // Nothing in these to keep: no selection record, picks that all name nothing real, or a record cut off before its first pick.
+  // Nothing in these to keep: no selection record, picks that all name nothing real, a record cut off, or a record inside prose, which is
+  // never dug out of the text (decision Q7).
   for (const invalid of ['summary', '{}', '{"selections":[{"record":0,"startPart":0,"endPart":2}]}', '{"selections":[{"record":1,"startPart":1,"endPart":1}]}',
-    '{"selections":[{"record":0,"startPart":4,"endPart":4}]}', '{"selections":[{"record":0,"sta']) {
+    '{"selections":[{"record":0,"startPart":4,"endPart":4}]}', '{"selections":[{"record":0,"sta', "按要求保留第 1 段：\n" + pick, "说明 " + pick + " 之后还有话",
+    '{"selections":[{"record":0,"startPart":1,"endPart":1},{"record":0,"startPa']) {
     assert.throws(() => compactionSelection(invalid, older), (error: { code?: string }) => error.code === "CONTEXT_COMPACTION_INVALID", invalid);
   }
-});
-
-test("a kept answer's JSON is read as far as it goes: whole, inside prose, or closed after its last complete member", () => {
-  assert.deepEqual(readKeptJson('```json\n{"a":1}\n```'), { value: { a: 1 } });
-  assert.deepEqual(readKeptJson('好的：{"a":[1,2]} 以上'), { value: { a: [1, 2] } });
-  assert.deepEqual(readKeptJson('see {braces} then {"a":1}'), { value: { a: 1 } }, "a brace in prose is passed over");
-  assert.deepEqual(readKeptJson('{"title":"标题","brief":"说到一半'), { value: { title: "标题", brief: "说到一半" }, cut: true });
-  assert.deepEqual(readKeptJson('{"items":[{"group":0,"project":1},{"group":1,"pro'), { value: { items: [{ group: 0, project: 1 }, { group: 1 }] }, cut: true });
-  assert.deepEqual(readKeptJson('{"a":1,"b"'), { value: { a: 1 }, cut: true });
-  assert.equal(readKeptJson("只有一段话，没有结构"), undefined);
-  assert.equal(readKeptJson("用 { 包起来"), undefined, "a stray brace in prose is no empty object");
 });
 
 test("summary uses the frozen model without tools, retains data provenance and cleans synchronous replay listeners", async () => {
@@ -168,10 +154,10 @@ test("stop during SDK start is a cancel and keeps nothing; a tool call, an empty
   ]) await assert.rejects(fixture(events).compact({ older }), (error: { code?: string }) => error.code === "CONTEXT_COMPACTION_INVALID");
 });
 
-test("decision 70: an answer that came back is kept, however long, cut off or out of format, and costs no second call", async () => {
-  // Stopped by its output tokens: the complete picks before the cut.
+test("decision 70: an answer that came back is kept, however long or out of format, and costs no second call", async () => {
+  // Stopped by its output tokens inside the record: no record is closed up from the text (decision Q7); one format repair, then refused.
   const cut = fixture([{ type: "text-delta", text: '{"selections":[{"record":0,"startPart":3,"endPart":3},{"record":0,"st' }, { type: "completed", stopReason: "max-tokens" }]);
-  assert.deepEqual(await cut.compact({ older }), { excerpts: [{ record: 0, text: "尾部青杉渡" }] });
+  await assert.rejects(cut.compact({ older }), (error: { code?: string }) => error.code === "CONTEXT_COMPACTION_INVALID");
   assert.equal(cut.counts().creates, 1);
   // Prose instead of a selection: the model's words are the summary, marked as such.
   const prose = fixture([{ type: "text-delta", text: "前面在读文件，决定不改代码。" }, { type: "completed" }]);

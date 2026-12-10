@@ -100,7 +100,7 @@ test("Host structured generation exposes real Run progress and receipts; an answ
     let raw = "";
     for await (const chunk of request.setEncoding("utf8")) raw += chunk;
     const body = JSON.parse(raw); requests++;
-    assert.equal(body.response_format, undefined, "local validation does not silently request native output");
+    assert.equal(body.response_format?.type, "json_schema", "a protocol with native structured output is asked natively (decision Q7)");
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ model: "provider-reported", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n` +
       `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 8, completion_tokens: 2 } })}\n\ndata: [DONE]\n\n`);
@@ -113,7 +113,7 @@ test("Host structured generation exposes real Run progress and receipts; an answ
       MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`, MOLIS_WORK_TEXT_MODEL: "selected" },
       resolveInference: async () => adapter.inference })!;
     const events: string[] = [];
-    const options = { structured: { mode: "local" as const, schema: { type: "object" as const, properties: { title: { type: "string" as const, minLength: 1 } }, required: ["title"] } },
+    const options = { structured: { schema: { type: "object" as const, properties: { title: { type: "string" as const, minLength: 1 } }, required: ["title"] } },
       onProgress: (event: { type: string }) => { events.push(event.type); } };
     const result = await generate("return title JSON", options);
     assert.deepEqual(result.structured, { title: "valid" });

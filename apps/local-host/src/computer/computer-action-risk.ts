@@ -181,7 +181,7 @@ export function createDesktopActionRiskAssessor(
 
     try {
       const request: HostTextRequestOptions = {
-        structured: { mode: "local", name: "computer_action_risk", schema: RISK_VERDICT_SCHEMA },
+        structured: { name: "computer_action_risk", schema: RISK_VERDICT_SCHEMA },
         timeoutMs: "until-cancelled",
         maxOutputTokens: "model-window",
         signal,

@@ -217,7 +217,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     if (summary.staged.length || (await statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "--untracked-files=no"])).trim()) throw gitRefusal("git.error.uncommitted-before-merge"); };
   switch (operation.action) {
     case "commit": {
-      // The message goes to Git as written: only its edges are trimmed.
+      // The message goes to Git as written: only its edges are trimmed, and Git is told not to tidy it (`--cleanup=verbatim`).
       const message = operation.message.trim();
       if (!message) throw gitRefusal("git.error.commit-message-missing");
       if (!summary.staged.length && !summary.merging) throw gitRefusal("git.error.nothing-staged");
@@ -228,7 +228,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
         async execute(writer) {
           await check(writer);
           try {
-            await runGit(writer, where, ["commit", "-F", "-"], { stdin: message + "\n" });
+            await runGit(writer, where, ["commit", "--cleanup=verbatim", "-F", "-"], { stdin: message });
             const head = (await runGit(writer, where, ["log", "-1", "--format=%h %s"])).trim();
             return gitText("git.host.done-commit", { head });
           } catch (error) {

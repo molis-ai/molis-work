@@ -37,6 +37,7 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
     const input = args as any[];
     if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "w", canonical_path: root }] as Output;
+    if (definition.capability_id === agent.listRuntimes.capability_id) return [{ runtime_id: "prologue", capabilities: { "session.message": "supported" } }] as Output;
     if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
     if (definition.capability_id === agent.createSession.capability_id) { made.push(`sdk-${made.length}`); return { runtime_id: "prologue", session_id: made.at(-1) } as Output; }

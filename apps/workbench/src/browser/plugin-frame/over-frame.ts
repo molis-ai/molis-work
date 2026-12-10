@@ -15,6 +15,53 @@ export function overFrame(root: HTMLElement, owner: DOMRectReadOnly, holder: HTM
 }
 
 /**
+ * Only the page can see its own scrolling boxes: a platform area no taller than this can always be scrolled wholly into view.
+ * It is the window's height and that of every box around `element` that clips and whose height does not follow its content: a
+ * set height (a percentage when its parent's is set), a box pinned at both top and bottom, a flex or grid item stretched by a
+ * parent whose height is set, or the cap of a `max-height`. A box that grows with what is in it is left out, or an area pressed
+ * low would keep it low and never grow back. A browser without typed computed styles counts every clipping box.
+ */
+export function pageRoom(element: HTMLElement): number {
+  const root = document.documentElement;
+  const known = new Map<Element, boolean>();
+  const keyword = (map: StylePropertyMapReadOnly, name: string) => String(map.get(name) ?? "auto");
+  const stretched = (self: string, items: string) => self === "stretch" || ((self === "auto" || self === "normal") && (items === "normal" || items === "stretch"));
+  const set = (node: Element | null): boolean => {
+    if (!node || node === root) return true;
+    const seen = known.get(node);
+    if (seen !== undefined) return seen;
+    known.set(node, false);
+    const map = node.computedStyleMap(), style = getComputedStyle(node);
+    const height = keyword(map, "height");
+    let answer = false;
+    if (height !== "auto" && !height.startsWith("fit-content") && !height.endsWith("-content")) answer = !height.includes("%") || set(node.parentElement);
+    else if ((style.position === "absolute" || style.position === "fixed") && style.top !== "auto" && style.bottom !== "auto") answer = true;
+    else if (node.parentElement) {
+      const parent = getComputedStyle(node.parentElement);
+      if (parent.display.endsWith("flex")) {
+        answer = parent.flexDirection.startsWith("column")
+          ? (Number(style.flexGrow) > 0 || keyword(map, "flex-basis") !== "auto") && set(node.parentElement)
+          : stretched(style.alignSelf, parent.alignItems) && set(node.parentElement);
+      } else if (parent.display.endsWith("grid")) answer = stretched(style.alignSelf, parent.alignItems) && set(node.parentElement);
+    }
+    known.set(node, answer);
+    return answer;
+  };
+  let tallest = innerHeight;
+  for (let node = element.parentElement; node && node !== root; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+    if (typeof node.computedStyleMap !== "function" || set(node)) { tallest = Math.min(tallest, node.clientHeight); continue; }
+    const cap = style.maxHeight.endsWith("px") ? Number.parseFloat(style.maxHeight) : NaN;
+    if (!Number.isFinite(cap)) continue;
+    // The cap in the box's own inner height: less its borders and scrollbar, or plus its padding.
+    tallest = Math.min(tallest, style.boxSizing === "border-box" ? cap - (node.offsetHeight - node.clientHeight)
+      : cap + Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom));
+  }
+  return Math.max(0, Math.floor(tallest));
+}
+
+/**
  * The page's half of every such sibling: reports, every frame while it has places, where each empty element is, in the frame's
  * coordinates. A hidden document, an open dialog, an element that is not rendered or has no width reports `null`; an element
  * that left the document calls `gone`. Framed areas follow only intersecting slots. `resend` reports a place again
@@ -40,15 +87,6 @@ export function childPlaces(scope: FrameScope, report: (id: number, box: FrameBo
     visible.delete(place.element); places.delete(id);
   };
   let scheduled = 0;
-  // Only the page can see its own scrolling boxes: a platform area no taller than this can always be scrolled wholly into view.
-  const room = (element: HTMLElement) => {
-    let tallest = innerHeight;
-    for (let node = element.parentElement; node && node !== document.documentElement; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      if (style.overflowX !== "visible" || style.overflowY !== "visible") tallest = Math.min(tallest, node.clientHeight);
-    }
-    return Math.max(0, Math.floor(tallest));
-  };
   const frame = () => {
     scheduled = 0;
     for (const [id, place] of places) {
@@ -58,7 +96,7 @@ export function childPlaces(scope: FrameScope, report: (id: number, box: FrameBo
       changed.delete(place.element);
       const box = place.element.getBoundingClientRect();
       const value = document.body.hidden || document.querySelector("dialog[open]") || !place.element.checkVisibility() || !box.width ? null
-        : { x: box.x, y: box.y, width: box.width, height: box.height, room: room(place.element), ...(inView ? {} : { inView: false }) };
+        : { x: box.x, y: box.y, width: box.width, height: box.height, room: pageRoom(place.element), ...(inView ? {} : { inView: false }) };
       const text = JSON.stringify(value);
       if (text !== place.last) { place.last = text; report(id, value); }
     }

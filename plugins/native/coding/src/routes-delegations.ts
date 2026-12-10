@@ -11,6 +11,7 @@ import { bodyOf } from "./route-selections.js";
 import { roundReport } from "./routes-changesets.js";
 import type { CodingExecution } from "./routes.js";
 import { text } from "./run-inputs.js";
+import { requireSessionLetters } from "./runtime-choice.js";
 import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import { projectFolders } from "./project-folders.js";
@@ -104,7 +105,8 @@ const ROUTES: RouteMaker[] = [
       const task = text(body.task, "coding.field.delegation-task", 100_000), title = text(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.delegation-title");
       const materials = materialSelection(body.materials ?? []);
       await resolveMaterials(context, materials, codingActionControl(beforeWrite));
-      const mine = await runtimeSessionOf(a, record, api!, execution, beforeWrite);
+      await requireSessionLetters(actions, record.runtime_id);
+      const mine = await runtimeSessionOf(a, record, api, execution, beforeWrite);
       // How far the work has been passed on: one more than the delegation this session was created for.
       const letters = await actions.invoke(agent.readMessages, [record.runtime_id, mine]);
       const hops = letters.filter(letter => isDelegation(letter) && letter.to_session === mine).at(-1)?.hops ?? 0;

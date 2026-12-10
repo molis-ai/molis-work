@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
@@ -7,7 +8,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { pageLocale } from "./web-locale.js";
-import { issueWebEntryAction, revokeWebEntryAction } from "./plugin-consent-settings-entry.js";
+import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./plugin-consent-settings-entry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 /**
@@ -31,6 +32,12 @@ export interface WebEntryDoor<Entry> {
   entryOf(caller: ActionCallContext): Entry;
   /** Calls one of this door's actions as the person, for the request being answered. */
   invoke<Input, Output>(call: WebEntryCall<Entry>, definition: ActionDefinition<Input, Output>, input: Input): Promise<Output>;
+  /**
+   * For a route that builds the person's caller itself and calls through the catalog (the settings pages, with the Host's permissions
+   * for the person): `run` gets that caller with one frozen `user_action` this door issued for the request, good for this door's
+   * `entryOf` with `caller`'s project only, and not after `run` ends.
+   */
+  enter<Result>(caller: ActionCallContext, entry: Entry, run: (caller: ActionCallContext) => Promise<Result>): Promise<Result>;
 }
 
 export interface WebEntryActionSpec<S extends ActionSchema> {
@@ -92,6 +99,17 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
     define,
     bind: (definition, handle) => defineAction(definition, (caller, input) => handle(entryOf(caller), input, caller)),
     entryOf,
+    enter: async (caller, entry, run) => {
+      const user_action: ActionUserAction = Object.freeze(entryUserAction("web", scope, { id: randomUUID() }));
+      issued.set(user_action, { entry, project_id: caller.project_id });
+      // Only the identity through the Host's queue: a settings credential is not a protected page action (`hasProtectedWebAction`).
+      keepHostUserAction(user_action);
+      try { return await run({ ...caller, user_action }); }
+      finally {
+        releaseHostUserAction(user_action);
+        issued.delete(user_action);
+      }
+    },
     invoke: async (call, definition, input) => {
       const user_action: ActionUserAction = Object.freeze(entryUserAction("web", scope, webEntryMessage(call.request)));
       issued.set(user_action, { entry: call.entry, project_id: call.reference?.project_id ?? null });

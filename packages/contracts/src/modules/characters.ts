@@ -94,15 +94,8 @@ export interface RoleTemplate {
 // while `TEXT_REF_SCHEMA` itself keeps `additionalProperties: false` for direct `assertJsonMatches` declaration checks (`FSS-42`).
 const ROLE_TEXT_REF_SCHEMA = (() => {
   const { additionalProperties: _omitRef, properties, ...base } = TEXT_REF_SCHEMA;
-  const args = properties?.args;
-  const openItems = args?.items ? (({ additionalProperties: _omitArg, ...item }) => item)(args.items) : undefined;
-  return {
-    ...base,
-    properties: {
-      ...properties,
-      ...(args && openItems ? { args: { ...args, items: openItems } } : {}),
-    },
-  };
+  const { additionalProperties: _omitArg, ...openItems } = properties.args.items;
+  return { ...base, properties: { ...properties, args: { ...properties.args, items: openItems } } };
 })();
 
 /** Wire shape. TextRef combinations, parser semantics and UTF-16 limits belong to SDK validation. */

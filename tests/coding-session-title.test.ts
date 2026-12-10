@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
-import { agentHostCapabilities as agent, type AgentDraftTextRequest, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentDraftTextRequest, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -37,6 +37,8 @@ async function harness(title: string, reply: () => string, gate: Promise<void> =
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
       if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
+      if (definition.capability_id === agent.listRuntimes.capability_id) return [{ runtime_id: "prologue", display_name: "Prologue", provider_version: "fixture",
+        capabilities: Object.fromEntries(AGENT_RUNTIME_CAPABILITIES.map(capability => [capability, "supported"])) as AgentRuntimeCapabilityMatrix }] as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
       if (definition.capability_id === agent.readSession.capability_id) return { runs: runs.map(item => item.ref) } as Output;
       if (definition.capability_id === agent.readRun.capability_id) return runs.find(item => item.ref.run_id === (args as any[])[1].run_id) as Output;
@@ -52,11 +54,11 @@ async function harness(title: string, reply: () => string, gate: Promise<void> =
   const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host, [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const send = async (task: string) => {
-    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/${CODING}/sessions/app/runs`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" }) });
+  const call = async (path: string, method: string, body: unknown) => {
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/${CODING}${path}`, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { status: result.status, body: await result.json() };
   };
+  const send = (task: string) => call("/sessions/app/runs", "POST", { task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" });
   const titled = () => drafts.filter(draft => draft.prompt === "coding.session-title");
   /** Waits until the session's title is no longer `from`, or `ms` passes; returns what it is then. */
   const titleAfter = async (from: string, ms = 5_000) => {
@@ -64,7 +66,7 @@ async function harness(title: string, reply: () => string, gate: Promise<void> =
     return sessions.get(DEMO_PROJECT_ID, "app").title;
   };
   const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
-  return { sessions, send, titled, titleAfter, asked: asked.promise, close };
+  return { sessions, call, send, titled, titleAfter, asked: asked.promise, close };
 }
 
 test("decision 91: once a round starts, Coding itself names an untitled session from the model's structured answer; the request reaches the model whole", { timeout: 30_000 }, async () => {
@@ -107,4 +109,22 @@ test("decision 91: a session the person named keeps its name, before the round a
     gate.resolve();
     assert.equal(await racing.titleAfter("写的时候改的名字", 300), "写的时候改的名字", "a rename while the model wrote is not overwritten");
   } finally { gate.resolve(); await racing.close(); }
+});
+
+test("decision 91: a title has no length of its own: one typed at creation or renaming, and one the model writes, is kept whole", { timeout: 30_000 }, async () => {
+  // Well past any field-sized limit, with inner line breaks and spaces that are the person's own.
+  const long = (words: string) => Array.from({ length: 120 }, (_, i) => `${words} ${i}`).join("  \n");
+  const typed = long("我自己起的很长的名字"), renamed = long("后来改成的名字"), drafted = long("模型起的很长的名字");
+  const h = await harness(DEFAULT_SESSION_TITLE, () => JSON.stringify({ title: drafted }));
+  try {
+    const created = await h.call("/sessions", "POST", { title: `  ${typed}\n` });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const id = created.body.session.session_id as string;
+    assert.equal(h.sessions.get(DEMO_PROJECT_ID, id).title, typed, "created: stored whole, only its ends trimmed");
+    const patched = await h.call(`/sessions/${id}`, "PATCH", { title: renamed });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    assert.equal(h.sessions.get(DEMO_PROJECT_ID, id).title, renamed, "renamed: stored whole");
+    assert.equal((await h.send(FIRST)).status, 200);
+    assert.equal(await h.titleAfter(DEFAULT_SESSION_TITLE), drafted, "the model's title is taken whole too");
+  } finally { await h.close(); }
 });

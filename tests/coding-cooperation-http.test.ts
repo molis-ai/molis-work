@@ -90,8 +90,11 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     assert.equal((await call(`/sessions/A/delegations/${id}`, "POST", { action: "accept" })).status, 400, "only the receiving session accepts");
     assert.equal((await call(`/sessions/${C}/delegations/${id}`, "POST", { action: "cancel" })).status, 400, "only the asking session cancels");
     // P1-07: rejecting a delegation with no reason is allowed (test on a separate delegation so `id` stays open for delivery tests).
-    const declinedMade = await call("/sessions/A/delegations", "POST", { title: "可选理由", task: "直接拒绝无需理由" });
+    // Its title is long: a delegation's title, like every session title, has no length of its own and is kept whole (decision 91).
+    const longTitle = Array.from({ length: 80 }, (_, i) => `可选理由 ${i}`).join("，");
+    const declinedMade = await call("/sessions/A/delegations", "POST", { title: longTitle, task: "直接拒绝无需理由" });
     assert.equal(declinedMade.status, 200, JSON.stringify(declinedMade.body));
+    assert.equal(declinedMade.body.session.title, longTitle, "the long delegation title is the new session's title, whole");
     const declinedRes = await call(`/sessions/${declinedMade.body.session.session_id}/delegations/${declinedMade.body.delegation.delegation_id}`, "POST", { action: "reject" });
     assert.equal(declinedRes.status, 200, JSON.stringify(declinedRes.body));
     assert.equal(declinedRes.body.delegation.state, "rejected");

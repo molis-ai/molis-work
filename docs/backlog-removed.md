@@ -9,6 +9,11 @@
 | BL-rollback-acceptance | 随升级与回滚引擎删除关闭并删除 | 2026-12-06，第 113 批 113-8：「回到上一版」（`home rollback`、设置 › 更新的回退、说明卡的回退按钮）随休眠期 Home 升级、连续性与回滚引擎整体删除（零迁移，决定 70），没有可验收的对象。 |
 | BL-upgrade-snapshot-key-dependency | 随升级与回滚引擎删除关闭并删除 | 2026-12-06，第 113 批 113-8：升级快照（`packages/storage/src/upgrade-snapshot.ts`）随休眠期 Home 升级引擎删除，清单里记密钥依赖的要求随之不存在。 |
 | BL-onboarding-journey-flaky | 已修复并删除 | 2026-11-30：是页面问题，不是用例点错。页面上还留着一条较早的失败提示时，在网页正文框里打过字、400 毫秒的输入保存已经发出，再按网页那组的移除：按下让正文框失焦，失焦的 change 处理在 `finally` 里因为全局 `error` 非空就同步整页重画，被按住的移除按钮被换掉，松开时不产生 click；重画把还没删的正文写回框里、焦点放回正文框，正好是 CI 的现场。修法是 change 处理只为自己的改动或自己的失败重画（`apps/workbench/src/scripts/context-onboarding.ts`）。[开始引导回归](../tests/onboarding-journey.e2e.test.ts) FSS-37 用可控顺序（让一次选择保存失败、接着打字、等保存发出、再按移除）复现：修前每次在等「只剩一组」处超时，修后通过，并核对进入下一步时保存的选择只有文件夹、没有网页正文。CI 上那条失败提示从哪来，旧日志没有记，未能确认 |
+| BL-458 | 已修复并删除 | 2026-12-09：搜索来源（`GET /api/contextual/surfaces`）一页读一次：`apps/workbench/src/scripts/client/contextual-surfaces.ts` 的读取器由上下文工具栏与每个插件页面框共用，插件开关（`molis-work:plugins-changed`）后重读，读失败不留；`mountFrame` 与页面授权并行读，不再串行多等一次。不轮询。 |
+| BL-over-frame-room-content-sized | 已修复并删除 | 2026-12-09：`over-frame.ts` 的 `pageRoom` 只把高度不随内容长的裁剪框（定高、上下都定位、伸展的 flex/grid 子项、带 px 上限的框按上限）算进页面能用的高度；随内容长的裁剪框跳过，被压小的区域能长回来。 |
+| BL-quiet-reopen-overrides-choice | 已修复并删除 | 2026-12-09：静默重开（`reopenRecord`）在本人于页面里点按或按键、页面自己发出选择、或外壳撤回请求（`molis-work:open-record` 的 `signal`，框内收到 `open-record-cancel`）时让位，本人的选择为准。 |
+| BL-host-surface-stage-owner | 已修复并删除 | 2026-12-09：`pluginWorkbenchPacks` 与 `sharedStageModel` 都从 `WORKBENCH_SURFACE_CATALOG`（`HostSurfaceRegistration`）取宿主表面，不再查内置插件目录。 |
+| BL-settings-doors-web-entry | 已修复并删除 | 2026-12-09：三个设置入口改为通用 `webEntryDoor`（`apps/local-host/src/settings-entry-doors.ts`，新增 `enter`），删除 `with*SettingsEntry` 与三组凭据集合；拒绝条件进 S-page-entry-actions 5，项目须等于入口签发时的项目。 |
 | BL-b42-acceptance | 随 Skill 去版本关闭并删除 | 2026-12-09 BL 复查：第 113 批 c24a0e3c0b（#2665）删除 `skills.drafts.*`、`skills.versions.list` 与 `skill_drafts` 表（决定 70 ⑤），草稿、采纳与版本对照都不在了；保存即生效的验收留在 BL-b41-acceptance。 |
 | BL-n14-rule-stale-reload-listen | 随后写者赢关闭并删除 | 2026-12-09 BL 复查：c0aa5f2bf2（#2600）删除判断规则页的「载入最新版／放回」常驻提示，规则改为后写者赢（spec §5.9 口径二十八第 6 项，D6），要听、要走的提示格已不存在。 |
 | BL-1014 | 随 CAS 退场关闭并删除 | 2026-12-09 BL 复查：针对的 `tests/memory-settings-cas.e2e.test.ts` 与记忆设置 CAS 已由 467af9589f（slim-15）删除；AGENTS「不以单人 CAS 阻断本机保存」。 |

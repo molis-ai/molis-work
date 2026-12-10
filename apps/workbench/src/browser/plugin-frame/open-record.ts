@@ -2,11 +2,15 @@ import { createOpenRecordHandler, markRecordText } from "@molis-ai/molis-work-pl
 import type { OpenRecordRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
 
-/** What the shell asks with `molis-work:open-record`: the view to ask and a reply for whether the page showed the record. */
+/**
+ * What the shell asks with `molis-work:open-record`: the view to ask and a reply for whether the page showed the record. `signal`
+ * aborts when the shell no longer asks (the person chose something else first): the ask is then not handed on, or is withdrawn.
+ */
 export interface OpenRecordAsk {
   readonly surface: string;
   readonly view?: string;
   readonly request: OpenRecordRequest;
+  readonly signal?: AbortSignal;
   reply(shown: boolean): void;
 }
 
@@ -37,7 +41,7 @@ export function pageOpenRecords(port: MessagePort, scope: FrameScope, root: HTML
   const pendingLocate = new Map<number, (found: boolean) => void>();
   let sequence = 0;
   scope.own(() => {
-    for (const reply of pending.values()) reply(false);
+    for (const reply of [...pending.values()]) reply(false);
     pending.clear();
     for (const reply of pendingLocate.values()) reply(false);
     pendingLocate.clear();
@@ -50,8 +54,22 @@ export function pageOpenRecords(port: MessagePort, scope: FrameScope, root: HTML
     if (!request) return;
     event.preventDefault();
     const id = ++sequence;
-    pending.set(id, ask.reply);
-    void ready.then(() => { if (scope.alive) port.postMessage({ type: "open-record", id, request } satisfies FrameDown); }, () => undefined);
+    // The shell's document may be another realm (a side pane): an abort signal is known by its shape, not by `instanceof`.
+    const signal = ask.signal && typeof ask.signal.addEventListener === "function" && typeof ask.signal.aborted === "boolean" ? ask.signal : undefined;
+    let posted = false;
+    const withdraw = () => {
+      if (!pending.has(id)) return;
+      if (posted && scope.alive) port.postMessage({ type: "open-record-cancel", id } satisfies FrameDown);
+      pending.get(id)?.(false);
+    };
+    pending.set(id, shown => { pending.delete(id); signal?.removeEventListener("abort", withdraw); ask.reply(shown); });
+    signal?.addEventListener("abort", withdraw, { once: true });
+    void ready.then(() => {
+      if (!scope.alive || !pending.has(id)) return;
+      if (signal?.aborted) { withdraw(); return; }
+      posted = true;
+      port.postMessage({ type: "open-record", id, request } satisfies FrameDown);
+    }, () => undefined);
   });
   scope.listen(document, "molis-work:locate-text", event => {
     const ask = (event as CustomEvent<LocateTextAsk>).detail;
@@ -71,9 +89,7 @@ export function pageOpenRecords(port: MessagePort, scope: FrameScope, root: HTML
       reply?.(message.found === true);
       return;
     }
-    const reply = pending.get(message.id);
-    pending.delete(message.id);
-    reply?.(message.shown === true);
+    pending.get(message.id)?.(message.shown === true);
   };
 }
 
@@ -85,11 +101,12 @@ export function pageOpenRecords(port: MessagePort, scope: FrameScope, root: HTML
 export function childOpenRecords(
   port: MessagePort,
   scope: FrameScope,
-  select: (detail: { itemId: string; quiet: boolean }) => Promise<boolean>,
+  select: (detail: { itemId: string; quiet: boolean }, signal?: AbortSignal) => Promise<boolean>,
   root?: HTMLElement,
 ) {
   const records = createOpenRecordHandler(scope.signal);
   let registered: (() => void) | undefined;
+  const asks = new Map<number, AbortController>();
   return {
     onOpenRecord(handler: Parameters<typeof records.onOpenRecord>[0]): () => void {
       const off = records.onOpenRecord(handler);
@@ -99,9 +116,19 @@ export function childOpenRecords(
     },
     receive(message: Extract<FrameDown, { type: "open-record" }>) {
       const { request } = message;
+      const ask = new AbortController();
+      asks.set(message.id, ask);
       const shown = registered ? records.receive(request)
-        : typeof request.id === "string" && request.id ? select({ itemId: request.id, quiet: request.reason === "restore" }) : Promise.resolve(false);
-      void shown.then(answer => port.postMessage({ type: "open-record-result", id: message.id, shown: answer } satisfies FrameUp));
+        : typeof request.id === "string" && request.id ? select({ itemId: request.id, quiet: request.reason === "restore" }, ask.signal) : Promise.resolve(false);
+      void shown.then(answer => {
+        asks.delete(message.id);
+        if (!ask.signal.aborted) port.postMessage({ type: "open-record-result", id: message.id, shown: answer } satisfies FrameUp);
+      });
+    },
+    /** The shell withdrew an ask (the person chose first): a selection still waiting stops; a plugin's own handler is its own. */
+    cancel(message: Extract<FrameDown, { type: "open-record-cancel" }>) {
+      asks.get(message.id)?.abort();
+      asks.delete(message.id);
     },
     locate(message: Extract<FrameDown, { type: "locate-text" }>) {
       const target = root ?? (typeof document !== "undefined" ? document.body : undefined);

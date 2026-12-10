@@ -7,7 +7,6 @@ import {
   type UiRecordRowDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_SURFACES, type PlatformSurface } from "@molis-ai/molis-work-ui-host";
-import { BUILTIN_PLUGIN_CATALOG } from "./builtin-plugins.js";
 import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { drawCatalogText } from "./plugin-text.js";
 import {
@@ -51,14 +50,17 @@ export interface BuiltinPluginWorkbenchPack extends Omit<PluginWorkbenchRegistra
   readonly recordRow?: PluginSearchRow;
 }
 
+const SHIPPED_REGISTRATIONS: ReadonlySet<HostSurfaceRegistration> = new Set(WORKBENCH_SURFACE_CATALOG);
+
 /**
- * Derive the registered UI and assets from the same entries used by the Host catalog. The shipped catalog's packs also carry the
- * platform's own framed surfaces (the studio, 47-1 C): drawn and served like a plugin's page, listed nowhere a plugin is.
+ * Derive the registered UI and assets from the same entries used by the Host catalog. The shipped list (the default) carries the built-in
+ * plugins and the platform's own framed surfaces (the studio, 47-1 C): drawn and served like a plugin's page, listed nowhere a plugin is.
  */
-export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[] = BUILTIN_PLUGIN_CATALOG): BuiltinPluginWorkbenchPack[] {
-  const shipped = catalog === BUILTIN_PLUGIN_CATALOG || catalog === WORKBENCH_SURFACE_CATALOG;
-  if (shipped) catalog = WORKBENCH_SURFACE_CATALOG;
+
+export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG): BuiltinPluginWorkbenchPack[] {
   const owners = new Map(catalog.map(entry => [entry.project_plugin_id, entry.manifest]));
+  // Only a shipped registration (a built-in plugin or a platform surface) can enter the Host's bound packaged text scope.
+  const shipped = new Set(catalog.filter(entry => SHIPPED_REGISTRATIONS.has(entry)).map(entry => entry.project_plugin_id));
   return catalog.flatMap(entry => entry.workbench ? [{ project_plugin_id: entry.project_plugin_id, ...entry.workbench }] : [])
     .sort((a, b) => a.order - b.order)
     .map((registered) => {
@@ -81,8 +83,7 @@ export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[]
       }
       const manifest = owners.get(pack.project_plugin_id)!;
       const owned = ownedContribution(contribution, manifest.plugin_uuid);
-      // Only the canonical catalog can enter the Host's bound packaged text scope.
-      return shipped ? { ...owned, render: request => drawCatalogText(manifest, () => owned.render(request)) } : owned;
+      return shipped.has(pack.project_plugin_id) ? { ...owned, render: request => drawCatalogText(manifest, () => owned.render(request)) } : owned;
     }) }));
 }
 export const BUILTIN_PLUGIN_WORKBENCH: readonly BuiltinPluginWorkbenchPack[] = pluginWorkbenchPacks();

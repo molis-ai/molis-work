@@ -466,11 +466,14 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const staticFrame = Boolean(pack.static || root.dataset.pluginStatic === "true");
   const effectivePack: FramePack = staticFrame ? { ...pack, static: true } : pack;
   let closing: Extract<FrameUp, {type: "on-closing"}>["action"] = null;
+  // The declared search sources are read beside the grant, not after it (BL-458); a mount that ends first leaves the read to the page.
+  const surfacesRead = staticFrame ? Promise.resolve({}) : subjectSurfaces(route, scope);
+  surfacesRead.catch(() => undefined);
   const { grant, page } = staticFrame
     ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
     : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
   const clientModule = staticFrame ? undefined : codeClientModule(page ?? host.page?.() ?? null);
-  const surfaces = staticFrame ? {} : await subjectSurfaces(route, scope);
+  const surfaces = await surfacesRead;
   scope.assertCurrent();
   if (accountTransition().preparing) throw new Error("Account is switching");
   if (grant.page_id) root.dataset.pluginPage = grant.page_id;

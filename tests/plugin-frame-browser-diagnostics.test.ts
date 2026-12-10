@@ -1591,6 +1591,39 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
   }
 });
 
+test("BL-458 the page reads the declared search sources once for its toolbar and every frame, again after a plugin is turned on or off", async () => {
+  const bundled = buildSync({ stdin: { resolveDir: fileURLToPath(new URL("../apps/workbench/src/", import.meta.url)), loader: "ts",
+    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/subjects.ts"; export { CONTEXTUAL_SURFACES_SCRIPT } from "./scripts/client/contextual-surfaces.ts";' },
+  bundle: true, write: false, platform: "browser", format: "iife", globalName: "SurfacesMod" }).outputFiles[0]!.text;
+  const listeners = new Map<string, Array<() => void>>(), asked: string[] = [];
+  let failNext = false;
+  const document = { body: { dataset: { projectId: "p1" } }, addEventListener: (type: string, listener: () => void) => listeners.set(type, [...(listeners.get(type) ?? []), listener]) };
+  const molisWorkRequest = async (address: string) => {
+    asked.push(address);
+    if (failNext) { failNext = false; throw new Error("offline"); }
+    return { surfaces: { "todo.items": { kind: "todo", plugin_id: "a" }, "notes.list": { kind: "note", plugin_id: "b" }, "notes.other": { kind: "note", plugin_id: "c" } } };
+  };
+  const context: Record<string, unknown> = { document, molisWorkRequest };
+  runInNewContext(bundled, context);
+  const mod = context.SurfacesMod as { subjectSurfaces: (route: (path: string) => string, scope: { assertCurrent(): void }) => Promise<Record<string, string>>; CONTEXTUAL_SURFACES_SCRIPT: string };
+  // The toolbar's part of the page makes the reader; the frames take the same one.
+  const toolbar = runInNewContext(mod.CONTEXTUAL_SURFACES_SCRIPT, context) as (address: string) => Promise<unknown>;
+  const route = (path: string) => "/projects/p1" + path, scope = { assertCurrent() {} };
+  const [first, second] = await Promise.all([mod.subjectSurfaces(route, scope), mod.subjectSurfaces(route, scope), toolbar(route("/api/contextual/surfaces"))]);
+  assert.deepEqual({ ...first }, { todo: "todo.items" }, "a kind claimed by two surfaces is left out");
+  assert.deepEqual(second, first);
+  await mod.subjectSurfaces(route, scope);
+  assert.equal(asked.length, 1, "three frames and the toolbar on one page ask once");
+  for (const listener of listeners.get("molis-work:plugins-changed") ?? []) listener();
+  failNext = true;
+  assert.deepEqual({ ...await mod.subjectSurfaces(route, scope) }, {}, "a read that failed leaves the sources as text");
+  await mod.subjectSurfaces(route, scope);
+  assert.equal(asked.length, 3, "a plugin turned on or off is read again, and a failed read is not kept");
+  document.body.dataset.projectId = "";
+  assert.deepEqual({ ...await mod.subjectSurfaces(route, scope) }, {});
+  assert.equal(asked.length, 3, "a page with no project open asks nothing");
+});
+
 test("X1-05 the SDK serializes each handler, merges hidden work and aborts on unsubscribe", async () => {
   const subscriptions: boolean[] = [], calls: import("@molis-ai/molis-work-contracts/platform/refresh").RefreshEvent[] = [];
   const handlers = createRefreshHandlers(new AbortController().signal, value => subscriptions.push(value), error => { throw error; });
@@ -1679,10 +1712,11 @@ test("B-10 a record asked of a page opens through its handler, or else through i
   class Observer { constructor(readonly callback: () => void) {} observe() { observers.add(this.callback); } disconnect() { observers.delete(this.callback); } }
   const rows: Array<{ dataset: Record<string, string>; click(): void }> = [], clicks: string[] = [];
   const attributes = new Map<string, string>();
-  const root = Object.assign(new EventTarget(), { getAttribute: (name: string) => attributes.get(name) ?? null, querySelectorAll: () => rows });
+  const root = Object.assign(new EventTarget(), { getAttribute: (name: string) => attributes.get(name) ?? null, querySelectorAll: () => rows, ownerDocument: new EventTarget() });
   const pageSelection: (root: unknown, scope: unknown, row: { selector: string; idDataset: string }) => (detail: unknown) => Promise<boolean> =
     runInNewContext(bundle("view.ts", "View") + "; View.pageSelection", { MutationObserver: Observer, CustomEvent, queueMicrotask, setTimeout, clearTimeout });
-  const select = pageSelection(root, { alive: true, own() {} }, { selector: "[data-row]", idDataset: "rowId" });
+  const listen = (target: EventTarget, name: string, callback: EventListener) => { target.addEventListener(name, callback); return () => target.removeEventListener(name, callback); };
+  const select = pageSelection(root, { alive: true, own() {}, listen, signal: new AbortController().signal }, { selector: "[data-row]", idDataset: "rowId" });
   const changed = async () => { await settle(); for (const callback of [...observers]) callback(); await settle(); };
   let answered: boolean | undefined;
   const drawn = select({ itemId: "a" });
@@ -1704,6 +1738,137 @@ test("B-10 a record asked of a page opens through its handler, or else through i
   assert.equal(await select({ itemId: null }), true, "a selection without a record answers whether the page took it");
   assert.equal(await replaced, false, "a later selection answers the earlier one: not shown");
   assert.equal(observers.size, 0, "nothing is left watching the page");
+});
+
+test("BL-over-frame-room-content-sized the room a page reports leaves out clipping boxes that grow with their content, so a pressed area grows back", () => {
+  const bundled = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/over-frame.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "OverFrame" }).outputFiles[0]!.text;
+  type Css = Record<string, string>;
+  type Box = { parentElement: Box | null; clientHeight: number; offsetHeight: number; css: Css; typed?: Css; computedStyleMap?: () => { get(name: string): string | undefined } };
+  const plainCss: Css = { overflowX: "visible", overflowY: "visible", position: "static", top: "auto", bottom: "auto", display: "block", flexDirection: "row",
+    flexGrow: "0", alignSelf: "auto", alignItems: "normal", maxHeight: "none", boxSizing: "content-box", paddingTop: "0px", paddingBottom: "0px" };
+  const box = (parentElement: Box | null, clientHeight: number, css: Css = {}, typed: Css = {}): Box => {
+    const node: Box = { parentElement, clientHeight, offsetHeight: clientHeight, css: { ...plainCss, ...css }, typed: { height: "auto", "flex-basis": "auto", ...typed } };
+    node.computedStyleMap = () => ({ get: name => node.typed![name] });
+    return node;
+  };
+  const html = box(null, 0);
+  const sandbox: Record<string, unknown> = { document: { documentElement: html }, getComputedStyle: (node: Box) => node.css, innerHeight: 800 };
+  runInNewContext(bundled, sandbox);
+  const { pageRoom } = sandbox.OverFrame as { pageRoom(element: unknown): number };
+  // A full-height column whose list scrolls; in it a card that clips but is as tall as what it holds, and the area in the card.
+  const app = box(html, 800, { display: "flex", flexDirection: "column" }, { height: "100%" });
+  const list = box(app, 500, { overflowY: "auto", flexGrow: "1" });
+  const card = box(list, 200, { overflowX: "hidden", overflowY: "hidden" });
+  const area = box(card, 200);
+  assert.equal(pageRoom(area), 500, "pressed low, the card that follows the area does not hold it low: the list's height is the room");
+  list.clientHeight = 700; sandbox.innerHeight = 900;
+  assert.equal(pageRoom(area), 700, "the window grows and the room grows with the list");
+  delete card.computedStyleMap;
+  assert.equal(pageRoom(area), 200, "a browser without typed computed styles counts every clipping box");
+  card.computedStyleMap = () => ({ get: name => card.typed![name] });
+  card.typed!.height = "160px"; card.clientHeight = 160;
+  assert.equal(pageRoom(area), 160, "a clipping box with its own height counts");
+  card.typed!.height = "auto"; Object.assign(card.css, { position: "absolute", top: "0px", bottom: "0px" }); card.clientHeight = 150;
+  assert.equal(pageRoom(area), 150, "a clipping box pinned at top and bottom counts");
+  Object.assign(card.css, { position: "static", top: "auto", bottom: "auto", maxHeight: "300px", paddingTop: "8px", paddingBottom: "8px" }); card.clientHeight = 120;
+  assert.equal(pageRoom(area), 316, "a capped box that grows with its content counts at its cap");
+  Object.assign(card.css, { maxHeight: "none" });
+  list.css.flexGrow = "0";
+  assert.equal(pageRoom(area), 900, "a list neither sized nor stretched grows with its content too: only the window is left");
+  list.css.flexGrow = "1"; app.typed!.height = "auto";
+  assert.equal(pageRoom(area), 900, "a column whose own height follows its content does not size its items");
+});
+
+test("BL-quiet-reopen-overrides-choice a quiet reopen gives way to the person's own choice in the page or in the shell", async () => {
+  const bundle = (entry: string, name: string) => buildSync({ entryPoints: [fileURLToPath(new URL(`../apps/workbench/src/browser/plugin-frame/${entry}`, import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: name }).outputFiles[0]!.text;
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+  // In the page: a quiet selection waiting for its row stops at the person's own click or key, or at another selection of the page.
+  const observers = new Set<() => void>();
+  class Observer { constructor(readonly callback: () => void) {} observe() { observers.add(this.callback); } disconnect() { observers.delete(this.callback); } }
+  const rows: Array<{ dataset: Record<string, string>; click(): void }> = [], clicks: string[] = [];
+  const input = new Map<string, (event: { isTrusted: boolean }) => void>();
+  const ownerDocument = { addEventListener: (name: string, callback: (event: { isTrusted: boolean }) => void) => { input.set(name, callback); } };
+  const root = Object.assign(new EventTarget(), { getAttribute: () => null, querySelectorAll: () => rows, ownerDocument });
+  const listen = (target: EventTarget, name: string, callback: EventListener) => { target.addEventListener(name, callback); return () => target.removeEventListener(name, callback); };
+  const pageSelection: (root: unknown, scope: unknown, row: { selector: string; idDataset: string }) => (detail: unknown, signal?: AbortSignal) => Promise<boolean> =
+    runInNewContext(bundle("view.ts", "View") + "; View.pageSelection", { MutationObserver: Observer, CustomEvent, queueMicrotask, setTimeout, clearTimeout });
+  const select = pageSelection(root, { alive: true, own() {}, listen, signal: new AbortController().signal }, { selector: "[data-row]", idDataset: "rowId" });
+  const drawRow = async (id: string) => {
+    rows.push({ dataset: { rowId: id }, click: () => clicks.push(id) });
+    await settle(); for (const callback of [...observers]) callback(); await settle();
+  };
+  for (const name of ["pointerdown", "keydown"]) {
+    const reopen = select({ itemId: "old", quiet: true });
+    await settle();
+    input.get(name)!({ isTrusted: false });
+    input.get(name)!({ isTrusted: true });
+    assert.equal(await reopen, false, `the person's own ${name} ends a quiet reopen`);
+  }
+  const reopen = select({ itemId: "old", quiet: true });
+  await settle();
+  root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null } }));
+  assert.equal(await reopen, false, "the page going back to its list ends a quiet reopen");
+  await drawRow("old");
+  assert.deepEqual(clicks, [], "a reopen that gave way chooses nothing once its row is drawn");
+  const asked = select({ itemId: "new", quiet: false });
+  await settle();
+  input.get("pointerdown")!({ isTrusted: true });
+  await drawRow("new");
+  assert.equal(await asked, true, "a record the person asked for still opens through their own clicks");
+  const withdrawn = new AbortController();
+  const waiting = select({ itemId: "later" }, withdrawn.signal);
+  withdrawn.abort();
+  assert.equal(await waiting, false, "the shell withdrawing its ask ends the selection");
+  await drawRow("later");
+  assert.deepEqual(clicks, ["new"]);
+  assert.equal(observers.size, 0, "nothing is left watching the page");
+
+  // The page's port: a withdrawn ask stops its selection and answers nothing.
+  type Ask = { type: "open-record"; id: number; request: { id?: string; reason: "search" | "restore" | "link" } };
+  const records: (port: { postMessage(message: unknown): void }, scope: { signal: AbortSignal }, select: (detail: unknown, signal?: AbortSignal) => Promise<boolean>) => {
+    receive(message: Ask): void; cancel(message: { type: "open-record-cancel"; id: number }): void;
+  } = runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
+  const answers: unknown[] = [];
+  let stopped = false;
+  const page = records({ postMessage: message => answers.push(message) }, { signal: new AbortController().signal },
+    (_detail, signal) => new Promise(resolve => signal?.addEventListener("abort", () => { stopped = true; resolve(false); })));
+  page.receive({ type: "open-record", id: 1, request: { id: "old", reason: "restore" } });
+  page.cancel({ type: "open-record-cancel", id: 1 });
+  await settle();
+  assert.equal(stopped, true, "the waiting selection stops");
+  assert.deepEqual(answers, [], "a withdrawn ask is not answered");
+
+  // The shell's side: an ask withdrawn before the page is ready is never handed on; one withdrawn after is withdrawn from the page.
+  const shellDocument = new EventTarget();
+  const pageOpenRecords: (port: unknown, scope: unknown, root: unknown, pack: unknown, visible: () => boolean, ready: Promise<void>) => (message: unknown) => void =
+    runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.pageOpenRecords", { document: shellDocument });
+  const sent: unknown[] = [];
+  let open: () => void = () => {};
+  const ready = new Promise<void>(resolve => { open = resolve; });
+  pageOpenRecords({ postMessage: (message: unknown) => sent.push(message) }, { alive: true, own() {}, listen }, { isConnected: true }, { id: "plugin-a" }, () => true, ready);
+  const ask = (id: string) => {
+    const replies: boolean[] = [], shell = new AbortController();
+    const event = new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: "plugin-a", request: { id, reason: "restore" }, signal: shell.signal, reply: (shown: boolean) => replies.push(shown) } });
+    shellDocument.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true, "the frame claims the ask");
+    return { replies, withdraw: () => shell.abort() };
+  };
+  const early = ask("before-ready");
+  early.withdraw();
+  open();
+  await settle();
+  assert.deepEqual(early.replies, [false]);
+  assert.deepEqual(plain(sent), [], "an ask withdrawn before the page was ready never reaches it");
+  const late = ask("after-ready");
+  await settle();
+  late.withdraw();
+  late.withdraw();
+  assert.deepEqual(late.replies, [false], "the shell hears once");
+  assert.deepEqual(plain(sent), [{ type: "open-record", id: 2, request: { id: "after-ready", reason: "restore" } }, { type: "open-record-cancel", id: 2 }]);
 });
 
 // 决定 91: a plugin page's own report of what is in hand crosses the frame whole, however long: a 100,000-character selection

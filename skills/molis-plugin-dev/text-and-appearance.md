@@ -19,3 +19,7 @@ Dates follow the person's own calendar: take "today" from the SDK's `localDate()
 5. **Actionable errors & concrete danger verbs**:
    - Error copy states plainly what didn't finish, reassures that existing work is safe, and offers a next step.
    - Irreversible confirmation buttons use a concrete verb (`Delete review` / `删除复查` / `レビューを削除`), never generic `OK` / `Submit` / `确定`.
+
+## Checking copy
+
+`node scripts/audit-ui-copy.mjs --strict --owner plugins/<your-plugin>/` lists wording that breaks the rulers above (jargon, stiff tone, quotes and arrows, CJK in `en.json`, Simplified Chinese in `ja.json`, binary locale branches). It is an on-demand reminder for the author and the reviewer, not a CI gate: run it after changing interface words and decide each finding yourself.

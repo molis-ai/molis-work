@@ -126,7 +126,6 @@
   "tests/assistant-card-target.test.ts": 3,
   "tests/assistant-character.test.ts": 10,
   "tests/assistant-coding-subtask-question.test.ts": 31,
-  "tests/assistant-collaborators-shape.test.ts": 1,
   "tests/assistant-connector-business.test.ts": 45,
   "tests/assistant-connector-continuation.test.ts": 43,
   "tests/assistant-continuation-control.test.ts": 8,

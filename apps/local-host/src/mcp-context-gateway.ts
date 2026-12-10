@@ -81,7 +81,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   if (body.operation === "context.restore") {
     if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "恢复连接不能携带工具参数");
     const effective = requiredHost();
-    const resolution = await withCatalog({ homeDirectory: owner.home }, catalog => catalog.resolveRuntimeContext(effective.runtimeContext, effective.projectSuggestionClues ?? []));
+    const resolution = await withCatalog({ homeDirectory: owner.home }, catalog => catalog.resolveRuntimeContext(effective.runtimeContext));
     if (resolution.status === "bound" && resolution.connection) connection.accept({ projectId: resolution.connection.project_id,
       databasePath: resolution.connection.database_path, webBaseUrl: effective.webBaseUrl ?? homeHostUrl(owner.home) }, effective.runtimeContext);
     return null;

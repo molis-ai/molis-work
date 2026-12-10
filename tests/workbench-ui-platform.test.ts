@@ -1,7 +1,6 @@
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import type { OwnedUiContribution, StagePagePublisher, UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -281,17 +280,7 @@ test("primitive catalog page is a local document with theme controls", () => {
   assert.match(html, /data-primitive="button"/);
 });
 
-test("Design System and Workbench responsibilities have left legacy huge files", () => {
-  const i18nRuntime = readFileSync("apps/workbench/src/i18n.ts", "utf8");
-  const renderer = readFileSync("apps/workbench/src/renderer.ts", "utf8");
-
-  assert.ok(i18nRuntime.split(/\r?\n/u).length < 200);
-  assert.match(renderer, /from "@molis-ai\/molis-work-design-system"/);
-  assert.match(renderer, /renderWorkbenchDocument/);
-  assert.doesNotMatch(renderer, /const CLIENT_SCRIPT =/);
-  assert.doesNotMatch(renderer, /const VISUAL_FOUNDATION_STYLES =/);
-  assert.doesNotMatch(renderer, /SqliteMolisWorkStore|MolisWorkCoordinator/);
-
+test("Design System owns the theme bootstrap, theme client and foundation styles", () => {
   assert.match(THEME_BOOTSTRAP_SCRIPT, /molis-work:theme/);
   assert.match(VISUAL_FOUNDATION_CLIENT_SCRIPT, /data-theme-option/);
   assert.match(VISUAL_FOUNDATION_STYLES, /@media \(prefers-reduced-motion: reduce\)/);

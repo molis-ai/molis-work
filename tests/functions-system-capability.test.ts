@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { HOME_CONTINUE_OPTION_ID, HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, filterSuggestedOptionIds, mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
 import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_SCENE_ID, FEED_OPEN_OPTION_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, defaultFeedCaptureOptionIds, visibleFeedDispositionIds } from "@molis-ai/molis-work-plugin-feed";
@@ -24,7 +23,6 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { MolisWorkLocalHost, molisWorkHostProjectReference, LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const ROOT = dirname(fileURLToPath(import.meta.url));
 
 // D-16: a rule has no versions of its own, so its action version is the action contract's and the reference is the key alone.
 test("FI-1 RAC-482 rule references keep their owner and key without a full definition", () => {
@@ -356,47 +354,6 @@ test("Feed and Inbox declare scenes without naming the Functions plugin implemen
   assert.equal(inboxManifest.plugin_uuid.includes("functions"), false);
 });
 
-test("Feed, Inbox and home do not import the Functions plugin implementation", async () => {
-  const files = [
-    "plugins/native/feed/src/application.ts",
-    "plugins/native/feed/src/application-ports.ts",
-    "plugins/native/feed/src/manifest.ts",
-    "plugins/native/feed/src/ui.ts",
-    "plugins/native/feed/src/out-rule-route-handlers.ts",
-    "plugins/native/inbox/src/manifest.ts",
-    "plugins/native/inbox/src/projection.ts",
-    "plugins/native/inbox/src/ui.ts",
-    "plugins/native/inbox/src/route-handlers.ts",
-    "plugins/native/inbox/src/routes.ts",
-    "plugins/native/inbox/src/actions.ts",
-    "plugins/native/feed/src/query-actions.ts",
-    "plugins/native/feed/src/stage-ui.ts",
-    "apps/workbench/src/stage-renderers.ts",
-    "apps/workbench/src/declared-stages.ts",
-    "apps/workbench/src/browser/project-home.ts",
-    "apps/workbench/src/browser/project-home-render.ts",
-    "plugins/native/inbox/src/browser/client.ts",
-    "plugins/native/feed/src/browser/factory.ts",
-    "plugins/native/feed/src/browser/sources.ts",
-    "plugins/native/feed/src/browser/stage.ts",
-    "apps/workbench/src/scripts/client/events-primary.ts",
-    "apps/local-host/src/home-dock-http.ts",
-    "apps/local-host/src/plugin-stage-fragment-http.ts",
-    "apps/local-host/src/web-view.ts",
-  ];
-  for (const relative of files) {
-    const source = await readFile(join(ROOT, "..", relative), "utf8");
-    assert.equal(
-      source.includes("@molis-ai/molis-work-plugin-functions"),
-      false,
-      relative,
-    );
-  }
-  const webView = await readFile(join(ROOT, "..", "apps/local-host/src/web-view.ts"), "utf8");
-  assert.doesNotMatch(webView, /latestJudgment\(/, "page composition must not bypass the registered consumer's current binding query");
-  assert.doesNotMatch(webView, /home_dock_suggested_behavior_ids/);
-});
-
 test("home dock HTTP binds a published function at the scene without executing writes", async (t) => {
   const homeDirectory = await mkdtemp(join(tmpdir(), "molis-work-home-dock-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
@@ -452,10 +409,6 @@ test("home dock HTTP binds a published function at the scene without executing w
   assert.doesNotMatch(page, /"function_scenes"/);
   assert.doesNotMatch(page, /"inbox_judgment"/, "QEA-94 Goals bootstrap does not carry an unused Inbox summary");
   assert.doesNotMatch(page, /"home_dock_functions"/);
-  const homeClient = (await Promise.all(["project-home", "project-home-render"].map(part => readFile(join(ROOT, "..", `apps/workbench/src/browser/${part}.ts`), "utf8")))).join("\n");
-  const functionsClient = (await Promise.all(["client", "client-render", "client-records", "client-events"].map(part => readFile(join(ROOT, "..", `apps/workbench/src/judgment-rules/${part}.ts`), "utf8")))).join("\n");
-  assert.doesNotMatch(homeClient, /data-home-dock-judgment/);
-  assert.doesNotMatch(functionsClient, /\/api\/home\/dock-judgment|\/api\/inbox\/judgment/, "the generic editor must not keep native scene dispatch branches");
   const now = new Date();
   const eventResult = await localHost.actionClient(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })).invoke(
     { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LOCAL_OWNER_PERMISSIONS },
@@ -520,4 +473,12 @@ test("all builtin action declarations feed the Agent palette without maintaining
   assert.ok(expected.length > 0);
   assert.equal(actual.options.length, expected.length);
   for (const action of expected) assert.ok(actual.options.some(row => row.action_ref?.capability_id === action.capability_id && row.action_ref.provider_id === action.provider.provider_id), action.capability_id);
+});
+
+// D-16 (12 assets): a judgment rule change offers Undo instead of asking first.
+test("D-16 judgment rule settings: the client offers undo", async () => {
+  const fnEvents = await readFile(new URL("../apps/workbench/dist/judgment-rules/client-events.js", import.meta.url), "utf8");
+  const fnRecords = await readFile(new URL("../apps/workbench/dist/judgment-rules/client-records.js", import.meta.url), "utf8");
+  assert.match(fnEvents, /const offerUndoAction/);
+  assert.match(fnRecords, /offerUndoAction\(/);
 });

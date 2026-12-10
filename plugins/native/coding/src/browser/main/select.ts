@@ -142,7 +142,7 @@ export async function create(page: Page) {
       s.state = { ...s.state, sessions: [session, ...s.state.sessions] };
     }
   }
-  host.openItem("coding", session.session_id, sessionTitle(session.title));
+  host.openItem("coding", session.session_id, sessionTitle(session));
   await Promise.all([reuse ? Promise.resolve() : refreshState(page), select(page, session.session_id)]);
 }
 

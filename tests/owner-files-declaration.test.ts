@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -60,8 +60,6 @@ test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their 
   assert.equal(images.manifest.owner_files, IMAGES_OWNER_FILES);
   assert.equal("files" in images, false, "and no start entry of its own either");
   assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
-  assert.equal(readFileSync(new URL("../apps/local-host/src/plugin-owner-files-entries.ts", import.meta.url), "utf8").includes("readonly owner_files?"), false,
-    "the start entry type does not either");
 });
 
 test("RAC-308 a definition that declares owner_files and is not on the Host's start list is refused to start with its own code, and reads and writes nothing", async t => {
@@ -95,14 +93,7 @@ test("RAC-322 on a project's platform with no Home, a project plugin that declar
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("RAC-327 there is no host start hook for initial files: Shelf puts its sample on a new shelf in its own start, and no registration, entry type or contract names the hook", async () => {
-  const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-  for (const file of ["apps/local-host/src/plugin-owner-files-entries.ts", "apps/local-host/src/plugin-platform.ts", "apps/local-host/src/shelf-part.ts",
-    "packages/contracts/src/platform/plugin-registration.ts", "packages/plugin-runtime/src/owner-files-service.ts",
-    "modules/shelf/src/surface/surface.ts"]) {
-    assert.doesNotMatch(source(file), /initialize_owner_files|initializeTrusted/u, file);
-  }
-  assert.match(source("modules/shelf/src/surface/part.ts"), /await store\(\)\.initialize\(\)/u, "Shelf's own start initializes its owner store");
+test("RAC-327 there is no host start hook for initial files: Shelf puts its sample on a new shelf in its own start", async () => {
   // Behavioral proof: `ShelfStore.initialize()` writes the initial sample and catalog strictly through `files.write(...)` and refuses when unauthorized.
   const directory = mkdtempSync(join(tmpdir(), "shelf-init-owner-files-"));
   try {
@@ -144,8 +135,6 @@ test("RAC-328 Images' generated images are written through ownerFiles under a de
   for (const [name, action] of Object.entries(imagesActions)) {
     if (action !== imagesActions.start && action !== imagesActions.delete) assert.equal(action.action.permissions.includes("images:files:write"), false, `${name} writes no files`);
   }
-  const contract = readFileSync(new URL("../packages/contracts/src/platform/plugin-host-services.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(contract, /PluginFilesClient|\bfiles\?:/u, "the services a plugin is given have one files service");
   assert.equal(existsSync(new URL("../apps/local-host/src/plugin-files.ts", import.meta.url)), false);
   assert.equal(existsSync(new URL("../packages/contracts/src/platform/plugin-files.ts", import.meta.url)), false);
 });

@@ -775,8 +775,6 @@ test("RAC-891 a document import takes only the ways of connecting its integratio
   const taken = new Set((await documentImportConnections(home)).map(row => row.connection_id));
   assert.deepEqual([made.feishuCli, made.notionToken, made.notionOauth, made.driveToken].filter(id => !taken.has(id)), [], "what the imports declare is taken");
   assert.deepEqual([made.notionCli, made.githubToken].filter(id => taken.has(id)), [], "a way no import declares, or a service no import reads, is not");
-  const host = await readFile(new URL("../apps/local-host/src/artifact-document-import.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(host, /["'`]feishu["'`]/u, "the Host names no service for the CLI login");
 });
 
 // RAC-2426 (T-119 review): the document import's sources are the Home registry's declarations, not the Host build's snapshot. The

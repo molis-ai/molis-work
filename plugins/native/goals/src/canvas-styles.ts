@@ -23,7 +23,7 @@ export const GOAL_CANVAS_STYLES = `
   @media (min-width: 761px) {
     .goal-canvas-shell[data-board-view="list"][data-expanded="true"] {
       display: grid;
-      grid-template-columns: var(--tree-width, var(--immersive-sidebar-width)) minmax(0, 1fr);
+      grid-template-columns: var(--tree-width) minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
     }
     .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list {

@@ -57,26 +57,12 @@ function isAutomaticGrant(state: StoredDelegationState): boolean {
 }
 
 /**
- * UnifiedPermissionService-backed storage for work delegations (batch 113 P3b, Decision 70):
- * zero parallel `molis-work-delegation-*` ledger in Prologue NodeStorage; every grant and revocation lives in `permission_grants`,
+ * UnifiedPermissionService-backed storage for work delegations (batch 113 P3b, Decision 70, P1-05):
+ * zero parallel `molis-work-delegation-*` ledger and zero in-memory fallback; every grant and revocation lives in `permission_grants`,
  * permanent by default, with immediate `onRevoked` / `revocationSignal` notification (`C-09`).
- * When a bare standalone test supplies no `UnifiedPermissionService`, uses an in-memory store with zero parallel disk ledger.
  */
-export function createPrologueDelegations(effects: PrologueEffects, permissions?: UnifiedPermissionService): WorkDelegationStore {
-  if (!permissions) {
-    const records = new Map<string, { version: number; value: unknown }>();
-    const memory: WorkDelegationStorage = {
-      async read(id) { return structuredClone(records.get(id)?.value); },
-      async list() { return [...records.keys()]; },
-      async compareAndSet(id, expectedVersion, value, control) {
-        await effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, async () => {
-          if ((records.get(id)?.version ?? 0) !== expectedVersion) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
-          records.set(id, { version: expectedVersion + 1, value: structuredClone(value) });
-        });
-      },
-    };
-    return new WorkDelegationStore(memory);
-  }
+export function createPrologueDelegations(effects: PrologueEffects, permissions: UnifiedPermissionService): WorkDelegationStore {
+  if (!permissions) throw agentErrors.delegation_invalid("工作授权存储需要 UnifiedPermissionService，不能回退到私有内存副本");
 
   const storage: WorkDelegationStorage = {
     async read(id) {
@@ -157,7 +143,9 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
   const workKey = workDelegationKey(permission.subject);
   const ongoingKey = workDelegationKey({ kind: "ongoing", actor_id: permission.subject.actor_id,
     project_id: permission.subject.project_id, executor: permission.subject.executor });
-  let active: Run | undefined, invalidated = false;
+  // `ended`: the person ended the work (its stop); `withdrawn`: its permission changed or was revoked. Only the first lets a
+  // stopped round still record its step's end (S-subtask-stop-record).
+  let active: Run | undefined, invalidated = false, ended = false, withdrawn = false;
   const done = new AbortController();
   const assertCurrent = () => {
     if (invalidated) throw agentErrors.delegation_changed("原工作的权限已变化，请按当前范围重新开始");
@@ -167,6 +155,7 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     const key = workDelegationKey(change.subject);
     if (key !== workKey && key !== ongoingKey) return;
     invalidated = true;
+    if (change.reason === "ending") ended = true; else withdrawn = true;
     const original = active;
     return original && change.reason === "selection" ? { settle: () => stopSdkRun(original) } : undefined;
   });
@@ -174,7 +163,7 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     const scopeKey = permissionScopeKey(delegationScopeOf(permission.subject));
     const subjectKey = subjectKeyOf(delegationPermissionSubject(permission.subject));
     const onAbort = () => {
-      invalidated = true;
+      invalidated = true; withdrawn = true;
       const original = active;
       if (original) void stopSdkRun(original).catch(() => undefined);
     };
@@ -184,6 +173,8 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     }
   }
   return { store, permission, assertCurrent,
+    /** The person ended this work, and nothing withdrew or changed its permission (S-subtask-stop-record). */
+    endedByPerson: () => ended && !withdrawn,
     accept(run: Run) { assertCurrent(); active = run; },
     release() { active = undefined; done.abort(); release(); },
   };

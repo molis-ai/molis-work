@@ -22,6 +22,8 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
     assert.match(dock, /data-discussion-jump-source/, `${locale}: jump-to-source action present`);
     assert.match(dock, /data-discussion-invite/, `${locale}: invite action present`);
     assert.match(dock, /data-discussion-search/, `${locale}: discussion search present`);
+    // 决定 91: no field of the discussion cuts what the person types or pastes; a long one is the save's to refuse, visibly.
+    assert.doesNotMatch(dock, /maxlength/i, `${locale}: no length cap on the discussion's fields`);
 
     // 2. Right-rail docked View E renders native DOM (no legacy /im iframe, no assistant- classes).
     const side = runWithLocale(locale, () => renderSidePanel(primitives, [], { projectTools: true, tasks: true }));
@@ -30,6 +32,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
     assert.match(side, /data-discussion-dock-send/, `${locale}: right rail has compact discussion send button`);
     assert.doesNotMatch(side, /data-side-body="discussion"[^>]*>[\s\S]*?<iframe/, `${locale}: no legacy /im iframe inside side panel`);
     assert.doesNotMatch(side, /assistant-/, `${locale}: side panel stays free of assistant- classes`);
+    assert.doesNotMatch(side, /maxlength/i, `${locale}: no length cap on the docked discussion's fields`);
     const searchFailed = runWithLocale(locale, () => t.text("workbench.discussion.object-search-failed"));
     assert.ok(searchFailed && searchFailed !== "workbench.discussion.object-search-failed", `${locale}: object-search-failed localized`);
   }
@@ -77,4 +80,26 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   const wbFiles = execFileSync("git", ["ls-files", "--", "apps/workbench/src"], { encoding: "utf8" }).trim().split("\n").filter((file) => Boolean(file) && existsSync(file));
   const imUiImports = wbFiles.filter((file) => /@molis-ai\/molis-work-im-ui/.test(readFileSync(file, "utf8")));
   assert.deepEqual(imUiImports, [], "no workbench source file imports @molis-ai/molis-work-im-ui");
+});
+
+// 决定 91: a topic started from a message gets the name the person writes for it; the message is linked by its id, whole, and never cut
+// into the topic's title. The shipped `onTopic` runs on a small port.
+test("a topic started from a message takes the name the person writes and links the message, however long", async () => {
+  const from = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onTopic = async (msg) => {"), to = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onShare = ", from);
+  assert.ok(from > 0 && to > from, "the discussion script still starts topics from a message in onTopic");
+  const start = async (typed: string | null, body: string) => {
+    const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
+    const onTopic = new Function("state", "say", "imApi", "refreshRoom", "selectTarget", "setError", "errorText", "crypto", "globalThis",
+      `${DISCUSSION_UNIFIED_CLIENT_SCRIPT.slice(from, to)}\nreturn onTopic;`)(
+      { room: { id: "room-1" } }, (key: string) => key, async (path: string, sent: Record<string, unknown>) => { asked.push({ path, body: sent }); return { thread: { id: "t-1" } }; },
+      async () => undefined, async () => undefined, () => undefined, String, { randomUUID: () => "c-1" },
+      { molisWorkPagePrompt: async () => typed }) as (msg: unknown) => Promise<void>;
+    await onTopic({ id: "m-1", body });
+    return asked;
+  };
+  const long = "第一句话。" + "很长的一段原话".repeat(5000);
+  assert.deepEqual(await start("  预算讨论  ", long), [{ path: "/rooms/room-1/threads", body: { client_id: "c-1", title: "预算讨论", source_message_id: "m-1" } }],
+    "the title is what the person wrote; the message goes by its id, so nothing of it is cut");
+  assert.deepEqual(await start(null, long), [], "cancelled: no topic is made");
+  assert.deepEqual(await start("   ", long), [], "an empty name makes no topic");
 });

@@ -1,12 +1,3 @@
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const modulesFunctionsContract = {
-  contractId: "io.molis.work.module.functions.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/archive/functions-independent-authoring/spec.md",
-} as const satisfies ContractDescriptor;
 
 /** The provider every saved rule is registered under (D-16: a rule is live once saved), and the prefix of its capability id: the one place a rule's key is read from a reference. */
 export const FUNCTIONS_PROVIDER_ID = "system.functions";
@@ -28,7 +19,6 @@ export const NOUL_FALSE_MAP_KEY = "false";
 export const NOUL_POSITIVE_THRESHOLD = 0.5;
 
 export const FUNCTIONS_DEFAULT_MODEL = "jev-latest";
-export const FUNCTIONS_MAX_SAMPLES = 8;
 
 export type JudgmentRulePrimitive = "noul" | "choice" | "score";
 export type JudgmentRuleCredentialSource = "ui" | "env" | "none";
@@ -163,7 +153,6 @@ export interface JudgmentRuleAuthoringCatalog {
   readonly destinations: readonly JudgmentRuleAuthoringDestination[];
   readonly options: readonly JudgmentRuleAuthoringOption[];
 }
-
 
 export interface JudgmentRuleSummary {
   readonly function_key: string;

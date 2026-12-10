@@ -1,20 +1,7 @@
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
 import { ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "../platform/actions.js";
 import type { SearchQueryStatus } from "./search.js";
-
-/**
- * Project knowledge (specs/project-knowledge): one catalog of what a project holds, read by every agent in it through the same
- * actions. The catalog is the union of the search and file sources plugins already declare; content always comes from its owner.
- */
-export const servicesKnowledgeContract = {
-  contractId: "io.molis.work.service.knowledge.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/horizontal/knowledge.md",
-} as const satisfies ContractDescriptor;
 
 export const KNOWLEDGE_PROVIDER_ID = "system.knowledge";
 export const KNOWLEDGE_READ_PERMISSION = "knowledge:read";
@@ -210,7 +197,6 @@ export interface KnowledgeGlobResponse {
 }
 
 /* ---- cards: what organizing writes on a piece, and the person's edits (spec §5) ---- */
-
 
 /**
  * Where a card stands. `pending` waits for organizing; `listed` is a piece whose owner lets only its title and summary out

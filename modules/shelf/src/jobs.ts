@@ -16,7 +16,7 @@ import { assertOriginsUntouched, contentHash } from "./copy-checks.js";
 import { appendEvent, removeShelfTree, safeShelfChild } from "./copy-tree.js";
 import { beforeShelfEffect } from "./effect.js";
 import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
-import { previewFor, resultKind, resultMime, uniqueTitle } from "./item-names.js";
+import { diskName, previewFor, resultKind, resultMime, uniqueTitle } from "./item-names.js";
 import { activeJobs, jobKey } from "./job-registry.js";
 import {
   assertStagedCopy,
@@ -60,7 +60,7 @@ export class ShelfJobs {
 
     const staged = await stageJob(this.access, plan, newId("job"));
     const controller = new AbortController(), key = jobKey(this.access.root, staged.jobId);
-    // No run-wide timer: each step has its own limit (extraction, the model call), and the person can cancel at any time.
+    // No run-wide timer: extraction has its own limit, the model call runs until it answers, and the person can cancel at any time.
     const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
     activeJobs.set(key, controller);
     const state: JobOutcomeState = {};
@@ -177,7 +177,7 @@ export class ShelfJobs {
     let relative = "";
     let bytes: Buffer | null = null;
     if (options.outputFile && writer.stat(options.outputFile)) {
-      relative = `files/${resultId}/${name}`;
+      relative = `files/${resultId}/${diskName(name)}`;
       writer.copyFile(options.outputFile, relative);
       bytes = readShelfCopy(writer, relative);
     }

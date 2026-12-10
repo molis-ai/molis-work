@@ -70,7 +70,7 @@
 | 讨论（项目讨论） | 右栏里一个项目的群聊与 Thread，在用并继续迭代的产品功能 | 讨论、项目讨论、群聊与 Thread | IM 实验、实验线（它不是实验） |
 | 当前约定（Goal 的） | 一条 Goal 现在要遵守的约定与要求，是 Goals 记下的、带版本的事实，每次修改是一条事件；Runtime 放宽或替换已有约定要引用本人授权；Goal 按它收尾 | 当前约定 | 把 AI 在对话里自称采纳的约束也叫它 |
 | 处理说明（acknowledge） | AI 对一条补充、笔记、要求或本人的决定说「我读到了，我这样处理」；是 AI 的自称，不证明已经照做，Molis 没有核对。只有一处：`goals.events.acknowledge` 是 Goals 的动作，说明落在 Goal 时间线上，说的是 `gevt-` 记录（笔记、要求、本人的决定），只给 MCP 与助理、Agent 调用，处理方式的词表由 Goals 自己持有（对话里的补充没有处理说明，第 113 批换包删去）（`specs/ai-input-receipts/spec.md` §8.4、RCPT-376～383） | 处理说明（时间线上的类型名同；英文 How it will be handled） | 回执（读到状态才叫读到回执）、确认 |
-| 常开插件 | 已删除（第 44B 批，决定 66）：没有哪项声明能让插件每个项目都有、删不掉。原来唯一的常开插件 Shelf 现在是 Runtime 托管的平台部件（`system.shelf`），不进插件列表与项目成员；`openPlugin=shelf` 一类的链接按声明打开它的侧栏格（`docs/system/EXTENSION-POINTS.md` §3.7；`docs/system/SECURITY-INVARIANTS.md` S-34） | 无（界面上它就是右栏的一格） | 平台自带（指 Shelf 时）、常驻插件 |
+| 常开插件 | 已删除（第 44B 批，决定 66）：没有哪项声明能让插件每个项目都有、删不掉。原来唯一的常开插件 Shelf 现在是 Runtime 托管的平台部件（`system.shelf`），不进插件列表与项目成员；`openPlugin=shelf` 一类的链接按声明打开它的侧栏格（`docs/system/SECURITY-INVARIANTS.md` S-34） | 无（界面上它就是右栏的一格） | 平台自带（指 Shelf 时）、常驻插件 |
 | 平台部件名 | 平台自己的地方与部件在代码里的名字（`home`、`attention`、`shelf`、`search` 一类的呈现位置、页面事件的 `owner`、`system.` 开头的提供方）；和插件 id 同字也不是插件名。判据：它指的是壳上固定的一处或平台的一个服务，撤掉任何插件它都还在（例：置物架 2026-11-24 起是平台部件，`SURFACE_SLOT_KINDS` 的 `shelf` 与页面事件 `owner: "shelf"` 指的是这个部件）。反过来，平台代码为了某个插件的内容去认它的 id，不算部件名 | 按各自的显示名 | 用它给插件特判找理由 |
 | 双实例插件 | 已退役（第 109-3 批）：一个插件在每个分区各跑一份完整实例，不再分 Home 一半与项目一半；见[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md) | 无 | 双实例、Home 一半、项目一半（均已删除） |
 | 随激活作业 | 插件这次激活保留、Manifest `background.jobs` 声明过的后台作业（`services.background.keep`）：以安装自己的身份和授权执行（不借原调用者受众），但严格遵守 C-09（用户 2026-12-08 A2 裁定）——登记它的单次调用取消/撤权、MCP 授权撤销、插件停止、项目关闭或删除、Home 关闭均立即中止且零写入，不落盘、不重放（`docs/system/SECURITY-INVARIANTS.md` S-52，`docs/platform/PLUGIN-DEVELOPMENT.md`「随激活存活的后台作业」） | 无 | 后台作业（裸写，见 2.5）、activations 表（Coding 旧写法） |
@@ -188,7 +188,7 @@
 
 **判断规则（judgment rule）**
 
-- 定义：一条保存即生效的规则（D-16，没有草稿/发布与版本号，后保存的为准）：输入一段内容（至多 8000 字），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。规则内容齐全后注册为动作 `functions.rule.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
+- 定义：一条保存即生效的规则（D-16，没有草稿/发布与版本号，后保存的为准）：输入一段内容（整段交给服务，不截断），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。规则内容齐全后注册为动作 `functions.rule.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
 - 归属：`modules/judgment-rules`（草稿、版本、样本、判断记录）；编辑器在 `apps/workbench/src/judgment-rules`，从「设置 › 能力包 › 全部能力 → 编辑判断规则」进入 `/settings/judgment-rules`。没有独立的 Functions 插件。
 - 取舍：界面本来就叫「判断规则」。「函数」一词同时被「函数调用」（调用动作）和工作流程里的「模板转换」占用，所以文档不用。
 - 不是：工作流程的「模板转换」（衔接类型，代码里叫 `function`，不调用模型）；也不是已被删除的 Functions 插件。
@@ -379,7 +379,7 @@
 
 | 术语 | 含义 |
 | --- | --- |
-| 公开状态词汇 | 平台能力对其消费者使用的一组状态 ID 和家族，来自 [contracts 词表](../platform/STATE-VOCABULARY.md) |
+| 公开状态词汇 | 平台能力对其消费者使用的一组状态 ID 和家族，来自 [contracts 词表](../../packages/contracts/src/platform/state-vocabulary.ts) |
 | 状态家族 | 状态环的语义类别，例如进行中、需核对，与业务状态 ID 各有各的用途 |
 | 状态机声明 | Manifest 的 `state_machines`，包含机器 ID、版本、状态及其家族、初始态和终态 |
 | `machine_id` | 一台机器的稳定 ID，由插件 ID 和一个本地名组成 |

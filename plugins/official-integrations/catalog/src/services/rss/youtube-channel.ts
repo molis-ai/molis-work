@@ -17,6 +17,10 @@ export const YOUTUBE_PUBLIC_FEED_PATH = "/feeds/videos.xml";
 
 const CHANNEL_ID_RE = /^UC[A-Za-z0-9_-]{22}$/u;
 
+/**
+ * The channel id a public-channel pull fetches, read from what the person typed (a UC… id, or a /channel/ or feed address on
+ * youtube.com only: C-04 SSRF host allowlist). It is the fetch form, never the person's text: the owner keeps the typed value beside it.
+ */
 export function normalizeYouTubeChannelId(value: string | undefined): string {
   const input = value?.trim() ?? "";
   let channelId = input;

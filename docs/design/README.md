@@ -1,6 +1,6 @@
 # 设计参考与原型（现役索引）
 
-生产 UI 的权威规范见根目录 [DESIGN.md](../../DESIGN.md)，日常开发执行手册见 [设计与前端工程 Skill](../../skills/molis-design-ui/SKILL.md)，生产控件实件以组件板 `/__ui/catalog` 为准。本目录里的内容仅作**设计探路与视觉参考**，与生产规范冲突时以 `DESIGN.md` 与 `skills/molis-design-ui/` 为准。
+生产 UI 的权威规范见根目录 [DESIGN.md](../../DESIGN.md)，生产控件实件以组件板 `/__ui/catalog` 为准。本目录里的内容仅作**设计探路与视觉参考**，与生产规范冲突时以 `DESIGN.md` 为准。
 
 2026-11-21 按[路线书决定 60](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-60)收口存量原型：4 套原型工具统一收归 [`kit/`](kit/README.md)，已落地或被取代的 50 份历史设计稿全部移入 [`archive/`](archive/README.md)，主目录只保留 **9 个高信噪比现役目录**；此后新增的定样记在第 3 节。
 

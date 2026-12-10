@@ -1,12 +1,3 @@
-import type { ContractDescriptor } from "./package.js";
-
-export const platformDomEventsContract = {
-  contractId: "io.molis.work.platform.dom-events.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/platform/UI-PLATFORM.md",
-} as const satisfies ContractDescriptor;
 
 /**
  * The page-level event vocabulary of the Workbench: every `CustomEvent` that crosses a module boundary inside one page,
@@ -605,5 +596,3 @@ export const DOM_EVENTS = [
     summary: "A shell-rendered plugin view header toolbar button declared in Manifest ui.views[].toolbar_actions (S11) was clicked; bridged over MessagePort into the isolated plugin frame alongside host.onToolbarAction.",
   },
 ] as const satisfies readonly DomEventDeclaration[];
-
-export type DomEventName = (typeof DOM_EVENTS)[number]["name"];

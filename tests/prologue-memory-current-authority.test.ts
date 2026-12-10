@@ -7,6 +7,7 @@ import type { AgentMemoryCaller, AgentMemoryExecutionControl, AgentMemoryMeta } 
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { currentMemoryOptions } from "./fixtures/current-memory.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const APP = { appId: "io.molis.memory-current-authority-test", appVersion: "1.0.0" };
 const alice: AgentMemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "ui", current_scene: "coding", purpose: "management", person: true };
@@ -56,7 +57,7 @@ async function fixture(t: TestContext, options: { configured?: boolean; beforeAu
     allowed: caller => !revoked.has(caller.actor_id), beforeAuthorize: options.beforeAuthorize });
   let networkCalls = 0;
   t.mock.method(globalThis, "fetch", async () => { networkCalls++; throw new Error("Memory persistence must not call a model"); });
-  const open = (configured = options.configured !== false) => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: APP, storageRoot,
+  const open = (configured = options.configured !== false) => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: APP, storageRoot,
     modelConfiguration: async () => { throw new Error("Memory persistence must not resolve a model"); }, ...(configured ? { memory } : {}) });
   let adapter = await open();
   t.after(async () => { await adapter.close(); rmSync(root, { recursive: true, force: true }); assert.equal(networkCalls, 0); });

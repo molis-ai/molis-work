@@ -9,16 +9,20 @@ import { PLATFORM_FILE, pluginRegistryProblems } from "../scripts/generate-plugi
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+/** Feed's generated catalog entry: its registration with its own workbench entry beside it. */
+const FEED_ENTRY = "  { ...feedRegistration, project_plugin_id: feedWorkbench.project_plugin_id, workbench: feedWorkbench },\n";
 
 // W5-02: the catalog lists each plugin's own src/registration.ts; the gates' reader takes the entry there, and only for a listed one.
 test("W5-02-REG-03 the catalog reader takes each listed plugin's own registration, and nothing the catalog does not list", () => {
   const files = readdirSync(path.join(root, "plugins/native")).map(directory => `plugins/native/${directory}/package.json`);
   const read = file => { try { return readFileSync(path.join(root, file), "utf8"); } catch { return null; } };
   const edited = (target, edit) => ({ files, read: file => (file === target ? edit(read(file)) : read(file)) });
-  assert.match(read(CATALOG), /^  feedRegistration,$/m, "the generated catalog lists Feed's registration");
+  assert.ok(read(CATALOG).includes(FEED_ENTRY), "the generated catalog lists Feed's registration and workbench entry");
   assert.match(catalogText({ files, read }), /feedUiContribution/u, "the reader takes Feed's own entry");
-  assert.doesNotMatch(catalogText(edited(CATALOG, text => text.replace("  feedRegistration,\n", ""))), /feedUiContribution/u, "a registration the catalog does not list is not read");
-  assert.throws(() => catalogText(edited(CATALOG, text => text.replace("  feedRegistration,\n", "  feedManifest,\n"))), /is not a plugin's imported registration/);
+  assert.doesNotMatch(catalogText(edited(CATALOG, text => text.replace(FEED_ENTRY, ""))), /feedUiContribution/u, "a registration the catalog does not list is not read");
+  assert.throws(() => catalogText(edited(CATALOG, text => text.replace(FEED_ENTRY, "  feedManifest,\n"))), /is not a plugin's imported registration/);
+  assert.throws(() => catalogText(edited(CATALOG, text => text.replace(FEED_ENTRY, FEED_ENTRY.replace("workbench: feedWorkbench", "workbench: inboxWorkbench")))), /a catalog entry is written by hand/,
+    "an entry that pairs one plugin's registration with another's workbench entry is not the generated form");
   assert.throws(() => catalogText({ files: files.filter(file => !file.includes("/feed/")), read }), /is not a built-in plugin's src\/registration\.ts/);
 });
 
@@ -29,9 +33,9 @@ test("RAC-566 a catalog or platform list written by hand is refused, by the gate
   const read = file => { try { return readFileSync(path.join(root, file), "utf8"); } catch { return null; } };
   const edited = (target, edit) => ({ files, read: file => (file === target ? edit(read(file)) : read(file)) });
   assert.deepEqual(pluginRegistryProblems({ files, read }, WORKSPACE_PACKAGES), [], "the tree as it is passes");
-  const feed = read("plugins/native/feed/src/registration.ts").match(/export const registration[^=]*=\s*(\{[\s\S]*\});\s*$/m)?.[1];
+  const feed = read("plugins/native/feed/src/registration.ts").match(/export const registration[^=]*=\s*(\{[\s\S]*?\n\});/)?.[1];
   assert.ok(feed, "Feed's registration is an object literal");
-  const inPlace = edited(CATALOG, text => text.replace("  feedRegistration,\n", `  ${feed},\n`));
+  const inPlace = edited(CATALOG, text => text.replace(FEED_ENTRY, `  ${feed},\n`));
   assert.throws(() => catalogText(inPlace), /a catalog entry is written by hand/);
   assert.match(pluginRegistryProblems(inPlace, WORKSPACE_PACKAGES).join("\n"), /builtin-plugins\.ts is out of date or edited by hand/);
   const byHand = edited(CATALOG, () => `export const BUILTIN_PLUGIN_CATALOG = [\n${feed},\n];\n`);

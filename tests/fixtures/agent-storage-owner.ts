@@ -1,11 +1,12 @@
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { join } from "node:path";
 import { sameProjectBoards } from "./board-permission.js";
+import { testPermissionService } from "./test-permissions.js";
 const home = process.argv[2];
 if (!home || !process.send) throw new Error("Expected isolated Home and IPC");
-const projectId = process.argv[3], queue = new AgentReviewQueue();
+const projectId = process.argv[3], queue = new AgentReviewQueue({ permissions: testPermissionService() });
 try {
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "0.0.0" }, storageRoot: join(home, "agent-runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "0.0.0" }, storageRoot: join(home, "agent-runtime"),
     reviewQueue: queue, modelConfiguration: async () => { throw new Error("This fixture must not call a model"); } });
   if (projectId) {
     await queue.refresh(projectId); await adapter.close();

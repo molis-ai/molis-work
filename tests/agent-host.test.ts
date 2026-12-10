@@ -2,6 +2,9 @@ import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
@@ -20,7 +23,8 @@ import type {
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentHost, AgentReviewQueue, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const BOARD = "board-agent";
 const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -210,7 +214,7 @@ function prologueRig() {
 }
 
 test("a Runtime reports what it really supports, and roles it cannot carry say so", () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -226,7 +230,7 @@ test("a Runtime reports what it really supports, and roles it cannot carry say s
 });
 
 test("a role the Plugin never declared cannot start", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   await assert.rejects(
     () => host.start("prologue", startRequest("smuggled"), authority),
@@ -244,7 +248,7 @@ test("a role the Plugin never declared cannot start", async () => {
 });
 
 test("a writing role is refused on a Runtime that cannot write", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
   await assert.rejects(
     () => host.start("fixture-read-only", startRequest("builder", "fixture-read-only"), authority),
@@ -257,7 +261,7 @@ test("a writing role is refused on a Runtime that cannot write", async () => {
 });
 
 test("an unverified or unauthorized directory never reaches the Runtime", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
 
   await assert.rejects(
@@ -280,7 +284,7 @@ test("an unverified or unauthorized directory never reaches the Runtime", async 
 
 test("a Runtime that returns wider authority than the Manifest froze has its run cancelled", async () => {
   let cancelled = false;
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({
     runtimeId: "prologue",
     supported: ["text-edit", "command"],
@@ -317,7 +321,7 @@ function reviewRequest(reviewId: string): AgentReviewRequest {
 }
 
 test("an effect runs only after a recorded approval, and that approval is single use", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   const seen: string[] = [];
   queue.observe((request) => seen.push(request.review_id));
@@ -356,7 +360,7 @@ test("an effect runs only after a recorded approval, and that approval is single
 });
 
 test("a rejected review can never be turned into permission", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   queue.request(reviewRequest("review-2"));
   await queue.respond({ review_id: "review-2", version: "proposal-1", decision: "reject", actor_id: "tester", note: "先别改" });
@@ -377,7 +381,7 @@ test("a rejected review can never be turned into permission", async () => {
 
 test("APR-13: a review remains visible and unapproved until the reviewer acts", async () => {
   let now = Date.parse("2026-09-19T00:00:00.000Z");
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date(now) });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date(now) });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   queue.request(reviewRequest("review-3"));
   assert.deepEqual(queue.list(BOARD, "pending").map((item) => item.review_id), ["review-3"]);
@@ -391,7 +395,7 @@ test("APR-13: a review remains visible and unapproved until the reviewer acts", 
 });
 
 test("stopping a run withdraws everything still pending for it", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   queue.request(reviewRequest("review-4"));
   queue.request(reviewRequest("review-5"));
@@ -565,7 +569,7 @@ test("an unconfigured model is reported as needing setup, not as a failure", asy
 test("the Host offers read-only roles and refuses unsupported writing roles", async () => {
   const { AgentHost: Host, PrologueAgentAdapter } =
     await import("@molis-ai/molis-work-service-agent-host");
-  const host = new Host();
+  const host = new Host({ permissions: testPermissionService() });
   host.register(new PrologueAgentAdapter({
     runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, startAgentRun: async () => { throw new Error("unused"); }, shutdown: async () => ({}) },
     modelConfiguration: async () => null,
@@ -581,7 +585,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   const { registerAgentHostCapabilities } = await import("@molis-ai/molis-work-service-agent-host");
   const { agentHostCapabilities } = await import("@molis-ai/molis-work-contracts/services/agent-host");
 
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -687,7 +691,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
 });
 
 test("review replay preserves consumed approval and refuses changed content under the same id", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   const request = reviewRequest("stable-review");
   queue.request(request);
@@ -706,7 +710,7 @@ test("review replay preserves consumed approval and refuses changed content unde
 });
 
 test("selected own Skills freeze only declared bodies and reject undeclared, duplicate, wider or ignored selections", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   const definition = { skill_id: "read-method", version: 1, name: "Read", summary: "Read evidence", tools: ["read-file"], body: "Use actual source evidence." };
   const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1" };
   const own = { ...source, skill_id: definition.skill_id };
@@ -735,7 +739,7 @@ test("selected own Skills freeze only declared bodies and reject undeclared, dup
 });
 
 test("MCP selections require declared authority, canonical provenance and exact runtime freezing", async () => {
-  const host=new AgentHost();let starts=0,cancels=0;
+  const host=new AgentHost({ permissions: testPermissionService() });let starts=0,cancels=0;
   const selected={server:'configured-server',tool:'write-note',version:'shape-1',configuration_version:3};
   const granted={...authority,manifest:{...manifest,mcp:true},mcp_owner:{project_id:BOARD,plugin_id:PLUGIN}};
   const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++,mcpLibrary:{
@@ -757,7 +761,7 @@ test("MCP selections require declared authority, canonical provenance and exact 
 });
 
 test("Host resolves compaction separately from role prompts and rejects missing versions or false frozen policy", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   const adapter = adapterFor({ runtimeId: "compact", supported: ["compaction"] });
   let observed: AgentStartRequest | undefined, lie = false;
   const start = adapter.start.bind(adapter);
@@ -777,4 +781,19 @@ test("Host resolves compaction separately from role prompts and rejects missing 
   assert.deepEqual(observed?.role?.prompts.map(p => p.body), ["Read only"]);
   await assert.rejects(host.start("compact", request, { ...granted, prompts: granted.prompts.map(p => ({ ...p, version: 1 })) }), /对应版本/);
   lie = true; await assert.rejects(host.start("compact", request, granted), /已取消/);
+});
+
+test("P1-05 ai-01: AgentReviewQueue, AgentHost and createPrologueNodeAdapter refuse construction without UnifiedPermissionService", async () => {
+  assert.throws(() => new (AgentReviewQueue as unknown as new () => AgentReviewQueue)(), { code: "agent.review_not_permitted" });
+  assert.throws(() => new (AgentHost as unknown as new () => AgentHost)(), { code: "agent.review_not_permitted" });
+  const unusedRoot = join(tmpdir(), `missing-ups-agent-runtime-${process.pid}-${Date.now()}`);
+  await assert.rejects(
+    Reflect.apply(createPrologueNodeAdapter, undefined, [{
+      app: { appId: "io.molis.work", appVersion: "0.0.0" },
+      storageRoot: unusedRoot,
+      modelConfiguration: async () => null,
+    }]),
+    { code: "agent.delegation_invalid" },
+  );
+  assert.equal(existsSync(unusedRoot), false, "refusal happens before touching storageRoot on disk");
 });

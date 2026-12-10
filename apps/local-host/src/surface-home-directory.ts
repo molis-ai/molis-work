@@ -130,7 +130,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const entries = [
     ...installedHere.map(item => ({ ...item, scope: "project" as const })),
     // Taken out before it ever ran here: no row to keep, so its card comes from the build's Manifest (the catalog read only when one was taken out).
-    ...(membership.removed.size ? PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime && membership.removed.has(entry.project_plugin_id)
+    ...(membership.removed.size ? PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => membership.removed.has(entry.project_plugin_id)
       && !installedHere.some(item => item.record.plugin_id === entry.manifest.plugin_uuid)) : [])
       .map(entry => ({ record: unstartedBuiltinRecord(entry.manifest), manifest: entry.manifest, scope: "project" as const })),
   ];
@@ -149,7 +149,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const wanted = membership.shown.has(key);
     // Taking a plugin out of a partition is the partition's membership (`partition_plugins`); its Home installation stays as it was (batch 109-3,
     // WBR-23), so what is left of it here is that Home row while nothing of it runs in this partition, drawn as the card that adds it back.
-    const removed = !!builtin?.project_runtime && !wanted && membership.removed.has(key) && record.state !== "running";
+    const removed = !!builtin && !wanted && membership.removed.has(key) && record.state !== "running";
     if (builtin && !wanted && !removed || !builtin && !fixture && !packaged) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
@@ -166,7 +166,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const enable = removed ? { kind: "project_membership" as const, action: MEMBERSHIP_ENABLE, expected_revision: membership.revision }
       : record.state !== "disabled" || !packaged ? undefined
         : installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
-    const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin?.project_runtime && !removed;
+    const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin && !removed;
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];

@@ -58,7 +58,7 @@ test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their 
   assert.equal("owner_files" in shelf, false, "the registration carries no files of its own");
   const images = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === "9be7b865-e8f0-45b5-9a69-56d79237ad94")!;
   assert.equal(images.manifest.owner_files, IMAGES_OWNER_FILES);
-  assert.equal("files" in (images.project_runtime ?? {}), false, "and no start entry of its own either");
+  assert.equal("files" in images, false, "and no start entry of its own either");
   assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
   assert.equal(readFileSync(new URL("../apps/local-host/src/plugin-owner-files-entries.ts", import.meta.url), "utf8").includes("readonly owner_files?"), false,
     "the start entry type does not either");

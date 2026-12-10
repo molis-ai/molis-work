@@ -11,6 +11,7 @@ import { pluginActions, projectDirectories, withFakeAgentHost } from "./fixtures
 import { projectDirectoryActions, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", EVENT = `${GIT}.operation-updated`;
 // Another installation on the same project platform: Schedule, whose readiness read asks the Host for the project's folders. (Coding, which
@@ -32,9 +33,9 @@ test("committed SDK receipts notify real project consumers once; history, other 
   const root = await mkdtemp(join(tmpdir(), "workspace-notifications-")), file = join(root, "board.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
-  let queue = new AgentReviewQueue();
+  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
   queue.observeSettlement(() => { throw new Error("broken unrelated projection"); });
-  const makeAdapter = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.events.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  const makeAdapter = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.events.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => { throw new Error("manual Effects must not request a model"); } });
   let adapter = await makeAdapter();
   const base = { homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: projectOutput(pluginActions(store, DEMO_PROJECT_ID)), actorId: "web-user" };
@@ -95,7 +96,7 @@ test("committed SDK receipts notify real project consumers once; history, other 
     assert.equal(log().length, 3, "a stopped activation has no publication authority");
     const oldOwner = pluginPagesFor(root).refreshOwner(GIT, DEMO_PROJECT_ID)?.owner;
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);await adapter.close();
-    queue = new AgentReviewQueue();adapter = await makeAdapter();
+    queue = new AgentReviewQueue({ permissions: testPermissionService() });adapter = await makeAdapter();
     const restored = projectPluginPlatform(await ensureProjectPlugins(ports), GIT)!;
     await queue.refresh(DEMO_PROJECT_ID);await restored.hostEvents.drain();await restored.events.drain();
     assert.equal(restored.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === EVENT).length, 3, "SDK recovery restores receipts without producing new notifications");

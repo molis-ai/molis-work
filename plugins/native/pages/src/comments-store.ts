@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PagesCommentAnchor, PagesCommentMessage, PagesCommentThread, PagesRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PagesSql } from "./store.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPage } from "./pagination.js";
@@ -27,7 +26,7 @@ export function pageAnnotations(body: PagesRecord["body"]): Map<string, { text: 
     const node = value as { text?: string; marks?: Array<{ type: string; attrs?: { id?: string; text?: string } }>; content?: unknown[] };
     for (const mark of node.marks ?? []) if (mark.type === "comment" && mark.attrs?.id) {
       const previous = marks.get(mark.attrs.id);
-      marks.set(mark.attrs.id, { text: String(mark.attrs.text ?? ""), excerpt: cutCharacters((previous?.excerpt ?? "") + (node.text ?? ""), 2000) });
+      marks.set(mark.attrs.id, { text: String(mark.attrs.text ?? ""), excerpt: (previous?.excerpt ?? "") + (node.text ?? "") });
     }
     node.content?.forEach(visit);
   };
@@ -59,7 +58,7 @@ export class PagesComments {
       const page = this.page(input.page_id);
       let thread = this.read(input.page_id, input.thread_id);
       const body = input.body.trim();
-      if (!body || [...body].length > 20000) throw pagesErrors.invalid("评论须为 1 到 20000 个字");
+      if (!body) throw pagesErrors.invalid("评论不能是空的");
       const prior = thread?.messages.find(message => message.author === "user" && message.request_id === input.request_id);
       if (prior) {
         if (prior.body !== body || prior.reply_to !== input.reply_to) throw pagesErrors.invalid("这次发送的内容已改变，请重新发送");
@@ -69,7 +68,7 @@ export class PagesComments {
         if (!input.anchor) throw pagesErrors.invalid("新评论缺少引用范围");
         // Anchored on the body as it is now. A paragraph gone meanwhile keeps the comment, shown as 「原文已不在」 (`detached`).
         const mark = input.anchor.kind === "text" ? pageAnnotations(page.body).get(input.anchor.mark_id ?? "") : null;
-        const picked = input.anchor.kind === "text" ? cutCharacters(input.anchor.excerpt?.trim() ?? "", 2000) : "";
+        const picked = input.anchor.kind === "text" ? input.anchor.excerpt?.trim() ?? "" : "";
         const anchor: PagesCommentAnchor = { kind: input.anchor.kind, excerpt: mark?.excerpt || picked || page.title,
           ...(input.anchor.kind === "text" ? { mark_id: input.anchor.mark_id } : {}) };
         thread = { thread_id: input.thread_id, page_id: page.id, revision: 0, anchor, messages: [] };

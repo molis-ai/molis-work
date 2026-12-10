@@ -8,7 +8,7 @@ const GATE_RULE_TEST_INPUTS = [
   "tests/secret-scan.test.ts", "tests/native-checks.test.mjs", "tests/page-assets-budget.test.ts",
   "tests/storage-baseline.test.ts", "tests/home-store-baselines.test.ts", "tests/release-assets.test.ts",
   "tests/installer-symlink-dependencies.test.ts", "tests/shell-page-gate.test.ts", "tests/artifact-type-gate.test.ts",
-  "tests/artifact-declaration-gate.test.ts", "tests/artifact-host-writers.test.ts",
+  "tests/artifact-declaration-gate.test.ts",
   "tests/affected-tests.test.ts", "tests/fixtures/ci-workflow.ts",
 ];
 const ACCOUNT_LOGIN_INPUTS = [

@@ -15,6 +15,7 @@ import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-wo
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // PA-MCP-01: actual Molis registration and dispatch retain annotated tools and the existing effect boundaries.
 test("real Prologue HTTP dispatch rechecks persisted action grants after DNS preparation, preserves cancellation and recovers", { timeout: 30_000 }, async t => {
@@ -55,7 +56,7 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const served = await serveTestHost(t, { home, host });
   const project = await served.createProject("MCP 最终派发");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.mcp-dispatch", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.mcp-dispatch", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     storageRoot: join(home, "runtime"), modelConfiguration: async () => null, resolveCredential: () => null });
   const reference = project.reference;
   const directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });

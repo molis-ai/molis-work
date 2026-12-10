@@ -44,7 +44,7 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
   });
   assert.equal(first.created, true);
   assert.equal(first.entry.position, 1);
-  assert.equal(first.entry.content, "所有发布 Goal 都必须验证升级路径。\n保留可复现记录。");
+  assert.equal(first.entry.content, "所有发布 Goal 都必须验证升级路径。\r\n保留可复现记录。", "kept as written, line breaks included");
   assert.deepEqual(first.entry.source_refs, ["conversation://guidance"]);
   const firstView = guidance.read("board-1");
   assert.equal(firstView.virtual_document, firstView.runtime_prompt_prefix);
@@ -55,7 +55,7 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
     project_id: "board-1",
     actor_id: "user-1",
     kind: "constraint",
-    content: "所有发布 Goal 都必须验证升级路径。\n保留可复现记录。",
+    content: "所有发布 Goal 都必须验证升级路径。\r\n保留可复现记录。",
     reason: "再次确认同一要求",
     confirmation_summary: "用户再次确认",
     idempotency_key: "guidance-duplicate",

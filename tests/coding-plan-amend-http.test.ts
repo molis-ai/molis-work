@@ -43,41 +43,46 @@ test("plan changes are checked, applied through the Host's revise action, and to
     assert.equal((await post({ amendment: { kind: "insert", after: "../x", title: "t", acceptance: "a" }, expected_version: 4 })).status, 400, "step references are checked before the Host");
     assert.equal((await post({ amendment: { kind: "skip", node: "step-2", reason: "x".repeat(301) }, expected_version: 4 })).status, 400, "skip reason respects max length");
     assert.equal((await post({ amendment: { kind: "rename", node: "step-2" }, expected_version: 4 })).status, 400);
-    assert.equal((await post({ amendment: { kind: "skip", node: "step-2", reason: "x" } })).status, 400, "a change without the version it was made against is refused");
+    assert.equal((await post({ amendment: { kind: "skip", node: "step-2", reason: "x" }, expected_version: 0 })).status, 400, "an invalid version is refused");
     assert.equal((await post({ amendment: { kind: "skip", node: "step-2", reason: "x" }, expected_version: 4 }, "other")).status, 400, "only this session's rounds");
     // RCPT-349: a step added for a supplement names it by its id; the page cannot hand anything else on.
     for (const origin of ["", 5, ["in-1"], "x".repeat(201)]) assert.equal((await post({ amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", origin }, expected_version: 4 })).status, 400, `origin ${JSON.stringify(origin)}`);
     assert.equal(amendments.length, 0);
 
+    // P1-06: omitting expected_version succeeds cleanly without blocking single-user plan edits.
+    const unversioned = await post({ amendment: { kind: "estimate", node: "step-2", story_points: 3, reason: "直改估算" } });
+    assert.equal(unversioned.status, 200, JSON.stringify(unversioned.body));
+    assert.deepEqual(amendments[0], { amendment: { kind: "estimate", node: "step-2", story_points: 3, reason: "直改估算" }, version: undefined });
+
     const inserted = await post({ amendment: { kind: "insert", after: "step-1", title: " 补闰年测试 ", acceptance: "覆盖 2024-02-29" }, expected_version: 4 });
     assert.equal(inserted.status, 200, JSON.stringify(inserted.body)); assert.equal(inserted.body.steered, true); assert.equal(inserted.body.board.version, 6);
-    assert.deepEqual(amendments[0], { amendment: { kind: "insert", after: "step-1", title: "补闰年测试", acceptance: "覆盖 2024-02-29" }, version: 4 });
-    assert.match(steers[0]!, /在「读取代码」之后插入新步骤「补闰年测试」，完成条件：覆盖 2024-02-29/);
-    assert.match(steers[0]!, /board-read/, "the round is told to reread the graph before continuing");
+    assert.deepEqual(amendments[1], { amendment: { kind: "insert", after: "step-1", title: "补闰年测试", acceptance: "覆盖 2024-02-29" }, version: 4 });
+    assert.match(steers[1]!, /在「读取代码」之后插入新步骤「补闰年测试」，完成条件：覆盖 2024-02-29/);
+    assert.match(steers[1]!, /board-read/, "the round is told to reread the graph before continuing");
     const sourced = await post({ amendment: { kind: "insert", after: "step-1", title: "覆盖注册", acceptance: "注册测试通过", origin: "in-1" }, expected_version: 6 });
     assert.equal(sourced.status, 200, JSON.stringify(sourced.body));
-    assert.deepEqual(amendments[1], { amendment: { kind: "insert", after: "step-1", title: "覆盖注册", acceptance: "注册测试通过", origin: "in-1" }, version: 6 }, "RCPT-349 the supplement's id goes on to the Host, which checks it");
+    assert.deepEqual(amendments[2], { amendment: { kind: "insert", after: "step-1", title: "覆盖注册", acceptance: "注册测试通过", origin: "in-1" }, version: 6 }, "RCPT-349 the supplement's id goes on to the Host, which checks it");
 
     steerFails = true;
     const skipped = await post({ amendment: { kind: "skip", node: "step-2", reason: "这次不做" }, expected_version: 6 });
     assert.equal(skipped.status, 200); assert.equal(skipped.body.steered, false); assert.match(skipped.body.steer_error, /not accepting input/, "a graph change stands even when the round could not be told; the person is told so");
     const skippedNoReason = await post({ amendment: { kind: "skip", node: "step-2", reason: "  " }, expected_version: 6 });
     assert.equal(skippedNoReason.status, 200, "a skip reason is optional (Decision 70)");
-    assert.deepEqual(amendments[3], { amendment: { kind: "skip", node: "step-2", reason: "用户跳过" }, version: 6 });
+    assert.deepEqual(amendments[4], { amendment: { kind: "skip", node: "step-2", reason: "用户跳过" }, version: 6 });
     // P1-07: progress basis and unblock/resolve/reconcile notes are all optional (only max length is enforced).
     assert.equal((await post({ amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: "x".repeat(301) }, expected_version: 6 })).status, 400);
     assert.equal((await post({ amendment: { kind: "unblock", node: "step-1", note: "x".repeat(501) }, expected_version: 6 })).status, 400);
     const progressNoBasis = await post({ amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: "" }, expected_version: 6 });
     assert.equal(progressNoBasis.status, 200, JSON.stringify(progressNoBasis.body));
-    assert.deepEqual(amendments[4], { amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: "用户更新进度" }, version: 6 });
+    assert.deepEqual(amendments[5], { amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: "用户更新进度" }, version: 6 });
     const unblockNoNote = await post({ amendment: { kind: "unblock", node: "step-1" }, expected_version: 6 });
     assert.equal(unblockNoNote.status, 200, JSON.stringify(unblockNoNote.body));
-    assert.deepEqual(amendments[5], { amendment: { kind: "unblock", node: "step-1", note: "用户决定继续" }, version: 6 });
+    assert.deepEqual(amendments[6], { amendment: { kind: "unblock", node: "step-1", note: "用户决定继续" }, version: 6 });
     const resolveNoNote = await post({ amendment: { kind: "resolve", node: "step-1", state: "succeeded", note: "  " }, expected_version: 6 });
     assert.equal(resolveNoNote.status, 200, JSON.stringify(resolveNoNote.body));
-    assert.deepEqual(amendments[6], { amendment: { kind: "resolve", node: "step-1", state: "succeeded", note: "用户标记完成" }, version: 6 });
+    assert.deepEqual(amendments[7], { amendment: { kind: "resolve", node: "step-1", state: "succeeded", note: "用户标记完成" }, version: 6 });
     const reconcileNoNote = await post({ amendment: { kind: "reconcile", node: "step-1", action: "rerun" }, expected_version: 6 });
     assert.equal(reconcileNoNote.status, 200, JSON.stringify(reconcileNoNote.body));
-    assert.deepEqual(amendments[7], { amendment: { kind: "reconcile", node: "step-1", action: "rerun", note: "用户决定重新运行" }, version: 6 });
+    assert.deepEqual(amendments[8], { amendment: { kind: "reconcile", node: "step-1", action: "rerun", note: "用户决定重新运行" }, version: 6 });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

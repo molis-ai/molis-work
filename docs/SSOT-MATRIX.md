@@ -21,7 +21,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 产品是什么（Agent OS、协作工作台与多插件基座）、对用户承诺什么 | [`PRODUCT.md`](../PRODUCT.md) |
 | 安装、启动、维护与卸载 | [`docs/installation.md`](installation.md)（[English](installation.en.md)） |
 | CLI 命令、源码构建与日常开发 | [`docs/cli-and-development.md`](cli-and-development.md)（[English](cli-and-development.en.md)）；仓库执行约束见 [`AGENTS.md`](../AGENTS.md) |
-| 生产界面的视觉与交互规范 | [`DESIGN.md`](../DESIGN.md)及其引用的现行规范；执行手册见 [`skills/molis-design-ui/SKILL.md`](../skills/molis-design-ui/SKILL.md)；[`docs/design/`](design/README.md)是设计参考与原型 |
+| 生产界面的视觉与交互规范 | [`DESIGN.md`](../DESIGN.md)及其引用的现行规范；插件界面写法见 [`skills/molis-plugin-dev/ui.md`](../skills/molis-plugin-dev/ui.md)；[`docs/design/`](design/README.md)是设计参考与原型 |
 | 模型调用、Agent、提示词与上下文 | [`docs/platform/PROLOGUE-AI.md`](platform/PROLOGUE-AI.md)；执行步骤见 [`skills/molis-prologue-ai/SKILL.md`](../skills/molis-prologue-ai/SKILL.md) |
 | 发布规则、操作步骤与某次发布的范围 | [`docs/releases/POLICY.md`](releases/POLICY.md)管规则，[`CHECKLIST.md`](releases/CHECKLIST.md)管步骤；[`CHANGELOG.md`](releases/CHANGELOG.md)及各版本发布记录管变化、验证与缺口 |
 | Home 里的库、文件归谁，如何备份与卸载 | [`docs/system/HOME-DATA.md`](system/HOME-DATA.md) |
@@ -31,16 +31,16 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 概念与命名：一个概念一个名字、一个定义，旧称、界面用词与代码改名清单 | [`docs/system/GLOSSARY.md`](system/GLOSSARY.md) |
 | 兼容与迁移规则（开发前阶段零迁移、零兼容、全量 v1） | [`docs/system/CONTRACT-CHANGES.md`](system/CONTRACT-CHANGES.md) 的「3. 阶段一：现在，不留兼容期」「4. 阶段二：起点之后，读取兼容（1.0 启用）」与「6. 登记表」；迁移期历史见 [`docs/archive/system-migration-2026-09.md`](archive/system-migration-2026-09.md) |
 | 每个包的规模、运行状态（在用 / Runtime / 构建期 / 非产品，不是下面第 2 节的状态词）和计划审查深度 | [`docs/system/PACKAGE-BOUNDARIES.md`](system/PACKAGE-BOUNDARIES.md#7-现行包清单) §7 的「现行包清单」；登记唯一来源是 `scripts/workspace-packages.mjs`，`scripts/gates/package-inventory.mjs --check` 按登记表和代码按需核对（`113-2` 起不在 `pnpm health:check` 里）。每个包的成熟度（第 2 节四词）唯一写在 `scripts/workspace-packages.mjs`，各表的「包成熟度」列由 `scripts/package-owners.mjs` 逐行校验，随 `pnpm boundary:check` 跑 |
-| 文件、类与函数的长度建议（不设门禁） | [`docs/system/DEVELOPMENT-REQUIREMENTS.md`](system/DEVELOPMENT-REQUIREMENTS.md#写法)「写法」；巨大单元门禁已在 113-2 退役，2026-10 历史判定台账（已归档）见 [`docs/system/HUGE-CLASS-MIGRATION.md`](system/HUGE-CLASS-MIGRATION.md)，2026-09 的迁移历史在 [`docs/archive/huge-class-migration-2026-09.md`](archive/huge-class-migration-2026-09.md) |
+| 文件、类与函数的长度建议（不设门禁） | [`docs/system/DEVELOPMENT-REQUIREMENTS.md`](system/DEVELOPMENT-REQUIREMENTS.md#写法)「写法」；巨大单元门禁已在 113-2 退役，2026-09 的迁移历史在 [`docs/archive/huge-class-migration-2026-09.md`](archive/huge-class-migration-2026-09.md) |
 | 评审截图、根目录杂项、vendored 补丁的去留 | [`docs/system/REPOSITORY-HYGIENE.md`](system/REPOSITORY-HYGIENE.md)；`.impeccable/` 不新增入库文件（`113-2` 起不再机器计数，评审时看） |
 | 业务事实 Module（当前包与尚未建包的未来 owner 见 §5；插件自有的库见 §7） | [`docs/modules/`](modules/README.md) |
 | `horizontal/` 下的横向运行服务与平台产品服务，当前包见 §6 | [`docs/horizontal/`](horizontal/README.md)（Memory、Placement、Appearance 的包边界见各自 README） |
 | Plugin、存储、交换、UI 等平台机制 | [`docs/platform/`](platform/README.md) |
 | Molis Work 自己联网去哪里（出站网络逐类登记：主机、触发、发出去什么、限制） | [`docs/platform/NETWORK.md`](platform/NETWORK.md)（[English](platform/NETWORK.en.md)）；设置页「服务连接」链到它；到 AnySearch 的出站只有 `apps/local-host/src/anysearch-transport.ts` 一条 |
 | 新插件先写什么、怎么接到产品 | [`skills/molis-plugin-dev/SKILL.md`](../skills/molis-plugin-dev/SKILL.md)（Host/CLI/接入分文件）；命令与录取四问仍是 [`docs/platform/PLUGIN-DEVELOPMENT.md`](platform/PLUGIN-DEVELOPMENT.md) |
-| 平台公开状态与家族 | [contracts 的公开词表](platform/STATE-VOCABULARY.md)；状态环家族来自 contracts 的 UI 合同 |
+| 平台公开状态与家族 | [contracts 的公开词表](../packages/contracts/src/platform/state-vocabulary.ts)；状态环家族来自 contracts 的 UI 合同（[`ui-state-rings.ts`](../packages/contracts/src/platform/ui-state-rings.ts)） |
 | 插件状态机声明、转换及流水账 | 声明归插件 Manifest，转换和数据归对象主人，SDK 提供共用检查；安装登记投影与只读查询（`system.state-machines`）的主人是 Plugin Runtime，从内置定义和已存发行物现读、不建表；插件生命周期这台平台状态机也归它 |
-| 新增一个插件、服务集成、设置分区、界面语言、操作系统平台等要改哪里、目标几处；内置插件迁到 Plugin Runtime 的历史计划（已完成归档）；第三方插件的本地侧载方案与现状 | [`docs/system/EXTENSION-POINTS.md`](system/EXTENSION-POINTS.md)、[`docs/system/RUNTIME-MIGRATION.md`](system/RUNTIME-MIGRATION.md)、[`docs/system/THIRD-PARTY-PLUGINS.md`](system/THIRD-PARTY-PLUGINS.md) |
+| 新增内置插件的装配路；第三方插件的本地侧载方案与现状 | [`skills/molis-plugin-dev/host.md`](../skills/molis-plugin-dev/host.md)、[`docs/system/THIRD-PARTY-PLUGINS.md`](system/THIRD-PARTY-PLUGINS.md) |
 | 某次实现具体改什么、如何验收 | 对应 `specs/<task>/spec.md` 或已接受 Goal Contract |
 | 查找执行中需求、现行规范与归档；接续剩余工作 | [`specs/README.md`](../specs/README.md)管分类与索引，[`specs/BACKLOG.md`](../specs/BACKLOG.md)管统一待办；排期见[路线书](../specs/post-anticorruption-roadmap/spec.md)，步骤见[需求开发流程](../specs/post-anticorruption-roadmap/reference/development-workflow.md) |
 | 可执行类型、Schema 和兼容测试 | `packages/contracts` 的 public subpath；F3 自动门禁与 `packages/test-kit` 边界测试 |

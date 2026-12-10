@@ -90,7 +90,6 @@ test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", (
   assert.deepEqual({ ...todo }, {
     TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
     TODO_PROJECT_PLUGIN_ID: "todo",
-    TODO_ORGANIZE_MATERIAL_CHARS: 60_000,
     TODO_SUBJECT_KIND: "todo_item",
     TODO_STATUSES: ["open", "doing", "waiting", "done", "cancelled"],
   });
@@ -232,6 +231,7 @@ test("RAC-1753: what the RSS integration refuses, YouTube channels included (fol
     return assert.fail("expected a refusal");
   };
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("http://127.0.0.1/feed.xml")), ["rss.custom_url_invalid", 400]);
+  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl(`https://example.com/${"a".repeat(rss.CUSTOM_RSS_MAX_URL_LENGTH)}`)), ["rss.custom_url_invalid", 400]);
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv")), ["rss.use_youtube_channel", 400]);
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://www.reddit.com/r/news/.rss")), ["rss.use_official_reddit", 400]);
   assert.deepEqual(refusal(() => rss.normalizeYouTubeChannelId("not a channel")), ["youtube.channel_invalid", 400]);

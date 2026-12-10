@@ -7,12 +7,12 @@ import type { GeneratedImage, ImageConnection, ImageConnectionInput, ImageGenera
 import { imagesErrors } from "./error.js";
 import { normalizeImageBaseUrl } from "./providers.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ImagesStore, INTERRUPTED, pageCursor, pagePosition } from "./store.js";
 import type { ImagesConnectionChanges, ImagesConnections, StoredConnection } from "./connections.js";
 import { runImageJob } from "./service-job.js";
 import { IMAGES_ASSETS } from "./owner-files.js";
-import { IMAGES_INPUT_LIMITS, IMAGES_PAGE_SIZE } from "./limits.js";
+import { IMAGES_PAGE_SIZE } from "./limits.js";
 import { IMAGE_JOB_TOPICS } from "./refresh.js";
 
 export type ImagesControl = Omit<PluginExecutionControl, "project_id">;
@@ -118,8 +118,8 @@ export class ImagesService {
       if (previous?.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
       if (input.api_format !== "openai-images" && input.api_format !== "gemini") throw imagesErrors.invalid("请选择受支持的图片 API 协议。");
       const now = new Date().toISOString();
-      const connection: StoredConnection = { id, name: textField(input.name, "服务名称", IMAGES_INPUT_LIMITS.connection_name), api_format: input.api_format,
-        base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: textField(input.model, "模型名称", IMAGES_INPUT_LIMITS.model),
+      const connection: StoredConnection = { id, name: textField(input.name, "服务名称"), api_format: input.api_format,
+        base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: textField(input.model, "模型名称"),
         created_at: previous?.created_at ?? now, updated_at: now };
       if (input.create_id && previous) {
         if (previous.name !== connection.name || previous.model !== connection.model || previous.base_url !== connection.base_url
@@ -203,8 +203,8 @@ export class ImagesService {
   async start(projectId: string, input: ImageGenerateInput, control: ImagesControl): Promise<ImageJob> {
     this.assertOpen();
     const projectIdValue = this.partition(projectId), requestId = textField(input.request_id, "请求 ID", 128);
-    const normalized = { connection_id: textField(input.connection_id, "生图服务", 128), prompt: textField(input.prompt, "图片描述", IMAGES_INPUT_LIMITS.prompt),
-      size: optionalText(input.size, "尺寸", IMAGES_INPUT_LIMITS.size), aspect_ratio: optionalText(input.aspect_ratio, "宽高比", IMAGES_INPUT_LIMITS.aspect_ratio) };
+    const normalized = { connection_id: textField(input.connection_id, "生图服务", 128), prompt: textField(input.prompt, "图片描述"),
+      size: optionalText(input.size, "尺寸"), aspect_ratio: optionalText(input.aspect_ratio, "宽高比") };
     const inputHash = createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
     const existing = this.store.findRequest(requestId, inputHash);
     if (existing) return this.executionState(existing);
@@ -291,7 +291,7 @@ export class ImagesService {
       return {};
     }
     if (row.status === "running") await this.write(control, store => store.finish(id, "interrupted", [], INTERRUPTED));
-    return { reminder: { title: cutCharacters(row.prompt, 120), interrupted: true, open: { surface: "images", id } } };
+    return { reminder: { title: row.prompt, interrupted: true, open: { surface: "images", id } } };
   }
 
   close(): void { this.closed = true; for (const controller of this.active.values()) controller.abort(); this.active.clear(); }
@@ -354,10 +354,12 @@ export class ImagesService {
   private assertOpen(): void { if (this.closed) throw imagesErrors.closed("图片服务已停止。"); }
 }
 
-function textField(value: unknown, name: string, maximum: number): string {
+/** A text field, edge whitespace trimmed. Only ids and the address carry a `maximum`; what the person writes (prompt, size, names) is taken whole. */
+function textField(value: unknown, name: string, maximum?: number): string {
   const text = typeof value === "string" ? value.trim() : "";
-  if (!text || exceedsCharacters(text, maximum)) throw imagesErrors.invalid(`${name}不能为空，且最多 ${maximum} 个字符。`);
+  if (!text) throw imagesErrors.invalid(`${name}不能为空。`);
+  if (maximum !== undefined && exceedsCharacters(text, maximum)) throw imagesErrors.invalid(`${name}最多 ${maximum} 个字符。`);
   return text;
 }
-function optionalText(value: unknown, name: string, maximum: number): string { return value === undefined || value === "" ? "" : textField(value, name, maximum); }
+function optionalText(value: unknown, name: string): string { return value === undefined || value === "" ? "" : textField(value, name); }
 function project(value: unknown): string { return textField(value, "当前项目", 256); }

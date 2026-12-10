@@ -14,7 +14,6 @@
 export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el, kinds, tile, glyph, group, sideAct, paintBlock, keepFocus, current, pending, sidePanelHere,
   readBack, openObject, objectState, objectTitle, objectDetail, objectGlyph, surfaceName, pickFile, addFiles, expired, block }) => {
   const GLYPH = { image: "image", file: "file", method: "zap", capability: "zap", text: "note", selection: "text", object: "file" };
-  const nameOf = (material) => material.method?.name || material.capability?.title || String(material.title || "").replace(/^(?:方法|用|图片|引用|Method|Skill|Use|Image|Quote|Selection|スキル|ツール|画像|選択)[:：]\s*/i, "");
   const objectTile = (object, round) => {
     const state = objectState(object), open = openObject(object);
     const box = el("div", "assistant-tile" + (open ? " is-openable" : "") + (state ? " is-attention" : ""));
@@ -27,7 +26,7 @@ export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el,
     return box;
   };
   const materialTile = ({ material, round }) => {
-    const box = el("div", "assistant-tile"), name = nameOf(material);
+    const box = el("div", "assistant-tile"), name = String(material.title || "");
     const readable = readBack(material, name);
     const title = el(readable ? "button" : "span", "assistant-item-title", name);
     if (readable) { title.type = "button"; title.setAttribute("aria-label", globalThis.t.text("workbench.assistant-side-context.preview-named", { name })); box.classList.add("is-openable"); title.addEventListener("click", readable); }
@@ -45,7 +44,7 @@ export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el,
     const used = new Map();
     // A round's selection is what it saw of the page, the same as what was handed over; its page object is a material object.
     const seen = (round) => [...(round.materials || []).filter((material) => !material.object),
-      ...(round.context && round.context.selection ? [{ kind: "selection", title: globalThis.t.text("workbench.assistant-side-context.selection-named", { text: round.context.selection.text.replace(/\s+/g, " ").slice(0, 28) }) }] : [])];
+      ...(round.context && round.context.selection ? [{ kind: "selection", title: round.context.selection.text.replace(/\s+/g, " ").slice(0, 28) }] : [])];
     rounds.forEach((round, index) => seen(round).forEach((material) => { const key = material.kind + ":" + material.title; used.delete(key); used.set(key, { material, round: index + 1, now: round === latest }); }));
     const at = new Map();
     rounds.forEach((r, i) => (r.materials || []).forEach((m) => m.object && at.set(m.object.kind + ":" + m.object.id, i + 1)));

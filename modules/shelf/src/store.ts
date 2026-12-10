@@ -136,7 +136,7 @@ export class ShelfStore {
   hide(itemId: string): Promise<void> { return this.copies.hide(itemId); }
   claimOriginal(itemId: string): Promise<void> { return this.copies.claimOriginal(itemId); }
   deleteCopy(itemId: string): Promise<void> { return this.copies.deleteCopy(itemId); }
-  writeCopy(itemId: string, text: string, expectedContentHash: string): Promise<ShelfItemRecord> { return this.copies.writeCopy(itemId, text, expectedContentHash); }
+  writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> { return this.copies.writeCopy(itemId, text, expectedContentHash); }
 
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome> { return this.jobs.runJob(input, control); }
   cancelJob(jobId: string): Promise<ShelfJobRecord> { return this.jobs.cancelJob(jobId); }

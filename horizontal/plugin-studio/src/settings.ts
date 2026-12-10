@@ -161,7 +161,8 @@ const GROUP_HEADINGS: Readonly<Record<StudioStandardGroup, string>> = {
 
 /**
  * The standards as one Markdown section of the builder's system prompt, given to every round. They guide; the closing note says so,
- * so the model does not stop or refuse the person's request over one of them.
+ * so the model does not stop or refuse the person's request over one of them. A standard the person rewrote and the person's own rules
+ * are given as written, line breaks included (decision 91).
  */
 export function renderStudioStandardsPrompt(settings: PluginStudioAdvancedSettings = {}, roleId?: string): string {
   const effective = effectiveStudioSettings(settings, roleId);
@@ -170,11 +171,11 @@ export function renderStudioStandardsPrompt(settings: PluginStudioAdvancedSettin
   for (const group of STUDIO_STANDARD_GROUPS) {
     const items = effective.standards.filter(item => item.group === group && item.enabled);
     if (items.length === 0) continue;
-    lines.push("", `### ${GROUP_HEADINGS[group]}`, "", ...items.map(item => `- ${item.text.trim().replace(/\s*\n\s*/gu, " ")}`));
+    lines.push("", `### ${GROUP_HEADINGS[group]}`, "", ...items.map(item => `- ${item.text.trim()}`));
   }
   if (effective.custom_instructions.length > 0) {
     lines.push("", "### The person's own rules", "", "These come from the person and take precedence over the standards above.", "",
-      ...effective.custom_instructions.map(item => `- ${item.replace(/\s*\n\s*/gu, " ")}`));
+      ...effective.custom_instructions.map(item => `- ${item}`));
   }
   return lines.join("\n") + "\n";
 }

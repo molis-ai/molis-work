@@ -380,6 +380,3 @@ function canonical(value:unknown):string {
 function replicaFailureMessage(error:unknown):string {
   return error instanceof SyntaxError?'同步内容格式无效，原内容已保留':error instanceof Error?error.message:'无法应用同步内容';
 }
-
-/** SQL fragment for owner triggers; the technical table remains owned here. */
-export function replicaApplyingSql():string {return "(SELECT applying FROM replica_state WHERE id=1)";}

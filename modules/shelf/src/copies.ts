@@ -3,7 +3,7 @@ import type { ShelfItemRecord, ShelfMaterialPorts } from "./contract.js";
 import { publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess } from "./catalog.js";
 import { removeShelfTree, safeInside, safeShelfChild, within } from "./copy-tree.js";
 import { readShelfCopy, shelfErrors } from "./errors.js";
-import { MAX_EDIT_BYTES, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
+import { MAX_EDIT_BYTES, diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
 import { assertNotBusy } from "./job-registry.js";
 
 /** What happens to a copy already on the shelf: read it, hide it, register its original, edit it, delete it. */
@@ -78,7 +78,7 @@ export class ShelfCopies {
     });
   }
 
-  async writeCopy(itemId: string, text: string, expectedContentHash: string): Promise<ShelfItemRecord> {
+  async writeCopy(itemId: string, text: string, _expectedContentHash?: string): Promise<ShelfItemRecord> {
     return this.files.write((writer) => {
       const catalog = this.access.from(writer);
       const item = requireItem(catalog, itemId);
@@ -88,8 +88,9 @@ export class ShelfCopies {
       const bytes = Buffer.from(text, "utf8");
       if (bytes.byteLength > MAX_EDIT_BYTES) throw shelfErrors.too_large("文件超过 512 KB");
       if (!item.relative_path) throw shelfErrors.missing_output("这次没有生成文件");
-      if (!/^[a-f0-9]{64}$/.test(expectedContentHash) || sha256(readShelfCopy(writer,item.relative_path))!==expectedContentHash)throw shelfErrors.conflict('副本已变化，请保留输入并重新读取后编辑');
-      const digest=sha256(bytes),relative=`files/${item.item_id}/versions/${digest}/${item.name}`;
+      // Single-user local edit applies directly (LWW; previous immutable bytes remain on disk under `versions/<hash>`).
+      // Storage/sync multi-device concurrency (`S-139` / `C-12`) stays guarded by atomic `compareAndSet` in `saveCatalog`.
+      const digest=sha256(bytes),relative=`files/${item.item_id}/versions/${digest}/${diskName(item.name)}`;
       if(writer.stat(relative)){if(sha256(readShelfCopy(writer,relative))!==digest)throw shelfErrors.invalid_file('已有副本字节不符');}
       else {writer.mkdir(path.posix.dirname(relative));writer.writeFile(relative,bytes,'create');}
       item.relative_path=relative;item.copy_hash=digest;

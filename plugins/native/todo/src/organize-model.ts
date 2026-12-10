@@ -1,8 +1,8 @@
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, instructed, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { TODO_ORGANIZE_MATERIAL_CHARS, type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
+import { type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
-import { parseTodoQuickText } from "./quick-parse.js";
+import { resolveTodoDate, todoDateExpression, wallClock, type TodoDateExpression } from "./date-reading.js";
 
 /** A material as the caller hands it: text already read from its owner, with where it came from. */
 export interface TodoOrganizeMaterial {
@@ -25,7 +25,7 @@ export interface TodoOrganizeParse {
   readonly reference_only: { summary: string; material: number }[];
 }
 
-/** One model call reads at most this many characters of material; longer sets are read in parts (one material longer than this has a part of its own). */
+/** One model call reads at most this many characters of material; longer sets are read in parts, and a longer material in pieces. */
 const TODO_ORGANIZE_PART_CHARS = 40_000;
 
 /** Todo chooses the material budget for its own organizing batches. */
@@ -51,33 +51,17 @@ export function passageFound(excerpt: string, text: string): boolean {
   return pieces.filter(piece => hay.includes(piece)).length / pieces.length >= 0.8;
 }
 
-const ABSOLUTE_DATE = /\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2}/u;
-
 /**
- * Read a date phrase the material wrote against when the material was written, without the model: the model's
- * arithmetic is not trusted for "周四" or "下周一". Returns null when the phrase is not a date this reader knows.
- * `ambiguous` says why the reading cannot be taken as the due date (no time on the material, "下周X" said on a Sunday).
+ * The day the model's reading of a date phrase names, counted against when the material was written: the model says what
+ * "周四" or "next Monday" means, the day is counted here. `ambiguous` says why the reading cannot be taken as the due date:
+ * the model's own note (two fair readings), or a relative day in a material with no time to count from.
  */
-export function readDatePhrase(phrase: string, receivedAt: string | null | undefined, today: string): { date: string; time: string | null; ambiguous: string | null } | null {
-  const received = wallClock(receivedAt);
-  const absolute = ABSOLUTE_DATE.test(phrase);
-  const anchor = received ?? new Date(`${today}T12:00:00`);
-  const part = parseTodoQuickText(phrase, anchor).parts[0];
-  if (!part) return null;
-  let ambiguous: string | null = null;
-  if (!absolute && !received) ambiguous = `材料没有写时间，“${phrase}”按今天算是 ${part.date}`;
-  else if (!absolute && anchor.getDay() === 0 && /下下?周|下星期|下礼拜/u.test(phrase)) ambiguous = `“${phrase}”是周日说的，可能指 ${part.date}，也可能再晚一周`;
-  return { date: part.date, time: part.time, ambiguous };
-}
-
-/**
- * The writer's own wall clock: "今天" in a mail sent 2026-09-28 10:05+08:00 is the 28th wherever it is read.
- * The written date and time are taken as they are, without converting to this computer's time zone.
- */
-function wallClock(value: string | null | undefined): Date | null {
-  if (!value || !Number.isFinite(Date.parse(value))) return null;
-  const written = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/u.exec(value.trim());
-  return written ? new Date(Number(written[1]), Number(written[2]) - 1, Number(written[3]), Number(written[4] ?? 12), Number(written[5] ?? 0)) : new Date(value);
+export function readDueWhen(phrase: string, when: TodoDateExpression, writtenAt: string | null | undefined, today: string): { date: string; time: string | null; ambiguous: string | null } | null {
+  const received = wallClock(writtenAt);
+  const reading = resolveTodoDate(when, received ?? new Date(`${today}T12:00:00`));
+  if (!reading) return null;
+  const ambiguous = when.ambiguity ?? (when.kind !== "date" && !received ? `材料没有写时间，“${phrase}”按今天算是 ${reading.date}` : null);
+  return { ...reading, ambiguous };
 }
 
 const STAMP = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?:[T\s]*(\d{1,2})[:：](\d{2}))?/gu;
@@ -98,37 +82,52 @@ export function phraseWrittenAt(material: Pick<TodoOrganizeMaterial, "text" | "r
   return top ? stamp(top) : null;
 }
 
-/** What organizing reads of a material: its first TODO_ORGANIZE_MATERIAL_CHARS characters, cut between whole characters (a 🟢 is one character but two UTF-16 units). */
-export function materialReadText(text: string): string {
-  if (text.length <= TODO_ORGANIZE_MATERIAL_CHARS) return text;
-  let end = 0, count = 0;
-  for (const character of text) {
-    if (count === TODO_ORGANIZE_MATERIAL_CHARS) return text.slice(0, end);
-    end += character.length;
-    count += 1;
-  }
-  return text;
+/** One model call's share of a material: the whole material, or one piece of a long one. */
+export interface TodoOrganizePiece {
+  /** The material's index in the batch. */
+  readonly index: number;
+  readonly text: string;
+  /** Which piece of how many, when the material was too long for one call; absent when it goes whole. */
+  readonly piece?: { readonly at: number; readonly of: number };
 }
 
-/** How many characters organizing reads of a material, counted as `materialReadText` cuts it: whole characters, at most TODO_ORGANIZE_MATERIAL_CHARS (a 🟢 is one character but two UTF-16 units). */
-function materialReadChars(text: string): number {
-  let count = 0;
-  for (const _ of text) {
-    if (count === TODO_ORGANIZE_MATERIAL_CHARS) break;
-    count += 1;
+/**
+ * A long material in pieces of at most `size` whole characters (a 🟢 is one character but two UTF-16 units), breaking after the last line
+ * break in a piece's second half when there is one. Nothing is left out: the pieces joined are the material.
+ */
+function splitMaterial(text: string, size: number): string[] {
+  const characters = [...text];
+  const pieces: string[] = [];
+  for (let start = 0; start < characters.length;) {
+    let end = Math.min(start + size, characters.length);
+    if (end < characters.length) {
+      const breakAt = characters.lastIndexOf("\n", end - 1);
+      if (breakAt >= start + size / 2) end = breakAt + 1;
+    }
+    pieces.push(characters.slice(start, end).join(""));
+    start = end;
   }
-  return count;
+  return pieces;
 }
 
-/** Group materials so each model call stays within the part size, each counted as organizing reads it (`materialReadChars`); a long material gets a part of its own. */
-export function organizeParts(materials: readonly TodoOrganizeMaterial[]): number[][] {
-  const parts: number[][] = [];
-  let current: number[] = [], size = 0;
+/**
+ * Group materials so each model call carries at most TODO_ORGANIZE_PART_CHARS characters; a material longer than that is read in
+ * pieces, one call each, so every character is read. A failed or blank material is left out.
+ */
+export function organizeParts(materials: readonly TodoOrganizeMaterial[]): TodoOrganizePiece[][] {
+  const parts: TodoOrganizePiece[][] = [];
+  let current: TodoOrganizePiece[] = [], size = 0;
   materials.forEach((material, index) => {
     if (material.read === "failed" || !material.text.trim()) return;
-    const length = materialReadChars(material.text);
+    const length = [...material.text].length;
+    if (length > TODO_ORGANIZE_PART_CHARS) {
+      if (current.length) { parts.push(current); current = []; size = 0; }
+      const pieces = splitMaterial(material.text, TODO_ORGANIZE_PART_CHARS);
+      pieces.forEach((text, at) => parts.push([{ index, text, piece: { at: at + 1, of: pieces.length } }]));
+      return;
+    }
     if (current.length && size + length > TODO_ORGANIZE_PART_CHARS) { parts.push(current); current = []; size = 0; }
-    current.push(index);
+    current.push({ index, text: material.text });
     size += length;
   });
   if (current.length) parts.push(current);
@@ -136,14 +135,14 @@ export function organizeParts(materials: readonly TodoOrganizeMaterial[]): numbe
 }
 
 export function organizePrompt(instruction: InstructionPrompt, input: {
-  materials: readonly TodoOrganizeMaterial[]; indexes: readonly number[]; existing: readonly TodoItem[]; today: string; request?: string; me?: readonly string[];
+  materials: readonly TodoOrganizeMaterial[]; pieces: readonly TodoOrganizePiece[]; existing: readonly TodoItem[]; today: string; request?: string; me?: readonly string[];
 }): InstructedPrompt {
   const data = {
     today: input.today,
     me: ["你", ...(input.me ?? [])],
-    materials: input.indexes.map(index => {
+    materials: input.pieces.map(({ index, text, piece }) => {
       const material = input.materials[index]!;
-      return { material: index + 1, title: material.title, received_at: material.received_at ?? null, text: materialReadText(material.text) };
+      return { material: index + 1, title: material.title, received_at: material.received_at ?? null, ...(piece ? { piece: `${piece.at}/${piece.of}` } : {}), text };
     }),
     existing: input.existing.map(item => ({ id: item.id, title: item.title, status: item.status, due_date: item.due_date, planned_date: item.planned_date,
       waiting: item.waiting, edited_by_you: item.edited_fields })),
@@ -208,16 +207,17 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     const uncertain = (Array.isArray(value.uncertain) ? value.uncertain : []).map((entry: unknown) => text(entry, 200)).filter(Boolean);
     const due = value.due && typeof value.due === "object" ? value.due : {};
     const phrase = text(due.phrase, 60) || null;
+    const when = todoDateExpression(due.when && typeof due.when === "object" ? { ...due.when, ambiguity: due.ambiguity } : null);
     const quoted = phrase !== null && evidence.some((entry: { material: number }) => normalizeForMatch(materials[entry.material - 1]!.text).includes(normalizeForMatch(phrase)));
     let dueDate = isTodoDate(due.date) ? due.date as string : null;
     let dueTime = isTodoTime(due.time) ? due.time as string : null;
     let suggested = isTodoDate(value.suggested_date) ? value.suggested_date as string : null;
     if (phrase && quoted) {
-      // The phrase decides the date, read against the material it came from; the model's own arithmetic does not.
+      // The model's reading of the phrase decides the date, counted against the material it came from; the model's own arithmetic does not.
       // Every evidence material that uses the phrase reads it against its own time; if they disagree, it is ambiguous.
       const sources = [...new Set(evidence.map((entry: { material: number }) => entry.material))].map(index => materials[index - 1]!)
         .filter((material: TodoOrganizeMaterial) => normalizeForMatch(material.text).includes(normalizeForMatch(phrase)));
-      const readings = sources.map((material: TodoOrganizeMaterial) => readDatePhrase(phrase, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDatePhrase>>[];
+      const readings = when ? sources.map((material: TodoOrganizeMaterial) => readDueWhen(phrase, when, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDueWhen>>[] : [];
       const dates = [...new Set(readings.map(entry => entry.date))];
       const reading = dates.length > 1
         ? { ...readings.at(-1)!, ambiguous: `不同材料里的“${phrase}”对应不同日期（${dates.join("、")}），请确认` }
@@ -231,7 +231,7 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
         dueDate = reading.date;
         dueTime = reading.time;
       } else if (dueDate) {
-        // A phrase no rule can turn into a day ("这周", "月中") does not become a due date on the model's word.
+        // A phrase that names no single day ("这周", "月中") does not become a due date on the model's word.
         suggested = suggested ?? dueDate;
         dueDate = null;
         dueTime = null;
@@ -247,7 +247,8 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     const owner = value.owner && typeof value.owner === "object" ? value.owner : {};
     const ownerWho = text(owner.who, 40) || (kind === "waiting" ? "" : "你");
     const ownerStated = owner.stated === true;
-    if (!ownerStated && !uncertain.some((line: string) => line.includes("负责") || line.includes("谁"))) uncertain.push("原文没有写明由谁负责");
+    // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
+    if (!ownerStated) uncertain.push("原文没有写明由谁负责");
     const waiting = kind === "waiting" && value.waiting && typeof value.waiting === "object"
       ? { who: text(value.waiting.who, 80), what: cleanText(value.waiting.what) } : kind === "waiting" ? { who: ownerWho, what: title } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;

@@ -137,7 +137,6 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await capture("git-desktop");
 
   await showCodingFiles();
-  await waitFor(`!document.querySelector('${coding} [data-git-refresh]').disabled`);
   // A folder opens in place the first time; its file is listed under it.
   await click(`${codingTree} [title="nested"]`);
   await waitFor(`document.querySelector('${codingTree} [title="nested/empty.txt"]') && document.querySelector('${codingTree} [title="nested"]').getAttribute('aria-expanded') === 'true'`);

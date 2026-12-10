@@ -2,7 +2,7 @@
 
 Molis Work 是 **Soft Workbench 个人工作台**（2026-09-28 起，取代此前的 Linear × coss 方向）：雾蓝桌面上一张连续白色工作面，墨蓝主操作，雾蓝焦点，克制的层次与舒适的动效。北星仍是 **Operate**——先找到当前工作，读清事实，再做下一步。
 
-本文从历次纠偏、对话，以及后来写进 spec / [`DESIGN.md`](../../DESIGN.md) 的要求里抽出，作为切片验收口径。不另起一套风格。实现细节、token、控件几何以 `DESIGN.md`、[`skills/molis-design-ui/SKILL.md`](../../skills/molis-design-ui/SKILL.md) 和 `/__ui/catalog` 为准；工艺禁令见 [`ui-craft-floor`](../../specs/ui-craft-floor/spec.md)。
+本文从历次纠偏、对话，以及后来写进 spec / [`DESIGN.md`](../../DESIGN.md) 的要求里抽出，作为切片验收口径。不另起一套风格。实现细节、token、控件几何以 `DESIGN.md` 和 `/__ui/catalog` 为准；工艺禁令见 [`ui-craft-floor`](../../specs/ui-craft-floor/spec.md)。
 
 参考可以换（Soft Workbench 原型、Linear、Codex、Notion、DropAgent、Chrome 标签），但整站只准一套皮。
 

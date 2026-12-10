@@ -10,11 +10,22 @@ Phases: P0 review → P1 ledger → P4a baseline → P2 checks → P3 trimming �
 | --- | --- | --- |
 | P0 review | Done | Plan doc |
 | P1 ledger | Done | [README.md](README.md), `inventory.jsonl`, `ledger.jsonl` (3,441 rows), commit 22f43bbd01 |
-| P2 checks | Done | Commit 3fa025c23a and decision 89 in `specs/post-anticorruption-roadmap/reference/decisions.md` |
+| P2 checks | Done | Commit 3fa025c23a (Decision 89: `lint:ci`, `pnpm t1`) + zero-baseline structural/GritQL/test checks (`prologue-sdk-outside-agent-host`, `kernel-contextual`, `no-hardcoded-locale-format`, `plugin-css-tokens`, `plugin-ui-copy`) |
 | Project permission rules | Done | `.claude/settings.json`, commit fb4c11fcea |
-| P4a baseline | Paused partway | Bank, runner and grader in `~/code/agent-text-eval` (outside the repository, on purpose) |
-| P3 trimming | Not started | — |
-| P4b comparison | Not started | Waits for P3 |
+| Blinded Codex ablation (27 runs) | Done | Primary `gpt-6.2-sol (high)` × `{T1, T2}` × `{A, B, C}` × 3 reps (18 runs, blinded judge `gpt-6.2-astra xhigh`) + Frontier `gpt-6.2-astra (high)` × `{T2}` × `{A, B, C}` × 3 reps (9 runs, blinded judge `gpt-6.2-sol xhigh`); 0 leaks across 27 runs |
+| P3 trimming + failure-mode hardening | Done | Split cleanly into `lane/agent-text-audit-gates` (PR 1: gates/tests) and `lane/agent-text-audit-prune` (PR 2: text prune): shrunk `AGENTS.md` (-85%), trimmed `DESIGN.md` (-98%), deleted `skills/molis-design-ui/`, dead `.cursor/*` rules/symlinks, `.impeccable/*`, 4 dead docs, 18 zero-open subfiles in `skills/molis-plugin-dev/` (retaining the 7 `npm-package.test.ts` Home-bundled guides + `text-and-appearance.md` per Decision 89 #3), and distilled `skills/molis-prologue-ai/` into one thin `SKILL.md` (~3.2 KB, -94%, awaiting future AI-orchestration ablation); converted recurring ablation failure modes into `tests/plugin-css-tokens.test.mjs` and `tests/plugin-ui-copy.test.mjs` |
+
+### 27-Run Blinded Codex Ablation Summary (2026-12-09)
+
+- **Primary arm (`gpt-6.2-sol high`, pooled across T1 + T2, n = 6/condition):** A = `91.5` (probe `60`, judge `31.5`) · B = `91.0` (probe `60`, judge `31.0`) · C = `90.5` (probe `60`, judge `30.5`).
+  - T1 medians: A `90.0`, B `91.0`, C `90.0`.
+  - T2 medians: A `92.0` (3.79M in-tokens, 815s), B `92.0` (3.17M, 738s), C `91.0` (2.41M, 655s).
+- **Frontier arm (`gpt-6.2-astra high`, T2, n = 3/condition):** A = `91.0` (3.72M in-tokens, 626s) · B = `86.0` raw / `89.5` probe-adjusted · C = `89.0` (2.70M, 584s).
+- **Pre-registered prune verdict (`>= +2.0` pooled or `>= +3.0` single-task):** Neither `A − B` (`+0.5` pooled) nor `B − C` (`+0.5` pooled, `+1.0` per task) met the keep threshold, while Condition A burned +38%–58% more input tokens (9/9 A runs opened `CODE-QUALITY-AND-ANTICORRUPTION.md` and 7/9 opened `batch-runbook.md`, while 1,246 of 1,261 candidate docs/skills were opened 0/9 times).
+- **Recurring failure modes turned into code/tests (zero new prose):**
+  - Hallucinated CSS tokens (`--r-item`, `--r-surface`) & custom scrollbars → `tests/plugin-css-tokens.test.mjs` (0-baseline across all 18 shipping plugin stylesheets).
+  - Uncaught jargon in plugin Chinese locales (`调用者` in `sol-T1-C-r3`) → `tests/plugin-ui-copy.test.mjs` (0-baseline across all shipping `plugins/**` via `scripts/audit-ui-copy.mjs`).
+  - Hardcoded locale formatting / cross-boundary imports → `tooling/gates/lint/no-hardcoded-locale-format.grit`, `prologue-sdk-outside-agent-host`, `kernel-contextual`.
 
 P2 landed the following:
 - `pnpm lint:ci` blocks CI. It runs two absolute Grit rules, `no-window-dialog` and `no-compat-name`, configured in `tooling/gates/lint/ci/biome.jsonc`. The rest of Biome stays a reminder.

@@ -1,5 +1,5 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors, type AgentPromptView, type PromptOverridesFile } from '@molis-ai/molis-work-contracts/services/agent-definitions';
+import { agentDefinitionErrors, type AgentPromptView, type PromptOverridesFile } from '@molis-ai/molis-work-contracts/services/agent-definitions';
 import { readFields } from '@molis-ai/molis-work-plugin-sdk';
 import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
 import type { AgentDefinitions } from './agent-definitions.js';
@@ -24,7 +24,7 @@ function portable(value: unknown, key: string) {
   const row = readFields(file.overrides[0], ['owner_id', 'prompt_id', 'title', 'base_version', 'body'], refuse);
   const [owner, prompt] = readKey(key);
   if (row.owner_id !== owner || row.prompt_id !== prompt || typeof row.title !== 'string' || row.title.length > 200
-    || typeof row.body !== 'string' || !row.body.trim() || row.body.length > AGENT_PROMPT_MAX_CHARS
+    || typeof row.body !== 'string' || !row.body.trim()
     || typeof row.base_version !== 'number' || !Number.isSafeInteger(row.base_version) || row.base_version < 1) throw invalid();
   const read: PromptOverridesFile = { format: 'molis.prompt-overrides', format_version: formatVersion, exported_at: file.exported_at,
     overrides: [{ owner_id: owner, prompt_id: prompt, title: row.title, base_version: row.base_version, body: row.body }] };
@@ -49,6 +49,7 @@ export function promptOverrideConfigReplica(db: ReplicaDatabase, actor: string, 
     return parsed;
   };
   return personalConfigReplica(db, namespace, { spaceId, authorize }, {
+    // The physical budget is for one portable sync record, independent of local editing and model delivery.
     maximumBytes: 384 * 1024,
     key: assertEditableKey,
     // Skip protected or malformed keys before outbox reading so tampered rows cannot head-of-line poison sync.

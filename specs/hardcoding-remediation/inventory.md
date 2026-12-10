@@ -85,6 +85,10 @@
 | 30 | `apps/local-host/src/material-source-providers.ts:187` | 字幕少于 30 段或 200 字母就丢弃 | 静默 | E3 | 待做 |
 | 31 | `plugins/native/feed/src/information-plan.ts:16`、`coding/src/cooperation.ts:16`、`modules/shelf/src/clipboard-store.ts:7`、`issues/src/browser/capture.ts:10`、`review.ts:7` | 20 条给模型、委派 3 跳、剪贴板 10 条、120 秒放弃 | 部分静默 | C5 / 插件自管 | 待做（剪贴板 10 条已由 #2866 登记为防腐规范 §4.5 有界环表，转例外） |
 | 32 | `apps/local-host/src/connectors/store.ts:1266-1267` | 10 分钟内 2 到 3 次失败才提醒 | — | 插件自管 | 待做（低） |
+| 38 | `packages/contracts/src/services/agent-definitions.ts`、`apps/local-host/src/agent-definitions/`、`horizontal/agent-host/src/adapters/prologue-role-materials.ts` | 本人改写的角色提示词原限 20,000 字 | 全文保存、导入与同步；超过单轮预算时按需读取原文 | 决定 91 后续 | 已合（本工作树） |
+| 39 | `packages/contracts/src/platform/composer.ts`、`apps/workbench/src/browser/plugin-frame/composer-source-picker.ts` | 来源搜索词限 200 字 | 保留 S-composer-source-call，超限显示提示，原词可以修改后重试 | 决定 91 后续 | 已合（本工作树） |
+| 40 | `packages/contracts/src/services/agent-interaction.ts`、`packages/plugin-sdk/src/question-rules.ts`、Prologue 内建 `ask-user` | 模型原可指定文本回答上限 | Molis 题型、卡片及 Coding 已移除该字段，开题时丢弃模型声明的字数；固定 SDK 仍在工具 schema 中列出它 | 决定 91 后续 | 部分完成（待 SDK 工具合同） |
+| 41 | `modules/local-collab/src/identity.ts`、`src/im/writes.ts`、`apps/workbench/src/discussion-unified.ts` | 姓名 40、群名 80、话题 120、分享说明 12,000 | 四项服务端长度拒绝已移除；姓名和话题控件限长，当前项目群自动建立，回复一键分享，没有群名或说明输入框 | 决定 91 后续 | 部分完成（两项无现有控件） |
 
 **例外（按 R8 保留并补注释）：**
 - `MCP_MESSAGE_MAX_BYTES`、`material-documents-parser.ts:8-11` 防压缩炸弹、`terminal-pty.ts:27`、`MAX_REGEX_REPEAT_COUNT`、上传与包体积上限（`L5`）；

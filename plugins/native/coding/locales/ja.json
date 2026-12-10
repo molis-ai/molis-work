@@ -692,7 +692,6 @@
     "coding.feedback.title": "行コメント",
     "coding.feedback.too-long": "コメントと既存の下書きを合わせると長すぎます。コメントを減らすか既存の下書きを整理してください。コメントは保持されています。",
     "coding.field.acceptance": "完了条件",
-    "coding.field.answer": "回答",
     "coding.field.background-command": "バックグラウンドコマンド",
     "coding.field.checkpoint": "チェックポイント参照",
     "coding.field.command": "コマンド参照",

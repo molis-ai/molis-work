@@ -1,7 +1,8 @@
 import { matchCommandReceipts, type CommandReceiptMatch } from "./prologue-command-receipts.js";
 import { personalContinuationOpenings } from "./prologue-session-opening.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
-import { childRoleRestorer } from "./prologue-child-setup.js";
+import { rolePromptReader } from "./prologue-role-materials.js";
+import { childPromptDelivery, childRoleRestorer } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
@@ -36,7 +37,8 @@ import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAX_COMPOSED_INSTRUCTION_CHARS, readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
+import { QUESTIONNAIRE_ANSWER_LIMITS } from "./prologue-questions.js";
+import { MAX_COMPOSED_INSTRUCTION_CHARS, TOOL_OBSERVATION_BYTES, readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import { SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
@@ -89,7 +91,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // Decision 88 / D8: cross-session envelopes and waits have no 7-day expiry; they wait until settled or cancelled (100-year finite SDK horizon).
     // Background commands belong to the session and keep running after its round (the person's decision), at most four at a time.
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
-    config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: 24_000 }, background: { outliveRun: true, maxPerSession: 4 }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: SUBAGENT_DEFAULT_TURNS }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: 32, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: 1000, maxBytes: 64 * 1024 }, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+    config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: 24_000 }, background: { outliveRun: true, maxPerSession: 4 }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: SUBAGENT_DEFAULT_TURNS }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: 32, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: 1000, maxBytes: TOOL_OBSERVATION_BYTES }, questionnaire: QUESTIONNAIRE_ANSWER_LIMITS, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
       ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS, maxUntrustedChars: AGENT_TEXT_MATERIAL_CHARS }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
@@ -542,18 +544,22 @@ async function continueSubagentAttempt(
   execution?.assertSubagent?.(role);
   const { childIndex, baseFrozen, directory, directoryProof, rootRef, renewedRoot } = await prepareContinuationWorkspace(deps, input, parentIndex, parentAttempt, role);
   const business = parentAttempt.frozen.workspace === "business";
-  await restoreRole(child.character, role, child, business);
+  const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens);
+  await restoreRole(child.character, role, child, business, delivery);
   const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
   const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
     continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof));
   const { assertCurrent, control, bound } = authority;
+  const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent, parentAttempt.frozen.model_context?.window_tokens) : undefined;
   if (business) {
     if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("业务子任务接续需要当前宿主动作授权");
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
     await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { assertCurrent, stopping: authority.stopping, work,
-      ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }).catch(error => { work?.release(); throw error; });
+      ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
     const stopGuard = state.stopGuards.get(child.session.id);
     if (stopGuard) stopGuard.task = retryText;
+  } else if (reader) {
+    await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
   const continued = await deps.dispatchGuards.run(control, () => runtime.subagents.continue({

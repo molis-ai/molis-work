@@ -23,10 +23,10 @@ const answerItem = { oneOf: [{
   properties: {
     question: { type: "integer" },
     indexes: { type: "array", maxItems: 20, items: { type: "integer" } },
-    other: { type: "string", maxLength: 500 },
+    other: { type: "string" },
   },
 }, { type: "object", required: ["question", "value"],
-  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string", maxLength: 2000 }, { type: "number" }, { type: "null" }, { type: "array", maxItems: REFERENCE_SELECTION_SIZE, items: {
+  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", maxItems: REFERENCE_SELECTION_SIZE, items: {
     type: "object", required: ["kind", "id", "label"], properties: { kind: reference, id: reference, label: reference } } }] } } }],
 };
 function controlBranch(kind: string, extra: Record<string, unknown>, required: readonly string[]): ActionSchema {
@@ -54,7 +54,7 @@ export function controlInput(input: Record<string, unknown>): Record<string, unk
  */
 export const codingRunControlInput: ActionSchema = {
   oneOf: [
-    controlBranch("answer", { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 }, text: words(100_000) }, ["pending_id", "pending_revision", "text"]),
+    controlBranch("answer", { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 }, text: { type: "string", pattern: "\\S" } }, ["pending_id", "pending_revision", "text"]),
     controlBranch("answer", {
       pending_id: words(200), pending_revision: { type: "integer", minimum: 1 },
       answers: { type: "array", minItems: 1, maxItems: 10, items: answerItem },
@@ -134,9 +134,8 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
   const pending_revision = body.pending_revision;
   if (typeof pending_revision !== "number" || !Number.isInteger(pending_revision) || pending_revision < 1) throw codingFailure("coding.server.question-version");
   if (body.answers === undefined) {
-    text(body.text, "coding.field.answer", 100_000);
-    // Validate blank/oversized input without rewriting the user's answer.
-    return { kind: "answer", pending_id, pending_revision, text: body.text as string };
+    if (typeof body.text !== "string" || !body.text.trim()) throw codingFailure("coding.server.answer-every");
+    return { kind: "answer", pending_id, pending_revision, text: body.text };
   }
   if (body.text !== undefined || !Array.isArray(body.answers) || body.answers.length < 1 || body.answers.length > 10) throw codingFailure("coding.server.answers-shape");
   const answers = body.answers.map(value => {
@@ -147,12 +146,12 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
     // to judge, and whether the person may hand the objects over is the Host's (S-26).
     if (indexes === undefined && typeof question === "number" && Number.isInteger(question)) {
       if (Array.isArray(given) && other === undefined) return { question, value: pickedObjects(given) };
-      if (!(given === null || typeof given === "string" && given.length <= 2000 || typeof given === "number" && Number.isFinite(given)) || other !== undefined) throw codingFailure("coding.server.answer-shape");
+      if (!(given === null || typeof given === "string" || typeof given === "number" && Number.isFinite(given)) || other !== undefined) throw codingFailure("coding.server.answer-shape");
       return { question, value: given as string | number | null };
     }
     if (typeof question !== "number" || !Number.isInteger(question) || !Array.isArray(indexes) || indexes.length > 20
       || !indexes.every(index => typeof index === "number" && Number.isInteger(index))
-      || other !== undefined && (typeof other !== "string" || other.length > 500)) throw codingFailure("coding.server.answer-index");
+      || other !== undefined && typeof other !== "string") throw codingFailure("coding.server.answer-index");
     return { question, indexes: indexes as number[], ...(other === undefined ? {} : { other: other as string }) };
   });
   return { kind: "answer", pending_id, pending_revision, answers };

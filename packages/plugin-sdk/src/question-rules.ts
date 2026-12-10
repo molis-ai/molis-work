@@ -63,7 +63,7 @@ function referenceFlaw(question: AgentQuestion, value: unknown): Flaw {
 /** Whether a value fits a question that is not a choice. Blank is not judged here: required or not is the caller's. */
 function valueFlaw(question: AgentQuestion, value: unknown): Flaw {
   const type = question.type;
-  if (type === "text") return typeof value !== "string" ? "wrong-shape" : question.max_length !== undefined && value.length > question.max_length ? "too-long" : undefined;
+  if (type === "text") return typeof value === "string" ? undefined : "wrong-shape";
   if (type === "number") {
     if (typeof value !== "number" || !Number.isFinite(value)) return "not-a-number";
     if (question.integer && !Number.isInteger(value)) return "not-an-integer";
@@ -128,7 +128,7 @@ export function questionProblems(questions: readonly AgentQuestion[], answers: r
 
 /** Fields that belong to some types only: on another type the question was written wrong, so it is refused, not trimmed. */
 const OWN_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  max_length: ["text"], multiline: ["text"], integer: ["number"], unit: ["number"], min: ["number", "date", "datetime"], max: ["number", "date", "datetime"],
+  multiline: ["text"], integer: ["number"], unit: ["number"], min: ["number", "date", "datetime"], max: ["number", "date", "datetime"],
   ref_kinds: ["reference"], max_count: ["reference"],
 };
 
@@ -139,9 +139,6 @@ function constraintFlaw(question: AgentQuestion): string | null {
   }
   if (type !== "choice" && question.allow_other) return `Question ${index}: only choice questions take an answer of their own.`;
   if (question.multiple && type !== "choice" && type !== "reference") return `Question ${index}: only choice and reference questions take several answers.`;
-  if (type === "text" && question.max_length !== undefined && (!Number.isInteger(question.max_length) || question.max_length < 1)) {
-    return `Question ${index}: max_length must be a positive integer.`;
-  }
   if (type === "number" && [question.min, question.max].some(bound => bound !== undefined && (typeof bound !== "number" || !Number.isFinite(bound)))) return `Question ${index}: its bounds must be numbers.`;
   if (type === "number" && question.unit !== undefined && (typeof question.unit !== "string" || !question.unit.trim() || /[\r\n]/.test(question.unit))) {
     return `Question ${index}: its unit must be one line of nonblank text.`;
@@ -195,7 +192,7 @@ export function questionSetFlaw(questions: readonly AgentQuestion[]): string | n
       if (!ID.test(question.id) || ids.has(question.id)) return `Question ${question.index}: its id must be unique and look like "deadline".`;
       ids.add(question.id);
     }
-    const present: Record<string, unknown> = { max_length: question.max_length, multiline: question.multiline, integer: question.integer, unit: question.unit, min: question.min,
+    const present: Record<string, unknown> = { multiline: question.multiline, integer: question.integer, unit: question.unit, min: question.min,
       max: question.max, ref_kinds: question.ref_kinds, max_count: question.max_count };
     for (const [field, types] of Object.entries(OWN_FIELDS)) {
       if (present[field] !== undefined && !types.includes(question.type)) return `Question ${question.index}: "${field}" does not apply to a ${question.type} question.`;

@@ -95,10 +95,10 @@ export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 /** The kinds of ending a round's stop check holds once each. */
 export type HeldKind = "memory" | "button" | "saved" | "announce";
 
-// This resource combines base/role/Character/project instructions, selected
-// methods and recovery context. The SDK default is for one instruction file;
-// it must not silently cut a valid 20,000-character Character instruction.
+// SDK inline instruction budget. Personal role prompts that would overflow it are exposed as on-demand materials.
 export const MAX_COMPOSED_INSTRUCTION_CHARS = 64_000;
+// Physical byte budget for one SDK tool observation, including any JSON envelope.
+export const TOOL_OBSERVATION_BYTES = 64 * 1024;
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
 export interface RoundState {

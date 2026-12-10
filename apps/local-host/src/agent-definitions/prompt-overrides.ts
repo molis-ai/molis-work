@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors, PROMPT_OVERRIDES_FILE_MAX_ROWS, type PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { agentDefinitionErrors, PROMPT_OVERRIDES_FILE_MAX_ROWS, type PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import type { AgentDefinitions } from "./agent-definitions.js";
 
@@ -15,7 +15,7 @@ const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const file = { type: "object", required: ["format", "format_version", "exported_at", "overrides"], properties: {
   format: { const: "molis.prompt-overrides" }, format_version: { const: FORMAT_VERSION }, exported_at: { type: "string", maxLength: 64 },
   overrides: { type: "array", maxItems: PROMPT_OVERRIDES_FILE_MAX_ROWS, items: { type: "object", required: ["owner_id", "prompt_id", "title", "base_version", "body"], properties: {
-    owner_id: id, prompt_id: id, title: { type: "string", maxLength: 200 }, base_version: { type: "integer", minimum: 1 }, body: { type: "string", minLength: 1, maxLength: AGENT_PROMPT_MAX_CHARS } } } } } } as const;
+    owner_id: id, prompt_id: id, title: { type: "string", maxLength: 200 }, base_version: { type: "integer", minimum: 1 }, body: { type: "string", minLength: 1 } } } } } } as const;
 const meta = { audiences: ["user"], subject_kinds: [], scope: "project", permissions: [] } as const;
 
 export const promptOverrideActions = {

@@ -696,7 +696,6 @@
     "coding.feedback.title": "Line comments",
     "coding.feedback.too-long": "The comments and the existing draft are too long together; remove some comments or deal with the draft first. The comments are kept.",
     "coding.field.acceptance": "the done condition",
-    "coding.field.answer": "Answer",
     "coding.field.background-command": "Background command",
     "coding.field.checkpoint": "Checkpoint reference",
     "coding.field.command": "Command reference",

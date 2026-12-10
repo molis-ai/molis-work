@@ -103,7 +103,7 @@ export function agentQuestionHtml(question: AgentPendingQuestion, say: Say, draf
 
 const REASONS: Partial<Record<AgentQuestionProblemReason, string>> = {
   required: "workbench.agent-question-card.this-question-needs-an-answer", unanswered: "workbench.agent-question-card.this-question-needs-an-answer", "single-select": "workbench.agent-question-card.pick-only-one-option-here", "unknown-option": "workbench.agent-question-card.the-options-changed-pick-again",
-  duplicate: "workbench.agent-question-card.the-same-option-was-picked-twice", "other-not-allowed": "workbench.agent-question-card.this-question-takes-only-the-options-shown", "too-long": "workbench.agent-question-card.the-answer-is-too-long",
+  duplicate: "workbench.agent-question-card.the-same-option-was-picked-twice", "other-not-allowed": "workbench.agent-question-card.this-question-takes-only-the-options-shown",
   "not-a-number": "workbench.agent-question-card.enter-a-number", "not-an-integer": "workbench.agent-question-card.enter-a-whole-number", "too-small": "workbench.agent-question-card.this-number-is-too-small", "too-large": "workbench.agent-question-card.this-number-is-too-large",
   "bad-date": "workbench.agent-question-card.enter-a-date-like-2026-10-23", "too-early": "workbench.agent-question-card.this-is-too-early", "too-late": "workbench.agent-question-card.this-is-too-late",
   "reference-unavailable": "workbench.agent-question-card.the-object-you-picked-is-gone-or-not-available-to-you-now-pick-aga", "kind-not-allowed": "workbench.agent-question-card.this-question-does-not-take-that-kind-of-object", "too-many": "workbench.agent-question-card.too-many-picked",
@@ -127,7 +127,6 @@ function problemLine(problem: AgentQuestionProblem, item: AgentQuestion | undefi
   if (reason === "too-large" && high) return say("workbench.agent-question-card.must-be-at-most-limit", { limit: high });
   if (reason === "too-early" && low) return say("workbench.agent-question-card.must-not-be-before-limit", { limit: low });
   if (reason === "too-late" && high) return say("workbench.agent-question-card.must-not-be-after-limit", { limit: high });
-  if (reason === "too-long" && item?.type === "text") return say("workbench.agent-question-card.at-most-limit-characters", { limit: item.max_length ?? 2000 });
   if (reason === "too-many" && item?.max_count) return say("workbench.agent-question-card.pick-at-most-limit", { limit: item.max_count });
   return say(REASONS[reason] ?? "workbench.agent-question-card.this-answer-cannot-be-sent-please-change-it");
 }

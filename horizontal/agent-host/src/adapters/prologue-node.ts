@@ -1,3 +1,4 @@
+import { unconstrainedTextQuestions } from "./prologue-questions.js";
 import { answerPending, questionReader } from "./prologue-question-port.js";
 import {createPrologueSavedHistory,type PrologueSavedHistoryPort} from './prologue-saved-history.js';
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -200,6 +201,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     },
   }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index));
   starts.bind(runtime);
+  runtime.hooks.register({ id: "molis-question-input", event: "tool-before", blocking: true, handler: unconstrainedTextQuestions });
   // Unified local-tool authority hook (`C-09`, `ai-05`): every local SDK tool (`session-send`, `board-report`, workspace tools, etc.)
   // rechecks the live run's caller/plugin authority before executing, so a disabled plugin or revoked caller commits no further tool calls.
   runtime.hooks.register({ id: "molis-run-authority", event: "tool-before", blocking: true, handler: context => {

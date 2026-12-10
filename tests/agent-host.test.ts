@@ -147,7 +147,7 @@ function prologueRig() {
   let listener: ((event: unknown) => void) | null = null;
   let state = "running";
   let closed = false;
-  let started: { mode: string; character: { instructions: string } } | undefined;
+  let started: { mode: string; character: { instructions: { body: string }[] } } | undefined;
   const controlListeners = new Set<() => void>();
   const control = {
     get state() {
@@ -192,7 +192,7 @@ function prologueRig() {
         create: async () => ({ ref: { id: "prologue-session-1" } }),
       },
       async startAgentRun(input: never) {
-        started = input as unknown as { mode: string; character: { instructions: string } };
+        started = input as unknown as { mode: string; character: { instructions: { body: string }[] } };
         return {
           run: {
             ref: { id: "prologue-run-1" },
@@ -474,7 +474,7 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
 
   // The Host decides the mode from the frozen role, not the model.
   assert.equal(rig.started?.mode, "plan");
-  assert.equal(rig.started?.character.instructions, "你只读代码。");
+  assert.equal(rig.started?.character.instructions.map(part => part.body).join("\n\n"), "你只读代码。");
   assert.equal(handle.frozen.execution, "read-only");
   assert.equal(handle.frozen.model_id, "claude-opus-5");
 

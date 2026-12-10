@@ -24,7 +24,10 @@ test("the Assistant settings route saves whole idle minutes, rejects a look-alik
   assert.equal((await entry()).source, "personal");
   assert.equal(store.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID), 23);
   for (const value of ["23", 0, 1.5]) {
-    await assert.rejects(write({ set: value }));
+    await assert.rejects(write({ set: value }), (error: unknown) => {
+      const detail = error as { code?: unknown; body?: { code?: unknown }; message?: unknown };
+      return [detail.code, detail.body?.code].includes("assistant.setting_invalid") || String(detail.message).includes("assistant.setting_invalid");
+    }, `${String(value)} is refused as an invalid idle setting`);
     assert.equal(store.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID), 23);
   }
   await write({ inherit: true });

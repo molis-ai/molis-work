@@ -15,7 +15,6 @@ import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
-import { broughtText } from "./assistant-send-materials.js";
 
 const RUNTIME = "prologue";
 /** The Assistant's codes for the shared card rules' refusals. */
@@ -77,13 +76,13 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code:
   const missing = card.missing === undefined ? undefined : Array.isArray(card.missing)
     ? card.missing.map(item => ({ field: text(item?.field, "缺少的字段", 120), question: text(item?.question, "要问的问题", 300) })) : null;
   if (missing === null) throw fail("assistant.invalid", "缺少的字段写法不对");
-  // What the card brings along keeps the one rule for brought text: as many as one Send carries, said and not dropped; a longer
-  // text brings its beginning and its title says so.
+  // What the card brings along: as many as one Send carries, said and not dropped; the person's selected text goes whole (decision 91)
+  // and the round splits a long one into parts.
   const most = CONVERSATION_ATTACHMENT_LIMITS.round_materials;
   const materials = card.materials === undefined ? undefined : Array.isArray(card.materials) && card.materials.length <= most
     ? card.materials.map(item => {
       if (typeof item?.text !== "string" || !item.text.trim()) throw fail("assistant.invalid", "选中的内容是空的");
-      return broughtText(text(item.title, "选中内容的标题", 200), item.text);
+      return { title: text(item.title, "选中内容的标题", 200), text: item.text };
     }) : null;
   if (materials === null) throw fail("assistant.invalid", `选中的内容最多 ${most} 段`);
   const object = card.source_object;
@@ -94,7 +93,7 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code:
     reference: { capability_id: ref.capability_id, provider_id: ref.provider_id }, input: card.input,
     ...(card.editable ? { editable: [...card.editable] } : {}), ...(missing ? { missing } : {}), ...(materials ? { materials } : {}),
     ...(object ? { source_object: { kind: object.kind, id: object.id, ...(object.version !== undefined ? { version: object.version } : {}),
-      ...(typeof object.title === "string" && object.title.trim() ? { title: cutHead(object.title.trim(), 200) } : {}) } } : {}) };
+      ...(typeof object.title === "string" && object.title.trim() ? { title: object.title.trim() } : {}) } } : {}) };
 }
 
 /**

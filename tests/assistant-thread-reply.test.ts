@@ -4,9 +4,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createDesktopWebCore, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { AssistantStore, MolisWorkLocalHost, resolveWebControlToken, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, MolisWorkLocalHost, resolveWebControlToken, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { AssistantThreads } from "../apps/local-host/dist/assistant/assistant-threads.js";
+import { threadReplyMaterials } from "../apps/local-host/dist/assistant/assistant-thread-types.js";
+import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-material-parts.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openHomeSqliteDatabase, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { PagesCommentThread, PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
@@ -273,4 +277,29 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
     if (server) { server.closeAllConnections();await new Promise<void>(resolve => server!.close(() => resolve())); }
     await rm(home, { recursive: true, force: true });
   }
+});
+
+// Decision 91: however long the commented document and its thread are, the Host keeps the owner's context whole and hands it to the round
+// in whole-character parts that join back to it; nothing is refused or cut for its length.
+test("decision 91 an over-long comment context is kept whole and reaches the round in parts that lose nothing", async t => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  t.after(() => db.close());
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
+  const provider = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" };
+  const view = (role: "context" | "reply") => ({ capability_id: `pages.comments.${role}`, provider, availability: { available: true }, action: { thread_source: { role, subject_kind: "pages_document" } } });
+  const text = `Page: 长文档\n正文:\n${"正文一段 🟢\n".repeat(16_000)}\n\n本评论线程:\n${"user [m]: 评论 🟢\n".repeat(4_000)}`;
+  assert.ok(text.length > 150_000);
+  const context = { title: "长文档", revision: "1", text, truncated: false, message: { message_id: "m1", body: "请看一下", request_id: "r1" } };
+  const project = { project_id: "project", storage_key: "memory:project" };
+  const threads = new AssistantThreads(store, service, { actorId: "web-user", host: async () => { throw new Error("no runtime in this test"); }, project: async () => project,
+    client: () => ({ discover: async () => [view("context"), view("reply")], invoke: async () => structuredClone(context) }) as never, caller: async () => ({}) as never, alive: () => false });
+  const guard = Object.assign(async () => {}, { assertCurrent: () => {} });
+  const caller = { actor_id: "web-user", audience: "user", project_id: "project", beforeEffect: async () => {}, retainAuthority: () => guard } as never;
+  await assert.rejects(threads.start({ target: { provider_id: provider.provider_id, subject_kind: "pages_document", subject_id: "d1", thread_id: "t1" }, message_id: "m1" }, caller),
+    /no runtime in this test/, "the Send goes on to the round: no length refusal on the way");
+  const round = store.list("web-user", { archived: "any" }).find(work => work.thread_round)!.thread_round!;
+  assert.equal(round.context.text, text, "kept as the owner read it");
+  const parts = threadReplyMaterials(round).materials;
+  assert.ok(parts.length > 1 && parts.every(part => part.text.length <= MATERIAL_PART_UNITS));
+  assert.equal(parts.map(part => part.text).join(""), text, "the parts joined are the context exactly");
 });

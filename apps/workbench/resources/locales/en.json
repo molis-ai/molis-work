@@ -741,6 +741,7 @@
     "workbench.agent-assistant-prompt.assistant-ending-review.purpose": "When a turn with write access is about to end without making changes, check its final statement against the facts of that turn",
     "workbench.agent-assistant-prompt.assistant-ending-review.title": "Ending review",
     "workbench.agent-assistant-prompt.assistant-thread.title": "Base constraints",
+    "workbench.agent-assistant-prompt.assistant-work-title.used-by-1": "Assistant work list",
     "workbench.agent-assistant-prompt.assistant-work.title": "Personal work assistant",
     "workbench.agent-assistant-role.assistant-delegated.name": "Delegated sub-task",
     "workbench.agent-assistant-role.assistant-delegated.purpose": "Delegated sub-task (can call actions)",

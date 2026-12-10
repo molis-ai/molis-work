@@ -4,7 +4,8 @@ import { goalsCollectionAction } from "./collection-action.js";
 import { goalDocumentAction, type GoalAcceptanceViews } from "./document-action.js";
 import { emptyGoalsDocumentCollection, type GoalsDocumentCollectionView, type GoalsMembership } from "./document-collection.js";
 import type { GoalEventDocumentView } from "./event-document-model.js";
-import { identifier, object, nullable, array, enumeration } from "./contract/goal-actions.js";
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { identifier, object, enumeration } from "./contract/goal-actions.js";
 import { GOAL_NOT_FOUND, resolveGoalsPageCollection, type GoalDocumentCollection } from "./document-routes.js";
 import { goalAcceptanceStatus, goalPresentationStates, type CaptureGoalPresentationStatus, type GoalPresentationStatus } from "./presentation.js";
 

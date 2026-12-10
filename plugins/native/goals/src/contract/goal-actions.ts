@@ -1,7 +1,8 @@
 import { WORK_PROGRESS_CONTINUITY_PROTOCOL, type ActionDefinition, type WorkProgressContinuityRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { affectsGoalSlices, goalAction } from "./goal-action-definition.js";
 import { goalEventWorkStatuses, type GoalEventDirectoryQuery, type GoalEventDirectoryPage, type GoalContractView, type GoalEventStateView, type RecordGoalProgressSummaryInput, type GoalEventProgressResult } from "./goals.js";
-import { text, identifier, count, object, nullable, goalDirectoryItemSchema, artifactSource } from "./goal-event-action-schemas.js";
+import { nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, identifier, count, object, goalDirectoryItemSchema, artifactSource } from "./goal-event-action-schemas.js";
 import { goalContractSchema } from "./goal-snapshot-action-schemas.js";
 import { goalStateSchema } from "./goal-event-action-schemas.js";
 import { goalProgressResultSchema } from "./goal-progress-action-schema.js";

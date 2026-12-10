@@ -109,7 +109,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
 type Level = "supported" | "partial" | "unsupported";
 type Entry = { runtime_id: string; display_name: string; capabilities: Record<string, Level> };
 const runtime = (runtime_id: string, capabilities: Record<string, Level> = {}): Entry => ({ runtime_id, display_name: runtime_id,
-  capabilities: { "session.create": "supported", "run.start": "supported", skills: "partial", mcp: "partial", subagents: "partial", ...capabilities } });
+  capabilities: { "session.create": "supported", "run.start": "supported", skills: "partial", mcp: "partial", subagents: "partial", "session.message": "supported", ...capabilities } });
 /** What a letter between two sessions carries from the person who sends it. */
 type Wording = { from_session: string; to_session: string; body: string };
 const PLUGIN = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -119,7 +119,7 @@ async function harness(initial: Entry[]) {
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
   const calls: Array<[string, unknown]> = [];
-  const world = { runtimes: initial, noLetters: false, created: 0 };
+  const world = { runtimes: initial, created: 0 };
   // Reading a child's result is the Host's action (PG-035): it answers an empty view, and the call is recorded with the others.
   const actions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), definition => {
     if (definition.capability_id !== gitActions.integrationRead.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
@@ -139,11 +139,7 @@ async function harness(initial: Entry[]) {
     if (id === agent.controlMcp.capability_id) return undefined as Output;
     if (id === agent.createSession.capability_id) return { runtime_id: input[0], session_id: `rt-${++world.created}` } as Output;
     if (id === agent.readMessages.capability_id) return [] as Output;
-    if (id === agent.sendPeopleMessage.capability_id) {
-      // A Runtime with no letters between sessions says so before it sends anything.
-      if (world.noLetters) throw Object.assign(new Error("当前运行时不能发会话间的信"), { code: "agent.capability_unavailable" });
-      return letter(input[1] as Wording, "queued") as Output;
-    }
+    if (id === agent.sendPeopleMessage.capability_id) return letter(input[1] as Wording, "queued") as Output;
     if (id === agent.actOnPeopleMessage.capability_id) return letter({ from_session: "rt-1", to_session: "rt-2", body: JSON.stringify({ title: "t", task: "task" }) }, "delivered") as Output;
     if (id === agent.readSessionStatuses.capability_id) return (input[1] as string[]).map(session_id => ({ session_id, latest_phase: "completed", recovery: false, checkpoint_busy: false })) as Output;
     if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
@@ -249,13 +245,13 @@ test("PG-054 a delegation is made on the Runtime of the session that asks, and a
     assert.equal(sent.body.session.runtime_id, "beta", "the receiving session is on the asking session's Runtime");
     assert.deepEqual(h.made(agent.createSession).map(args => args[0]), ["beta", "beta"]);
     assert.equal(h.made(agent.sendPeopleMessage)[0]![0], "beta");
-    // A Runtime that cannot send letters: the call is refused, the session made for it is put away, and no letter exists.
-    h.world.noLetters = true;
-    const before = h.sessions.list(DEMO_PROJECT_ID).length;
+    // BL-371: a Runtime whose matrix carries no letters between sessions is refused before anything is made: no session, no letter.
+    h.world.runtimes = [runtime("beta", { "session.message": "unsupported" }), runtime("prologue")];
+    const before = { sessions: h.sessions.list(DEMO_PROJECT_ID).length, created: h.made(agent.createSession).length, sent: h.made(agent.sendPeopleMessage).length };
     const refused = await h.call("/sessions/a/delegations", { task: "再整理一份" });
-    assert.notEqual(refused.status, 200);
-    assert.match(refused.body.error, /不能发会话间的信/);
-    assert.equal(h.sessions.list(DEMO_PROJECT_ID).length, before, "the session made for the refused delegation is archived");
+    assert.deepEqual([refused.status, refused.body.code], [503, "coding.runtime_unavailable"]);
+    assert.match(refused.body.error, /不能在会话之间发信/);
+    assert.deepEqual({ sessions: h.sessions.list(DEMO_PROJECT_ID).length, created: h.made(agent.createSession).length, sent: h.made(agent.sendPeopleMessage).length }, before, "nothing was made for the refused delegation");
     assert.equal(h.made(agent.actOnPeopleMessage).length, 1, "nothing was delivered for the refused one");
   } finally { await h.close(); }
 });

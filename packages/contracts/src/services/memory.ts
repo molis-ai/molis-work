@@ -18,7 +18,6 @@ export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, Memo
 export const servicesMemoryContract = {
   contractId: "io.molis.work.service.memory.v1",
   kind: "service",
-  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/prologue-memory-strategy/spec.md",
 } as const satisfies ContractDescriptor;

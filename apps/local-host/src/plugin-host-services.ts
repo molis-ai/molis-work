@@ -188,7 +188,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         vcsWriteClientFor: execution => {
           const install = vcs ? pluginVcsInstall(context) : undefined;
           return install ? createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
-            review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document } }) : undefined;
+            review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived } }) : undefined;
         } })?.client,
       projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects) });
     const record = readRecord();

@@ -3,6 +3,8 @@
   "owner": "920e5488-c8d1-41dc-a336-5bcfd3581a69",
   "locale": "ja",
   "messages": {
+    "git.cap.writers-removed.title": "削除済み作業ツリーを読む",
+    "git.cap.writers-removed.description": "この呼び出し元の削除成功記録を読む",
     "git.action.stage": "ステージ",
     "git.action.unstage": "ステージ解除",
     "git.branch.checkout": "作成後に切り替える",
@@ -535,6 +537,13 @@
     "git.commit.draft.title-folder": "{folder}/ の {count} 個のファイルを更新",
     "git.commit.draft.title-many": "{count} 個のファイルを更新",
     "git.commit.draft.line": "{status} {path}",
-    "git.commit.draft.more": "ほか {count} 個のファイル"
+    "git.commit.draft.more": "ほか {count} 個のファイル",
+    "git.cap.writers-remove.title": "ワークツリー削除の確認",
+    "git.cap.writers-remove.description": "承認後にワークツリーを削除します。未コミットの内容は失われ、コミット済みブランチは残ります。",
+    "git.permission.review-git-worktree-remove.reason": "独立ワークツリーの削除前に承認を求める",
+    "git.review.git-worktree-remove.title": "ワークツリーを削除",
+    "git.review.remove-worktree.action": "ワークツリーを削除",
+    "git.review.remove-worktree.dirty": "未コミットまたは未追跡の内容（無視されたファイルを含む）があります。承認すると永久に削除されます。コミット済みブランチは残ります。",
+    "git.review.remove-worktree.clean": "ワークツリーのディレクトリを削除し、コミット済みブランチを残します。"
   }
 }

@@ -527,6 +527,10 @@ export const skillCatalogActions = {
  * enables anything (`skills.settings.set` does), and confirming asks the same protected entry `plugins.install.confirm` asks.
  */
 export const skillImportActions = {
+  selectDirectory: { capability_id: "skills.import.directory.select", operation: "command", action: { ...person,
+    title: "选择技能来源目录", description: "本人通过系统选择器授予本次技能预览一次只读访问；五分钟内有效，预览后失效，不授予插件目录权限。",
+    input_schema: object({}), output_schema: object({ status: { enum: ["picked", "cancelled"] }, directory_id: id }, ["status"]),
+  } } as ActionDefinition<Record<string, never>, { status: "picked" | "cancelled"; directory_id?: string }>,
   preview: { capability_id: "skills.import.preview", operation: "command", action: { ...person,
     title: "预览从本机导入技能", description: "从本机一个 Agent 的技能目录，或这个项目授权的目录里，找出可以导入的技能：名称、什么时候用、文件数与大小、能不能在内置引擎里用、会不会执行脚本、是新的还是会升级已导入的；给出导入后的包。只读来源目录之内，什么也不装。",
     input_schema: inputSchemaFor<SkillImportPreviewRequest>()(object({ source: { oneOf: [object({ kind: { const: "runtime" }, runtime_id: { enum: [...CHARACTER_IMPORT_RUNTIMES] } }),

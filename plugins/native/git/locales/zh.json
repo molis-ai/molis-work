@@ -3,6 +3,8 @@
   "owner": "920e5488-c8d1-41dc-a336-5bcfd3581a69",
   "locale": "zh",
   "messages": {
+    "git.cap.writers-removed.title": "读取已移除工作树",
+    "git.cap.writers-removed.description": "读取调用方已成功移除的工作树回执",
     "git.action.stage": "暂存",
     "git.action.unstage": "取消暂存",
     "git.branch.checkout": "建好后切换过去",
@@ -485,6 +487,13 @@
     "git.commit.draft.title-folder": "更新 {folder}/ 下的 {count} 个文件",
     "git.commit.draft.title-many": "更新 {count} 个文件",
     "git.commit.draft.line": "{status} {path}",
-    "git.commit.draft.more": "另有 {count} 个文件"
+    "git.commit.draft.more": "另有 {count} 个文件",
+    "git.cap.writers-remove.title": "审查移除独立工作树",
+    "git.cap.writers-remove.description": "本人确认后移除独立工作树；未提交内容会丢失，已提交分支保留",
+    "git.permission.review-git-worktree-remove.reason": "发起移除独立工作树审查，经你批准后才删除目录",
+    "git.review.git-worktree-remove.title": "移除独立工作树",
+    "git.review.remove-worktree.action": "移除工作树",
+    "git.review.remove-worktree.dirty": "这个工作树有未提交或未跟踪的内容（包括忽略的文件）。批准后这些内容将永久删除；已提交分支保留。",
+    "git.review.remove-worktree.clean": "删除工作树目录，保留已提交分支。"
   }
 }

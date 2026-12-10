@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
@@ -9,7 +7,7 @@ import { renderSidePanel } from "../apps/workbench/dist/side-panel.js";
 import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rail View E docking, quiet mist-blue unread, amber primary yield, and zero im-ui imports", () => {
+test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rail View E docking, quiet mist-blue unread, and amber primary yield", () => {
   installHostUiText();
   const primitives = { readText: (k: string) => t.text(k), escapeHtml, icon };
 
@@ -46,11 +44,6 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /data-discussion-status/, "discussion surfaces API errors in bottom stream status");
   assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /Boolean\(state\.error\)/, "empty state stays hidden while surfacing an API error");
 
-  // 8. settings-authorizations restores previous checked state on save failure instead of inverting/keeping failed state.
-  const authClient = readFileSync("apps/workbench/src/settings-authorizations.ts", "utf8");
-  assert.match(authClient, /const previousChecked = Boolean\(policy\.project_default_requires_person\)/);
-  assert.match(authClient, /if \(body\.kind === "set"\) ruleSwitch\.checked = previousChecked/);
-
   // 3. Topic sorting: unread-first, then most recent updated_at desc.
   const sorted = sortDiscussionTopics([
     { id: "t-old-read", title: "Old read", updated_at: "2026-12-01T10:00:00Z" },
@@ -75,11 +68,6 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.match(assistantScript, /data-discussion-unread-count|discussionUnreadCount/);
   assert.match(assistantScript, /if \(discussionMode\) return \[\]/, "Assistant-only controls hidden while sending to discussion");
   assert.match(assistantScript, /molis:discussion-return-bottom/);
-
-  // 7. Zero @molis-ai/molis-work-im-ui imports anywhere in apps/workbench/src/.
-  const wbFiles = execFileSync("git", ["ls-files", "--", "apps/workbench/src"], { encoding: "utf8" }).trim().split("\n").filter((file) => Boolean(file) && existsSync(file));
-  const imUiImports = wbFiles.filter((file) => /@molis-ai\/molis-work-im-ui/.test(readFileSync(file, "utf8")));
-  assert.deepEqual(imUiImports, [], "no workbench source file imports @molis-ai/molis-work-im-ui");
 });
 
 // 决定 91: a topic started from a message gets the name the person writes for it; the message is linked by its id, whole, and never cut

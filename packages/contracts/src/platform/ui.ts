@@ -703,6 +703,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    * does or several do. A page links an object it holds only by `kind` and `id` through it, and shows plain text when it is `null`.
    */
   surfaceFor(kind: string): string | null;
+  /** Every kind `surfaceFor` names a surface for, in no particular order: what a page may offer to find and cite by kind. */
+  subjectKinds(): readonly string[];
   readRefusal(status: number, code: unknown): string;
   confirmBox(dialog: Dialog, ok: Element, run?: () => Promise<unknown>): Promise<boolean>;
   interaction(card: Element, options: { onSubmit?: () => void }): UiPageInteraction;

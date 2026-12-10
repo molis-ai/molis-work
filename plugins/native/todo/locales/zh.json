@@ -400,6 +400,11 @@
     "todo.actions.placement-put.description": "把从另一个位置带来的待办放进这里：移动时还是原来那一件，复制时成为新的一件。",
     "todo.actions.placement-remove.title": "移走已搬走的待办",
     "todo.actions.placement-remove.description": "待办搬到别处以后，从这里移走；只在它还是被带走时的那一版时才移走。",
-    "todo.preview.truncated-chars": "{text}…（还有 {count} 字）"
+    "todo.preview.truncated-chars": "{text}…（还有 {count} 字）",
+    "todo.organize.relative-day-no-time": "材料没有写时间，“{phrase}”按今天算是 {date}",
+    "todo.organize.dates-differ": "不同材料里的“{phrase}”对应不同日期（{dates}），请确认",
+    "todo.organize.day-estimated": "“{phrase}”没有写具体哪天，{date} 只是估计",
+    "todo.organize.due-guessed": "原文没有写明截止日期，这是推测的日期",
+    "todo.organize.owner-unstated": "原文没有写明由谁负责"
   }
 }

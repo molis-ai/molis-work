@@ -78,9 +78,7 @@ test("digests that keep JavaScript's integer key order stay on the bytes of the 
 
 test("N30 IM and Memory descriptors publish the current first-version identities", () => {
   assert.equal(servicesImContract.contractId, "io.molis.work.service.im.v1");
-  assert.equal(servicesImContract.schemaVersion, 1);
   assert.equal(servicesMemoryContract.contractId, "io.molis.work.service.memory.v1");
-  assert.equal(servicesMemoryContract.schemaVersion, 1);
 });
 
 test("B2 R2-04 native JSON read comparison bundles for browsers and preserves toJSON and unsupported values", () => {

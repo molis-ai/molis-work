@@ -847,6 +847,11 @@ export class MolisWorkLocalHost {
   /** Whether the project is open, asleep, closed on purpose or not opened yet, and when it was last used (`ProjectLine.rest`). */
   projectRest(storageKey: string) { return this.host.projectRest(storageKey); }
 
+  /** Settled once no call is under way in the project or waiting for it, the first thing `sleepIfIdle` asks; nothing is opened. */
+  projectUnused(reference: LocalHostProjectReference): Promise<void> {
+    return this.host.projectUnused(reference.storage_key);
+  }
+
   /**
    * Puts an open project to sleep when nobody has used it for `idleMs` and nothing of it is running: no call in its
    * line, and no plugin execution, job or terminal of the project or of a Home plugin in it that closing would end. A call that comes

@@ -1,6 +1,7 @@
 // The two checks `--run` makes before it starts a test run, and the run itself. They are the rules of
 // docs/system/PARALLEL-DEVELOPMENT.md section 5: tests run against the built `dist`, so a stale build gives results for the old code;
-// and one machine runs at most one build or test batch at a time, because both take all the CPU and browser tests time out under load.
+// and heavy runs share the machine slot (scripts/machine-slot.mjs), while browser runs (and any run with the slot off) want no other
+// build or test batch at all, because Chrome under load times out.
 import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";

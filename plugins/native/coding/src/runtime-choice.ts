@@ -46,6 +46,13 @@ export function libraryRuntime(directory: RuntimeDirectory, capability: "skills"
   return runtime;
 }
 
+/** A delegation's letter goes between two sessions of the asking session's Runtime: refused before anything is made when its matrix carries none (BL-371). */
+export async function requireSessionLetters(actions: Pick<PluginActionClient, "invoke">, runtimeId: string): Promise<void> {
+  const runtime = (await actions.invoke(agent.listRuntimes, [])).find(entry => entry.runtime_id === runtimeId);
+  if (!runtime) throw codingRuntimeErrors.runtime_unavailable(`运行时「${runtimeId}」已不在运行时目录里`);
+  if (!supports(runtime, "session.message")) throw codingRuntimeErrors.runtime_unavailable(`运行时「${runtime.display_name ?? runtime.runtime_id}」不能在会话之间发信`);
+}
+
 /** Whether the Runtime a session runs on has verified a Character's tool limits (its own declaration, not its id). */
 export const limitsCharacters = (runtimes: readonly AgentRuntimeDescriptor[], runtimeId: string): boolean =>
   runtimes.find(runtime => runtime.runtime_id === runtimeId)?.supports_character_limits === true;

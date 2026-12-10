@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
-import { homeBackgroundTaskOf, LOCALE_COOKIE, LocalProjectDatabase, REPORTED_ENDED_SHOWN_MS } from "@molis-ai/molis-work-app-local-host";
+import { assistantTaskReportsSettled, homeBackgroundTaskOf, LOCALE_COOKIE, LocalProjectDatabase, REPORTED_ENDED_SHOWN_MS } from "@molis-ai/molis-work-app-local-host";
 import { BACKGROUND_TASKS_OUTPUT_TYPE, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionClient, type BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewIndexRow, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -112,6 +112,10 @@ test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workb
   assert.match(kept, /Revise the quote/);
   assert.doesNotMatch(kept, /held_reviews|edit-quote|New quote|coding\.background\.stop/);
   // A session waiting on the person keeps no round going: the project sleeps, and the Home still lists it from the overview without opening it.
+  // The changes above woke the Assistant's task-report watcher, and Coding's own observation reads the project every few seconds: while
+  // such a read runs the project is in use, and that use is not the session's. The question is asked once neither is under way.
+  await assistantTaskReportsSettled(home.host);
+  await home.host.projectUnused(project.reference);
   assert.equal(await home.host.sleepIfIdle(project.reference, 0), true);
   const asleep = await home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention");
   assert.ok(asleep.background_tasks.tasks.some(one => one.subject.id === sessionId), "listed while the project sleeps");

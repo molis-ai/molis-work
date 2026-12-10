@@ -13,7 +13,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, stopInWords } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -47,17 +47,17 @@ test("a cap the person puts on one work holds its rounds: what is left bounds th
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
   try {
     const sent = await service.send({ text: "第一轮", request_id: "work-budget-1", scope: { kind: "personal" } }, {});
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "first round");
     const first = await service.read(sent.work.work_id);
-    assert.deepEqual(first.usage, { tokens: 610, rounds: 1, budget_tokens: null }, "what the round used is counted, with no cap yet");
+    assert.deepEqual(first.usage, { tokens: 610, rounds: 1, unreported_rounds: 0, budget_tokens: null }, "what the round used is counted, with no cap yet");
 
     // Too small a cap, or one on a sub-task, is refused with why.
     await assert.rejects(service.budget.saveWorkBudget(sent.work.work_id, 500), /至少 1000 tokens/);
     const capped = await service.budget.saveWorkBudget(sent.work.work_id, 1000);
-    assert.deepEqual(capped.usage, { tokens: 610, rounds: 1, budget_tokens: 1000 });
+    assert.deepEqual(capped.usage, { tokens: 610, rounds: 1, unreported_rounds: 0, budget_tokens: 1000 });
     assert.equal(capped.work.budget_tokens, 1000);
 
     // 390 left: the round starts, bounded to what is left.
@@ -159,20 +159,53 @@ test("F-host-subsystems-04 exhausted work budget fails before cancelling an acti
   const service = new AssistantService(store, {
     pages: async () => ["home"],
     host: async () => stubHost,
-    authority: async work => assistantAuthority(local, work, () => new Set()),
+    authority: async work => assistantRoundActions(local, work, () => new Set()),
     timeZone: "Asia/Shanghai",
   }, "web-user");
   try {
     const created = store.create({ actor_id: "web-user", title: "预算与等待", scope: { kind: "personal" }, origin: null });
     const work = store.update("web-user", created.work_id, null, { session_id: "s-budget", budget_tokens: 1000 });
     store.addRound(work.work_id, { run_id: "r1", text: "第一轮", materials: [], context: null, started_at: new Date().toISOString() });
-    store.usage.record("web-user", { work_id: work.work_id, run_id: "r1", ended_at: new Date().toISOString(), input: 1000, output: 0, cached: 0 });
+    store.usage.record("web-user", { work_id: work.work_id, run_id: "r1", ended_at: new Date().toISOString(), input: 1000, output: 0, cached: 0, complete: true });
 
     await assert.rejects(
       inAssistantPage("zh", () => service.send({ work_id: work.work_id, text: "超过上限的一轮", request_id: "budget-before-withdraw-1" }, {})),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.budget",
     );
     assert.deepEqual(controls, [], "budget refusal must happen before irreversible cancel-wait");
+  } finally {
+    service.continuations.close();
+    await local.close();
+  }
+});
+
+test("usage the provider did not report is kept as unknown, never as 0, and the totals say how many rounds they leave out", async () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const reported = { input: "reported", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" } as const;
+  const unknown = { input: "unknown", output: "unknown", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" } as const;
+  // r1: the provider reported nothing (the runtime's placeholder 0s); r2: reported in full, a real 0 output among them; r3: input only partly reported.
+  const usages: Record<string, unknown> = {
+    r1: { tokens: { input: 0, output: 0 }, coverage: unknown },
+    r2: { tokens: { input: 100, output: 0 }, coverage: reported },
+    r3: { tokens: { input: 40, output: 5 }, coverage: { ...reported, input: "partial" } },
+  };
+  const stubAdapter = {
+    read: async ({ run_id }: { run_id: string }) => ({ ref: { runtime_id: "prologue", session_id: "s-usage", run_id }, phase: "completed" as const,
+      usage: usages[run_id], ended_at: new Date().toISOString() }),
+  };
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => ({ adapter: () => stubAdapter }) as never,
+    authority: async work => assistantRoundActions(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
+  try {
+    const created = store.create({ actor_id: "web-user", title: "用量", scope: { kind: "personal" }, origin: null });
+    const work = store.update("web-user", created.work_id, null, { session_id: "s-usage" });
+    for (const run_id of ["r1", "r2", "r3"]) store.addRound(work.work_id, { run_id, text: run_id, materials: [], context: null, started_at: new Date().toISOString() });
+
+    const today = (await service.budget.usage()).today;
+    assert.deepEqual([today.input, today.output, today.rounds, today.unreported_rounds], [140, 5, 3, 2],
+      "the unreported round adds nothing, the partial one adds what it reported, and both are counted as not fully reported");
+    const spent = await service.budget.workUsage(store.get("web-user", work.work_id));
+    assert.deepEqual([spent.tokens, spent.rounds, spent.unreported_rounds], [145, 3, 2]);
   } finally {
     service.continuations.close();
     await local.close();

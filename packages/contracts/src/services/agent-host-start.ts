@@ -114,6 +114,12 @@ export type AgentTextMaterial = {
   instruction_prompt_id?: string;
 } & AgentMaterialSource & AgentMaterialOrigin;
 
+/** Whole, run-local data available through a material read, outside the initial prompt. */
+export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text"> & { delivery: "on-demand" };
+
+/** The runtime's UTF-8 resource allocation limits for one item and one batch. */
+export const RUN_MATERIAL_BYTES = { item: 32 * 1024 * 1024, batch: 128 * 1024 * 1024, minimumPerResource: 4 * 1024 } as const;
+
 /**
  * A picture the person brought, as a conversation attachment of the caller (`services/materials` `ConversationAttachment`): only
  * its reference. The Host reads the bytes for the caller from the platform's material service when the Run starts, so the picture

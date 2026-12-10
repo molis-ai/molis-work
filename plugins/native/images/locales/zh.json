@@ -166,6 +166,7 @@
     "images.permission.images-generate.reason": "发起新的图片生成任务或停止这台电脑上的等待",
     "images.permission.images-read.reason": "查看当前项目的生图任务、记录与已生成的图片",
     "images.permission.model-invoke.reason": "在你明确发起生成时调用所选的图片生成服务",
-    "images.permission.storage-private.reason": "在这台电脑上保存生图服务配置、项目生成记录与图片文件"
+    "images.permission.storage-private.reason": "在这台电脑上保存生图服务配置、项目生成记录与图片文件",
+    "images.service.delete-action": "删除服务"
   }
 }

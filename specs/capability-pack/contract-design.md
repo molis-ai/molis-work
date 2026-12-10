@@ -789,7 +789,7 @@ export interface PromptOverridesFile {
   format: "molis.prompt-overrides";
   format_version: 1;                 // tooling/versions.json: file.molis.prompt-overrides
   exported_at: string;
-  /** At most `PROMPT_OVERRIDES_FILE_MAX_ROWS` (200); each `body` at most `AGENT_PROMPT_MAX_CHARS`. `title` is a reminder only. */
+  /** Every edited prompt, however many; each `body` at most `AGENT_PROMPT_MAX_CHARS`. `title` is a reminder only. */
   overrides: Array<{ owner_id: string; prompt_id: string; title: string; base_version: number; body: string }>;
 }
 ```
@@ -801,7 +801,7 @@ export interface PromptOverridesFile {
 | `agent-definitions.prompt-overrides.import.confirm@1`（command，要 `user_action`） | `{ preview_id; row_ids: string[] }` | `{ applied: Array<{ key; revision }>; skipped: Array<{ row_id; reason }> }` |
 
 主会话已定的四条限制：
-1. 文件超过 200 行，或某行 `body` 超过 `AGENT_PROMPT_MAX_CHARS`：预览整份拒绝。输入 schema 写死上限。
+1. 某行 `body` 超过 `AGENT_PROMPT_MAX_CHARS`：预览整份拒绝。行数不设上限，导出带上全部改过的提示词、标题原样（2026-12-09 按决定 88 D8 去掉 200 行上限与标题截断）。
 2. 显示登记表的标题，不用文件里的。
 3. 预览绑定发起的本人与项目，只用一次（照 `skills.import.preview`）。别人、别的项目、第二次确认，都报 `agent_definitions.overrides_preview_unknown`。
 4. 只有 `applicable` 的行能确认。另外两种标出、不套用，确认里点了它们报 `agent_definitions.overrides_row_not_applicable`：

@@ -489,9 +489,10 @@ export interface AssistantWorkView {
   jobs?: AssistantBackgroundJob[];
   /**
    * What this work used, as the runtime reported its finished rounds (input plus output tokens; its sub-tasks counted
-   * with it, and a sub-task shows its delegating work's total), and the cap that applies.
+   * with it, and a sub-task shows its delegating work's total), and the cap that applies. `unreported_rounds` of the
+   * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, so it is a floor.
    */
-  usage?: { tokens: number; rounds: number; budget_tokens: number | null; budget_of?: { work_id: string; title: string } };
+  usage?: { tokens: number; rounds: number; unreported_rounds: number; budget_tokens: number | null; budget_of?: { work_id: string; title: string } };
   /** Why the work cannot run now, when it cannot (no model, a busy session…), with one next step. */
   problem?: { message: string; action?: string; action_kind?: AssistantProblemActionKind };
   /**
@@ -631,8 +632,12 @@ export interface AssistantBackgroundJob {
 
 /** What the Assistant's own rounds used today (as the runtime reported them), and the person's daily cap. */
 export interface AssistantUsage {
-  /** Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted. */
-  today: { input: number; output: number; cached_input: number; rounds: number };
+  /**
+   * Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted.
+   * `unreported_rounds` of the `rounds` were not fully reported by the provider, so the sums are a floor, never a 0 in
+   * place of an unknown.
+   */
+  today: { input: number; output: number; cached_input: number; rounds: number; unreported_rounds: number };
   /** Input plus output tokens per day, or null for no cap. */
   daily_tokens: number | null;
 }
@@ -830,7 +835,6 @@ export interface AssistantThreadContext {
   revision: string;
   /** The document and its comment thread as the owner reads them, whole: the Host hands them to the round in parts, never cut (decision 91). */
   text: string;
-  truncated: boolean;
   message: { message_id: string; body: string; request_id: string };
 }
 /** Set only by the Host after reading this work's completed run; not an action input. */

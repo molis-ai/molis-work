@@ -220,8 +220,8 @@ export class FunctionsService {
     return this.store.getActionSceneBinding(sceneId, projectId);
   }
 
-  saveActionSceneBinding(projectId: string, binding: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneBinding, expectedRevision?: string | null) {
-    return this.store.setActionSceneBinding(projectId, binding, expectedRevision);
+  saveActionSceneBinding(projectId: string, binding: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneBinding) {
+    return this.store.setActionSceneBinding(projectId, binding);
   }
 
   listJudgments(): JudgmentRecord[] {

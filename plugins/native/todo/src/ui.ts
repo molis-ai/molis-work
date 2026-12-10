@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiContribution, UiContributionDeclaration, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { icon, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { calendarFirstDay, calendarWeekdays, icon, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const TODO_UI_CONTRIBUTION_ID = "io.molis.work.native.todo.ui.v1";
 
@@ -158,7 +158,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
             <section class="todo-now" data-kind="hold" data-todo-waiting aria-label="${uiText("todo.status.waiting")}" hidden>
               <div class="todo-now-head"><span class="mw-status mw-status--hold" data-mw-state="waiting"><span>${uiText("todo.wait.label")}</span></span><span class="todo-fact todo-fact--quiet">${uiText("todo.wait.hint")}</span></div>
               <div class="todo-wait">
-                <input class="mw-input" data-todo-field="waiting.who" maxlength="80" aria-label="${uiText("todo.field.waiting-who")}" placeholder="${uiText("todo.wait.who-placeholder")}">
+                <input class="mw-input" data-todo-field="waiting.who" aria-label="${uiText("todo.field.waiting-who")}" placeholder="${uiText("todo.wait.who-placeholder")}">
                 <input class="mw-input" data-todo-field="waiting.what" aria-label="${uiText("todo.field.waiting-what")}" placeholder="${uiText("todo.wait.what-placeholder")}">
                 <button class="mw-btn mw-btn--ghost" type="button" data-todo-pop-open="follow" aria-expanded="false">${icon("calendar")}<span data-todo-follow-label></span></button>
               </div>
@@ -204,12 +204,12 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
       <div class="mw-popover todo-pop todo-date" data-todo-pop="date" role="group" hidden>
         <div data-todo-date-quick></div>
         <hr>
-        <section class="mw-calendar" data-slot="calendar" data-todo-calendar>
+        <section class="mw-calendar" data-slot="calendar" data-todo-calendar data-first-day="${calendarFirstDay()}">
           <header class="mw-calendar__header"><span data-calendar-title></span><div class="mw-group">
             <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-calendar-step="-1" aria-label="${uiText("todo.date.prev-month")}">${icon("chevron-left")}</button>
             <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-calendar-step="1" aria-label="${uiText("todo.date.next-month")}">${icon("chevron-right")}</button>
           </div></header>
-          <table class="mw-calendar__grid"><thead><tr>${[...uiText.text("todo.week.letters")].map(day => `<th>${p.escape(day)}</th>`).join("")}</tr></thead><tbody></tbody></table>
+          <table class="mw-calendar__grid"><thead><tr>${calendarWeekdays().map(day => `<th>${p.escape(day)}</th>`).join("")}</tr></thead><tbody></tbody></table>
         </section>
         <div class="todo-time" data-todo-time hidden>
           <hr>

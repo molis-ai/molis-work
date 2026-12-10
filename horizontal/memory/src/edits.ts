@@ -116,12 +116,12 @@ export class MemoryEdits {
     const priorRequest = this.ports.operations.find(caller, "change-request"), classification = this.ports.operations.find(caller, `reclassify:${request.memory_id}`);
     const recoverClassification = caller.person && caller.memory_session && request.action === "reclassify" && request.classification?.lifecycle !== "session"
       && priorRequest?.kind === "reclassify" && classification?.kind === "reclassify" && classification.phase !== "closed" && priorRequest.phase !== "closed"
-      && priorRequest.memory_id === request.memory_id && classification.memory_id === request.memory_id && priorRequest.expected_version === request.expected_version
-      && classification.expected_version === request.expected_version && priorRequest.scope === classification.scope && priorRequest.owner === classification.owner;
+      && priorRequest.memory_id === request.memory_id && classification.memory_id === request.memory_id && Number.isSafeInteger(classification.expected_version)
+      && priorRequest.expected_version === classification.expected_version && priorRequest.scope === classification.scope && priorRequest.owner === classification.owner;
     if (recoverClassification
       && this.ports.scopes.scopesFor(caller, undefined, true).some(one => one.scope === classification!.scope && one.owner === classification!.owner)) {
       const recovered = (await this.ports.scopes.located(caller, classification!.scope, classification!.owner, true)).find(one => one.entry.memory_id === request.memory_id
-        && one.entry.version === request.expected_version! + 1 && !one.entry.meta.session_ref && one.entry.meta.classification?.lifecycle !== "session");
+        && one.entry.version === classification!.expected_version! + 1 && !one.entry.meta.session_ref && one.entry.meta.classification?.lifecycle !== "session");
       if (recovered) {
         const sdkHistory = await this.ports.backend.withCaller(caller).history({
           scope: classification!.scope,
@@ -129,7 +129,7 @@ export class MemoryEdits {
           memory_id: request.memory_id,
           ...(caller.signal ? { signal: caller.signal } : {}),
         }).catch(() => undefined);
-        const priorMeta = sdkHistory?.revisions.find(one => one.version === request.expected_version)?.meta;
+        const priorMeta = sdkHistory?.revisions.find(one => one.version === classification!.expected_version)?.meta;
         if (priorMeta?.classification?.lifecycle === "session" && priorMeta.session_ref?.id === caller.memory_session!.session.session_id
           && priorMeta.session_ref.revision === 1) return recovered; // The original SDK operation still verifies the complete command.
       }

@@ -147,6 +147,7 @@ export type ExternalSessionActivity = "running" | "idle" | "unknown";
 /** A model's reading of where a session belongs. It writes no attribution; `reason` and `evidence` are untrusted text. */
 export interface ExternalSessionSuggestion {
   status: "ready" | "no_match" | "failed";
+  reason_code?: "material_too_large" | "material_capacity_full";
   project: ProjectSelection | null;
   alternatives: ProjectSelection[];
   reason: string;
@@ -358,8 +359,6 @@ export interface ExternalSessionScopeView {
 /** The whole scope replaced. `location_key` is the service's to work out; a cloud source names its connection the first time it is allowed. */
 export interface ExternalSessionScopeSetInput {
   sources: Array<{ entry_id: ExternalToolId; connection_id?: string; allowed: boolean; directories: ExternalSessionDirectoryScope }>;
-  /** Optional revision token retained for wire compatibility; single-user local saves do not block on stale CAS (Decision 70). */
-  expected_revision?: number;
 }
 
 /** The project comes from the call's context: a change to another project is sent to that project's path. */
@@ -427,6 +426,7 @@ export const sessionsErrors = /* @__PURE__ */ defineErrorCodes("sessions", {
   project_unavailable: "invalid",
   cursor_invalid: "invalid",
   too_many_groups: "too_large",
+  material_too_large: "too_large",
 });
 
 const text = { type: "string" };
@@ -448,7 +448,7 @@ const activity = { enum: ["running", "idle", "unknown"] };
 const directories = { type: "object", properties: { mode: { enum: ["all", "linked_projects"] } }, required: ["mode"] };
 const untrusted = { const: "untrusted" };
 
-const suggestion = { type: "object", properties: { status: { enum: ["ready", "no_match", "failed"] }, project: { anyOf: [{ type: "null" }, project] }, alternatives: projects,
+const suggestion = { type: "object", properties: { reason_code: { enum: ["material_too_large", "material_capacity_full"] }, status: { enum: ["ready", "no_match", "failed"] }, project: { anyOf: [{ type: "null" }, project] }, alternatives: projects,
   reason: { type: "string", maxLength: EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS },
   evidence: { type: "array", items: { type: "object", properties: { kind: { enum: ["directory", "title", "message"] }, text }, required: ["kind", "text"] } },
   created_at: text }, required: ["status", "project", "alternatives", "reason", "evidence", "created_at"] };
@@ -569,7 +569,7 @@ export const sessionsActions = {
   scopeSet: { capability_id: "sessions.scope.set", operation: "command", action: { ...decision,
     title: "改外部会话的读取范围", description: "整份替换允许读的工具和目录。收窄后已读到的不再显示，放宽的来源排一次发现。云端来源第一次允许时写 connection_id。",
     input_schema: { type: "object", properties: { sources: { type: "array", maxItems: 500, items: { type: "object", properties: { entry_id: entryId, connection_id: connectionId, allowed: bool, directories },
-      required: ["entry_id", "allowed", "directories"] } }, expected_revision: revision }, required: ["sources"] },
+      required: ["entry_id", "allowed", "directories"] } } }, required: ["sources"] },
     output_schema: scopeView } } as ActionDefinition<ExternalSessionScopeSetInput, ExternalSessionScopeView>,
   projectAiReadSet: { capability_id: "sessions.project_ai_read.set", operation: "command", action: { ...decision,
     title: "改这个项目的 AI 读取许可", description: "允许或不再允许当前项目的 AI 读归到这个项目的外部会话。项目取自调用上下文。许可不扩大读取范围；已经写进回答的内容不会收回。",

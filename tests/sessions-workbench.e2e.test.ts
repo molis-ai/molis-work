@@ -142,9 +142,7 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     const ctx = await setupSessionsBrowser(t, { olderSessions: 50 });
     if (!ctx) return;
     const { home, alpha, evaluate, waitFor, goto } = ctx;
-    const scope = await (await home.request("/api/sessions/scope")).json() as ExternalSessionScopeView;
-    const saved = await home.request("/api/sessions/scope", { method: "POST", body: { expected_revision: scope.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
+    const saved = await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
     assert.equal(saved.status, 200);
     await home.host.sessions!.service.waitForDiscoveryIdle();
     const first = await (await home.request(`/projects/${alpha.project_id}/api/sessions/list?view=project`)).json() as ExternalSessionListOutput;
@@ -218,9 +216,7 @@ for (const change of ["scope", "query"] as const) {
       stdout: JSON.stringify([{ id: "droid-private", title: "Droid withdrawn hit", updated_at: "2026-11-12T12:00:00Z" }]) }) } } });
     if (!ctx) return;
     const { home, alpha, evaluate, waitFor, goto } = ctx;
-    const scope = await (await home.request("/api/sessions/scope")).json() as ExternalSessionScopeView;
-    assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { expected_revision: scope.scope_revision,
-      sources: ["claude-code", "droid"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "all" } })) } })).status, 200);
+    assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { sources: ["claude-code", "droid"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "all" } })) } })).status, 200);
     await home.host.sessions!.service.waitForDiscoveryIdle();
     await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "en");
     await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
@@ -269,9 +265,7 @@ test("QEA-30: failed new-query read cannot reuse an older page cursor, and late 
   const ctx = await setupSessionsBrowser(t, { olderSessions: 101 });
   if (!ctx) return;
   const { home, alpha, evaluate, waitFor, goto } = ctx;
-  const scope = await (await home.request("/api/sessions/scope")).json() as ExternalSessionScopeView;
-  assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { expected_revision: scope.scope_revision,
-    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } })).status, 200);
+  assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } })).status, 200);
   await home.host.sessions!.service.waitForDiscoveryIdle();
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "en");
   await waitFor("Boolean(document.querySelector('[data-sessions-page=next]:not(:disabled)'))");
@@ -382,9 +376,7 @@ for (const outcome of ["back", "failure"] as const) {
     const ctx = await setupSessionsBrowser(t);
     if (!ctx) return;
     const { home, alpha, evaluate, waitFor, goto } = ctx;
-    const scope = await (await home.request("/api/sessions/scope")).json() as ExternalSessionScopeView;
-    await home.request("/api/sessions/scope", { method: "POST", body: { expected_revision: scope.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
+    await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
     await home.host.sessions!.service.waitForDiscoveryIdle();
     await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 390, 844, "en");
     await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
@@ -532,10 +524,9 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   if (!ctx) return;
   const { home, alpha, beta, evaluate, waitFor, goto } = ctx;
 
-  const s0 = await (await home.request("/api/sessions/scope")).json() as { scope_revision: number };
   await home.request("/api/sessions/scope", {
     method: "POST",
-    body: { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+    body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
   });
   await home.host.sessions!.service.waitForDiscoveryIdle();
 

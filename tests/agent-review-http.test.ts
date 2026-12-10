@@ -109,19 +109,21 @@ test("同一条不能决定两次——换个入口重放也不行", async () =>
   }
 });
 
-test("review feedback is bounded, scoped to the actual decision and cannot replace the Host actor", async () => {
+test("review feedback is kept whole, scoped to the actual decision and cannot replace the Host actor", async () => {
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("feedback"));
     item.agentHost.reviews.registerDecisionHandler("feedback", async (_input, commit) => await commit());
     const decide = (note: unknown) => fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ review_id: "feedback", version: "proposal-1", decision: "reject", note, actor_id: "forged" }) });
-    for (const note of [42, "x".repeat(2001)]) assert.equal((await decide(note)).status, 400);
+    assert.equal((await decide(42)).status, 400, "a note that is not text is refused");
     assert.equal(item.agentHost.reviews.receipt("feedback")?.status, "pending");
-    const result = await decide("第 2 行请保留原校验，不要删除。\n<script>原样反馈</script>");
+    // Decision 91: a long note is the person's words, kept whole.
+    const note = "第 2 行请保留原校验，不要删除。\n<script>原样反馈</script>\n" + "补充说明。".repeat(1000);
+    const result = await decide(note);
     assert.equal(result.status, 200);
     const data = await result.json() as any;
-    assert.equal(data.receipt.note, "第 2 行请保留原校验，不要删除。\n<script>原样反馈</script>");
+    assert.equal(data.receipt.note, note);
     assert.equal(data.receipt.decided_by, "user");
     const view = await (await fetch(`${item.base}/api/agent/reviews?run_id=run-1`)).json() as any;
     assert.ok(view.html.includes("&lt;script&gt;")); assert.ok(!view.html.includes("<script>"));

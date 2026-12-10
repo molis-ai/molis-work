@@ -1,16 +1,16 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
-  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
+  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowPayloadField, type WorkflowStation,
 } from "./model.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { workflowsErrors } from "./error.js";
-import { textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { choicePage, pageFields, pageOutput } from "./pagination.js";
@@ -376,27 +376,34 @@ async function sourcesFirst(stations: WorkflowStation[], labelOf: (plugin: strin
   return stations;
 }
 
-const CONTENT_ROLE: Readonly<Record<string, string>> = { list: "列出内容", read: "读取内容", receive: "接收内容", create: "新建空白内容" };
-const FIELD_NAME: Readonly<Record<string, string>> = { title: "标题", body: "正文", source: "来源", url: "链接", date: "日期" };
+const CONTENT_ROLE_USE: Readonly<Record<WorkflowContentRole, string>> = {
+  list: "workflows.usage.station-lists", read: "workflows.usage.station-reads", receive: "workflows.usage.station-receives", create: "workflows.usage.station-creates",
+};
+const FIELD_NAME: Readonly<Record<WorkflowPayloadField, string>> = {
+  title: "workflows.field.title", body: "workflows.field.body", source: "workflows.field.source", url: "workflows.field.link", date: "workflows.field.date",
+};
 /** Every place in one workflow that names this capability, in the words the editor uses. */
 function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations" | "links">, action: ActionReference): ActionUsage[] {
   const usages: ActionUsage[] = [];
+  const list = (items: readonly string[]) => items.join(uiText.text("common.list.separator"));
   flow.stations.forEach((station, index) => {
     if (station.action && referencesAction(station.action.ref, action)) {
-      const fields = Object.entries(station.action.mapping).map(([name, source]) => "from" in source ? `${name} ← ${FIELD_NAME[source.from] ?? source.from}` : `${name} = ${String(source.value)}`);
-      usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: `流程「${flow.title}」第 ${index + 1} 步`, enabled: true,
-        detail: fields.length ? `执行这个动作；${fields.join("，")}` : "执行这个动作，不传入字段" });
+      const fields = Object.entries(station.action.mapping).map(([name, source]) => "from" in source
+        ? uiText.text("workflows.usage.field-from", { name, source: uiText.text(FIELD_NAME[source.from]) })
+        : uiText.text("workflows.usage.field-value", { name, value: String(source.value) }));
+      usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: uiText.text("workflows.usage.step", { workflow: flow.title, step: index + 1 }), enabled: true,
+        detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: list(fields) }) : uiText.text("workflows.usage.runs-without-fields") });
     }
-    for (const [role, ref] of Object.entries(station.content?.actions ?? {})) {
-      if (ref && referencesAction(ref, action)) usages.push({ usage_id: `${flow.workflow_id}:station:${station.station_id}:${role}`, title: `流程「${flow.title}」第 ${index + 1} 站`,
-        detail: `这一站用它${CONTENT_ROLE[role] ?? role}`, enabled: true });
+    for (const [role, ref] of Object.entries(station.content?.actions ?? {}) as [WorkflowContentRole, ActionReference | undefined][]) {
+      if (ref && referencesAction(ref, action)) usages.push({ usage_id: `${flow.workflow_id}:station:${station.station_id}:${role}`,
+        title: uiText.text("workflows.usage.station", { workflow: flow.title, station: index + 1 }), detail: uiText.text(CONTENT_ROLE_USE[role]), enabled: true });
     }
   });
   flow.links.forEach((link, index) => {
     if (link.kind !== "judgment" || !link.judgment || !referencesAction(link.judgment, action)) return;
     const pass = link.pass ?? [];
-    usages.push({ usage_id: `${flow.workflow_id}:link:${index}`, title: `流程「${flow.title}」第 ${index + 1} → ${index + 2} 步的交接`, enabled: pass.length > 0,
-      detail: pass.length ? `判断结果为 ${pass.join("、")} 时交给下一站` : "还没选哪些结果可以交过去" });
+    usages.push({ usage_id: `${flow.workflow_id}:link:${index}`, title: uiText.text("workflows.usage.handoff", { workflow: flow.title, from: index + 1, to: index + 2 }), enabled: pass.length > 0,
+      detail: pass.length ? uiText.text("workflows.usage.handoff-passes", { results: list(pass) }) : uiText.text("workflows.usage.handoff-none") });
   });
   return usages;
 }

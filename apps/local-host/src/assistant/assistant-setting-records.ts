@@ -1,12 +1,13 @@
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import type { SettingSnapshot, SettingsOwnerScope, SettingsRequestIdentity, SettingsTransaction, SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { OverviewIndexRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { assistantErrors } from "./assistant-errors.js";
-import { DAILY_CAP_KEY, LOOKBACK_DEFAULT, LOOKBACK_KEY, dailyTokenLimit, lookbackHours } from "./assistant-setting-values.js";
+import { DAILY_CAP_KEY, LOOKBACK_DEFAULT, LOOKBACK_KEY, dailyTokenLimit, lookbackHours, modelIdleMinutes } from "./assistant-setting-values.js";
 import { defaultReportSchedule, REPORT_SCHEDULE_KEY, validateReportSchedule } from "./assistant-report-preference.js";
 
-const names = new Map([[LOOKBACK_KEY, "lookback"], [DAILY_CAP_KEY, "daily_tokens"], [REPORT_SCHEDULE_KEY, "report_schedule"]]);
+const names = new Map([[LOOKBACK_KEY, "lookback"], [DAILY_CAP_KEY, "daily_tokens"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"]]);
 
 export const assistantReceiptPrefix = (projectId: string | null) => "preferences/receipt/" + JSON.stringify(projectId) + "/";
 
@@ -41,15 +42,24 @@ export class AssistantSettingRecords {
     return this.atomic(false, () => keys.map(key => this.snapshot(actor, key)));
   }
 
+  modelIdleMinutes(actor: string): number {
+    const effective = resolveEffectiveSetting(this.read(actor, [MODEL_IDLE_SETTING])[0]!);
+    if (effective.state !== "ok") throw assistantErrors.state(effective.reason);
+    return modelIdleMinutes(effective.value);
+  }
+
   private snapshot(actor: string, key: string): SettingSnapshot {
     const name = names.get(key);
     if (!name) throw assistantErrors.setting_invalid("助理没有声明这项偏好");
     const row = this.row(actor, name), revision = String(row?.revision ?? 0);
     const observed = { key, revision, layer_revisions: { personal: revision } };
-    const fallback = key === REPORT_SCHEDULE_KEY ? defaultReportSchedule() : key === LOOKBACK_KEY ? LOOKBACK_DEFAULT : 0;
+    const fallback = key === REPORT_SCHEDULE_KEY ? defaultReportSchedule()
+      : key === LOOKBACK_KEY ? LOOKBACK_DEFAULT
+      : key === MODEL_IDLE_SETTING ? DEFAULT_MODEL_IDLE_MINUTES : 0;
     if (!row || this.get(actor, "inherited/" + name) === revision) return { ...observed, state: "ok", layers: { provider_default: fallback } };
     try {
       const value: JsonValue = key === DAILY_CAP_KEY ? dailyTokenLimit(row.value) ?? 0 : JSON.parse(String(row.value));
+      if (key === MODEL_IDLE_SETTING) modelIdleMinutes(value);
       if (key === LOOKBACK_KEY) lookbackHours(value);
       if (key === REPORT_SCHEDULE_KEY) validateReportSchedule(value);
       return { ...observed, state: "ok", layers: { provider_default: fallback, personal: value } };
@@ -74,6 +84,8 @@ export class AssistantSettingRecords {
         if (key === REPORT_SCHEDULE_KEY) {
           if ("set" in change) validateReportSchedule(value);
           encoded = JSON.stringify(value ?? defaultReportSchedule());
+        } else if (key === MODEL_IDLE_SETTING) {
+          encoded = String("set" in change ? modelIdleMinutes(value) : DEFAULT_MODEL_IDLE_MINUTES);
         } else if (key === LOOKBACK_KEY) {
           if ("set" in change) lookbackHours(value);
           encoded = JSON.stringify(value ?? LOOKBACK_DEFAULT);

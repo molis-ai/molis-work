@@ -13,7 +13,7 @@ import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -58,7 +58,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
   agentHost.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => agentHost,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user")),
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")),
     // The person's own authority in the work's scope, as the web Host gives it.
     scopeActions: async work => {
       const ref = work.project_ref;

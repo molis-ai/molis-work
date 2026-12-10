@@ -453,7 +453,7 @@ enum Observe {
 
     /// Text on the target app's window, with window-relative points (specs/computer-use §9, CU-G10). The screenshot
     /// follows the same rule as any other: a password field in the crop refuses before any text leaves this process.
-    static func ocr(pid: pid_t, rect: CGRect, scale: Double, expected: WindowTarget) throws -> [String: Any] {
+    static func ocr(pid: pid_t, rect: CGRect, scale: Double, languages: [String], expected: WindowTarget) throws -> [String: Any] {
         let shot = try screenshot(pid: pid, rect: rect, scale: scale, expected: expected)
         guard let encoded = shot["png"] as? String, let data = Data(base64Encoded: encoded),
               let image = NSImage(data: data), let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
@@ -462,7 +462,10 @@ enum Observe {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        // The person's interface language first, then the system's own languages (CQ §8 R6), as Vision can read them.
+        let wanted = recognitionLanguages(wanted: languages + Locale.preferredLanguages,
+                                          supported: (try? request.supportedRecognitionLanguages()) ?? [])
+        if !wanted.isEmpty { request.recognitionLanguages = wanted }
         try VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
         let box = (shot["rect"] as? [Double]) ?? []
         let width = box.count >= 4 ? box[2] : Double(cgImage.width)
@@ -487,6 +490,28 @@ enum Observe {
             return (left["x"] as? Double ?? 0) < (right["x"] as? Double ?? 0)
         }.prefix(120)
         return ["lines": Array(found), "rect": shot["rect"] ?? [Double](), "width": width, "height": height]
+    }
+
+    /// Each wanted BCP 47 tag as a language Vision recognizes, in order and once each: an exact match, else the first
+    /// supported tag of the same language and script ("zh-Hans-CN" reads as "zh-Hans", "ja" as "ja-JP"; a tag without a
+    /// script takes the language's first supported one).
+    static func recognitionLanguages(wanted: [String], supported: [String]) -> [String] {
+        func parts(_ tag: String) -> (language: String, script: String?) {
+            let pieces = tag.replacingOccurrences(of: "_", with: "-").split(separator: "-").map(String.init)
+            let script = pieces.dropFirst().first { $0.count == 4 }
+            return ((pieces.first ?? "").lowercased(), script?.capitalized)
+        }
+        var chosen: [String] = []
+        for tag in wanted {
+            let want = parts(tag)
+            let match = supported.first { $0.caseInsensitiveCompare(tag) == .orderedSame }
+                ?? supported.first { candidate in
+                    let have = parts(candidate)
+                    return have.language == want.language && (want.script == nil || have.script == nil || have.script == want.script)
+                }
+            if let match = match, !chosen.contains(match) { chosen.append(match) }
+        }
+        return chosen
     }
 
     /// What sits at a global point right now: the topmost window there, and the accessibility element there.

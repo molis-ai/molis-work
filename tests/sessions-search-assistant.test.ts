@@ -65,9 +65,8 @@ test("SRB-02 SRB-06: search indexes only external_session metadata for the local
   });
 
   const svc = home.host.sessions!.service;
-  const s0 = await svc.scopeRead({}, PERSON);
-  const s1 = await svc.scopeSet(
-    { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+  await svc.scopeSet(
+    { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
     PERSON,
   );
   await svc.waitForDiscoveryIdle();
@@ -90,7 +89,7 @@ test("SRB-02 SRB-06: search indexes only external_session metadata for the local
 
   // Narrow scope to `linked_projects`: `OmegaSecretTitle` in `unlinked-omega` must vanish IMMEDIATELY!
   await svc.scopeSet(
-    { expected_revision: s1.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] },
+    { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] },
     PERSON,
   );
 
@@ -150,9 +149,8 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   const adapter = system.agentHost.adapter("prologue");
 
   const svc = home.host.sessions!.service;
-  const s0 = await svc.scopeRead({}, PERSON);
   await svc.scopeSet(
-    { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+    { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
     PERSON,
   );
   await svc.waitForDiscoveryIdle();

@@ -51,7 +51,7 @@ test("skip and legacy retrieval alone never acquire actual-use evidence", () => 
   applyRunEvent(state, { type: "memory-recalled", method: "recall", injected: [], omitted: [], unavailable: [], retrieval: { receiptId: "skip", outcome: "skip" } }, at);
   applyRunEvent(state, { type: "memory-recalled", method: "pinned", injected: [{ id: "legacy", version: 1 }], omitted: [], unavailable: [] }, at);
   assert.deepEqual(state.memory_recalled!.injected, []);
-  assert.equal(state.memory_recalled!.contexts, undefined);
+  assert.deepEqual(state.memory_recalled!.contexts, [], "no model call was prepared with them");
   assert.deepEqual(state.memory_recalled!.selected, [{ memory_id: "legacy", version: 1 }]);
   assert.deepEqual(state.memory_recalled!.retrievals, [{ receipt_id: "skip", outcome: "skip" }]);
 });

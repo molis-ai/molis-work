@@ -1,7 +1,7 @@
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
@@ -353,8 +353,9 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     if (input.lifespan === "conversation") {
       // Only the personal-space card's answer for an outside client's switch (S-mcp-personal-binding) lasts a conversation; a "no" is lasting.
       if (effect === "deny") throw new ActionError("actions.input_invalid", "仅这次对话的只有允许，拒绝要长期记下");
-      if (input.capability !== capabilities.clientUse || !input.subjectKey.startsWith("mcp_client:")) {
-        throw new ActionError("actions.input_invalid", "只有外部工具在一个空间的开关能按这次对话放行");
+      if (input.capability !== capabilities.clientUse || !input.subjectKey.startsWith("mcp_client:")
+        || input.scope.kind !== "partition" || input.scope.partitionId !== PERSONAL_SPACE_PROJECT_ID) {
+        throw new ActionError("actions.input_invalid", "只有外部工具在个人空间的开关能按这次对话放行");
       }
       if (typeof input.conversation_id !== "string" || input.conversation_id === "") throw new ActionError("actions.input_invalid", "仅这次对话的授权要绑定它答复的那次对话");
       const scopeKey = permissionScopeKey(input.scope), key = conversationKey(keyOf(scopeKey, input.subjectKey, input.capability), input.conversation_id);

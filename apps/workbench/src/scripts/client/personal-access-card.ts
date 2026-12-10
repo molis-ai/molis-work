@@ -4,6 +4,7 @@
  * oldest one as the design system's alert dialog with three answers: allow (lasting; taken back on the permissions page), this conversation
  * only (only when the tool named its conversation), and don't allow (remembered: the tool is refused without asking again). The answer goes to
  * `POST /api/settings/mcp/personal-access`; the Host drops the request and says so, and every open page closes its card on the next read.
+ * A refused answer shows the card's own words in the page's language, never the Host's message.
  * Closing the card without answering leaves the request waiting and does not show it again on this page; the tool keeps being told that the
  * person has not answered. A page inside another page (a frame) shows no card: the page around it does.
  */
@@ -35,7 +36,7 @@ export const PERSONAL_ACCESS_CARD_SCRIPT = `() => {
     const button = (answer, className, label) => { const value = put(footer, "button", className, label); value.type = "button"; value.dataset.answer = answer; buttons.push(value); return value; };
     button("deny", "mw-btn mw-btn--ghost", words("workbench.personal-access.deny"));
     if (request.conversation_id) button("conversation", "mw-btn", words("workbench.personal-access.conversation"));
-    const allow = button("allow", "mw-btn mw-btn--primary", words("workbench.personal-access.allow"));
+    button("allow", "mw-btn mw-btn--primary", words("workbench.personal-access.allow"));
     footer.addEventListener("click", async (event) => {
       const target = event.target instanceof Element ? event.target.closest("button[data-answer]") : null;
       if (!target || !event.isTrusted) return;
@@ -47,7 +48,7 @@ export const PERSONAL_ACCESS_CARD_SCRIPT = `() => {
         close();
         document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
       } catch (error) {
-        status.textContent = error?.message || words("workbench.personal-access.could-not-save"); status.hidden = false;
+        status.textContent = words("workbench.personal-access.could-not-save"); status.hidden = false;
         for (const item of buttons) item.disabled = false;
       }
     });
@@ -56,7 +57,10 @@ export const PERSONAL_ACCESS_CARD_SCRIPT = `() => {
     document.body.append(dialog);
     shown = { key: keyOf(request), dialog };
     dialog.showModal();
-    allow.focus();
+    // The card comes up on its own while the person may be typing elsewhere: focus rests on the card itself, not on an answer, so a stray
+    // Enter or Space answers nothing. "Allow" is lasting; it is pressed on purpose.
+    dialog.tabIndex = -1;
+    dialog.focus();
   };
   document.addEventListener("molis-work:attention", (event) => {
     const waiting = event.detail?.personal_access;

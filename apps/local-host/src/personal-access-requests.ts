@@ -4,8 +4,9 @@ import { attentionChanged } from "./attention-changes.js";
  * The outside clients waiting for the person to let them into the personal space (`S-mcp-personal-binding`, batch 110-3). The personal space is
  * never an outside client's default: its first call there is refused with `mcp.personal_confirmation_pending`, and the request waits here until
  * the person answers the card on the page they are on (allow, this conversation only, don't allow). Nothing here is a grant: the answer goes to
- * the permission service (`web-mcp-action-settings.ts`), and this list only says who is asking. A new request or an answer says
- * `attentionChanged(null)`, so every open page reads `/api/attention` again and shows (or drops) the card. It lives in memory and ends with the Host.
+ * the permission service (`personal-access-http.ts`), and this list only says who is asking. An answer is taken for a waiting card only, once,
+ * so a replayed or raced answer, or one naming another conversation, changes nothing. A new request or a taken one says `attentionChanged(null)`,
+ * so every open page reads `/api/attention` again and shows (or drops) the card. It lives in memory and ends with the Host.
  */
 export interface PersonalAccessRequest {
   readonly client_id: string;
@@ -15,33 +16,52 @@ export interface PersonalAccessRequest {
 }
 
 export interface PersonalAccessRequests {
-  /** Records that this client asked; asking again from the same conversation keeps the first request. */
+  /** Records that this client asked. A client has one card at a time: asking again, from any conversation, keeps the waiting one. */
   ask(clientId: string, conversationId: string | null): void;
-  /** The requests still waiting, oldest first. */
+  /** The requests still waiting, oldest first; a request no one answered within `REQUEST_TTL_MS` is gone. */
   pending(): readonly PersonalAccessRequest[];
-  /** Drops this client's requests once the person answered one of them. */
-  answered(clientId: string): void;
+  /**
+   * Takes this client's waiting request for the person's answer, or null when none is waiting. With `conversationId`, only a request from that
+   * conversation is taken: "this conversation only" holds for the conversation the card named, never one the answer names on its own.
+   */
+  take(clientId: string, conversationId?: string): PersonalAccessRequest | null;
+  /** Puts a taken request back when the answer could not be stored, so the card shows again. */
+  restore(request: PersonalAccessRequest): void;
 }
 
-/** A busy client cannot grow the list without bound: past this many, the oldest waiting request gives way. */
+/** One card per client, and at most this many clients waiting: past it, the oldest waiting request gives way. */
 const MAX_WAITING = 20;
+/** A card no one answered goes away after this long; the client's next call asks again. */
+export const REQUEST_TTL_MS = 15 * 60_000;
 
 export function createPersonalAccessRequests(now: () => Date = () => new Date()): PersonalAccessRequests {
   const waiting = new Map<string, PersonalAccessRequest>();
-  const keyOf = (clientId: string, conversationId: string | null) => `${clientId}\0${conversationId ?? ""}`;
+  const prune = () => {
+    const oldest = now().getTime() - REQUEST_TTL_MS;
+    for (const [clientId, request] of waiting) if (Date.parse(request.asked_at) <= oldest) waiting.delete(clientId);
+  };
+  const put = (request: PersonalAccessRequest) => {
+    waiting.set(request.client_id, request);
+    while (waiting.size > MAX_WAITING) waiting.delete(waiting.keys().next().value!);
+    attentionChanged(null);
+  };
   return {
     ask(clientId, conversationId) {
-      const key = keyOf(clientId, conversationId);
-      if (waiting.has(key)) return;
-      waiting.set(key, { client_id: clientId, conversation_id: conversationId, asked_at: now().toISOString() });
-      while (waiting.size > MAX_WAITING) waiting.delete(waiting.keys().next().value!);
-      attentionChanged(null);
+      prune();
+      if (!waiting.has(clientId)) put({ client_id: clientId, conversation_id: conversationId, asked_at: now().toISOString() });
     },
-    pending: () => [...waiting.values()],
-    answered(clientId) {
-      let dropped = false;
-      for (const [key, request] of waiting) if (request.client_id === clientId) { waiting.delete(key); dropped = true; }
-      if (dropped) attentionChanged(null);
+    pending: () => { prune(); return [...waiting.values()]; },
+    take(clientId, conversationId) {
+      prune();
+      const request = waiting.get(clientId);
+      if (!request || (conversationId !== undefined && request.conversation_id !== conversationId)) return null;
+      waiting.delete(clientId);
+      attentionChanged(null);
+      return request;
+    },
+    restore(request) {
+      prune();
+      if (!waiting.has(request.client_id)) put(request);
     },
   };
 }

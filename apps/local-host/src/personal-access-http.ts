@@ -3,12 +3,13 @@ import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-con
 import { capability, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { mcpErrors } from "./mcp-errors.js";
-import { clientSubjectKey, isExternalRuntimeClient, settingsPerson } from "./mcp-client-calls.js";
+import { asksPersonalSpaceCard, clientSubjectKey, settingsPerson } from "./mcp-client-calls.js";
 import { settingsReader } from "./mcp-action-access.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import { readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { ADAPTERS } from "./installer/runtime-config-adapters.js";
+import { readErrorWord } from "./ui-error-words.js";
 import type { PersonalAccessRequest } from "./personal-access-requests.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
@@ -29,25 +30,33 @@ export function personalAccessAttention(host: Pick<MolisWorkLocalHost, "permissi
 }
 
 /**
- * Stores the person's answer in the permission service (S-mcp-personal-binding). "allow" turns the client's switch on in the personal space, a
- * lasting allow the person can take back on the permissions page; "conversation" lets the one Runtime session in, held in memory only; "deny"
- * is a lasting deny, so the client is refused without asking again until the person turns its switch on.
+ * Stores the person's answer to a waiting card in the permission service (S-mcp-personal-binding). "allow" turns the client's switch on in the
+ * personal space, a lasting allow the person can take back on the permissions page; "conversation" lets the one Runtime session the card named
+ * in, held in memory only; "deny" is a lasting deny, so the client is refused without asking again until the person turns its switch on.
+ * The card is taken once, after the request checks and before the first write: an answer to a card that is no longer waiting (answered,
+ * expired, raced by a second press) or naming another conversation than the card's is refused and changes nothing.
  */
 export async function answerPersonalAccess(home: string, host: MolisWorkLocalHost, clientId: string, answer: PersonalAccessAnswer,
   conversationId: string | null, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
-  const service = host.permissions?.service;
-  if (!service) throw new ActionError("actions.service_unavailable", "授权暂时无法修改");
+  const service = host.permissions?.service, requests = host.permissions?.personalRequests;
+  if (!service || !requests) throw new ActionError("actions.service_unavailable", readErrorWord("common.error.unavailable"));
   const person = settingsPerson(PERSONAL_SPACE_PROJECT_ID), subjectKey = clientSubjectKey(clientId);
   await control.beforeEffect();
   control.assertCurrent();
-  if (answer === "allow") await service.patchToggle(person, { scope: PERSONAL, subjectKey, capability: capability.clientUse, enabled: true });
-  else if (answer === "conversation") {
-    await service.recordGrant(person, { scope: PERSONAL, subjectKey, capability: capability.clientUse, origin: "explicit_grant", effect: "allow",
-      source: "approval_card", lifespan: "conversation", conversation_id: conversationId! });
-  } else {
-    await service.recordGrant(person, { scope: PERSONAL, subjectKey, capability: capability.clientUse, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  const request = requests.take(clientId, answer === "conversation" ? conversationId ?? "" : undefined);
+  if (!request) throw mcpErrors.grant_invalid(readErrorWord("common.error.conflict"));
+  try {
+    if (answer === "allow") await service.patchToggle(person, { scope: PERSONAL, subjectKey, capability: capability.clientUse, enabled: true });
+    else if (answer === "conversation") {
+      await service.recordGrant(person, { scope: PERSONAL, subjectKey, capability: capability.clientUse, origin: "explicit_grant", effect: "allow",
+        source: "approval_card", lifespan: "conversation", conversation_id: request.conversation_id! });
+    } else {
+      await service.recordGrant(person, { scope: PERSONAL, subjectKey, capability: capability.clientUse, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+    }
+  } catch (error) {
+    requests.restore(request);
+    throw error;
   }
-  host.permissions?.personalRequests.answered(clientId);
   recordGrantChanges(home, settingsReader(PERSONAL_SPACE_PROJECT_ID), [{ fact: "grants.mcp", change: answer === "deny" ? "revoked" : "granted",
     project_id: PERSONAL_SPACE_PROJECT_ID, subjects: [{ kind: "action_client", id: clientId }], detail: { switch: "client:use", answer } }]);
   return { client_id: clientId, answer };
@@ -57,18 +66,18 @@ export async function answerPersonalAccess(home: string, host: MolisWorkLocalHos
 export async function handlePersonalAccessHttp(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined,
   host: MolisWorkLocalHost, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== "/api/settings/mcp/personal-access") return false;
-  if (!homeDirectory) { sendJson(response, 400, { error: "缺少本机目录" }); return true; }
-  if (request.method !== "POST") { sendJson(response, 405, { error: "不支持此方法" }); return true; }
+  if (!homeDirectory) { sendJson(response, 400, { error: readErrorWord("common.error.invalid") }); return true; }
+  if (request.method !== "POST") { sendJson(response, 405, { error: readErrorWord("common.error.method-not-allowed") }); return true; }
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
     control.assertCurrent();
     const input = await readBody(request);
     const { client_id: clientId, answer, conversation_id: conversationId } = input;
     if (Object.keys(input).some(key => !["client_id", "answer", "conversation_id"].includes(key)) || typeof clientId !== "string"
-      || !isExternalRuntimeClient(clientId) || !PERSONAL_ACCESS_ANSWERS.includes(answer as PersonalAccessAnswer)
+      || !asksPersonalSpaceCard(clientId) || !PERSONAL_ACCESS_ANSWERS.includes(answer as PersonalAccessAnswer)
       || (conversationId !== undefined && conversationId !== null && (typeof conversationId !== "string" || !conversationId.trim()))
       || (answer === "conversation" && typeof conversationId !== "string")) {
-      throw mcpErrors.grant_invalid("请选择一个外部工具和一个回答；「仅这次对话」要带上对话编号");
+      throw mcpErrors.grant_invalid(readErrorWord("common.error.invalid"));
     }
     sendJson(response, 200, await answerPersonalAccess(homeDirectory, host, clientId, answer as PersonalAccessAnswer,
       typeof conversationId === "string" ? conversationId : null, control));

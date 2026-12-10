@@ -33,6 +33,13 @@ export const actionClientPrincipal = (clientId: string): CallPrincipal => client
  */
 export const isExternalRuntimeClient = (clientId: string) => clientId.startsWith("runtime:") && !clientId.startsWith("runtime:cross-device:");
 
+/**
+ * The clients the personal-space card asks the person about (S-mcp-personal-binding): Runtime sessions on this computer. Both the check that
+ * puts a request on the card and the card's answer use this one test, so no client waits on a card its answer could not store. Any other
+ * client (a cross-device member, a Host agent) is refused in the personal space unless the person turned its switch on there in settings.
+ */
+export const asksPersonalSpaceCard = (clientId: string) => isExternalRuntimeClient(clientId);
+
 /** A system action that needs no permission and undoes nothing is every client's: it is no grant (a deletion or a send out is C-08). */
 export function openByDefault(view: ActionRow): boolean {
   return view.provider.kind === "system" && view.action.permissions.length === 0 && !isIrreversible(view.action.effect);
@@ -107,7 +114,7 @@ export function resolveMcpActionContext(caller: ActionCallContext, catalog: read
  * default, so until the person allows it (lasting, or for this conversation) or says no, the permission service answers with that card.
  */
 export function personalConfirmationNeeded(service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext): boolean {
-  if (!service || caller.project_id !== PERSONAL_SPACE_PROJECT_ID || isHostAgentClient(caller.actor_id)) return false;
+  if (!service || caller.project_id !== PERSONAL_SPACE_PROJECT_ID || !asksPersonalSpaceCard(caller.actor_id)) return false;
   const decision = service.check({ scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subject: { kind: "mcp_client", clientId: caller.actor_id },
     caller: permissionCaller(caller), capability: capability.clientUse, effect: "read" });
   return decision.verdict === "prompt" && decision.promptKey === PERSONAL_CLIENT_PROMPT_KEY;

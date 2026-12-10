@@ -33,10 +33,14 @@ interface PluginConsentRecordFields {
 
 export type PluginConsentRecord = PluginConsentRecordFields & { readonly kind: PluginConsentKind; readonly granted_by: PluginConsentGranter };
 
+/** The exact type/schema declarations that permit reading another producer's fixed body (BL-566). */
+export interface PluginArtifactReadView { kind: "artifact" | "process_item"; artifact_type_id: string; schema_version: number }
+
 /** What a person sees before an install is confirmed. */
 export interface PluginInstallPreview {
   readonly plugin_id: string;
   readonly permissions: readonly PluginPermissionView[];
+  readonly artifact_reads?: readonly PluginArtifactReadView[];
   readonly declarations: readonly PluginDeclarationNeedingConsent[];
   /** The background jobs the Manifest declares: what the plugin keeps doing without being opened, and on which permissions. */
   readonly jobs: readonly PluginJobView[];
@@ -68,6 +72,7 @@ export interface PluginInstalledView {
   readonly state: string;
   readonly manifest_available: boolean;
   readonly permissions: readonly PluginPermissionView[];
+  readonly artifact_reads?: readonly PluginArtifactReadView[];
   readonly jobs: readonly PluginJobView[];
   readonly consents: readonly PluginConsentRecord[];
   /**

@@ -1,3 +1,4 @@
+import { artifactDocumentAuthority } from "./artifact-document-authority.js";
 import { mainlinePresentations } from "./mainline-presentations.js";
 import { platformActions, platformScenes } from "./platform-identities.js";
 import { overviewReadProvider } from "./overview-actions.js";
@@ -281,6 +282,7 @@ export class MolisWorkLocalHost {
       actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
       pluginPermits: actionPermission(() => this.permissions?.service),
+      assertInputAuthority: artifactDocumentAuthority(projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId)),
       actionProvidersChanged: (provider, scenes) => {
         this.search?.providerChanged(provider);
         if (!options.homeDirectory) return;

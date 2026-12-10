@@ -224,6 +224,7 @@ export interface PluginManifest {
       searchable_fields?: readonly string[];
       /** A person may copy this type's text out of the project (Shelf takes it), read through this Plugin's document or preview role. */
       copy_out?: true }>;
+    /** Authorizes reading other producers' versions and document bodies of exactly this type/schema; action permission still applies. */
     consumes: Array<{ artifact_type_id: string; schema_version: number }>;
     /** The kinds of link this Plugin writes between its own objects and exact 成果 versions; one Plugin owns a kind. */
     links?: ArtifactLinkDeclaration[];
@@ -232,6 +233,7 @@ export interface PluginManifest {
   process_items?: {
     /** `copy_out`: as on a 成果 type, a person may copy this item's text out of the project (Shelf takes it). */
     produces: Array<{ artifact_type_id: string; schema_version: number; copy_out?: true }>;
+    /** The same type/schema authorization for process-item versions and their exported document bodies. */
     consumes: Array<{ artifact_type_id: string; schema_version: number }>;
   };
   ui: {

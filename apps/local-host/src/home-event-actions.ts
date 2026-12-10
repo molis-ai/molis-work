@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, assertWorkEventWindow, ACTION_REFERENCE_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, OPEN_TARGET_SCHEMA,
+import { ActionError, assertWorkEventWindow, withinWorkEventWindow, ACTION_REFERENCE_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, OPEN_TARGET_SCHEMA,
   type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionView, type WorkEventView, type WorkEventWindow, type OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import { gatherWorkEvents } from "@molis-ai/molis-work-service-mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -7,10 +7,11 @@ import { hostLog } from "./host-log.js";
 import { matchingActions, type HostActionClient } from "./local-host-types.js";
 
 export type { WorkEventView } from "@molis-ai/molis-work-contracts/platform/actions";
-export interface HomeEventsResult { events: WorkEventView[]; issues: string[] }
+export interface HomeEventView extends WorkEventView { recent: boolean }
+export interface HomeEventsResult { events: HomeEventView[]; issues: string[] }
 export interface HomeEventOpenInput { window: WorkEventWindow; source: ActionReference; event_id: string; target: OpenTarget }
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, audiences: ["user", "agent", "workflow", "mcp"] as const, permissions: ["home:read"], subject_kinds: [] };
-const eventSchema = { ...WORK_EVENT_SCHEMA, properties: { ...WORK_EVENT_SCHEMA.properties, id: { type: "string" }, source: ACTION_REFERENCE_SCHEMA, origin: WORK_EVENT_SOURCE_SCHEMA, suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: [...WORK_EVENT_SCHEMA.required, "id", "source", "origin", "suggested_behavior_ids"] };
+const eventSchema = { ...WORK_EVENT_SCHEMA, properties: { ...WORK_EVENT_SCHEMA.properties, id: { type: "string" }, recent: { type: "boolean" }, source: ACTION_REFERENCE_SCHEMA, origin: WORK_EVENT_SOURCE_SCHEMA, suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: [...WORK_EVENT_SCHEMA.required, "id", "recent", "source", "origin", "suggested_behavior_ids"] };
 export const homeEventActions = {
   events: { capability_id: "home.events.read", operation: "query", action: { ...metadata, title: "首页事项", description: "从已授权插件查询当前窗口的事项，保留各自对象与提供方身份。", kind: "query", effect: "read", input_schema: WORK_EVENT_WINDOW_SCHEMA,
     output_schema: { type: "object", properties: { events: { type: "array", items: eventSchema }, issues: { type: "array", items: { type: "string" } } }, required: ["events", "issues"] } } } as ActionDefinition<WorkEventWindow, HomeEventsResult>,
@@ -18,18 +19,23 @@ export const homeEventActions = {
     input_schema: { type: "object", properties: { window: WORK_EVENT_WINDOW_SCHEMA, source: ACTION_REFERENCE_SCHEMA, event_id: { type: "string", minLength: 1 }, target: OPEN_TARGET_SCHEMA }, required: ["window", "source", "event_id", "target"] },
     output_schema: { type: "object", properties: { target: OPEN_TARGET_SCHEMA }, required: ["target"] } } } as ActionDefinition<HomeEventOpenInput, { target: OpenTarget }>,
 };
+/** Home and the project chooser share the same recent/history window. */
+export function homeEventWindow(now: Date): WorkEventWindow {
+  const day = 24 * 60 * 60 * 1000;
+  return { from: new Date(now.getTime() - 14 * day).toISOString(), to: new Date(now.getTime() + 7 * day).toISOString(), now: now.toISOString() };
+}
 const same = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 /** `projectPlugins` asks whether the project reaches a provider's plugin: absent (old callers and tests) keeps the previous rule, turning off only `plugin_disabled`. */
-export function createHomeEventHandlers(client: HostActionClient, recommendations: ActionReference, projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>): ActionHandlerBinding[] {
+export function createHomeEventReader(client: HostActionClient, recommendations?: ActionReference, projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>) {
   const isSource = ({ action }: Pick<ActionView, "action">) => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE;
   const collect = async (caller: ActionCallContext, window: WorkEventWindow, pinned?: ActionReference): Promise<HomeEventsResult> => {
     assertWorkEventWindow(window);
     const directory = await matchingActions(client, caller, definition => isSource(definition)
-      || !pinned && definition.capability_id === recommendations.capability_id);
+      || !pinned && !!recommendations && definition.capability_id === recommendations.capability_id);
     const sources = directory.filter(view => isSource(view)
       && (!pinned || same(pinned, { ...view, provider_id: view.provider.provider_id })));
     if (pinned && sources.length !== 1) throw new ActionError("actions.event_source_changed", "原事项提供方已不可访问，请重新读取首页");
-    const events: WorkEventView[] = [], issues: string[] = [];
+    const events: HomeEventView[] = [], issues: string[] = [];
     // A source that failed while reading is not reported again as withdrawn: the same reference is one line, by its exact identity.
     const reported = new Set<string>(), sourceKey = (source: ActionView) => JSON.stringify([source.provider.provider_id, source.capability_id]);
     // The exposure judgement is only needed for a source that cannot answer; when it is needed and the read fails, the person sees
@@ -64,9 +70,10 @@ export function createHomeEventHandlers(client: HostActionClient, recommendation
         issues.push(source.action.title + uiText.text("common.punctuation.label-separator")
           + (failure.error instanceof ActionError ? failure.error.message : uiText.text("workbench.home-event-actions.could-not-read-items")));
         reported.add(sourceKey(source));
-      } else events.push(...(said ?? []).map(event => ({ ...event, suggested_behavior_ids: [] })));
+      } else events.push(...(said ?? []).map(event => ({ ...event, recent: !!event.event_kind && source.action.recent_event_kinds?.includes(event.event_kind) === true
+        && withinWorkEventWindow(event.occurred_at, window) && Date.parse(event.occurred_at) <= Date.parse(window.now), suggested_behavior_ids: [] })));
     }
-    if (!pinned && directory.some(view => view.capability_id === recommendations.capability_id && view.availability.available)) {
+    if (!pinned && recommendations && directory.some(view => view.capability_id === recommendations.capability_id && view.availability.available)) {
       try {
         const result = await client.invoke(caller, recommendations, {}) as { judgments: Array<{ subject: { kind: string; id: string }; suggested_behavior_ids: string[] }> };
         const bySubject = new Map(result.judgments.map(record => [JSON.stringify([record.subject.kind, record.subject.id]), record.suggested_behavior_ids]));
@@ -85,6 +92,11 @@ export function createHomeEventHandlers(client: HostActionClient, recommendation
     }
     return { events: events.filter(event => !withdrawn.some(source => same(event.source, { ...source, provider_id: source.provider.provider_id }))), issues };
   };
+  return collect;
+}
+export function createHomeEventHandlers(client: HostActionClient, recommendations: ActionReference, projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>): ActionHandlerBinding[] {
+  const collect = createHomeEventReader(client, recommendations, projectPlugins);
+  const isSource = ({ action }: Pick<ActionView, "action">) => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE;
   return [
     { ...homeEventActions.events, handle: (caller, input) => collect(caller, input as WorkEventWindow) },
     { ...homeEventActions.openEvent, handle: async (caller, value) => {

@@ -293,6 +293,14 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (!result || !pane || state.exclusive || pane !== ops.focused(state) || home && ops.shownPlugin(pane) !== "home") return false;
     if (embedded) return false;
     if (home && result.kind === "settings" && result.section === "plugins") { openSettingsPage(result.section); return true; }
+    if (home && result.kind === "work_event") {
+      const target = result.target;
+      if (!target || typeof target.id !== "string") return false;
+      if (target.surface === "settings") { openSettingsPage(target.id); return true; }
+      if (target.surface === "project-settings") { openProjectSettings(target.id); return true; }
+      if (target.surface === "assistant") { openItem(target.surface, target.id, target.title); return true; }
+      return false;
+    }
     if (result.kind !== "stage" || !result.selection || !result.installation || typeof result.shell_key !== "string"
       || typeof result.owner_plugin_id !== "string") return false;
     const plugin = result.shell_key, mount = findTopLevelSurface(plugin), selection = result.selection;

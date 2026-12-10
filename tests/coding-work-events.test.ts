@@ -18,7 +18,7 @@ test("WLN-37 Coding registers its sessions as events with the event registry's t
   const declared = codingManifest.actions?.find(action => action.capability_id === "coding.events");
   assert.ok(declared, "Coding's Manifest declares the registration");
   assert.deepEqual([declared.operation, declared.action.scope, declared.action.input_type, declared.action.output_type, declared.action.subject_kinds],
-    ["query", "project", WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, ["coding_session"]]);
+    ["query", "project", WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, ["coding_session", "artifact"]]);
   assert.deepEqual(declared.action.permissions, ["artifact:read"], "it asks for nothing beyond reading");
 });
 
@@ -36,9 +36,18 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
       if (steps) await coding.setSteps(noEffect, id, steps);
     }
   } finally { store.close(); }
+  await home.host.withProject(project.reference, runtime => runtime.artifacts.commands.registerVersion({
+    project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:s-done:r1", version: 1,
+    artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: codingManifest.plugin_uuid, binding_signature: codingManifest.plugin_uuid },
+    content: { kind: "inline", payload: { title: "交付报告", body_markdown: "结果", run_id: "r1", source: { session_id: "s-done" } } },
+    title: "交付报告", media_type: "text/markdown", origin: { kind: "pinned", subject: { kind: "coding_session", id: "s-done" }, revision: "1" } }));
   const window = { from: at(-12 * 60), to: at(12 * 60), now: at(0) }, base = `/projects/${encodeURIComponent(project.project_id)}/api/mainline`;
   const line = await home.web.post<WorkLineReadResult>(`${base}/line`, window);
   assert.deepEqual(line.issues, []);
+  const report = line.events.find(event => event.subject.kind === "artifact")!;
+  assert.equal(report.event_kind, "artifact-delivered");
+  assert.equal(report.title, "交付报告");
+  assert.equal(report.open?.id, "s-done");
   const sessions = line.events.filter(event => event.subject.kind === "coding_session");
   assert.deepEqual(sessions.map(event => [event.subject.id, event.wing, event.line_state, event.waiting, event.tasks.running, event.tasks.waiting]), [
     ["s-done", "done", "round-ended", false, 0, 0],   // ended today: behind now, in its own state

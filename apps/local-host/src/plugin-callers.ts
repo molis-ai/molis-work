@@ -135,3 +135,16 @@ function issuedTo(caller: ActionCallContext): ReadonlySet<string> {
   if (caller.audience !== "plugin") throw hostErrors.plugin_caller_mismatch("宿主发出的插件身份只能用于插件调用");
   return entry.current ? new Set([...entry.held].filter(entry.current)) : entry.held;
 }
+
+
+/** Preserve exact installations across routing/delegation: neither a UUID nor a different Host's live instance can lend its Manifest. */
+export function artifactReadCallers(caller: ActionCallContext | undefined, current: HostPluginCaller): Pick<ActionCallContext, "artifact_read_callers"> {
+  return { artifact_read_callers: [...new Set([...(caller?.artifact_read_callers ?? []), ...(caller?.host_plugin ? [caller.host_plugin] : []), current])] };
+}
+
+/** The original installation must still be issued, even if another activation with the same UUID is running. */
+export function assertIssuedArtifactReader(caller: HostPluginCaller, projectId: string): void {
+  if (!issued.has(caller) || caller.project_id !== null && caller.project_id !== projectId) throw hostErrors.plugin_caller_invalid("成果读取的原插件安装已失效");
+  caller.signal?.throwIfAborted();
+  caller.assertActive();
+}

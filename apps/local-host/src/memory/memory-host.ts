@@ -1,3 +1,5 @@
+import { memoryWorkEvents, memoryWorkEventsAction } from "./memory-work-events.js";
+import { PERSONAL_SPACE_PROJECT_ID, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -264,6 +266,11 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness });
   const bindings: ActionHandlerBinding[] = [
     ...memorySettingHandlers(ledger, assertBusiness),
+    { ...memoryWorkEventsAction, handle: async (context, value) => {
+      const projectId = context.project_id!;
+      const result = await forCall(context).list(caller(context), { scope: projectId === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project", states: ["active"] });
+      return memoryWorkEvents(result.items, projectId, value as WorkEventWindow);
+    } },
     { ...memoryLearningActions.enqueue, handle: (context, value) => pluginLearning.enqueue(context, input(value)) },
     { ...memoryLearningActions.form, handle: (context, value) => pluginLearning.form(context, input(value)) },
     { ...memoryActions.recall, handle: (context, value) => forCall(context).recall(caller(context), input<MemoryRecallRequest>(value), { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" }) }, // concurrent: its receipts (最近用于) are its only effect, written after the call's own check
@@ -300,7 +307,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       return forCall(context).importScope(caller(context), request.scope, request.package); } },
   ];
   const dispose = ports.localHost.actionRegistry().registerProvider({ provider: { provider_id: MEMORY_PROVIDER_ID, title: "记忆", title_text: { owner: "workbench", key: "workbench.provider.memory" }, kind: "system" },
-    definitions: [...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
+    definitions: [memoryWorkEventsAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
   const deletion = registerMemoryProjectDeletion({ ...ports, backend, ledger, alive: businessAlive });
   const host: MemoryHost = {
     service,

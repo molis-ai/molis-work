@@ -11,6 +11,8 @@ import { consumeTrustedDecision } from "./action-trusted-decision.js";
 import { outsideDirectoryPass } from "./directory-pass.js";
 
 export interface ActionExecutionEffects {
+  /** Host-owned authorization over a schema-checked input, before execution and again before delivering its result. */
+  assertInputAuthority?(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): void;
   beforeEffect?(context: ActionCallContext, reference: ActionReference): void | Promise<void>;
   /** The Host's live runtime check, without yielding after the final authority check. */
   assertCurrent?(context: ActionCallContext, reference: ActionReference): void;
@@ -39,6 +41,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
     assertAllowedEffects(context, definition);
     context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
     validateActionValue(validateInput, input, "input");
+    requireSynchronous(effects.assertInputAuthority?.(context, definition, provider, input));
     const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;
     const policy = definition.action.execution;
     if (policy?.max_calls_per_minute) {
@@ -70,6 +73,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       const available = availability(context);
       if (!available.available) throw actionErrorFromAvailability(available);
       requireSynchronous(effects.assertCurrent?.(context, reference), "最终运行环境检查必须同步完成");
+      requireSynchronous(effects.assertInputAuthority?.(context, definition, provider, input));
     });
     // Copy the context so a concurrent/nested invocation cannot replace this call's check.
     try {

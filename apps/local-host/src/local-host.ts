@@ -47,6 +47,7 @@ export class LocalHost<Runtime> {
     if (this.state !== "running" || this.line.scopeClosing()) throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
   }, beforeEffect: (caller, reference) => this.availability.check(caller, reference),
     admit: (caller, reference) => this.availability.check(caller, reference),
+    assertInputAuthority: (caller, definition, provider, input) => this.options.assertInputAuthority?.(caller, definition, provider, input),
     pluginPermits: (caller, definition, provider) => this.options.pluginPermits?.(caller, definition, provider) === true, ...this.reports });
   private readonly line: ProjectLine<Runtime>;
   private readonly availability: HostAvailability;

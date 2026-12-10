@@ -39,7 +39,7 @@ export function replaceHomeSlice(all: SurfaceHomeDisplay, slice: SurfaceHomeDisp
     } else groups.push(group);
   }
   groups.push(...added.filter(group => !used.has(group)));
-  return { ...all, groups, corrections_revision: slice.corrections_revision,
+  return { ...all, ...(slice.recent ? { recent: slice.recent } : {}), groups, corrections_revision: slice.corrections_revision,
     surface_text: [...all.surface_text?.filter(text => text.owner !== owner || dual && text.partition_id !== partition) ?? [], ...slice.surface_text ?? []],
     display: { owners: dual ? all.display.owners : { ...all.display.owners, ...slice.display.owners },
       shell_keys: dual ? all.display.shell_keys : { ...all.display.shell_keys, ...slice.display.shell_keys },

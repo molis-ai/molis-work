@@ -50,7 +50,7 @@ interface HomeHost {
   /** Optional trusted action bridge for a mounted custom-page block; fails closed if absent. */
   invokeCustomAction?(reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown>;
 }
-type ClickResult = { kind: "stage" | "settings" } | { kind: "peek"; row: SurfaceHomeRowDisplay }
+type ClickResult = { kind: "stage" | "settings" | "work_event" } | { kind: "peek"; row: SurfaceHomeRowDisplay }
   | { kind: "invoked"; stage?: unknown; retry_open?: HomeControl["target"] } | { kind: "enabled" };
 type PeekOpener = { element: HTMLElement; row?: string; group?: string };
 const peekTitle = '.mw-presentation__row-title[aria-haspopup="dialog"]';
@@ -614,7 +614,7 @@ export function mountHome(host: HomeHost) {
         if (!peek.open) peek.showModal();
         peek.querySelector<HTMLElement>("[data-home-close]")?.focus();
         if (result.row.read.state === "ok") offers.refresh();
-      } else if (result.kind === "stage" || result.kind === "settings") {
+      } else if (result.kind === "stage" || result.kind === "settings" || result.kind === "work_event") {
         if (!navigate(result)) { caption("navigation-failed", "refresh"); return; }
         if (key === "open-result") receipt = null;
       } else if (result.kind === "enabled") {

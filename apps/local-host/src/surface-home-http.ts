@@ -1,3 +1,5 @@
+import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-event-actions.js";
+import { HOME_PROVIDER_ID } from "./home-actions.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -220,6 +222,23 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
   return (reference: LocalHostProjectReference, intent: Intent, prefix: string, signal: AbortSignal, deliver: (value: unknown) => void, window?: OfferWindow) => {
     return project(reference, signal, undefined, async context => {
       const { runtime, transport, caller, client } = context;
+      const eventsClient = bindActionClient(client, () => caller);
+      if (intent.kind === "click" && intent.target.kind === "recent_event") {
+        const opened = await eventsClient.invoke({ ...homeEventActions.openEvent, provider_id: HOME_PROVIDER_ID }, intent.target.event as HomeEventOpenInput, transport);
+        requireSynchronous(transport.assert_authority_current?.());
+        const target = opened.target;
+        const entry = context.catalog.entries.find(entry => entry.route && (entry.route.shell === target.surface || entry.route.surface === target.surface));
+        if (entry?.route) {
+          assertStageInstallation(entry.installation.scope, entry.record, entry.installation);
+          deliver(stageNavigation(entry, { kind: "stage", view_id: entry.route.view_id, installation: entry.installation }, prefix,
+            target.id ? { id: target.id, title: target.title, surface: entry.route.surface } : undefined));
+        } else {
+          // Only platform surfaces take this path. Plugin pages still require the exact installed stage above.
+          if (!["assistant", "settings", "project-settings"].includes(target.surface)) throw changed();
+          deliver({ kind: "work_event", target });
+        }
+        return true;
+      }
       const layoutCall = <Input>(action: ActionDefinition<Input, HomeLayoutState>, input: Input) => {
         const current = () => requireSynchronous(transport.assert_authority_current?.());
         return bindActionClient(client, () => caller).invoke({ ...action, provider_id: SURFACES_PROVIDER_ID }, input, { signal: transport.signal, locale: transport.locale,
@@ -252,7 +271,15 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         requireSynchronous(transport.assert_authority_current?.());
         const deliverCurrent = (result: unknown) => { requireSynchronous(transport.assert_authority_current?.()); deliver(result); };
         if (intent.kind === "read") {
-          const display = await projectHomeDisplay(sample, signal, displayValues(sample, client, caller, transport));
+          const eventWindow = homeEventWindow(new Date());
+          const [display, events] = await Promise.all([
+            projectHomeDisplay(sample, signal, displayValues(sample, client, caller, transport)),
+            // A display read never prepares sources or recommendation scenes; only the inner, already-running directory is read.
+            createHomeEventReader(client)(caller, eventWindow),
+          ]);
+          display.recent = { window: eventWindow, events: events.events.filter(event => event.recent)
+            .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || a.id.localeCompare(b.id))
+            .map(({ id, event_id, source, origin, title, summary, occurred_at, open }) => ({ id, event_id, source, origin, title, summary, occurred_at, open })), issues: events.issues };
           sample.assertCurrent();
           const words = homeDirectory ? grantSurfaceHomeText(sample, display, { home: homeDirectory, project_id: reference.project_id, actor_id: caller.actor_id,
             record: installation => installation.scope === "home" ? owner.shelf?.installation(installation.install_id)

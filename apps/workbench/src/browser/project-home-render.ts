@@ -1,3 +1,4 @@
+import type { ActionReference, OpenTarget, WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceGroup, SurfaceHomeEnable, SurfaceHomeStart, SurfaceItem, SurfaceLede, SurfaceOutlineNode, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin, renderFirstPageNext, renderFirstPageSection, renderFirstPageSource,
   renderPresentationForm, renderProgressSegments, say, stateRingFamily, type FirstPageTurn, type PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -9,7 +10,7 @@ import { adjustBar, adjustControls, BLOCK_ROWS, blockKey, blockName, customPageB
 type ObjectTarget = { kind: "object" | "peek" | "open_result" | "place" | "hand_off"; subject: SurfaceItem["subject"];
   installation: SurfaceHomeRowDisplay["installation"]; revision?: string };
 type CardTarget = SurfaceHomeStart | SurfaceHomeEnable | NonNullable<SurfacePluginCard["open"]>;
-export type HomeControl = { owner_plugin_id: string; target: CardTarget | ObjectTarget };
+export type HomeControl = { owner_plugin_id: string; target: CardTarget | ObjectTarget | { kind: "recent_event"; event: { window: WorkEventWindow; source: ActionReference; event_id: string; target: OpenTarget } } };
 export type FramedSurfaceControl = { owner: string; subject: SurfaceItem["subject"]; kind: string; command?: string } & NonNullable<PresentationFormValues["actions"]>[number];
 export const subjectKey = (owner: string, subject: SurfaceItem["subject"]) => JSON.stringify([owner, subject.kind, subject.id]);
 
@@ -156,34 +157,25 @@ function shownObjects(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, Surfa
     || (a.waiting ? 0 : Date.parse(b.at ?? "") || 0) - (a.waiting ? 0 : Date.parse(a.at ?? "") || 0) || order.get(a)! - order.get(b)!);
 }
 
-function sinceSection(data: SurfaceHomeDisplay, shown: readonly Shown[], view: HomePageView, controls: Map<string, HomeControl>,
-  overrides: ReadonlyMap<string, HomeRowOverride>, fix?: CorrectionRender, count?: number): string {
-  const attention = data.groups.find(group => group.kind === "attention");
-  const places = new Set(shown.flatMap(({ row }) => row.declaration.fields.filter(field => field.role === "held_in").map(field => valueOf(row, field.key))));
-  const mixed = places.has("project") && places.has("personal");
-  // An object of a plugin's outline is drawn there, in its place in the tree: the page shows an object once.
-  const outlined = new Set(data.groups.flatMap(group => group.kind === "outline" ? (group.outline ?? []).map(node => subjectKey(group.owner_plugin_id!, node.subject)) : []));
-  const listed = shown.filter(entry => !outlined.has(subjectKey(entry.row.owner, entry.row.subject)));
-  // What is stuck stays in the list until it moves again, however long ago it stopped.
-  const fresh = listed.filter(entry => entry.waiting || entry.turn === "blocked" || after(entry.at, view.since));
-  const since = Boolean(view.since && fresh.length);
-  // The person's own number when they set one; otherwise a few more when there is something new than when there is not.
-  const pool = since ? fresh : listed, opening = count ?? (since ? BLOCK_ROWS.since : BLOCK_ROWS.recent);
-  // Past the few it opens with, and past what is new: every object the page read is one press away, the earlier ones under their own word.
-  const earlier = since ? listed.filter(entry => !fresh.includes(entry)) : [];
-  const rows = view.showAll ? pool : pool.slice(0, opening), more = pool.length - rows.length + (view.showAll ? 0 : earlier.length);
-  const excluded = attention?.excluded?.reduce((count, entry) => count + (entry.count ?? 0), 0) ?? 0;
-  const unreadable = attention?.state === "unreadable";
-  if (!rows.length && !excluded && !unreadable) return "";
-  // The rest are one press away, in place; pressed again the list is the few it opened with.
-  const fold = more > 0 ? { key: "more", label: home("since-more", more) } : view.showAll && (pool.length > opening || earlier.length) ? { key: "less", label: home("show-less") } : null;
-  const list = (entries: readonly Shown[], part: "fresh" | "earlier") => `<div class="home-rows mw-first-page__rows" data-home-rows="${part}">${entries.map(({ row, item, group }) =>
-    rowHtml(row, item, group, data, controls, mixed, undefined, fix, { page: true, overrides })).join("")}</div>`;
-  const older = view.showAll && earlier.length ? `<p class="mw-first-page__quiet" data-home-earlier>${e(home("earlier"))}</p>${list(earlier, "earlier")}` : "";
+function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Map<string, HomeControl>, count?: number): string {
+  const recent = data.recent;
+  if (!recent) return "";
+  const fresh = recent.events.filter(event => after(event.occurred_at, view.since));
+  const since = Boolean(view.since && fresh.length), pool = since ? fresh : recent.events;
+  const opening = count ?? (since ? BLOCK_ROWS.since : BLOCK_ROWS.recent);
+  const rows = view.showAll ? recent.events : pool.slice(0, opening), more = recent.events.length - rows.length;
+  const list = rows.map(event => {
+    const key = "recent:" + event.id;
+    if (event.open) controls.set(key, { owner_plugin_id: event.source.provider_id!, target: { kind: "recent_event",
+      event: { window: recent.window, source: event.source, event_id: event.event_id, target: event.open } } });
+    const title = event.open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(key)}">${e(event.title)}</button>` : e(event.title);
+    return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(new Date(event.occurred_at).toLocaleDateString())}</time><div>${title}<small>${e(event.summary)}</small></div></div>`;
+  }).join("");
+  const fold = more > 0 ? { key: "more", label: home("since-more", more) } : view.showAll && rows.length > opening ? { key: "less", label: home("show-less") } : null;
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
-    + [unreadable ? home("attention-unreadable") : "", excluded ? home("excluded", excluded) : ""].filter(Boolean).map(line => `<p class="mw-first-page__quiet">${e(line)}</p>`).join("");
-  return renderFirstPageSection({ title: home(since ? "since" : "recent"), note: since ? homeAt("since-after", view.since!) : view.since ? home("recent-note") : undefined,
-    attrs: { "data-home-group": "since" }, body: list(rows, "fresh") + older + quiet });
+    + recent.issues.map(issue => `<p class="mw-first-page__quiet">${e(issue)}</p>`).join("");
+  return renderFirstPageSection({ title: home(since ? "since" : "recent"), note: since ? homeAt("since-after", view.since!) : undefined,
+    attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || `<p class="mw-first-page__quiet">${e(home("recent-empty"))}</p>`}</div>` + quiet });
 }
 
 function outlineSections(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>, controls: Map<string, HomeControl>,
@@ -350,7 +342,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const head = lede ? ledeHtml(lede, numbers, view, controls) : "";
   // One ink-blue button on the page: the invitation to write the page up has it before any next step.
   const inviting = Boolean(lede && !lede.lede.sentences.length && head);
-  const filled = Boolean(shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
+  const filled = Boolean(data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
   // The column is the person's blocks in their order (batch 113 home cut 1 + 1b + 2); newly installed plugins append visible by default (User 12-06 #13).
   const blocks = homeBlocks(view.layout, data.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : []));
   const outlineVisible = blocks.some(block => block.kind === "platform" && block.block === "outline" && !block.hidden);
@@ -361,7 +353,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     if (block.kind === "platform") {
       if (!filled) return block.block === "lede" ? head : "";
       if (block.block === "lede") return head || factsLine(data, block.count);
-      if (block.block === "since") return sinceSection(data, shown, view, controls, overrides, fix, block.count);
+      if (block.block === "since") return sinceSection(data, view, controls, block.count);
       if (block.block === "outline") return outlineSections(data, byKey, controls, overrides, fix);
       return nextSection(data, shown, controls, !inviting, block.count);
     }

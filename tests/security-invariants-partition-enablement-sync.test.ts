@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import test,{type TestContext} from 'node:test';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
+import {createProjectsSchema,ProjectsModule,partitionEnablementOwner,partitionEnablementKey,projectPluginRequirements,installPartitionEnablementJournal} from '@molis-ai/molis-work-module-projects';
+import {replicaSchemaSql,replicaMarkSql,initializeReplica,borrowedReplicaDatabase,namespacedReplicaDatabase,createSqliteReplica,ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
+import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
+import {createPersonalEnablementRegistration} from '@molis-ai/molis-work-app-local-host';
+import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
+
+const spaceId='personal:alice',at='2026-12-10T00:00:00.000Z',later='2026-12-10T01:00:00.000Z';
+function moduleFixture(t:TestContext){
+  const db=openTestSqlite(':memory:');t.after(()=>db.close());db.pragma('foreign_keys = ON');createProjectsSchema(db);db.exec(replicaSchemaSql('partition_enablement'));
+  const ledger=namespacedReplicaDatabase(borrowedReplicaDatabase({exec:sql=>db.exec(sql),prepare:sql=>db.prepare(sql)}),'partition_enablement');initializeReplica(ledger);
+  installPartitionEnablementJournal(db,key=>replicaMarkSql(key,'1=1','partition_enablement'));
+  const options={spaceId,authorize:()=>{},actorId:'alice'};
+  const projects=new ProjectsModule({db,spaceId,projects_directory:'/source/private-only',outputs_directory:'/source/private-only-outputs',now:()=>at,plugins:{has:id=>['goals','pages'].includes(id),initial:()=>['goals'],companions:()=>[]}});
+  const owner=partitionEnablementOwner(db,options),replica=createSqliteReplica(ledger,{...owner,conflictState:createSyncConflictState});
+  const create=(id:string)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目',data_class:'user'});projects.lifecycle.register(p,'project.sync_prepared','alice');return p;};
+  const members=(id:string)=>db.prepare('SELECT plugin_id,disabled_at FROM partition_plugins WHERE partition_id=? ORDER BY plugin_id').all(id);
+  let revision=0;const drain=()=>{const keys:string[]=[];for(let next=replica.next();next;next=replica.next()){keys.push(next.key);replica.acknowledge(next.key,next.operationId,++revision);}return keys;};
+  return {db,projects,owner,replica,options,create,members,drain};
+}
+const entry=(partition:string,plugin:string,enabled:boolean,changed_at=later,space=spaceId)=>({format:1,spaceId:space,entry:{partition_id:partition,plugin_uuid:plugin,enabled,changed_at}});
+
+test('S-sync-enablement-own-choice local enable, disable and remove each queue one enablement record in the same transaction',t=>{
+  const f=moduleFixture(t),p=f.create('project-a');f.drain();
+  f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
+  assert.deepEqual(f.drain(),[partitionEnablementKey(p.project_id,'pages')]);
+  assert.deepEqual(f.owner.read(partitionEnablementKey(p.project_id,'pages'))!.entry,{partition_id:p.project_id,plugin_uuid:'pages',enabled:true,changed_at:at});
+  f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});assert.deepEqual(f.drain(),[],'no change, no record');
+  f.db.exec("CREATE TRIGGER reject_remove AFTER INSERT ON project_events WHEN NEW.type='project.plugin_removed' BEGIN SELECT RAISE(ABORT,'reject remove event'); END");
+  assert.throws(()=>f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'}),/reject remove event/);
+  assert.equal(f.owner.read(partitionEnablementKey(p.project_id,'pages'))!.entry.enabled,true,'a rolled-back removal leaves the record');assert.deepEqual(f.drain(),[]);
+  f.db.exec('DROP TRIGGER reject_remove');
+  f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
+  assert.deepEqual(f.drain(),[partitionEnablementKey(p.project_id,'pages')]);assert.equal(f.owner.read(partitionEnablementKey(p.project_id,'pages'))!.entry.enabled,false);
+});
+
+test('S-sync-enablement-own-choice refuses a foreign account space, a malformed key or value and a key that does not match its entry, without writes',t=>{
+  const f=moduleFixture(t),p=f.create('project-a');f.drain();const key=partitionEnablementKey(p.project_id,'pages'),before=f.members(p.project_id);
+  for(const [k,v,code] of [
+    [key,{...entry(p.project_id,'pages',true),spaceId:'personal:bob'},'catalog.sync_enablement_invalid'],
+    [key,{...entry(p.project_id,'pages',true),format:2},'catalog.sync_enablement_invalid'],
+    [key,{...entry(p.project_id,'pages',true),grant:['*']},'catalog.sync_enablement_invalid'],
+    [key,{...entry(p.project_id,'pages',true),entry:{...entry(p.project_id,'pages',true).entry,install:true}},'catalog.sync_enablement_invalid'],
+    [key,entry(p.project_id,'goals',true),'catalog.sync_enablement_invalid'],
+    [key,entry('project-b','pages',true),'catalog.sync_enablement_invalid'],
+    [key,{...entry(p.project_id,'pages',true),entry:{...entry(p.project_id,'pages',true).entry,enabled:1}},'catalog.sync_enablement_invalid'],
+    [key,entry(p.project_id,'pages',true,'yesterday'),'catalog.sync_enablement_invalid'],
+    ['["project-a"]',entry(p.project_id,'pages',true),'catalog.sync_enablement_scope'],
+    [' '+key,entry(p.project_id,'pages',true),'catalog.sync_enablement_scope'],
+    [JSON.stringify(['../x','pages']),entry('../x','pages',true),'catalog.sync_enablement_scope'],
+  ] as const){
+    assert.throws(()=>f.owner.apply(k,v),{code});
+    assert.deepEqual(f.members(p.project_id),before);assert.equal(f.owner.read(key),null);
+  }
+});
+
+test('S-sync-enablement-own-choice a record for a partition not here yet waits and never creates it; once the catalog brings it, the record applies',t=>{
+  const f=moduleFixture(t),key=partitionEnablementKey('project-late','pages');
+  assert.throws(()=>f.owner.apply(key,entry('project-late','pages',true)),{code:'catalog.sync_enablement_waiting'});
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM projects WHERE project_id=?').get('project-late').n,0,'no partition is created');
+  assert.deepEqual(f.members('project-late'),[]);assert.equal(f.owner.read(key),null);
+  f.create('project-late');f.drain();
+  f.replica.receive({key,operationId:'remote:1',base:null,revision:1,value:entry('project-late','pages',true)});
+  assert.deepEqual(f.members('project-late').map((m:{plugin_id:string})=>m.plugin_id),['goals','pages']);assert.equal(f.replica.counts().pending,0,'passive apply never echoes');
+});
+
+test('S-sync-enablement-own-choice a received on turns a plugin on (a missing package waits for install); a received off is 「停用」 and keeps the membership',t=>{
+  const f=moduleFixture(t),p=f.create('project-a');f.drain();
+  const missing='a9aae3ce-a316-4218-8198-f2ee2ab87167',keyMissing=partitionEnablementKey(p.project_id,missing),keyGoals=partitionEnablementKey(p.project_id,'goals');
+  f.replica.receive({key:keyMissing,operationId:'remote:1',base:null,revision:1,value:entry(p.project_id,missing,true)});
+  assert.deepEqual(projectPluginRequirements(f.db,p.project_id,id=>['goals','pages'].includes(id)).filter(r=>r.plugin_id===missing),[{plugin_id:missing,installed:false,active:true}],'not installed: shows as needing install, starts nothing');
+  f.replica.receive({key:keyGoals,operationId:'remote:2',base:null,revision:2,value:entry(p.project_id,'goals',false)});
+  assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id).sort(),[missing,'goals'].sort(),'off elsewhere keeps the membership');
+  const goals=(f.members(p.project_id) as {plugin_id:string;disabled_at:string|null}[]).find(m=>m.plugin_id==='goals');
+  assert.equal(goals?.disabled_at,later,'stopped, not removed: data and membership stay');
+  f.replica.receive({key:keyGoals,operationId:'remote:3',base:2,revision:3,value:entry(p.project_id,'goals',true,'2026-12-10T02:00:00.000Z')});
+  assert.equal((f.members(p.project_id) as {plugin_id:string;disabled_at:string|null}[]).find(m=>m.plugin_id==='goals')?.disabled_at,null,'on again restores it');
+  assert.equal(f.replica.counts().pending,0);assert.equal(f.replica.counts().conflicts,0);
+});
+
+function homes(t:TestContext){const root=mkdtempSync(join(tmpdir(),'partition-enablement-sync-'));t.after(()=>rmSync(root,{recursive:true,force:true}));const space=personalStorageSpace('https://auth.example.test','work','alice');return {root,space,make:(name:string)=>{const home=join(root,name);ensureStorageSpace(home,space);return home;}};}
+
+test('S-sync-enablement-own-choice Host: personal space included, other accounts and local spaces refused, a missing partition waits',async t=>{
+  const f=homes(t),home=f.make('a'),local=join(f.root,'local');
+  await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{await c.ensurePersonalSpace('alice');c.addProjectPlugin({project_id:'personal',plugin_id:'feed',actor_id:'alice'});});
+  const registration=createPersonalEnablementRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog);await registration.refresh();
+  assert.equal(registration.available!(),true);
+  const keys=registration.withReplica(r=>{const out:string[]=[];for(let n=r.next(),i=1;n;n=r.next(),i++){out.push(n.key);r.acknowledge(n.key,n.operationId,i);}return out;});
+  assert.ok(keys.includes(partitionEnablementKey('personal','feed')),'the personal partition\'s choices sync too');
+  assert.throws(()=>createPersonalEnablementRegistration(home,'personal:bob','bob',()=>{},withMolisWorkProjectCatalog));
+  await withMolisWorkProjectCatalog({homeDirectory:local},()=>{});
+  assert.throws(()=>createPersonalEnablementRegistration(local,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog));
+  await assert.rejects(async()=>registration.prepare({key:partitionEnablementKey('project-absent','feed'),value:entry('project-absent','feed',true,later,f.space.spaceId)} as never),{code:'catalog.sync_enablement_waiting'});
+  await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.throws(()=>c.getProject('project-absent')));
+});

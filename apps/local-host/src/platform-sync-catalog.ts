@@ -1,6 +1,7 @@
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { modulesProjectsContract } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
+import { PARTITION_ENABLEMENT_SYNC_KIND } from "@molis-ai/molis-work-contracts/modules/sync-replication";
 
 /** Platform-owned stores retain their consent identities without impersonating Runtime plugins. */
 export interface PlatformSyncCollection {
@@ -17,6 +18,8 @@ export interface PlatformSyncCollection {
  */
 export const projectCatalogSyncSelection = { plugin_uuid: modulesProjectsContract.contractId, collection_id: "projects",
   cascade_children: true } as const satisfies SyncSelection;
+/** The person's partition enablement list (V4): its own kind, personal space included, filed under each partition for the server's purge. */
+export const partitionEnablementSyncSelection = { plugin_uuid: modulesProjectsContract.contractId, collection_id: PARTITION_ENABLEMENT_SYNC_KIND } as const satisfies SyncSelection;
 export const projectApprovalSyncSelection = { plugin_uuid: "system.project-approvals", collection_id: "approvals" } satisfies SyncSelection;
 /** The person's waiting list ("等你") and its history: the platform's own project collection, whichever plugin shows it (44B). */
 export const attentionSyncSelection = { plugin_uuid: "system.attention", collection_id: "attention" } satisfies SyncSelection;
@@ -46,9 +49,8 @@ export const PLATFORM_SYNC_COLLECTIONS: readonly PlatformSyncCollection[] = [
 
 /** Authoritative grouping of sync collections: platform-owned stores and project catalog vs plugin collections. */
 export function isPlatformSyncSelection(selection: SyncSelection): boolean {
-  if (selection.plugin_uuid === projectCatalogSyncSelection.plugin_uuid && selection.collection_id === projectCatalogSyncSelection.collection_id) {
-    return true;
-  }
+  for (const catalog of [projectCatalogSyncSelection, partitionEnablementSyncSelection])
+    if (selection.plugin_uuid === catalog.plugin_uuid && selection.collection_id === catalog.collection_id) return true;
   return PLATFORM_SYNC_COLLECTIONS.some(
     entry => entry.selection.plugin_uuid === selection.plugin_uuid && entry.selection.collection_id === selection.collection_id,
   );

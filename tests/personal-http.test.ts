@@ -183,7 +183,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
   try{
     await login();const initial=await(await request('/api/sync')).json();
     assert.deepEqual(initial.device,{automatic:null});assert.equal(syncRequests,0);
-    const projectsCol=initial.collections.find((c:{selection:{plugin_uuid:string;collection_id:string}})=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1');
+    const projectsCol=initial.collections.find((c:{selection:{plugin_uuid:string;collection_id:string}})=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects');
     const artifactsCol=initial.collections.find((c:{selection:{plugin_uuid:string;collection_id:string}})=>c.selection.plugin_uuid==='system.artifacts');
     assert.equal(projectsCol?.group,'platform','Host marks project catalog collection as platform');
     assert.equal(artifactsCol?.group,'platform','Host marks platform artifacts collection as platform');
@@ -587,7 +587,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     spaceId = scopes.current.spaceId;
     token = readFileSync(join(home, 'spaces', spaceId, 'config/web-control-token'), 'utf8').trim();
     const initial = await (await req('/api/sync')).json();
-    const projectSelection = initial.collections.find((c: { selection: { plugin_uuid: string } }) => c.selection.plugin_uuid === 'io.molis.work.module.projects.v1')!.selection;
+    const projectSelection = initial.collections.find((c: { selection: { plugin_uuid: string; collection_id: string } }) => c.selection.plugin_uuid === 'io.molis.work.module.projects.v1' && c.selection.collection_id === 'projects')!.selection;
     await req('/api/sync/device', 'PUT', { automatic: false });
     await req('/api/sync/policy', 'PUT', { spaceId, revision: 0, selections: [projectSelection] });
     await req('/api/sync/run', 'POST');

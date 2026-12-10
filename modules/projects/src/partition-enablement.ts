@@ -1,0 +1,85 @@
+import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import type { PartitionEnablementEntry } from '@molis-ai/molis-work-contracts/modules/sync-replication';
+import type { ProjectsSqliteDatabase } from './sqlite.js';
+
+/**
+ * The partition enablement list (V4, S-sync-enablement-own-choice): the person's own choice of which plugins are on in each partition,
+ * personal space included, synced as its own kind. Only a record of this kind, from the person's own account space, turns a plugin on
+ * or off on another device; business data never does. A plugin not installed here keeps its record and takes effect once installed.
+ */
+const errors=defineErrorCodes('catalog',{sync_enablement_invalid:'invalid',sync_enablement_scope:'forbidden',sync_enablement_waiting:'unavailable'});
+export interface PortablePartitionEnablement { format:1; spaceId:string; entry:PartitionEnablementEntry }
+export interface PartitionEnablementOptions {
+  spaceId:string;
+  authorize():void;
+  /** The person this device acts for; recorded as who enabled a plugin a synced record turned on. */
+  actorId:string;
+}
+const record=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const exact=(v:Record<string,unknown>,keys:readonly string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+const date=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+const id=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/u.test(v);
+
+export const partitionEnablementKey=(partitionId:string,pluginId:string)=>JSON.stringify([partitionId,pluginId]);
+
+/** `[partition_id, plugin_id]`, exactly as `partitionEnablementKey` writes it; anything else is refused. */
+export function parsePartitionEnablementKey(key:string,options:Pick<PartitionEnablementOptions,'authorize'>):{partition_id:string;plugin_uuid:string} {
+  options.authorize();let parsed:unknown;
+  try{parsed=JSON.parse(key);}catch{throw errors.sync_enablement_scope('启用记录的键无效，原件已保留');}
+  if(!Array.isArray(parsed)||parsed.length!==2||!id(parsed[0])||!id(parsed[1])||partitionEnablementKey(parsed[0],parsed[1])!==key)
+    throw errors.sync_enablement_scope('启用记录的键无效，原件已保留');
+  return {partition_id:parsed[0],plugin_uuid:parsed[1]};
+}
+
+/** Pure: never creates a partition, installs a package or grants anything. */
+export function validatePortablePartitionEnablement(key:string,value:unknown,options:PartitionEnablementOptions):PortablePartitionEnablement {
+  const {partition_id,plugin_uuid}=parsePartitionEnablementKey(key,options);
+  if(!record(value)||!exact(value,['format','spaceId','entry'])||value.format!==1||value.spaceId!==options.spaceId||!record(value.entry)
+    ||!exact(value.entry,['partition_id','plugin_uuid','enabled','changed_at'])||value.entry.partition_id!==partition_id
+    ||value.entry.plugin_uuid!==plugin_uuid||typeof value.entry.enabled!=='boolean'||!date(value.entry.changed_at))
+    throw errors.sync_enablement_invalid('启用记录格式无效，原件已保留');
+  return {format:1,spaceId:options.spaceId,entry:{partition_id,plugin_uuid,enabled:value.entry.enabled,changed_at:value.entry.changed_at}};
+}
+
+/** Whether the partition a record names is here and live; a record for one that is not waits (the catalog creates partitions, never this kind). */
+export function partitionEnablementReady(db:ProjectsSqliteDatabase,partitionId:string):boolean {
+  return Boolean(db.prepare("SELECT 1 FROM projects p WHERE p.project_id=? AND NOT EXISTS(SELECT 1 FROM project_recycle r WHERE r.project_id=p.project_id AND r.recycled=1)").get(partitionId));
+}
+
+/** Projects owns the enablement projection; Storage supplies only its ordinary journal and transaction. */
+export function partitionEnablementOwner(db:ProjectsSqliteDatabase,options:PartitionEnablementOptions){
+  options.authorize();
+  for(const sql of ['SELECT partition_id,plugin_id,enabled,changed_at FROM partition_enablement LIMIT 0','SELECT partition_id,plugin_id,disabled_at FROM partition_plugins LIMIT 0'])db.prepare(sql).all();
+  return {authorize:options.authorize,
+    belongsToProject(key:string,projectId:string){return parsePartitionEnablementKey(key,options).partition_id===projectId;},
+    read(key:string):PortablePartitionEnablement|null {
+      const {partition_id,plugin_uuid}=parsePartitionEnablementKey(key,options);
+      const row=db.prepare('SELECT enabled,changed_at FROM partition_enablement WHERE partition_id=? AND plugin_id=?').get(partition_id,plugin_uuid) as {enabled:number;changed_at:string}|undefined;
+      return row?validatePortablePartitionEnablement(key,{format:1,spaceId:options.spaceId,entry:{partition_id,plugin_uuid,enabled:row.enabled===1,changed_at:row.changed_at}},options):null;
+    },
+    apply(key:string,value:unknown){
+      const {partition_id,plugin_uuid}=parsePartitionEnablementKey(key,options);
+      // A record goes only with its partition (the server's purge of a partition's keys, or the partition's own deletion here).
+      if(value===null){db.prepare('DELETE FROM partition_enablement WHERE partition_id=? AND plugin_id=?').run(partition_id,plugin_uuid);return;}
+      const {entry}=validatePortablePartitionEnablement(key,value,options);
+      if(!partitionEnablementReady(db,partition_id))throw errors.sync_enablement_waiting('这个分区还没在这台设备上建好，启用记录等目录同步后再接收');
+      options.authorize();
+      db.prepare(`INSERT INTO partition_enablement (partition_id, plugin_id, enabled, changed_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT (partition_id, plugin_id) DO UPDATE SET enabled = excluded.enabled, changed_at = excluded.changed_at`).run(partition_id,plugin_uuid,entry.enabled?1:0,entry.changed_at);
+      if(entry.enabled){
+        // A package not installed here is a member that starts nothing until it is installed (V4: 「需要安装」, then it takes effect).
+        db.prepare('INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').run(partition_id,plugin_uuid,entry.changed_at,options.actorId);
+        db.prepare('UPDATE partition_plugins SET disabled_at = NULL, disabled_by = NULL WHERE partition_id = ? AND plugin_id = ?').run(partition_id,plugin_uuid);
+      }else{
+        // Off elsewhere is 「停用」 here: reversible, and the plugin's data in this partition stays where it is.
+        db.prepare('UPDATE partition_plugins SET disabled_at = ?, disabled_by = ? WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NULL').run(entry.changed_at,options.actorId,partition_id,plugin_uuid);
+      }
+    },
+  };
+}
+
+/** Trusted SQL only; no payload enters trigger SQL. The mark shares the enable/disable statement's transaction. */
+export function installPartitionEnablementJournal(db:ProjectsSqliteDatabase,mark:(key:string)=>string){
+  for(const event of ['INSERT','UPDATE'])
+    db.exec(`CREATE TRIGGER partition_enablement_sync_${event.toLowerCase()} AFTER ${event} ON partition_enablement BEGIN ${mark('json_array(NEW.partition_id,NEW.plugin_id)')} END;`);
+}

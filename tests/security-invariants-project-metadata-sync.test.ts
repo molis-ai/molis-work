@@ -13,7 +13,7 @@ import {mkdtempSync,realpathSync,readFileSync,readdirSync,mkdirSync,rmSync,write
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import {createProjectsSchema,ProjectsModule,projectReplicationOwner,validatePortableProject,projectPluginRequirements,installProjectReplicationJournal} from '@molis-ai/molis-work-module-projects';
+import {createProjectsSchema,ProjectsModule,projectReplicationOwner,validatePortableProject,installProjectReplicationJournal} from '@molis-ai/molis-work-module-projects';
 import {sqliteErrorName,replicaSchemaSql,replicaMarkSql,initializeReplica,borrowedReplicaDatabase,createSqliteReplica,ensureStorageSpace,personalStorageSpace,inspectCatalogFile,openMemoryLedger,acquireStorageOwner,initializeMemoryForgetting} from '@molis-ai/molis-work-storage';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import {createPersonalCatalogRegistration,CATALOG_SCHEMA_VERSION,ProjectDeletionService,handleProjectRecycleHttp} from '@molis-ai/molis-work-app-local-host';
@@ -29,7 +29,7 @@ function moduleFixture(t:TestContext){
   const create=(id:string,synced=false)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目',data_class:'user'});projects.lifecycle.register(p,synced?'project.sync_prepared':'project.created','alice');return p;};
   return {db,projects,replica,owner,options,create,revoke:()=>{current=false;}};
 }
-const value=(key:string,plugins=['goals'])=>({format:1,spaceId,project:{id:key,title:'新名称',created_at:at,updated_at:at},plugins});
+const value=(key:string)=>({format:1,spaceId,project:{id:key,title:'新名称',created_at:at,updated_at:at}});
 
 test('PCSYNC-17/20 retained project lifecycle journals tombstone and explicit restore without allowing ordinary content to revive it', t => {
   const f=moduleFixture(t),p=f.create('project-recycle');
@@ -70,41 +70,19 @@ test('PCSYNC-15/20 single-user project rename applies directly without local CAS
   assert.equal(f.replica.counts().pending,1);assert.equal(f.projects.query.getProject(p.project_id).display_name,'已核对后保存');
 });
 
-test('PCSYNC-20 changing portable intent queues even when the local activation itself does not change',t=>{
+test('PCSYNC-20 portable Projects carry only name and time: plugin changes are the enablement kind, never a project upload, and directories stay local',t=>{
   const f=moduleFixture(t),p=f.create('project-a',true);
-  const settle=(revision:number)=>{const next=f.replica.next()!;assert.ok(next);f.replica.acknowledge(next.key,next.operationId,revision);};
-  f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});settle(1);
-  f.replica.receive({key:p.project_id,operationId:'remote:2',base:1,revision:2,value:value(p.project_id)});
-  assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id),['goals','pages']);assert.deepEqual(f.owner.read(p.project_id)!.plugins,['goals']);
-  f.db.exec("CREATE TRIGGER reject_plugin_event AFTER INSERT ON project_events WHEN NEW.type='project.plugin_added' BEGIN SELECT RAISE(ABORT,'reject portable plugin event'); END");
-  assert.throws(()=>f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'}),/reject portable plugin event/);
-  assert.deepEqual(f.owner.read(p.project_id)!.plugins,['goals']);assert.equal(f.replica.counts().pending,0,'rejected business event rolls back portable intent too');f.db.exec('DROP TRIGGER reject_plugin_event');
+  const settle=()=>{const next=f.replica.next();if(next)f.replica.acknowledge(next.key,next.operationId,1);};settle();
   f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
-  assert.equal(f.replica.counts().pending,1,'restoring desired membership must queue even if already active');settle(3);
-  f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});settle(4);
-  f.replica.receive({key:p.project_id,operationId:'remote:5',base:4,revision:5,value:value(p.project_id,['goals','pages'])});
-  assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id),['goals']);assert.deepEqual(f.owner.read(p.project_id)!.plugins,['goals','pages']);
   f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
-  assert.equal(f.replica.counts().pending,1,'removing desired membership must queue even if already inactive');
-  assert.deepEqual(f.owner.read(p.project_id)!.plugins,['goals']);
-});
-
-test('PCSYNC-20 portable Projects preserve desired plugin facts separately from local activation, exclusions and directories',t=>{
-  const f=moduleFixture(t),p=f.create('project-a',true);f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
-  const pending=f.replica.next()!;f.replica.acknowledge(pending.key,pending.operationId,1);
-  f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
-  const removed=f.replica.next()!;f.replica.acknowledge(removed.key,removed.operationId,2);
-  f.replica.receive({key:p.project_id,operationId:'remote:1',base:2,revision:3,value:value(p.project_id,['a9aae3ce-a316-4218-8198-f2ee2ab87167','goals','pages'])});
+  assert.equal(f.replica.counts().pending,0,'plugin membership never queues the project record (V4: enablement is its own kind)');
+  f.replica.receive({key:p.project_id,operationId:'remote:1',base:1,revision:2,value:value(p.project_id)});
   assert.equal(f.replica.counts().conflicts,0);assert.equal(f.replica.counts().pending,0,'passive apply never echoes an upload');
   assert.equal(f.projects.query.getProject(p.project_id).database_path,p.database_path);
   assert.equal(f.projects.query.getProject(p.project_id).display_name,'新名称');
-  assert.equal(f.projects.query.wasProjectPluginRemoved(p.project_id,'pages'),true);
-  assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id),['goals'],'no automatic install or activation');
-  assert.deepEqual(projectPluginRequirements(f.db,p.project_id,id=>['goals','pages'].includes(id)),[
-    {plugin_id:'a9aae3ce-a316-4218-8198-f2ee2ab87167',installed:false,active:false},{plugin_id:'goals',installed:true,active:true},{plugin_id:'pages',installed:true,active:false}]);
-  const projection=f.owner.read(p.project_id)!;assert.deepEqual(projection.plugins,['a9aae3ce-a316-4218-8198-f2ee2ab87167','goals','pages']);
-  assert.doesNotMatch(JSON.stringify(projection),/private-only|database_path|actor_id|canonical_path/);
-  f.projects.commands.renameProject(p.project_id,'再次改名','alice','新名称');assert.deepEqual((f.replica.next()!.value as typeof projection).plugins,projection.plugins,'renaming does not lose unavailable desired plugins');
+  assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id),['goals'],'a project record never turns a plugin on');
+  const projection=f.owner.read(p.project_id)!;assert.deepEqual(Object.keys(projection).sort(),['format','project','spaceId']);
+  assert.doesNotMatch(JSON.stringify(projection),/private-only|database_path|actor_id|canonical_path|plugins/);
 });
 
 test('PCSYNC-15 project metadata user edits, conflict retention, stale confirmations and revocation use the common journal atomically',t=>{
@@ -119,10 +97,10 @@ test('PCSYNC-15 project metadata user edits, conflict retention, stale confirmat
   f.revoke();assert.throws(()=>f.owner.apply(p.project_id,value(p.project_id)),/revoked/);assert.equal(f.projects.query.getProject(p.project_id).display_name,'比较后新编辑');
 });
 
-test('PCSYNC-20 rejects foreign scope, extra path or grant fields, unknown format, duplicate plugins and lifecycle deletion without writes',t=>{
+test('PCSYNC-20 rejects foreign scope, extra path, grant or plugin fields, unknown format and lifecycle deletion without writes',t=>{
   const f=moduleFixture(t),p=f.create('project-a',true),before=f.owner.read(p.project_id);
   for(const invalid of [null,{...value(p.project_id),spaceId:'personal:bob'},{...value(p.project_id),format:2},{...value(p.project_id),database_path:'/etc'},
-    {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},value(p.project_id,['pages','goals']),value(p.project_id,['goals','goals']),value('another-project')]){
+    {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},{...value(p.project_id),plugins:['goals']},value('another-project')]){
     assert.throws(()=>f.owner.apply(p.project_id,invalid),{code:invalid===null?'catalog.sync_project_lifecycle':'catalog.sync_project_invalid'});assert.deepEqual(f.owner.read(p.project_id),before);
   }
   assert.throws(()=>validatePortableProject('personal-root',value('personal-root'),f.options),{code:'catalog.sync_project_scope'});
@@ -137,7 +115,7 @@ test('PCSYNC-01 local-space Project edits remain local and cannot register for p
   assert.throws(()=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog),/不属于当前个人空间/);
 });
 
-for(const [label,sql] of [['journal state','DELETE FROM project_catalog_replica_state'],['owner table','DROP TABLE project_portable_plugins']] as const)test(`PCSYNC-20 current catalog missing ${label} is unavailable, never rebuilt or a successful empty collection`,async t=>{
+for(const [label,sql] of [['journal state','DELETE FROM project_catalog_replica_state'],['enablement table','DROP TABLE partition_enablement']] as const)test(`PCSYNC-20 current catalog missing ${label} is unavailable, never rebuilt or a successful empty collection`,async t=>{
   const f=homes(t),home=f.make('corrupt');await withMolisWorkProjectCatalog({homeDirectory:home},()=>{});const file=join(home,'projects','catalog.db');
   const db=openTestSqlite(file);db.exec(sql);db.close();const bytes=readFileSync(file);
   const registration=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);await registration.refresh();
@@ -195,7 +173,7 @@ test('PCSYNC-20 actual Host passive creation and fresh catalog journal round-tri
   const mutation=ar.withReplica(r=>r.next())!;assert.equal(mutation.key,project.project_id);const event={...mutation,revision:1};
   await br.prepare(event);br.withReplica(r=>r.receive(event));ar.withReplica(r=>r.acknowledge(mutation.key,mutation.operationId,1));
   assert.deepEqual(br.withReplica(r=>r.counts()),{pending:0,conflicts:0});
-  await withMolisWorkProjectCatalog({homeDirectory:b},c=>{const p=c.getProject(project.project_id);assert.notEqual(p.database_path,project.database_path);assert.ok(p.database_path.startsWith(realpathSync(b)));assert.equal(p.display_name,'源项目');assert.ok(c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id==='feed'&&p.installed&&!p.active));c.renameProject(p.project_id,'目标改名','alice','源项目');});
+  await withMolisWorkProjectCatalog({homeDirectory:b},c=>{const p=c.getProject(project.project_id);assert.notEqual(p.database_path,project.database_path);assert.ok(p.database_path.startsWith(realpathSync(b)));assert.equal(p.display_name,'源项目');assert.ok(!c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id==='feed'),'the catalog record alone brings no plugin: enablement is its own kind');c.renameProject(p.project_id,'目标改名','alice','源项目');});
   const rename=br.withReplica(r=>r.next())!;await ar.prepare({...rename,revision:2});ar.withReplica(r=>r.receive({...rename,revision:2}));
   await withMolisWorkProjectCatalog({homeDirectory:a},c=>assert.equal(c.getProject(project.project_id).display_name,'目标改名'));
   assert.equal(ar.withReplica(r=>r.counts()).pending,0);
@@ -320,9 +298,14 @@ test('PCSYNC-20 composed personal sync checks all static owners and receives pro
   if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
   assert.equal(url.pathname,'/v1/changes','fixture must not silently accept a new protocol route');
   if(init?.method==='POST'){
-   const body=JSON.parse(String(init.body)),stream=events(body.namespace);assert.equal(body.attachments.length,0);
-   const existing=stream.find(row=>row.operationId===body.mutation.operationId);if(existing)return Response.json({accepted:true,revision:existing.revision});
-   const revision=(stream.at(-1)?.revision??0)+1;stream.push({...body.mutation,revision});return Response.json({accepted:true,revision});
+   // One change goes alone; two or more go together as {changes:[…]} and get one receipt each, in order.
+   const payload=JSON.parse(String(init.body)),batch=Array.isArray(payload.changes),receipts:Array<{accepted:true;revision:number}>=[];
+   for(const body of (batch?payload.changes:[payload])){
+    const stream=events(body.namespace);assert.equal(body.attachments?.length??0,0);
+    const existing=stream.find(row=>row.operationId===body.mutation.operationId);if(existing){receipts.push({accepted:true,revision:existing.revision});continue;}
+    const revision=(stream.at(-1)?.revision??0)+1;stream.push({...body.mutation,revision});receipts.push({accepted:true,revision});
+   }
+   return Response.json(batch?{receipts}:receipts[0]);
   }
   return Response.json({events:events(url.searchParams.get('namespace')!).filter(e=>e.revision>Number(url.searchParams.get('after'))),more:false});
  });

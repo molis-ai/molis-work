@@ -114,7 +114,7 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
     try{const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e),eventCursor:id=>db.eventCursor(id)});assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);assert.equal(owner.query.getArtifactVersion(p.project_id,{artifact_id:'linked-artifact',version:1})!.lifecycle_state,'archived');}finally{db.close();}
   });
   assert.ok(b.status().collections.filter(c=>b.policy().selections.some(s=>syncNamespace(s)===syncNamespace(c.selection))).every(c=>c.conflicts.length===0&&c.pending===0));
-  assert.equal(b.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1')!.pending,0,'unselected project metadata is not read through its adapter');
+  assert.equal(b.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects')!.pending,0,'unselected project metadata is not read through its adapter');
   assert.equal(b.status().progress.pending,0,'PCSYNC-27 aggregate progress excludes unselected local queues');assert.equal(b.status().progress.complete,true);
   const n=f.events.length;await b.run();await a.run();assert.equal(f.events.length,n,'receipt/apply must not create a replication echo');
 });

@@ -17,6 +17,7 @@ import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS } from './platform-s
 import {createPersonalFixedVersionBindings} from './personal-artifact-sync.js';
 import {createPersonalPluginRegistrations,createPersonalCharacterRegistration} from './personal-plugin-sync.js';
 import {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
+import {createPersonalEnablementRegistration} from './personal-enablement-sync.js';
 import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,createProjectGuidanceSyncRegistration} from './personal-project-approval-sync.js';
 import { personalConfigRegistrations } from './personal-config-sync.js';
 
@@ -43,6 +44,9 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   plugins.push(createPersonalCharacterRegistration(home,space.spaceId,lease.userId,check));
   for(const plugin of plugins)await plugin.refresh();
   const catalog=createPersonalCatalogRegistration(home,space.spaceId,lease.userId,check,withCatalog,lifecycleService?{service:lifecycleService,refreshChildren:async()=>{for(const child of [...children,...discovered]){await child.refresh();check();}},assertChildrenSettled:projectId=>assertProjectSyncChildren([...children,...discovered],projectId,check)}:undefined);await catalog.refresh();
+  // V4: which plugins each partition (personal included) has on is its own kind, applied only from the person's own records.
+  const enablement=createPersonalEnablementRegistration(home,space.spaceId,lease.userId,check,withCatalog);
+  await enablement.refresh();
   let service: LocalPersonalSync;
   const approvals=createProjectApprovalSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy());
   await approvals.refresh();
@@ -58,14 +62,14 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
     .filter(row => row.owner === 'surfaces' || row.owner === 'home-layouts' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
-  children = [approvals, guidance, acceptance, ...versions, ...plugins,
+  children = [enablement, approvals, guidance, acceptance, ...versions, ...plugins,
     ...configuration.filter(row => projectConfiguration.has(syncNamespace(row.selection)))];
   const runtimeAuthority=personalRuntimeSyncAuthority({home,spaceId:space.spaceId,authorize:check,policy:()=>service.policy(),withCatalog,readCatalog,hasArtifact,hasReference});
   const tagGroup = (registration: SyncRegistration): SyncRegistration => ({
     ...registration,
     group: isPlatformSyncSelection(registration.selection) ? 'platform' : 'plugin',
   });
-  const staticRegistrations = [{ ...catalog, restoreTier: 'catalog' as const }, approvals, guidance, acceptance, ...versions, ...plugins, ...configuration].map(tagGroup);
+  const staticRegistrations = [{ ...catalog, restoreTier: 'catalog' as const }, enablement, approvals, guidance, acceptance, ...versions, ...plugins, ...configuration].map(tagGroup);
   const platformConfiguration = new Set(configuration.map(row => syncNamespace(row.selection)));
   service = new LocalPersonalSync({
     home,
@@ -83,7 +87,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
           },
         }
       : {}),
-  }, { home, readCatalog, check, generation: discover?.generation, projectJournals: new Set([catalog, approvals, guidance, acceptance, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
+  }, { home, readCatalog, check, generation: discover?.generation, projectJournals: new Set([catalog, enablement, approvals, guidance, acceptance, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
     ownerRevision: ns => {
       const row: (SyncRegistration & { settingsRevision?(): string | null }) | undefined =
         [...staticRegistrations, ...discovered].find(row => syncNamespace(row.selection) === ns);

@@ -54,7 +54,7 @@ const distinctList = (value: unknown, valid: (entry: unknown) => boolean): value
  * input under the same type name could be handed what the composer holds (the draft, the receiver, other attachments). Whether each
  * kind is one this provider reads back is a cross-reference (`action-cross-references.ts`).
  */
-export function composerSourceDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, canonical: (value: unknown) => string): string[] {
+export function composerSourceDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, fits: SchemaFits): string[] {
   const declared = action.composer_source;
   const mentions = [COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_TYPE].some(type => action.input_type === type || action.output_type === type);
   if (!mentions && declared === undefined) return [];
@@ -68,7 +68,7 @@ export function composerSourceDeclarationProblems(key: string, action: Record<st
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   if (!shaped || operation !== "query" || action.kind !== "query" || action.effect !== "read" || !["home", "project"].includes(String(action.scope)) || !openToUser
     || action.input_type !== COMPOSER_PICK_INPUT_TYPE || action.output_type !== COMPOSER_PICK_OUTPUT_TYPE
-    || canonical(action.input_schema) !== canonical(COMPOSER_PICK_INPUT_SCHEMA) || canonical(action.output_schema) !== canonical(COMPOSER_PICK_OUTPUT_SCHEMA)) {
+    || !fits(action.input_schema, COMPOSER_PICK_INPUT_SCHEMA, true) || !fits(action.output_schema, COMPOSER_PICK_OUTPUT_SCHEMA, false)) {
     return [`能力 ${key} 没有兑现输入框来源协议 v1：需要平台给的输入输出、对本机用户开放的只读查询，动作自己的对象种类，以及名称和所在的层（ai、plain）`];
   }
   return [];

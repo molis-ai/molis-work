@@ -1,20 +1,21 @@
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, addLocalDays, dateArg, firstDayOfWeek, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { NoteEditor } from "./types.js";
 
 const t = globalThis.t;
 
-export const civil = (date = new Date()): string =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 export const dayDate = (key: string): Date => new Date(`${key}T12:00:00`);
-export const addDays = (key: string, days: number): string => {
-  const date = dayDate(key);
-  date.setDate(date.getDate() + days);
-  return civil(date);
-};
 export const dayOffset = (from: string, to: string): number =>
   Math.round((dayDate(to).getTime() - dayDate(from).getTime()) / 86400000);
-/** Monday of the week `key` is in. */
-export const weekStart = (key: string): string => addDays(key, -((dayDate(key).getDay() + 6) % 7));
+/** 1 is Monday, 7 Sunday, as Jelly's repeat rules store them. */
+export const isoWeekday = (key: string): number => dayDate(key).getDay() || 7;
+/** The seven weekdays (1 Monday … 7 Sunday) in the order the UI language's week runs. */
+export const weekdaysInOrder = (locale = activeUiIntlLocale()): number[] => {
+  const first = firstDayOfWeek(locale);
+  return Array.from({ length: 7 }, (_, index) => ((first - 1 + index) % 7) + 1);
+};
+/** The first day, in the UI language's week, of the week `key` is in. */
+export const weekStart = (key: string, locale = activeUiIntlLocale()): string =>
+  addLocalDays(key, -((isoWeekday(key) - firstDayOfWeek(locale) + 7) % 7));
 const formatted = (key: string, style: Parameters<typeof dateArg>[1]): string =>
   t.text("common.generated.formatted", { value: dateArg(key, style) });
 export const dateLabel = (key: string): string => formatted(key, "weekday-month-day");
@@ -24,7 +25,7 @@ export const weekdayLabel = (key: string, narrow = false): string =>
   formatted(key, narrow ? "weekday-narrow" : "weekday");
 /** 今天 / 明天 / 昨天, or nothing. */
 export const relativeDay = (key: string): string => {
-  const offset = dayOffset(civil(), key);
+  const offset = dayOffset(localDate(), key);
   return offset === 0
     ? t.text("jelly.day.today")
     : offset === 1

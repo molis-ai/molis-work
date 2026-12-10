@@ -52,7 +52,8 @@ export function rolePromptReader(originals: ReadonlyMap<string, string>, session
       const { offset, characters: count } = args;
       if (typeof offset !== "number" || typeof count !== "number" || !Number.isSafeInteger(offset) || offset < 0 || offset > body.length || !Number.isSafeInteger(count) || count < 1 || count > AGENT_TEXT_MATERIAL_CHARS)
         throw new Error("Invalid role instruction page.");
-      if (offset > 0 && /[\uD800-\uDBFF]/u.test(body.charAt(offset - 1)) && /[\uDC00-\uDFFF]/u.test(body.charAt(offset)))
+      // A code point above the BMP starting one unit before the cursor spans the cursor.
+      if (offset > 0 && body.codePointAt(offset - 1)! > 0xffff)
         throw new Error("The offset splits a character.");
       // Page the actual encoded observation. Escaping, Unicode and the model window affect how much fits on a page.
       let characters = count;

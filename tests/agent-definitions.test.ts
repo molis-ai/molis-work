@@ -265,6 +265,10 @@ test("A role instruction that outgrows its model window is readable in full only
     args: { prompt: "editor", offset, characters: 20_000 }, origin: { session },
   } as Parameters<typeof reader.run>[0]) as string) as { text: string; next_offset: number | null };
   await assert.rejects(read("other", 0), /unavailable in this session/u, "another session cannot read this role instruction");
+  const book = body.indexOf("📚");
+  await assert.rejects(read("mine", book + 1), /offset splits a character/u);
+  assert.ok((await read("mine", book)).text.startsWith("📚"));
+  assert.ok((await read("mine", book + "📚".length)).text.startsWith("\n\t"));
   let copy = "", cursor: number | null = 0;
   while (cursor !== null) {
     const page = await read("mine", cursor);

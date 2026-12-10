@@ -207,7 +207,7 @@ test("the person cannot reopen an Inbox entry of an ignored Feed item, but can a
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"]);
     for (const entry of feed.listInboxEntries(DEMO_PROJECT_ID).filter(row => row.subject_id === item.item_id)) {
       for (const status of ["open", "in_progress"] as const) {
-        assert.throws(() => feed.setInboxEntryStatus(DEMO_PROJECT_ID, entry.entry_id, status, entry.revision), /已忽略的 Feed Item/);
+        assert.throws(() => feed.setInboxEntryStatus(DEMO_PROJECT_ID, entry.entry_id, status), /已忽略的 Feed Item/);
       }
     }
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"], "nothing came back");

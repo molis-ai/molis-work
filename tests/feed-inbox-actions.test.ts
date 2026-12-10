@@ -79,7 +79,7 @@ test("RAC-515: admitting opens the item's entry, reopens a closed one, records w
     const again = await admit(item.item_id);
     assert.deepEqual([again.entry_id, again.created], [first.entry_id, false]);
 
-    const closed = feed.setInboxEntryStatus(DEMO_PROJECT_ID, first.entry_id, "done", again.revision);
+    const closed = feed.setInboxEntryStatus(DEMO_PROJECT_ID, first.entry_id, "done");
     const reopened = await admit(item.item_id);
     assert.deepEqual([reopened.entry_id, reopened.status], [first.entry_id, "open"]);
     assert.ok(reopened.revision > closed.revision);

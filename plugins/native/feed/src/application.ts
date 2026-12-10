@@ -144,7 +144,6 @@ export class FeedApplication {
     projectId: string,
     entryId: string,
     status: InboxEntryStatus,
-    expectedRevision?: number,
   ): InboxEntryRecord {
     const entry = this.getInboxEntry(projectId, entryId);
     if (status === "open" || status === "in_progress") {
@@ -156,7 +155,6 @@ export class FeedApplication {
         projectId,
         entryId,
         status as ModuleAttentionStatus,
-        expectedRevision,
       ),
     );
   }

@@ -1,4 +1,4 @@
-import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { setHtmlIfChanged, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { readTodoPages } from "./request.js";
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -53,10 +53,8 @@ function paintOtherEdits(page: TodoPage): void {
   const item = page.state.selected;
   const title = item?.other_title ? [uiText.text("todo.detail.other-title", { title: item.other_title })] : [];
   const notes = item ? liveMarks(page.field("notes").value, item.notes_marks).map((mark) => uiText.text("todo.detail.other-edit", { line: mark.start + 1, text: mark.text.trim() })) : [];
-  for (const [box, lines] of [[page.$("[data-todo-title-other]"), title], [page.$("[data-todo-notes-marks]"), notes]] as const) {
-    const html = lines.map((text) => renderNote({ text })).join("");
-    if (box.innerHTML !== html) box.innerHTML = html;
-  }
+  for (const [box, lines] of [[page.$("[data-todo-title-other]"), title], [page.$("[data-todo-notes-marks]"), notes]] as const)
+    setHtmlIfChanged(box, lines.map((text) => renderNote({ text })).join(""));
 }
 
 /** The open todo: its editor with saving, sources, works, links and history. */

@@ -1,4 +1,5 @@
 import { codeOf, isAbort } from "./dom.js";
+import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { IssuesPage, NamedResult, QuestionResult, ReviewJob } from "./types.js";
 
 const t = globalThis.t;
@@ -43,6 +44,7 @@ export function installReview(page: IssuesPage): void {
       if (isAbort(error) || !active()) return;
       await page.stopReview();
       const code = codeOf(error);
+      if (code === "issues.model_reply_invalid") { page.flag(messageOf(error)); return; }
       const models = Boolean(code && MODEL_DOWN.includes(code));
       page.flag(t.text(models ? "issues.review.model-down" : "issues.review.failed"), models);
       return;

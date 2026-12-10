@@ -17,7 +17,7 @@ pub(super) fn rows(set: &D1Result) -> ApiResult<Vec<Value>> {
     Ok(set.results::<Value>()?)
 }
 
-fn number(url: &Url, name: &str, default: i64) -> ApiResult<i64> {
+pub(super) fn number(url: &Url, name: &str, default: i64) -> ApiResult<i64> {
     let Some((_, value)) = url.query_pairs().find(|(key, _)| key == name) else {
         return Ok(default);
     };

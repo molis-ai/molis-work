@@ -1,4 +1,5 @@
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { clipLabel } from "../../clip-label.js";
 import { escText, escapeAttr } from "./dom.js";
 import { renderBar } from "./bar.js";
 import { cap, childUrl, comparisonSources, fileUrl, hasFile, isEditable, itemById, stageBusy } from "./model.js";
@@ -109,7 +110,7 @@ function syncChrome(page: ShelfPage): void {
   const title = bench.querySelector("[data-shelf-chrome-title]");
   const tag = bench.querySelector("[data-shelf-chrome-tag]");
   if (chrome) chrome.hidden = !(selected || selClip) && bench.dataset.expanded !== "true";
-  if (title) title.textContent = selClip ? selClip.title : (selected ? selected.name : "");
+  if (title) title.textContent = selClip ? clipLabel(selClip) : (selected ? selected.name : "");
   if (!tag) return;
   const group = selected?.group === "result" ? uiText.text("shelf.preview.result") : uiText.text("shelf.preview.material");
   tag.textContent = selClip ? uiText.text("shelf.preview.clipboard") : (selected ? group + " · " + cap(selected.kind) : "");
@@ -199,7 +200,7 @@ export function paintPreview(page: ShelfPage): void {
   syncStage(page);
   if (page.compare && selected?.group === "result") { paintComparison(page, selected); return; }
   if (selClip) {
-    preview.innerHTML = docHtml(uiText.text("shelf.preview.selecting-only-previews"), selClip.title, selClip.body) + '<p class="shelf-clip-foot">' + escText(uiText.text("shelf.preview.previewing-a-saved-clip-add")) + "</p>";
+    preview.innerHTML = docHtml(uiText.text("shelf.preview.selecting-only-previews"), clipLabel(selClip), selClip.body) + '<p class="shelf-clip-foot">' + escText(uiText.text("shelf.preview.previewing-a-saved-clip-add")) + "</p>";
     renderBar(page, "clipboard");
     return;
   }

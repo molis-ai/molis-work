@@ -1,6 +1,6 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
@@ -80,7 +80,7 @@ export interface WorkflowsActionPorts extends WorkflowsStores {
   /** Whether the text model can be used now, and why not in the person's words. */
   textModel(): ActionAvailability;
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
-  complete?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
+  complete?(prompt: InstructedPrompt, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
   /**
    * Tells open pages that a run changed in a call that then failed (`services.ui.invalidate`): a successful command's own
    * `invalidates` already covers its writes, a failed one announces nothing. Absent, nothing is told.

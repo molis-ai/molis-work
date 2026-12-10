@@ -79,9 +79,9 @@ export function attentionOver(sqlite: PluginSqlite, attention: PluginAttentionCl
           .create({ subject_type, subject_id, reason, ...(detail ? { detail } : {}), ...(entry_id ? { entry_id } : {}) });
         return { entry: toRecord(result.entry), created: result.created };
       },
-      setStatus(wanted, entryId, status, expectedRevision) {
+      setStatus(wanted, entryId, status) {
         same(wanted, projectId);
-        return toRecord(attentionEntries(sqlite.joined("改提醒状态"), goalsManifest.attention).setStatus(entryId, status, expectedRevision));
+        return toRecord(attentionEntries(sqlite.joined("改提醒状态"), goalsManifest.attention).setStatus(entryId, status));
       },
     },
   };

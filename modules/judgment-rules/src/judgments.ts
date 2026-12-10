@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ActionSceneBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord, JudgmentSubject } from "@molis-ai/molis-work-contracts/modules/functions";
-import { functionsErrors } from "./keys.js";
 
 /** What a judgment record is written from; the id and time are the store's. */
 export interface RecordJudgmentInput {
@@ -23,7 +22,11 @@ export function getActionSceneBinding(db: DatabaseSync, sceneId: string, project
   return row ? { ...JSON.parse(row.action_binding_json) as ActionSceneBinding, revision: row.binding_revision } : null;
 }
 
-export function setActionSceneBinding(db: DatabaseSync, projectId: string, binding: ActionSceneBinding, expectedRevision?: string | null): ActionSceneBinding {
+/**
+ * Turning a scene's rule on or off is a local save, so the last one wins (Decision 88 / D6): no revision is compared. Whether an effective
+ * rule may be saved incomplete is the rule's own save (#129, `authoring-actions.ts`), not this binding.
+ */
+export function setActionSceneBinding(db: DatabaseSync, projectId: string, binding: ActionSceneBinding): ActionSceneBinding {
   const reference: ActionSceneBinding = { binding_id: binding.binding_id, scene_id: binding.scene_id, scene_version: binding.scene_version,
     project_id: binding.project_id, function: { capability_id: binding.function.capability_id, 
       ...(binding.function.provider_id ? { provider_id: binding.function.provider_id } : {}) },
@@ -31,16 +34,10 @@ export function setActionSceneBinding(db: DatabaseSync, projectId: string, bindi
   const revision = crypto.randomUUID();
   const at = new Date().toISOString();
   const json = JSON.stringify(reference);
-  const written = expectedRevision === undefined ? db.prepare(`INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at)
+  db.prepare(`INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(scene_id, project_id) DO UPDATE SET
     action_binding_json=excluded.action_binding_json, binding_revision=excluded.binding_revision, updated_at=excluded.updated_at`)
-    .run(binding.scene_id, projectId, json, revision, at)
-    : expectedRevision === null ? db.prepare(`INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at)
-      VALUES (?, ?, ?, ?, ?) ON CONFLICT(scene_id, project_id) DO NOTHING`).run(binding.scene_id, projectId, json, revision, at)
-      : db.prepare(`UPDATE function_scene_bindings SET action_binding_json = ?, binding_revision = ?, updated_at = ?
-        WHERE scene_id = ? AND project_id = ? AND binding_revision = ?`)
-        .run(json, revision, at, binding.scene_id, projectId, expectedRevision);
-  if (written.changes !== 1 && written.changes !== 1n) throw functionsErrors.conflict("配置已变化，请刷新后再试");
+    .run(binding.scene_id, projectId, json, revision, at);
   return { ...reference, revision };
 }
 

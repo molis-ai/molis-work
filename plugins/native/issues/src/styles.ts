@@ -39,7 +39,7 @@ export const ISSUES_STYLES = `
 .issues-editor{display:grid;gap:12px}.issues-editor .mw-toggle-group{justify-self:start}
 .issues-editor textarea{min-height:120px}
 .issues-editor .issues-bar{position:sticky;bottom:-60px;padding:8px 0 60px;margin-bottom:-60px;background:var(--paper)}
-.issues-flag{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--amber) 12%,transparent);color:var(--ink);font-size:13px;line-height:1.6}
+.issues-flag{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--amber) 12%,transparent);color:var(--ink);font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .issues-toast{position:absolute;inset-inline:0;margin-inline:auto;bottom:14px;z-index:5;max-width:calc(100% - 24px)}.issues-toast .mw-toast__action:empty{display:none}
 dialog.issues-preview{width:calc(100vw - 32px);max-width:1440px;height:calc(100dvh - 32px);padding:0;overflow:hidden}
 .issues-preview form{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}

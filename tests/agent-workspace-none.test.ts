@@ -57,9 +57,9 @@ test("A2-ROLE Character instructions use the marked slot when reply and role pro
       { ...prompt("Project"), position: "after_character" }, prompt("Role")] };
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
   await f.adapter.start({ ...request, role: { ...role, character_instructions: "Character" } });
-  assert.equal(f.starts[0]!.character.instructions, ["Base", "Role", "Character", "Reply", "Project"].join("\n\n"));
+  assert.equal(f.starts[0]!.character.instructions.map(part => part.body).join("\n\n"), ["Base", "Role", "Character", "Reply", "Project"].join("\n\n"));
   await f.adapter.start({ ...request, role });
-  assert.equal(f.starts[1]!.character.instructions, ["Reply", "Base", "Project", "Role"].join("\n\n"));
+  assert.equal(f.starts[1]!.character.instructions.map(part => part.body).join("\n\n"), ["Reply", "Base", "Project", "Role"].join("\n\n"));
 });
 
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }

@@ -193,7 +193,7 @@ test("model wait permits real edits; generated draft uses selected fixed snapsho
   await started.promise;
   await f.bound.invoke(actions.updateMaterial, { id: material.id,etag:(await f.bound.invoke(actions.read,{id:material.id})).etag, title: "Changed title", body: "Latest evidence" });
   assert.equal((await f.read()).drafts.length, 0);
-  release.resolve("# Finding\nSelected evidence [S1]");
+  release.resolve(JSON.stringify({ title: "Finding", body: "Selected evidence [S1]", cited: ["S1"] }));
   const { draft } = await pending;
   assert.equal(draft.references[0]!.revision, 1); assert.equal(draft.references[0]!.body, "Original evidence");
   assert.equal((await f.bound.invoke(actions.draft, { id: draft.id })).draft.id, draft.id);
@@ -213,12 +213,12 @@ test("domain deleted during generation cannot reappear as a dangling draft class
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence", domain_id: domain.id });
   const pending = f.bound.invoke(actions.synthesize, { material_ids: [material.id] }); const rejected = assert.rejects(pending, { code: "cognia.not_found" });
   await started.promise; await f.bound.invoke(actions.deleteDomain, { id: domain.id });
-  release.resolve("# Finding\nEvidence [S1]"); await rejected;
+  release.resolve(JSON.stringify({ title: "Finding", body: "Evidence [S1]", cited: ["S1"] })); await rejected;
   assert.equal((await f.read()).drafts.length, 0); assert.equal((await f.read()).domains.length, 0);
 });
 
 test("query filters evidence by domain; failure and cancellation never persist a draft, while an answer citing nothing valid is kept (BP cognia AI draft kept)", async t => {
-  let output = "# Good\nEvidence [S1]", calls = 0;
+  let output = JSON.stringify({ title: "Good", body: "Evidence [S1]", cited: ["S1"] }), calls = 0;
   // The model first picks the question's materials from the domain's catalog (cognia.pick), then answers: "calls" counts answers.
   const f = fixture(t, async prompt => {
     assert.doesNotMatch(prompt, /OTHER_DOMAIN/);
@@ -231,8 +231,8 @@ test("query filters evidence by domain; failure and cancellation never persist a
   const queried = await f.bound.invoke(actions.query, { question: "知识导入有什么原则", domain_id: domain.id });
   assert.equal(queried.draft.references.length, 1);
   await assert.rejects(f.bound.invoke(actions.query, { question: "火星冰川" }), /没有找到/); assert.equal(calls, 1);
-  output = "# Wrong\nSomething [S9]"; const kept = await f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id });
-  assert.equal(kept.draft.body, "Something"); assert.equal(kept.draft.uncited, true);
+  output = JSON.stringify({ title: "Wrong", body: "Something [S9]", cited: ["S9"] }); const kept = await f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id });
+  assert.equal(kept.draft.body, "Something [S9]"); assert.equal(kept.draft.uncited, true);
   output = ""; await assert.rejects(f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id }), { code: "cognia.model_invalid" });
   const controller = new AbortController(); controller.abort();
   await assert.rejects(f.service.invoke({ ...f.caller, signal: controller.signal }, actions.query, { question: "知识导入", domain_id: domain.id }), { name: "AbortError" });
@@ -241,8 +241,39 @@ test("query filters evidence by domain; failure and cancellation never persist a
 });
 
 
+test("schema failures keep the complete paid reply in the review draft, including prose around otherwise valid JSON", async t => {
+  const value = { title: "Model title", body: "From the source [S1]", cited: ["S1"] };
+  const replies = [
+    JSON.stringify({ ...value, cited: "S1" }),
+    `  Here is the answer:\n${JSON.stringify(value)}\nEnd of answer.\n`,
+  ];
+  let next = 0;
+  const f = fixture(t, async () => replies[next++]!);
+  const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence" });
+  for (const raw of replies) {
+    const { draft } = await f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
+    assert.equal(draft.title, material.title);
+    assert.equal(draft.body, raw);
+    assert.equal(draft.uncited, true);
+    assert.deepEqual(draft.references, []);
+    assert.equal((await f.bound.invoke(actions.draft, { id: draft.id })).draft.body, raw);
+  }
+});
+
+test("prose around a catalog selection surfaces the full reply and stops before answering", async t => {
+  const raw = 'Here are the sources:\n{"labels":["M1"]}\nAll done.';
+  const f = fixture(t, async (_prompt, options) => {
+    assert.equal(options?.structured?.name, "cognia_pick");
+    return raw;
+  });
+  await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence" });
+  await assert.rejects(f.bound.invoke(actions.query, { question: "What does the source say?" }),
+    (error: Error & { code?: string }) => error.code === "cognia.model_invalid" && error.message.includes(raw));
+  assert.deepEqual((await f.read()).drafts, []);
+});
+
 test("explicit material versions select what the user saw, including deleted current records, and reject ambiguous selections", async t => {
-  const f = fixture(t, async prompt => { assert.match(prompt, /Historical evidence/); assert.doesNotMatch(prompt, /Latest evidence/); return "# Historical answer\nSource at the selected revision [S1]"; });
+  const f = fixture(t, async prompt => { assert.match(prompt, /Historical evidence/); assert.doesNotMatch(prompt, /Latest evidence/); return JSON.stringify({ title: "Historical answer", body: "Source at the selected revision [S1]", cited: ["S1"] }); });
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Historical evidence" });
   await f.bound.invoke(actions.updateMaterial, { id: material.id,etag:(await f.bound.invoke(actions.read,{id:material.id})).etag, title: "Source", body: "Latest evidence" });
   const material_refs = [{ id: material.id, revision: 1 }];

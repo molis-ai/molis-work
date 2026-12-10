@@ -1,3 +1,4 @@
+import { clipLabel } from "../../clip-label.js";
 import { escText, escapeAttr } from "./dom.js";
 import { batch, clockLabel, hasFile, isFailed, tone } from "./model.js";
 import type { Child, Clip, Item, ShelfPage } from "./types.js";
@@ -50,9 +51,9 @@ function childHtml(page: ShelfPage, folder: Item, child: Child): string {
 function clipHtml(page: ShelfPage, clip: Clip): string {
   const kind = clip.kind === "url" ? "url" : "text";
   const on = page.clipSelection.has(clip.clip_id);
-  const current = page.snapshot.current_clip_id === clip.clip_id;
-  return '<li class="shelf-row' + (on ? " is-on" : "") + '" data-shelf-clip="' + escapeAttr(clip.clip_id) + '" data-shelf-kind="' + kind + '" data-shelf-group="clipboard" data-shelf-name="' + escapeAttr(clip.title) + '" role="option" aria-label="' + escapeAttr(clip.title) + '" aria-selected="' + String(on) + '">'
-    + '<span class="shelf-glyph tone-' + tone(kind, "clipboard") + '">' + glyphSvg(kind) + "</span>" + yieldName(clip.title)
+  const current = page.snapshot.current_clip_id === clip.clip_id, label = clipLabel(clip);
+  return '<li class="shelf-row' + (on ? " is-on" : "") + '" data-shelf-clip="' + escapeAttr(clip.clip_id) + '" data-shelf-kind="' + kind + '" data-shelf-group="clipboard" data-shelf-name="' + escapeAttr(label) + '" role="option" aria-label="' + escapeAttr(label) + '" aria-selected="' + String(on) + '">'
+    + '<span class="shelf-glyph tone-' + tone(kind, "clipboard") + '">' + glyphSvg(kind) + "</span>" + yieldName(label)
     + (current ? '<span class="shelf-now" data-shelf-current>' + escText(uiText.text("shelf.rows.current")) + "</span>" : "")
     + '<span class="shelf-ops">' + op("copy", uiText.text("shelf.rows.copy"), "copy") + op("join", uiText.text("shelf.bar.add-to-materials"), "down") + op("delete", uiText.text("shelf.rows.delete-entry"), "trash", "", true) + "</span></li>";
 }
@@ -65,7 +66,7 @@ function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", ent
   const list = directory.querySelector('[data-shelf-list="' + group + '"]');
   if (!list) return;
   const query = (page.search?.value || "").trim().toLowerCase();
-  const visible = entries.filter((entry) => !query || String("name" in entry ? entry.name : entry.title || "").toLowerCase().includes(query));
+  const visible = entries.filter((entry) => !query || String("name" in entry ? entry.name : entry.body).toLowerCase().includes(query));
   if (!visible.length) {
     const empty = group === "clipboard" ? uiText.text("shelf.rows.clipboard-is-empty") : group === "results" ? uiText.text("shelf.rows.no-results-yet") : uiText.text("shelf.rows.no-materials-yet");
     list.innerHTML = '<li class="shelf-empty-line" data-shelf-empty>' + escText(empty) + "</li>";

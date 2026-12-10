@@ -4,7 +4,7 @@
  * `workflows.instances.continue`; nothing here keeps state.
  */
 import type { ActionDefinition, ActionExecutionContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { aiHandoffPrompt, applyFunctionRule, handoffKey, holdInstance, linkReadiness, parseAiHandoff,
+import { aiHandoffPrompt, applyFunctionRule, handoffKey, holdInstance, linkReadiness,
   type WorkflowHandoff, type WorkflowInstance, type WorkflowLink, type WorkflowPayload, type WorkflowVerdict } from "./model.js";
 import type { WorkflowContentPorts, WorkflowsActionPorts, workflowsActions } from "./actions.js";
 import { withPending } from "./continuation.js";
@@ -13,6 +13,16 @@ import type { WorkflowsStore } from "./store.js";
 import { labelOf, readStep, resolveStation, type Pending, type Reach, type RunScope } from "./step-runner.js";
 
 type ContinueInput = (typeof workflowsActions.continue) extends ActionDefinition<infer I, unknown> ? I : never;
+const AI_HANDOFF_OUTPUT = {
+  name: "workflow_handoff",
+  schema: {
+    type: "object",
+    properties: { title: { type: "string" }, body: { type: "string", minLength: 1, pattern: "\\S" } },
+    required: ["title", "body"],
+    additionalProperties: false,
+  },
+};
+
 /** What preparing a handoff needs besides the write: whether the text model is usable, and the model call itself. */
 export interface HandoffScope extends RunScope {
   readonly ports: Pick<WorkflowsActionPorts, "textModel" | "complete">;
@@ -97,8 +107,10 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
     if (!scope.ports.complete) throw workflowsErrors.not_ready("这一段还没接上：还没有可用的文字模型");
     const prompt = aiHandoffPrompt(link, handed, await labelOf(content, current.chain.stations[from]!.plugin), await labelOf(content, current.chain.stations[from + 1]!.plugin));
     caller.signal?.throwIfAborted();
-    const answer = await scope.ports.complete(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect });
-    output = parseAiHandoff(answer.text, handed);
+    const answer = await scope.ports.complete(prompt, { output: AI_HANDOFF_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
+    // Keep a paid reply outside the schema whole so the person can read it in the handoff.
+    const reply = answer.json_invalid ? { title: "", body: answer.text } : answer.value as Pick<WorkflowPayload, "title" | "body">;
+    output = { title: reply.title.trim() || handed.title, body: reply.body, url: handed.url ?? null, source: handed.source ?? null };
     validateModelAnswer = answer.validateResult;
     actor = "ai";
     rule = link.instructions;

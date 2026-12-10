@@ -36,6 +36,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * answers it with its unified permission check (prologue-conversation-board.ts `access`).
    */
   boardPermission: import("./prologue-conversation-board.js").BoardPermission;
+  /** Reads the personal model-stream idle setting when a round starts. */
+  modelIdleMinutes?(): number | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
   memory?: import("./prologue-memory-authority.js").PrologueMemoryOptions;
   /** Host-owned surface; absence keeps all writes unavailable. */
@@ -89,16 +91,16 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
-export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; prepareDispatch?: DispatchGuard };
+export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard };
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 /** The kinds of ending a round's stop check holds once each. */
 export type HeldKind = "memory" | "button" | "saved" | "announce";
 
-// This resource combines base/role/Character/project instructions, selected
-// methods and recovery context. The SDK default is for one instruction file;
-// it must not silently cut a valid 20,000-character Character instruction.
+// SDK inline instruction budget. Personal role prompts that would overflow it are exposed as on-demand materials.
 export const MAX_COMPOSED_INSTRUCTION_CHARS = 64_000;
+// Physical byte budget for one SDK tool observation, including any JSON envelope.
+export const TOOL_OBSERVATION_BYTES = 64 * 1024;
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
 export interface RoundState {

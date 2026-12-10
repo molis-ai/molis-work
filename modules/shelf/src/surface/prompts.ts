@@ -15,7 +15,7 @@ const recipePromptVersions: Readonly<Record<string, number>> = {
   "shelf.extract-structure.points": 2,
   "shelf.extract-structure.todos": 2,
   "shelf.extract-structure.quotes": 2,
-  "shelf.extract-structure.json": 2,
+  "shelf.extract-structure.json": 3,
   "shelf.translate.zh": 2,
   "shelf.translate.en": 2,
   "shelf.translate.ja": 2,

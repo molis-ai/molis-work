@@ -11,6 +11,7 @@ import type {
 } from "../contract.js";
 import { icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SHELF_GLYPH, glyphForKind, toneForKind } from "./glyphs.js";
+import { clipLabel } from "../clip-label.js";
 
 export const SHELF_UI_CONTRIBUTION_ID = "io.molis.work.native.shelf.ui.v1";
 
@@ -203,10 +204,10 @@ export function renderRow(item: ShelfItemRecord, selected: boolean, p: ShelfUiPr
 
 function renderClip(clip: ShelfClipboardRecord, current: boolean, selected: boolean, p: ShelfUiPrimitives): string {
   const kind: ShelfItemKind = clip.kind === "url" ? "url" : "text";
-  const tone = toneForKind(kind, "clipboard");
-  return `<li class="shelf-row${selected ? " is-on" : ""}" data-shelf-clip="${p.escape(clip.clip_id)}" data-shelf-kind="${kind}" data-shelf-group="clipboard" data-shelf-name="${p.escape(clip.title)}" role="option" aria-label="${p.escape(clip.title)}" aria-selected="${selected ? "true" : "false"}">
+  const tone = toneForKind(kind, "clipboard"), label = clipLabel(clip);
+  return `<li class="shelf-row${selected ? " is-on" : ""}" data-shelf-clip="${p.escape(clip.clip_id)}" data-shelf-kind="${kind}" data-shelf-group="clipboard" data-shelf-name="${p.escape(label)}" role="option" aria-label="${p.escape(label)}" aria-selected="${selected ? "true" : "false"}">
     <span class="shelf-glyph tone-${tone}">${glyphForKind(kind)}</span>
-    ${renderShelfName(clip.title, p.escape)}
+    ${renderShelfName(label, p.escape)}
     ${current ? `<span class="shelf-now" data-shelf-current>${uiText("shelf.rows.current")}</span>` : ""}
     <span class="shelf-ops">
       <span class="shelf-op" role="button" tabindex="0" data-shelf-row-action="copy" aria-label="${uiText("shelf.rows.copy")}">${SHELF_GLYPH.copy}</span>

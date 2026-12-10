@@ -670,9 +670,9 @@ test("RAC-180 113 P 0b PW-6 reading a session, its rounds, reviews and subtasks,
 /*
  * R8 waitRun (RAC-181, coordinator 10-23): following a round is a concurrent, plugin-only query on the caller's own session. A wait
  * that reaches its time answers the round as it is, a success that leaves no row in the call log; only a caller that cancels its own
- * wait leaves the code-only row every cancelled call leaves. Each installation holds at most 8 waits at a time.
+ * wait leaves the code-only row every cancelled call leaves. No count is set on one installation's waits at once.
  */
-test("RAC-181 113 P 0b PW-6 following a round is a concurrent plugin-only query on the caller's own session, held to 8 waits per installation", async t => {
+test("RAC-181 113 P 0b PW-6 following a round is a concurrent plugin-only query on the caller's own session, with no count on waits per installation", async t => {
   const definition = agent.waitRun as ActionDefinition;
   assert.deepEqual([definition.operation, definition.action.scope, definition.action.audiences, definition.action.permissions, definition.action.scheduling, definition.action.execution],
     ["query", "project", ["plugin"], [], "concurrent", { timeout_ms: 30_000 }]);
@@ -702,18 +702,14 @@ test("RAC-181 113 P 0b PW-6 following a round is a concurrent plugin-only query 
   assert.equal(observers.size, 0, "the cancelled wait let go of the round");
   assert.deepEqual(rows().map(row => [row.ok, row.code, row.message]), [[false, "actions.cancelled", undefined]], "only the cancelled wait left a row, with its code alone");
 
-  // Eight waits at a time per installation; the ninth is refused before it follows anything, and a place given back is taken again.
-  const held = Array.from({ length: 8 }, () => new AbortController()), open = held.map(control => waitFor(first.version, 25_000, control.signal).catch(() => undefined));
+  // The platform sets no count on one installation's waits at once (decision 88 D8): each follows the round until it ends.
+  const held = Array.from({ length: 12 }, () => new AbortController()), open = held.map(control => waitFor(first.version, 25_000, control.signal).catch(() => undefined));
   await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(observers.size, 8);
-  const followed = seen.filter(([name]) => name === "observe").length;
-  await assert.rejects(waitFor(first.version, 25_000), { code: "agent.wait_limit_reached" });
-  assert.equal(seen.filter(([name]) => name === "observe").length, followed, "the refused wait followed nothing");
-  held[0]!.abort(); await open[0];
-  assert.equal((await waitFor(null, 0)).view.phase, "running", "a place given back is taken again");
+  assert.equal(observers.size, held.length, "every wait follows the round");
+  assert.equal((await waitFor(null, 0)).view.phase, "running", "another wait alongside them is answered too");
   for (const control of held) control.abort();
   await Promise.all(open);
-  assert.equal(observers.size, 0);
+  assert.equal(observers.size, 0, "each cancelled wait let go of the round");
 
   const before = seen.length;
   // Another plugin's session, another project's, another install's, another person's: refused as unknown, and nothing is followed.

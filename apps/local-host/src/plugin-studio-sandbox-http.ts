@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { renderStudioSandboxPreviewSrcdoc } from "@molis-ai/molis-work-plugin-studio";
 import { NO_FAVICON_LINK, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codeClientRequest } from "./project-plugin-http.js";
@@ -24,9 +25,14 @@ import { currentLocale, htmlLang } from "./web-locale.js";
  * - Resetting the sandbox or deleting the draft immediately invalidates `instance_id`, turning all three routes into 404 (C-09).
  */
 
-const CLIENT_ROUTE = /^\/studio-sandbox\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/client\.mjs$/u;
-const PAGE_ROUTE = /^\/studio-sandbox\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/u;
-const INVOKE_ROUTE = /^\/api\/plugin-studio\/sandbox-preview\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/invoke$/u;
+const CLIENT_ROUTE = /^\/studio-sandbox\/([^/]+)\/client\.mjs$/u;
+const PAGE_ROUTE = /^\/studio-sandbox\/([^/]+)$/u;
+const INVOKE_ROUTE = /^\/api\/plugin-studio\/sandbox-preview\/([^/]+)\/invoke$/u;
+/** A route of one draft: its build's UUID in the path, or not this route at all. */
+const draftRoute = (route: RegExp, pathname: string): RegExpExecArray | null => {
+  const match = route.exec(pathname);
+  return match && isUuid(match[1]) ? match : null;
+};
 
 const safeJson = (value: unknown): string =>
   JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
@@ -45,7 +51,7 @@ export async function handlePluginStudioSandboxPreviewHttp(
   origin: string,
   pageSessionToken?: string,
 ): Promise<boolean> {
-  const clientMatch = CLIENT_ROUTE.exec(url.pathname);
+  const clientMatch = draftRoute(CLIENT_ROUTE, url.pathname);
   if (clientMatch) {
     if (request.method !== "GET") return sendNotFound(response, true);
     // Checked BEFORE probing sandbox state so non-frame callers cannot learn whether a draft is running (C-01).
@@ -69,7 +75,7 @@ export async function handlePluginStudioSandboxPreviewHttp(
     return true;
   }
 
-  const pageMatch = PAGE_ROUTE.exec(url.pathname);
+  const pageMatch = draftRoute(PAGE_ROUTE, url.pathname);
   if (pageMatch) {
     if (request.method !== "GET" || !homeDirectory) return sendNotFound(response);
     const buildUuid = pageMatch[1]!;
@@ -131,7 +137,7 @@ export async function handlePluginStudioSandboxPreviewHttp(
     return true;
   }
 
-  const invokeMatch = INVOKE_ROUTE.exec(url.pathname);
+  const invokeMatch = draftRoute(INVOKE_ROUTE, url.pathname);
   if (invokeMatch) {
     if (request.method !== "POST" || !homeDirectory) return sendNotFound(response);
     const buildUuid = invokeMatch[1]!;

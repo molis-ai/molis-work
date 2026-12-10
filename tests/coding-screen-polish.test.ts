@@ -115,6 +115,11 @@ test("决定 90：「只说没做」跟着宿主的结论走，不看回复开�
   assert.match(promised, /data-coding-nudge="r-said"/, "宿主判定只说没做，就给「让它接着做」，不管它用什么语言说");
   const answered = footer({ ...base, turns: [{ kind: "assistant", text: "我先说结论：这里不需要改。" }] } as FooterRun);
   assert.doesNotMatch(answered, /data-coding-nudge/, "回复以「我先」开头不等于没做事");
+  // A plain stop's reason restates the title whatever its words; the category says so, not the text.
+  const stopped = footer({ ...base, phase: "stopped", stop_category: "stopped", stop_reason: "Stopped by the person" } as FooterRun);
+  assert.doesNotMatch(stopped, /coding-run-reason/);
+  const failed = footer({ ...base, phase: "failed", stop_category: "model-error", stop_reason: "已停止" } as FooterRun);
+  assert.match(failed, /coding-run-reason/, "a failure's reason shows even when its words look like a stop");
 });
 
 test("POLISH-26 「开始前已红」是普通说明，用灰色徽标；要重跑的核对摊开不折叠", () => {
@@ -230,4 +235,11 @@ test("POLISH-24 方案乙：coding.changesets.read 可以只要行数（stats）
   assert.equal((asked as { stats?: unknown }).stats, true, "页面路由带上 stats");
   assert.deepEqual(read.toRequest(asked).query, { stats: "1" }, "动作调用把它带回路由");
   assert.deepEqual(read.toRequest(read.toInput(request({}))).query, {}, "不传时和原来一样读全量");
+});
+
+test("sweep-20 回合结束卡的事实行按 HTML 转义：中文原样，标记字符被转义，不变成百分号编码", () => {
+  const command = { call_id: "c-zh", name: "run-command", target: "运行 <测试> & 构建", state: "completed", output: "exit 0\n通过" };
+  const html = footer({ ...edited, ref: { run_id: "r-zh" }, activity: [command] } as FooterRun);
+  assert.match(html, /运行 &lt;测试&gt; &amp; 构建/, "命令原文里的中文照写，< > & 被转义");
+  assert.doesNotMatch(html, /%u[0-9A-F]{4}|运行 <测试>/u, "既不是 escape() 的百分号编码，也没有未转义的标记");
 });

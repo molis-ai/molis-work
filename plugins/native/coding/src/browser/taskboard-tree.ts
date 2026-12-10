@@ -156,7 +156,7 @@ function canChange({ data }: TreeInput, span: readonly number[], board: Board | 
 
 /** One round that ran a plan or dispatched subagents; null when it did neither. */
 function roundRow(input: TreeInput, index: number, entry: PlanEntry | undefined, span: readonly number[]): BoardRow | null {
-  const { data, translate: readText, ports } = input, runs = data.runs || [], plans = data.taskboard_plans || [], run = runs[index]!, id = run.ref.run_id;
+  const { data, translate: readText } = input, runs = data.runs || [], plans = data.taskboard_plans || [], run = runs[index]!, id = run.ref.run_id;
   const here = span.map(at => (data.subagents || []).find(item => item.run_id === runs[at]!.ref.run_id)).filter((item): item is BoardSubagents => Boolean(item));
   const group = here.find(item => item.error), children = here.flatMap(item => item.children.map(child => ({ child, run_id: item.run_id })));
   if (!entry && !children.length && !plans.some(item => item.run_id === id)) return null;
@@ -168,7 +168,7 @@ function roundRow(input: TreeInput, index: number, entry: PlanEntry | undefined,
   // Parent containers, skipped steps and scope-removed steps leave the leaf count altogether.
   const activeLeaves = activeLeafSteps(nodes);
   const doneSteps = activeLeaves.filter(settled).length, counted = activeLeaves.length;
-  const asked = ports.ownTask(run.turns?.find(turn => turn.kind === "user" && !turn.steer)?.text || "");
+  const asked = run.round?.request ?? run.turns?.find(turn => turn.kind === "user" && !turn.steer)?.text ?? "";
   const name = entry?.plan?.content.title || clip(firstLine(run.task ?? asked), 90) || uiText.text("coding.turn.number", { number: index + 1 });
   const first = runs[span[0]!]!, turns = span.map(at => "#" + (at + 1));
   const weighted = board?.progress_summary;

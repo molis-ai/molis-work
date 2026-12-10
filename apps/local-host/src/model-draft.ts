@@ -3,6 +3,7 @@ import type { AgentDraftTextRequest, AgentDraftTextResult } from "@molis-ai/moli
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveConfiguredHome } from "./product-home.js";
 import { reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
@@ -37,7 +38,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     const generate = hostTextGeneration({ ...options, ...(input.model_selection ? { selection: input.model_selection } : {}) });
     if (!generate) throw new ActionError("actions.connection_required", "没有可用文字模型，请检查模型设置后重试");
     const fenced = fencedMaterials(input.material, "DRAFT_" + randomUUID().replaceAll("-", ""));
-    const formatTask = DRAFT_TASK_LINE[locale.split("-")[0]!] ?? DRAFT_TASK_LINE.zh!;
+    const formatTask = DRAFT_TASK_LINE[matchLocale(locale, Object.keys(DRAFT_TASK_LINE), "zh")]!;
     const promptText = `${formatTask(input.purpose)}\n${fenced}`;
     const result = await generate(promptText,
       { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress, system });

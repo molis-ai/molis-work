@@ -195,7 +195,13 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     const html = await pageRes.text();
     assert.match(html, /sandbox="allow-scripts allow-forms"/u);
     assert.doesNotMatch(html, /allow-same-origin/u, "C-10: preview iframe must never grant allow-same-origin");
-    assert.match(html, /connect-src (?:&#0?39;|')none(?:&#0?39;|')/u, "C-10: preview srcdoc blocks direct fetch");
+    // The policy sits in the srcdoc's own CSP, escaped once for the meta attribute and once more for the srcdoc attribute.
+    const unescapeHtml = (text: string) => text.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/giu,
+      (_, dec?: string, hex?: string, name?: string) => dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16))
+        : ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" } as Record<string, string>)[name!.toLowerCase()]!);
+    const srcdoc = unescapeHtml(/srcdoc="([^"]*)"/u.exec(html)?.[1] ?? "");
+    const csp = unescapeHtml(/http-equiv="Content-Security-Policy" content="([^"]*)"/u.exec(srcdoc)?.[1] ?? "");
+    assert.match(csp, /(?:^|;)\s*connect-src 'none'\s*(?:;|$)/u, "C-10: preview srcdoc blocks direct fetch");
 
     // C-11: invoke endpoint routes exclusively to sandbox instance.
     const invokePath = `/api/plugin-studio/sandbox-preview/${draft.build_uuid}/invoke?i=${encodeURIComponent(preview.instance_id)}&k=${new URL(origin + preview.preview_url).searchParams.get("k")}`;

@@ -1,4 +1,5 @@
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
@@ -7,8 +8,6 @@ export interface AssistantTextPorts {
   tokens(text: string, language: string): Array<[string | null, string]>;
 }
 
-/** Model words, code, titles and attributes are text even though the Host draws their surrounding structure. */
-export const assistantEscape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const LANGUAGE_NAME: Record<string, string> = { ts: "TypeScript", js: "JavaScript", json: "JSON", py: "Python", sh: "Shell", yaml: "YAML", html: "HTML", css: "CSS", go: "Go", rust: "Rust",
   java: "Java", c: "C", sql: "SQL", diff: "Diff", markdown: "Markdown" };
 
@@ -39,11 +38,11 @@ export function assistantCodeHtml(code: string, hint: string, ports: AssistantTe
   const pieces = language && text.length <= 400000 ? ports.tokens(text, language) : null, paint = pieces && text.length > 16000 && !/\r(?!\n)/u.test(text) ? assistantPaintMap(pieces) : "";
   // HTML parsing normalizes literal CRs, including in attributes. Character references keep the source line endings; in the
   // body a lone CR also needs a <br>, because a browser draws that character as a space (the same rule as Coding and /rich-text).
-  const cr = (value: string) => assistantEscape(value).replace(/\r(?!\n)/g, "&#13;<br>").replace(/\r/g, "&#13;");
-  const source = assistantEscape(text).replace(/\r/g, "&#13;");
-  const body = pieces && !paint ? pieces.map(([kind, value]) => kind ? `<span class="tok-${assistantEscape(kind)}">${cr(value)}</span>` : cr(value)).join("") : cr(text);
-  const count = (key: string) => assistantEscape(ports.say(key, { n: lines }));
-  const html = `<figure class="assistant-code" data-lines="${lines}"${lines > 18 ? " data-folded" : ""} data-code="${source}"${paint ? ` data-paint="${assistantEscape(paint)}"` : ""}><figcaption class="assistant-code-head"><span class="assistant-code-lang">${assistantEscape(LANGUAGE_NAME[language] || hint || ports.say("workbench.assistant-code-grow.code"))}</span><span class="assistant-code-lines">${count("workbench.assistant-code-grow.lines")}</span><button class="assistant-code-copy" type="button">${assistantEscape(ports.say("common.control.copy"))}</button></figcaption><pre><code${original ? ' translate="no"' : ""}>${body}${text.endsWith("\n") ? "<br>" : ""}</code></pre>${lines > 18 ? `<button class="assistant-code-more" type="button">${count("workbench.assistant-code-grow.show-all-n-n")}</button>` : ""}</figure>`;
+  const cr = (value: string) => escapeHtml(value).replace(/\r(?!\n)/g, "&#13;<br>").replace(/\r/g, "&#13;");
+  const source = escapeHtml(text).replace(/\r/g, "&#13;");
+  const body = pieces && !paint ? pieces.map(([kind, value]) => kind ? `<span class="tok-${escapeHtml(kind)}">${cr(value)}</span>` : cr(value)).join("") : cr(text);
+  const count = (key: string) => escapeHtml(ports.say(key, { n: lines }));
+  const html = `<figure class="assistant-code" data-lines="${lines}"${lines > 18 ? " data-folded" : ""} data-code="${source}"${paint ? ` data-paint="${escapeHtml(paint)}"` : ""}><figcaption class="assistant-code-head"><span class="assistant-code-lang">${escapeHtml(LANGUAGE_NAME[language] || hint || ports.say("workbench.assistant-code-grow.code"))}</span><span class="assistant-code-lines">${count("workbench.assistant-code-grow.lines")}</span><button class="assistant-code-copy" type="button">${escapeHtml(ports.say("common.control.copy"))}</button></figcaption><pre><code${original ? ' translate="no"' : ""}>${body}${text.endsWith("\n") ? "<br>" : ""}</code></pre>${lines > 18 ? `<button class="assistant-code-more" type="button">${count("workbench.assistant-code-grow.show-all-n-n")}</button>` : ""}</figure>`;
   return original ? html.replaceAll("\r", "&#13;") : html;
 }
 
@@ -51,25 +50,25 @@ const BT = String.fromCharCode(96);
 const INLINE = [BT + "[^" + BT + "]+" + BT, "\\*\\*[^*]+\\*\\*", "__[^_]+__", "~~[^~]+~~", "\\*[^*\\s][^*]*\\*", "(?<![\\w])_[^_\\s][^_]*_(?![\\w])",
   "\\[[^\\]]+\\]\\([^)\\s]+\\)", "https?://[^\\s<>「」（）()，。；、]+", "「[^」]{1,80}」"].join("|");
 const link = (label: string, href: string): string => /^(https?:\/\/|mailto:)/i.test(href)
-  ? `<a class="assistant-link" href="${assistantEscape(href)}" target="_blank" rel="noopener noreferrer">${assistantEscape(label)}</a>` : assistantEscape(label);
+  ? `<a class="assistant-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>` : escapeHtml(label);
 
 export function assistantInlineHtml(text: string, ports: AssistantTextPorts): string {
   let html = "", last = 0;
   for (const match of text.matchAll(new RegExp(INLINE, "g"))) {
-    html += assistantEscape(text.slice(last, match.index));
+    html += escapeHtml(text.slice(last, match.index));
     const token = match[0], inside = (tag: string, edge: number) => `<${tag}>${assistantInlineHtml(token.slice(edge, -edge), ports)}</${tag}>`;
-    if (token.startsWith(BT)) html += `<code>${assistantEscape(token.slice(1, -1))}</code>`;
+    if (token.startsWith(BT)) html += `<code>${escapeHtml(token.slice(1, -1))}</code>`;
     else if (token.startsWith("**") || token.startsWith("__")) html += inside("strong", 2);
     else if (token.startsWith("~~")) html += inside("s", 2);
     else if (token.startsWith("[")) { const at = token.indexOf("]("); html += link(token.slice(1, at), token.slice(at + 2, -1)); }
     else if (/^https?:/i.test(token)) html += link(token, token);
     else if (token.startsWith("「")) {
       const name = token.slice(1, -1), index = ports.objects.findIndex(one => one.title === name && one.open);
-      html += index < 0 ? assistantEscape(token) : `<button class="assistant-inline-object" type="button" data-assistant-object="${index}" aria-label="${assistantEscape(ports.say("workbench.assistant-notice.open-named", { title: name }))}">${assistantEscape(name)}</button>`;
+      html += index < 0 ? escapeHtml(token) : `<button class="assistant-inline-object" type="button" data-assistant-object="${index}" aria-label="${escapeHtml(ports.say("workbench.assistant-notice.open-named", { title: name }))}">${escapeHtml(name)}</button>`;
     } else html += inside("em", 1);
     last = match.index + token.length;
   }
-  return html + assistantEscape(text.slice(last));
+  return html + escapeHtml(text.slice(last));
 }
 
 export const ASSISTANT_LIST_ITEM = /^(\s*)([-*+•]|\d+[.)])\s+(.*)$/;

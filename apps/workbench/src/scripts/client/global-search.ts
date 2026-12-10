@@ -1,3 +1,4 @@
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * Workbench-owned search palette. Content comes from the system search (`search.query` through `/api/search/*`), so it
  * covers plugins and objects that were never opened; each plugin still owns how its object opens. Tools and quick actions
@@ -39,9 +40,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
   const scopeBar = document.querySelector("[data-global-search-scopes]");
   const statusLine = document.querySelector("[data-global-search-status]");
   if (!dialog || !form || !input || !results) return null;
-  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[char]));
+  const escapeHtml = ${escapeHtml};
   const inTerminal = (target) => Boolean(target?.closest?.(".xterm"));
   const PLATFORM_SEARCH_ROWS = ${JSON.stringify(platformSearchRows().map(([plugin]) => plugin))};
   let RECORD_ROWS = [], RECORD_VIEWS = {};

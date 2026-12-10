@@ -1,5 +1,6 @@
 import { withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 
 /** Where one part of a material, or the summary, went: the `documents` taker's object and where it opens (contract-design §2.5). */
@@ -155,9 +156,8 @@ export interface ContextJourney {
   /** Bytes of the chosen materials read so far and in all; a source read at the start (mail, pasted text) adds its own when read. */
   reading_bytes?: { done: number; total: number };
 }
-const CONTEXT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 export function contextJourneyId(value: unknown): string {
-  if (typeof value !== "string" || !CONTEXT_ID.test(value)) throw new Error("整理标识无效，请重新开始");
+  if (!isUuid(value)) throw new Error("整理标识无效，请重新开始");
   return value;
 }
 /** The context onboarding journeys' table in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. */

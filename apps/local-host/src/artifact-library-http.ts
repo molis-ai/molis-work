@@ -1,4 +1,4 @@
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -53,12 +53,9 @@ export interface ArtifactHttpContext {
   readonly pageCsp: string;
 }
 
-function escape(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
 
 /** The platform's own pages and answers use the Workbench's current dictionary. */
-const primitives = { escape, text: (value: string) => escape(uiText.text(value)), formatDate: (value: string) => format.date(value, "datetime-with-seconds") };
+const primitives = { escape: escapeHtml, text: (value: string) => escapeHtml(uiText.text(value)), formatDate: (value: string) => format.date(value, "datetime-with-seconds") };
 
 function continuersFor(version: ArtifactVersionRecord | null, projectId: string) {
   if (!version || version.availability !== "available" || version.lifecycle_state === "archived") return [];
@@ -342,7 +339,7 @@ export function createLocalArtifactHttp() {
         }
         const answer = await readReferenceSources(context.actions, reference, source);
         response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff" });
-        response.end(`<div data-artifact-reference-response lang="${escape(currentLocale())}">${artifactWorkbench.referenceSources(answer, primitives)}</div>`);
+        response.end(`<div data-artifact-reference-response lang="${escapeHtml(currentLocale())}">${artifactWorkbench.referenceSources(answer, primitives)}</div>`);
         return true;
       }
       const words = await context.readArtifactDisplay(selected ? [...view.versions, selected] : view.versions);

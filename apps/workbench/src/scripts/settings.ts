@@ -1,3 +1,4 @@
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SKILL_SETTINGS_CLIENT_SCRIPT } from "../settings-skills.js";
 import { KIT_SETTINGS_LOADER_SCRIPT } from "../settings-kit.js";
 import { CHARACTERS_SETTINGS_LOADER_SCRIPT } from "../characters/client-asset.js";
@@ -112,15 +113,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
         applyButton.textContent = globalThis.t.text("workbench.settings.confirm-again");
       }
     });
-    function escapeText(value) {
-      return String(value == null ? "" : value).replace(/[&<>"']/g, (character) => {
-        if (character === "&") return "&amp;";
-        if (character === "<") return "&lt;";
-        if (character === ">") return "&gt;";
-        if (character === '"') return "&quot;";
-        return "&#039;";
-      });
-    }
+    const escapeText = ${escapeHtml};
   })();
 `;
 

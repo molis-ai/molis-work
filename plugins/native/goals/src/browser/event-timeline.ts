@@ -1,4 +1,5 @@
 /** The timeline of a Goal's event document: the rows a later page of records adds. */
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { relationWordKey } from "../relation-words.js";
 
 /** One record of the timeline, as `/event-timeline` lists it. */
@@ -60,7 +61,6 @@ const RELATION_TYPES = new Set([
   "replaces", "corrects", "invalidates", "migrates_from",
 ]);
 
-export const escapeText = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /** Hides a row the lane filter leaves out. */
 export const applyLaneFilter = (node: HTMLElement, filter: string) => {
@@ -111,7 +111,7 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     const status = item.type_key === "decision_requested"
       ? pending.has(item.event_id || "") ? globalThis.t.text("goals.event-document-client.needs-decision") : globalThis.t.text("goals.event-document-client.handled")
       : item.status_key && Object.hasOwn(HISTORY_STATUS_KEYS, item.status_key) ? globalThis.t.text(HISTORY_STATUS_KEYS[item.status_key]!) : item.status_label;
-    button.innerHTML = "<time></time><span class=timeline-dot aria-hidden=true><span class=timeline-mark>" + markOf(item) + "</span></span><span class=timeline-copy><strong>" + escapeText(title) + "</strong><small><b class=timeline-type>" + escapeText(typeLabel) + "</b> <span class=timeline-actor>" + escapeText(item.actor_id || "") + "</span></small>" + (status ? "<em class=history-state>" + escapeText(status) + "</em>" : "") + "</span>";
+    button.innerHTML = "<time></time><span class=timeline-dot aria-hidden=true><span class=timeline-mark>" + markOf(item) + "</span></span><span class=timeline-copy><strong>" + escapeHtml(title) + "</strong><small><b class=timeline-type>" + escapeHtml(typeLabel) + "</b> <span class=timeline-actor>" + escapeHtml(item.actor_id || "") + "</span></small>" + (status ? "<em class=history-state>" + escapeHtml(status) + "</em>" : "") + "</span>";
     const stamp = button.querySelector("time");
     if (stamp) {
       stamp.dateTime = received;
@@ -130,14 +130,14 @@ export interface EventState {
 
 /** The lines a version conflict shows: the current expected result and the two versions it is measured against. */
 export const conflictLines = (state: EventState) =>
-  "<p>" + escapeText(globalThis.t.text("goals.event-document-client.current-expected-result")) + globalThis.t.text("common.punctuation.label-separator") + escapeText(state.agreement?.outcome || globalThis.t.text("goals.event-document-client.not-filled")) + "</p>"
-  + "<p>" + escapeText(globalThis.t.text("goals.event-document-client.agreement-version")) + " " + escapeText(state.agreement?.version ?? "") + " · " + escapeText(globalThis.t.text("goals.event-document-client.configuration-version")) + " " + escapeText(state.config?.version ?? "") + "</p>";
+  "<p>" + escapeHtml(globalThis.t.text("goals.event-document-client.current-expected-result")) + globalThis.t.text("common.punctuation.label-separator") + escapeHtml(state.agreement?.outcome || globalThis.t.text("goals.event-document-client.not-filled")) + "</p>"
+  + "<p>" + escapeHtml(globalThis.t.text("goals.event-document-client.agreement-version")) + " " + escapeHtml(state.agreement?.version ?? "") + " · " + escapeHtml(globalThis.t.text("goals.event-document-client.configuration-version")) + " " + escapeHtml(state.config?.version ?? "") + "</p>";
 
 /** A new row of a record template's field list. */
 export const typeFieldRow = () => {
   const wrap = document.createElement("div");
   wrap.className = "type-field-row";
   const id = "field-" + (globalThis.crypto?.randomUUID?.().slice(0, 8) || String(Date.now()));
-  wrap.innerHTML = '<input type="hidden" name="field_id" value="' + id + '"><label><span>' + escapeText(globalThis.t.text("goals.event-document-client.field-name")) + '</span><input name="field_name" required></label><label><span>' + escapeText(globalThis.t.text("goals.event-document-client.description")) + '</span><input name="field_purpose" required value="' + escapeText(globalThis.t.text("goals.event-document-client.record-original-text")) + '"></label><div class="type-field-tools"><label><span>' + escapeText(globalThis.t.text("goals.event-document-client.content-form")) + '</span><select name="field_format"><option value="text">' + escapeText(globalThis.t.text("goals.event-document-client.short-text")) + '</option><option value="longtext" selected>' + escapeText(globalThis.t.text("goals.event-document-client.long-text")) + '</option></select></label><label class="check-row"><input type="checkbox" name="field_required" checked><span>' + escapeText(globalThis.t.text("goals.event-document-client.required")) + '</span></label><button type="button" class="mw-btn mw-btn--link" data-remove-type-field>' + escapeText(globalThis.t.text("goals.event-document-client.remove")) + "</button></div>";
+  wrap.innerHTML = '<input type="hidden" name="field_id" value="' + id + '"><label><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.field-name")) + '</span><input name="field_name" required></label><label><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.description")) + '</span><input name="field_purpose" required value="' + escapeHtml(globalThis.t.text("goals.event-document-client.record-original-text")) + '"></label><div class="type-field-tools"><label><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.content-form")) + '</span><select name="field_format"><option value="text">' + escapeHtml(globalThis.t.text("goals.event-document-client.short-text")) + '</option><option value="longtext" selected>' + escapeHtml(globalThis.t.text("goals.event-document-client.long-text")) + '</option></select></label><label class="check-row"><input type="checkbox" name="field_required" checked><span>' + escapeHtml(globalThis.t.text("goals.event-document-client.required")) + '</span></label><button type="button" class="mw-btn mw-btn--link" data-remove-type-field>' + escapeHtml(globalThis.t.text("goals.event-document-client.remove")) + "</button></div>";
   return wrap;
 };

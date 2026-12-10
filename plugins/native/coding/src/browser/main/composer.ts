@@ -171,7 +171,7 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
     // A parallel round goes on with the directories it was given; the saved split is what those subtasks used.
     const selection = currentSelection(page, id);
     if (intent === "parallel") selection.writer_assignments = structuredClone(s.configurations.get(id)?.writer_assignments || []);
-    await startRound(page, id, next.task, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from } : {}), ...(reask ? { reask } : {}) });
+    await startRound(page, id, next.task, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...(reask ? { reask } : {}) });
     if (!reask) status(page, uiText.text("coding.run.continued"));
     s.follow.resume();
     await refreshState(page);

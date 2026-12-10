@@ -1,10 +1,11 @@
 import type { UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "./decision-actions.js";
 import { elementOf, failureOf, messageOf } from "./dom.js";
 import { eventDeliverables } from "./event-deliverables.js";
 import { buildPayload, fieldError, formPath, syncConcernForm, typeFields } from "./event-forms.js";
-import { appendTimelineItems, applyLaneFilter, conflictLines, escapeText, type EventState, type TimelineItem, typeFieldRow } from "./event-timeline.js";
+import { appendTimelineItems, applyLaneFilter, conflictLines, type EventState, type TimelineItem, typeFieldRow } from "./event-timeline.js";
 import type { Route } from "./types.js";
 
 /** Where a reader of the event document was, so a re-read of the document opens it in the same place. */
@@ -187,8 +188,8 @@ export function eventDocumentClient(host: EventDocumentHost) {
   const readBreak = (status: HTMLElement | null, error: unknown) => {
     if (!status) return;
     status.hidden = false;
-    status.innerHTML = escapeText((messageOf(error) || globalThis.t.text("goals.event-document-client.read-disconnected")) + " · " + globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record"))
-      + '<button type="button" class="mw-btn mw-btn--secondary" data-retry-read>' + escapeText(globalThis.t.text("goals.event-document-client.retry-reading")) + "</button>";
+    status.innerHTML = escapeHtml((messageOf(error) || globalThis.t.text("goals.event-document-client.read-disconnected")) + " · " + globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record"))
+      + '<button type="button" class="mw-btn mw-btn--secondary" data-retry-read>' + escapeHtml(globalThis.t.text("goals.event-document-client.retry-reading")) + "</button>";
   };
   /** Reads the document again; a read that could not happen is an error, one a newer read took over is not. */
   const reread = async (goal: string, restore: EventRestore) => {
@@ -258,7 +259,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     showDetail(true);
     hidePanels();
     if (!itemId) return;
-    renderEventHtml("<p class=\"no-results\">" + escapeText(globalThis.t.text("goals.event-document-client.loading-original-text")) + "</p>");
+    renderEventHtml("<p class=\"no-results\">" + escapeHtml(globalThis.t.text("goals.event-document-client.loading-original-text")) + "</p>");
     const stale = () => requestId !== selectedRequest || goalId() !== currentGoal || reading.goal !== currentGoal || (!explicit && Boolean(reading.form || reading.reader));
     try {
       const body = await molisWorkRequest<{ html?: string } | null>(goalPath(currentGoal, "/history/" + encodeURIComponent(itemId)), { fallback: globalThis.t.text("goals.event-document-client.could-not-read-event") }) ?? {};
@@ -266,7 +267,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
       renderEventHtml(body.html || "");
     } catch (error) {
       if (isAbortError(error) || stale()) return;
-      renderEventHtml("<p class=\"no-results\" role=\"alert\">" + escapeText(messageOf(error) || globalThis.t.text("goals.event-document-client.could-not-read-event")) + "</p><button type=\"button\" class=\"mw-btn mw-btn--link\" data-retry-event>" + escapeText(globalThis.t.text("goals.event-document-client.retry-loading-event")) + "</button>");
+      renderEventHtml("<p class=\"no-results\" role=\"alert\">" + escapeHtml(messageOf(error) || globalThis.t.text("goals.event-document-client.could-not-read-event")) + "</p><button type=\"button\" class=\"mw-btn mw-btn--link\" data-retry-event>" + escapeHtml(globalThis.t.text("goals.event-document-client.retry-loading-event")) + "</button>");
     }
   };
 
@@ -374,9 +375,9 @@ export function eventDocumentClient(host: EventDocumentHost) {
     if (goalId() !== currentGoal || !form.isConnected) return;
     if (conflict) {
       conflict.hidden = false;
-      conflict.innerHTML = "<p>" + escapeText(body.error || globalThis.t.text("goals.event-document-client.current-agreement-has-changed-input-kept")) + "</p>"
+      conflict.innerHTML = "<p>" + escapeHtml(body.error || globalThis.t.text("goals.event-document-client.current-agreement-has-changed-input-kept")) + "</p>"
         + conflictLines(current)
-        + '<button type="button" class="mw-btn mw-btn--secondary" data-conflict-retry>' + escapeText(globalThis.t.text("goals.event-document-client.review-against-current-version-then-submit")) + "</button>";
+        + '<button type="button" class="mw-btn mw-btn--secondary" data-conflict-retry>' + escapeHtml(globalThis.t.text("goals.event-document-client.review-against-current-version-then-submit")) + "</button>";
     }
     form.setAttribute("data-live-dirty", "true");
   };
@@ -385,7 +386,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     form.dataset.writeReceipt = body.event_id || "recorded";
     const refused = kind === "closure" && body.completion_applied === false && Boolean(body.unmet_reasons?.length);
     if (refused) {
-      reading.hold = escapeText(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect")) + "<ul>" + (body.unmet_reasons || []).map((item) => "<li>" + escapeText(item.message) + "</li>").join("") + "</ul>";
+      reading.hold = escapeHtml(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect")) + "<ul>" + (body.unmet_reasons || []).map((item) => "<li>" + escapeHtml(item.message) + "</li>").join("") + "</ul>";
       if (status) {
         status.hidden = false;
         status.innerHTML = reading.hold;
@@ -518,7 +519,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     const box = article.querySelector<HTMLElement>("[data-event-conflict]");
     if (box) {
       box.hidden = false;
-      box.innerHTML = "<p>" + escapeText(globalThis.t.text("goals.event-document-client.switched-current-version-check-inputs-before-submitting")) + "</p>" + conflictLines(state);
+      box.innerHTML = "<p>" + escapeHtml(globalThis.t.text("goals.event-document-client.switched-current-version-check-inputs-before-submitting")) + "</p>" + conflictLines(state);
     }
   };
   const loadMore = async (more: HTMLButtonElement) => {

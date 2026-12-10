@@ -14,7 +14,7 @@ import { promotePpt } from "./promote.js";
 import { PPT_INSTRUCTIONS } from "./prompts.js";
 
 /**
- * PPT as a Plugin Runtime plugin, one instance per partition (docs/system/RUNTIME-MIGRATION.md 5.3). Its library is that partition's
+ * PPT as a Plugin Runtime plugin, one instance per partition. Its library is that partition's
  * own `ppt` library (`databases.partition`); the 成果 it pins, the model and the Pages reads come from the Runtime's services.
  */
 export function createPptPlugin(): PluginDefinition {

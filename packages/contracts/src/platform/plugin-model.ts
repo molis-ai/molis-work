@@ -64,6 +64,10 @@ export interface PluginModelResult {
    * is not thrown away): `text` is what the model wrote, for the plugin to keep, show or ask again about.
    */
   readonly json_invalid?: true;
+  /** Why the model stopped generating, when reported by the Host inference adapter (`data-15`). */
+  readonly stop_reason?: "end_turn" | "max_tokens" | "cancelled";
+  /** True when the reply hit the output token / length cap and was cut short (`stop_reason === "max_tokens"`). */
+  readonly truncated?: true;
   /** Only when the provider reported it; a model the Host was given for a test reports nothing. */
   readonly usage?: { readonly input_tokens: number; readonly output_tokens: number };
 }

@@ -1,4 +1,4 @@
-import { parseTodoQuickText, type TodoQuickPart } from "../quick-parse.js";
+import type { TodoQuickPart, TodoQuickRead } from "../quick-entry.js";
 import { arrive, iconSvg, make } from "./dom.js";
 import { undoOf } from "./page.js";
 import type { ItemPayload, TodoPage, TodoRow } from "./types.js";
@@ -6,6 +6,15 @@ import type { ItemPayload, TodoPage, TodoRow } from "./types.js";
 const uiText = globalThis.t;
 
 interface QuickState { readonly title: string; readonly parts: readonly TodoQuickPart[] }
+
+/** How long typing rests before the line's dates are read: a pause, not every keystroke, asks the model. */
+const READ_PAUSE_MS = 1000;
+
+/** The page's wall clock as the date reading counts from it: "tomorrow" is the person's, wherever Todo runs. */
+function wallNow(): string {
+  const now = new Date(), pad = (value: number) => String(value).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
 
 /** Which view a todo lands in, as the lists draw them. */
 function viewKeyFor(page: TodoPage, item: TodoRow | ItemPayload["item"]): string {
@@ -18,20 +27,37 @@ function viewKeyFor(page: TodoPage, item: TodoRow | ItemPayload["item"]): string
   return "all";
 }
 
-/** The quick entry: one line that reads its own dates, shown as chips the person can drop, written down on submit. */
+/**
+ * The quick entry: one line whose dates the model reads once typing pauses, shown as chips the person can drop, written down on
+ * submit. Submitting never waits for the reading: a line saved before its dates came back is saved as written, without dates.
+ */
 export function installQuick(page: TodoPage): void {
   const { el, state } = page;
+  let pause = 0;
+  let reading: AbortController | null = null;
   const quickState = (): QuickState | null => {
     const text = el.quickInput.value.trim();
     if (!text) return null;
-    const parsed = parseTodoQuickText(text, new Date());
-    const parts = parsed.parts.filter((part) => !state.dropped.has(part.phrase));
-    if (parts.length === parsed.parts.length) return { title: parsed.title, parts };
-    // A dropped date goes back into the title as written.
-    let title = text;
-    for (const part of parts) title = title.replace(part.phrase, " ");
-    return { title: title.replace(/\s+/g, " ").trim() || text, parts };
+    // Only dates read for exactly this line count. The line is the title as typed; a date only fills its own field.
+    const read = state.quickRead?.text === text ? state.quickRead.read : null;
+    const parts = (read?.parts ?? []).filter((part) => !state.dropped.has(part.phrase));
+    return { title: text, parts };
   };
+  const readDates = async () => {
+    const text = el.quickInput.value.trim();
+    if (!text || state.quickRead?.text === text) return;
+    const controller = reading = new AbortController();
+    try {
+      const read = await page.request<TodoQuickRead>("POST", "/dates/read", { text, now: wallNow() }, controller.signal);
+      // A newer keystroke asked again (or the line was saved): this answer is for a line that is gone.
+      if (controller.signal.aborted || el.quickInput.value.trim() !== text) return;
+      state.quickRead = { text, read };
+      page.renderQuick();
+    } catch {
+      // No model here, or it could not answer: the line is still saved as written, only without dates.
+    } finally { if (reading === controller) reading = null; }
+  };
+  const stopReading = () => { window.clearTimeout(pause); reading?.abort(); reading = null; };
 
   page.setBusy = (value) => {
     state.busy = value;
@@ -46,9 +72,8 @@ export function installQuick(page: TodoPage): void {
     for (const part of current.parts) {
       const chip = make("span", `todo-chip todo-chip--${part.field}`);
       const label = part.field === "due_date" ? uiText.text("todo.quick.due") : part.field === "planned_date" ? uiText.text("todo.quick.planned") : uiText.text("todo.quick.remind");
-      // A planned day has no time of its own; the time stays in the title as written.
       chip.append(make("span", "", `${label} ${page.dayLabel(part.date)}${part.time && part.field !== "planned_date" ? ` ${part.time}` : ""}`));
-      chip.title = uiText.text("todo.quick.original") + part.phrase;
+      chip.title = uiText.text("todo.quick.original") + part.phrase + (part.note ? `\n${part.note}` : "");
       const remove = make("button", "todo-chip-remove");
       remove.type = "button";
       remove.dataset.todoQuickDrop = part.phrase;
@@ -68,10 +93,11 @@ export function installQuick(page: TodoPage): void {
     for (const part of current.parts) {
       if (part.field === "due_date") { input.due_date = part.date; if (part.time) input.due_time = part.time; }
       if (part.field === "planned_date") input.planned_date = part.date;
-      if (part.field === "remind_at") input.remind_at = new Date(`${part.date}T${part.time || "09:00"}:00`).toISOString();
+      if (part.field === "remind_at") input.remind_at = new Date(`${part.date}T${part.time}:00`).toISOString();
     }
     const fingerprint = JSON.stringify(input);
     if (!state.quickAttempt || state.quickAttempt.fingerprint !== fingerprint) state.quickAttempt = { fingerprint, request_id: crypto.randomUUID() };
+    stopReading();
     page.setBusy(true);
     try {
       try { await page.flush(); } catch { return; }
@@ -79,6 +105,7 @@ export function installQuick(page: TodoPage): void {
       state.quickAttempt = null;
       el.quickInput.value = "";
       state.dropped = new Set();
+      state.quickRead = null;
       page.renderQuick();
       await page.load();
       const shown = state.items.some((entry) => entry.id === payload.item.id);
@@ -90,7 +117,12 @@ export function installQuick(page: TodoPage): void {
     } finally { page.setBusy(false); el.quickInput.focus(); }
   };
 
-  el.quickInput.addEventListener("input", () => { state.dropped = new Set(); page.renderQuick(); });
+  el.quickInput.addEventListener("input", () => {
+    state.dropped = new Set();
+    stopReading();
+    page.renderQuick();
+    if (el.quickInput.value.trim()) pause = window.setTimeout(() => void readDates(), READ_PAUSE_MS);
+  });
   el.quickInput.addEventListener("keydown", (event) => {
     // An Enter that confirms an IME composition must not submit.
     if (event.key === "Enter" && (event.isComposing || event.keyCode === 229)) event.preventDefault();

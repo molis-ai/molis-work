@@ -6,6 +6,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions, type AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** What the runtime's own control is handed for a supplement. */
 type Steer = { text: string; source?: "person" | "app"; key?: string; interrupt?: boolean; about?: string };
@@ -120,7 +121,7 @@ const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97ba
 
 /** `agent.inputs.*` as the Host registers them, over a runtime that records each supplement it is handed or asked to take back. */
 function registered() {
-  const host = new AgentHost(), handlers = new Map<string, Function>(), sent: AgentInputSend[] = [], withdrawn: string[] = [];
+  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>(), sent: AgentInputSend[] = [], withdrawn: string[] = [];
   let read = false;
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
     async readSession(ref) { return { session: ref, owner, title: "Owned", runs: [{ session_id: "own-session", run_id: "own-run" }], latest_run: null }; },

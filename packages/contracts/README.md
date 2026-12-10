@@ -39,6 +39,7 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 | [src/platform/plugin-package.ts](src/platform/plugin-package.ts) | 插件包与包内文件：代码包 `PLUGIN_PACKAGE_FILES`、内容包 `CONTENT_PACKAGE_FILES`（无插件版本号、无运行期签名） |
 | [src/platform/json.ts](src/platform/json.ts) | `JsonValue` 与 `JsonSchema`；`platform/json` 子路径的入口 |
 | [src/platform/app-host.ts](src/platform/app-host.ts) | Host Client 与 capability 契约 |
+| [src/platform/loopback.ts](src/platform/loopback.ts) | 本机地址的唯一一份（S-09）：判定（`isLoopbackHostname`、`isLoopbackHttpUrl`、`isLoopbackHttpOrigin`、`loopbackHost`、`isPersonalNetworkAddress`）与构造（`LOOPBACK_BIND_HOST`、`LOOPBACK_HOSTNAMES`、`DEFAULT_HOST_PORT`、`loopbackOrigin(port, { hostname?, scheme? })`）；无依赖、无副作用 |
 | [src/platform/local-process.ts](src/platform/local-process.ts) | C-06 的环境变量名单（`launch`、`redirect` 两组，`startupCodeGroup`、`isStartupCodeVariable`）与本机程序继承的环境（`hostChildEnvironment`、`inheritableEnvironment`、`absoluteSearchPath`）；无依赖、无副作用，Host 与 Agent 宿主共用一份 |
 | [package.json](package.json) | 完整公共 exports |
 
@@ -77,7 +78,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 
 `AgentMemoryRecallFact.retrievals` 可选携带 SDK 已脱敏的 `attempts` 与 `cost`，按 App 的 snake_case 公开；尝试顺序、主算法失败/备用来源和原成本保持，不含正文或路径。未提供的用量保持缺省，物理读取的 `unknown` 与 `complete: false` 不转为零或成功。检索 `ready` 只表示备妥，实际派发仍由原 `contexts` 的 call/receipt 与状态证明；此合同不提供 fallback 配置或执行能力。
 
-插件同步集合/快照合同从 `/platform/plugin` 导出；spaceId 级配置格式从 `/modules/sync-replication` 导出。校验不负责授权、持久化或传输，详见[同步接入规范](../../skills/molis-plugin-dev/sync.md)。
+插件同步集合/快照合同从 `/platform/plugin` 导出；spaceId 级配置格式从 `/modules/sync-replication` 导出。校验不负责授权、持久化或传输，详见。
 
 `/platform/settings` 提供设置条目、读写输入及共用返回的合同。动作输入只携带设置键和修改内容，主人和项目从可信上下文获得。写入动作携带 `request_id` 并在同一事务内回读生效值，同时返回被覆盖层的原值 `previous` 供一键撤销；可选 `expected_revision` 仅作为观察/三方合并基线，不以单人 CAS 阻断单机保存或丢弃已生成的付费 AI 成果；取消与撤权止写由 `beforeEffect()` 统一守卫（`C-09`）。按决定 88（裁定 28 D6）的封闭白名单评审规则，本机 `expected_revision` / `expected_version` 冲突拒写**仅允许**用于 `grant`（权限授予）、`acceptance`（本人验收决定，`S-acceptance-person-decides`）以及 `C-12` 多端云同步真并发冲突。接入见 [SDK 的设置说明](../plugin-sdk/README.md#设置)。
 
@@ -100,6 +101,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 - 公开入口：`@molis-ai/molis-work-contracts`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/package`。
 - 依赖：不依赖任何工作区包，也不依赖 App、业务实现、数据库或网络客户端（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 2 节）；所有包都依赖它。
 - 不变量：
+  - `expected_*` 冲突拒写封闭白名单（决定 88 / 裁定 28 D6 / `P1-06`，代码常量 `EXPECTED_VERSION_CAS_WHITELIST` 见 `src/platform/actions.ts`）：仅允许 **权限授予（`grant`）**、**受保护本人验收决定（`S-acceptance-person-decides`）** 与 **C-12 云端多端同步真并发冲突** 保留因过时 `expected_version` / `expected_revision` / `expected_content_hash` 拒写的语义；其余一切单机写动作均将 `expected_*` 视为可选观察/合并基线（单人保存不因过时版本阻断，权限收窄/撤权与停止核销尤不得被过时版本挡回，取消/撤权止写统一由 `beforeEffect()` 守卫 `C-09`）。
   - 公开状态表在 `/platform/state-vocabulary`，消费者的状态类型从它派生。家族由 `/platform/ui` 提供。 回归见 [security-invariants-state-machine-declarations.test.ts](../../tests/security-invariants-state-machine-declarations.test.ts)。
   - `PluginConsentRecord` 只有常开以外的三种声明同意（默认连线、默认输入组、本机目录）；插件包按空间安装与运行，没有跨空间的项目同意。
   - 不依赖任何其他工作区包；按显式子路径导出，不做根 barrel。
@@ -111,7 +113,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
   - 动作输入的类型工具只有类型和两个小函数，不加第三方依赖：外部作者只装 contracts 和 plugin-sdk（`specs/action-input-contracts/spec.md` §4.1）。
   - 公开合同的动作（`services/*`、`modules/*` 和共享帮手）要留手写接口，schema 包 `inputSchemaFor`；包内部的动作要从 schema 推。共享帮手已经包上（N22-02），`services/*`、`modules/*` 的定义还没有（N22-03）；帮手里没包的是 `artifact` 三个（§4.4）和 `run.control`（等 S0）。帮手自己的 schema 用 `platform/object-schema.ts` 的 `objectSchema` 保留字面量，它不进公开子路径。两种写法的取舍和过不了的名单在 §4.4。`inputSchemaFor` 没有关掉的参数，过不了就改接口或 schema，或者带理由进名单。
   - 导出的 schema 常量和帮手的类型是公开 API，加 `as const` 或改 `const` 泛型都要在 PR 里写对调用方的影响（API 快照已随 `113-2` 退役）。
-  - Projects 的 `renameProject` 第四参为必填的原始名称观察值；Host HTTP、Workbench 表单和进程内调用同步更新。缺失或过期值按 `catalog.project_name_conflict` 拒绝，不提供旧签名别名或用新读取替换旧观察。
+  - Projects 的 `renameProject` 第四参 `expectedDisplayName` 是编辑方观察到的原始名称（可选，仅作观测基线；单人本机保存不因过期而拒绝）；Host HTTP、Workbench 表单和进程内调用同步传入。
   - 项目目录的七个动作（`projectDirectoryActions`）和最近资料的两个动作（`materialRecentActions`）现在只声明，还没有提供方登记，调用得到 `actions.missing`。`ProjectDirectories.source_links` 只有 id 没有路径；目录的 `state` 只有 `ok`、`missing`；撤权按调用方的授权算，不是目录的状态；`projects.directory_revoked` 回答冻结轮次用到已经移除的目录。`MaterialOrigin` 的 `unmapped` 只用于 `source: "directory"`，这时不带 `directory`。规则见 [公共来源与呈现合同](../../specs/shared-sources-and-surfaces/spec.md)。
   - `services/skills` 的 Skill 目录四个动作（`skillCatalogActions`，提供方 `system.skills`）与导入两个动作（`skillImportActions`，由 `plugin-install` 提供方登记，导入就是安装）已由宿主登记（第 08 批 #1984）。范围、操作者、调用方的安装从调用上下文来，输入 schema 都不收；`skills.body.read` 接收调用方选定的非空 `SkillSelection` 列表，逐项回答正文或 `SkillReadRefusal`，不换成别的技能；目录项不带正文。规则见 [技能包合同稿](../../specs/skill-packs/contract-design.md) 第 6～8 节。
   - 能力包：上报协议在 `platform/kit-report`（两个合同类型、`defineKitReportAction`、条目类型与封闭 schema、`KIT_TOOL_ORIGINS`），它单独一个子路径、不经 `platform/actions` 转出，因为它用技能目录的条目，而 `services/skills` 引 `platform/actions`；汇总的 `kit.catalog.list`（`services/kit`，提供方 `system.kit`）只声明，还没有提供方登记。包不存、不登记，状态从内容读出；条目 schema 没有放正文、凭据、端点或路径的字段。点名名单是宿主写的调用上下文字段（`ActionCallContext.named_skills` 绑定安装与动作，`skill_round` 只在宿主对 `system.skills` 的调用上），动作输入里的 `SkillSelection`（如工作执行方 `run.start` 的 `skills`）不算点名；`SkillRef` 和 `SKILL_REF_SCHEMA` 仅标识插件 UUID 与技能 ID。目录给出的 `SkillSelection` 只多一个安装 ID（技能只留最新一版，决定 70），读技能和委派沿用这份选择，依 `SKILL_SELECTION_SCHEMA` 核对。改动后跑 `node scripts/run-tests.mjs tests/capability-pack-contract.test.ts`。规则见 [能力包合同稿](../../specs/capability-pack/contract-design.md) 第 2、4 节。

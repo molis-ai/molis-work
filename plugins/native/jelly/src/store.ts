@@ -55,8 +55,7 @@ export function validateJellyRow<K extends JellyRowKind>(kind: K, row: JellyRows
   } else {
     const note = row as JellyNote;
     jellyAssert(typeof note.id === "string" && note.id.length > 0 && note.id.length <= 200, "随手记 ID 无效");
-    jellyAssert(typeof note.title === "string" && note.title.length <= 500 && typeof note.body === "string" && note.body.length <= 200_000, "随手记标题或正文过长");
-    jellyAssert(note.other_title === null || (typeof note.other_title === "string" && note.other_title.length <= 500), "随手记标题或正文过长");
+    jellyAssert(typeof note.title === "string" && typeof note.body === "string" && (note.other_title === null || typeof note.other_title === "string"), "随手记标题或正文无效");
     jellyAssert(Array.isArray(note.body_marks) && note.body_marks.every(mark => Number.isSafeInteger(mark?.start) && mark.start >= 0 && typeof mark.text === "string"), "随手记的标记无效");
     if (note.day !== null) jellyDate(note.day);
     jellyAssert(Number.isSafeInteger(note.revision) && note.revision >= 1 && Number.isFinite(Date.parse(note.created_at)) && Number.isFinite(Date.parse(note.updated_at)), "随手记版本或时间无效");

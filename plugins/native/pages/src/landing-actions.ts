@@ -12,8 +12,8 @@ import type { PagesStores } from "./store.js";
 const id = { type: "string", minLength: 1, pattern: "\\S" };
 const position = { type: "integer", minimum: 0 };
 const input = { id, expected_version: { type: "integer", minimum: 1, description: "落点所属的文档版本；文档在此之后被改过时，文字改放到文末，不覆盖别人的改动" }, anchor: position, head: position,
-  text: { type: "string", minLength: 1, maxLength: 100_000, description: "要放进文档的纯文字，一行一段" } };
-const source = object({ title: { type: "string", minLength: 1, maxLength: 200 }, url: { type: "string", maxLength: 2000 } }, ["title"]);
+  text: { type: "string", minLength: 1, description: "要放进文档的纯文字，一行一段" } };
+const source = object({ title: { type: "string", minLength: 1 }, url: { type: "string", maxLength: 2000 } }, ["title"]);
 
 type LandingInput = Omit<PagesLandingWrite, "mode"> & { id: string; expected_version: number };
 type LandingOutput = { document: PagesRecord; change_id?: string };

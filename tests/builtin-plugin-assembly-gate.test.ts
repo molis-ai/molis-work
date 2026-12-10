@@ -14,8 +14,8 @@ import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /**
- * Built-in plugins reach the product one way: a supervisor starts them from their registration's `runtime` (the Home) or
- * `project_runtime` (each project, PG-067), and they get install records, upgrade checks, crash recovery and per-install
+ * Built-in plugins reach the product one way: each partition's supervisor starts them from their `registration`'s factory
+ * (`create`, `package_name`, `factory_export`; PG-067), their pages being the `workbench` export beside it, and they get install records, upgrade checks, crash recovery and per-install
  * private storage. A new built-in plugin is its own package plus those declarations; there is no second path (AGENTS.md).
  *
  * Two plugins are still wired by hand at build time (a `registerProvider(...)` in the Host, Host files named after them), and
@@ -29,8 +29,8 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
  */
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
-/** Each project's registrations that declare `project_runtime`, read from the generated platform registry (PG-067). */
-const PROJECT_RUNTIME_ENTRIES = PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime);
+/** Each project's registrations, read from the generated platform registry: every one declares the factory each partition starts (PG-067). */
+const PROJECT_RUNTIME_ENTRIES = PLATFORM_PLUGIN_REGISTRATIONS;
 
 /**
  * The workbench files that read the list of shipped plugins directly. Everything else reads the registration it needs through them
@@ -58,7 +58,7 @@ test("PSD-04 the list of shipped plugins is read by four workbench files and no 
 
 /** Started by `createPluginPlatform` in each project: the declared project instances, and nothing written by hand (BL-616). */
 const RUNTIME_ASSEMBLED: ReadonlyMap<string, string> = new Map(
-  PROJECT_RUNTIME_ENTRIES.map(entry => [entry.project_plugin_id, entry.project_runtime!.package_name] as const));
+  PROJECT_RUNTIME_ENTRIES.map(entry => [entry.project_plugin_id, entry.package_name] as const));
 
 const HOME_RUNTIME_ENTRIES = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.runtime?.scope === "home");
 const HOME_RUNTIME_IDS = new Set(HOME_RUNTIME_ENTRIES.map(entry => entry.project_plugin_id));
@@ -80,7 +80,7 @@ test("RAC-2650 every built-in catalog entry is started by a supervisor or is the
   const buildTime = BUILTIN_PLUGIN_CATALOG.map(entry => entry.project_plugin_id as string)
     .filter(id => !RUNTIME_ASSEMBLED.has(id) && !HOME_RUNTIME_IDS.has(id)).sort();
   assert.deepEqual(buildTime, [...APPROVED_BUILD_TIME_EXCEPTIONS.keys()].sort(),
-    `New built-in plugins must be started by the Plugin Runtime (declare runtime or project_runtime in the plugin's registration); only the approved exceptions are assembled at build time. Assembled at build time: ${buildTime.join(", ")}`);
+    `New built-in plugins must be started by the Plugin Runtime (declare its factory in the plugin's registration); only the approved exceptions are assembled at build time. Assembled at build time: ${buildTime.join(", ")}`);
   for (const [id, why] of APPROVED_BUILD_TIME_EXCEPTIONS) {
     assert.match(why, /\buser 20\d\d-\d\d-\d\d\b/, `${id}: the exception names the user's decision and its date`);
     const row = /\bBL-(?:\d+|[a-z][a-z0-9-]*)\b/.exec(why)?.[0];
@@ -99,7 +99,7 @@ test("a plugin listed as Runtime-assembled really is started by the supervisor",
     "the retired Files plugin is not registered");
   // A declared project instance is the factory its package ships, under the registration's own Manifest.
   for (const entry of PROJECT_RUNTIME_ENTRIES) {
-    const declaration = entry.project_runtime!;
+    const declaration = entry;
     const module = await import(declaration.package_name);
     assert.equal(module[declaration.factory_export], declaration.create, `${entry.project_plugin_id}: ${declaration.factory_export} is what the package exports`);
     assert.deepEqual(declaration.create().manifest, entry.manifest, `${entry.project_plugin_id}: its project instance runs the registration's Manifest`);
@@ -163,7 +163,7 @@ test("the lists name exactly what exists: no id, route file or Runtime plugin is
     "a <name>-native-plugin-http.ts route file was deleted or renamed; delete its name from NATIVE_PLUGIN_HTTP_FILES");
 
   // RAC-571, RAC-2530: project-plugins.ts starts no plugin by hand and names no plugin package, so every project instance is its
-  // registration's project_runtime and the supervisor's file does not change for a new one.
+  // registration's factory and the supervisor's file does not change for a new one.
   const supervisor = await readFile(join(repoRoot, "apps/local-host/src/project-plugins.ts"), "utf8");
   const started = new Set([...supervisor.matchAll(/"(@molis-ai\/molis-work-plugin-[a-z0-9-]+)",\s*"create[A-Za-z]+Plugin"/g)].map(match => match[1]));
   assert.deepEqual([...started], [], "project-plugins.ts starts no plugin by hand");
@@ -217,14 +217,14 @@ test("Runtime plugins that the Host also assembles by hand are named, and no plu
 test("W5-01-GIT-01..03: the Host keeps no Git wiring of its own and no workspace Git service; Git's actions are the plugin's", async () => {
   const sources = await hostSourceFiles();
   const text = new Map(await Promise.all(sources.map(async file => [file, await readFile(join(repoRoot, file), "utf8")] as const)));
-  // W5-01-GIT-01: only the project supervisor starts Git, from its registration's project_runtime (PG-067); its companion stage in
+  // W5-01-GIT-01: only the project supervisor starts Git, from its registration's factory (PG-067); its companion stage in
   // Coding's page is Git's own contribution (PG-036 C9). The generated platform registry imports its registration only.
   const gitPackage = "@molis-ai/molis-work-plugin-git";
   const importsGit = sources.filter(file => parseImports(file, text.get(file)!, { deep: true }).some(({ spec }) =>
     (spec === gitPackage || spec.startsWith(gitPackage + "/"))
     && !(file === "apps/local-host/src/plugin-registry.generated.ts" && spec === gitPackage + "/registration")));
   assert.deepEqual(importsGit, [], "a Host file imports the Git plugin; Git is started by the supervisor and reached through its declarations");
-  const git = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "git")?.project_runtime;
+  const git = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "git");
   assert.equal(git?.factory_export, "createGitPlugin", "the supervisor starts Git from its declared factory");
   assert.equal(git!.create.length, 0, "with no Host ports");
   assert.deepEqual(sources.filter(file => /\bgitPorts\b|observeGitOperations/.test(text.get(file)!)), [], "no Host-written Git port");
@@ -244,13 +244,13 @@ test("W5-01-GIT-01..03: the Host keeps no Git wiring of its own and no workspace
 });
 
 // RAC-44 (Cognia moved to a Home Runtime, specs/archive/repository-anti-corruption; since batch 108 one instance per partition,
-// specs/unified-partition-plugins §4.2): Cognia reaches the product only through its catalog entry's project_runtime declaration and
+// specs/unified-partition-plugins §4.2): Cognia reaches the product only through its catalog entry's factory declaration and
 // the public plugin contract; the old Host wiring is gone and none comes back.
 // The hybrid check above reads the project supervisor's list only, so the Host side is asserted here for Cognia: no Host
 // file named after it, no provider registered for it, no Host source that imports its package. That it really starts
 // from the declaration is the next test.
 test("RAC-44: the Host keeps no Cognia wiring of its own; Cognia is assembled only from its partition Runtime declaration", async () => {
-  const cognia = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "cognia"), runtime = cognia?.project_runtime;
+  const cognia = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "cognia"), runtime = cognia;
   assert.ok(runtime, "Cognia's catalog entry declares the Runtime each partition starts");
   assert.equal("runtime" in cognia!, false, "no Home Runtime");
   assert.equal(cognia?.manifest.runtime?.scope, undefined, "where it runs is its Manifest's: no Home scope");
@@ -265,7 +265,7 @@ test("RAC-44: the Host keeps no Cognia wiring of its own; Cognia is assembled on
   assert.deepEqual(importing, ["apps/local-host/src/plugin-registry.generated.ts"],
     "no Host source imports the Cognia package; it is reached through the catalog and the Runtime");
   assert.match(await readFile(join(repoRoot, "apps/local-host/src/plugin-registry.generated.ts"), "utf8"),
-    /import \{ registration as cogniaRegistration \} from "@molis-ai\/molis-work-plugin-cognia\/registration";/u, "and only its registration");
+    /import \{ registration as cogniaRegistration, workbench as cogniaWorkbench \} from "@molis-ai\/molis-work-plugin-cognia\/registration";/u, "and only its registration and workbench entry");
   assert.doesNotMatch(await readFile(join(repoRoot, "apps/local-host/src/project-host.ts"), "utf8"), /registerProvider\(\s*cognia/i);
 });
 
@@ -283,7 +283,7 @@ test("Home Runtime declarations resolve shipped factories and start once without
 
 // RAC-571 (W5-02 PR-B4, PG-067), RAC-2530 (BL-616): each project's Runtime starts every declared project instance
 // from the registration alone, one installation each, under the Host's build trust.
-test("RAC-571 a project's Runtime installs every registration's project_runtime, once each", { timeout: 90_000 }, async () => {
+test("RAC-571 a project's Runtime installs every registration's factory, once each", { timeout: 90_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "project-assembly-"));
   const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "装配", actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });

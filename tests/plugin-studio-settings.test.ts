@@ -62,6 +62,14 @@ test("SLIM-17 a role's layer changes only what it names, over the Studio-wide on
   assert.ok(prompt.indexOf("Use the word Notebook") > prompt.lastIndexOf(textOf("pagination-and-streaming")));
 });
 
+// Decision 91: a standard the person rewrote and the person's own rules reach the builder's prompt as written, line breaks and length included.
+test("decision 91: the person's rewritten standard and own rules reach the builder's prompt verbatim", () => {
+  const rule = `第一条规则\n  - 子项保留缩进\n\n${"😀 规则\t内容\r\n".repeat(6000)}结尾`;
+  const id = STUDIO_STANDARDS[0]!.id;
+  const prompt = renderStudioStandardsPrompt({ custom_instructions: [`  ${rule}  `], standards: { [id]: { text: rule } } });
+  assert.equal(prompt.split(`- ${rule}\n`).length, 3, "the rewritten standard and the own rule each appear whole");
+});
+
 test("SLIM-17 saving takes any shape and reads it back as saved; nothing is refused, reset goes back to the built-in standards", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-settings-"));
   try {

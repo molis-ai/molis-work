@@ -37,7 +37,7 @@ export function renderDiscussionBottomStream(): string {
     <div class="mw-disc-name-gate" data-discussion-name-gate hidden>
       <p>${uiText("workbench.discussion.name-prompt")}</p>
       <form class="mw-disc-name-form" data-discussion-name-form>
-        <input class="mw-input" type="text" maxlength="60" placeholder="${uiText("workbench.discussion.name-placeholder")}" aria-label="${uiText("workbench.discussion.name-placeholder")}" required>
+        <input class="mw-input" type="text" placeholder="${uiText("workbench.discussion.name-placeholder")}" aria-label="${uiText("workbench.discussion.name-placeholder")}" required>
         ${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.discussion.name-save"), attrs: { type: "submit" } })}
       </form>
     </div>
@@ -72,8 +72,8 @@ export function renderDiscussionSidePane(): string {
       </div>
       <div class="mw-disc-topic-list" data-discussion-topics role="list"></div>
       <form class="mw-disc-new-topic-form" data-discussion-new-topic-form hidden>
-        <input class="mw-input" type="text" maxlength="120" data-discussion-topic-title placeholder="${uiText("workbench.discussion.topic-title-placeholder")}" aria-label="${uiText("workbench.discussion.topic-title-placeholder")}" required>
-        <input class="mw-input" type="text" maxlength="2000" data-discussion-topic-body placeholder="${uiText("workbench.discussion.topic-first-placeholder")}" aria-label="${uiText("workbench.discussion.topic-first-placeholder")}">
+        <input class="mw-input" type="text" data-discussion-topic-title placeholder="${uiText("workbench.discussion.topic-title-placeholder")}" aria-label="${uiText("workbench.discussion.topic-title-placeholder")}" required>
+        <input class="mw-input" type="text" data-discussion-topic-body placeholder="${uiText("workbench.discussion.topic-first-placeholder")}" aria-label="${uiText("workbench.discussion.topic-first-placeholder")}">
         <div class="mw-disc-new-topic-acts">
           ${renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.cancel"), attrs: { "data-discussion-topic-cancel": "" } })}
           ${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.discussion.create-topic"), attrs: { type: "submit" } })}
@@ -113,7 +113,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
     <div class="mw-disc-name-gate" data-discussion-dock-name-gate hidden>
       <p>${uiText("workbench.discussion.name-prompt")}</p>
       <form class="mw-disc-name-form" data-discussion-dock-name-form>
-        <input class="mw-input" type="text" maxlength="60" placeholder="${uiText("workbench.discussion.name-placeholder")}" aria-label="${uiText("workbench.discussion.name-placeholder")}" required>
+        <input class="mw-input" type="text" placeholder="${uiText("workbench.discussion.name-placeholder")}" aria-label="${uiText("workbench.discussion.name-placeholder")}" required>
         <button type="submit" class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.discussion.name-save")}</button>
       </form>
     </div>
@@ -475,7 +475,9 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     };
     const onTopic = async (msg) => {
       if (!state.room) return;
-      const title = (msg.body || "").trim().slice(0, 48) || say("topic-untitled");
+      // The topic's name is a field of its own the person writes; the message it starts from stays whole and linked (决定 91).
+      const title = String(await globalThis.molisWorkPagePrompt?.({ title: say("topic-title-placeholder"), confirmLabel: say("create-topic") }) || "").trim();
+      if (!title || !state.room) return;
       try {
         setError("");
         const res = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/threads", { client_id: crypto.randomUUID(), title, source_message_id: msg.id });
@@ -685,6 +687,22 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     if (state.events) {
       if (state.eventsRoomId === state.room.id) return;
       closeEvents();
+    }
+    if (typeof globalThis.molisWorkSubscribeShellEvents === "function") {
+      let lost = false;
+      state.events = globalThis.molisWorkSubscribeShellEvents({
+        frame: (frame) => {
+          if (frame.kind === "reset" || (frame.kind === "platform" && (frame.topic === "discussion" || frame.topic === "cloud-im"))) {
+            scheduleRefresh();
+          }
+        },
+        status: (status) => {
+          if (status === "lost") lost = true;
+          else if (status === "open" && lost) { lost = false; scheduleRefresh(); }
+        },
+      });
+      state.eventsRoomId = state.room.id;
+      return;
     }
     const src = new EventSource("/im/api/rooms/" + encodeURIComponent(state.room.id) + "/events");
     const onChange = () => { scheduleRefresh(); };

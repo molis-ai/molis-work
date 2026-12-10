@@ -12,7 +12,9 @@ import { shelfUiContribution } from "./ui.js";
 import { shelfSettingsUiContribution } from "./settings-ui.js";
 import { shelfRuntimeActionHandlers, shelfRuntimeActions } from "./runtime-actions.js";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ShelfRouteJobRegistry } from "./browser-jobs.js";
 import { createShelfRouteHandlers } from "./route-handlers.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
 import { SHELF_INSTRUCTIONS } from "./prompts.js";
@@ -112,24 +114,32 @@ export function createShelfPart(): PluginDefinition {
     // The sample goes on a shelf that has never held anything, once: the instance writes it itself, under its own current grants.
     await store().initialize();
     const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects);
+    const routeJobs = new ShelfRouteJobRegistry(() => { context.services?.ui?.invalidate(); });
     const handlers = [...createShelfActionHandlers(ports), ...bindShelfPreferences(context, store, ports.remember)];
-    return { kind: "app", views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
+    return { kind: "app", dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
       ...shelfRuntimeActionHandlers(context, store),
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {
         if (!caller.project_id) throw new ActionError("actions.project_required", "请在项目中打开 Shelf，再保存项目资料");
         return createShelfProjectActionHandlers(caller.project_id, { readFile: id => store().readFile(id), async publish(payload, control) {
-          const name = payload.title.replace(/[\\/\u0000-\u001f]/gu, " ").trim().slice(0, 240) || "Shelf";
+          // Only the file name is fitted to the import's 255-unit filename field (C-03 for the separators); the title travels whole.
+          const name = cutHead(payload.title.replace(/[\\/\u0000-\u001f]/gu, " ").trim(), 240) || "Shelf";
           const result = await actions.dependencies!.invoke<{ artifact_id: string; version: number }>(ARTIFACT_FILE_IMPORT_ACTION,
-            { source: "file", filename: `${name}.md`, title: payload.title.slice(0, 500), content: payload.text, source_id: `shelf:${payload.source.item_id}` },
+            { source: "file", filename: `${name}.md`, title: payload.title, content: payload.text, source_id: `shelf:${payload.source.item_id}` },
             { signal: control.signal, beforeEffect: () => control.beforeEffect(), assert_authority_current: control.assert_authority_current });
           return { artifact_id: result.artifact_id, version: result.version };
         } }).find(binding => binding.capability_id === definition.capability_id)!.handle(caller, input);
       } })),
     ], routes: [...resultRoutes(context), ...SHELF_HOME_ROUTES.map(({ route_id }): PluginRouteBinding => ({ route_id, async handle(request) {
       const bound: BoundActionClient = { discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => actions.invoke(definition, input, request.execution) };
-      const handlers = createShelfRouteHandlers({ actions: bound, ...(request.execution?.project_id ? {
-        project: { title: request.execution.project_title ?? request.execution.project_id, actions: bound },
-      } : {}) });
+      const handlers = createShelfRouteHandlers({
+        actions: bound,
+        jobs: routeJobs,
+        execution: request.execution,
+        invokeBackground: (definition, input, control) => actions.invoke(definition, input, control),
+        ...(request.execution?.project_id ? {
+          project: { title: request.execution.project_title ?? request.execution.project_id, actions: bound },
+        } : {}),
+      });
       return handlers[route_id]!({ params: request.params, request: { method: request.method as "GET" | "POST", pathname: request.pathname,
         query: new URLSearchParams(request.query), body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {} } });
     } }))] };

@@ -143,7 +143,7 @@ ${CONTEXT_ONBOARDING_WELCOME_PART}
       return '<div class="ob-cfg-block"><p class="ob-label">' + globalThis.t.text("workbench.context-onboarding.location") + '</p><div class="ob-picks" role="group" aria-label="' + globalThis.t.text("workbench.context-onboarding.location") + '">' + directories.map(place).join('') + '</div></div>'
         + '<div class="ob-cfg-block"><p class="ob-label">' + globalThis.t.text("workbench.context-onboarding.time-range") + '</p>' + toggles(globalThis.t.text("workbench.context-onboarding.time-range"), RANGES.map(d => ({label:rangeLabel(d), current:days === d, attrs:{'data-range-pick':String(d)}}))) + '</div>';
     }
-    if (row.id === 'browser') { const s = source('browser'); return '<div class="ob-cfg-block"><label class="ob-label" for="cx-browser-text">' + globalThis.t.text("workbench.context-onboarding.page-text") + '</label><textarea class="mw-textarea" id="cx-browser-text" rows="4" maxlength="100000" data-kind="browser" data-field="text" placeholder="' + esc(globalThis.t.text("workbench.context-onboarding.copy-content-need-page-paste-here")) + '">' + esc(s.text || '') + '</textarea></div><div class="ob-cfg-block"><label class="ob-label" for="cx-url">' + globalThis.t.text("workbench.context-onboarding.page-address-optional") + '</label><input type="url" class="mw-input" id="cx-url" data-kind="browser" data-field="url" placeholder="https://" value="' + esc(s.url || '') + '"></div>' + note(globalThis.t.text("workbench.context-onboarding.only-pasted-text-used-other-tabs-history-never"), 'shield'); }
+    if (row.id === 'browser') { const s = source('browser'); return '<div class="ob-cfg-block"><label class="ob-label" for="cx-browser-text">' + globalThis.t.text("workbench.context-onboarding.page-text") + '</label><textarea class="mw-textarea" id="cx-browser-text" rows="4" data-kind="browser" data-field="text" placeholder="' + esc(globalThis.t.text("workbench.context-onboarding.copy-content-need-page-paste-here")) + '">' + esc(s.text || '') + '</textarea></div><div class="ob-cfg-block"><label class="ob-label" for="cx-url">' + globalThis.t.text("workbench.context-onboarding.page-address-optional") + '</label><input type="url" class="mw-input" id="cx-url" data-kind="browser" data-field="url" placeholder="https://" value="' + esc(s.url || '') + '"></div>' + note(globalThis.t.text("workbench.context-onboarding.only-pasted-text-used-other-tabs-history-never"), 'shield'); }
     if (row.id === 'mail') {
       const s = source('mail'), list = mailboxes(), conns = mailConnections(s), provider = mailAccountTitle(s);
       const activeService = mailProvider(s)?.service_id || '';
@@ -342,7 +342,7 @@ ${CONTEXT_ONBOARDING_TAKE_PART}
     // The same sentence the chooser will show once the project exists: the first paragraph that says something (a heading is a title), as plain words.
     const first = String(summary || '').split(/\n\s*\n/).map(p => p.split('\n').filter(line => !/^\s*#{1,6}\s/.test(line)).join(' ').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\s*\[S\d+\]/g,'').replace(/\x60([^\x60]+)\x60/g,'$1').replace(/\s+/g,' ').trim()).find(Boolean) || '';
     return '<div class="ob-preview" aria-label="' + esc(globalThis.t.text("workbench.context-onboarding.how-new-project-will-look")) + '"><article class="mw-brief" data-slot="brief"><p class="mw-brief__kicker"><span>' + esc(kicker) + '</span></p><h1 class="mw-brief__title ob-project-name">' + esc(name) + '</h1>'
-      + (first ? '<p class="mw-brief__desc">' + esc(first.length > 240 ? first.slice(0, 239) + '…' : first) + '</p>' : '<p class="mw-brief__desc is-missing">' + glyph('info') + '<span>' + globalThis.t.text("workbench.context-onboarding.no-description-yet-open-project-add-line-its") + '</span></p>')
+      + (first ? '<p class="mw-brief__desc">' + esc(first) + '</p>' : '<p class="mw-brief__desc is-missing">' + glyph('info') + '<span>' + globalThis.t.text("workbench.context-onboarding.no-description-yet-open-project-add-line-its") + '</span></p>')
       + '<section class="mw-brief__focus is-empty"><div><h2>' + globalThis.t.text("workbench.context-onboarding.no-goals-yet") + '</h2><p>' + globalThis.t.text("workbench.context-onboarding.write-first-goal-once-open-project-ask-assistant") + '</p></div></section>'
       + '<div class="mw-brief__cols"><section class="mw-brief__sec"><h2>' + nextHtml.title + '</h2>' + nextHtml.body + '</section></div></article></div>';
   }
@@ -663,8 +663,6 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
   /* ───────── What the person does ───────── */
   const root = frame;
   root.addEventListener('input',e=>{
-    // 项目名称封顶 120 个字（码点）：maxlength 按 UTF-16 单元数，含两单元字的名称只能写到 60 个字。
-    if(e.target.id==='cx-project-title'||e.target.id==='cx-blank-name'){const chars=[...e.target.value];if(chars.length>120)e.target.value=chars.slice(0,120).join('');}
     if(e.target.id==='cx-project-title'||e.target.id==='cx-summary-editor'){preserveEdits();const preview=app.querySelector('.ob-project-name');if(preview&&e.target.id==='cx-project-title')preview.textContent=e.target.value.trim()||globalThis.t.text("workbench.context-onboarding.new-project");return;}
     if(e.target.id==='cx-blank-name'){updateBlankName(e.target);return;}
     if(e.target.dataset.field&&e.target.tagName!=='SELECT'){

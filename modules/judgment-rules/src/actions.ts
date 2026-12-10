@@ -44,7 +44,7 @@ export const functionsActions = {
     input: { type: "object", properties: { content: { const: "string" } }, required: ["content"] }, criteria: { oneOf: [{ type: "array" }, { type: "object" }] } },
     required: [...summary.required, "instructions", "input", "criteria"] } }, required: ["function"] }),
   invoke: define<{ function_key: string; input: string }, JudgmentRuleInvokeResult>("functions.invoke", "调用判断规则", "执行判断规则并保存判断记录；needs_review 表示需要人判断，结果不授予业务操作权限。", {
-    type: "object", properties: { function_key: { type: "string", minLength: 1 }, input: { type: "string", minLength: 1, maxLength: 8000 } },
+    type: "object", properties: { function_key: { type: "string", minLength: 1 }, input: { type: "string", minLength: 1 } },
     required: ["function_key", "input"],
   }, resultSchema, true),
 } as const;
@@ -64,7 +64,7 @@ export function ruleFunctionAction(record: JudgmentRuleRecord): ActionDefinition
     : record.primitive === "noul" ? { noul: { type: "number" } }
       : { score: { type: "number" }, legend: { type: "array", items: text } };
   const definition = define<{ content: string }, JudgmentRuleInvokeResult>(reference.capability_id, record.name,
-    record.instructions, { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
+    record.instructions, { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
     { ...resultSchema, properties: { ...resultSchema.properties, function_key: { const: record.function_key },
       primitive: { const: record.primitive }, data: { type: "object", properties: value, required: Object.keys(value) } } }, true);
   const recommendations = record.scene_id !== AGENT_MCP_DESTINATION_ID && (!!record.scene_id || Object.keys(record.scene_map ?? {}).length > 0);

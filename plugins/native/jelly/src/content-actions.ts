@@ -37,7 +37,7 @@ export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefresh
       const sourceLine = url ? (tryUiText("jelly.content.source-url", { value: url }) ?? `来源：${url}`) : "";
       const fromLine = source ? (tryUiText("jelly.content.from-source", { value: source }) ?? `来自：${source}`) : "";
       const text = [body, sourceLine, fromLine].filter(part => part?.trim()).join("\n\n");
-      const note = store.insert("note", { id, title: [...title].slice(0, 500).join(""), body: [...text].slice(0, 200_000).join(""), day: null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] });
+      const note = store.insert("note", { id, title, body: text, day: null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] });
       return { note, created: true };
     }).then(({ note, created }) => {
       const subject = { kind: JELLY_NOTE_SUBJECT_KIND, id: note.id };

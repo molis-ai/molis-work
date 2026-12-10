@@ -19,7 +19,7 @@ export async function renderTenantMembers(panel: TenantPanel, tenant: TenantView
   button('workbench.account.back-spaces', () => perform(load));
   const manager = view.myRole !== 'MEMBER', owner = view.myRole === 'OWNER', active = members.filter(m => m.status === 'ACTIVE');
   const cancel = () => button('common.control.cancel', () => perform(() => renderTenantMembers(panel, view, userId)));
-  if (manager) button('workbench.account.edit-tenant', () => { begin('workbench.account.edit-tenant'); const name = field('workbench.account.tenant-name', 'tenantName', 'text', 'organization'); name.value = view.name; name.maxLength = 80;
+  if (manager) button('workbench.account.edit-tenant', () => { begin('workbench.account.edit-tenant'); const name = field('workbench.account.tenant-name', 'tenantName', 'text', 'organization'); name.value = view.name;
     submit('workbench.account.save-tenant', () => change(path, { name: name.value.trim(), expectedVersion: view.version }, 'workbench.account.tenant-saved', true)); cancel(); });
   form.append(node('h4', uiText.text("workbench.account-tenant-members.member")));
   for (const member of active) {
@@ -32,7 +32,7 @@ export async function renderTenantMembers(panel: TenantPanel, tenant: TenantView
   }
   if (manager) {
     button('workbench.account.invite-member', () => { begin('workbench.account.invite-member'); const kind = select('workbench.account.invite-by', 'inviteKind', [['EMAIL', uiText.text("workbench.account-tenant-members.email")], ['PHONE', uiText.text("workbench.account-tenant-members.phone")], ['USER', uiText.text("workbench.account-tenant-members.molis-account-id")]]);
-      const target = field('workbench.account.invite-target', 'inviteTarget', 'email', 'off'); target.maxLength = 254;
+      const target = field('workbench.account.invite-target', 'inviteTarget', 'email', 'off');
       kind.onchange = () => { target.value = ''; target.type = kind.value === 'EMAIL' ? 'email' : 'text'; if (kind.value === 'PHONE') target.pattern = '\\+861[3-9][0-9]{9}'; else target.removeAttribute('pattern'); };
       submit('workbench.account.send-invitation', () => change(path + '/invitations', { target: { kind: kind.value, value: target.value.trim() } }, 'workbench.account.invitation-sent')); cancel(); });
     for (const invitation of invitations.filter(i => i.status === 'PENDING')) { const row = node('div', '', 'account-method'); row.append(node('p', invitation.targetSummary), node('p', uiText.text("workbench.account.invite-pending-expiry", { end: dateArg(invitation.expiresAt, "datetime-with-seconds") })));

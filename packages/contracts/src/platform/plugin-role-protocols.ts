@@ -96,12 +96,6 @@ export const WORK_PROGRESS_CONTINUITY_PROTOCOL: Record<WorkProgressContinuityRol
   },
 };
 
-export function workProgressContinuityRoleOf(action: TypedActionShape): WorkProgressContinuityRole | null {
-  return WORK_PROGRESS_CONTINUITY_ROLES.find(role =>
-    WORK_PROGRESS_CONTINUITY_PROTOCOL[role].input_type === action.input_type
-    && WORK_PROGRESS_CONTINUITY_PROTOCOL[role].output_type === action.output_type) ?? null;
-}
-
 /**
  * Role 6: Image generation (4 roles discovered together on one provider): the image services the person set up, starting one
  * picture, reading that job's state (never asking the service again), and reading a finished picture's bytes. The plugin studio
@@ -141,9 +135,3 @@ export const IMAGE_GENERATION_SCHEMAS = {
   "generations.get": { input: imageObject({ id: imageId }), output: imageJob },
   "image.read": { input: imageObject({ id: imageId, image_id: imageId }), output: imageObject({ base64: { type: "string" }, mime_type: { type: "string" } }) },
 } as const;
-
-export function imageGenerationRoleOf(action: TypedActionShape): ImageGenerationRole | null {
-  return IMAGE_GENERATION_ROLES.find(role =>
-    IMAGE_GENERATION_PROTOCOL[role].input_type === action.input_type
-    && IMAGE_GENERATION_PROTOCOL[role].output_type === action.output_type) ?? null;
-}

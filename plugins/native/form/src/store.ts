@@ -179,12 +179,12 @@ export class FormStore {
   }
 
   /** A form made from a list of questions another plugin hands over; one delivery makes one form. */
-  receive(requestId: string, title: string, questions: readonly FormQuestionInput[]): FormRecord {
+  receive(requestId: string, title: string, questions: readonly FormQuestionInput[], description = ""): FormRecord {
     return this.atomically(() => {
       const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["receive:" + requestId]) as { target_id: string } | undefined;
       if (prior) return this.get(prior.target_id);
       const created = this.create({ title });
-      const filled = this.update(created.id, { questions });
+      const filled = this.update(created.id, { questions, ...(description ? { description } : {}) });
       this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["receive:" + requestId, "", filled.id, filled.updated_at]);
       return filled;
     });

@@ -41,7 +41,7 @@ export function renderGitBrowserDirectory(): string {
       <form class="git-sc-form" data-git-pr-form hidden>
         <p class="git-sc-note" data-git-pr-support></p>
         <label class="mw-field"><span class="mw-field__label">${uiText("git.pr.base")}</span><select class="mw-select" data-git-pr-base aria-label="${uiText("git.pr.base-label")}"></select></label>
-        <label class="mw-field"><span class="mw-field__label">${uiText("git.pr.title")}</span><input class="mw-input" data-git-pr-title maxlength="256"></label>
+        <label class="mw-field"><span class="mw-field__label">${uiText("git.pr.title")}</span><input class="mw-input" data-git-pr-title></label>
         <label class="mw-field"><span class="mw-field__label">${uiText("git.pr.body")}</span><textarea class="mw-textarea" rows="4" data-git-pr-body></textarea></label>
         <label class="mw-check-row"><input class="mw-check" type="checkbox" data-git-pr-draft><span>${uiText("git.pr.draft")}</span></label>
         <button class="mw-btn mw-btn--secondary" type="button" data-git-pr-create disabled>${uiText("git.pr.toggle")}</button>

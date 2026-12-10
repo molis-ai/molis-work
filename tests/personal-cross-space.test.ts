@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { actionPermission, createMolisWorkLocalHost, MolisWorkLocalHost, pluginReachesPersonalSpace } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, type PermissionRevokedEvent, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { canReachPersonalSpaceAsset } from "@molis-ai/molis-work-service-permissions";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 type CrossSpaceResponse = {
@@ -232,4 +233,73 @@ test("P1-33 localhost-19 C-09: Personal Space cross-space POST halts remaining t
     await host.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("Decision 88 D4 perm-04 single UPS personal-space asset policy exempts AI (assistant, workflow, MCP) and gates only plugins while preserving partition crossFloor", async t => {
+  const home = await mkdtemp(join(tmpdir(), "personal-space-d4-"));
+  const host = createMolisWorkLocalHost({ homeDirectory: home });
+  t.after(async () => {
+    await host.close();
+    await rm(home, { recursive: true, force: true });
+  });
+  const service = host.permissions!.service;
+  const permits = actionPermission(() => service);
+  const projectPluginUuid = "11111111-2222-4333-8444-555555555555";
+  const personalPluginUuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const provider: ActionProvider = { provider_id: "system.functions", title: "Functions", kind: "system" };
+  const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [projectPluginUuid], manifest: () => undefined, grantsOf: () => undefined });
+  const releasePersonal = host.runsPluginsBeside(PERSONAL_SPACE_PROJECT_ID, { enabledPluginIds: () => [personalPluginUuid], manifest: () => undefined, grantsOf: () => undefined });
+  t.after(() => { releaseP1(); releasePersonal(); });
+
+  const humanCaller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] };
+  const assistantCaller: ActionCallContext = { actor_id: "local-person", audience: "agent", principal: { kind: "assistant" }, project_id: "p1", permissions: [] };
+  const workflowCaller: ActionCallContext = { actor_id: "local-person", audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-1" }, project_id: "p1", permissions: [] };
+  const mcpCaller: ActionCallContext = { actor_id: "runtime:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, project_id: "p1", permissions: [] };
+  const projectPluginCaller: ActionCallContext = { actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid: projectPluginUuid }, project_id: "p1", permissions: [] };
+  const personalPluginCaller: ActionCallContext = { actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid: personalPluginUuid }, project_id: PERSONAL_SPACE_PROJECT_ID, permissions: [] };
+  const personalAction = { capability_id: "functions.describe", action: { effect: "read" as const, scope: "home" as const, space: "personal" as const, permissions: [] } };
+
+  // Personal space switch is OFF (p1 unticked): person + AI callers (assistant, workflow, MCP) remain exempt for personal-space assets (D4).
+  for (const [label, exemptCaller] of [["human", humanCaller], ["assistant", assistantCaller], ["workflow", workflowCaller], ["mcp", mcpCaller]] as const) {
+    assert.equal(canReachPersonalSpaceAsset(service, exemptCaller, "functions.describe", "own_space_only"), true, `${label}: own_space_only exempt under D4`);
+    assert.equal(canReachPersonalSpaceAsset(service, exemptCaller, "skills.catalog.list", "tick_shared"), true, `${label}: tick_shared exempt under D4`);
+    assert.equal(pluginReachesPersonalSpace(service, exemptCaller, "skills.catalog.list"), true, `${label}: pluginReachesPersonalSpace exempt under D4`);
+  }
+
+  // Only plugin callers in unticked p1 are blocked across BOTH personal-space asset modes and actionPermission.
+  assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "functions.describe", "own_space_only"), false, "unticked p1 plugin refused own_space_only");
+  assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "skills.catalog.list", "tick_shared"), false, "unticked p1 plugin refused tick_shared");
+  assert.equal(pluginReachesPersonalSpace(service, projectPluginCaller, "skills.catalog.list"), false, "unticked p1 plugin refused via pluginReachesPersonalSpace");
+  assert.equal(permits(projectPluginCaller, personalAction, provider), false, "unticked p1 plugin refused space: personal via actionPermission");
+
+  // Personal space's own enabled plugin reaches both modes and actionPermission.
+  assert.equal(canReachPersonalSpaceAsset(service, personalPluginCaller, "functions.describe", "own_space_only"), true, "personal plugin allowed own_space_only");
+  assert.equal(canReachPersonalSpaceAsset(service, personalPluginCaller, "skills.catalog.list", "tick_shared"), true, "personal plugin allowed tick_shared");
+  assert.equal(permits(personalPluginCaller, personalAction, provider), true, "personal plugin allowed space: personal via actionPermission");
+
+  // Partition-to-partition crossFloor stays unchanged: assistant in unticked p1 still cannot cross into partition:personal directly.
+  assert.equal(service.check({
+    scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID },
+    subject: { kind: "assistant" },
+    caller: { principal: { kind: "assistant" }, project_id: "p1" },
+    capability: capability.action("overview.read"),
+    effect: "read",
+  }).verdict, "deny", "partition-to-partition crossFloor remains gated until ticked");
+
+  // Ticking p1 opens tick_shared (Skills/connected services) for p1's plugin and opens crossFloor, while own_space_only stays personal-only.
+  const personalScope: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };
+  const human = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: PERSONAL_SPACE_PROJECT_ID };
+  await service.patchToggle(human, { scope: personalScope, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle(human, { scope: personalScope, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+
+  assert.equal(pluginReachesPersonalSpace(service, projectPluginCaller, "skills.catalog.list"), true, "ticked p1 plugin reaches tick_shared");
+  assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "functions.describe", "own_space_only"), false, "ticked p1 plugin still refused own_space_only");
+  assert.equal(permits(projectPluginCaller, personalAction, provider), false, "ticked p1 plugin still refused space: personal via actionPermission");
+  assert.equal(service.check({
+    scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID },
+    subject: { kind: "assistant" },
+    caller: { principal: { kind: "assistant" }, project_id: "p1" },
+    capability: capability.action("overview.read"),
+    effect: "read",
+  }).verdict, "allow", "partition-to-partition crossFloor allows once ticked");
 });

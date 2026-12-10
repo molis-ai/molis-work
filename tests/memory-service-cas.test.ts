@@ -12,6 +12,7 @@ import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: "memory-owner", project_id: "project-a", consumer: "ui",
   current_scene: "coding", purpose: "management", person: true, operation_id });
@@ -91,8 +92,8 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
     let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
     try {
       ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-      pending = createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
-        reviewQueue: new AgentReviewQueue(), memory, modelConfiguration: async () => null as never, resolveCredential: () => null });
+      pending = createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
+        reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), memory, modelConfiguration: async () => null as never, resolveCredential: () => null });
       adapter = await pending;
     } catch (failure) { await close(); throw failure; }
     const backend = prologueMemoryBackend(async () => adapter.memory!);
@@ -1520,4 +1521,30 @@ test("single-user Memory update and renew succeed without expected_version while
   );
   const renewedCurrent = await memory.change(personCaller("mem-renew-2"), { memory_id: expId, action: "renew", expires_at: secondRenewal });
   assert.equal(renewedCurrent.memory?.expires_at, secondRenewal);
+});
+
+test("P1-06 single-user memory batch, move, and erase apply cleanly with stale or omitted expected_version", async t => {
+  const setup = await fixture(t);
+  const env = await setup.open();
+  try {
+    const first = (await env.service.write(caller("seed-1"), { scope: "personal", text: "Keep batch notes short" })).memory!;
+    const second = (await env.service.write(caller("seed-2"), { scope: "personal", text: "Keep secret=demo-1234 out of notes" })).memory!;
+    // Advance both versions so version 1 is stale.
+    await env.service.change(caller("bump-1"), { action: "update", memory_id: first.memory_id, expected_version: first.version, text: "Keep batch notes very short" });
+    await env.service.change(caller("bump-2"), { action: "update", memory_id: second.memory_id, expected_version: second.version, text: "Keep secret=demo-1234 strictly out of notes" });
+
+    // Batch disable with stale expected_version succeeds against live version.
+    const batched = await env.service.changeBatch(caller("batch-stale"), { scope: "personal", action: "disable", items: [{ memory_id: first.memory_id, expected_version: 1 }] });
+    assert.equal(batched.complete, true);
+    assert.equal(batched.items[0]?.outcome, "completed");
+
+    // Erase with stale expected_version succeeds against live version.
+    const erased = await env.service.change(caller("erase-stale"), { action: "erase", memory_id: second.memory_id, expected_version: 1, passage: "secret=demo-1234" });
+    assert.ok(erased.memory);
+    assert.ok(!erased.memory.text.includes("secret=demo-1234"));
+
+    // Move with stale expected_version succeeds against live version.
+    const moved = await env.service.change(caller("move-stale"), { action: "move", memory_id: first.memory_id, expected_version: 1, to: "project" });
+    assert.equal(moved.memory?.scope, "project");
+  } finally { await env.close(); }
 });

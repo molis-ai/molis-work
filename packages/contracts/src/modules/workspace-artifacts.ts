@@ -1,5 +1,4 @@
 import { defineErrorCodes } from "../platform/action-errors.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ActionMetadata } from "../platform/actions.js";
 
 /** Host reads are always scoped to a currently linked workspace, never an absolute path. */
@@ -32,29 +31,6 @@ export type WorkspaceFileResult =
 
 /** A file's mode as a folder read reports it, and as a change set carries it (`file_meta`): plain or executable. */
 export type GitFileMode = "100644" | "100755";
-
-/**
- * What Plugins working on one workspace exchange.
- *
- * These payloads live in Contracts, not in whichever Plugin happens to produce
- * them first, because a Plugin may not import another Plugin. Files captures a
- * snapshot, Diff compares it, Git publishes a change set, Coding proposes one —
- * and none of them may depend on the others' code to agree on what those words
- * mean. The shapes are the agreement; the Plugins are interchangeable.
- *
- * Every parser here is the boundary. Content arrives from a Plugin the Host did
- * not write, so nothing is trusted: paths are refused rather than normalised,
- * handles must be opaque, and a field that contradicts another is an error, not
- * something to reconcile silently.
- */
-
-export const workspaceArtifactsContract = {
-  contractId: "io.molis.work.modules.workspace-artifacts.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/SSOT-MATRIX.md",
-} as const satisfies ContractDescriptor;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -232,10 +208,6 @@ export function pathKey(path: readonly string[]): string {
   return path.join("\n");
 }
 
-export function samePath(left: readonly string[], right: readonly string[]): boolean {
-  return pathKey(left) === pathKey(right);
-}
-
 /* ------------------------------------------------------------------ *
  * File snapshots and selections
  * ------------------------------------------------------------------ */
@@ -323,17 +295,6 @@ export function parseFileTextSelection(content: unknown): FileTextSelection {
   return { ...snapshot, start, end };
 }
 
-/** What a citation of this selection reads as. Control characters are flattened. */
-export function selectionCitationLabel(selection: FileTextSelection): string {
-  const path = pathLabel(selection.path);
-  let safe = "";
-  for (let index = 0; index < path.length; index += 1) {
-    const code = path.charCodeAt(index);
-    safe += code < 32 || code === 127 ? " " : path[index];
-  }
-  return `${safe.slice(0, 160)} · UTF-16 ${selection.start}–${selection.end}`;
-}
-
 /* ------------------------------------------------------------------ *
  * File collection
  * ------------------------------------------------------------------ */
@@ -360,42 +321,6 @@ export interface FilesCollection {
   workspace: FileSnapshotWorkspaceRef;
   collection: FilesCollectionAccess;
   selection: { path: readonly string[] } | null;
-}
-
-export function parseFilesCollection(content: unknown): FilesCollection {
-  if (!isRecord(content)) throw workspaceArtifactErrors.invalid_payload("FilesCollection 不是对象");
-  if (!isRecord(content.workspace)) throw workspaceArtifactErrors.invalid_payload("workspace 不是对象");
-  if (!isRecord(content.collection)) throw workspaceArtifactErrors.invalid_payload("collection 不是对象");
-  const workspace_id = requiredText(content.workspace.workspace_id, "workspace.workspace_id", WORKSPACE_HANDLE_MAX_LENGTH);
-  const handle = requiredText(content.collection.handle, "collection.handle", WORKSPACE_HANDLE_MAX_LENGTH);
-  if (!isOpaqueHandle(handle)) {
-    throw workspaceArtifactErrors.handle_not_opaque("collection.handle 不能包含路径");
-  }
-  if (workspace_id !== handle) {
-    throw workspaceArtifactErrors.invalid_payload("文件集合的工作目录身份与句柄不一致");
-  }
-  const collection = content.collection;
-  if (typeof collection.entry_count !== "number" || !Number.isSafeInteger(collection.entry_count) || collection.entry_count < 0) {
-    throw workspaceArtifactErrors.invalid_payload("collection.entry_count 必须是非负整数");
-  }
-  if (typeof collection.truncated !== "boolean") {
-    throw workspaceArtifactErrors.invalid_payload("collection.truncated 必须是布尔值");
-  }
-  return {
-    workspace: {
-      workspace_id,
-      name: requiredText(content.workspace.name, "workspace.name", WORKSPACE_NAME_MAX_LENGTH),
-    },
-    collection: {
-      handle,
-      display_name: requiredText(collection.display_name, "collection.display_name", WORKSPACE_NAME_MAX_LENGTH),
-      entry_count: collection.entry_count,
-      truncated: collection.truncated,
-    },
-    selection: content.selection === null || content.selection === undefined
-      ? null
-      : { path: parseFilePath((content.selection as Record<string, unknown>).path) },
-  };
 }
 
 /* ------------------------------------------------------------------ *

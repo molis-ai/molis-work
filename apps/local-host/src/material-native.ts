@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { MaterialExtraction, MaterialExtractionOptions, MaterialLimits, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isMaterialFailure, materialErrors, materialFailure } from "./material-text.js";
@@ -186,6 +187,8 @@ export async function extractNativeMaterial(source: MaterialSource, options: Mat
       ...(options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
       maxBuffer: 20 * 1024 * 1024,
       encoding: "utf8",
+      env: hostChildEnvironment(process.env),
+      shell: false,
       windowsHide: true,
       killSignal: "SIGKILL",
     });

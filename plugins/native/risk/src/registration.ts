@@ -1,4 +1,4 @@
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { RISK_CLIENT_FACTORY_SCRIPT } from "./client.js";
 import { RISK_PROJECT_PLUGIN_ID } from "./identity.js";
 import { riskManifest } from "./manifest.js";
@@ -10,11 +10,15 @@ import { riskUiContribution } from "./ui.js";
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: RISK_PROJECT_PLUGIN_ID,
   manifest: riskManifest,
-  project_runtime: { create: createRiskPlugin, package_name: "@molis-ai/molis-work-plugin-risk", factory_export: "createRiskPlugin" },
-  workbench: {
-    order: 27,
-    contributions: [riskUiContribution], clientFactory: RISK_CLIENT_FACTORY_SCRIPT,
-  },
+  create: createRiskPlugin,
+  package_name: "@molis-ai/molis-work-plugin-risk",
+  factory_export: "createRiskPlugin",
+};
+
+/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
+export const workbench: BuiltinPluginWorkbench = {
+  project_plugin_id: RISK_PROJECT_PLUGIN_ID,
+  order: 27,
+  contributions: [riskUiContribution], clientFactory: RISK_CLIENT_FACTORY_SCRIPT,
 };

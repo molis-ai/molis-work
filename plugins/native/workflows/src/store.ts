@@ -17,7 +17,6 @@ import {
 } from "./model.js";
 import { workflowsErrors } from "./error.js";
 import { WORKFLOWS_DATABASE } from "./database.js";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorKey, finishPage, pageSize } from "./pagination.js";
 export { WORKFLOWS_DATABASE };
@@ -261,8 +260,7 @@ function chainJson(chain: WorkflowChain): string {
 }
 
 function normalizeTitle(value: string): string {
-  const title = cutCharacters(value.replace(/\s+/g, " ").trim(), 120);
-  return title || "未命名流程";
+  return value.trim() || "未命名流程";
 }
 
 function fromWorkflowRow(row: WorkflowRow, partition: string): Workflow {

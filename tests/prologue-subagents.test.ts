@@ -11,6 +11,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const response = (text: string, tool?: {name:string; input:unknown}) => {
   const events: string[] = [], emit=(type:string,value:any)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value})}\n\n`);
@@ -46,8 +47,8 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     assert.ok(messages.includes('REPORT_END'),'parent must read the terminal result beyond the bounded summary');
     return response('Parent received child report; acceptance pending.');
   });
-  let queue=new AgentReviewQueue();
-  const make=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
+  let queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  const make=()=>createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
@@ -87,7 +88,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     await assert.rejects(host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'must not start'},
       {manifest:forbidden,prompts:codingPrompts,authorizedDirectories:[root]}),
       (error: Error & {code?: string}) => error.code === "agent.role_execution_exceeded" && /子角色请求了当前父任务未开放的工具与目录/.test(error.message));
-    const callCount=calls;await adapter.close();queue=new AgentReviewQueue();adapter=await make();
+    const callCount=calls;await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref),before);assert.equal(calls,callCount,'restart never redispatches child');
     assert.equal((await adapter.readSession(session)).recovery,undefined);
   }finally{await adapter.close();await rm(root,{recursive:true,force:true});}
@@ -107,7 +108,7 @@ for (const outcome of ['cancelled','failed','unknown-role'] as const) test(`pack
       return response('',{name:'dispatch-subagent',input:{instruction:'CONTROL_CHILD inspect only',tools:['read','search','context-remaining'],character,idempotencyKey:'child-control',maxTurns:2}});}
     return response('Observed child outcome, no acceptance claim.');
   });
-  const queue=new AgentReviewQueue();const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
+  const queue=new AgentReviewQueue({ permissions: testPermissionService() });const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture'});
   try{
     const host=new AgentHost({reviews:queue});host.register(adapter);const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
@@ -150,8 +151,8 @@ test('a named child role brings its own tools: an empty tools list still gives t
     }
     return response('Both children reported.');
   });
-  const queue=new AgentReviewQueue();
-  const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
+  const queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   try{
     const host=new AgentHost({reviews:queue});host.register(adapter);
@@ -211,8 +212,8 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   const address = model.address(); assert.ok(address && typeof address !== "string");
-  let queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "4cc75501-757a-436c-b6a9-ac9706659e39", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "4cc75501-757a-436c-b6a9-ac9706659e39", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   let adapter = await make();
   try {
@@ -235,7 +236,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
     assert.equal(child.continuation_task?.status, "available");
     assert.deepEqual(child.continuation_task, { status: "available", text: "EXACT_NEW_CHILD: inspect the source, no changes." });
     const before = requests.length;
-    await adapter.close(); queue = new AgentReviewQueue(); adapter = await make();
+    await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(parent.ref), children, "the original parent's body-free generation fact restores the exact child task");
     assert.equal(requests.length, before);
     if (indexed) {
@@ -321,8 +322,8 @@ test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { t
     if (parentCalls === 2 && ref) return response("", { name: "await-subagents", input: { refs: [ref], mode: "all", timeoutMs: 0 } });
     return response("Child stopped at its turn limit.");
   });
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "d7ab8854-71da-490f-8461-21ad6c2eeb5f", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,

@@ -1,12 +1,3 @@
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const modulesModelProvidersContract = {
-  contractId: "io.molis.work.module.model-providers.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/SSOT-MATRIX.md",
-} as const satisfies ContractDescriptor;
 
 /**
  * Model providers the user configured, and the shape each one speaks.
@@ -25,7 +16,6 @@ export type ModelApiFormat =
   | "typesafe";
 
 export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = ["anthropic-messages", "openai-chat-completions"];
-export const IMAGE_MODEL_API_FORMATS: readonly ModelApiFormat[] = ["openai-images", "gemini-images"];
 export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [
   "anthropic-messages",
   "openai-chat-completions",
@@ -277,13 +267,4 @@ export function modelRequestShape(
     headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
     reply_path: "choices[0].message.content",
   };
-}
-
-export interface ModelProviderRegistryApi {
-  list(): ModelProviderRecord[];
-  get(providerId: string): ModelProviderRecord | null;
-  upsert(record: Omit<ModelProviderRecord, "created_at" | "updated_at">): ModelProviderRecord;
-  remove(providerId: string): boolean;
-  /** Health for every provider, asking the secret store which keys really exist. */
-  health(): ModelProviderHealth[];
 }

@@ -1,13 +1,4 @@
 import type { LocalizedAgentBody, PromptOverridePolicy } from "./model-prompts.js";
-import type { ContractDescriptor } from "./package.js";
-
-export const platformPluginAgentContract = {
-  contractId: "io.molis.work.platform.plugin-agent.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/horizontal/agent-host.md",
-} as const satisfies ContractDescriptor;
 
 /**
  * How far a role may act. Omitting it means read-only. A role can never widen
@@ -169,27 +160,22 @@ export interface SkillResourceDeclaration {
 export const MAX_SKILL_BODY_CHARS = 20_000;
 
 /**
- * [L5] Physical/DoS/OOM guardrails for Skill packages and bodies.
- * Arbitrary business count caps (such as skillsPerPackage / resourcesPerSkill) are intentionally removed per Decision 70 / A5-1.
+ * Physical/DoS guardrails for Skill packages (`L5-02` archive bounds, `L5-09` POSIX segment token) plus the per-round Skill
+ * body budget the Agent Host sets in Prologue (`bodyChars`): a platform-chosen model-context budget, not an `L5` bound
+ * (Prologue's own default is 100,000 and the App may set it). Arbitrary business text/line/count caps (`descriptionChars`,
+ * `whenChars`, `argumentHintChars`, `bodyLines`, `skillsPerPackage`, `resourcesPerSkill`) are removed per Decision 70 /
+ * Decision 88 A7.
  */
 export const SKILL_LIMITS = {
-  /** [L5] POSIX-safe skill folder token length (`skills/<skill_id>/`). */
+  /** [L5-09] POSIX-safe skill folder token length (`skills/<skill_id>/`). */
   skillIdChars: 64,
-  /** [L5] Bounded single-field description length. */
-  descriptionChars: 1024,
-  /** [L5] Bounded single-field trigger-hint length. */
-  whenChars: 500,
-  /** [L5] Bounded single-field argument hint length. */
-  argumentHintChars: 80,
-  /** [L5] Bounded Skill body line count for context budget safety. */
-  bodyLines: 500,
-  /** [L5] Bounded Skill body character count (`MAX_SKILL_BODY_CHARS`). */
+  /** Per-round Skill body budget handed to Prologue as `config.skill.maxBodyChars` (`MAX_SKILL_BODY_CHARS`); model-context budget, not `L5`. */
   bodyChars: MAX_SKILL_BODY_CHARS,
-  /** [L5] Per-package archive file count DoS guard. */
+  /** [L5-02] Per-package archive file count DoS guard. */
   filesPerPackage: 4000,
-  /** [L5] Per-file byte DoS/OOM guard (8 MiB). */
+  /** [L5-02] Per-file byte DoS/OOM guard (8 MiB). */
   fileBytes: 8 * 1024 * 1024,
-  /** [L5] Total package byte DoS/OOM guard (64 MiB). */
+  /** [L5-02] Total package byte DoS/OOM guard (64 MiB). */
   packageBytes: 64 * 1024 * 1024,
 } as const;
 

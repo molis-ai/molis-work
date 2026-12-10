@@ -262,3 +262,34 @@ test("enterprise WeChat exchanges corpid:secret for identity whoami and reports 
   assert.equal(synced.ok, false);
   if (!synced.ok) assert.equal(synced.failure, "configuration");
 });
+
+test("X keeps the person's own post whole as the body, long posts included (决定 91); the title is only a label beside it", async () => {
+  const short = "  今天把规格写完了 🎉\n\n下一步：**评审**  ";
+  const long = `${"长文第一段，".repeat(60)}\n\n- 列表项保持原样\n   多个空格也保持   ${"🧪".repeat(40)}`;
+  const urls: string[] = [];
+  const provider = createCatalogProvider({
+    connectorId: "x",
+    token: "AAAAxTokenABCD",
+    fetchImpl: async (input) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.endsWith("/2/users/me")) {
+        return new Response(JSON.stringify({ data: { id: "x-1", username: "ada" } }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ data: [
+        { id: "1", text: short, created_at: "2026-12-01T00:00:00.000Z" },
+        { id: "2", text: long.slice(0, 280), note_tweet: { text: long }, created_at: "2026-12-02T00:00:00.000Z" },
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+  const synced = await provider.sync({ cursor: {} }, connectorControl());
+  assert.equal(synced.ok, true);
+  if (!synced.ok) throw new Error("expected live sync");
+  assert.match(urls.at(-1)!, /tweet\.fields=[^&]*note_tweet/);
+  assert.equal(synced.items[0]?.body, short.trim());
+  assert.equal(synced.items[1]?.body, long);
+  for (const entry of synced.items) {
+    assert.ok(entry.title && entry.body?.startsWith(entry.title), "the label is a start of the post, never its replacement");
+    assert.doesNotMatch(entry.title, /[\uD800-\uDBFF]$/u, "the label keeps whole characters");
+  }
+});

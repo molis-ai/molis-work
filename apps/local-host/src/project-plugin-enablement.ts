@@ -1,7 +1,8 @@
 import { builtinPluginByManifestId, builtinPluginByProjectKey, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginPlatform } from "./plugin-platform.js";
+import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
+import { isPersonalScopePackage } from "./installed-release.js";
 import { everyShippedPluginWithoutCatalog, pluginCatalogFor } from "./home-side.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { cachedProjectReachablePlugins, pluginReachable, projectMembershipReach } from "./project-action-availability.js";
@@ -100,19 +101,34 @@ export interface PartitionPluginMembers {
 }
 
 /**
- * The plugins of `pluginIds` this partition enables now, by the same reach its actions and routes are judged by (PG-013): those the
- * partition lists. One outside the build's catalog (a test fixture) is enabled. While the membership is unknown no plugin of the build is a
- * member (C-09): nothing the person turned off here may start because the list could not be read.
+ * The plugins of `entries` (built-ins, fixtures, and available Home-installed packages) this partition enables now (`PG-013`, `P0-1 / host-01`):
+ * built-ins and installed packages both go through `readPartitionPluginMembershipSet` (`C-09` fail-closed while membership is unknown);
+ * personal-scope packages remain active across partitions unless disabled in `partition_plugins`; standalone test fixtures remain enabled.
  */
-export async function partitionPluginMembers(home: string, partitionId: string, pluginIds: readonly string[], everyWithoutCatalog = false): Promise<PartitionPluginMembers> {
-  const read = await readPartitionMembership(home, catalog => cachedProjectReachablePlugins(catalog, partitionId), everyWithoutCatalog);
+export async function partitionPluginMembers(
+  home: string,
+  partitionId: string,
+  entries: ReadonlyMap<string, Pick<PluginPlatformEntry, "definition">>,
+  declaredIds: ReadonlySet<string>,
+  everyWithoutCatalog = false,
+): Promise<PartitionPluginMembers> {
+  const read = await readPartitionPluginMembershipSet(home, partitionId, everyWithoutCatalog);
+  const pluginIds = [...entries.keys()];
   if (read.state === "every") return { members: pluginIds, known: true };
-  if (read.state === "unknown") return { members: pluginIds.filter(pluginId => !builtinPluginByManifestId(pluginId)), known: false };
-  const reachable = read.value;
-  return { members: pluginIds.filter(pluginId => {
-    const entry = builtinPluginByManifestId(pluginId);
-    return !entry || pluginReachable(entry, reachable);
-  }), known: true };
+  if (read.state === "unknown") {
+    return { members: pluginIds.filter(id => declaredIds.has(id) && !builtinPluginByManifestId(id)), known: false };
+  }
+  const { members: catalogMembers, disabled } = read.value;
+  return {
+    members: pluginIds.filter(id => {
+      if (disabled.has(id)) return false;
+      if (builtinPluginByManifestId(id)) return catalogMembers.has(id);
+      if (declaredIds.has(id)) return true;
+      const entry = entries.get(id);
+      return catalogMembers.has(id) || (entry !== undefined && isPersonalScopePackage(entry.definition.manifest));
+    }),
+    known: true,
+  };
 }
 
 /** Compare what the supervisor is expected to run on either side of the committed Catalog change. */
@@ -120,7 +136,6 @@ export function changedProjectPluginEnablement(before: ProjectPluginMembership, 
   const previous = projectMembershipReach(before), saved = projectMembershipReach(after);
   const changed = new Map<string, boolean>();
   for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
-    if (!entry.project_runtime) continue;
     const desired = pluginReachable(entry, saved);
     if (desired !== pluginReachable(entry, previous)) changed.set(entry.manifest.plugin_uuid, desired);
   }

@@ -66,6 +66,16 @@ test("insert, replace and quote write at the reported positions, and pages.rever
   });
 });
 
+test("a long landed text keeps every line, blank ones too, and a long source name stays whole", async () => {
+  await fixture(async ({ client, caller, bound }) => {
+    const { document } = await bound.invoke(actions.create, { title: "Notes", body: doc("Hello") });
+    const long = "😀长文".repeat(60_000), source = "来源 " + "🟢".repeat(500);
+    const quoted = await client.invoke(caller, landing("quote"), { id: document.id, expected_version: document.version, anchor: 7, head: 7,
+      text: `第一行  两个空格\n\n${long}\n\n\n最后`, source: { title: source } }) as Written;
+    assert.deepEqual(texts(quoted.document.body), ["Hello", `> 第一行  两个空格 |  | ${long} |  |  | 最后 | — ${source}`]);
+  });
+});
+
 test("a landing on a document changed since goes to its end; a position outside the document or a cancelled call writes nothing", async () => {
   await fixture(async ({ client, caller, bound }) => {
     const { document } = await bound.invoke(actions.create, { title: "Notes", body: doc("Hello") });

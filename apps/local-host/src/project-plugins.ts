@@ -274,8 +274,10 @@ export function declarePartitionPlugins(home: string): void {
   const fixtures = fixtureDeclarationsFor(home, "project").filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
   // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
   const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
-  partitionPluginHostFor(home, startPartitionPluginInstance).declare([...builtins, ...fixtures].filter(({ definition }) =>
+  const host = partitionPluginHostFor(home, startPartitionPluginInstance);
+  host.declare([...builtins, ...fixtures].filter(({ definition }) =>
     !sandboxFixtures.has(definition)));
+  host.syncInstalledEntries();
 }
 
 /**
@@ -304,7 +306,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   const live = () => released.has(record) ? undefined : existingPartitionPluginHost(home);
   const ids = new Set(all.map(entry => entry.definition.manifest.plugin_uuid));
   record.partitions = {
-    runs: pluginId => ids.has(pluginId) || !!live()?.packagedPlatform(pluginId, partitionId),
+    runs: pluginId => ids.has(pluginId) || !!live()?.platform(pluginId, partitionId),
     platform: pluginId => live()?.platform(pluginId, partitionId),
     platforms: () => live()?.platforms(partitionId) ?? [],
     failure: pluginId => live()?.failure(pluginId, partitionId),
@@ -498,7 +500,7 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
 }
 
 /**
- * The built-in plugins every partition may run, before fixtures and refusals: each registration's `project_runtime` (PG-067),
+ * The built-in plugins every partition may run, before fixtures and refusals: each registration's factory (`create`, `package_name`, `factory_export`; PG-067),
  * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
  * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
  */

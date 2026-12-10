@@ -6,7 +6,7 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import { availableProjectPluginIds, BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, requiredCompanions } from "@molis-ai/molis-work-app-local-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { SNAPSHOT_READER, snapshotReaderManifest } from "./fixtures/snapshot-reader-plugin.js";
 import { snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -26,7 +26,7 @@ test("工作目录由项目系统服务提供，Git 不安装旧 Workspace 插�
 });
 
 /** A catalog entry for the fixtures: only what the companions are worked out from (the key and the Manifest). */
-const entry = (project_plugin_id: string, manifest: PluginManifest) => ({ project_plugin_id, manifest }) as PluginRegistration;
+const entry = (project_plugin_id: string, manifest: PluginManifest) => ({ project_plugin_id, manifest }) as BuiltinPluginEntry;
 
 test("必选输入从 Manifest 推出伴随插件：有人发布这类过程项就带上它，可选输入与没人发布的类型不拉人", () => {
   const reader = entry(SNAPSHOT_READER.project_plugin_id, snapshotReaderManifest), source = entry("snapshot-source", snapshotSourcePlugin().manifest);
@@ -89,7 +89,7 @@ test("没被启用的插件不会出现在导航条上，平台成果入口始�
 
 test("S-72 C-10 availableProjectPluginIds reaches strictly enabled plugins without cross-plugin embedding backdoors", () => {
   const base = BUILTIN_PLUGIN_CATALOG[0]!;
-  const entry = (id: string) => ({ project_plugin_id: id, workbench: base.workbench, manifest: {
+  const entry = (id: string) => ({ ...base, project_plugin_id: id, manifest: {
     ...base.manifest, plugin_uuid: testPluginUuid(`com.example.${id}`), ui: { contributions: [] },
   } });
   const catalog = [entry("parent"), entry("child"), entry("unrelated")];

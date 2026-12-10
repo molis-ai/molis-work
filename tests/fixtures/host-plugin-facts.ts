@@ -1,5 +1,6 @@
-import { builtinMarketDirectory, mergePluginDirectories } from "@molis-ai/molis-work-app-local-host";
-import { defaultPagePlugins } from "@molis-ai/molis-work-app-workbench";
+import { builtinMarketDirectory, defaultProjectPluginUuids, mergePluginDirectories, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
+import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 
 type PluginDirectory = Parameters<typeof mergePluginDirectories>[0];
 
@@ -11,6 +12,6 @@ type PluginDirectory = Parameters<typeof mergePluginDirectories>[0];
 export function withHostPluginFacts<V extends {
   readonly enabled_plugins?: readonly string[]; readonly plugin_directory?: PluginDirectory;
 }>(view: V): V & { shown_plugins: string[]; plugin_directory: PluginDirectory } {
-  return { ...view, shown_plugins: [...(view.enabled_plugins ?? defaultPagePlugins())],
+  return { ...view, shown_plugins: [...(view.enabled_plugins ?? defaultInitialProjectPluginIds(BUILTIN_PLUGIN_CATALOG, defaultProjectPluginUuids(releaseProfile("dev"))))],
     plugin_directory: mergePluginDirectories(view.plugin_directory ?? [], builtinMarketDirectory()) };
 }

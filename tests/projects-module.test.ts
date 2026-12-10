@@ -380,11 +380,12 @@ test("Host Catalog reaches Projects only through the public module entrypoint", 
   );
 });
 
-test("113-B1 D-01 default initial project plugins come from modules/projects preset data rather than built-in registration flags", () => {
-  assert.ok(projectsExports.DEFAULT_INITIAL_PROJECT_PLUGIN_UUIDS.length > 0, "preset data declares initial plugin UUIDs");
-  const resolved = projectsExports.defaultInitialProjectPluginIds([
+test("113-B1 D-01 / Q5 default initial project plugins come from the UUID list the Host hands in, not from the module", () => {
+  const catalog = [
     { project_plugin_id: "other", manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000001" } },
-    { project_plugin_id: "schedule", manifest: { plugin_uuid: projectsExports.DEFAULT_INITIAL_PROJECT_PLUGIN_UUIDS[0]! } },
-  ]);
-  assert.deepEqual(resolved, ["schedule"]);
+    { project_plugin_id: "chosen", manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000002" } },
+  ];
+  assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, ["00000000-0000-4000-8000-000000000002"]), ["chosen"]);
+  assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, []), [], "no list means no defaults");
+  assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, ["00000000-0000-4000-8000-0000000000ff"]), [], "an unknown UUID is skipped");
 });

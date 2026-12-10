@@ -82,7 +82,7 @@ export async function mcpAccessPageModel(options: {
   const clientId = (selected === "custom" ? url.searchParams.get("client_custom") : selected)?.trim() || null;
   const projectId = url.searchParams.get("project") || null;
   const clients = [...options.clients];
-  if (!clients.some(client => client.id === "agent:prologue")) clients.push({ id: "agent:prologue", title: "内置 Agent（Prologue）" });
+  if (!clients.some(client => client.id === "agent:prologue")) clients.push({ id: "agent:prologue", title: uiText.text("workbench.mcp-access.host-agent-client") });
   const service = host.permissions?.service;
   for (const grant of service ? await listClientGrants(service, settingsReader(null)) : []) {
     const id = grantClientId(grant);

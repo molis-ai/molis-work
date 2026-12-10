@@ -130,7 +130,7 @@ test("RAC-2713 four changed kinds and one unchanged kind in this group are carri
     assert.deepEqual(Object.keys(wire).sort(), ["code", "error"], `${reason}: the MCP wire carries code and message, not kind`);
   }
   const controller = new AbortController();
-  controller.abort(mcpErrors.context_changed("MCP 调用主体已变化"));
+  controller.abort(mcpErrors.context_changed("The MCP caller changed"));
   assert.equal(kindOf(() => controller.signal.throwIfAborted()), "invalid", "the abort reason keeps its declared kind");
   // Real throw sites for two more of the five: a known method the project turned off, and a runtime call with no project connection.
   const turnedOff = kindOfError(() => assertMcpToolAllowed(RUNTIME_STATE as never, "test.turned.off", CALL_CONTEXT,

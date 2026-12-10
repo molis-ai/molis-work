@@ -7,7 +7,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export type ContextCacheUpdate = { kind: "none" } | { kind: "clear"; clearRefresh: boolean }
   | { kind: "accept"; connection: MolisWorkRuntimeConnection | null };
 export type RuntimeHostMetadata = Omit<MolisWorkRuntimeContextHost, "homeDirectory">;
-const invalid = () => new ActionError("actions.input_invalid", "Runtime 上下文传输参数无效");
+const invalid = () => new ActionError("actions.input_invalid", "Invalid Runtime context transport arguments");
 const optionalText = (value: unknown): value is string | null | undefined => value === undefined || value === null || text(value);
 const text = (value: unknown): value is string => typeof value === "string" && value.length <= 4096 && Boolean(value.trim());
 

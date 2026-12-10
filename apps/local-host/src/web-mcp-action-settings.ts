@@ -82,7 +82,7 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
  */
 export async function changeMcpClientSwitch(home: string, host: MolisWorkLocalHost, clientId: string, projectId: string, on: boolean, control: SettingsControl,
   project: () => Promise<LocalHostProjectReference | undefined>) {
-  if (isHostAgentClient(clientId)) throw mcpErrors.grant_invalid("内置 Agent 不需要打开开关");
+  if (isHostAgentClient(clientId)) throw mcpErrors.grant_invalid("The built-in Agent has no switch to turn on", undefined, { key: "workbench.mcp-access.host-agent-no-switch" });
   const service = serviceOf(host);
   const reference = await project();
   if (!reference) throw new ActionError("actions.missing", "所选项目已不存在");

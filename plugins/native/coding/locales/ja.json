@@ -2512,6 +2512,7 @@
     "coding.server.continue-missing-task": "このターンの元のタスクを読み取れないため、再開用の指示を作成できません。",
     "coding.server.queued-round-missing": "待機中の次ターン要求が見つかりません。再送信するか待機を取り消してください。",
     "coding.dependency.git.reason": "サブタスクの独立ワークツリーと成果の統合は Git が担います。Git がない場合、各ラウンドはメインワークスペースで順番に書き込みます",
-    "coding.server.writers-need-git": "並行書き込みには、独立ワークツリーを作るための Git とリポジトリが必要ですが、現在は利用できません。メインワークスペースで順番に進めてください。"
+    "coding.server.writers-need-git": "並行書き込みには、独立ワークツリーを作るための Git とリポジトリが必要ですが、現在は利用できません。メインワークスペースで順番に進めてください。",
+    "coding.work-events.artifact-delivered": "成果物を公開しました"
   }
 }

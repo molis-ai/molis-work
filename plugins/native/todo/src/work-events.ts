@@ -10,7 +10,7 @@ import { todoFlags } from "./views.js";
  * What Todo contributes to the mainline: reminders that are due, what is overdue, due or planned today, and follow-ups due.
  * All of it is still to do today, so it sits on today; the time shown is the reminder's, or when the todo was written down.
  */
-export const todoWorkEventsAction = defineWorkEventsAction("todo.events", [TODO_SUBJECT_KIND], "待办事件", ["todo:read"]);
+export const todoWorkEventsAction = defineWorkEventsAction("todo.events", [TODO_SUBJECT_KIND], "待办事件", ["todo:read"], ["todo-changed"]);
 
 const open = (item: TodoItem) => ({ kind: "item" as const, surface: TODO_PROJECT_PLUGIN_ID, id: item.id, title: item.title, label: "打开待办" });
 const clock = (iso: string) => { const at = new Date(iso); return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`; };
@@ -26,7 +26,7 @@ export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date):
   const push = (item: TodoItem, event: Omit<WorkEvent, "subject" | "category" | "title" | "content" | "facts" | "open">) => {
     if (seen.has(item.id)) return;
     seen.add(item.id);
-    events.push({ ...event, subject: { kind: TODO_SUBJECT_KIND, id: item.id }, category: "personal", title: item.title,
+    events.push({ ...event, event_kind: "todo-changed", subject: { kind: TODO_SUBJECT_KIND, id: item.id }, category: "personal", title: item.title,
       content: item.notes || "（没有说明）", facts: facts(item), open: open(item) });
   };
   let cursor: string | null = null;

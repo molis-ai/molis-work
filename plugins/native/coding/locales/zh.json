@@ -2327,6 +2327,7 @@
     "coding.server.continue-missing-task": "读不到这一轮的原任务，不能拼出继续说明",
     "coding.server.queued-round-missing": "找不到排队等待的下一轮请求，请重新发送或取消等待",
     "coding.dependency.git.reason": "子任务的独立工作树与成果整合由 Git 提供；没有 Git 时各轮在主工作区依次写入",
-    "coding.server.writers-need-git": "并行写入需要 Git 和一个仓库来建独立工作树；当前不可用，请改为在主工作区依次进行"
+    "coding.server.writers-need-git": "并行写入需要 Git 和一个仓库来建独立工作树；当前不可用，请改为在主工作区依次进行",
+    "coding.work-events.artifact-delivered": "成果已交付"
   }
 }

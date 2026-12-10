@@ -1,7 +1,7 @@
 import { isRecord } from "./json-value.js";
 import { textRefProblems } from "./ui/text-ref.js";
-// The shape of a Manifest's `image_generation` (PG-102), `local_tools` (PG-112) and `runtime` (PG-011):
-// the image connections a plugin uses, the command-line tools it looks for and where it runs. Only the shape is checked here. Whether the Home's store registry holds the directory or namespace as
+// The shape of a Manifest's `image_generation` (PG-102), `local_tools` (PG-112), `runtime` (PG-011) and `limits` (R2):
+// the image connections a plugin uses, the command-line tools it looks for, where it runs and its default budgets. Only the shape is checked here. Whether the Home's store registry holds the directory or namespace as
 // this plugin's own is for the Host to check when it starts the plugin.
 // `parsePluginManifest` is the one caller.
 
@@ -144,5 +144,25 @@ export function reviewsDeclarationProblems(value: unknown, permissions: Readonly
     if (!permissions.has(PLUGIN_REVIEW_PERMISSION_PREFIX + entry.kind)) problems.push(`reviews.kinds 里 ${entry.kind} 要在 permissions 里声明 ${PLUGIN_REVIEW_PERMISSION_PREFIX}${entry.kind}`);
   }
   for (const kind of asked) if (!declared.has(kind)) problems.push(`permissions 里的 ${PLUGIN_REVIEW_PERMISSION_PREFIX}${kind} 没有在 reviews.kinds 里申报`);
+  return problems;
+}
+
+/** The services a Manifest's `limits` may set default budgets for, and each one's fields (`PluginLimitsDeclaration`). */
+const LIMIT_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([["public_feed_pull", new Set(["max_items", "max_bytes", "deadline_ms"])]]);
+
+/** The Manifest's `limits`: default budgets by service, each value a positive integer. A service or a field not listed is refused. */
+export function limitsDeclarationProblems(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!isRecord(value)) return ["limits 必须为对象"];
+  const problems: string[] = [];
+  for (const [service, declared] of Object.entries(value)) {
+    const fields = LIMIT_FIELDS.get(service);
+    if (!fields) { problems.push(`limits 不认这个服务：${service}`); continue; }
+    if (!isRecord(declared)) { problems.push(`limits.${service} 必须为对象`); continue; }
+    for (const [field, amount] of Object.entries(declared)) {
+      if (!fields.has(field)) problems.push(`limits.${service} 不认这个字段：${field}`);
+      else if (!Number.isSafeInteger(amount) || (amount as number) <= 0) problems.push(`limits.${service}.${field} 必须是正整数`);
+    }
+  }
   return problems;
 }

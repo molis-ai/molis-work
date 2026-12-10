@@ -1094,7 +1094,7 @@ flowchart LR
 | **`W0-P`**（`P0-A` ＋ `P0-B`） | 阶段 4（`114`～`126`）扇出前 | **`P0-A`**：一次冻结 5 份专项合同（`116-3` 记忆清单、`119-5` `services.materials.extract`、`121-2b` `ActionCardDeclaration`、`124-6` `watchChanges`+`S05 promote_target`、`125-3` `notifications.channels`+角标）＋ `AssistantDrawerSlot`/`ReceiptPresenter` 槽位；**`P0-B`**：将 `apps/workbench/resources/locales/{en,zh,ja}.json` 拆为分域/分插件命名空间、把 `apps/local-host/src/agent-definitions/builtin-*.ts` 与 `tests/prompt-registration.test.ts` 改为按包自注册/模块化、抽取 `horizontal/agent-host/src/character-star-dispatch.ts`（解除 `114-1` 对 `117-2` 的隐藏依赖）、落地共用 `archive-safety.ts`（`114-5a`／`73-B`） | 消除 `114`～`126` 在 `contracts`/`plugin-sdk`（5 路）、`agent-definitions`+`prompt-registration`（9 路）、`locales`（13 路）与 `assistant` 抽屉/回执上的互撞 |
 | **`W0-S`**（`SRV-1`） | `REL-5` 后服务端开工首日 | 一次冻结 `snapshot+delta` ＋ 关系因果 ＋ 三档 ACL 合同与原型 | 立即解锁 `SRV-4` 设计（不再等 `SRV-3-B`）及 20 插件独立同步小 PR |
 
-按 [2026-12-10 补充决定](decisions.md#decision-86-task-prerequisites)，117-5 经 117-4 继承公共前置。118-4 等 118-2 和 119-2 负责人交接的任务准备声明。119-4 在 119-2 后随首对实际收发窗格交付拖放协议。
+按 2026-12-10 的执行安排，[117-5](batches/117.md#batch-117-item-5) 经 117-4 继承公共前置。[118-4](batches/118.md#batch-118-item-4) 等 118-2 和 119-2 负责人交接的任务准备声明。[119-4](batches/119.md#batch-119-item-4) 在 119-2 后随首对实际收发窗格交付拖放协议。
 
 #### 2. 底座与运行时实码拆解（纠偏假并行 ＋ 拆掉多插件大 PR）
 

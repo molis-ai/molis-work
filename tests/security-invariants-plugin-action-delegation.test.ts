@@ -17,6 +17,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 
 /**
  * S-43: a plugin that declares and holds `actions:delegate` reaches the Host's action directory from inside its own running action, as
@@ -88,11 +89,15 @@ async function setup(t: TestContext, probes: readonly Probe[] = [delegateProbe("
     const own = platforms.get(target.id)!;
     return own.runtime.get(own.supervisor.state(target.id)!.install_id!);
   };
-  /** A grant can only be what the Manifest declares, so a probe that does not declare `actions:delegate` is given the rest. */
+  /**
+   * What the probe may use is the person's switch for each permission it declares in the permission service (perm-11b): on for those
+   * `permissions` names, off for the rest. A probe that does not declare `actions:delegate` has no switch for it.
+   */
+  const switchTo = (target: Probe, permissions: readonly string[]) =>
+    switchServicesTo(served.host.permissions!.service, target.id, project.project_id, target.definition.manifest.permissions.map(row => row.permission), permissions);
   const regrant = async (target: Probe, permissions: readonly string[]) => {
     const own = platforms.get(target.id)!;
-    const install = installation(target), declared = target.definition.manifest.permissions.map(row => row.permission);
-    await own.runtime.stop(install.install_id); own.runtime.grant(install.install_id, permissions.filter(permission => declared.includes(permission))); await own.supervisor.restart(target.id);
+    await own.runtime.stop(installation(target).install_id); await switchTo(target, permissions); await own.supervisor.restart(target.id);
   };
   for (const each of probes) await regrant(each, each === probe ? grants : GRANTED);
   const client = served.host.actionClient(project.reference), ran: string[] = [], targetsSeen: ActionExecutionContext[] = [], availabilitySeen: ActionCallContext[] = [];
@@ -103,7 +108,7 @@ async function setup(t: TestContext, probes: readonly Probe[] = [delegateProbe("
       handle: async (caller: ActionExecutionContext) => { ran.push(definition.capability_id); targetsSeen.push(caller); await hold.wait?.(); return "done"; } })) });
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: PAGE_PERMISSIONS };
   const run = (directive: Directive, current: ActionCallContext = caller, which: Probe = probe) => client.invoke(current, which.action, directive);
-  return { ...served, project, platform, probe, installation, regrant, client, ran, targetsSeen, availabilitySeen, hold, offer, caller, run,
+  return { ...served, project, platform, probe, installation, regrant, switchTo, client, ran, targetsSeen, availabilitySeen, hold, offer, caller, run,
     log: () => readFileSync(join(served.home, "logs/action-calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>) };
 }
 
@@ -221,10 +226,12 @@ test("W5-01-DELEGATE-03 PW-6 PW-4 S-43 a plugin's own call (plugin audience) sta
 });
 
 test("W5-01-DELEGATE-03 PW-6 PW-4 S-43 a plugin's own call is not amplified by the plugin that delegates: the target sees the calling plugin's identity and grants, not the delegating plugin's, and the person's deny of the calling plugin refuses it", async t => {
-  const delegator = delegateProbe("amplified", { permissions: ["delegate:read"] }), caller = delegateProbe("amplifier", { permissions: ["delegate:read"] });
+  // An installation holds every permission its Manifest declares (install means grant, perm-11b): the calling plugin does not declare
+  // `delegate:read`, so it does not hold it.
+  const delegator = delegateProbe("amplified", { permissions: ["delegate:read"] }), caller = delegateProbe("amplifier");
   const s = await setup(t, [delegator, caller], [...GRANTED, "delegate:read"]);
   s.offer([OPEN]);
-  // The calling plugin was not granted `delegate:read`, which the delegating plugin holds; PW-6: the strings the target lists no longer decide a
+  // The calling plugin does not hold `delegate:read`, which the delegating plugin holds; PW-6: the strings the target lists no longer decide a
   // plugin's call, so it reaches the target as itself: its audience, installation and grants, with the delegating plugin named beside it.
   caller.behavior.handle = (context, execution) => context.services!.actions!.invoke(delegator.action, { op: "invoke", reference: ref(OPEN) }, execution);
   assert.equal(delegator.contexts.at(-1)!.grants.includes("delegate:read"), true); assert.equal(caller.contexts.at(-1)!.grants.includes("delegate:read"), false);
@@ -407,7 +414,7 @@ for (const [mutation, expected] of [["source-stop", { code: "actions.forbidden" 
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed delegated wait"); })]);
       const install = s.installation(s.probe);
       if (mutation === "source-stop") await s.platform.runtime.stop(install.install_id);
-      if (mutation === "source-revoke") { await s.platform.runtime.stop(install.install_id); s.platform.runtime.grant(install.install_id, WITHOUT_GRANT); }
+      if (mutation === "source-revoke") { await s.platform.runtime.stop(install.install_id); await s.switchTo(s.probe, WITHOUT_GRANT); }
       if (mutation === "target-replace") { remove(); remove = s.offer([OPEN]); }
       if (mutation === "parent-revoke") active = false;
       if (mutation === "cancel") abort.abort();

@@ -5,6 +5,7 @@ import { captureHostLog, type HostCompleteText, type HostLogEntry, type HostText
 import { deferred, homeProbe, person } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 
 /**
  * The probes run in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), the first granted everything it declares;
@@ -50,7 +51,7 @@ for (const invalidation of ["cancel", "disable", "revoke"] as const) {
     const entered = deferred(), release = deferred(), over = deferred();
     let handed = false, rejected: unknown;
     const completeText: HostCompleteText = async () => { entered.resolve(); await release.promise; return "late result"; };
-    const { probe, client, as, platform, install } = await served(t, { completeText }), abort = new AbortController();
+    const { probe, client, as, platform, install, host, space } = await served(t, { completeText }), abort = new AbortController();
     probe.behavior.ask = async context => {
       try {
         const result = await context.services!.model!.complete(instructed(probe.instruction, "original input"));
@@ -65,7 +66,7 @@ for (const invalidation of ["cancel", "disable", "revoke"] as const) {
       if (invalidation === "cancel") abort.abort();
       // A Host fixture has no person's switch in a project (that door is a signed package's): switched off as that door does it.
       else if (invalidation === "disable") { platform.supervisor.revoke(probe.id); await platform.runtime.stop(install.install_id); }
-      else { await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private"]); }
+      else { await platform.runtime.stop(install.install_id); await switchServicesTo(host.permissions!.service, probe.id, space.project_id, probe.permissions, ["storage:private"]); }
     } finally { release.resolve(); }
     await over.promise; await refused;
     assert.equal(handed, false); assert.ok(rejected instanceof Error);
@@ -85,7 +86,7 @@ async function stoppedWhileAnswering(t: TestContext, invalidation: "disable" | "
     await new Promise<void>(resolve => { if (signal.aborted) resolve(); else signal.addEventListener("abort", () => resolve(), { once: true }); });
     throw signal.reason;
   };
-  const { probe, client, as, platform, install } = await served(t, { completeText });
+  const { probe, client, as, platform, install, host, space } = await served(t, { completeText });
   probe.behavior.ask = async context => {
     try {
       const result = await context.services!.model!.complete(instructed(probe.instruction, "original input"));
@@ -96,7 +97,7 @@ async function stoppedWhileAnswering(t: TestContext, invalidation: "disable" | "
   const refused = assert.rejects(pending, { code: "actions.forbidden" });
   await Promise.race([entered.promise, pending]);
   if (invalidation === "disable") { platform.supervisor.revoke(probe.id); await platform.runtime.stop(install.install_id); }
-  else { await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private"]); }
+  else { await platform.runtime.stop(install.install_id); await switchServicesTo(host.permissions!.service, probe.id, space.project_id, probe.permissions, ["storage:private"]); }
   await over.promise; await refused;
   assert.equal(sent?.aborted, true, "the request already sent was aborted");
   assert.equal(handed, false);

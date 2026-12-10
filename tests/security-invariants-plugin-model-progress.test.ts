@@ -6,6 +6,7 @@ import type { PluginModelFailure } from "@molis-ai/molis-work-contracts/platform
 import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { deferred, homeProbe, person } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 import m_plugin_model_metadata_assert from "node:assert/strict";
 import m_plugin_model_metadata_test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -79,7 +80,7 @@ for (const [invalidation, expected] of [["action-cancel", { name: "AbortError" }
       progress({ type: "text-delta", text: "before" }); entered.resolve();
       await release.promise; return "late answer";
     };
-    const { client, caller, platform, install } = await serve(t, completeText, probe);
+    const { client, caller, platform, install, host, space } = await serve(t, completeText, probe);
     probe.behavior.ask = async context => {
       try {
         const result = await context.services!.model!.complete(instructed(probe.instruction, "材料"), {
@@ -105,7 +106,8 @@ for (const [invalidation, expected] of [["action-cancel", { name: "AbortError" }
       else if (invalidation === "stop-request") stopping = platform.runtime.stop(install.install_id);
       // A Host fixture has no person's switch in a project (that door is a signed package's): switched off as that door does it.
       else if (invalidation === "disable") { platform.supervisor.revoke(probe.id); await platform.runtime.stop(install.install_id); }
-      else { await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private"]); }
+      // Revoked: the person switches off everything but its private storage in the permission service (perm-11b).
+      else { await platform.runtime.stop(install.install_id); await switchServicesTo(host.permissions!.service, probe.id, space.project_id, probe.permissions, ["storage:private"]); }
       assert.throws(() => progress!({ type: "text-delta", text: "after" }), expected);
       assert.deepEqual(chunks, ["before", "still-authorized"], "no text is delivered after authority ends, even if the model ignores cancellation");
     } finally { release.resolve(); }

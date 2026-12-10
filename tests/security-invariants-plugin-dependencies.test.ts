@@ -8,6 +8,7 @@ import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 
 const target: ActionDefinition = { capability_id: "dependency.write", operation: "command", action: {
   title: "Write", description: "Write after checking current authority", kind: "operation", effect: "local_write", scope: "project", audiences: ["plugin"], permissions: ["dependency:write"],
@@ -62,6 +63,8 @@ async function fixture(t: TestContext, plugins: readonly ReturnType<typeof depen
           mode === "query" ? plugin.read : plugin.command, {});
       },
       stop: () => platform.runtime.stop(install!.install_id),
+      /** The person switching every permission it declares off in the permission service (perm-11b). */
+      revokeAll: () => switchServicesTo(home.host.permissions!.service, plugin.id, project.project_id, install!.grants, []),
     };
   };
   return { ...home, space, running, stored: () => stored, caller: () => last!, hold: (value: typeof hold) => { hold = value; } };
@@ -124,6 +127,6 @@ for (const reason of ["cancel", "stop", "revoke"] as const) test("SYS-15-D2: " +
   const rejected = assert.rejects(pending, reason === "cancel" ? { name: "AbortError" } : { code: "actions.plugin_unavailable" }); await entered.promise;
   if (reason === "cancel") controller.abort();
   else if (reason === "stop") await source.stop();
-  else { await source.stop(); source.platform.runtime.grant(source.install.install_id, []); }
+  else { await source.stop(); await source.revokeAll(); }
   released.resolve(); await rejected; assert.equal(f.stored(), "");
 });

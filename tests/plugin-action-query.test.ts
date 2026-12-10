@@ -5,6 +5,7 @@ import { PAGES_PLUGIN_ID, pagesActions as pagesPluginActions, pagesContentAction
 import { openTestHome } from "./fixtures/test-home.js";
 import { queryProbe } from "./fixtures/action-query.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
+import { switchServicesTo } from "./fixtures/runtime-grants.js";
 
 // W1-f: an allow-list entry without a provider admits only platform providers, so every plugin ref here names its plugin.
 const pinPages = <T extends object>(actions: T) =>
@@ -110,7 +111,8 @@ for (const [mutation, expected] of [["source-stop", { code: "actions.plugin_unav
     try {
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed query wait"); })]);
       if (mutation === "source-stop") await s.platform.runtime.stop(s.install.install_id);
-      if (mutation === "source-grant") { await s.platform.runtime.stop(s.install.install_id); s.platform.runtime.grant(s.install.install_id, ["storage:private"]); }
+      if (mutation === "source-grant") { await s.platform.runtime.stop(s.install.install_id);
+        await switchServicesTo(s.host.permissions!.service, s.probe.id, s.project.project_id, s.install.grants, ["storage:private"]); }
       if (mutation === "target-replace") { remove(); remove = s.host.actionRegistry(s.project.reference).registerProvider(registration); }
       if (mutation === "parent-revoke") active = false;
       if (mutation === "cancel") abort.abort();

@@ -13,7 +13,7 @@ import { person as installer, ref } from "./fixtures/home-sandbox.js";
 import { sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import m_connection_login_url_assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -329,15 +329,15 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets
   const bound = (slot = "main") => withConnectorConnections(h.home, store => store.binding("home", pluginImageNamespace(PACKAGE_PLUGIN_ID), slot)?.connection_id ?? null);
   /** The package's own `fixture.images.state`: its code asks `services.imageGeneration.inspect` of the project instance, as the person. */
   const state = () => client.invoke({ ...installer(project.project_id), permissions: [PACKAGE_IMAGE.read_permission] }, { capability_id: "fixture.images.state" }, {});
-  // Install means grant: the declared image write is held from install. An installation narrowed without it (through the Runtime's own grant();
-  // no person-facing switch exists) gets no card.
+  // Install means grant: the declared image write is held from install. With it switched off by the person in the permission service
+  // (perm-11b), the package gets no card.
   const { platform } = await partitionInstallation(h.host, project, PACKAGE_PLUGIN_ID);
   assert.ok(platform.runtime.get(install_id).grants.includes(PACKAGE_IMAGE.write_permission), "installing granted the declared image write");
-  await setInstallGrant(platform.runtime, install_id, PACKAGE_IMAGE.write_permission, false);
+  await setServiceSwitch(h.host.permissions!.service, PACKAGE_PLUGIN_ID, project.project_id, PACKAGE_IMAGE.write_permission, false);
   const before = records(h.home);
   await refusedWith(await save(await open()), 403, "host.connection_need.not_granted");
   assert.equal(records(h.home), before);
-  await setInstallGrant(platform.runtime, install_id, PACKAGE_IMAGE.write_permission, true);
+  await setServiceSwitch(h.host.permissions!.service, PACKAGE_PLUGIN_ID, project.project_id, PACKAGE_IMAGE.write_permission, true);
   // Nothing the person set up yet: the package sees no key and nothing to generate with.
   assert.deepEqual(await state(), { available: false, has_key: false });
   // Closing its trusted page cancels the card and leaves the namespace unbound.

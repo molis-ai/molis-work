@@ -4,7 +4,7 @@ import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, type CliCommandPorts } from "@molis-ai/molis-work-app-cli";
+import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts } from "@molis-ai/molis-work-app-cli";
 import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -35,16 +35,18 @@ test("RAC-112: plugin dispatch keeps successful arguments and catches synchronou
   assert.deepEqual(output, ["plugin result"]);
   assert.deepEqual(errors, []);
 
+  // The error line is the caller's catalog sentence (Local Host passes the Workbench's), filled with the failure.
+  const say = (key: string, values?: Readonly<Record<string, string | number>>) => `${key}: ${values?.message ?? ""}`;
   ports.plugin = () => { throw new Error("sync failure"); };
-  assert.equal(await dispatchCli(["plugin", "list"], ports), 1);
-  assert.deepEqual(errors.splice(0), ["错误: sync failure"]);
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix: sync failure"]);
 
   const pending = Promise.withResolvers<number>();
   ports.plugin = () => pending.promise;
-  const dispatched = dispatchCli(["plugin", "install"], ports);
+  const dispatched = withCliText(say, () => dispatchCli(["plugin", "install"], ports));
   pending.reject(new Error("async failure"));
   assert.equal(await dispatched, 1);
-  assert.deepEqual(errors, ["错误: async failure"]);
+  assert.deepEqual(errors, ["workbench.cli.error-prefix: async failure"]);
 });
 
 test("CLI preserves first-flag and inline JSON precedence, file errors and Goal URL output", () => {

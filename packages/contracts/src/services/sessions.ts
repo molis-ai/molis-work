@@ -147,6 +147,7 @@ export type ExternalSessionActivity = "running" | "idle" | "unknown";
 /** A model's reading of where a session belongs. It writes no attribution; `reason` and `evidence` are untrusted text. */
 export interface ExternalSessionSuggestion {
   status: "ready" | "no_match" | "failed";
+  reason_code?: "material_too_large" | "material_capacity_full";
   project: ProjectSelection | null;
   alternatives: ProjectSelection[];
   reason: string;
@@ -425,6 +426,7 @@ export const sessionsErrors = /* @__PURE__ */ defineErrorCodes("sessions", {
   project_unavailable: "invalid",
   cursor_invalid: "invalid",
   too_many_groups: "too_large",
+  material_too_large: "too_large",
 });
 
 const text = { type: "string" };
@@ -446,7 +448,7 @@ const activity = { enum: ["running", "idle", "unknown"] };
 const directories = { type: "object", properties: { mode: { enum: ["all", "linked_projects"] } }, required: ["mode"] };
 const untrusted = { const: "untrusted" };
 
-const suggestion = { type: "object", properties: { status: { enum: ["ready", "no_match", "failed"] }, project: { anyOf: [{ type: "null" }, project] }, alternatives: projects,
+const suggestion = { type: "object", properties: { reason_code: { enum: ["material_too_large", "material_capacity_full"] }, status: { enum: ["ready", "no_match", "failed"] }, project: { anyOf: [{ type: "null" }, project] }, alternatives: projects,
   reason: { type: "string", maxLength: EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS },
   evidence: { type: "array", items: { type: "object", properties: { kind: { enum: ["directory", "title", "message"] }, text }, required: ["kind", "text"] } },
   created_at: text }, required: ["status", "project", "alternatives", "reason", "evidence", "created_at"] };

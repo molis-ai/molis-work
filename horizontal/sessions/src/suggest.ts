@@ -18,17 +18,15 @@ import type {
   SessionProjectSnapshot,
   SessionSuggestDraftItem,
   SessionSuggestGroupMaterial,
-  SessionSuggestInput,
   SessionSuggestProjectMaterial,
   SessionsPorts,
 } from "./ports.js";
 import { isLocationActiveForTool, isSessionInScopeWithMaps, resolveDerivedSnapshot, resolveLocalToolRoot } from "./runtime-view.js";
+import { suggestBatches } from "./suggest-input.js";
 import { materializeSuggestion, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
-/** The opening of a session: its first few messages from the person, each read whole. */
+// R8 external model-context budget: attribution uses the first person messages in the representative session.
 const OPENING_MAX_MESSAGES = 3;
-/** Most material one model call is given; past it the directory groups are asked in several calls, each group whole in one of them. */
-const SUGGEST_INPUT_BUDGET_CHARS = 160_000;
 
 interface PreparedGroup {
   group_id: string;
@@ -102,7 +100,7 @@ async function readOpeningMessages(
   scopeConnectionId: string | null,
   ports: SessionsPorts,
   signal: AbortSignal,
-): Promise<string[]> {
+): Promise<string[] | null> {
   const adapter = getSessionAdapter(session.entry_id);
   if (!adapter?.readHistory) return [];
   const tool = EXTERNAL_TOOLS.find(
@@ -119,13 +117,14 @@ async function readOpeningMessages(
     for (const entry of out.entries) {
       if (entry.role !== "you") continue;
       // C-02: secrets become placeholders on the outgoing copy; the person's message is otherwise sent whole, as written.
-      const message = redactSecrets(entry.text).trim();
-      if (message) messages.push(message);
+      const message = redactSecrets(entry.text);
+      if (message.trim()) messages.push(message);
       if (messages.length >= OPENING_MAX_MESSAGES) break;
     }
     return messages;
   } catch (error) {
     if (signal.aborted) throw error;
+    if (error instanceof ActionError && error.code === "sessions.material_too_large") return null;
     return [];
   }
 }
@@ -189,17 +188,26 @@ function prepareSuggestionGroups(
   });
 }
 
-/** The groups in calls that each stay within the budget; a group too large for one shares its call with no other. */
-function suggestBatches(groups: readonly SessionSuggestGroupMaterial[], projects: readonly SessionSuggestProjectMaterial[]): SessionSuggestGroupMaterial[][] {
-  const size = (batch: readonly SessionSuggestGroupMaterial[]) => canonicalJsonText({ groups: batch, projects }, "null").length;
-  const batches: SessionSuggestGroupMaterial[][] = [];
-  for (const group of groups) {
-    const last = batches.at(-1);
-    if (last && size([...last, group]) <= SUGGEST_INPUT_BUDGET_CHARS) last.push(group);
-    else batches.push([group]);
+async function* readGroupMaterials(initial: InitialSuggestionPlan, ports: SessionsPorts, signal: AbortSignal, failed: SuggestFailures): AsyncGenerator<SessionSuggestGroupMaterial> {
+  for (let idx = 0; idx < initial.uncachedGroups.length; idx++) {
+    signal.throwIfAborted();
+    const group = initial.uncachedGroups[idx]!;
+    const lead = group.sessions[0]!;
+    const scopeRow = initial.scopeMap.get(`${lead.entry_id}\0${lead.location_key}`);
+    const opening = await readOpeningMessages(lead, scopeRow?.connection_id ?? null, ports, signal);
+    if (opening === null) { failed.set(idx, "material_too_large"); continue; }
+    yield {
+      ref: idx,
+      tools: group.tools,
+      // C-02: secrets become placeholders on the outgoing copy.
+      directory: group.directory ? redactSecrets(group.directory) : null,
+      titles: group.titles,
+      opening,
+    };
   }
-  return batches;
 }
+
+type SuggestFailures = Map<number, NonNullable<ExternalSessionSuggestion["reason_code"]> | null>;
 
 async function queryModelForGroups(
   suggester: SessionAttributionSuggester | null,
@@ -207,38 +215,33 @@ async function queryModelForGroups(
   ports: SessionsPorts,
   signal: AbortSignal,
   beforeDispatch: () => void | Promise<void>,
-): Promise<{ items: Map<number, SessionSuggestDraftItem>; failed: Set<number> }> {
+): Promise<{ items: Map<number, SessionSuggestDraftItem>; failed: SuggestFailures }> {
   const items = new Map<number, SessionSuggestDraftItem>();
-  if (!suggester) return { items, failed: new Set(initial.uncachedGroups.keys()) };
-  const groupMaterials: SessionSuggestGroupMaterial[] = [];
-  for (let idx = 0; idx < initial.uncachedGroups.length; idx++) {
-    signal.throwIfAborted();
-    const group = initial.uncachedGroups[idx]!;
-    const lead = group.sessions[0]!;
-    const scopeRow = initial.scopeMap.get(`${lead.entry_id}\0${lead.location_key}`);
-    const opening = await readOpeningMessages(lead, scopeRow?.connection_id ?? null, ports, signal);
-    groupMaterials.push({
-      ref: idx,
-      tools: group.tools,
-      // C-02: secrets become placeholders on the outgoing copy.
-      directory: group.directory ? redactSecrets(group.directory) : null,
-      titles: group.titles,
-      opening,
-    });
+  const failed: SuggestFailures = new Map();
+  if (!initial.uncachedGroups.length) return { items, failed };
+  if (!suggester) {
+    for (const ref of initial.uncachedGroups.keys()) failed.set(ref, null);
+    return { items, failed };
   }
-
   // Nothing of a group is dropped to fit: past the budget the groups go in several calls, each numbered from 0 as the model reads it.
-  const failed = new Set<number>();
-  for (const batch of suggestBatches(groupMaterials, initial.projectMaterials)) {
-    const input: SessionSuggestInput = { groups: batch.map((group, ref) => ({ ...group, ref })), projects: initial.projectMaterials };
+  for await (const batch of suggestBatches(readGroupMaterials(initial, ports, signal, failed), initial.projectMaterials)) {
+    if ("tooLarge" in batch) {
+      failed.set(batch.tooLarge, "material_too_large");
+      continue;
+    }
+    const { input, refs } = batch;
     try {
       const draft = await suggester.suggest(input, signal, beforeDispatch);
       for (const item of Array.isArray(draft?.items) ? draft.items : []) {
-        if (typeof item.group === "number" && Number.isInteger(item.group) && item.group >= 0 && item.group < batch.length) items.set(batch[item.group]!.ref, item);
+        if (typeof item.group === "number" && Number.isInteger(item.group) && item.group >= 0 && item.group < refs.length) items.set(refs[item.group]!, item);
       }
     } catch (error) {
       if (signal.aborted || (error instanceof ActionError && error.code === "sessions.scope_changed")) throw error;
-      for (const group of batch) failed.add(group.ref);
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      const reason = code === "RESOURCE_CAPACITY_FULL" || code === "agent.material_capacity_full" ? "material_capacity_full"
+        : code === "agent.material_too_large" || code === "agent.material_batch_too_large" || code === "RESOURCE_LIMIT_EXCEEDED" ? "material_too_large"
+        : null;
+      for (const ref of refs) failed.set(ref, reason);
     }
   }
   return { items, failed };
@@ -319,9 +322,7 @@ export async function runAttributionSuggest(
       }
     });
   };
-  const { items: draftByGroup, failed } = initial.uncachedGroups.length
-    ? await queryModelForGroups(suggester ?? null, initial, ports, signal, beforeDispatch)
-    : { items: new Map<number, SessionSuggestDraftItem>(), failed: new Set<number>() };
+  const { items: draftByGroup, failed } = await queryModelForGroups(suggester ?? null, initial, ports, signal, beforeDispatch);
 
   await caller.beforeEffect?.();
   const nowIso = (ports.clock ?? (() => new Date()))().toISOString();
@@ -340,6 +341,7 @@ export async function runAttributionSuggest(
     store.inTransaction(() => {
       for (let idx = 0; idx < initial.uncachedGroups.length; idx++) {
         const group = initial.uncachedGroups[idx]!;
+        const reason_code = failed.get(idx);
         const sanitized = sanitizeDraftItem(draftByGroup.get(idx), failed.has(idx), initial.projectIdsByRef, projectMap);
         for (const sessionRow of group.sessions) {
           const liveRow = store.getSession(sessionRow.session_key);
@@ -353,6 +355,7 @@ export async function runAttributionSuggest(
             project_id: sanitized.status === "ready" ? sanitized.chosenProjectId : null,
             alternatives: sanitized.alternativeIds,
             reason: sanitized.reason,
+            ...(reason_code ? { reason_code } : {}),
             evidence: sanitized.evidence,
             input_digest: group.input_digest,
             prompt_version: promptVersion,

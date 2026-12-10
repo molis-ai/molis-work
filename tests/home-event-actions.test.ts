@@ -104,7 +104,7 @@ test("native event providers project original Feed, Inbox and source state", asy
     feed.linkGoal(reference.project_id, ordinary.item_id, goal.goal_id, "promoted");
     const activeEntry = feed.ensureInboxEntryForFeedItem(reference.project_id, active.item_id, "manual").entry;
     const doneEntry = feed.ensureInboxEntryForFeedItem(reference.project_id, done.item_id, "manual").entry;
-    feed.setInboxEntryStatus(reference.project_id, doneEntry.entry_id, "done", doneEntry.revision); await feed.flushPendingJudgments();
+    feed.setInboxEntryStatus(reference.project_id, doneEntry.entry_id, "done"); await feed.flushPendingJudgments();
     feed.sources.upsert({ ...source, status: "error", last_outcome: "failed", last_error_code: "rate_limited", updated_at: now.toISOString() });
     const client = host.actionClient(reference);
     for (const capability_id of ["feed.events", "inbox.events"]) {
@@ -134,10 +134,10 @@ test("native event providers project original Feed, Inbox and source state", asy
     const withFault = await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult;
     assert.equal(withFault.events.some(event => event.subject.kind === "source" && event.subject.id === source.source_id), false, "one fault has only its original attention row");
     assert.equal(withFault.events.find(event => event.subject.id === attentionEntryKey(sourceEntry))?.content, "请检查连接设置");
-    feed.setInboxEntryStatus(reference.project_id, sourceEntry.entry_id, "dismissed", sourceEntry.revision);
+    feed.setInboxEntryStatus(reference.project_id, sourceEntry.entry_id, "dismissed");
     const dismissed = await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult;
     assert.equal(dismissed.events.some(event => event.subject.id === attentionEntryKey(sourceEntry) || event.subject.kind === "source" && event.subject.id === source.source_id), false, "dismissed faults do not reappear as raw source events");
-    feed.setInboxEntryStatus(reference.project_id, activeEntry.entry_id, "done", activeEntry.revision);
+    feed.setInboxEntryStatus(reference.project_id, activeEntry.entry_id, "done");
     const after = await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult;
     assert.equal(after.events.some(event => event.subject.id === attentionEntryKey(activeEntry) || event.subject.id === active.item_id), false);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

@@ -20,26 +20,21 @@ const seed = (home: TestHome) => home.web.post<MemoryWriteResult>("/api/memory/i
 
 // QEA-56: a retained HTTP entry must preserve the same confirmation version as memory.change.
 for (const action of ["update", "disable", "enable", "remove"] as const) {
-  test(`QEA-56 · retained Assistant ${action} refuses the original version after a real newer write`, { timeout: 60_000 }, async t => {
+  test(`QEA-56 · retained Assistant ${action} from a stale page lands on the live version after a real newer write (D6, user 2026-12-10)`, { timeout: 60_000 }, async t => {
     const home = await openTestHome(t), first = (await seed(home)).memory!;
     const second = await home.web.post<MemoryChangeResult>("/api/memory/change", {
       memory_id: first.memory_id, expected_version: first.version,
       ...(action === "enable" ? { action: "disable" } : { action: "update", text: "每次交付先列验证结果" }) });
     assert.equal(second.memory!.version, first.version + 1);
-    const before = await home.web.get("/api/memory/overview?scope=personal");
-    const response = await fetch(home.origin + path, { method: "POST", headers: headers(home), body: JSON.stringify({
-      memory_id: first.memory_id, expected_version: first.version, action, ...(action === "update" ? { text: "过时页面的文字" } : {}) }) });
-    const result = await response.json();
-    assert.deepEqual([response.status, result.code], [409, "memory.conflict"]);
-    assert.deepEqual(await home.web.get("/api/memory/overview?scope=personal"), before);
+    // The person's own page still showed the first version: its save is not refused, it lands on the live version (last write wins).
     const accepted = await home.web.post<{ memories: Array<{ memory_id: string; version: number; disabled: boolean; text: string }> }>(path, {
-      memory_id: first.memory_id, expected_version: second.memory!.version, action, ...(action === "update" ? { text: "当前页面明确保存的文字" } : {}) });
+      memory_id: first.memory_id, expected_version: first.version, action, ...(action === "update" ? { text: "过时页面的文字" } : {}) });
     const current = accepted.memories.find(row => row.memory_id === first.memory_id);
     if (action === "remove") assert.equal(current, undefined);
     else {
       assert.equal(current?.version, second.memory!.version + 1);
       assert.equal(current?.disabled, action === "disable");
-      assert.equal(current?.text, action === "update" ? "当前页面明确保存的文字" : second.memory!.text);
+      assert.equal(current?.text, action === "update" ? "过时页面的文字" : second.memory!.text);
     }
   });
 }

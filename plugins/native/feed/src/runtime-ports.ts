@@ -178,10 +178,10 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       },
       ensureFeedItem: (projectId, itemId, reason, detail) => (inProject(projectId),
         createEntry({ subject_type: "feed_item", subject_id: itemId, reason, ...detail === undefined ? {} : { detail } })),
-      setStatus: (projectId, entryId, status, expectedRevision) => {
+      setStatus: (projectId, entryId, status) => {
         inProject(projectId);
         const previous = getOwnEntry(entryId);
-        const entry = toRecord(ownWriter().setStatus(entryId, status, expectedRevision));
+        const entry = toRecord(ownWriter().setStatus(entryId, status));
         if (previous.revision !== entry.revision) writing().changed(entry.subject_type === "source_fault" ? "source" : "feed_item", entry.subject_id, ["self"]);
         return entry;
       },

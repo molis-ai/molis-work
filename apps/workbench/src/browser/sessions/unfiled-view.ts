@@ -14,6 +14,11 @@ const UNFILED_REASONS = {
   left_unfiled: "workbench.sessions.unfiled-left-unfiled",
 } as const;
 
+const SUGGEST_FAILURE_REASONS = {
+  material_too_large: "workbench.sessions.ai-suggest-material-too-large",
+  material_capacity_full: "common.error.runtime-room-full",
+} as const;
+
 export interface UnfiledRenderInput {
   readonly rows: readonly ExternalSessionRow[];
   readonly projects: readonly ProjectSelection[];
@@ -55,7 +60,7 @@ function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): 
   const suggestLine = suggestion?.status === "ready" && suggestion.project
     ? `<p class="sessions-unfiled-suggest">${uiText("workbench.sessions.ai-suggested-project", { project: suggestion.project.display_name })} · ${escapeHtml(suggestion.reason)}</p>${evidence}${alternatives}`
     : suggestion?.status === "failed"
-      ? `<p class="sessions-unfiled-suggest">${uiText("workbench.sessions.ai-suggest-unavailable")}</p>`
+      ? `<p class="sessions-unfiled-suggest">${uiText(suggestion.reason_code ? SUGGEST_FAILURE_REASONS[suggestion.reason_code] : "workbench.sessions.ai-suggest-unavailable")}</p>`
       : `<p class="sessions-unfiled-suggest">${row.attribution.state === "unfiled" ? uiText(UNFILED_REASONS[row.attribution.reason]) : uiText("workbench.sessions.unfiled-no-relation")}</p>`;
   const options = input.projects.map((proj) =>
     `<option value="${escapeHtml(proj.project_id)}"${proj.project_id === selectedProject ? " selected" : ""}>${escapeHtml(proj.display_name)}</option>`).join("");

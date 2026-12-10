@@ -159,6 +159,7 @@ export function literalRanges(text: string, query: string): Array<[number, numbe
 }
 
 export interface ParsedTranscriptResult {
+  source_byte_limit_reached?: boolean;
   entries: ExternalSessionEntry[];
   activity: ExternalSessionActivity;
   partial_stop: { code: string; at: string | null; retryable: boolean } | null;
@@ -227,7 +228,11 @@ export function paginateAndSearchTranscript(
   parsed: ParsedTranscriptResult,
   input: AdapterHistoryInput,
 ): AdapterReadOutput {
-  const baseEntries = input.opening ? parsed.entries.filter(entry => entry.role === "you").slice(0, input.limit) : parsed.entries;
+  const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_HISTORY_DEFAULT), EXTERNAL_SESSION_HISTORY_MAX);
+  const baseEntries = input.opening ? parsed.entries.filter(entry => entry.role === "you").slice(0, limit) : parsed.entries;
+  if (input.opening && parsed.source_byte_limit_reached && baseEntries.length < limit) {
+    throw sessionsErrors.material_too_large("会话超过了来源读取缓冲区，未能读取完整开场");
+  }
   const forOthers = input.reader === "other";
   // Never mutate `parsed.entries` in place: `withFileTranscriptCache` caches unredacted entries for person reads. Secrets are redacted
   // on the whole entry before it is split, so none straddles two parts.
@@ -246,7 +251,6 @@ export function paginateAndSearchTranscript(
 
   const items = pageItems(wholeEntries, !forOthers);
   const allEntries = items.map(item => item.entry);
-  const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_HISTORY_DEFAULT), EXTERNAL_SESSION_HISTORY_MAX);
   const indexByPosition = new Map<string, number>();
   allEntries.forEach((item, idx) => indexByPosition.set(item.position, idx));
   /** Each whole entry's first and last item; a split entry's own position still names it, as `stopped.at` and a search hit do. */
@@ -280,7 +284,8 @@ export function paginateAndSearchTranscript(
     let idx = allEntries.length - 1;
     while (idx >= 0 && count < limit) {
       const entryBytes = Buffer.byteLength(allEntries[idx]!.text, "utf8");
-      if (count > 0 && bytes + entryBytes > EXTERNAL_SESSION_PAGE_MAX_BYTES) break;
+      // The opening is already selected above. A history page's byte limit would omit whole person messages here.
+      if (!input.opening && count > 0 && bytes + entryBytes > EXTERNAL_SESSION_PAGE_MAX_BYTES) break;
       bytes += entryBytes;
       count++;
       idx--;
@@ -411,6 +416,8 @@ export interface JsonlLineRecord {
   line: string;
 }
 
+export interface JsonlReadStop { code: string; retryable: boolean; byte_limit?: true }
+
 /**
  * Streams a UTF-8 file up to `maxBytes`, yielding each line with its exact starting byte offset so `position` remains
  * invariant across future appends (SRB-10).
@@ -419,11 +426,11 @@ export async function readJsonlLines(
   stream: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   maxBytes = EXTERNAL_SESSION_SCAN_MAX_BYTES * 2,
-): Promise<{ lines: JsonlLineRecord[]; stopped: { code: string; retryable: boolean } | null }> {
+): Promise<{ lines: JsonlLineRecord[]; stopped: JsonlReadStop | null }> {
   const reader = stream.getReader();
   const chunks: Buffer[] = [];
   let totalBytes = 0;
-  let stopped: { code: string; retryable: boolean } | null = null;
+  let stopped: JsonlReadStop | null = null;
   try {
     while (true) {
       signal.throwIfAborted();
@@ -434,7 +441,7 @@ export async function readJsonlLines(
         const allowed = maxBytes - totalBytes;
         if (allowed > 0) chunks.push(Buffer.from(value.subarray(0, allowed)));
         totalBytes = maxBytes;
-        stopped = { code: "sessions.read_failed", retryable: false };
+        stopped = { code: "sessions.read_failed", retryable: false, byte_limit: true };
         break;
       }
       chunks.push(Buffer.from(value));
@@ -761,7 +768,7 @@ function appendMessageBlocks(
  * Shared parser for JSONL message-style local session logs (Claude Code, Qoder CN, Kimi Code, MiniMax Code).
  * Preserves append-stable byte offsets, omits `thinking` / reasoning / sidechain blocks, turns attachments into `note`, and pairs tool steps.
  */
-export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: { code: string; retryable: boolean } | null, subagent = false): ParsedTranscriptResult {
+export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null, subagent = false): ParsedTranscriptResult {
   const entries: ExternalSessionEntry[] = [];
   const sourceBytes: number[] = [];
   const toolUseIndex = new Map<string, number>();
@@ -855,6 +862,7 @@ export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initia
 
   if (entries.length === 0 && nonEmptyLines > 0 && (parseErrors === nonEmptyLines || unsupportedRecords > 0)) {
     return {
+      source_byte_limit_reached: initialStopped?.byte_limit,
       entries: [],
       activity: "unknown",
       partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false },
@@ -872,6 +880,7 @@ export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initia
   return {
     entries,
     activity: "unknown",
+    source_byte_limit_reached: initialStopped?.byte_limit,
     partial_stop: partialStop,
     entry_source_bytes: sourceBytes,
   };

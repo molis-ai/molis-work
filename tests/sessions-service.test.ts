@@ -1,3 +1,7 @@
+import { paginateAndSearchTranscript, parseMessageJsonlLines, readJsonlLines } from "../horizontal/sessions/dist/adapters/shared.js";
+import { createHostCodexProtocolsPort } from "../apps/local-host/dist/sessions-codex-rpc.js";
+import { RUN_MATERIAL_BYTES, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.ts";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +15,8 @@ import { MolisWorkLocalHost, createHostPermissions, createHostSessionsPorts } fr
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import {
   SessionsService,
+  SUGGEST_INPUT_BUDGET_CHARS,
+  type SessionSuggestInput,
   identifySessionDirectory,
   type SessionAttributionSuggester,
   type SessionProjectSnapshot,
@@ -734,48 +740,132 @@ test("P1-05 C-09: external session scopes and project AI read permits live in Un
   });
 });
 
-// Decision 91: what the person wrote in another tool is theirs. The title taken from it, the message read back and what the
-// suggestion is given are the whole text as written; past one call's budget the directory groups go in several calls, none cut.
-test("decision 91: a session's title, its messages and the suggestion's material keep the person's words whole", async () => {
+test("decision 91: complete groups retain exact opening messages inline or by a readable material reference", async () => {
   await withTempDir("molis-sessions-verbatim-", async root => {
     const homeDir = path.join(root, "home"), userHome = path.join(root, "user");
-    const typed = (n: number) => `  第${n}句  两个空格\n\n${"😀 原话\t制表\r\n".repeat(4000)}结尾 ${n}  `;
-    const dirs = [path.join(root, "w", "one"), path.join(root, "w", "two")];
-    for (const dir of [homeDir, userHome, ...dirs]) await mkdir(dir, { recursive: true });
+    const overDir = path.join(root, "over"), underDir = path.join(root, "under"), limitDir = path.join(root, "limit");
     const folder = path.join(userHome, ".claude", "projects", "verbatim");
-    await mkdir(folder, { recursive: true });
-    const messages = [1, 2, 3].map(typed);
-    for (const [index, cwd] of dirs.entries()) {
-      await writeFile(path.join(folder, `verbatim-${index}.jsonl`), messages.map(text => JSON.stringify({ sessionId: `verbatim-${index}`, cwd, timestamp: "2026-11-10T10:00:00Z",
-        type: "user", message: { role: "user", content: text } })).join("\n") + "\n", "utf8");
+    for (const dir of [homeDir, folder, overDir, underDir, limitDir]) await mkdir(dir, { recursive: true });
+    const projects = [{ ref: 0, name: "Project", directories: [] }];
+    const frame = { groups: [{ ref: 0, tools: ["claude-code"], directory: underDir, titles: ["Short title"], opening: [""] }], projects };
+    const justUnder = "u".repeat(SUGGEST_INPUT_BUDGET_CHARS - JSON.stringify(frame).length - 1);
+    const long = `  第一行  两个空格\r\n${'😀 "原话"\t'.repeat(SUGGEST_INPUT_BUDGET_CHARS / 6)}最后一行  `;
+    const opening = [long, "  second\n\nparagraph  ", "third"];
+    async function transcript(id: string, cwd: string, texts: string[], title?: string, timestamp = "2026-11-10T10:00:00Z") {
+      await writeFile(path.join(folder, id + ".jsonl"), texts.map(text => JSON.stringify({
+        sessionId: id, cwd, title, timestamp, type: "user", message: { role: "user", content: text },
+      })).join("\n") + "\n");
     }
-    const calls: Array<{ groups: number; opening: string[][]; titles: string[][] }> = [];
-    const suggester: SessionAttributionSuggester = { promptVersion: () => 1, suggest: async input => {
-      calls.push({ groups: input.groups.length, opening: input.groups.map(group => group.opening), titles: input.groups.map(group => group.titles) });
-      return { items: input.groups.map(group => ({ group: group.ref, project: 0, alternatives: [], reason: "matched", evidence: [] })) };
-    } };
-    const snapshot: SessionProjectSnapshot = { projects: [{ project_id: "p1", display_name: "  项目\n名字  " }], directories: [], bindings: [] };
+    await transcript("over", overDir, opening);
+    await transcript("sibling", overDir, ["Older opening"], "Sibling title", "2026-11-09T10:00:00Z");
+    await transcript("under", underDir, [justUnder], "Short title");
+    // The small first record also lets discovery index this session independently of its much larger second message.
+    await transcript("limit", limitDir, ["At the memory limit", "界".repeat(Math.floor(RUN_MATERIAL_BYTES.item / 3) + 1)]);
+    type PromptData = { groups: SessionSuggestInput["groups"]; projects: SessionSuggestInput["projects"] | { material_id: string; count: number } };
+    const calls: Array<{ input: PromptData; materials: readonly AgentOnDemandTextMaterial[] }> = [];
     const svc = new SessionsService(homeDir, createHostSessionsPorts(homeDir, () => undefined, () => {}, {
-      homeRoot: userHome, ports: { projects: { read: async op => op(snapshot) }, suggester: () => suggester },
+      homeRoot: userHome, env: {},
+      ports: { projects: { read: async op => op({ projects: [{ project_id: "p1", display_name: projects[0]!.name }], directories: [], bindings: [] }) } },
+      textGeneration: () => async (prompt, request) => {
+        await request?.beforeDispatch?.();
+        const input = parseFencedMaterials<PromptData>(prompt);
+        calls.push({ input, materials: request?.text_materials ?? [] });
+        const structured = { items: input.groups.map(group => ({ group: group.ref, project: 0, alternatives: [], reason: group.directory!, evidence: [] })) };
+        return { structured, value: JSON.stringify(structured), validateResult() {}, configuredModel: "fixture", reportedModels: [], usage: [],
+          run_ref: { kind: "run", id: "fixture", revision: 1 }, state: "completed" };
+      },
     }));
     try {
       await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
       await svc.waitForDiscoveryIdle();
       const rows = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions;
-      assert.equal(rows.length, 2);
-      for (const row of rows) assert.equal(row.title, messages[0]!.trim(), "the title is the first message whole, only the outer blank trimmed");
-      const history = await svc.historyRead({ session_key: rows[0]!.session_key, limit: 10 }, PERSON_CALLER);
-      assert.deepEqual(history.entries.map(entry => [entry.text, entry.truncated]), messages.map(text => [text, false]), "every message reads back whole");
+      const byId = new Map(rows.map(row => {
+        assert.ok("identity" in row);
+        return [row.identity.native_id, row] as const;
+      }));
+      assert.equal(byId.get("over")!.title, long.trim());
+      const session_key = byId.get("over")!.session_key;
+      const newest = await svc.historyRead({ session_key }, PERSON_CALLER);
+      const history = newest.older_cursor ? await svc.historyRead({ session_key, from: { before: newest.older_cursor } }, PERSON_CALLER) : newest;
+      assert.equal(history.entries[0]?.text, long);
+      assert.equal(history.entries[0]?.truncated, false);
       const out = await svc.attributionSuggest({ session_keys: rows.map(row => row.session_key) }, PERSON_CALLER);
-      assert.deepEqual(out.suggestions.map(item => item.suggestion.status), ["ready", "ready"]);
-      assert.deepEqual(calls.map(call => call.groups), [1, 1], "two groups past one call's budget go in two calls");
-      for (const call of calls) {
-        assert.deepEqual(call.opening, [messages.map(text => text.trim())], "the opening messages go whole");
-        assert.deepEqual(call.titles, [[messages[0]!.trim()]]);
+      for (const [id, directory] of [["over", overDir], ["sibling", overDir], ["under", underDir]] as const) {
+        const result = out.suggestions.find(item => item.session_key === byId.get(id)!.session_key)?.suggestion;
+        assert.deepEqual([result?.status, result?.reason], ["ready", directory]);
       }
-    } finally {
-      svc.close();
-    }
+      const failure = out.suggestions.find(item => item.session_key === byId.get("limit")!.session_key)?.suggestion;
+      assert.deepEqual([failure?.status, failure?.reason_code], ["failed", "material_too_large"]);
+      const stored = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions.find(row => row.session_key === byId.get("limit")!.session_key)!.attribution;
+      assert.equal(stored.state === "unfiled" && stored.suggestion?.reason_code, failure?.reason_code);
+
+      assert.deepEqual(calls.flatMap(({ input }) => input.groups.map(group => group.directory)).sort(), [overDir, underDir].sort());
+      for (const { input, materials } of calls) {
+        assert.ok(JSON.stringify(input).length <= SUGGEST_INPUT_BUDGET_CHARS);
+        assert.deepEqual(input.projects, projects);
+        assert.equal(Object.hasOwn(input, "text_materials"), false, "deferred bodies stay outside fenced prompt data");
+        const byRef = new Map(materials.map(item => [item.material_id, item]));
+        for (const group of input.groups) {
+          if (group.directory === underDir) {
+            assert.deepEqual(group.opening, [justUnder]);
+            assert.deepEqual(group.titles, ["Short title"]);
+          } else {
+            const material = byRef.get(group.opening[0]!);
+            assert.equal(material?.delivery, "on-demand");
+            assert.equal(material?.text, long);
+            assert.deepEqual(group.opening.map(value => byRef.get(value)?.text ?? value), opening);
+            assert.deepEqual(group.titles.map(value => byRef.get(value)?.text ?? value), [long.trim(), "Sibling title"]);
+            assert.ok(!JSON.stringify(input).includes("最后一行"));
+          }
+        }
+      }
+
+      projects[0]!.name = "项目".repeat(SUGGEST_INPUT_BUDGET_CHARS);
+      calls.length = 0;
+      const catalogResult = await svc.attributionSuggest({ session_keys: [byId.get("under")!.session_key], retry: true }, PERSON_CALLER);
+      assert.equal(catalogResult.suggestions[0]?.suggestion.project?.display_name, projects[0]!.name);
+      const catalogCall = calls[0]!;
+      assert.ok(!Array.isArray(catalogCall.input.projects));
+      const catalogRef = catalogCall.input.projects;
+      const catalog = catalogCall.materials.find(item => item.material_id === catalogRef.material_id);
+      assert.equal(catalog?.delivery, "on-demand");
+      assert.deepEqual(JSON.parse(catalog!.text), projects);
+      assert.ok(JSON.stringify(catalogCall.input).length <= SUGGEST_INPUT_BUDGET_CHARS);
+    } finally { svc.close(); }
+  });
+});
+
+test("a source buffer that stops inside a person message cannot supply a partial opening", async () => {
+  const records = ["Start here", "This message crosses the read buffer"].map(text => JSON.stringify({ type: "user", message: { role: "user", content: text } }));
+  const stream = new Blob([records.join("\n")]).stream();
+  const { lines, stopped } = await readJsonlLines(stream, new AbortController().signal, records[0]!.length + 2);
+  const parsed = parseMessageJsonlLines(lines, stopped);
+  assert.throws(() => paginateAndSearchTranscript(parsed, { opening: true, limit: 2 }), { code: "sessions.material_too_large" });
+  assert.deepEqual(paginateAndSearchTranscript(parsed, { opening: true, limit: 1 }).entries.map(entry => entry.text), ["Start here"]);
+});
+
+test("Codex thread/read returns the complete person message and identifies physical transport overflow", async () => {
+  await withTempDir("molis-codex-material-", async homeRoot => {
+    const binary = path.join(homeRoot, "codex.mjs");
+    const typed = `  😀\r\n${"read the whole opening ".repeat(SUGGEST_INPUT_BUDGET_CHARS)}end  `;
+    await writeFile(path.join(homeRoot, "message"), typed);
+    await writeFile(binary, `#!${process.execPath}
+import { createInterface } from "node:readline";
+import { readFileSync } from "node:fs";
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) continue;
+  const text = readFileSync("message", "utf8");
+  const content = params.threadId === "overflow" ? text.repeat(4) : text;
+  const result = method === "initialize" ? {} : { thread: { turns: [{ items: [{ type: "userMessage", content: [{ type: "text", text: content }] }] }] } };
+  process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", result }) + "\\n");
+}`, { mode: 0o755 });
+    const rpc = createHostCodexProtocolsPort({ homeRoot, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
+    const signal = new AbortController().signal;
+    assert.ok(rpc);
+    const read = await rpc.codexThreadRead(homeRoot, "verbatim", signal);
+    assert.deepEqual(read.entries.map(entry => [entry.text, entry.truncated]), [[typed, false]]);
+    await assert.rejects(rpc.codexThreadRead(homeRoot, "overflow", signal), { code: "sessions.material_too_large" });
   });
 });
 

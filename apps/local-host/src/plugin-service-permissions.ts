@@ -46,6 +46,21 @@ export function hostServiceEffect(permission: string): HostServiceEffect | undef
   return Object.hasOwn(HOST_SERVICE_EFFECTS, permission) ? HOST_SERVICE_EFFECTS[permission] : undefined;
 }
 
+/**
+ * The permissions a call carries for a plugin's installation (perm-11b): what it declares (`declared`, its installation's list), less each
+ * permission of its own (no platform service) the permission service refuses it now (`holds`), so a target needing one is not reached at all.
+ * A platform service of the Host's table stays on the call: the permission service answers it where it is used, the service's own check or
+ * the action's door (`actions.plugin_permission`, 统筹 12-05 ruling A; S-103), never by leaving it off the call.
+ */
+export function carriedPermissions(declared: readonly string[], holds: (permission: string) => boolean): string[] {
+  return declared.filter(permission => carries(permission, holds));
+}
+
+/** Whether one declared permission stays on the call (`carriedPermissions`). */
+export function carries(permission: string, holds: (permission: string) => boolean): boolean {
+  return hostServiceEffect(permission) !== undefined || holds(permission);
+}
+
 /** Whether a service's effect passes only on what the plugin holds (looking at this computer, running a command, sending out), never on the scope's default. */
 export const isHeldEffect = (effect: HostServiceEffect | undefined): effect is "local_read" | "exec" | "external_send" => effect === "local_read" || effect === "exec" || effect === "external_send";
 

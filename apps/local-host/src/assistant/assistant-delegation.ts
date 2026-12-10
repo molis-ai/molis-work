@@ -29,8 +29,7 @@ const continueFailures = repeatingFailure("assistant", "hand_back_round_failed")
  * How much one work may hand out: the Assistant's own product rule, defined here and nowhere else. `active` sub-tasks
  * going at once (the SDK's wait takes at most eight), `followUps` follow-ups on each, and `autoRounds` rounds the Host
  * writes in a row before the work stops and reports to the person (specs/work-line/contract-design.md §9, §10). There is
- * no cap on how many a work hands out in all: a conversation stands for as long as the person keeps it, and what it spends
- * is bounded by the usage caps.
+ * no cap on how many a work hands out in all: a conversation stands for as long as the person keeps it.
  */
 export const DELEGATION_LIMITS = { active: 5, followUps: 2, autoRounds: 8 } as const;
 
@@ -111,7 +110,7 @@ function delegationRole(catalog: CharacterRoleCatalog | null, wanted: string): A
  * step under it not yet ended. Each time one of them ends (the others may still be under way), the SDK hands the result
  * to the work's round still running, or the root's continuation may go on: the work then goes on by itself in one round
  * the Host writes ("子任务交回"), started under the continuation's request
- * key like any other round (its current authority, the shared token cap, its reviews). It does not go on when the person
+ * key like any other round (its current authority and reviews). It does not go on when the person
  * stopped it (the continuation is held for them), when its round failed or stopped, or when the only news is a sub-task
  * someone stopped; its next round takes the continuation up instead. A start that is refused tells the person why and
  * is not tried again by itself until the Host starts again. A part's result reaches the work as a material of the first

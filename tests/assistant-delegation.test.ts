@@ -16,7 +16,7 @@ const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json"
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, prologueActionGateway } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentDelegatedWork, AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantAuthority, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -148,7 +148,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   host.start = (async (runtime, input, authority) => { starts.push(input as never); return start(runtime, input, authority); }) as typeof host.start;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "把这次访谈整理一下，分给子任务做", request_id: "req-delegation-1" }, { project_ref: project });
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.length ? view : undefined; }, "parent completion");
@@ -230,7 +230,7 @@ test("a sub-task reports to the work that handed it over: its report keeps ident
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "分给子任务查一下能用哪些能力", request_id: "req-delegation-ids" }, { project_ref: { project_id: "board", storage_key: "memory:project" } });
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.length ? view : undefined; }, "parent completion");
@@ -261,7 +261,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   const delegatedLayer = /你在做另一项工作委托出来的一部分/;
   try {
     const parent = await service.send({ text: "主工作", request_id: "req-delegated-role-1" }, { project_ref: project });
@@ -272,7 +272,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     const child = store.create({ actor_id: "web-user", title: "早先的子任务", scope: parent.work.scope, origin: { surface: "assistant", title: `「${parent.work.title}」委托` }, project_ref: project,
       delegated_by: { taskboard_id: store.get("web-user", parent.work.work_id).taskboard_id!, node_id: "p-earlier", title: parent.work.title, acceptance: "一段话" } });
     const session = await host.createSession("prologue", { project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: "web-user",
-      title: child.title, workspace: "business", role_id: "assistant" }, await assistantAuthority(local, child, () => new Set()));
+      title: child.title, workspace: "business", role_id: "assistant" }, await assistantRoundActions(local, child, () => new Set()));
     store.update("web-user", child.work_id, null, { session_id: session.session_id });
     await service.delegation(store.get("web-user", parent.work.work_id))!.follow_up(child.work_id, "接着把这一部分做完");
     await until(async () => (await service.read(child.work_id)).work.state === "completed", "sub-task completion");
@@ -314,7 +314,7 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "分给子任务起草", request_id: "req-delegation-stop" }, { project_ref: project });
     // The parent's round is over; its sub-task is still running.
@@ -359,7 +359,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "分给子任务起草结论", request_id: "req-delegation-takeback" }, { project_ref: project });
     const parent = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.[0]?.state === "running" ? view : undefined; }, "child running");
@@ -420,7 +420,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   let service: AssistantService;
   const openService = () => new AssistantService(store, { pages: async () => ["home"], host: async () => host,
     authority: async work => {
-      const base = assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work));
+      const base = assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work));
       if (!work.delegated_by) await flags.beforeAuthority?.();
       return { ...base, beforeStart: async () => { await base.beforeStart?.(); await (work.delegated_by ? flags.partBeforeStart : flags.beforeStart)?.(); }, assertBeforeStart: () => { base.assertBeforeStart?.(); if(!work.delegated_by)flags.assertBeforeStart?.(); } };
     }, projectTitle: async () => "项目" }, "web-user");

@@ -4,14 +4,6 @@ const goals_board = defineErrorCodes("goals.board", {
   not_found: "invalid",
 });
 
-const goals_dependency_proposal = defineErrorCodes("goals.dependency_proposal", {
-  action_invalid: "invalid",
-  basis_invalid: "invalid",
-  confidence_invalid: "invalid",
-  evidence_required: "invalid",
-  field_missing: "invalid",
-});
-
 const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
   actor_required: "invalid",
   affected_object_required: "invalid",
@@ -19,7 +11,6 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
   affected_objects_required: "invalid",
   authority_source_invalid: "invalid",
   base_cursor_invalid: "invalid",
-  candidate_relations_invalid: "invalid",
   confidence_invalid: "invalid",
   conversation_ref_required: "invalid",
   decision_invalid: "invalid",
@@ -66,7 +57,6 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
   relation_required: "invalid",
   relation_self_reference: "invalid",
   relation_type_invalid: "invalid",
-  relations_required: "invalid",
   revision_item_id_duplicate: "invalid",
   revision_item_id_exists: "invalid",
   revision_item_required: "invalid",
@@ -96,18 +86,12 @@ const goals_planning = defineErrorCodes("goals.planning", {
 
 export const treeErrors = {
   "goals.board.not_found": goals_board.not_found,
-  "goals.dependency_proposal.action_invalid": goals_dependency_proposal.action_invalid,
-  "goals.dependency_proposal.basis_invalid": goals_dependency_proposal.basis_invalid,
-  "goals.dependency_proposal.confidence_invalid": goals_dependency_proposal.confidence_invalid,
-  "goals.dependency_proposal.evidence_required": goals_dependency_proposal.evidence_required,
-  "goals.dependency_proposal.field_missing": goals_dependency_proposal.field_missing,
   "goals.goal_tree_proposal.actor_required": goals_goal_tree_proposal.actor_required,
   "goals.goal_tree_proposal.affected_object_required": goals_goal_tree_proposal.affected_object_required,
   "goals.goal_tree_proposal.affected_object_type_invalid": goals_goal_tree_proposal.affected_object_type_invalid,
   "goals.goal_tree_proposal.affected_objects_required": goals_goal_tree_proposal.affected_objects_required,
   "goals.goal_tree_proposal.authority_source_invalid": goals_goal_tree_proposal.authority_source_invalid,
   "goals.goal_tree_proposal.base_cursor_invalid": goals_goal_tree_proposal.base_cursor_invalid,
-  "goals.goal_tree_proposal.candidate_relations_invalid": goals_goal_tree_proposal.candidate_relations_invalid,
   "goals.goal_tree_proposal.confidence_invalid": goals_goal_tree_proposal.confidence_invalid,
   "goals.goal_tree_proposal.conversation_ref_required": goals_goal_tree_proposal.conversation_ref_required,
   "goals.goal_tree_proposal.decision_invalid": goals_goal_tree_proposal.decision_invalid,
@@ -154,7 +138,6 @@ export const treeErrors = {
   "goals.goal_tree_proposal.relation_required": goals_goal_tree_proposal.relation_required,
   "goals.goal_tree_proposal.relation_self_reference": goals_goal_tree_proposal.relation_self_reference,
   "goals.goal_tree_proposal.relation_type_invalid": goals_goal_tree_proposal.relation_type_invalid,
-  "goals.goal_tree_proposal.relations_required": goals_goal_tree_proposal.relations_required,
   "goals.goal_tree_proposal.revision_item_id_duplicate": goals_goal_tree_proposal.revision_item_id_duplicate,
   "goals.goal_tree_proposal.revision_item_id_exists": goals_goal_tree_proposal.revision_item_id_exists,
   "goals.goal_tree_proposal.revision_item_required": goals_goal_tree_proposal.revision_item_required,

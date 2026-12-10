@@ -45,7 +45,7 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
     const linear = withConnectorConnections(h.home, store => store.createToken({ serviceId: "linear", displayName: "Linear", token: "fixture-linear-token" }).connection_id);
     const skill = await list();
     assert.deepEqual(skill.availability, { available: true });
-    await h.client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "auto", expected_revision: 0 });
+    await h.client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "auto" });
     const one = await read();
     assert.match(one, /从 Linear 读这周关掉的事项/u);
     assert.doesNotMatch(one, /~~project tracker/u);
@@ -83,7 +83,7 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: [...SKILLS_PERMISSIONS] };
   const catalog = f.host.actionClient(project.reference);
   const skill = ((await catalog.invoke(person, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills).find(row => row.ref.skill_id === "weekly-review")!;
-  await catalog.invoke(person, skillCatalogActions.setState, { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "manual", expected_revision: 0 });
+  await catalog.invoke(person, skillCatalogActions.setState, { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "manual" });
   const sorted = accounts.toSorted((a, b) => a.record.connection_id.localeCompare(b.record.connection_id));
   const read = (connection_id: string) => ({ name: "read-capability", input: { capability_id: "connectors.records.read", provider_id: "system.connectors",
     input: { connection_id, connector_category: "project-tracker" } } });

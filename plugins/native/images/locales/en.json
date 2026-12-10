@@ -167,6 +167,7 @@
     "images.permission.images-generate.reason": "Start new image generation jobs or stop waiting on this computer",
     "images.permission.images-read.reason": "View image generation jobs, history, and generated images in the current project",
     "images.permission.model-invoke.reason": "Call your selected image generation service when you explicitly start a generation",
-    "images.permission.storage-private.reason": "Store image service configurations, project generation history, and image files on this computer"
+    "images.permission.storage-private.reason": "Store image service configurations, project generation history, and image files on this computer",
+    "images.service.delete-action": "Delete service"
   }
 }

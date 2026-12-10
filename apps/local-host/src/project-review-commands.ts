@@ -11,6 +11,7 @@ import {
 import { assertActionInput, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
+import { servicePermission } from "./permission-host.js";
 import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
 import { bindProjectReview } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -210,11 +211,13 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
     install_id: install.install_id, installation_generation: install.installation_generation } as const;
   const preparedReader = host.prepareActionReview(caller, { ...related, availability: { available: true } },
     { request_id: lookup.request_id }, project, lookup.action);
+  const holds = servicePermission(() => host.permissions?.service, project.project_id);
   const assertCurrent = () => {
     entry.assertCurrent();
     const current = installations!.get(install.install_id);
     if (current?.installation_generation !== install.installation_generation || current.state !== "running"
-      || !row.action.permissions.every(permission => current.grants.includes(permission))) throw missing();
+      // What the installation holds now is the permission service's answer, as every other path asks it (perm-11b).
+      || !row.action.permissions.every(permission => holds(current, permission))) throw missing();
     preparedReader.assertCurrent();
   };
   await preparedReader.beforeEffect();

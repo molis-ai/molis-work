@@ -1,5 +1,23 @@
-import { validateQuestionnaireAnswer, type ModelEvent, type PendingQuestion, type QuestionnaireAnswer } from "@prologue/sdk";
+import { QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer, type HookHandler, type ModelEvent, type PendingQuestion, type QuestionnaireAnswer } from "@prologue/sdk";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { agentErrors } from "../errors.js";
 import type { AgentQuestion, AgentQuestionProblem } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+
+// Prologue clamps questionnaire settings to this L5 ceiling. The host imposes no smaller answer budget.
+export const QUESTIONNAIRE_ANSWER_LIMITS = { ...QUESTIONNAIRE_LIMITS, maxTextChars: 1_000_000, maxOtherChars: 1_000_000 };
+
+/** Discard model-supplied text limits before the SDK freezes the question. The person's answer never passes through this hook. */
+export const unconstrainedTextQuestions: HookHandler = context => {
+  const input = context.input as { questions?: unknown } | undefined;
+  if (context.toolName !== "ask-user" || !Array.isArray(input?.questions)
+    || !input.questions.some(q => q && typeof q === "object" && "maxLength" in q)) return { kind: "allow" };
+  const questions = input.questions.map(q => {
+    if (!q || typeof q !== "object") return q;
+    const { maxLength: _discard, ...question } = q;
+    return question;
+  });
+  return { kind: "rewrite", input: { ...input, questions }, why: "The person chooses how much to write." };
+};
 
 /** Historical questions remain readable, but only their live owner can accept answers. */
 export function questionUnavailable(pending: { state: string }, live: boolean) {
@@ -31,7 +49,7 @@ export function projectQuestion(question: PendingQuestion): AgentQuestion {
       ...(option.description ? { description: option.description } : {}), ...(option.recommended ? { recommended: true } : {}) })),
     multiple: question.multiple === true, allow_other: question.allowOther === true,
     ...(has("default") ? { default: typeof question.default === "object" ? [...question.default!] : question.default! } : {}),
-    ...(has("multiline") ? { multiline: question.multiline! } : {}), ...(has("maxLength") ? { max_length: question.maxLength! } : {}),
+    ...(has("multiline") ? { multiline: question.multiline! } : {}),
     ...(has("min") ? { min: question.min! } : {}), ...(has("max") ? { max: question.max! } : {}), ...(has("integer") ? { integer: question.integer! } : {}), ...(has("unit") ? { unit: question.unit! } : {}),
     ...(has("refKinds") ? { ref_kinds: [...question.refKinds!] } : {}), ...(has("maxCount") ? { max_count: question.maxCount! } : {}),
   };
@@ -39,8 +57,10 @@ export function projectQuestion(question: PendingQuestion): AgentQuestion {
 
 /** Every question the answer cannot be accepted for; the SDK's own rules, so what is shown here is what `answer` will decide. */
 export function answerProblems(questions: readonly PendingQuestion[], answers: QuestionnaireAnswer["answers"]): AgentQuestionProblem[] {
-  return validateQuestionnaireAnswer(questions, answers).map(problem => ({
-    question: problem.question, ...(problem.id === undefined ? {} : { id: problem.id }), reason: problem.reason }));
+  return validateQuestionnaireAnswer(questions, answers, QUESTIONNAIRE_ANSWER_LIMITS).map(problem => {
+    if (problem.reason === "too-long") throw agentErrors.material_too_large(uiText.text("workbench.agent-question-card.runtime-answer-capacity", { limit: QUESTIONNAIRE_ANSWER_LIMITS.maxTextChars }));
+    return { question: problem.question, ...(problem.id === undefined ? {} : { id: problem.id }), reason: problem.reason };
+  });
 }
 
 /** Reads each picked object again from its owner, as the session's owner (the Host's; S-26): its label now, or null once it is not theirs to use. */

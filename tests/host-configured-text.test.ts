@@ -16,7 +16,6 @@ import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-
 import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { asideReply } from "./fixtures/ending-review.js";
-import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial, type SkillTrialRunRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observed } from "./fixtures/observation-block.js";
@@ -166,7 +165,7 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     // Prologue refuses a schema nested deeper than its stack floor before the Run starts (the request-size cap that used to refuse after
     // the start is the provider's call since Prologue #174, so a start refusal is the preflight left).
     const nested = (depth: number): Record<string, unknown> => depth === 0 ? { type: "string" } : { type: "object", properties: { next: nested(depth - 1) } };
-    const structured = prompt.includes("wire preflight") ? { mode: "native", schema: nested(80) } as const : undefined;
+    const structured = prompt.includes("wire preflight") ? { schema: nested(80) } : undefined;
     return complete(prompt, { ...options, structured,
       onReceipt(receipt) { receipts.push(receipt); options?.onReceipt?.(receipt); } });
   });
@@ -200,7 +199,7 @@ test("configured image input goes to an unmarked or vision model and is refused 
 
 test("SLIM-20-L1q the configured-model entrance delivers the full long prompt and rejects a blank one", async () => fixture(async f => {
   configure(f);
-  const seen: string[] = [], limit = 180_000 + AGENT_PROMPT_MAX_CHARS + 100;
+  const seen: string[] = [], limit = 180_000 + 20_000 + 100;
   const complete = hostCompleteText({ homeDirectory: f.home, selection: { provider_id: "configured", model_id: "configured-model" },
     resolveInference: (async () => ({ completeTextResult: async (input: { prompt: string; model: string }) => {
       seen.push(input.prompt);

@@ -112,10 +112,9 @@ export async function serveHomeRuntime(t: TestContext, options: NonNullable<Cons
 
 /**
  * The running instance of a plugin in one partition (batch 107/108: one instance per plugin and partition), its installation, and a way to
- * change that installation's grants and restart it. The partition must be open with the plugin started (a route or action reached it first).
- * `regrant` stays on the Runtime's own grant() (perm-11b, left): the suites using it assert refusals of the action directory and of route
- * admission, which read the installation's grants (the supervisor's `grantsOf`), not the person's switch in the permission service; a test
- * of what the person turns off uses `setServiceSwitch` (./runtime-grants.ts).
+ * have the person switch its permissions to `grants` and restart it. The partition must be open with the plugin started (a route or action
+ * reached it first). The switch is the person's, in the Host's one permission service (`holdServicesAsGranted`, perm-11b): every answer
+ * about what the plugin holds reads it, its services, its routes, the action directory and host events alike.
  */
 export async function partitionInstallation(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, pluginId: string) {
   const platform = await host.withProject(space.reference, runtime => runningPluginPlatform(runtime.store, space.project_id, pluginId));
@@ -123,9 +122,7 @@ export async function partitionInstallation(host: MolisWorkLocalHost, space: { p
   const install = platform.runtime.get(platform.supervisor.state(pluginId)!.install_id!);
   const regrant = async (grants: readonly string[]) => {
     await platform.runtime.stop(install.install_id);
-    platform.runtime.grant(install.install_id, [...grants]);
-    // The services that need the person's stored allow answer from the permission service (batch 113 P3): held as granted, as grantPartitionFixture does.
-    await holdServicesAsGranted(host, space.project_id, pluginId, grants);
+    await holdServicesAsGranted(host, space.project_id, pluginId, grants, install.grants);
     assert.equal((await platform.supervisor.restart(pluginId)).status, "running");
   };
   return { platform, install, regrant };
@@ -191,10 +188,10 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
 
 /**
  * A Host fixture plugin's instance in one partition (batch 109-3: a Host's `pluginFixtures.project` run in every partition, in its main-library
- * group instance, installed once in the Home's one install table). Opens the partition's plugins if they are not running yet, and gives the
- * installation `grants` (stopped, granted, started again). Without `grants` the installation keeps its own. Either way the held services
- * among them are answered in the permission service as the person agreed (`holdServicesAsGranted`). Narrowing stays on the Runtime's own
- * grant() for the reason `partitionInstallation` gives (perm-11b, left).
+ * group instance, installed once in the Home's one install table). Opens the partition's plugins if they are not running yet. With `grants`,
+ * the person switches the plugin's permissions to exactly those in the permission service and it starts again (stopped, switched, started:
+ * what it is handed at start follows the switch). Without, what it declares is held as the person agreed. Either way the switch is the
+ * Host's one permission service (`holdServicesAsGranted`, perm-11b); the installation record keeps what it was installed with.
  */
 export async function grantPartitionFixture(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, pluginId: string,
   grants?: readonly string[]) {
@@ -202,12 +199,12 @@ export async function grantPartitionFixture(host: MolisWorkLocalHost, space: { p
   assert.ok(platform, `${pluginId} runs in ${space.project_id}`);
   const installId = platform.supervisor.state(pluginId)?.install_id;
   assert.ok(installId, `${pluginId} is installed in ${space.project_id}`);
+  const declared = platform.runtime.get(installId).grants;
   if (grants) {
     await platform.runtime.stop(installId);
-    platform.runtime.grant(installId, [...grants]);
-    await holdServicesAsGranted(host, space.project_id, pluginId, grants);
+    await holdServicesAsGranted(host, space.project_id, pluginId, grants, declared);
     assert.equal((await platform.supervisor.restart(pluginId)).status, "running");
-  } else await holdServicesAsGranted(host, space.project_id, pluginId, platform.runtime.get(installId)!.grants);
+  } else await holdServicesAsGranted(host, space.project_id, pluginId, declared);
   return { platform, install: platform.runtime.get(installId) };
 }
 
@@ -218,6 +215,8 @@ export async function grantPartitionFixture(host: MolisWorkLocalHost, space: { p
  * permission of `declared` that `grants` leaves out is switched off for the plugin in the space (`setServiceSwitch`, perm-11b).
  */
 export async function holdServicesAsGranted(host: MolisWorkLocalHost, projectId: string, pluginId: string, grants: readonly string[], declared: readonly string[] = []) {
+  // The person switches only what the plugin declares (C-11): nothing it does not declare is ever held.
+  if (declared.length) assert.deepEqual(grants.filter(permission => !declared.includes(permission)), [], `${pluginId} declares every permission switched on`);
   const service = host.permissions?.service;
   if (!service) return;
   for (const permission of declared) if (!grants.includes(permission)) await setServiceSwitch(service, pluginId, projectId, permission, false);

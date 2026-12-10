@@ -15,6 +15,7 @@ import type { ToolRunner } from "@prologue/sdk";
 import { fileUri, startLanguageServer, type LanguageServerSpec, type LspClient } from "./lsp-client.js";
 import { ensureTool, type ToolInstallSpec } from "./tool-fetcher.js";
 import { checkProposedWrite, type ServerCapabilities } from "./write-check.js";
+import { CheckCauseError } from "./check-cause.js";
 import { codeIntelligenceReadiness, type FindProgram } from "./readiness.js";
 
 import { FIND_SYMBOL_TOOL, unconfiguredSymbolIndex } from "./symbol-tools.js";
@@ -168,8 +169,8 @@ async function resolveSpec(
 ): Promise<LanguageServerSpec> {
   const local = findProgram(spec.command);
   if (local !== null) return { ...spec, command: local };
-  if (spec.install === undefined) throw new Error(`${spec.command} is not on this machine`);
-  if (tools === undefined) throw new Error(`no ${spec.install.package} is installed and this Host has no tools directory to fetch it into`);
+  if (spec.install === undefined) throw new CheckCauseError("missing", `${spec.command} is not on this machine`);
+  if (tools === undefined) throw new CheckCauseError("missing", `no ${spec.install.package} is installed and this Host has no tools directory to fetch it into`);
   const tool = await ensureTool(spec.install, {
     toolsRoot: tools.root,
     allow: tools.allow,
@@ -270,7 +271,7 @@ export function createCodeIntelligence(input: {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
     const found = serverFor(input.servers, file);
     if (found === undefined) {
-      throw new Error(`no language server is configured for ${path.extname(file) || "this file"}; ${FIND_SYMBOL_TOOL} reports itself unavailable`);
+      throw new CheckCauseError("no-server", `no language server is configured for ${path.extname(file) || "this file"}; ${FIND_SYMBOL_TOOL} reports itself unavailable`);
     }
     const resolved = await resolveSpec(found.spec, input.tools, input.findProgram);
     if (closed) throw new Error("this round has ended; code intelligence is closed");

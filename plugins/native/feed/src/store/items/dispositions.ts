@@ -3,6 +3,7 @@ import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/att
 import type { FeedItemDisposition, FeedItemRecord } from "../../contract/feed.js";
 import type { FeedRecords } from "./records.js";
 import type { FeedAttentionPort } from "./types.js";
+import { journalReason } from "../../journal-reason.js";
 
 /** What happens to an item after it is in the Feed: its disposition, read mark, Goal link, and removal with its source. */
 export class FeedDispositions {
@@ -40,7 +41,7 @@ export class FeedDispositions {
         itemId,
         `feed_item.${disposition}`,
         `feed_item.${disposition}`,
-        `Feed Item 已标记为 ${disposition}`,
+        journalReason("feed.journal.item-marked", { disposition }),
         {},
         at,
       );
@@ -64,7 +65,7 @@ export class FeedDispositions {
         itemId,
         "feed_item.restored",
         "feed_item.restored",
-        "用户把 Feed Item 恢复为仅保留在 Feed",
+        journalReason("feed.journal.item-restored"),
         {},
         at,
       );
@@ -86,7 +87,7 @@ export class FeedDispositions {
         itemId,
         "feed_item.read",
         "feed_item.read",
-        "用户打开 Feed Item 详情",
+        journalReason("feed.journal.item-read"),
         {},
         at,
       );
@@ -119,7 +120,7 @@ export class FeedDispositions {
         itemId,
         "feed_item.promoted",
         "feed_item.promoted",
-        "用户把 Feed Item 升格为 Goal",
+        journalReason("feed.journal.item-promoted"),
         { goal_id: goalId },
         at,
       );
@@ -139,7 +140,7 @@ export class FeedDispositions {
       const at = this.records.now().toISOString();
       this.records.goalLinks.set(projectId, itemId, goalId, at);
       this.records.db.run("UPDATE feed_items SET revision = revision + 1, updated_at = ? WHERE item_id = ?", at, itemId);
-      this.records.appendEvent(projectId, itemId, "feed_item.promoted", "feed_item.promoted", "用户把 Feed Item 升格为 Goal", { goal_id: goalId }, at);
+      this.records.appendEvent(projectId, itemId, "feed_item.promoted", "feed_item.promoted", journalReason("feed.journal.item-promoted"), { goal_id: goalId }, at);
       return this.records.get(projectId, itemId);
     });
   }
@@ -156,7 +157,7 @@ export class FeedDispositions {
           this.records.goalLinks.remove(projectId, itemId);
           this.attention.commands.deleteSubject(projectId, "feed_item", itemId);
           db.run("DELETE FROM feed_items WHERE item_id = ?", itemId);
-          this.records.appendEvent(projectId, itemId, "feed_item.deleted", "feed_item.deleted", "来源本地历史已删除", { source_id: sourceId }, at, disposition !== "archived");
+          this.records.appendEvent(projectId, itemId, "feed_item.deleted", "feed_item.deleted", journalReason("feed.journal.item-history-deleted"), { source_id: sourceId }, at, disposition !== "archived");
           removed++;
         }
       }
@@ -171,7 +172,7 @@ export class FeedDispositions {
       { added_by: "web_user" },
     );
     if (stored.entry.status === "done" || stored.entry.status === "dismissed") {
-      this.attention.commands.setStatus(projectId, stored.entry.entry_id, "open", stored.entry.revision);
+      this.attention.commands.setStatus(projectId, stored.entry.entry_id, "open");
     }
   }
 }
@@ -183,7 +184,7 @@ export class FeedDispositions {
 function settleActiveAttention(attention: FeedAttentionPort, projectId: string, itemId: string, status: AttentionStatus): void {
   for (const entry of attention.query.findForSubject(projectId, "feed_item", itemId)) {
     if (entry.status === "open" || entry.status === "in_progress") {
-      attention.commands.setStatus(projectId, entry.entry_id, status, entry.revision);
+      attention.commands.setStatus(projectId, entry.entry_id, status);
     }
   }
 }

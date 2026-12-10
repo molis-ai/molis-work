@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Mainline, MainlineItemResult, MainlineResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { notesPlugin } from "./fixtures/mainline-items-plugin.js";
@@ -73,7 +73,7 @@ async function assistantFixture(t: TestContext) {
   const service: AssistantService = new AssistantService(store, {
     pages: async () => ["home"],
     host: async () => host,
-    authority: async (work) => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)),
+    authority: async (work) => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)),
     projectTitle: async () => "主线项目",
     scopeActions: async (caller) => ({
       discover: async () => [],

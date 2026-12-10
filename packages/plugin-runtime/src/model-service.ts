@@ -56,8 +56,6 @@ export interface PluginModelPort {
   /** `owner` is the plugin whose instructions are being sent; the port resolves them to the person's version. */
   /** With `dispatch.structured`, the answer carries `value` when it fits the schema and `json_invalid` when it does not. */
   complete(owner: string, prompt: InstructedPrompt, dispatch: PluginModelDispatch): Promise<Pick<PluginModelResult, "text" | "usage" | "execution" | "validateResult" | "stop_reason" | "truncated" | "value" | "json_invalid">>;
-  /** The Host's JSON decoder, so the plugin and every other caller of the model read an answer the same way. */
-  decodeJson(text: string): { ok: true; value: unknown } | { ok: false };
 }
 
 /** What the executor says of the running instance: whether it is still the one that runs, and what it holds. */
@@ -184,10 +182,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
         ...(answer.execution ? { execution: structuredClone(answer.execution) } : {}), validateResult };
       if (checked.output === "text") return result;
       // The Host checked the answer against the plugin's schema; an answer it did not hand over as fitting is the plugin's all the same.
-      if (typeof checked.output === "object") return answer.json_invalid || !("value" in answer) ? { ...result, json_invalid: true as const } : { ...result, value: answer.value };
-      const decoded = port.decodeJson(answer.text);
-      // An answer that is not JSON is still the plugin's: it was asked for and paid for (decision 70). Only the checks above withhold it.
-      return decoded.ok ? { ...result, value: decoded.value } : { ...result, json_invalid: true as const };
+      return answer.json_invalid || !("value" in answer) ? { ...result, json_invalid: true as const } : { ...result, value: answer.value };
     },
   });
 }
@@ -219,8 +214,10 @@ function checkRequest(pluginId: string, prompt: InstructedPrompt, request: Plugi
 }
 
 /** "text", "json", or the plugin's schema copied as data: a schema that is not a plain object, or a name that is not text, is refused. */
-function schemaOutput(output: PluginModelRequest["output"]): "text" | "json" | PluginModelSchemaOutput {
-  if (output === "text" || output === "json") return output;
+function schemaOutput(output: PluginModelRequest["output"]): "text" | PluginModelSchemaOutput {
+  if (output === "text") return output;
+  // "json" is an object of no declared shape, asked for the way a schema is (decision Q7): never decoded out of the answer's text.
+  if (output === "json") return { schema: { type: "object" } };
   const invalid = () => pluginModelErrors.model_request_invalid(`output 只能是 "text"、"json" 或 { schema, name? }`);
   const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
   if (!plain(output) || !plain(output.schema) || (output.name !== undefined && (typeof output.name !== "string" || !output.name.trim()))) throw invalid();

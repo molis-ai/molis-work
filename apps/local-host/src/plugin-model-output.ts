@@ -10,9 +10,9 @@ export function snapshotDraftInput<T>(reference: ActionReference, input: T): T {
   return { ...input, ...(isRecord(input.output) && { output: structuredClone(input.output) }) };
 }
 
-/** Both plugin model entry points use Prologue's local check and the same default provider-facing name (#2855). */
+/** Both plugin model entry points ask the same way (decision Q7, routed by the Agent Host) under the same default provider-facing name. */
 export function pluginModelStructure(output: PluginModelSchemaOutput): PrologueStructuredRequest {
-  return { mode: "local", name: output.name ?? "plugin_output", schema: output.schema };
+  return { name: output.name ?? "plugin_output", schema: output.schema };
 }
 
 /** Only an absent checked value signals a mismatch. JSON null is a valid answer (decision 70). */

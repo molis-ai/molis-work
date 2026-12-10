@@ -139,8 +139,12 @@ export interface AssistantPluginMessage {
   object?: { kind: string; id: string; title?: string; version?: number | string | null };
   /** For suggest/delegate: the request in the person's words. For background: what the page shows now. */
   text?: string;
-  /** Text the request brings along: as with every material, past `CONVERSATION_ATTACHMENT_LIMITS.material_text_chars` the shell keeps its beginning and says so in its title. */
-  materials?: Array<{ title: string; text: string }>;
+  /**
+   * Text the request brings along: as with every material, past `CONVERSATION_ATTACHMENT_LIMITS.material_text_chars` the shell keeps its
+   * beginning and says so in its title. `url`: for a web page, where it came from (http or https), kept as a field so the person can open
+   * it again; the text's own words about it are never read back for it.
+   */
+  materials?: Array<{ title: string; text: string; url?: string }>;
   /** For reply (and to continue a work on delegate): the work it belongs to. */
   work_id?: string;
   /** For suggest, after a real user gesture on the page: an action the page already prepared exactly (the capability and
@@ -256,6 +260,8 @@ export interface AssistantMaterial {
   object?: AssistantObjectRef;
   /** Verbatim text the model may read, bounded. */
   text?: string;
+  /** For a web page brought along: where it came from (an http or https address), stored when it was brought, to open it again. */
+  url?: string;
   /** From unsaved edits: the saved object says something else. */
   draft?: boolean;
 }
@@ -315,8 +321,6 @@ export interface AssistantWork {
   character_selection_required?: true;
   /** Set on a work another work delegated: which one, what it was asked to deliver, and (`taken_back_at`) when the person took this part back into it (it stopped; what it made stays). */
   delegated_by?: { work_id: string; title: string; acceptance: string; taken_back_at?: string };
-  /** The person's cap on this work's tokens (input plus output, its sub-tasks included). Absent means no cap of its own. */
-  budget_tokens?: number;
   ask_each_step?: true; // 「每步先问我」 (PWA-156): before each step it would go on to by itself (a part handed back, a wait that ended), it asks the person first.
   /** When this work belongs to a project work item (specs/work-mainline §4.3, MLN-16); immutable once created, omitted for whole-project or personal work. */
   work_item_id?: string;
@@ -483,9 +487,10 @@ export interface AssistantWorkView {
   jobs?: AssistantBackgroundJob[];
   /**
    * What this work used, as the runtime reported its finished rounds (input plus output tokens; its sub-tasks counted
-   * with it, and a sub-task shows its delegating work's total), and the cap that applies.
+   * with it, and a sub-task shows its delegating work's total). `unreported_rounds` of the
+   * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, so it is a floor.
    */
-  usage?: { tokens: number; rounds: number; budget_tokens: number | null; budget_of?: { work_id: string; title: string } };
+  usage?: { tokens: number; rounds: number; unreported_rounds: number };
   /** Why the work cannot run now, when it cannot (no model, a busy session…), with one next step. */
   problem?: { message: string; action?: string; action_kind?: AssistantProblemActionKind };
   /**
@@ -503,7 +508,7 @@ export interface AssistantRoundsPage {
 }
 
 /** Structured next-step action attached to an Assistant work or Send failure; replaces locale-fragile string matching on the client. */
-export type AssistantProblemActionKind = "open_model_settings" | "raise_work_budget" | "open_assistant_settings";
+export type AssistantProblemActionKind = "open_model_settings";
 
 export type { AssistantRecovery } from "./assistant-recovery.js";
 
@@ -623,12 +628,14 @@ export interface AssistantBackgroundJob {
   card_id?: string;
 }
 
-/** What the Assistant's own rounds used today (as the runtime reported them), and the person's daily cap. */
+/** What the Assistant's own rounds used today (as the runtime reported them). */
 export interface AssistantUsage {
-  /** Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted. */
-  today: { input: number; output: number; cached_input: number; rounds: number };
-  /** Input plus output tokens per day, or null for no cap. */
-  daily_tokens: number | null;
+  /**
+   * Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted.
+   * `unreported_rounds` of the `rounds` were not fully reported by the provider, so the sums are a floor, never a 0 in
+   * place of an unknown.
+   */
+  today: { input: number; output: number; cached_input: number; rounds: number; unreported_rounds: number };
 }
 
 /**
@@ -681,8 +688,11 @@ export interface AssistantNotice {
   settings_path?: string;
   /** For a reminder: where the person opens the item (its project, or null for the personal space). */
   open?: { surface: string; id: string; title: string; project_id: string | null };
-  /** Held by one of the person's rules while its condition holds (shown once it no longer does). */
-  held?: { rule_id: string; reason: string };
+  /**
+   * Held by one of the person's rules while its condition holds (shown once it no longer does): which rule, what kind it is, and
+   * how the person put it when they did (`label`); a page names a rule without one by its kind.
+   */
+  held?: { rule_id: string; kind: AssistantRule["kind"]; label?: string };
 }
 
 /**
@@ -697,8 +707,12 @@ export interface AssistantRule {
   except: AssistantNoticeKind[];
   /** When it ends (required for a pause; optional for a quiet rule). */
   until?: string;
-  /** How the person put it, shown back to them. */
-  label: string;
+  /**
+   * How the person put it, when they did (a rule the Assistant added from their words keeps them), shown back to them as its name.
+   * Display only: a rule is told apart by `kind`, never by this. Absent for a rule made from the settings form, which the page
+   * names from `kind`, `surfaces` and `except`.
+   */
+  label?: string;
   enabled: boolean;
   created_at: string;
 }
@@ -817,7 +831,6 @@ export interface AssistantThreadContext {
   revision: string;
   /** The document and its comment thread as the owner reads them, whole: the Host hands them to the round in parts, never cut (decision 91). */
   text: string;
-  truncated: boolean;
   message: { message_id: string; body: string; request_id: string };
 }
 /** Set only by the Host after reading this work's completed run; not an action input. */

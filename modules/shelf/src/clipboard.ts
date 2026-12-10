@@ -1,4 +1,3 @@
-import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
 
 export function isConcealedClipboard(types: readonly string[] = []): boolean {
@@ -16,18 +15,4 @@ export function isHttpUrl(text: string): boolean {
 
 export function clipFingerprint(kind: "text" | "url", body: string): string {
   return kind === "url" ? `u:${body}` : `t:${createHash("sha256").update(body, "utf8").digest("hex")}`;
-}
-
-export function clipTitleFor(kind: "text" | "url", body: string): string {
-  if (kind === "url") {
-    try {
-      const host = new URL(body).hostname;
-      if (host) return host;
-    } catch {
-      /* fall through to text title */
-    }
-  }
-  const line = body.replace(/\s+/gu, " ").trim();
-  if (!line) return "文本";
-  return cutWithEllipsis(line, 40, { prefixLength: 40, trimEnd: true });
 }

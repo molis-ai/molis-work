@@ -21,6 +21,7 @@ export function passivePartitionSync(
   collection: PluginSyncCollection,
   authorize: () => void,
   isMember: () => boolean,
+  switchedOff: (permission: string) => boolean,
 ): RuntimeSyncCollection | null {
   const { definition, installId } = owner,
     { manifest } = definition;
@@ -36,7 +37,9 @@ export function passivePartitionSync(
       !["installed", "running", "stopped"].includes(current.state) ||
       current.installation_generation !== installed.installation_generation ||
       current.manifest_digest !== digest ||
-      !current.grants.includes(permission)
+      // What it declares, unless the person turned it off for it (the permission service; its membership above is its enablement).
+      !manifest.permissions.some(declared => declared.permission === permission) ||
+      switchedOff(permission)
     )
       throw new ActionError("actions.forbidden", "分区同步安装或授权已改变");
   };

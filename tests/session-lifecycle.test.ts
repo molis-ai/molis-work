@@ -239,7 +239,9 @@ test("MEM-V0-A4-L Coding archive tolerates concurrent post-end follow settlement
 });
 
 test("MEM-V0-A4-L Assistant protected HTTP owns only its own Session and reports second-side failure without compensation", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"));
+  // The memory extraction a completed turn sets off in the background (P1-21) is answered aside: it may land after the work reads
+  // completed, and this case counts only what archive and restore cause, which is no model request.
+  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { memoryExtractAside: true });
   const sent = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { text: "核对本项目状态。", request_id: randomUUID() });
   assert.equal(sent.status, 200, JSON.stringify(sent.body)); const id = sent.body.work.work_id;
   await untilSetup(async () => { const result = await f.call<AssistantWorkView>(f.project.project_id, `/api/assistant/works/${id}`); return result.body.work.state === "completed" ? result : undefined; }, "assistant completed");

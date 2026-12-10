@@ -40,22 +40,18 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
   } } } });
   await home.createProject("Suggestion candidate");
   try {
-    const first = await home.web.get<ScopeHttpView>("/api/sessions/scope");
-    const enabled = await home.web.post<ScopeHttpView>("/api/sessions/scope", { expected_revision: first.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+    await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
     await home.host.sessions!.service.waitForDiscoveryIdle();
     const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
     const pending = home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] });
     const outcome = pending.then(value => ({ value, error: null }), error => ({ value: null, error }));
     await Promise.race([entered.promise, outcome.then(() => { throw new Error("Host preparation was not reached"); })]);
-    const disabled = await home.web.post<ScopeHttpView>("/api/sessions/scope", { expected_revision: enabled.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] });
+    await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] });
     release.resolve();
     const result = await outcome;
     assert.equal(dispatched, 0, "withdrawal wins before the model transport sends");
     assert.equal(result.error?.code, "sessions.scope_changed");
-    await home.web.post("/api/sessions/scope", { expected_revision: disabled.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+    await home.web.post("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
     await home.host.sessions!.service.waitForDiscoveryIdle();
     const restored = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!;
     assert.equal(restored.attribution.state, "unfiled");
@@ -66,7 +62,7 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
   } finally { release.resolve(); }
 });
 
-test("decision 70: a suggestion that came back out of shape or cut off is kept as far as it goes, and prose is kept as its reason", { timeout: 60_000 }, async t => {
+test("decision 70: a suggestion that came back out of shape, cut off or in prose is kept whole as its reason; nothing is dug out of the text (decision Q7)", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "sessions-kept-suggestion-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const userHome = path.join(root, "user"), source = path.join(userHome, ".claude", "projects", "fixture");
@@ -82,16 +78,14 @@ test("decision 70: a suggestion that came back out of shape or cut off is kept a
       configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
   } } } });
   await home.createProject("Kept candidate");
-  const first = await home.web.get<ScopeHttpView>("/api/sessions/scope");
-  await home.web.post<ScopeHttpView>("/api/sessions/scope", { expected_revision: first.scope_revision,
-    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+  await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
   await home.host.sessions!.service.waitForDiscoveryIdle();
   const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
 
   reply = '{"items":[{"group":0,"project":0,"alternatives":[],"reason":"Parser work belongs here","evidence":[{"kind":"title","text":"Tidy the par';
   const cut = (await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] })).suggestions[0]?.suggestion;
-  assert.deepEqual([cut?.status, cut?.project?.display_name, cut?.reason, cut?.evidence], ["ready", "Kept candidate", "Parser work belongs here", [{ kind: "title", text: "Tidy the par" }]],
-    "an answer cut off by its output tokens keeps the project it had already named");
+  assert.deepEqual([cut?.status, cut?.project ?? null, cut?.reason, cut?.evidence], ["no_match", null, reply, []],
+    "an answer cut off by its output tokens is not closed up from its text: it chooses nothing, and the person reads it whole");
   assert.deepEqual(sizing, [undefined, "model-window"], "no clock of the suggestion's own and no output number of ours (D-30)");
 
   reply = "This reads like the parser work in Kept candidate.";
@@ -158,7 +152,6 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
 
   // 2. Enable `claude-code` across `all` directories via POST /api/sessions/scope -> readiness moves to `open_project_ai_read`, then `ready` once permitted.
   const scope1 = await home.web.post<ScopeHttpView>("/api/sessions/scope", {
-    expected_revision: scope0.scope_revision,
     sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }],
   });
   assert.ok(scope1.scope_revision > scope0.scope_revision);
@@ -274,9 +267,7 @@ test("SRB-14 S-sessions-person-decides: Project Settings distinguishes tool-brou
   assert.deepEqual(before.page.tool_brought_ids, [toolEntry.workspace_id]);
 
   // Enable claude-code in `linked_projects` mode: tool-brought directory is NOT person-linked yet!
-  const s0 = await home.web.get<ScopeHttpView>("/api/sessions/scope");
   await home.web.post<ScopeHttpView>("/api/sessions/scope", {
-    expected_revision: s0.scope_revision,
     sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
   });
   await home.host.sessions!.service.waitForDiscoveryIdle();
@@ -310,9 +301,7 @@ test("sessions-http localizes external tool names across zh, en, and ja over rea
   );
 
   const home = await openTestHome(t, { host: { sessions: { homeRoot: userHome, env: {} } } });
-  const initialScope = await home.web.get<ScopeHttpView>("/api/sessions/scope");
   await home.web.post<ScopeHttpView>("/api/sessions/scope", {
-    expected_revision: initialScope.scope_revision,
     sources: [{ entry_id: "qoder-cn", allowed: true, directories: { mode: "all" } }],
   });
   await home.host.sessions!.service.waitForDiscoveryIdle();

@@ -11,6 +11,7 @@ import { hostTextGeneration } from "../apps/local-host/src/host-complete-text.js
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { createNodeRuntime, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
@@ -38,6 +39,41 @@ test("SLIM-20-L1q collection returns every part of a large model reply and close
     assert.equal(reply.value, "甲乙".repeat(chunks));
     assert.equal(reply.state, "completed"); assert.equal(archived, true); assert.equal(cancelled, false);
   } finally { await inference.close(); }
+});
+
+test("on-demand text inference exposes only the supplied material reader and returns exact pages", async t => {
+  const home = await mkdtemp(join(tmpdir(), "inference-text-material-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const material = { material_id: "material:opening", title: "Opening message", delivery: "on-demand" as const, text: '🪁A\r\n  "tail"  ' };
+  const pages: string[] = [];
+  const requests: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    requests.push(request.body);
+    const result = body.messages.at(-1)?.content;
+    const block = Array.isArray(result) && result.find(part => part.type === "tool_result");
+    let cursor: string | undefined;
+    if (block) {
+      const page = JSON.parse(typeof block.content === "string" ? block.content : block.content[0].text);
+      pages.push(page.text);
+      if (!page.next_cursor) return cogniaScriptedResponse(undefined, '{"ok":true}');
+      cursor = page.next_cursor;
+    }
+    const [reader] = body.tools;
+    assert.deepEqual(body.tools.map((tool: { name: string }) => tool.name), ["read_text_material"]);
+    return cogniaScriptedResponse({ name: reader.name, input: { material_id: material.material_id, page_size: 6, ...(cursor ? { cursor } : {}) } });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.material-reader.test", appVersion: "1.0.0" }, modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const result = await generate(material.material_id, { text_materials: [material], structured: { mode: "local", schema: { type: "object" } } });
+    assert.deepEqual(result.structured, { ok: true });
+    assert.ok(requests[0] && !requests[0].includes("tail"));
+    assert.equal(pages.join(""), material.text);
+  } finally { await adapter.close(); }
 });
 
 test("#2693 a model check's temporary key is destroyed after success, a refusal and a timeout; refusals keep their own codes", async () => {
@@ -100,7 +136,7 @@ test("Host structured generation exposes real Run progress and receipts; an answ
     let raw = "";
     for await (const chunk of request.setEncoding("utf8")) raw += chunk;
     const body = JSON.parse(raw); requests++;
-    assert.equal(body.response_format, undefined, "local validation does not silently request native output");
+    assert.equal(body.response_format?.type, "json_schema", "a protocol with native structured output is asked natively (decision Q7)");
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ model: "provider-reported", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n` +
       `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 8, completion_tokens: 2 } })}\n\ndata: [DONE]\n\n`);
@@ -113,7 +149,7 @@ test("Host structured generation exposes real Run progress and receipts; an answ
       MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`, MOLIS_WORK_TEXT_MODEL: "selected" },
       resolveInference: async () => adapter.inference })!;
     const events: string[] = [];
-    const options = { structured: { mode: "local" as const, schema: { type: "object" as const, properties: { title: { type: "string" as const, minLength: 1 } }, required: ["title"] } },
+    const options = { structured: { schema: { type: "object" as const, properties: { title: { type: "string" as const, minLength: 1 } }, required: ["title"] } },
       onProgress: (event: { type: string }) => { events.push(event.type); } };
     const result = await generate("return title JSON", options);
     assert.deepEqual(result.structured, { title: "valid" });

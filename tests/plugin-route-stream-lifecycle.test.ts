@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PluginRouteRouter, PluginRuntime, PluginSupervisor, type InstanceWatchTimers } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRouteRouter, PluginRuntime, PluginSupervisor, type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred } from "./fixtures/home-runtime.js";
 import { streamProbe } from "./fixtures/plugin-stream.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
@@ -17,12 +17,8 @@ test("W5-01-STREAM-05 repeated success, throw, cancellation and stop release eve
     start: async () => ({ kind: "app" as const, routes: [{ route_id: "direct", handle: (request: PluginRouteRequest) => probe.behavior.route(request) }] }) };
   const started = await supervisor.start([{ definition }]);
   assert.deepEqual(started.running, [probe.id], JSON.stringify(started.failed));
-  const pending = new Map<number, () => void>(); let sequence = 0;
-  const timers: InstanceWatchTimers = {
-    setInterval(run, ms) { assert.equal(ms, 100); const id = ++sequence; pending.set(id, run); return id; },
-    clearInterval(id) { assert.equal(typeof id, "number"); assert.equal(pending.delete(id as number), true); },
-  };
-  const router = new PluginRouteRouter(supervisor, [definition.manifest], { timers });
+  const watching = openWatches(supervisor);
+  const router = new PluginRouteRouter(supervisor, [definition.manifest]);
   for (let round = 0; round < 3; round++) for (const outcome of ["success", "throw", "cancel", "stop"] as const) {
     const entered = deferred(), release = deferred(), finished = deferred(), abort = new AbortController();
     let captured: PluginRouteRequest | undefined, stopped = 0, effects = 0;
@@ -35,14 +31,11 @@ test("W5-01-STREAM-05 repeated success, throw, cancellation and stop release eve
       execution: { signal: abort.signal, beforeEffect: async () => { abort.signal.throwIfAborted(); } }, emit: () => {},
       stopped: () => { stopped++; abort.abort(new ActionError("actions.cancelled", "stopped")); } });
     const expected = outcome === "throw" ? assert.rejects(result, /handler failed/) : result;
-    await entered.promise; assert.equal(pending.size, 1);
-    for (const tick of pending.values()) tick();
-    assert.equal(pending.size, 1, "an active instance keeps its watch");
+    await entered.promise; assert.equal(watching.size, 1, "an active instance keeps its watch");
     if (outcome === "cancel") abort.abort(new ActionError("actions.cancelled", "cancelled"));
     else if (outcome === "stop") {
       await runtime.stop(supervisor.state(probe.id)!.install_id!);
-      for (const tick of [...pending.values()]) tick();
-      assert.equal(stopped, 1);
+      assert.equal(stopped, 1, "the stop itself tells the stream, with no timer to wait for");
     } else release.resolve();
     const answer = await expected;
     if (outcome === "success") assert.deepEqual(answer, { status: 200, body: "done" });
@@ -51,7 +44,7 @@ test("W5-01-STREAM-05 repeated success, throw, cancellation and stop release eve
       await assert.rejects(captured!.execution!.beforeEffect(), { code: "actions.cancelled" });
       assert.throws(() => captured!.emit!({ stage: "late", progress: 1 }), { code: "actions.cancelled" });
     }
-    assert.equal(pending.size, 0, `${outcome} released the timer before a late handler returns`);
+    assert.equal(watching.size, 0, `${outcome} released the watch before a late handler returns`);
     release.resolve(); await finished.promise;
     assert.equal(effects, outcome === "success" ? 1 : 0, `${outcome} cannot apply a late effect`);
     if (outcome === "stop") await supervisor.restart(probe.id);
@@ -77,12 +70,8 @@ test("W5-01-STREAM-06 withdrawing a contribution answers a waiting plain request
   assert.deepEqual(definition.manifest.routes.map(route => [route.route_id, route.method, route.stream ?? null]), [["json", "POST", null], ["direct", "POST", "ndjson"]]);
   const started = await supervisor.start([{ definition }]);
   assert.deepEqual(started.running, [probe.id], JSON.stringify(started.failed));
-  const ticks = new Map<number, () => void>(); let sequence = 0;
-  const timers: InstanceWatchTimers = {
-    setInterval(run) { const id = ++sequence; ticks.set(id, run); return id; },
-    clearInterval(id) { ticks.delete(id as number); },
-  };
-  const router = new PluginRouteRouter(supervisor, [definition.manifest], { timers });
+  const watching = openWatches(supervisor);
+  const router = new PluginRouteRouter(supervisor, [definition.manifest]);
   const call = (route: string) => {
     const abort = new AbortController();
     let stopped = 0;
@@ -93,20 +82,31 @@ test("W5-01-STREAM-06 withdrawing a contribution answers a waiting plain request
   };
   const plainCall = call("json"), streamCall = call("direct");
   await Promise.all([plainEntered.promise, streamEntered.promise]);
-  assert.equal(ticks.size, 1, "only the stream is watched");
+  assert.equal(watching.size, 1, "only the stream is watched");
 
   await runtime.stop(supervisor.state(probe.id)!.install_id!);
   const refused = await within(plainCall.answer);
   assert.ok(refused !== PENDING && "value" in (refused as object), "the plain request is answered while its handler still waits");
   assert.deepEqual((refused as { value: unknown }).value, { status: 403, body: { error: "此插件实例已停止，请重新打开", code: "actions.forbidden" } });
-  assert.equal(await within(streamCall.answer), PENDING, "the withdrawal does not answer the stream with 403");
-
-  for (const tick of [...ticks.values()]) tick();
-  assert.equal(streamCall.stopped(), 1, "the router's watch tells the stream its instance stopped");
+  assert.equal(streamCall.stopped(), 1, "the router's watch tells the stream its instance stopped, as the stop happens");
   assert.deepEqual(await streamCall.answer, { status: 499, body: { error: "stopped", code: "actions.cancelled" } });
-  assert.equal(ticks.size, 0, "the cancelled stream let go of its watch");
+  assert.equal(watching.size, 0, "the cancelled stream let go of its watch");
   release.resolve();
   await new Promise(resolve => { setImmediate(resolve); });
   assert.equal(streamEffects, 0, "the cancelled stream's late tail applies no effect");
   assert.equal(plainCall.stopped(), 0, "a plain request is not watched");
 });
+
+/** The watches the router holds open on the Supervisor's instances: each one's `end` taken back removes it. */
+function openWatches(supervisor: PluginSupervisor): Set<object> {
+  const open = new Set<object>(), activeInstance = supervisor.activeInstance.bind(supervisor);
+  supervisor.activeInstance = (pluginId: string): PluginActiveInstance | undefined => {
+    const instance = activeInstance(pluginId);
+    return instance && { ...instance, watch(stopped) {
+      const token = {}; open.add(token);
+      const end = instance.watch(() => { open.delete(token); stopped(); });
+      return () => { open.delete(token); end(); };
+    } };
+  };
+  return open;
+}

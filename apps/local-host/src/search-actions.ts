@@ -61,6 +61,8 @@ export interface SearchHost {
   /** How many pieces of project knowledge a caller whose directory is `views` would see listed (specs/project-knowledge PMAT-33). */
   knowledgeTally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
   knowledgeCatalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): ReturnType<KnowledgeHost["catalog"]>;
+  /** Resolves once the project's knowledge has nothing pending: no organize timer, catch-up or organizing pass (`KnowledgeHost.settled`). */
+  knowledgeSettled(projectId: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -138,6 +140,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     readReferences: (projectId, picked, kinds) => read(projectId, picked, kinds),
     knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),
     knowledgeCatalog: (projectId, views, words, access) => knowledge.catalog(projectId, views, words, access),
+    knowledgeSettled: projectId => knowledge.settled(projectId),
     close: async () => { closed = true; stopRefresh(); for (const dispose of disposers) dispose(); await knowledge.close(); await service.close(); index.close(); },
   };
 }

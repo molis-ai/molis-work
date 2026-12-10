@@ -30,7 +30,6 @@ import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
-import { readKeptJson } from "@molis-ai/molis-work-service-agent-host";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
 import { outsideWebSessionRequest } from "./web-sessions.js";
@@ -62,6 +61,11 @@ export interface KnowledgeHost {
   changed(projectId: string | null): void;
   /** Cancel any pending background organize timer when a project closes or sleeps. */
   projectClosed(projectId: string): void;
+  /**
+   * Resolves once nothing waits or runs for the project: no pending organize timer (it fires or is cleared first), no catch-up under
+   * way and no organizing pass. What it settled on is the result to read, not a guess at how long that takes.
+   */
+  settled(projectId: string): Promise<void>;
   projectDeleted(projectId: string): void;
   /** How many pieces a caller whose directory is `views` would see listed in a project, by source (no titles, no text). */
   tally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
@@ -89,20 +93,19 @@ export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGe
     // `actions.forbidden`) is no use of the prompt, and counting it made two generations over the same Home differ.
     // The Host's clock ends only the wait for an answer; the card is sized by the model's window, not by a number of ours (D-30).
     const result = await generate(prompt, {
-      structured: { mode: "local", name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
+      structured: { name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
       beforeDispatch: async () => { await beforeDispatch?.(); recordUse?.(); }, maxOutputTokens: "model-window" });
     return keptCard(result);
   };
 }
 
 /**
- * The card as the model wrote it, kept although it may not be all it was asked to be (decision 70): a structure that did not check out
- * or a reply cut off is read as far as it goes, and what organizing cannot use is left out where the card is made (`cardOrganized`). An
- * answer with no card fields at all (prose) is kept as the card's brief, under the title the card has: the person reads it and edits it.
+ * The card as the model gave it, kept although it may not be all it was asked to be (decision 70): what organizing cannot use is left
+ * out where the card is made (`cardOrganized`). An answer that does not fit the card's schema, or has no card fields, is kept whole as
+ * the card's brief, under the title the card has: the person reads it and edits it. Nothing is dug out of its text (decision Q7).
  */
 function keptCard(result: { structured?: unknown; value: string }): KnowledgeDraft {
-  const read = result.structured === undefined ? readKeptJson(result.value) : { value: result.structured };
-  const value = read?.value as Partial<Record<keyof KnowledgeDraft, unknown>> | undefined;
+  const value = result.structured as Partial<Record<keyof KnowledgeDraft, unknown>> | undefined;
   const written = (field: unknown) => typeof field === "string" && field.trim().length > 0;
   if (value && typeof value === "object" && !Array.isArray(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
   return { title: "", brief: result.value.trim() };
@@ -120,10 +123,10 @@ export function knowledgeModelLocator(homeDirectory: string): KnowledgeLocator |
     const prompt = resolveModelPrompt(homeDirectory, instructed(KNOWLEDGE_LOCATE, knowledgeLocateData(input, randomBytes(8).toString("hex"))), KNOWLEDGE_LOCATE.prompt_id,
       { onDispatch: record => { recordUse = record; } });
     // Dispatched like a card's call: recorded at dispatch, so a refused locate call is no use of the prompt either.
-    const result = await generate(prompt, { structured: { mode: "local", name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
+    const result = await generate(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
       beforeDispatch: async () => { recordUse?.(); }, maxOutputTokens: "model-window" });
-    // An answer that is not all it was asked to be is read as far as it goes (decision 70); `locateSections` keeps the picks that are real.
-    const draft = (result.structured ?? readKeptJson(result.value)?.value) as KnowledgeLocateDraft | undefined;
+    // Only an answer that fits the schema names sections; `locateSections` keeps the picks that are real.
+    const draft = result.structured as KnowledgeLocateDraft | undefined;
     if (!draft || typeof draft !== "object") throw new Error("模型没有给出合格式的选节结果");
     return draft;
   };
@@ -240,7 +243,13 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     cut: projectId => knowledgeCutPieces(ports.index, projectId),
     related: (projectId, query, limit, snippets) => ports.index.related(projectId, query, limit, snippets).map(document => ({ kind: document.kind, id: document.object_id, snippet: document.snippet })) });
   const cards = new KnowledgeCards(store, organizer);
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const timers = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly done: { readonly promise: Promise<void>; resolve(): void } }>();
+  /** Ends a project's pending timer, firing or not: whoever waits in `settled` hears it. */
+  const clearTimer = (projectId: string) => {
+    const pending = timers.get(projectId);
+    if (!pending) return;
+    clearTimeout(pending.timer); timers.delete(projectId); pending.done.resolve();
+  };
   const settling = new Set<Promise<void>>();
   let closed = false;
   // Something in the project changed with nobody searching: its sources are brought current with the owner's authority first, so
@@ -260,16 +269,19 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     if (closed || !projectId) return;
     if (timers.has(projectId)) {
       if (!debounce) return;
-      clearTimeout(timers.get(projectId));
+      clearTimer(projectId);
     }
+    let resolve!: () => void;
+    const done = { promise: new Promise<void>(settle => { resolve = settle; }), resolve: () => resolve() };
     const timer = setTimeout(() => {
       timers.delete(projectId);
       const work = outsidePluginAction(() => outsideWebSessionRequest(() => runBackgroundWorkIn(ports.homeDirectory, () => settle(projectId)))).finally(() => settling.delete(work));
       settling.add(work);
+      done.resolve();
       void work.catch(error => ports.onError?.(error, "knowledge.catch_up"));
     }, KICK_DELAY_MS);
     (timer as { unref?: () => void }).unref?.();
-    timers.set(projectId, timer);
+    timers.set(projectId, { timer, done });
   };
   /**
    * A Plugin holding `knowledge:read` (Coding reading what the person picked for its round) reads the project's knowledge with the
@@ -335,11 +347,17 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       definitions: [...Object.values(knowledgeActions), ...Object.values(knowledgeManageActions)], handlers },
     organizer,
     changed: projectId => changed(projectId, true),
-    projectClosed: projectId => {
-      clearTimeout(timers.get(projectId));
-      timers.delete(projectId);
+    projectClosed: projectId => { clearTimer(projectId); },
+    projectDeleted: projectId => { clearTimer(projectId); organizer.removeProject(projectId); store.removeProject(projectId); },
+    settled: async projectId => {
+      for (;;) {
+        const pending = timers.get(projectId);
+        if (pending) { await pending.done.promise; continue; }
+        if (settling.size) { await Promise.allSettled([...settling]); continue; }
+        await organizer.idle(projectId);
+        if (!timers.has(projectId) && !settling.size) return;
+      }
     },
-    projectDeleted: projectId => { clearTimeout(timers.get(projectId)); timers.delete(projectId); organizer.removeProject(projectId); store.removeProject(projectId); },
     tally: (projectId, views) => service.tally(projectId, views),
     catalog: async (projectId, views, words, access) => {
       if (access.caller.project_id !== projectId) throw new Error("资料目录与调用者项目不一致");
@@ -356,8 +374,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     close: async () => {
       service.close();
       closed = true;
-      for (const timer of timers.values()) clearTimeout(timer);
-      timers.clear();
+      for (const projectId of [...timers.keys()]) clearTimer(projectId);
       await organizer.close();
       await Promise.all([...settling]);
       store.close();

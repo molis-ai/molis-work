@@ -152,7 +152,7 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
           const forged = input.target_owner === undefined ? {} : { owner_plugin_uuid: input.target_owner, owner_plugin_id: input.target_owner };
           try {
             gate.value = input.which === "deleteSubject" ? w.deleteSubject(subject.subject_type, subject.subject_id)
-              : input.which === "setStatus" ? w.setStatus(input.entry_id!, input.status ?? "done", input.revision)
+              : input.which === "setStatus" ? w.setStatus(input.entry_id!, input.status ?? "done")
                 : w.create({ ...subject, reason: type, ...forged, ...(input.entry_id === undefined ? {} : { entry_id: input.entry_id }) } as Parameters<typeof w.create>[0]);
             gate.inner = "allowed";
           } catch (error) { gate.inner = error; throw error; }
@@ -340,7 +340,7 @@ test("S-68 ATTN-OWNER-04 another writer cannot set the status of an entry it doe
   const entry = createdOf(main).entry, ref = { owner_plugin_uuid: main.id, entry_id: entry.entry_id };
   assert.deepEqual(ownedPart(reader.services().attention!.get(ref)), entry);
   const untouched = attentionState();
-  await assert.rejects(ownedWrite(client, peer, { name: "close-other", which: "setStatus", entry_id: entry.entry_id, status: "done", revision: 1 }), { code: "attention.entry_not_found" });
+  await assert.rejects(ownedWrite(client, peer, { name: "close-other", which: "setStatus", entry_id: entry.entry_id, status: "done" }), { code: "attention.entry_not_found" });
   assert.equal(noted(peer.short, "close-other"), false, "the refused write rolls back the writer's own row");
   assert.deepEqual(attentionState(), untouched);
   // The person closes it through the platform, as of the revision they saw; a revision from the future is the one in effect now, so it
@@ -356,13 +356,9 @@ test("S-68 ATTN-OWNER-04 another writer cannot set the status of an entry it doe
   assert.equal(closed.handling?.by, "status-author");
   assert.equal(closed.handling?.seen_revision, 1, "a forged revision ahead of the owner's is taken as the owner's");
   assert.deepEqual(attentionState().entries, untouched.entries, "the owner's row is as the owner wrote it");
-  // A stale revision of the owner's own write still rolls back.
-  const before = attentionState();
-  await assert.rejects(ownedWrite(client, main, { name: "stale-close", which: "setStatus", entry_id: entry.entry_id, status: "in_progress", revision: 2 }), { code: "attention.revision_conflict" });
-  assert.equal(noted(main.short, "stale-close"), false);
-  assert.deepEqual(attentionState(), before);
-  // The owner's later revision is a new state: it takes effect over the person's earlier handling.
-  await ownedWrite(client, main, { name: "owner-reopens", which: "setStatus", entry_id: entry.entry_id, status: "in_progress", revision: 1 });
+  // The owner's later write is a new revision (a local write, last one wins: Decision 88 / D6), and that new state takes effect over the
+  // person's earlier handling.
+  await ownedWrite(client, main, { name: "owner-reopens", which: "setStatus", entry_id: entry.entry_id, status: "in_progress" });
   const reopened = reader.services().attention!.get(ref);
   assert.equal(reopened.revision, 2);
   assert.equal(reopened.status, "in_progress", "revision decides which status is in effect");

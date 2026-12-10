@@ -131,12 +131,21 @@ for (const outcome of ['cancelled','failed','unknown-role'] as const) test(`pack
 
 test('a named child role brings its own tools: an empty tools list still gives them, and nothing past them or the parent is given (A1)', {timeout:40_000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),'molis-child-tools-'));let parentCalls=0;const childTools:Record<string,string[]>={};let parentTools:string[]=[];
+  const prefix = '原文📙'.repeat(20_000), tail = '子角色的最后一行';
+  const readBy = new Set<string>();
   type ModelRequest={system?:unknown;tools?:Array<{name:string}>;messages:Array<{content:string|Array<{type:string;text?:string}>}>};
   const firstText=(body:ModelRequest)=>{const content=body.messages[0]!.content;return typeof content==='string'?content:content.find(block=>block.type==='text')?.text??'';};
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     const body:ModelRequest=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
     const names=(body.tools??[]).map(tool=>tool.name).sort(),child=/^TOOLS_CHILD_[AB]/.exec(firstText(body))?.[0];
-    if(child){childTools[child]=names;return response(`${child} done`);}
+    if(child){
+      if (!childTools[child]) {
+        childTools[child] = names;
+        return response('', { name: 'read-role-prompt', input: { prompt: 'coding-reader', offset: prefix.length, characters: 100 } });
+      }
+      if (JSON.stringify(body.messages).includes(tail)) readBy.add(child);
+      return response(`${child} done`);
+    }
     parentCalls++;
     if(parentCalls===1){
       const system=JSON.stringify(body.system);parentTools=names;
@@ -155,7 +164,8 @@ test('a named child role brings its own tools: an empty tools list still gives t
   const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   try{
-    const host=new AgentHost({reviews:queue});host.register(adapter);
+    const host=new AgentHost({reviews:queue, prompts: { effective: (_owner, prompt) =>
+      prompt.prompt_id === 'coding-reader' ? { ...prompt, user_revision: 1, body: prefix + tail } : prompt } });host.register(adapter);
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate two inspections.'},
@@ -169,8 +179,9 @@ test('a named child role brings its own tools: an empty tools list still gives t
       await new Promise(resolve=>setTimeout(resolve,10));
     }
     assert.equal(view.phase,'completed',view.stop_reason);
-    const declared=['list','read','search'];
+    const declared=['list','read','search','read-role-prompt'];
     for(const child of ['TOOLS_CHILD_A','TOOLS_CHILD_B']){
+      assert.ok(readBy.has(child), `${child} must receive the saved instruction tail`);
       const tools=childTools[child];assert.ok(tools,`${child} never asked the model`);
       for(const name of declared)assert.ok(tools.includes(name),`${child} lacks its role's ${name}: ${tools}`);
       for(const name of ['write','edit','run-command'])assert.equal(tools.includes(name),false,`${child} was given ${name}: ${tools}`);

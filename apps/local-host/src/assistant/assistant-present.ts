@@ -91,7 +91,9 @@ export function describeObjects(objects: readonly AssistantWorkObject[]): string
 const SIMPLE_STOP_KEYS = {
   "memory-permission": "workbench.assistant-stop.memory-permission",
   "context-overflow": "workbench.assistant-stop.context-overflow",
+  "model-idle": "workbench.assistant-stop.model-idle",
   "time-limit": "workbench.assistant-stop.time-limit",
+  budget: "workbench.assistant-stop.turn-budget",
   auth: "workbench.assistant-stop.auth",
   "rate-limit": "workbench.assistant-stop.rate-limit",
   "service-unavailable": "workbench.assistant-stop.service-unavailable",
@@ -110,22 +112,17 @@ const SIMPLE_STOP_KEYS = {
   "storage-unavailable": "workbench.assistant-stop.storage-unavailable",
   "room-full": "workbench.assistant-stop.room-full",
   "model-error": "workbench.assistant-stop.model-error",
-} as const satisfies Readonly<Record<Exclude<AgentStopCategory, "turn-limit" | "budget">, string>>;
+} as const satisfies Readonly<Record<Exclude<AgentStopCategory, "turn-limit">, string>>;
 
 /**
  * Why a round stopped, in the person's words. A limit is a boundary the round kept, not a crash: what it did stays,
  * and the person can let it go on. Technical codes stay in diagnostics logs and never leak into user-facing text.
  */
-export function stopInWords(reason: string, workBudget?: number, known?: AgentStopCategory): string {
+export function stopInWords(reason: string, known?: AgentStopCategory): string {
   // The run says what kind of stop it was when it knows; only a reason the runtime gave as bare text is read for it.
   const category = known ?? classifyPrologueStopReason(reason);
   if (category === "turn-limit") {
     return readWorkbenchText("workbench.assistant-stop.turn-limit", undefined, [{ name: "count", kind: "number", number: ROUND_TURNS, style: "decimal" }]);
-  }
-  if (category === "budget") {
-    return workBudget
-      ? readWorkbenchText("workbench.assistant-stop.work-budget", undefined, [{ name: "count", kind: "number", number: workBudget, style: "decimal" }])
-      : readWorkbenchText("workbench.assistant-stop.turn-budget");
   }
   if (category !== null) return readWorkbenchText(SIMPLE_STOP_KEYS[category]);
   return localizeWebErrorMessage(reason.trim(), "common.error.internal");
@@ -207,27 +204,33 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     const named = titles?.get(shownActivityTarget(item.target));
     const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : shownActivityTarget(item.target);
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
-    const uncertain = item.state === "failed" && /actions\.outcome_unknown|may or may not have taken effect/.test(`${item.summary} ${item.output ?? ""}`);
-    const said = `${item.summary} ${item.output ?? ""}`;
-    const reason = item.state !== "failed" || uncertain ? undefined
-      // The person answered “拒绝” on its confirmation.
-      : /This effect is denied/.test(said) ? "declined" as const
-      // Refused before anyone was asked: its input did not fit the capability (a plain failure the round can correct).
-      : /blocked "change-capability"|blocked "change-reversible"|blocked "read-capability"/.test(said) ? undefined
-      : /EFFECT_NOT_AUTHORIZED/.test(item.summary) ? "not-authorized" as const
-      : /TOOL_INTERRUPTED|等待批准时这一轮结束/.test(`${item.summary} ${item.output ?? ""}`) ? "interrupted" as const
-      // Switched off for the Assistant, uninstalled or no longer offered by the time it would run (even after approval).
-      : /not offered here any more|not available here|action_revoked|已对助理关闭/.test(`${item.summary} ${item.output ?? ""}`) ? "unavailable" as const
-      : /reject|declin|拒绝/i.test(item.summary) ? "declined" as const : undefined;
+    const uncertain = item.state === "failed" && item.error_code === "actions.outcome_unknown";
+    const reason = item.state !== "failed" || uncertain ? undefined : failureReason(item);
     // A round that is over has nothing still going on: a step it never closed is one whose outcome nobody recorded.
     const state = uncertain || (ended && item.state === "started") ? "unknown" as const : item.state;
     const { detail, failure } = failedStep(item);
     const capability = (verb === "read" || verb === "change") && item.target ? { capability_id: item.target } : {};
     const answer = verb === "ask" && item.state === "completed" ? answerOf(item.output) : "";
-    return [{ call_id: item.call_id, verb, target, state, ...capability, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...(answer ? { answer } : {}),
+    const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
+    return [{ call_id: item.call_id, verb, target, state, ...capability, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}),
       ...memoryActivityResult(item),
       ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];
   });
+}
+
+/** The codes of a capability switched off for the Assistant, uninstalled or no longer offered by the time it would run (even after approval). */
+const WITHDRAWN = new Set(["assistant.action_revoked", "mcp.action_revoked", "actions.unavailable"]);
+
+/** Why a failed step did not happen, from what was recorded with it: how it ended, else its code. Its wording is never read. */
+function failureReason(item: AgentToolActivity): AssistantActivity["reason"] {
+  // The person answered “拒绝” on its confirmation.
+  if (item.ended_by === "person-declined") return "declined";
+  // The round ended while it still waited for approval, or the runtime stopped before it ran.
+  if (item.ended_by === "round-ended" || item.error_code === "TOOL_INTERRUPTED") return "interrupted";
+  if (item.error_code === "EFFECT_NOT_AUTHORIZED") return "not-authorized";
+  if (item.error_code && WITHDRAWN.has(item.error_code)) return "unavailable";
+  // Anything else, an input refused before anyone was asked among it, is a plain failure the round can correct.
+  return undefined;
 }
 
 /** What the person answered a question with, from the runtime's receipt: what they wrote, or the options they picked. */

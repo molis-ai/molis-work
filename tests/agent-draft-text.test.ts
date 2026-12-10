@@ -59,7 +59,7 @@ test("a Host draft checks its captured schema after the authority wait and honou
   gate.resolve();
   assert.deepEqual((await pending).value, expected);
   const sent = generate.mock.calls.at(-1)?.arguments[0].structured;
-  assert.equal(sent?.mode, "local");
+  assert.deepEqual(sent?.schema.required, ["subject"], "the schema as it was when the call was made");
   assert.equal(sent?.name, name);
   assert.equal((await draftText(options, input, { pluginId })).json_invalid, true);
 

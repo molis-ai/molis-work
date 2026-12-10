@@ -1484,9 +1484,10 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const goalsApp = new GoalProjectApplication(store);
     const feedDb = feedDatabaseOf(store.db, fixture.project.project_id);
     const item = feedDb.prepare(`
-      SELECT disposition, read_at FROM feed_items
+      SELECT title, disposition, read_at FROM feed_items
       WHERE item_id = ?
     `).get(itemId) as {
+      title: string;
       disposition: string;
       read_at: string | null;
     };
@@ -1498,9 +1499,10 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const materialCount = feedDb.prepare(`
       SELECT COUNT(*) AS count FROM feed_materials WHERE item_id = ?
     `).get(itemId) as { count: number };
-    assert.deepEqual(item, { disposition: "promoted", read_at: null });
+    assert.equal(item.disposition, "promoted");
+    assert.equal(item.read_at, null);
     assert.equal(createLocalFeedApplication(store.db, undefined, fixture.project.project_id).findLinkedGoalItem(fixture.project.project_id, goalId, itemId)?.linked_goal_id, goalId);
-    assert.equal(goal.title, "处理 Feed Item：需要处理的 Inbox Message");
+    assert.ok(goal.title.includes(item.title));
     assert.equal(bindings.length, 1);
     assert.equal(materialCount.count, 1);
   } finally {

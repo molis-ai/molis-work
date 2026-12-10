@@ -92,7 +92,7 @@ for (const stop of ["subject", "host"] as const) {
       if (request.url === "/api/internal/action-service") response.once("close", () => { if (!response.writableFinished) disconnected.resolve(); });
     });
     const pending = remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "Must be rolled back", idempotency_key: `late-${stop}` });
-    const refusal = assert.rejects(pending, stop === "subject" ? /主体已变化/ : { code: "actions.host_closed" });
+    const refusal = assert.rejects(pending, stop === "subject" ? { code: "mcp.context_changed" } : { code: "actions.host_closed" });
     await entered.promise;
     let closing: Promise<void> | undefined;
     if (stop === "subject") {

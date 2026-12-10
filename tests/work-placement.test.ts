@@ -40,6 +40,7 @@ import { SearchService } from "@molis-ai/molis-work-service-search";
 import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
 import { defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
+import { withPageText } from "./fixtures/page-text.js";
 
 const placementText = pageTextForPacks("zh", chinesePagePacks());
 
@@ -643,7 +644,7 @@ test("a form collects on this computer and through answer files, honestly", asyn
   const csv = formResultsCsv(form, submissions);
   assert.ok(csv.startsWith("﻿request_id,提交时间,来源,最常用的功能,最希望改进的地方"));
   assert.match(csv, /答卷文件,移动端/);
-  const page = formFillPageHtml(form);
+  const page = withPageText("zh", ["form"], () => formFillPageHtml(form));
   assert.ok(!page.includes("Beta </script> 满意度\","), "the title cannot end the data script");
   assert.match(page, /\\u003c\/script>/u);
   assert.match(page, /这个页面不会上传任何内容/);

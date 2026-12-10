@@ -3515,7 +3515,7 @@
   }
 
   .settings-segmented { display: flex; flex: none; padding: 4px; gap: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--nav-bg); }
-  .settings-segmented:is([data-budget-presets], [data-ui-language-options]) { flex-wrap: wrap; max-width: 100%; }
+  .settings-segmented[data-ui-language-options] { flex-wrap: wrap; max-width: 100%; }
   .settings-segmented > :is(button, a) { display: flex; align-items: center; justify-content: center; min-height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: 6px; color: var(--muted); background: transparent; text-decoration: none; font-size: 12px; white-space: nowrap; box-shadow: none; }
   .settings-segmented > :is([aria-pressed="true"], [aria-current="true"]) { border-color: var(--line); color: var(--ink); background: var(--paper); box-shadow: var(--lift-1); }
   :is(.project-preferences-page, .settings-stage) .settings-record-title p { max-width: 48ch; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
@@ -3533,7 +3533,7 @@
     :is(.project-preferences-page, .settings-stage) .settings-nav-group-label { display: none; }
     .settings-segmented { width: 100%; }
     .settings-segmented > :is(button, a) { flex: 1; min-height: 44px; padding: 0 8px; }
-    .settings-segmented:is([data-budget-presets], [data-ui-language-options]) > :is(button, a) { flex: 1 1 auto; }
+    .settings-segmented[data-ui-language-options] > :is(button, a) { flex: 1 1 auto; }
     :is(.project-preferences-page, .settings-stage) .diagnostics-summary dl > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   }
 
@@ -7108,8 +7108,6 @@
   body.immersive-workbench:not([data-pane-embedded]) .assistant-usage[open] > summary::before { transform: rotate(90deg); }
   body.immersive-workbench:not([data-pane-embedded]) .assistant-usage > summary:hover { color: var(--ink); }
   body.immersive-workbench:not([data-pane-embedded]) .assistant-usage > summary:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-  body.immersive-workbench:not([data-pane-embedded]) .assistant-usage-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0 2px; }
-  body.immersive-workbench:not([data-pane-embedded]) .assistant-usage-input { width: 9em; min-width: 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface, transparent); color: var(--ink); font: inherit; font-size: 12px; }
   body.immersive-workbench:not([data-pane-embedded]) .assistant-round-executor { margin: 0 0 4px; font-size: 11px; color: var(--muted); }
 
   /* The side pane speaks in shapes, not only lines: the overview is a card toned by the state; what waits on you are

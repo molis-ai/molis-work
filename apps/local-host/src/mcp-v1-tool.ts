@@ -7,6 +7,10 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpErrorKind, mcpErrors } from "./mcp-errors.js";
 import { bindStandaloneReviewActions, catalogManagementProject, residentManagementActions } from "./management-action-client.js";
 import path from "node:path";
+import { modelUncertainDelivery } from "./resident-host-request.js";
+
+/** A management call whose result is unknown: the model behind the management MCP reads this. */
+const managementUncertain = modelUncertainDelivery("Check the result by its call number first; do not start another management operation.");
 
 export const createPresentationError: McpPresentationErrorFactory = (code, message, details) => {
   const kind = mcpErrorKind(code);
@@ -34,19 +38,19 @@ export async function callMcpV1Tool(caller: McpV1ToolCaller, name: string, argum
     : namedDatabasePath(arguments_.database_path) ?? namedDatabasePath(readProductEnv("DATABASE"));
   if (!location) {
     throw mcpErrors.path_required(
-      "管理入口需要明确的数据库路径：在参数 database_path 里给出，或设置环境变量 MOLIS_WORK_DATABASE。没有默认路径，不会按当前目录猜一个。");
+      "The management entry needs an explicit database path: give it in the database_path argument or set the MOLIS_WORK_DATABASE environment variable. There is no default path, and none is guessed from the current directory.");
   }
   if (audience === "management" && caller.resident?.ensureResident) {
     // The production MCP forwards even validation to this Home; it never prepares or opens a local project/catalog.
     return dispatchMcpProjectTool(residentManagementActions({ home: caller.resident.home, origin: caller.resident.origin, controlToken:caller.resident.controlToken, signal: caller.resident.signal,
-      ensureResident: caller.resident.ensureResident, databasePath: path.resolve(location),
-      projectId: String(arguments_.project_id), fallback: () => { throw new ActionError("actions.service_unavailable", "生产 MCP 不在本地执行管理操作"); } }),
+      ensureResident: caller.resident.ensureResident, databasePath: path.resolve(location), uncertain: managementUncertain,
+      projectId: String(arguments_.project_id), fallback: () => { throw new ActionError("actions.service_unavailable", "The production MCP does not run management operations locally"); } }),
       name, arguments_, { audience, createError: createPresentationError });
   }
   const storage = prepareLocalProjectStorage(location, "existing");
   const { databasePath } = storage;
   if (storage.status === "missing") {
-    throw mcpErrors.not_found(`Molis Work 数据库不存在: ${databasePath}`);
+    throw mcpErrors.not_found(`Molis Work database does not exist: ${databasePath}`);
   }
   const projectId = String(
     audience === "runtime"
@@ -59,12 +63,12 @@ export async function callMcpV1Tool(caller: McpV1ToolCaller, name: string, argum
   });
   const fallback = () => bindStandaloneReviewActions(caller.localHost, reference, caller.resident?.signal);
   const owned = audience === "management" && caller.resident ? catalogManagementProject(caller.resident.home, databasePath) : undefined;
-  if (owned && owned.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "管理请求与 Home 登记的项目不匹配");
+  if (owned && owned.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "The management request does not match the project registered in the Home");
   if (owned) reference = molisWorkHostProjectReference({ databasePath: owned.database_path, projectId: owned.project_id });
   if (!owned) await caller.localHost.client(reference).withScope(() => undefined);
   const actions = audience !== "management" ? null : owned && caller.resident ? residentManagementActions({
     home: caller.resident.home, origin: caller.resident.origin, controlToken:caller.resident.controlToken, signal: caller.resident.signal,
-    databasePath: owned.database_path, projectId: owned.project_id, fallback }) : fallback();
+    databasePath: owned.database_path, projectId: owned.project_id, fallback, uncertain: managementUncertain }) : fallback();
 
   return dispatchMcpProjectTool(actions, name, arguments_, {
     audience,

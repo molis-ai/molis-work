@@ -49,9 +49,9 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
   const savedRange = store.setting(actorId, "lookback");
   const hours = lookbackHours(savedRange === null ? LOOKBACK_DEFAULT : JSON.parse(savedRange));
   const from = new Date(now.getTime() - hours * 3_600_000);
-  // Keep the existing inventory of recently active works. A longer look can also reach works active further back.
+  // Every recently active work (A7: no count of its own). A longer look can also reach works active further back.
   const workSince = Math.min(now.getTime() - 7 * 24 * 3_600_000, from.getTime());
-  const works = store.list(actorId).filter(work => !work.archived && work.project_ref && !work.delegated_by && Date.parse(work.updated_at) >= workSince).slice(0, 12);
+  const works = store.list(actorId, { limit: -1 }).filter(work => !work.archived && work.project_ref && !work.delegated_by && Date.parse(work.updated_at) >= workSince);
   const byProject = new Map<string, StoredWork[]>();
   for (const work of works) byProject.set(work.project_ref!.project_id, [...byProject.get(work.project_ref!.project_id) ?? [], work]);
   let raised = 0;
@@ -88,7 +88,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
     const goals = new Map<string, Set<string>>();
     for (const work of group) {
       const ids = new Set<string>();
-      for (const relation of store.relations.forWork(identity(work)).slice(-20)) {
+      for (const relation of store.relations.forWork(identity(work))) {
         for (const key of aboutOf(relation.object, targets.has(relation.object.kind) ? null : await read(relation.object))) ids.add(key);
       }
       if (ids.size) goals.set(work.work_id, ids);
@@ -103,7 +103,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
       catch (error) { materialSourceFailures.failed(`${projectId}:${provider.capability_id}`, error, { project_id: projectId, capability_id: provider.capability_id }); continue; }
       materialSourceFailures.worked(`${projectId}:${provider.capability_id}`);
       // New items (occurred) and newly open attention items (active); standing status lines (today) are not material.
-      for (const event of collection.events.filter(item => item.placement === "occurred" || item.placement === "active").slice(0, 100)) {
+      for (const event of collection.events.filter(item => item.placement === "occurred" || item.placement === "active")) {
         looked.events = (looked.events ?? 0) + 1;
         const key = `${projectId}:${provider.capability_id}:${event.event_id}`;
         if (seen.has(key)) continue;

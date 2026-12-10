@@ -341,8 +341,8 @@ export function ownedPartitionAttention(goalsStore: Pick<LocalSqliteStorage, "db
         });
         return { entry: toRecord(input.project_id, result.entry), created: result.created };
       },
-      setStatus: (projectId: string, entryId: string, status: AttentionEntryRecord["status"], expectedRevision?: number) =>
-        toRecord(projectId, entries.setStatus(entryId, status, expectedRevision)),
+      setStatus: (projectId: string, entryId: string, status: AttentionEntryRecord["status"]) =>
+        toRecord(projectId, entries.setStatus(entryId, status)),
     },
   };
 }

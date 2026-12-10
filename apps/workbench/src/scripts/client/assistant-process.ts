@@ -107,7 +107,8 @@ export const ASSISTANT_PROCESS_FACTORY_SCRIPT = String.raw`(input) => {
     const head = tag === "P" ? node : node.firstElementChild, words = activityLine(item);
     node.dataset.state = head.dataset.state = item.state;
     if (head.dataset.text !== words || head.dataset.glyph !== item.state) { head.dataset.text = words; head.dataset.glyph = item.state; head.replaceChildren(verbGlyph(item), el("span", "", words)); }
-    const aiPermitBlocked = item.state === "failed" && String(item.capability_id || "").startsWith("sessions.") && /sessions\.project_ai_read_off|open_project_ai_read/.test(String(item.detail || "")) && !round.dismissedProjectAiRead;
+    // The step's own code says the project's AI read permit is off; its text is never searched for it.
+    const aiPermitBlocked = item.state === "failed" && item.error_code === "sessions.project_ai_read_off" && !round.dismissedProjectAiRead;
     const said = raw(item), signature = JSON.stringify([shown, said, aiPermitBlocked]);
     if (tag === "DETAILS" && node.dataset.facts !== signature) {
       node.dataset.facts = signature;

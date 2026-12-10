@@ -68,7 +68,8 @@ test("W5-01-SHM-01 an answer that is not JSON is handed over with its completed 
       }
     });
     assert.equal(caught.code, "plugin.model_failed");
-    assert.equal(caught.execution?.state, failure === "provider" ? "failed" : "completed");
+    // An empty reply to a structured request ("json" is an object schema, decision Q7) fails Prologue's structure check: the run itself failed.
+    assert.equal(caught.execution?.state, "failed");
     assert.ok(caught.execution?.run_ref.id);
     await f.assertClean();
   }

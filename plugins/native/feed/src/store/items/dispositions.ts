@@ -171,7 +171,7 @@ export class FeedDispositions {
       { added_by: "web_user" },
     );
     if (stored.entry.status === "done" || stored.entry.status === "dismissed") {
-      this.attention.commands.setStatus(projectId, stored.entry.entry_id, "open", stored.entry.revision);
+      this.attention.commands.setStatus(projectId, stored.entry.entry_id, "open");
     }
   }
 }
@@ -183,7 +183,7 @@ export class FeedDispositions {
 function settleActiveAttention(attention: FeedAttentionPort, projectId: string, itemId: string, status: AttentionStatus): void {
   for (const entry of attention.query.findForSubject(projectId, "feed_item", itemId)) {
     if (entry.status === "open" || entry.status === "in_progress") {
-      attention.commands.setStatus(projectId, entry.entry_id, status, entry.revision);
+      attention.commands.setStatus(projectId, entry.entry_id, status);
     }
   }
 }

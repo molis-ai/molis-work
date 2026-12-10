@@ -101,7 +101,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal(history().length, count, "a subject no longer there records nothing");
     assert.deepEqual((await actions.invoke(homeActions.recommendations, {})).judgments, []);
     effect = undefined;
-    feed.setInboxEntryStatus(reference.project_id, entry.entry_id, "open", feed.getInboxEntry(reference.project_id, entry.entry_id).revision);
+    feed.setInboxEntryStatus(reference.project_id, entry.entry_id, "open");
     fail = true;
     result = await actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] });
     assert.equal(result.judgments[0]!.outcome, "needs_review");
@@ -165,7 +165,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal(history().filter(j => j.function_key === unknown.capability_id).length, 1);
     assert.equal((await actions.invoke(homeActions.recommendations, {})).judgments.length, 1);
     const automaticEntry = automatic.listInboxEntries(reference.project_id).find(e => e.subject_id === auto.item.item_id)!;
-    unknownEffect = () => automatic.setInboxEntryStatus(reference.project_id, automaticEntry.entry_id, "done", automaticEntry.revision);
+    unknownEffect = () => automatic.setInboxEntryStatus(reference.project_id, automaticEntry.entry_id, "done");
     await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(automaticEntry) }] }), { code: "actions.subject_changed" });
     assert.equal(automatic.getInboxEntry(reference.project_id, automaticEntry.entry_id).status, "done");
     const beforeStop = history().length;

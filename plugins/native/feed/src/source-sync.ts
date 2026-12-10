@@ -297,7 +297,7 @@ export class PublicSourceSync {
       at,
     });
     if (stored.entry.status === "done" || stored.entry.status === "dismissed") {
-      this.feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open", stored.entry.revision);
+      this.feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open");
     }
   }
 }

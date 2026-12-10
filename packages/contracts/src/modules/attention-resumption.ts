@@ -102,12 +102,7 @@ export interface AttentionQuery {
 
 export interface AttentionCommands {
   create(input: CreateAttentionEntryInput): { entry: AttentionEntryRecord; created: boolean };
-  setStatus(
-    projectId: string,
-    entryId: string,
-    status: AttentionStatus,
-    expectedRevision?: number,
-  ): AttentionEntryRecord;
+  setStatus(projectId: string, entryId: string, status: AttentionStatus): AttentionEntryRecord;
   deleteSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginUuid: string): number;
 }
 

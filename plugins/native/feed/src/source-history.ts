@@ -134,7 +134,7 @@ export function retireFeedSource(
       // closed reference, like the retained items' own entries, instead of asking for a fix that cannot happen.
       for (const entry of ports.attention.query.findForSubject(projectId, "source_fault", sourceId)) {
         if (entry.status === "open" || entry.status === "in_progress") {
-          ports.attention.commands.setStatus(projectId, entry.entry_id, "dismissed", entry.revision);
+          ports.attention.commands.setStatus(projectId, entry.entry_id, "dismissed");
         }
       }
     }

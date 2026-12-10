@@ -1,6 +1,6 @@
 import { shareReplicaTriggerDefinitions } from './replica-triggers.js';
-import type {ReplicaDatabase,ReplicaInputValue,ReplicaOutputValue} from './replica.js';
-import {syncError} from './project-replica-sync-errors.js';
+import type {ReplicaDatabase,ReplicaInputValue,ReplicaOutputValue} from '@molis-ai/molis-work-sync-journal';
+import {syncError} from '@molis-ai/molis-work-sync-journal';
 
 interface BorrowedConnection {
   exec(sql:string):unknown;
@@ -19,8 +19,4 @@ export function borrowedReplicaDatabase(db:BorrowedConnection):ReplicaDatabase {
   shareReplicaTriggerDefinitions(db, adapter);
   return adapter;
 }
-/** Complete body-presence predicate for a journal's frozen, conflict and recovery data. */
-export function hasReplicaBodies(db:ReplicaDatabase):boolean {
-  return !!db.prepare(`SELECT 1 WHERE EXISTS(SELECT 1 FROM replica_outbox) OR
-    EXISTS(SELECT 1 FROM replica_conflicts) OR EXISTS(SELECT 1 FROM replica_resolutions)`).get();
-}
+

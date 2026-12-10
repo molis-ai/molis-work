@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {PersonalSync,syncNamespace,type SyncRegistration,type SyncSelection} from '@molis-ai/molis-work-module-sync-replication';
-import {personalStorageSpace,ensureStorageSpace,replicaSchemaSql,initializeReplica,createSqliteReplica,queueReplicaChange} from '@molis-ai/molis-work-storage';
+import { personalStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
+import { replicaSchemaSql, initializeReplica, createSqliteReplica, queueReplicaChange } from '@molis-ai/molis-work-sync-journal';
 import type {SyncEvent,SyncMutation} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 function fixture(t:TestContext){

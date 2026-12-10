@@ -2,7 +2,7 @@ import {withSyncMutation,type SyncMutationScope} from './mutation-scope.js';
 import { withSyncCycleDatabase,withSyncDatabase } from './database.js';
 import type { SpaceSyncPolicy, SyncQuotaStatus } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import type { SyncEvent, SyncMutation, SyncReplicaAdapter, SyncContentCodec, SyncBlobReference, SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import type {SqliteReplica} from '@molis-ai/molis-work-storage';
+import type { SqliteReplica } from '@molis-ai/molis-work-sync-journal';
 export {partitionedReplica} from './partitioned-replica.js';
 import {readOwnerConflictPage} from './partitioned-replica.js';
 export {SYNC_HOME_STORE,SYNC_HOME_TABLES,SYNC_STORE_BASELINE} from './database.js';
@@ -693,3 +693,19 @@ async function runBounded<T>(items:readonly T[],concurrency:number,work:(item:T)
   await Promise.all(Array.from({length:Math.min(concurrency,items.length)},worker));
   if(failed)throw failure;
 }
+
+// The sync engine's replica sections, aggregates, copies and runtime binding, moved here from packages/storage and plugin-runtime (110-2 ⑥).
+export { installReplicaTrigger, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-triggers.js';
+export { borrowedReplicaDatabase } from './borrowed-replica.js';
+export { initializeAggregateReplication, createAggregateReplica, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
+export { createProjectReplicaSection, installProjectReplicaJournal, receiveProjectReplicaRows, validateProjectReplicaRows, withProjectReplicaExtras, type ProjectReplicaExtras } from './project-replica.js';
+export { PROJECT_SECTIONS_INLINE_ENCODING, createProjectContentReplicaFactory, emptyProjectReplicaRows, receiveProjectSections, validateProjectContentReplication, withProjectSectionsExtras, type ProjectSectionsExtras } from './project-replica-content.js';
+export { createProjectReplicaJournal, validateProjectReplicaJournal } from './project-replica-journal.js';
+export { mapReplicaSequences } from './replica-sequences.js';
+export { createAggregateCopy, type AggregateCopyContext } from './aggregate-copy.js';
+export { compileSyncTrackingSql, syncTrackingSeedSql } from './sync-tracking.js';
+export { compileAggregateTrackingSql, aggregateTrackingSeedSql } from './aggregate-tracking.js';
+export { createCollectionCopy } from './collection-copy.js';
+export { createPluginSyncService, assertPluginSyncDeclarations, type PluginSyncServicePort } from './plugin-sync-service.js';
+export { validateSyncSections } from './sync-sections-validation.js';
+export { bindRuntimeSyncCollection, type RuntimeSyncCollection, type RuntimeSyncAuthority } from './sync-binding.js';

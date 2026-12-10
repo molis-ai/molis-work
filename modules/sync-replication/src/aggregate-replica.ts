@@ -1,9 +1,9 @@
 import { compileAggregateTrackingSql, aggregateTrackingSeedSql, aggregateNamesProject } from './aggregate-tracking.js';
-import {readDatabaseSpace} from './space.js';
-import { syncError } from './project-replica-sync-errors.js';
+import {readDatabaseSpace} from '@molis-ai/molis-work-storage';
+import { syncError } from '@molis-ai/molis-work-sync-journal';
 import { portableCell, readRow, splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createSqliteReplica, initializeReplica, readReplicaExtras, replicaTransaction, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
+import { createSqliteReplica, initializeReplica, readReplicaExtras, replicaTransaction, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 
 import type { SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition, SyncPortableRow as PortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 export type { SyncPortableRow as PortableRow, SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';

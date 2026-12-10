@@ -1,5 +1,5 @@
-import { rollbackPreservingError } from "./transaction-errors.js";
-import { sqliteErrorName } from "./sqlite-connection.js";
+import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { sqliteErrorName } from "@molis-ai/molis-work-storage";
 import {authorizeReplicaValue,replicaKeyVisible} from './replica-authorization.js';
 import type {SQLInputValue,SQLOutputValue} from "node:sqlite";
 export type ReplicaInputValue=SQLInputValue;
@@ -21,6 +21,11 @@ export function hasReplicaHistory(db:ReplicaDatabase,key:string):boolean {
  return ['replica_changes','replica_heads','replica_outbox','replica_conflicts','replica_resolutions'].some(table=>!!db.prepare(`SELECT 1 FROM ${table} WHERE key=? LIMIT 1`).get(key));
 }
 /** Only trusted composition code supplies this namespace, never wire data. */
+/** Complete body-presence predicate for a journal's frozen, conflict and recovery data. */
+export function hasReplicaBodies(db:ReplicaDatabase):boolean {
+  return !!db.prepare(`SELECT 1 WHERE EXISTS(SELECT 1 FROM replica_outbox) OR
+    EXISTS(SELECT 1 FROM replica_conflicts) OR EXISTS(SELECT 1 FROM replica_resolutions)`).get();
+}
 export function namespacedReplicaDatabase(db:ReplicaDatabase,namespace:string):ReplicaDatabase {
   if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new Error('INVALID_REPLICA_NAMESPACE');
   const sql=(text:string)=>text.replace(/\breplica_/g,namespace+'_replica_');

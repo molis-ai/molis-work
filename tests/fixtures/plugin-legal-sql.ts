@@ -5,9 +5,15 @@ import { partitionGoalsStoreFor } from "./goal-application.js";
 import { GOALS_DATABASE, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import {
-  describeSqliteBaseline, nativeSqliteOwnerBoundary, PLUGIN_JOURNAL_SCHEMA_SQL,
-  sqliteBaselineTriggers, replicaTriggerDefinitions, type LocalSqliteStorage,
+  describeSqliteBaseline,
+  nativeSqliteOwnerBoundary,
+  PLUGIN_JOURNAL_SCHEMA_SQL,
+  sqliteBaselineTriggers,
+  type LocalSqliteStorage
 } from "@molis-ai/molis-work-storage";
+import {
+  replicaTriggerDefinitions
+} from "@molis-ai/molis-work-module-sync-replication";
 
 /** The platform handle Goals and Governance run over once they are a plugin; tests reach it here so no test file names the package for it. */
 export { PluginSqlite } from "@molis-ai/molis-work-plugin-goals";

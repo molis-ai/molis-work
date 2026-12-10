@@ -25,7 +25,8 @@ import { feedManifest, createFeedSyncBindings } from '@molis-ai/molis-work-plugi
 import { personalStorageSpace as m_source_sync_personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { SourcesModule, sourceContentReplicationDefinition, sourceDeletedAt, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
 import { pluginSyncNamespace } from '@molis-ai/molis-work-app-local-host';
-import { createProjectReplicaSection, replicaTransaction, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { replicaTransaction, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { createProjectReplicaSection } from '@molis-ai/molis-work-module-sync-replication';
 import type { ProjectReplicaDefinition } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { SourceRecord } from '@molis-ai/molis-work-plugin-feed/contract';
 import m_context_history_replication_assert from 'node:assert/strict';

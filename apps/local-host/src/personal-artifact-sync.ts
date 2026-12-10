@@ -9,7 +9,8 @@ import {
 } from '@molis-ai/molis-work-module-artifacts';
 import { createSyncConflictState, createSyncJsonContent, splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import { defineErrorCodes, objectLink } from '@molis-ai/molis-work-contracts/platform/actions';
-import { createSqliteReplica, namespacedReplicaDatabase, ensureStorageSpace, readDatabaseSpace, readReplicaExtras, writeReplicaExtras } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, writeReplicaExtras } from '@molis-ai/molis-work-sync-journal';
 import { type SyncRegistration, syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
 import { LocalProjectDatabase } from './project-database.js';

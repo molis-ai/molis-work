@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createLocalPayloadProtection, createLazyFileSecretStore, createSqliteReplica, initializeReplica, readReplicaConflictPage, replicaSchemaSql } from '@molis-ai/molis-work-storage';
+import { createLocalPayloadProtection, createLazyFileSecretStore } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, readReplicaConflictPage, replicaSchemaSql } from '@molis-ai/molis-work-sync-journal';
 import { createSyncDocument } from '@molis-ai/molis-work-plugin-sdk';
 import { createAtomicFileDocument } from '@molis-ai/molis-work-storage';
 

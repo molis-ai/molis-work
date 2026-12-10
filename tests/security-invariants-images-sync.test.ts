@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 import {createImagesSyncBindings,imagesActions,imagesManifest} from '@molis-ai/molis-work-plugin-images';
 import {ownerSyncFixture} from './fixtures/plugin-sync-stores.js';
 import {bindPersonalSpaceAuthority, openPartitionPluginDatabase, partitionPluginScope} from '@molis-ai/molis-work-app-local-host';
-import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace, retainLocalReplicaSnapshot } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { retainLocalReplicaSnapshot } from '@molis-ai/molis-work-sync-journal';
 import { partitionLibraryFile } from './fixtures/plugin-home-stores.js';
 import { IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 

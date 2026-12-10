@@ -2,8 +2,8 @@ import type {ProjectReplicaDefinition,ProjectReplicaRows} from '@molis-ai/molis-
 import {defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions';
 import {splitFields} from '@molis-ai/molis-work-plugin-sdk';
 import {createProjectReplicaSection,receiveProjectReplicaRows,withProjectReplicaExtras,type ProjectReplicaExtras} from './project-replica.js';
-import {createSqliteReplica,namespacedReplicaDatabase,readReplicaExtras,writeReplicaExtras,type ReplicaDatabase} from './replica.js';
-import {readDatabaseSpace} from './space.js';
+import {createSqliteReplica,namespacedReplicaDatabase,readReplicaExtras,writeReplicaExtras,type ReplicaDatabase} from '@molis-ai/molis-work-sync-journal';
+import {readDatabaseSpace} from '@molis-ai/molis-work-storage';
 
 const errors=defineErrorCodes('storage',{sync_sections_invalid:'invalid',sync_sections_scope:'forbidden',sync_sections_limit:'too_large'});
 /**

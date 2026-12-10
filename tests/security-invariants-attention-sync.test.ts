@@ -9,7 +9,9 @@ import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { GOALS_PLUGIN_ID } from '@molis-ai/molis-work-plugin-goals';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {ATTENTION_SCHEMA_SQL,AttentionDispositions,attentionContentDigest,attentionContentReplicationDefinition} from '@molis-ai/molis-work-module-attention-resumption';
-import {bindDatabaseSpace,personalStorageSpace,createProjectContentReplicaFactory,installProjectReplicaJournal,replicaSchemaSql,type ReplicaDatabase,type ReplicaInputValue,type ReplicaOutputValue} from '@molis-ai/molis-work-storage';
+import { bindDatabaseSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { replicaSchemaSql, type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue } from '@molis-ai/molis-work-sync-journal';
+import { createProjectContentReplicaFactory, installProjectReplicaJournal } from '@molis-ai/molis-work-module-sync-replication';
 
 const DIGEST = attentionContentDigest({ subject_type: 'feed_item', subject_id: 'missing-on-new-device', reason: 'manual', detail: { source_id: 'saved-source' }, status: 'open' });
 const AT = '2026-11-08T00:00:00.000Z';

@@ -5,7 +5,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {partitionedReplica} from '@molis-ai/molis-work-module-sync-replication';
-import {createSqliteReplica,replicaSchemaSql,initializeReplica,namespacedReplicaDatabase,replicaMarkSql,queueReplicaChange} from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, replicaSchemaSql, initializeReplica, namespacedReplicaDatabase, replicaMarkSql, queueReplicaChange } from '@molis-ai/molis-work-sync-journal';
 
 test('missing dependencies persist, retry atomically, and never echo or overwrite a local edit',t=>{
   const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);

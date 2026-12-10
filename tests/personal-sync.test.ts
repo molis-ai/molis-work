@@ -10,7 +10,7 @@ import {readdirSync,readFileSync} from 'node:fs';
 
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import { namespacedReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { namespacedReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 
 import {PersonalSync,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 

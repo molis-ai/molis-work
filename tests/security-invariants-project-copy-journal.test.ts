@@ -6,7 +6,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createProjectCopyJournal,previewProjectCopy,executeProjectCopy,projectCopyIdentities,type ProjectCopyPlan,type ProjectCopyExecution} from '@molis-ai/molis-work-service-placement';
 import {openProjectCopyJournal} from '@molis-ai/molis-work-app-local-host';
-import {ensureStorageSpace,personalStorageSpace,createAtomicFileDocument,type AggregateCopyContext} from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace, createAtomicFileDocument } from '@molis-ai/molis-work-storage';
+import { type AggregateCopyContext } from '@molis-ai/molis-work-module-sync-replication';
 
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
 

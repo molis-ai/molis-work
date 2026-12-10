@@ -1,9 +1,9 @@
 import type { PluginSyncCollectionCopy, PluginSyncCollectionOwner, PluginSyncBusinessReader } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { AggregateCopyContext, ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
-import { hasReplicaHistory, replicaTransaction } from './replica.js';
-import { readDatabaseSpace } from './space.js';
-import { syncError } from './project-replica-sync-errors.js';
+import { hasReplicaHistory, replicaTransaction } from '@molis-ai/molis-work-sync-journal';
+import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { syncError } from '@molis-ai/molis-work-sync-journal';
 /** The owner defines content; the platform enforces the transaction, space and no-revival rule shared by all custom copies. */
 export function createCollectionCopy(db: ReplicaDatabase, business: PluginSyncBusinessReader, owner: PluginSyncCollectionOwner, strategy: PluginSyncCollectionCopy, context: AggregateCopyContext): ProjectCopyOwner {
   const space=readDatabaseSpace(db);

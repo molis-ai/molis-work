@@ -1,7 +1,8 @@
 import { assertPersonalSpaceAuthority } from './personal-space-authority.js';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { readDatabaseSpace, retainLocalReplicaSnapshot, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { retainLocalReplicaSnapshot, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { pluginSyncLibrary } from './plugin-sync-library.js';
 import { pluginSyncBusinessDatabase } from './plugin-sync-business.js';
 import { pluginSyncBusinessTables, pluginSyncDatabase, pluginSyncNamespace, pluginSyncLibraryManifest } from './plugin-sync-database.js';

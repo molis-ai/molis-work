@@ -1,5 +1,5 @@
 import type { SyncTrackedTable, SyncKeyPart } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
-import { replicaMarkRowsSql } from './replica.js';
+import { replicaMarkRowsSql } from '@molis-ai/molis-work-sync-journal';
 const name = (value: string) => { if (!/^[a-z][a-z0-9_]*$/u.test(value)) throw new Error('INVALID_SYNC_IDENTIFIER'); return `"${value}"`; };
 const literal = (value: string | number | null): string => {
   if (value === null) return 'NULL';

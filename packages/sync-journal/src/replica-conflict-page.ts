@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { SyncLocalProtection, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { ReplicaDatabase } from './replica.js';
-import { rollbackPreservingError } from './transaction-errors.js';
+import { rollbackPreservingError } from '@molis-ai/molis-work-storage';
 
 export interface ReplicaConflictCursor {
   key: string;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { createSqliteReplica, initializeReplica, replicaSchemaSql, replicaMarkSql } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, replicaSchemaSql, replicaMarkSql } from '@molis-ai/molis-work-sync-journal';
 import { createSyncConflictState, defineErrorCodes } from '@molis-ai/molis-work-plugin-sdk';
 import { createSyncItemFixture } from './fixtures/sync-items.js';
 function replica(db:Parameters<typeof createSqliteReplica>[0],owner:Parameters<typeof createSqliteReplica>[1]){return createSqliteReplica(db,{...owner,conflictState:createSyncConflictState});}

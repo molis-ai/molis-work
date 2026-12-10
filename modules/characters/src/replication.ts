@@ -4,16 +4,18 @@ import type { CharacterRecord } from "@molis-ai/molis-work-contracts/modules/cha
 import { parseCharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import {
+  readDatabaseSpace
+} from "@molis-ai/molis-work-storage";
+import {
   createSqliteReplica,
   initializeReplica,
   namespacedReplicaDatabase,
-  readDatabaseSpace,
   readReplicaExtras,
   replicaMarkSql,
   replicaTransaction,
   queueReplicaChange,
-  writeReplicaExtras,
-} from "@molis-ai/molis-work-storage";
+  writeReplicaExtras
+} from "@molis-ai/molis-work-sync-journal";
 
 interface CharacterExtras {
   envelope?: Record<string, unknown>;

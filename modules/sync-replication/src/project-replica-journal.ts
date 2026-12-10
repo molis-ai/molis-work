@@ -2,11 +2,10 @@ import { readFields } from '@molis-ai/molis-work-plugin-sdk';
 import { installReplicaTrigger } from './replica-triggers.js';
 import { replicaError } from './project-replica-errors.js';
 import type { ProjectReplicaDefinition, ProjectReplicaRow } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import type { ReplicaDatabase } from './replica.js';
+import type { ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { mapReplicaSequences } from './replica-sequences.js';
+import { PROJECT_JOURNAL_EVENT_COLUMNS as eventColumns, PROJECT_JOURNAL_RECEIPT_COLUMNS as receiptColumns, clearProjectJournalFamilies, insertProjectJournalEvent, insertProjectJournalReceipt, projectJournalEventOwner, readProjectJournalEvents, readProjectJournalReceipts, setProjectJournalEventPayload } from '@molis-ai/molis-work-storage';
 
-const eventColumns = ['event_id', 'project_id', 'actor_id', 'type', 'object_type', 'object_id', 'reason', 'payload_json', 'at'];
-const receiptColumns = ['project_id', 'actor_id', 'operation', 'idempotency_key', 'request_hash', 'outcome_json', 'created_at'];
 
 /** Pure current-format check before a Host creates a missing project. Target identity checks still run on apply. */
 export function validateProjectReplicaJournal(value: unknown, projectId: string, definitions: readonly ProjectReplicaDefinition[]): { events: ProjectReplicaRow[]; receipts: ProjectReplicaRow[] } {
@@ -32,9 +31,7 @@ export function validateProjectReplicaJournal(value: unknown, projectId: string,
 export function createProjectReplicaJournal(db: ReplicaDatabase, projectId: string, definitions: readonly ProjectReplicaDefinition[]) {
   const types = definitions.flatMap(d => d.journalTypes), operations = definitions.flatMap(d => d.receiptOperations);
   const fields = [...new Set(definitions.flatMap(d => d.sequenceFields))];
-  const condition = types.length?types.map(() => 'type LIKE ?').join(' OR '):'0';
-  const receiptCondition = `operation IN (${operations.map(() => '?').join(',')})`;
-  const source = (): ProjectReplicaRow[] => db.prepare(`SELECT seq,${eventColumns.join(',')} FROM events WHERE project_id=? AND (${condition}) ORDER BY seq`).all(projectId, ...types).map(portableJournalRow);
+  const source = (): ProjectReplicaRow[] => readProjectJournalEvents(db, projectId, types).map(portableJournalRow);
   const read = () => {
     const events = source();
     const encode = (value: unknown): string => {
@@ -43,14 +40,14 @@ export function createProjectReplicaJournal(db: ReplicaDatabase, projectId: stri
       return anchor ? `@event:${anchor.event_id}` : '@start';
     };
     const rows = events.map(({ seq: _seq, ...row }) => row);
-    const receipts = db.prepare(`SELECT ${receiptColumns.join(',')} FROM idempotency_records WHERE project_id=? AND ${receiptCondition} ORDER BY actor_id,operation,idempotency_key`).all(projectId, ...operations);
+    const receipts = readProjectJournalReceipts(db, projectId, operations);
     return { value: mapReplicaSequences({ events: rows, receipts }, fields, encode), encode };
   };
   const validate = (value: unknown): { events: ProjectReplicaRow[]; receipts: ProjectReplicaRow[] } => {
     const { events, receipts } = validateProjectReplicaJournal(value, projectId, definitions);
     for (const row of events) {
       const id = String(row.event_id);
-      const existing = db.prepare('SELECT project_id,type FROM events WHERE event_id=?').get(id);
+      const existing = projectJournalEventOwner(db, id);
       if (existing && (existing.project_id !== projectId || !types.some(pattern => like(String(existing.type), pattern)))) invalid();
     }
     return { events, receipts };
@@ -68,13 +65,11 @@ export function createProjectReplicaJournal(db: ReplicaDatabase, projectId: stri
     },
     apply(value: unknown) {
       const { events, receipts } = validate(value);
-      db.prepare(`DELETE FROM events WHERE project_id=? AND (${condition})`).run(projectId, ...types);
-      db.prepare(`DELETE FROM idempotency_records WHERE project_id=? AND ${receiptCondition}`).run(projectId, ...operations);
+      clearProjectJournalFamilies(db, projectId, { types, operations });
       const ids = new Map<string, number>();
       // Fresh target sequences preserve source order even when old copies had interleaved local histories.
       for (const row of events) {
-        db.prepare(`INSERT INTO events (${eventColumns.join(',')}) VALUES (${eventColumns.map(() => '?').join(',')})`).run(...eventColumns.map(c => row[c]));
-        ids.set(String(row.event_id), Number(db.prepare('SELECT seq FROM events WHERE event_id=?').get(row.event_id)!.seq));
+        ids.set(String(row.event_id), insertProjectJournalEvent(db, row));
       }
       const decode = (value: unknown): number => {
         if (value === '@start') return 0;
@@ -83,11 +78,11 @@ export function createProjectReplicaJournal(db: ReplicaDatabase, projectId: stri
       };
       for (const row of events) {
         const decoded = mapReplicaSequences(row, fields, decode) as ProjectReplicaRow;
-        db.prepare('UPDATE events SET payload_json=? WHERE event_id=?').run(decoded.payload_json, row.event_id);
+        setProjectJournalEventPayload(db, String(row.event_id), String(decoded.payload_json));
       }
       for (const row of receipts) {
         const decoded = mapReplicaSequences(row, fields, decode) as ProjectReplicaRow;
-        db.prepare(`INSERT INTO idempotency_records (${receiptColumns.join(',')}) VALUES (${receiptColumns.map(() => '?').join(',')})`).run(...receiptColumns.map(c => decoded[c]));
+        insertProjectJournalReceipt(db, decoded);
       }
       return decode;
     },

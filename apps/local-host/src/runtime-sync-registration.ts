@@ -2,7 +2,7 @@ import { pagedPartitionedReplica } from './sync-partition-pages.js';
 import { ActionError, isSearchEntriesSource } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { InvalidateTopic } from '@molis-ai/molis-work-contracts/platform/refresh';
-import { type RuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
+import { type RuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { readRuntimeSyncValue, runtimeSyncKey, runtimeSyncValue, scopeRuntimeReplica } from './runtime-sync-scope.js';
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';

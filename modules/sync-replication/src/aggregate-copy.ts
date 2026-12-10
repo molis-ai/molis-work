@@ -2,9 +2,9 @@ import type {ProjectCopyAsset,ProjectCopyOwner} from '@molis-ai/molis-work-contr
 import {aggregateNamesProject} from './aggregate-tracking.js';
 import {readFields,readRow} from '@molis-ai/molis-work-plugin-sdk';
 import {createAggregatePortableOwner,type AggregateDefinition,type AggregateRecords,type AggregateReplicaContext,type PortableRow} from './aggregate-replica.js';
-import {readDatabaseSpace} from './space.js';
-import {hasReplicaHistory,replicaTransaction,type ReplicaDatabase} from './replica.js';
-import {syncError} from './project-replica-sync-errors.js';
+import {readDatabaseSpace} from '@molis-ai/molis-work-storage';
+import {hasReplicaHistory,replicaTransaction,type ReplicaDatabase} from '@molis-ai/molis-work-sync-journal';
+import {syncError} from '@molis-ai/molis-work-sync-journal';
 
 export interface AggregateCopyContext extends AggregateReplicaContext {direction:'source'|'target'}
 /** Capture immutable scope while preserving class/private-field based authority and project readers. */

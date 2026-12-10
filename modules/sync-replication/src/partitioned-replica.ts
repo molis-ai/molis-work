@@ -1,7 +1,7 @@
 import {syncError} from './sync-errors.js';
 import {withSyncDatabase} from './database.js';
 import type {SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from '@molis-ai/molis-work-storage';
+import { readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from '@molis-ai/molis-work-sync-journal';
 
 const readPartitionedConflictPage = new WeakMap<SyncReplicaAdapter, (after?: ReplicaConflictCursor) => ReplicaConflictPage | undefined>();
 

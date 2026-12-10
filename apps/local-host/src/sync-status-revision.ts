@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import type { SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
-import { forwardConflictPages } from '@molis-ai/molis-work-storage';
+import { forwardConflictPages } from '@molis-ai/molis-work-sync-journal';
 
 export function fileStamp(path: string, database = false) {
   const file = statSync(path, { bigint: true, throwIfNoEntry: false });

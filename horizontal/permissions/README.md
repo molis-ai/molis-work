@@ -75,7 +75,7 @@ await permissions.revokeAllForPlugin(pluginUuid); // ❌ 卸载不得清理长�
 - 负责：全仓唯一的 `UnifiedPermissionService` 实现（`createPermissionService`，持久化于 `home/home.db` 的 `permission_grants` 并带内存索引与撤权通知），以及已提交的本人可信决定记录、项目审批规则、版本与原记录引用（`listGrants` 核验直接本人访问并绑定不透明分页游标）。
 - 不负责：业务对象、待审版本与物化结果（归各自动作提供方）；平行权限缓存或自定义 TTL 授权账本。
 - 公开入口：`@molis-ai/molis-work-service-permissions`（`src/index.ts`，经 `dist` 导出）；项目审批库表随宿主项目库基线创建，权限表经 `PERMISSIONS_HOME_TABLES` 登记于 `home/home.db`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。
 - 不变量：
   - 单一裁决主人与只认本人写（`C-05`）：所有权限判定走 `UnifiedPermissionService.check`，写方法（`recordGrant`、`recordActionGrant`、`patchToggle`、`revoke`、`setDirectoryAccess`、`setProjectTrustTier`）只接受受保护的直接本人调用（`isDirectHuman`），AI、插件、工作流与 MCP 写入一律拒绝；写入事务中途失败整笔回滚并标索引过期，撤权通知仅在提交后派发。
   - 默认长期有效与 `C-09` 即时止写：授权默认长期有效且卸载重装不清理；手动撤销或 `patchToggle(false)` 即时通知 `onRevoked` / `revocationSignal`，阻断后续业务写入；审批点「不允许」只拒单次，不写持久 `deny`。

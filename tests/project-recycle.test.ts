@@ -1,5 +1,5 @@
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
-import {createSqliteReplica,initializeReplica,replicaSchemaSql,replicaMarkSql} from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, replicaSchemaSql, replicaMarkSql } from '@molis-ai/molis-work-sync-journal';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";

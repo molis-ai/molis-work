@@ -1,4 +1,4 @@
-import { replicaMarkSql } from './replica.js';
+import { replicaMarkSql } from '@molis-ai/molis-work-sync-journal';
 import type { SyncAggregateDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 const identifier = (value: string): string => { if (!/^[a-z][a-z0-9_]*$/u.test(value)) throw new Error('INVALID_AGGREGATE_IDENTIFIER'); return value; };
 const prefix = (namespace?: string) => namespace ? `${identifier(namespace)}_` : '';

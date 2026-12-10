@@ -1,9 +1,8 @@
-import { canonicalJson } from './identity.js';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncSectionsDeclaration, SyncSectionsDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import { validateSyncTracking } from './sync-tracking-validation.js';
-import { syncSectionsDeclaration, syncSectionsTracking } from '@molis-ai/molis-work-plugin-sdk';
+import { canonicalJsonText, syncSectionsDeclaration, syncSectionsTracking } from '@molis-ai/molis-work-plugin-sdk';
 function denied(): never { throw new ActionError('actions.input_invalid','同步分区超出当前插件的服务或数据归属'); }
 const id = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-z0-9_]*$/u.test(value);
 /** The declaration is checked before opening a library, and the executable definition must match it on start. */
@@ -50,6 +49,6 @@ export function validateSyncSections(manifest: PluginManifest, value: SyncSectio
 export function checkedSyncSections(manifest: PluginManifest, collectionId: string, definition: SyncSectionsDefinition, tables: ReadonlyMap<string, ReadonlySet<string>>): SyncSectionsDefinition {
   const declared=manifest.sync?.collections.find(c=>c.id===collectionId)?.sections;
   if(!declared)denied();validateSyncSections(manifest,declared,tables);
-  if(canonicalJson(declared)!==canonicalJson(syncSectionsDeclaration(definition))||definition.business.some(s=>typeof s.validate!=='function'))denied();
+  if(canonicalJsonText(declared,'null')!==canonicalJsonText(syncSectionsDeclaration(definition),'null')||definition.business.some(s=>typeof s.validate!=='function'))denied();
   return Object.freeze({...definition,business:Object.freeze(definition.business.map(s=>Object.freeze({...structuredClone(declared.business.find(d=>d.id===s.id)!),validate:s.validate,...(s.beforeClear?{beforeClear:s.beforeClear}:{}),...(s.project?{project:s.project}:{}),...(s.restore?{restore:s.restore}:{}),...(s.contentRefs?{contentRefs:s.contentRefs}:{})})))});
 }

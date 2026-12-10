@@ -6,7 +6,8 @@ import {mkdtempSync,readFileSync,rmSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {partitionLibraryFile} from './fixtures/plugin-home-stores.js';
-import {ensureStorageSpace,personalStorageSpace,type AggregateCopyContext} from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { type AggregateCopyContext } from '@molis-ai/molis-work-module-sync-replication';
 
 
 
@@ -14,7 +15,8 @@ import {ensureStorageSpace,personalStorageSpace,type AggregateCopyContext} from 
 import type {ProjectCopyAsset,ProjectCopyIdentity} from '@molis-ai/molis-work-contracts/services/placement';
 import m_copy_passive_assert from 'node:assert/strict';
 import m_copy_passive_test from 'node:test';
-import { bindRuntimeSyncCollection, type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
+import { type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
+import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { createPersonalNotesSample } from '../examples/personal-sync-plugin/plugin.js';
@@ -25,7 +27,8 @@ import { mkdtempSync as m_images_copy_mkdtempSync, rmSync as m_images_copy_rmSyn
 import { join as m_images_copy_join } from 'node:path';
 import { tmpdir as m_images_copy_tmpdir } from 'node:os';
 import { imagesActions } from '@molis-ai/molis-work-plugin-images';
-import { ensureStorageSpace as m_images_copy_ensureStorageSpace, personalStorageSpace as m_images_copy_personalStorageSpace, type AggregateCopyContext as m_images_copy_AggregateCopyContext } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace as m_images_copy_ensureStorageSpace, personalStorageSpace as m_images_copy_personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { type AggregateCopyContext as m_images_copy_AggregateCopyContext } from '@molis-ai/molis-work-module-sync-replication';
 import { projectCopyIdentities, previewProjectCopy } from '@molis-ai/molis-work-service-placement';
 // Each plugin's library is named for its UUID (`libraries/<plugin_uuid>.db`).
 const PLUGIN_UUIDS={form:'320281a5-951e-4d88-8059-982a0578e75e',dataset:'2c190cf4-acdf-4090-b805-ddfbc6327da3',ppt:'a1be8c16-c50b-45ea-9235-3bc9a4df9e89',lingguang:'1664eed4-14e6-4a1d-816d-0583cff24bab'} as const;

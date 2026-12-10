@@ -1,6 +1,8 @@
 import { syncOwnerConnection } from './sync-owner-connections.js';
 import { projectReplicationOwner,projectPluginRequirements,partitionEnablementOwner } from '@molis-ai/molis-work-module-projects';
-import { LocalSqliteStorage,ensureStorageSpace,readDatabaseSpace,initializeReplica,createSqliteReplica,hasReplicaBodies,inspectCatalogFile,type SqliteReplica } from '@molis-ai/molis-work-storage';
+import { LocalSqliteStorage, ensureStorageSpace, readDatabaseSpace, inspectCatalogFile } from '@molis-ai/molis-work-storage';
+import { initializeReplica, createSqliteReplica, type SqliteReplica } from '@molis-ai/molis-work-sync-journal';
+import { hasReplicaBodies } from '@molis-ai/molis-work-sync-journal';
 import type { SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import {join} from 'node:path';

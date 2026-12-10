@@ -1,5 +1,7 @@
 import {installProjectReplicationJournal,installPartitionEnablementJournal} from '@molis-ai/molis-work-module-projects';
-import {replicaSchemaSql,replicaMarkSql,initializeReplica,namespacedReplicaDatabase,borrowedReplicaDatabase,type SqliteDatabase,type ReplicaInputValue} from '@molis-ai/molis-work-storage';
+import { type SqliteDatabase } from '@molis-ai/molis-work-storage';
+import { replicaSchemaSql, replicaMarkSql, initializeReplica, namespacedReplicaDatabase, type ReplicaInputValue } from '@molis-ai/molis-work-sync-journal';
+import { borrowedReplicaDatabase } from '@molis-ai/molis-work-module-sync-replication';
 import {PERSONAL_SPACE_PROJECT_ID} from './personal-space.js';
 
 export const partitionEnablementJournal=(db:SqliteDatabase)=>namespacedReplicaDatabase(borrowedReplicaDatabase({exec:sql=>db.exec(sql),prepare:sql=>db.prepare<ReplicaInputValue[]>(sql)}),'partition_enablement');

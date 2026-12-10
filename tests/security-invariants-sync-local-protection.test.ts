@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import type { SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createSqliteReplica, initializeReplica, queueReplicaChange, replicaSchemaSql, createLazyFileSecretStore, createLocalPayloadProtection } from '@molis-ai/molis-work-storage';
+import { createLazyFileSecretStore, createLocalPayloadProtection } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, queueReplicaChange, replicaSchemaSql } from '@molis-ai/molis-work-sync-journal';
 import { createSearchAead } from '@molis-ai/molis-work-service-search';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 

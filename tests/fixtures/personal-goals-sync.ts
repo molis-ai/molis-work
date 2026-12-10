@@ -9,7 +9,8 @@ import { createProjectApprovalSyncRegistration, LocalProjectDatabase, partitionP
 import { GoalProjectApplication } from './goal-application.js';
 import { runtimeGoalSync, goalSyncSelection as selection } from './runtime-goal-sync.js';
 import { PersonalSync, syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
-import { ensureStorageSpace, LocalSqliteStorage, personalStorageSpace, mapReplicaSequences } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, LocalSqliteStorage, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { mapReplicaSequences } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncMutation, SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { SpaceSyncPolicy } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 

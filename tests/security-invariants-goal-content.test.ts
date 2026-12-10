@@ -9,7 +9,8 @@ import { runtimeGoalSync, goalWire } from './fixtures/runtime-goal-sync.js';
 import { createProjectChunkedContent } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { DatabaseSync } from 'node:sqlite';
-import { createProjectReplicaSection, emptyProjectReplicaRows, ensureStorageSpace, personalStorageSpace, receiveProjectReplicaRows, receiveProjectSections, validateProjectReplicaRows, withProjectReplicaExtras, withProjectSectionsExtras } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { createProjectReplicaSection, emptyProjectReplicaRows, receiveProjectReplicaRows, receiveProjectSections, validateProjectReplicaRows, withProjectReplicaExtras, withProjectSectionsExtras } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncBlobReference, ProjectReplicaDefinition, ProjectReplicaRows, ProjectReplicaRow } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 function fixture(t: TestContext) {

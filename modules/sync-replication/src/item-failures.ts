@@ -1,6 +1,6 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import type {SyncEvent,SyncLocalProtection} from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import {createSyncBodySerialization} from '@molis-ai/molis-work-storage';
+import { createSyncBodySerialization } from '@molis-ai/molis-work-sync-journal';
 import {withSyncDatabase} from './database.js';
 import {ActionError,platformErrorKind} from '@molis-ai/molis-work-contracts/platform/actions';
 import {pinSyncProtection} from './local-protection.js';

@@ -74,7 +74,7 @@ node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-directori
 - 负责：项目身份、目录（Catalog）、项目目录的关联与默认工作目录（只读 / 可读写开关本身存在统一权限服务）、默认位置与「最近用过」、生命周期；项目库里代表项目本身的根行（`project_root`）。
 - 不负责：Session、桌面面板、Goal、Artifact、Runtime 进程状态；「最近用过」的出处读取（宿主装配 `materials.*`）。
 - 公开入口：`@molis-ai/molis-work-module-projects`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/projects`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。方向：只依赖 contracts、plugin-sdk、storage 与 kernel；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-sync-journal`。方向：只依赖 contracts、plugin-sdk、sync-journal 与 kernel；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 目录库不保存项目库路径：由必填的 `projects_directory` 与单段 `project_id` 推导，合同的 `database_path` 是读出值。不是普通目录名的 id 在创建和读取时拒绝，项目库不由本模块移动（W5-17、S-102）。
   - 每个项目恰好一个默认工作目录（成员表 `is_default`，部分唯一索引保证），它总是可读写：`set_access` 不能把它改成只读，`set_default` 拒绝本人设成只读的目标（别的文件夹被本人选中即可读写，D-16），`remove` 不能移除它。换了默认工作目录，之前那个留在项目里；项目自己的默认位置除外，它离开项目、文件不动，设回时按原 id 加回。建项目时默认位置那一行就是默认工作目录，`canonical_path` 是 `project-output:<project_id>`，路径由 `outputs_directory` 与 `project_id` 推导，第一次用到才建。还没建时它的 `state` 是 `not_created`，不是 `missing`（SSC-20、SSC-24），读的人据此答「还没有」而不去建。默认位置的 id 以已写下的行为准（首个事件按 `created_at, rowid` 排，设备时钟回拨也不换 id）。

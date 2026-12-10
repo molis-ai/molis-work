@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SpaceSyncPolicy, SpaceSyncProgress } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { syncNamespace } from './namespace.js';
-import type { ReplicaConflictCursor, ReplicaConflictPage } from '@molis-ai/molis-work-storage';
+import type { ReplicaConflictCursor, ReplicaConflictPage } from '@molis-ai/molis-work-sync-journal';
 
 type Conflict = { key: string; reason: string; waiting?: boolean };
 

@@ -1490,7 +1490,7 @@ test("concurrent imports keep the original character owner while caller identity
   } finally { release(); await pending.catch(() => undefined); await env.close(); }
 });
 
-test("single-user Memory update and renew succeed without expected_version while explicit stale expected_version still conflicts", async t => {
+test("D6 single-user Memory update, renew, disable and remove apply to the live version with a stale or omitted expected_version; the overwritten edit stays undoable", async t => {
   let memNow = Date.parse("2026-12-08T00:00:00.000Z");
   const memEnv = await memoryServiceHome(t, { projects: ["proj-cas"], now: () => new Date(memNow) });
   const memory = await memEnv.open();
@@ -1499,14 +1499,20 @@ test("single-user Memory update and renew succeed without expected_version while
   });
   const written = await memory.write(personCaller("mem-write-1"), { scope: "project", kind: "preference", text: "Prefer pnpm" });
   const memoryId = written.memory!.memory_id;
-  const v2 = await memory.change(personCaller("mem-upd-1"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v2" });
-  assert.equal(v2.memory?.text, "Prefer pnpm v2");
-  await assert.rejects(
-    memory.change(personCaller("mem-upd-stale"), { memory_id: memoryId, action: "update", text: "Stale v3", expected_version: 1 }),
-    { code: "memory.conflict" },
-  );
-  const v3 = await memory.change(personCaller("mem-upd-2"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v3", expected_version: v2.memory!.version });
-  assert.equal(v3.memory?.text, "Prefer pnpm v3");
+  // Two pages both showed version 1; each saves its own edit, and neither is refused.
+  const first = await memory.change(personCaller("mem-upd-a"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v2", expected_version: 1 });
+  const second = await memory.change(personCaller("mem-upd-b"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v3", expected_version: 1 });
+  assert.equal(first.memory?.version, 2);
+  assert.deepEqual([second.memory?.text, second.memory?.version], ["Prefer pnpm v3", 3], "the later save wins over the edit it did not see");
+  assert.equal(second.change.undoable, true);
+  // Undoing the later save brings back the edit it overwrote, not the version the page had shown.
+  await memory.undo(personCaller("mem-undo-b"), second.change.change_id);
+  const current = async (id: string) => (await memory.list(personCaller("mem-list"), { scope: "project" })).items.find(item => item.memory_id === id);
+  assert.equal((await current(memoryId))?.text, "Prefer pnpm v2");
+  const omitted = await memory.change(personCaller("mem-upd-none"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v4" });
+  assert.equal(omitted.memory?.text, "Prefer pnpm v4");
+  const disabled = await memory.change(personCaller("mem-disable-stale"), { memory_id: memoryId, action: "disable", expected_version: 1 });
+  assert.equal(disabled.memory?.state, "disabled");
   const expWritten = await memory.write(personCaller("mem-write-exp"), {
     scope: "project", kind: "convention", text: "Expiring note", expires_at: new Date(memNow + 1000).toISOString(),
   });
@@ -1517,12 +1523,11 @@ test("single-user Memory update and renew succeed without expected_version while
   assert.equal(renewed.memory?.expires_at, firstRenewal);
   memNow += 20_000;
   const secondRenewal = new Date(memNow + 86_400_000).toISOString();
-  await assert.rejects(
-    memory.change(personCaller("mem-renew-stale"), { memory_id: expId, action: "renew", expires_at: secondRenewal, expected_version: 1 }),
-    { code: "memory.conflict" },
-  );
-  const renewedCurrent = await memory.change(personCaller("mem-renew-2"), { memory_id: expId, action: "renew", expires_at: secondRenewal });
-  assert.equal(renewedCurrent.memory?.expires_at, secondRenewal);
+  const renewedStale = await memory.change(personCaller("mem-renew-stale"), { memory_id: expId, action: "renew", expires_at: secondRenewal, expected_version: 1 });
+  assert.equal(renewedStale.memory?.expires_at, secondRenewal);
+  const removed = await memory.change(personCaller("mem-remove-stale"), { memory_id: expId, action: "remove", expected_version: 1 });
+  assert.equal(removed.memory, null);
+  assert.equal(await current(expId), undefined);
 });
 
 test("P1-06 single-user memory batch, move, and erase apply cleanly with stale or omitted expected_version", async t => {

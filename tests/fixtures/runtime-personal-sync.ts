@@ -18,7 +18,7 @@ export function prepareSyncTestHome(home:string){
 }
 
 /** Actual built-in activations and authority, with two synthetic personal Homes. */
-export async function syncOwnerPair(t: TestContext, plugins: readonly string[], projectCount = 1) {
+export async function syncOwnerPair(t: TestContext, plugins: readonly string[], projectCount = 1, options: { accessToken?: () => Promise<string> } = {}) {
   const f = personalSyncFixture(t);
   const local = process.env.MOLIS_WORK_SYNC_LOCAL;
   process.env.MOLIS_WORK_SYNC_LOCAL = '1';
@@ -44,7 +44,7 @@ export async function syncOwnerPair(t: TestContext, plugins: readonly string[], 
     for (const project of projects) await recordShippedEnabledConsentAtHome(home, project.project_id, plugins);
   }
   const open = async (home: string) => {
-    const runtime = await runtimePersonalSync(home, f.space);
+    const runtime = await runtimePersonalSync(home, f.space, () => {}, options);
     f.closeWith(() => runtime.close());
     const localProjects = await runtime.withCatalog({homeDirectory: home}, catalog => catalog.listProjects());
     const project = (index = 0) => {
@@ -65,7 +65,9 @@ export async function syncOwnerPair(t: TestContext, plugins: readonly string[], 
     };
     return { ...runtime, home, project, actions, bind };
   };
-  return { owner, space: f.space, source: await open(f.homes[0]!), target: await open(f.homes[1]!), requests: () => fetch.mock.callCount() };
+  return { owner, space: f.space, source: await open(f.homes[0]!), target: await open(f.homes[1]!), requests: () => fetch.mock.callCount(),
+    /** Everything each request put on the wire: its address, headers and body, as text. */
+    sent: () => fetch.mock.calls.map(call => { const init = call.arguments[1]; return { url: String(call.arguments[0]), headers: JSON.stringify(Object.fromEntries(new Headers(init?.headers).entries())), body: init?.body === undefined || init.body === null ? '' : typeof init.body === 'string' ? init.body : Buffer.from(init.body as ArrayBuffer).toString('utf8') }; }) };
 }
 /** Explicitly opens the user's already enabled projects; the coordinator only discovers their current Runtime contributions. */
 export async function runtimePersonalSync(home:string,space:StorageSpace,authorize:()=>void=()=>{},options:{accessToken?:()=>Promise<string>;authOrigin?:string}={}) {

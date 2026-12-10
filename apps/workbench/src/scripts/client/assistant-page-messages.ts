@@ -11,6 +11,8 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
   // A page's texts keep the rule for every material: past one material's text (the contract's material_text_chars) a text brings
   // its beginning and its title says so. How many is not cut here: the Send says it when one round would carry too many.
   const oneText = ${CONVERSATION_ATTACHMENT_LIMITS.material_text_chars}, bringText = ${BROUGHT_TEXT_SCRIPT};
+  // Where a web page came from, as the page gave it in the material's own field: only an http(s) address is kept.
+  const webAddress = (value) => { try { return typeof value === "string" && ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; } };
   const tidyMessage = (raw) => {
     if (!raw || typeof raw !== "object" || typeof raw.message_id !== "string" || !raw.message_id || raw.message_id.length > 120) return null;
     if (!["background", "change", "suggest", "delegate", "reply"].includes(raw.purpose)) return null;
@@ -20,7 +22,7 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
       ? Object.assign({ kind: raw.object.kind.slice(0, 80), id: raw.object.id.slice(0, 200) }, typeof raw.object.title === "string" ? { title: whole(raw.object.title, 200) } : {},
         typeof raw.object.version === "number" || typeof raw.object.version === "string" ? { version: raw.object.version } : {}) : null;
     const mats = Array.isArray(raw.materials) ? raw.materials.filter((item) => item && typeof item.title === "string" && typeof item.text === "string" && item.text)
-      .map((item) => bringText(whole(item.title, 200), item.text, oneText)) : [];
+      .map((item) => Object.assign(bringText(whole(item.title, 200), item.text, oneText), webAddress(item.url) ? { url: item.url } : {})) : [];
     return { message_id: raw.message_id, purpose: raw.purpose, source, object, text: typeof raw.text === "string" ? raw.text.trim() : "", materials:mats,
       work_id: typeof raw.work_id === "string" && raw.work_id ? raw.work_id : null, executor: typeof raw.executor === "string" && raw.executor ? raw.executor.slice(0, 200) : null, thread: tidyThread(raw.thread) };
   };
@@ -33,7 +35,7 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
         && file.source?.surface === message.source.surface && file.source?.plugin_id === message.source.plugin_id);
       if (!material) {
         material = { material_id: "msg-" + message.message_id.slice(0, 40) + "-" + index, kind: item.kind || "text", title: item.title, text: item.text,
-          explicit: true, source: message.source, ...(message.object ? { object: message.object } : {}) };
+          explicit: true, source: message.source, ...(message.object ? { object: message.object } : {}), ...(item.url ? { url: item.url } : {}) };
         files.push(material);
       }
       if (message.purpose === "delegate" && message.object) delegatedMaterials.add(material);

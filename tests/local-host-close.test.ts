@@ -53,7 +53,12 @@ test("B103-01 an idle project is put to sleep only when nothing of it runs; a ca
     const busy = host.withRuntime(reference, () => new Promise<void>(resolve => { inside = resolve; }));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(await host.sleepIfIdle(reference.storage_key, 0, async () => false), false, "a call under way: stays open");
-    inside(); await busy;
+    let unused = false;
+    const settled = host.projectUnused(reference.storage_key).then(() => { unused = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(unused, false, "projectUnused waits while the call is under way");
+    inside(); await busy; await settled;
+    assert.equal(host.isProjectBusy(reference.storage_key), false, "projectUnused settles once no call is under way");
     assert.deepEqual(closed, []);
     holdClose = true;
     const sleeping = host.sleepIfIdle(reference.storage_key, 0, async () => false);

@@ -253,6 +253,7 @@ export type FrameDown =
   | { type: "page-message"; message: UiPageMessage }
   | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] }
   | { type: "open-record"; id: number; request: OpenRecordRequest }
+  | { type: "open-record-cancel"; id: number }
   | { type: "locate-text"; id: number; text: string }
   | { type: "interaction-credential"; token: string; expiresAt: number; claimId?: string }
   | { type: "interaction-credential-clear" }

@@ -20,7 +20,7 @@ const fail: JsonSchemaFailure = (kind, reason) => { throw Object.assign(new Erro
 const assertSchema = (schema: unknown): void => assertJsonSchema(schema, fail);
 const assertMatches = (schema: JsonSchema, value: unknown): void => assertJsonMatches(schema, value, fail);
 
-const refused = (schema: typeof TEXT_REF_SCHEMA, value: unknown, reason: RegExp) =>
+const refused = (schema: JsonSchema, value: unknown, reason: RegExp) =>
   assert.throws(() => assertMatches(schema, value), (error: Error & { kind?: string }) => {
     assert.equal(error.kind, "schema_mismatch");
     assert.match(error.message, reason);
@@ -30,11 +30,11 @@ const refused = (schema: typeof TEXT_REF_SCHEMA, value: unknown, reason: RegExp)
 test("FSS-45: both schemas are valid JSON schemas, and the owned one is the declared one plus an optional owner", () => {
   assertSchema(TEXT_REF_SCHEMA);
   assertSchema(OWNED_TEXT_REF_SCHEMA);
-  const { owner, ...others } = OWNED_TEXT_REF_SCHEMA.properties ?? {};
+  const { owner, ...others } = OWNED_TEXT_REF_SCHEMA.properties;
   assert.deepEqual(others, TEXT_REF_SCHEMA.properties);
-  assert.equal(owner?.type, "string");
+  assert.equal(owner.type, "string");
   assert.deepEqual(OWNED_TEXT_REF_SCHEMA.required, []);
-  assert.equal(TEXT_REF_SCHEMA.properties?.owner, undefined);
+  assert.equal(Object.hasOwn(TEXT_REF_SCHEMA.properties, "owner"), false);
 });
 
 // One sample per row of the design's §2.4. Its row for another plugin's objects on a plugin's page has no sample: that path holds no reference.

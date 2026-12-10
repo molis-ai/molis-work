@@ -1141,6 +1141,34 @@ test("--run never starts the full suite, and says it is still recommended", () =
   assert.match(result.err, /full regression is still recommended/);
 });
 
+const waitUntil = async (ready: () => boolean) => {
+  for (const deadline = Date.now() + 10_000; !ready(); await new Promise((resolve) => setTimeout(resolve, 50))) assert.ok(Date.now() < deadline, "timed out waiting");
+};
+
+test("--run of unit tests waits its turn in the machine slot instead of refusing while another checkout tests; browser runs and a slot turned off still refuse", async () => {
+  // A stand-in for another checkout's test run: busyProcesses() finds it by its command line.
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "run-tests.mjs"], { stdio: "ignore" });
+  try {
+    await waitUntil(() => busyProcesses()?.some((item: { pid: number }) => item.pid === other.pid) ?? true);
+    const run = (slot: string, ...args: string[]) => {
+      const result = spawnSync(process.execPath, [script, "--root", repo, "plugins/native/alpha/src/client.ts", "--run", "--allow-stale", ...args], { encoding: "utf8", env: { ...process.env, MOLIS_WORK_SLOT: slot, MOLIS_WORK_SLOT_HELD: "" } });
+      return { code: result.status, err: result.stderr };
+    };
+    const queued = run("on");
+    assert.equal(queued.code, 0, queued.err);
+    assert.ok(ran()?.includes("tests/alpha-readme.test.ts"), "the unit run started");
+    rmSync(path.join(repo, "ran.txt"), { force: true });
+    for (const [slot, args] of [["off", []], ["on", ["--browser-only"]]] as const) {
+      const refused = run(slot, ...args);
+      assert.equal(refused.code, 2, `${slot} ${args.join(" ")}: ${refused.err}`);
+      assert.match(refused.err, /another build or test run is going/);
+      assert.equal(ran(), null, "nothing started");
+    }
+  } finally {
+    other.kill();
+  }
+});
+
 test("--run refuses a build older than the sources, and --allow-stale lets it through", () => {
   touchBuild("plugins/native/alpha/src/alpha.ts", "plugins/native/alpha/dist/alpha.js", "source");
   const refused = cli("plugins/native/alpha/src/alpha.ts", "--run", "--ignore-busy");
@@ -1201,7 +1229,9 @@ test("--run refuses while another test run is going on this machine", async (t) 
       return;
     }
     assert.equal(busy.some((item: { pid: number }) => item.pid === process.pid), false, "this process is not another run");
-    const refused = cli("plugins/native/alpha/src/main.ts", "--run", "--allow-stale");
+    // With the machine slot off nothing else keeps two runs apart (the slot case is the test above).
+    const result = spawnSync(process.execPath, [script, "--root", repo, "plugins/native/alpha/src/main.ts", "--run", "--allow-stale"], { encoding: "utf8", env: { ...process.env, MOLIS_WORK_SLOT: "off", MOLIS_WORK_SLOT_HELD: "" } });
+    const refused = { code: result.status, err: result.stderr };
     assert.equal(refused.code, 2);
     assert.match(refused.err, /another build or test run/);
     assert.equal(ran(), null, "nothing started");

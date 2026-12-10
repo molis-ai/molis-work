@@ -3,7 +3,6 @@ import { escapeHtml, icon, type PluginIconName } from "@molis-ai/molis-work-plug
 import { renderHint } from "@molis-ai/molis-work-design-system";
 // The built-in plugins and the platform's framed surfaces (the studio, 47-1 C) are drawn by the same rules.
 import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
-import { BUILTIN_PLUGIN_CATALOG } from "./builtin-plugins.js";
 import { declaredStageContributionId, stageDataAction } from "./declared-stages.js";
 import type { MolisWorkWebView } from "./page-view.js";
 import { createRendererHelpers, type RendererLocale } from "./renderer-helpers.js";
@@ -35,8 +34,8 @@ export function createWorkbenchStageRenderers(ports: {
     },
   };
   const sharedStageModel = (projectPluginId: string, view?: Partial<MolisWorkWebView>): StagePageModel => {
-    // The platform's framed surfaces mount nothing through `drawing.mount` today, so the pinned catalog lookup stays (follow-up in batch 47).
-    const pluginId = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === projectPluginId)?.manifest.plugin_uuid ?? projectPluginId;
+    // A platform framed surface mounts by its own identity, as a built-in plugin does.
+    const pluginId = WORKBENCH_SURFACE_CATALOG.find(entry => entry.project_plugin_id === projectPluginId)?.manifest.plugin_uuid ?? projectPluginId;
     return {
     route_prefix: view?.route_prefix ?? "", shown_plugins: view?.shown_plugins ?? view?.enabled_plugins ?? [],
     ...(view?.stage_data && projectPluginId in view.stage_data ? { data: view.stage_data[projectPluginId] } : {}),

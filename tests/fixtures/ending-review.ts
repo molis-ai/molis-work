@@ -1,6 +1,6 @@
 import { isKnowledgeOrganize, organizedCardFor } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
-import { isWorkTitle, WORK_TITLE } from "./work-title.js";
+import { codingSessionTitleReply, isWorkTitle, WORK_TITLE } from "./work-title.js";
 
 /** The ending review's answer (D1②) for the claims a test wants it to find: the next step as the ending, a sentence per kind. */
 export function reviewAnswer(claims: readonly string[]): string {
@@ -18,6 +18,8 @@ export function endingReviewAnswer(body: { system?: unknown; messages?: unknown 
   const systemText = JSON.stringify(system);
   // The Host's other background call beside a round: a new work's automatic title. Answered here too, so a script spends no turn on it.
   if (isWorkTitle(systemText)) return WORK_TITLE;
+  const codingTitle = codingSessionTitleReply(systemText);
+  if (codingTitle) return codingTitle;
   if (!systemText.includes("在这一轮结束时对用户说的话") && !systemText.includes("at the end of this round")) return undefined;
   return reviewAnswer(judge(JSON.stringify(body.messages ?? [])));
 }

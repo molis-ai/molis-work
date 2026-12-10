@@ -505,6 +505,44 @@
     "git.error.writer.worktree-unavailable": "The worktree this run used is gone, or is not one Git made for this folder",
     "git.error.writer.recovery": "The earlier result still needs checking. Bring it back after that",
     "git.error.writer.running": "This run, or a later one in the session, is still going or needs checking. Bring it back after it ends",
-    "git.error.writer.child-running": "The parent task or a child task is still going or needs checking. Bring it back after they end"
+    "git.error.writer.child-running": "The parent task or a child task is still going or needs checking. Bring it back after they end",
+    "git.error.request-invalid": "This Git request isn’t valid. Refresh and try again",
+    "git.error.select-conflict-file": "Choose a conflicted file",
+    "git.error.no-default-folder": "This project has no default folder yet. Set one under Folders in the project settings",
+    "git.error.result-unreadable": "The saved result can no longer be read; it won’t be regenerated or overwritten",
+    "git.error.result-mismatch": "The saved result doesn’t match the original operation",
+    "git.error.result-not-settled": "This operation hasn’t finished or its result isn’t confirmed yet, so it can’t be saved. Refresh and check again",
+    "git.error.diff-switched": "Another diff was selected in the meantime",
+    "git.error.status-unreadable": "Couldn’t read the Git status",
+    "git.commit.draft.status.added": "Add",
+    "git.commit.draft.status.modified": "Update",
+    "git.commit.draft.status.deleted": "Remove",
+    "git.commit.draft.status.renamed": "Rename",
+    "git.commit.draft.status.copied": "Copy",
+    "git.commit.draft.status.type-changed": "Change type of",
+    "git.commit.draft.status.other": "Update",
+    "git.commit.draft.title-one": "{status} {name}",
+    "git.commit.draft.title-folder": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Update {count} file in {folder}/",
+        "other": "Update {count} files in {folder}/"
+      }
+    },
+    "git.commit.draft.title-many": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Update {count} file",
+        "other": "Update {count} files"
+      }
+    },
+    "git.commit.draft.line": "{status} {path}",
+    "git.commit.draft.more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "and {count} more file",
+        "other": "and {count} more files"
+      }
+    }
   }
 }

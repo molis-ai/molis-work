@@ -1,4 +1,5 @@
 import {ActionError, defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions';
+import {parseRetryAfter} from '@molis-ai/molis-work-plugin-sdk';
 import {syncResponseMessage} from './quota.js';
 import {syncError} from './sync-errors.js';
 
@@ -6,15 +7,6 @@ const errors = defineErrorCodes('sync_replication', {transport_backoff: 'unavail
 export const isTransportBackoff = (error: unknown): boolean =>
   error instanceof ActionError && error.code === 'sync_replication.transport_backoff';
 
-function retryAfterTime(header: string | null, now: number): number {
-  if (!header) return now;
-  if (/^\d+$/u.test(header)) {
-    const deadline = now + Number(header) * 1000;
-    return Number.isSafeInteger(deadline) ? deadline : now;
-  }
-  const date = Date.parse(header);
-  return Number.isFinite(date) ? Math.max(now, date) : now;
-}
 
 export function syncTransportBackoff() {
   let failures = 0;
@@ -24,7 +16,7 @@ export function syncTransportBackoff() {
   const delay = (header: string | null) => {
     const now = Date.now();
     const exponential = 15_000 * 2 ** Math.min(failures++, 5);
-    notBefore = Math.max(notBefore, retryAfterTime(header, now));
+    notBefore = Math.max(notBefore, now, parseRetryAfter(header, now) ?? now);
     retryAt = Math.max(retryAt, now + Math.min(300_000, exponential * (1 + Math.random() / 4)), notBefore);
   };
   return {

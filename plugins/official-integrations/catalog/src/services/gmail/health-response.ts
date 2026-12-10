@@ -1,11 +1,10 @@
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 
-/** When Google asks to wait: `Retry-After` as seconds or as an HTTP date; absent or unreadable says nothing. */
+/** When Google asks to wait; absent or unreadable says nothing. */
 function retryAfterAt(response: Response, now: number): string | undefined {
-  const value = response.headers.get("retry-after")?.trim();
-  if (!value) return undefined;
-  const at = /^\d+$/u.test(value) ? now + Number(value) * 1000 : Date.parse(value);
-  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
+  const at = parseRetryAfter(response.headers.get("retry-after"), now);
+  return at === undefined ? undefined : new Date(at).toISOString();
 }
 
 /** Identity comes from the authenticated profile response, never from a saved display name. A 429 says it is a rate limit, and until when. */

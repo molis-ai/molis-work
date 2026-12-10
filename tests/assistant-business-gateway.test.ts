@@ -1151,7 +1151,8 @@ test("D-61 / D18: an ordinary reply without tools or write-claim makes zero revi
       assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue"), []);
     } finally { await f.close(); }
   }
-  for (const [answer, request] of [[reviewAnswer([]), "req-00000032"], ["这一段不是要的 JSON", "req-00000033"]] as const) {
+  for (const [answer, request] of [[reviewAnswer([]), "req-00000032"], ["这一段不是要的 JSON", "req-00000033"],
+    [`核对如下：\n${reviewAnswer(["will_do"])}\n核对完毕。`, "req-00000033-prose"]] as const) {
     const f = await fixture(t, [() => reply(undefined, "[suggest-action]周会定在周三下午两点[/suggest-action]"), () => reply(undefined, answer), () => reply(undefined, "never asked")], { review: true });
     try {
       const sent = await f.service.send({ text: "周会是什么时候？", request_id: request }, { project_ref: f.project });

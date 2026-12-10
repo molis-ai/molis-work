@@ -50,7 +50,7 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
       .sort((a, b) => b.ended_at.localeCompare(a.ended_at)).slice(0, MAX_ENDED).flatMap(run => {
         const session = bound.find(record => record.runtime_id === run.runtime_id && record.runtime_session_id === run.session_id);
         if (!session) return [];
-        const title = sessionTitleFor(session.title), label = uiText.text("coding.home-background.open-session");
+        const title = sessionTitleFor(session), label = uiText.text("coding.home-background.open-session");
         return [{ event_id: `coding-run:${run.runtime_id}:${run.session_id}:${run.run_id}`, event_kind: "round-finished",
           subject: { kind: "coding_run", id: run.run_id }, title: title || label,
           summary: uiText.text("coding.home-background.the-round-ended"), content: "", facts: [], category: "personal", placement: "occurred",

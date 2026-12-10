@@ -1,3 +1,4 @@
+import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
@@ -60,9 +61,6 @@ import { worksOnBoard } from "../tool-catalog.js";
  * Character are put together, its intent is saved before the SDK can dispatch anything, then the run is started and
  * handed back with its controls.
  */
-
-/** One model call's wait for its answer to start, and between its parts, when the round has no time budget. */
-const MODEL_CALL_TIMEOUT_MS = 180_000;
 
 // Codes the runtime raises before it creates a run: nothing ran, so the attempt is a settled refusal. The session's
 // checks before any write (a run parked on a question, one being recovered or handed over, a parked set it could not
@@ -470,10 +468,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       model: input.model.model,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
-      // How long one model call may take to answer and then pause between parts. The SDK's 60 s default cut off
-      // reasoning models on larger rounds before their first byte (MiniMax-M3, measured 2026-09-28); a round with
-      // a time budget keeps that budget.
-      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? MODEL_CALL_TIMEOUT_MS,
+      // R8 (A2#35): without a round deadline the Host owns the user-adjustable idle guard on this stream.
+      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? Infinity,
       messages: [{ role: "user", text: input.task }],
       // Images the person brought ride on every model call of this Run; their bytes are spliced in by the Host.
       ...(input.image_materials?.length ? { attachments: input.image_materials.map(image => ({ ref: { kind: "resource" as const, id: image.resource.id, revision: image.resource.revision }, as: "original" as const })) } : {}),
@@ -485,7 +481,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       budget: {
         ...(input.provenance.frozen.budget?.max_turns === undefined ? {} : { maxTurns: input.provenance.frozen.budget.max_turns }),
         ...(input.provenance.frozen.budget?.max_total_tokens === undefined ? {} : { maxTokens: input.provenance.frozen.budget.max_total_tokens }),
-        ...(input.provenance.frozen.budget?.max_duration_ms === undefined ? {} : { maxWallClockMs: input.provenance.frozen.budget.max_duration_ms }),
+        // R8 (A2#35): an unbudgeted round has no deadline. Infinity disarms the SDK wall-clock timer.
+        maxWallClockMs: input.provenance.frozen.budget?.max_duration_ms ?? Infinity,
       },
       // A round that takes up a continuation starts under its request key: the Runtime lets only one run do that.
       idempotencyKey: parts.binding?.requestKey ?? `molis-work-${input.session_id}-${randomUUID()}`,
@@ -785,6 +782,9 @@ function pluginRevocationSignal(
 
 async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, mode: Mode, work?: PrologueWorkDelegation, callerOwn?: () => void): ReturnType<PrologueRuntimePort["startAgentRun"]> {
   const { runtime, state } = deps;
+  const idleMinutes = input.provenance.frozen.budget?.max_duration_ms === undefined
+    ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
+  if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
   const ref = state.sessions.get(input.session_id);
   const stopping: { current: Promise<void> | undefined } = { current: undefined };
   const runDone = new AbortController();
@@ -915,7 +915,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       model: input.model.model, credentialRef, ...reviewCache, dispatch: operation => deps.dispatchGuards.run(dispatchGuard, operation) } : undefined, actionController.signal);
     // A new Run owns its dispatch scope. A callback from a completed Run may have asked for this start.
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
-      deps.dispatchGuards.run(dispatchGuard, () => runtime.startAgentRun(sdkStart(deps, input, index, {
+      deps.dispatchGuards.run({ ...dispatchGuard, modelIdleMs: idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE }, () => runtime.startAgentRun(sdkStart(deps, input, index, {
         attemptIndex, session, root, business: mode.business, credentialRef, childRoles, childRoots, runTools, character, work, textResources: materials.textResources, pinnedMemory, binding, referenceKinds,
       }))), input.disposeDispatch).catch(async (error: unknown) => {
       onAborted(); actionController?.abort();

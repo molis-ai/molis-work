@@ -1,7 +1,7 @@
 /**
  * The connection card on a plugin page (src/browser/plugin-frame/connection-need.ts; specs/assistant-service-connections/spec.md
  * §13.5): a platform area (`mw-platform-area`, styles/platform-area.ts) whose height is the shell's, two steps by width and one line
- * once folded. The header (with, while accounts are picked, where the key goes or who may use it) and the buttons hold their place;
+ * once folded. The header (with, while a key is entered or an account picked, where the key goes or who may use it) and the buttons hold their place;
  * what the card says in between scrolls. The foot holds at most two
  * buttons (cancel and the step's own); in the narrow step each is a 44px target, side by side where both labels fit and stacked
  * (the step's own on top) where they do not, so the header's fixed line still leaves the middle its floor at the smallest window (ASC-71). Another way
@@ -14,7 +14,6 @@ export const CONNECTION_NEED_AREA_STYLES = `
 .connection-need-area__quote{margin:0;padding:2px 0 2px 10px;border-left:2px solid var(--line);color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .connection-need-area__text,.connection-need-area__wait{margin:0;font-size:13px;line-height:20px;overflow-wrap:anywhere}
 .connection-need-area__wait:focus{outline:none}
-.connection-need-area__origin{margin:0;padding:8px 10px;border-radius:var(--r-card,12px);background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:var(--weight-control,560);overflow-wrap:anywhere}
 .connection-need-area .mw-field{display:grid;gap:4px;margin:0}
 .connection-need-area__key{display:flex;align-items:end;gap:8px}.connection-need-area__key>.mw-field{flex:1;min-width:0}
 .connection-need-area__accounts{display:grid;gap:4px}.connection-need-area__accounts .mw-choice{min-width:0;min-height:40px;text-align:left}.connection-need-area__accounts .mw-choice__label{white-space:normal;overflow-wrap:anywhere}

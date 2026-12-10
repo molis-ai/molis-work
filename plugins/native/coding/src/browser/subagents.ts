@@ -186,7 +186,6 @@ const feedback = (panel: Panel, child: Child) => {
   label.append(el("span", text("coding.sub.feedback")));
   input.className = "mw-input";
   input.rows = 2;
-  input.maxLength = 4000;
   input.dataset.feedback = child.subagent_id;
   try { input.value = sessionStorage.getItem(draftKey(child.subagent_id)) ?? ""; } catch { /* storage closed: start empty */ }
   panel.ports.lifetime.listen(input, "input", () => {

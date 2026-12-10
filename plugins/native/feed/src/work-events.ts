@@ -3,7 +3,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FeedApplication } from "./application.js";
 import type { FeedHydrate } from "./item-hydration.js";
 
-export const feedWorkEventsAction = defineWorkEventsAction("feed.events", ["feed_item", "source"], "Feed 事件", ["feed:read", "inbox:read"]);
+export const feedWorkEventsAction = defineWorkEventsAction("feed.events", ["feed_item", "source"], "Feed 事件", ["feed:read", "inbox:read"], ["item-arrived"]);
 const organization = new Set(["github", "gmail", "youtube_channel"]);
 export function createFeedHomeEventsHandler(feed: FeedApplication, board: string, hydrate: FeedHydrate,
   readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>) {
@@ -35,7 +35,7 @@ export function createFeedHomeEventsHandler(feed: FeedApplication, board: string
         try { goalLabel = (await readSubject({ kind: "goal", id: item.linked_goal_id }, caller)).title; } catch { /* Keep the owned association ID when Goal content is unavailable. */ }
         if (feed.getFeedItem(board, item.item_id).revision !== item.revision) continue;
       }
-      events.push({ event_id: "feed:" + item.item_id, subject: { kind: "feed_item", id: item.item_id }, occurred_at: occurred,
+      events.push({ event_kind: "item-arrived", event_id: "feed:" + item.item_id, subject: { kind: "feed_item", id: item.item_id }, occurred_at: occurred,
         placement: "occurred", category: organization.has(item.source_kind) ? "organization" : "personal", title: item.title,
         summary: item.summary || item.source_label || "Feed",
         content: item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || item.title,

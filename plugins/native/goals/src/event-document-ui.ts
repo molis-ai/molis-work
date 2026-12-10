@@ -1,4 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { unmetReasonText } from "./event-title.js";
 import type { GoalEventStateView } from "./contract/goals.js";
 import { renderProgressSource, formatEventTime } from "./event-history-body.js";
 import type { GoalsDocumentContext, GoalsDocumentItem, GoalsDocumentUiPrimitives } from "./document-ui-model.js";
@@ -119,7 +120,7 @@ function currentJudgment(state: GoalEventStateView | undefined, acceptance: Goal
   const concern = state.concerns.find((item) => item.status === "open" && item.blocks_closure);
   if (concern) return { lead: uiText.text("goals.event-document-ui.resolve-text", { text: concern.title }), action: uiText.text("goals.event-document-ui.review-issues-risks"), form: "concern" };
   const unmet = state.closure && !state.closure.completion_applied ? state.closure.unmet_reasons[0] : null;
-  if (unmet) return { lead: unmet.message, action: review, reader: "requirements" };
+  if (unmet) return { lead: unmetReasonText(unmet), action: review, reader: "requirements" };
   // What stands for each requirement is the platform's; the person accepts or returns it on the platform's own card.
   const returned = rows.find((item) => item.person === "returned");
   if (returned) return { lead: uiText.text("goals.event-document-ui.did-not-accept-text", { text: returned.statement }), action: review, reader: "requirements" };

@@ -17,14 +17,14 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 installHostUiText();
 const caller: ActionCallContext = { actor_id: "owner", project_id: "event-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "notes:read"] };
 const window = { from: "2026-09-16T00:00:00Z", to: "2026-09-23T00:00:00Z", now: "2026-09-19T12:00:00Z" };
-const original: WorkEvent = { event_id: "feed:collision", subject: { kind: "unknown-note", id: "n1" }, occurred_at: window.now, placement: "occurred", category: "personal",
+const original: WorkEvent = { event_kind: "saved", event_id: "feed:collision", subject: { kind: "unknown-note", id: "n1" }, occurred_at: window.now, placement: "occurred", category: "personal",
   title: "自有笔记", summary: "原始摘要", content: "原始正文", facts: [["状态", "待处理"]], needs_attention: true,
   open: { kind: "item", surface: "notes", id: "n1", title: "自有笔记", label: "打开笔记" } };
 
 test("formal unknown plugins supply namespaced events and checked navigation through Home and MCP", async () => {
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions), handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations" }) });
-  const query = defineWorkEventsAction("unknown.notes.events", ["unknown-note"], "笔记事项", ["notes:read"]);
+  const query = defineWorkEventsAction("unknown.notes.events", ["unknown-note"], "笔记事项", ["notes:read"], ["saved"]);
   let events = [original]; let duringRead: (() => void) | undefined;
   const plugin = definePlugin({ manifest: { plugin_uuid: "d845e593-6878-4c40-86ea-a4ea1a0d4882", name: "Notes", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -37,7 +37,10 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
   try {
     await runtime.start(install.install_id);
     const result = await read(); assert.equal(result.events.length, 1); assert.deepEqual(result.issues, []);
-    const row = result.events[0]!; assert.equal(row.source.provider_id, install.plugin_id); assert.equal(row.content, "原始正文"); assert.notEqual(row.id, original.event_id);
+    const row = result.events[0]!; assert.equal(row.recent, true);
+    events = [{ ...original, event_kind: "not-declared" }]; assert.equal((await read()).events[0]?.recent, false);
+    events = [{ ...original, occurred_at: "2026-09-20T00:00:00Z" }]; assert.equal((await read()).events[0]?.recent, false);
+    events = [original]; assert.equal(row.source.provider_id, install.plugin_id); assert.equal(row.content, "原始正文"); assert.notEqual(row.id, original.event_id);
     const request = { window, source: row.source, event_id: row.event_id, target: row.open };
     assert.deepEqual(await service.invoke(caller, homeEventActions.openEvent, request), { target: original.open });
     await assert.rejects(service.invoke(caller, homeEventActions.openEvent, { ...request, target: { ...original.open, id: "another" } }), { code: "actions.event_changed" });

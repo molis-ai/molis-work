@@ -6,13 +6,14 @@
 - 2026-12-08 起四路只读扫描，基于 main `55c2e7b63e`；
 - 2026-12-09 按 main `9dfc41a4cd` 与在途 PR 对账，每条都回到代码前后文核实过；
 - 2026-12-09 晚按 main `e12758fba9` 再对账一次：状态列与移动过的行号已更新；
-- 不含 `vendor/`、`node_modules/`、`dist/`、测试、`scripts/`、`tooling/`、`specs/`、`docs/`；
+- 2026-12-10 按 main `b80c6bd5fa` 补登延期项，含第 127 批提示词登记测试的漏查处；
+- 原盘点不含 `vendor/`、`node_modules/`、`dist/`、测试、`scripts/`、`tooling/`、`specs/`、`docs/`；
 - 行号以盘点时的提交为准，开工前按 Step 0 以实码复核。
 
 **「组」列**对应 [spec 第 7 节](spec.md#7-整改项与分批step-0)的分组。
 
 **「状态」列：**
-- **待做**：本方案负责；
+- **待做**：由「组」列的负责人跟进；注明待用户裁定的，先等裁定；
 - **已合 #N**：主线已修；
 - **在途 #N**：已有 PR 在改，合入后复核，没改干净的回到本方案；
 - **127**：归第 127 批提示词治理；
@@ -48,6 +49,8 @@
 | 24 | `apps/workbench/src/side-panel-browser.ts:268`、`side-panel-computer.ts:171` | 1500 ms 轮询审查状态 | 固定轮询 | A4 | 待做 |
 | 25 | `apps/workbench/src/browser/plugin-frame/parent.ts:840` | `location.reload()`（`refreshShell`） | — | — | 已合 #2808（删 `refreshShell`） |
 | 26 | `apps/workbench/src/scripts/context-onboarding.ts:335,346` | 引导文案默认有 Goals、Todo | 仅显示 | A4 | 待做（低） |
+| 27 | `apps/local-host/src/side-files-http.ts:89-91`、`apps/local-host/src/plugin-page-workspaces.ts:32-33` | 只用自带插件目录查项目里是否可见 | 外装插件的文件来源、页面改工作目录时漏查项目开关；按运行时插件身份统一查可见性（同 #7、#16） | A2 / A5 | 待做 |
+| 28 | `packages/plugin-sdk/src/subject-pages.ts:35` | 对象读取器有多个时，给模型的错误详情列出候选的 `official` | 模型可能按出身挑提供方；从错误候选中去掉该字段（同 #22） | A1 | 待做 |
 
 ## A2. 业务上限、超时与截断
 
@@ -63,7 +66,7 @@
 | 8 | `horizontal/agent-host/src/adapters/prologue-node-port.ts:92-93` | 后台每会话 4 个、工具 schema 32 个后延迟、观察 1000 行 / 64 KB、图片 4 张、正文 2.4 万字、不可信材料 2 万字 | 部分静默 | C4 | 待做 |
 | 9 | `horizontal/agent-host/src/adapters/prologue-node-kit.ts:102,236` | 组合指令超过 6.4 万字拒绝开轮 | 显式 | C4 | 待做 |
 | 10 | `apps/local-host/src/assistant/assistant-service.ts:352`、`assistant-service-shared.ts:40`、`assistant-outcomes.ts:80` | 草稿超过 2 万字拒存；发送与回答同上限 | 显式 | C1 | 待做（草稿不拒存；发送按 Q2） |
-| 11 | `apps/local-host/src/assistant/assistant-inputs.ts:167-171` | 选区、材料各截 4000 字，整条截 2 万字 | **静默**，且是本人输入 | C1 | 待做（Q2：改引用；本人输入不截） |
+| 11 | `apps/local-host/src/assistant/assistant-inputs.ts:167-171` | 选区、材料各截 4000 字，整条截 2 万字 | **静默**，且是本人输入 | C1 | 已合 #2921（`compose` 按原文拼入选区和每份材料，整条发送） |
 | 12 | `apps/local-host/src/assistant/assistant-subtask-reports.ts:71`、`assistant-dispatch.ts:152-154` | 子任务汇报截 1400 字；交接只留最近 8 条请求与 1500 字 | 静默 | C1 | 待做 |
 | 13 | `horizontal/agent-host/src/code-intelligence/index.ts:56,381,407` | 引用与符号只给前 50 条 | 静默 | C2 | 待做 |
 | 14 | `apps/local-host/src/system-materials-actions.ts:268,288-292` | 先截到 2000 个文件、深度 8，再分页 | 静默 | C2 | 已合 #2834（不再先截；深度改 `LIST_L5_MAX_DEPTH = 64`） |
@@ -85,6 +88,18 @@
 | 30 | `apps/local-host/src/material-source-providers.ts:187` | 字幕少于 30 段或 200 字母就丢弃 | 静默 | E3 | 待做 |
 | 31 | `plugins/native/feed/src/information-plan.ts:16`、`coding/src/cooperation.ts:16`、`modules/shelf/src/clipboard-store.ts:7`、`issues/src/browser/capture.ts:10`、`review.ts:7` | 20 条给模型、委派 3 跳、剪贴板 10 条、120 秒放弃 | 部分静默 | C5 / 插件自管 | 待做（剪贴板 10 条已由 #2866 登记为防腐规范 §4.5 有界环表，转例外） |
 | 32 | `apps/local-host/src/connectors/store.ts:1266-1267` | 10 分钟内 2 到 3 次失败才提醒 | — | 插件自管 | 待做（低） |
+| 33 | `apps/local-host/src/web-assistant.ts:26`、`assistant/assistant-material-scan.ts:54,91,106,129` | 每 5 分钟轮询各插件的工作事件，只看 12 项工作、每项最近 20 条关系、每个来源前 100 条事件，已看记录只留 2000 条 | 静默漏掉新材料，也可能重扫旧事件；订阅事件或按来源用游标翻页续读 | C2 | 待做 |
+| 34 | `apps/local-host/src/web-assistant.ts:19-23` | 挂接助理提醒每 15 秒重试，40 次后结束 | 最终放弃没有提示，调度稍晚恢复仍收不到提醒；恢复时重试，并显示未挂接状态 | C7 | 待做 |
+| 35 | `horizontal/agent-host/src/adapters/prologue-run.ts:65,476` | 没有轮次时限也给模型调用传 `MODEL_CALL_TIMEOUT_MS = 180_000` | 显式超时，慢推理可能还没返回首段就失败；等用户裁定是登记为空闲超时保护，还是改成可调设置 | C3 | 待做 |
+| 36 | `modules/shelf/src/job-registry.ts:20` | 材料关联的作业在跑就一律拒绝隐藏或删除，尚未通过三问准入 | 显式拒绝，连只想把材料收起来也被挡；分别核对隐藏和删除的依据，按结果决定保留、收窄或去掉限制 | 置物架 | 待做 |
+| 37 | `apps/workbench/src/scripts/client/plugin-workbench.ts:51`、`plugins/native/coding/src/home-background.ts:90` | 读插件更新、待审批列表失败都返回空列表 | 静默显示成没有更新或待审批；区分读取失败与确实为空，提示可重试 | 工作台 / 编码插件 | 待做 |
+| 38 | `packages/contracts/src/services/agent-definitions.ts:8`、`apps/local-host/src/agent-definitions/` 下的 `agent-definitions.ts:272`、`prompt-overrides.ts:18`、`prompt-overrides-replica.ts:27` | 本人改写的提示词正文统一限 20,000 字 | 超长正文无法保存或通过副本校验；等用户定保留上限的依据，或改为全文保存、按需读取 | 决定 91 后续 | 待做 |
+| 39 | `packages/contracts/src/platform/composer.ts:45-47`、`apps/workbench/src/browser/plugin-frame/composer-source-picker.ts:14,107` | 来源搜索词限 200 字，框架页面先截初始查询 | 框架静默丢掉后半句，合同对超长查询显式拒绝；改动涉及 `S-composer-source-call`，等用户裁定后统一两端行为 | 决定 91 后续 | 待做 |
+| 40 | `packages/contracts/src/services/agent-interaction.ts:45`、`packages/plugin-sdk/src/question-rules.ts:66`、`apps/local-host/src/agent-question-card.ts:130` | 模型可给文本回答声明 `max_length` | 发送超长回答时明确拒绝；等用户裁定保留这项控件约束还是去掉 | 决定 91 后续 | 待做 |
+| 41 | `modules/local-collab/src/identity.ts:51,58,129`、`im/writes.ts:58,80,108` | 姓名 40 字、群名 80 字、话题 120 字、分享说明 12,000 字 | 显式拒绝，长名称或说明不能提交；等用户逐项定哪些有保留依据，哪些可去掉 | 决定 91 后续 | 待做 |
+| 42 | `horizontal/memory/src/policy.ts:34`、`horizontal/memory/src/service.ts:172` | 候选记忆保留 14 天（MEM-21），自动记忆闲置 90 天后停用，两处缺 R8 注释 | 维护时容易把产品约定当成任意阈值；在两处常量旁注明各自的依据和适用范围 | R8（记忆） | 待做 |
+
+决定 91 的四项待裁定问题见[输入上限待办](../backlog/BL-decision-91-remaining-input-caps.md)。
 
 **例外（按 R8 保留并补注释）：**
 - `MCP_MESSAGE_MAX_BYTES`、`material-documents-parser.ts:8-11` 防压缩炸弹、`terminal-pty.ts:27`、`MAX_REGEX_REPEAT_COUNT`、上传与包体积上限（`L5`）；
@@ -108,8 +123,8 @@
 | 10 | `plugins/native/coding/src/continuation.ts:17-19,133-150`、`routes-timeline.ts:85-110`、`browser/main/click-commit.ts:10-29`、`run-folds.ts:20-35`、`history-digest.ts:164` | 续轮与计划调整的中文提示词，并按标记拆回 | 改字即坏 | B7 | 在途 #2824（标记）；提示词正文归 127 |
 | 11 | `apps/local-host/src/assistant/assistant-service-shared.ts:140`、`assistant-work-reads.ts:89` | 交接轮靠 `HANDOVER_MARK` 前缀认 | 改字即坏 | R4 | 待做（改 `turn.origin = "handover"`） |
 | 12 | `horizontal/agent-host/src/reviews.ts:186-196`、`apps/workbench/src/agent-review-surface.ts:215-223,385` | 授权目标回落按中文 `label` 认 | 权限路径靠文案 | — | 已合 #2800 |
-| 13 | `plugins/native/pages/src/store.ts:140,388,467,473`、`workflows/src/store.ts:264`、`modules/judgment-rules/src/record-rules.ts:37-39`、`inbox/src/pages.ts:44` | 「未命名文档 / 文件夹」「材料整理」存进数据 | 英日用户的数据里是中文 | D6 | 待做（PPT 那处归「批次外 4 处」） |
-| 14 | `plugins/native/workflows/src/model.ts:257-454`、`browser/link.ts:14-21`、`chain.ts:5`、`handoff.ts:95` | 模板占位符 `{标题}`、`{正文}`；输出剥 `标题：` | 英日用户要打中文 | D4 | 待做 |
+| 13 | `plugins/native/pages/src/store.ts:140,388,467,473`、`workflows/src/store.ts:264`、`modules/judgment-rules/src/record-rules.ts:37-39`、`inbox/src/pages.ts:44`、`plugins/native/dataset/src/store.ts:96,473`、`plugins/native/feed/src/store/items/rows.ts:11` | 「未命名文档 / 文件夹」「材料整理」「未命名数据表」「未命名更新」存进数据 | 英日用户的数据里是中文；默认标题留空，显示时按界面语言取词 | D6 | 待做（PPT 那处归「批次外 4 处」） |
+| 14 | `plugins/native/workflows/src/model.ts:257-454`、`browser/link.ts:14-21`、`chain.ts:5`、`handoff.ts:95` | 模板占位符 `{标题}`、`{正文}`；输出剥 `标题：` | 英日用户要打中文；模板改用 `{title}`、`{body}` 等稳定键，界面按语言显示标签 | D4 | 待做 |
 | 15 | `apps/local-host/src/agent-definitions/skill-connector-categories.ts:104-111`、`automation-recommender/report-document.ts:3-41`、`apps/mcp/src/action-tools.ts:81-110`、`gmail/recent-mail.ts:10-11` | 内联三语表默认 `zh` | 第四种语言变中文 | G / R6 | 模型可见的归 127；界面的待做（#2859 在改同处语言匹配，合后复核） |
 | 16 | `plugins/native/issues/src/naming.ts:26-28,61` | 按文字猜标题语言 | 韩文得到中文标题 | G | 待做（补进 127） |
 | 17 | `apps/local-host/src/connectors/actions.ts:758`、`character-native-execution.ts:80` | 按 `error.message` 或中文前缀判断 | 改字即坏 | — | 已合 #2842、#2843 |
@@ -123,6 +138,21 @@
 | 25 | `apps/local-host/src/home-actions.ts:62-63`、`inbox/src/scenes.ts:14`、`feed/src/scenes.ts:17`、`modules/characters/src/service.ts:53`、`character-native-execution.ts:48` | 默认规则与角色指令中文 | 模型可见 | G | 127 |
 | 26 | `modules/shelf/prompts/shelf.summarize.*.en.md:2` | 按「中文字数」计长度 | — | G | 127 |
 | 27 | `apps/workbench/src/browser/characters/client.ts:118`、`cognia/src/browser/submit.ts:120` | 用 `textContent` 判断状态 | 低 | R4 | 待做（低） |
+| 28 | `horizontal/agent-host/src/adapters/` 下的 `prologue-node-parts.ts:146-157`、`prologue.ts:78-87`、`prologue-plan-progress.ts:122`；`plugins/native/coding/src/` 下的 `timeline.ts:73`、`history-digest.ts:45`、`continuation.ts:120` | 宿主把 `exit N` 写在命令输出首行，再按 `/^exit \S+/` 等正则读回；编码插件也读首行 | 输出本身以 `exit 0` 开头就可能误报通过；活动记录加结构化 `exit` 字段，步骤进度、时间线、摘要和续轮都读它 | R4（Agent Host / 编码插件） | 待做 |
+| 29 | `plugins/native/coding/src/recovery-parts.ts:415-451` | 在工具目标和输出中搜材料标题或标识片段，命中就记为已读 | 同名材料或回执提到标题就会误报；从已完成的读取调用参数取 `material_id` 核对 | R4（编码插件） | 待做 |
+| 30 | `apps/workbench/src/assistant-review-html.ts:5-10` | 用正则从 `review.kind` 猜命令、文件或外部工具 | 新的动作名可能在审批卡上显示成另一种操作；把 `kind` 定成联合类型，按类型取文字和图标 | R4（助理合同 / 工作台） | 待做 |
+| 31 | `modules/judgment-rules/src/record-rules.ts:20,44` | 新评分规则把默认两端写成 `["低","高"]` | 切换语言后评分仍带中文；用稳定值表示默认两端，显示时翻译，本人填写的说明原样保留 | D6 | 待做 |
+| 32 | `plugins/native/coding/src/timeline-words.ts` | 用 `/EFFECT_NOT_AUTHORIZED/` 匹配错误文字 | 错误文案一变，时间线就认不出拒绝原因；等宿主的状态回读修复合入，改读 `error_code` | R4（编码插件） | 待做 |
+| 33 | `apps/local-host/src/model-draft.ts:14-18,40` | `DRAFT_TASK_LINE` 内联中英日三套指令，其他语言回落中文；插件自由填写的 `purpose` 直接拼给模型 | 未登记的插件文字能改变起草要求；固定指令进登记表，用登记项表达任务用途 | G（第 127 批） | 待做 |
+| 34 | `plugins/native/pages/src/generate.ts:52`、`plugins/native/workflows/src/model.ts:439-440`、`plugins/native/todo/src/organize-model.ts:151`、`plugins/native/feed/src/information-plan.ts:87` | 在 `instructed` 的数据里拼「标题」「上一步」「用户请求」等中文标签 | 换界面语言后模型仍收到中文标签；用结构化字段传数据，把固定说明放进登记指令 | G（第 127 批） | 待做 |
+| 35 | `tests/prompt-registration.test.ts`（`inspectModelCallSites`） | 已登记指令后再拼内联指令也能过检查 | 新增指令可绕过登记；检查实际传给模型的指令来源，补一例混拼应失败的测试 | G（第 127 批） | 待做 |
+| 36 | `tests/prompt-registration.test.ts`（模型调用点） | 未查轮中改向（steer）、排队补充、子代理指令和工具回执 | 四条路径夹带的固定指令查不到；覆盖各入口，只查系统添加的指令文字 | G（第 127 批） | 待做 |
+| 37 | `tests/prompt-registration.test.ts:62,597` | 14 个底层文件按整文件豁免 | 同一文件新加业务调用也会放行；把豁免收窄到有依据的底层调用点 | G（第 127 批） | 待做 |
+| 38 | `tests/prompt-registration.test.ts:40-44` | `RUNTIME_SOURCES` 没有扫 `packages/*` | 如 `packages/kernel/src/contextual.ts` 的模型文字会漏查（正文见 #4）；把这些包的源文件纳入检查 | G（第 127 批） | 待做 |
+| 39 | `plugins/native/coding/src/wake-loop.ts:114`、`horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts:210` | 用英文报错判断会话仍忙，用 SDK 的英文交接说明认原因，缺 R8 注释 | 上游改措辞会影响重试或交接显示；优先读结构化字段，对只能读外部文字的分支注清来源和用途 | R8（编码插件 / Agent Host） | 待做 |
+| 40 | `apps/local-host/src/computer/computer-windows.ts:8` | 只按英文 Window 和中文「窗口」匹配外部菜单，缺 R8 注释 | 日文「ウインドウ」不出切窗提示；补日文匹配，并注明只用于识别外部系统菜单 | R8（桌面操控） | 待做 |
+
+编码插件 `plugins/native/coding/src/inserted-step.ts` 从自写说明读回插入步骤的完成条件，沿用[已有待办](../backlog/BL-coding-self-text-readback.md)。
 
 **规模数字（仅产品代码，供参考，不作为门禁）：**
 - 约 5660 处错误构造带中文消息，约 71 处带 `text_key`。界面侧由 `ui-error-words` 转译，归 127-4a。
@@ -136,7 +166,7 @@
 | 2 | `plugins/native/todo/src/organize-model.ts:140-160`、`form/src/drafting.ts:40-44`、`coding/src/plan-content.ts:100-115`、`cognia/src/ai.ts:43-48`、`dataset/src/actions.ts:117` | 剥代码块、扫大括号、取首行、`# 标题`、`[S1]` | 模型多写一段就读错 | B1–B5 | 待做 |
 | 3 | `apps/local-host/src/agent-definitions/skill-workshop.ts:71,273,288`、`apps/local-host/src/skill-authoring.ts:175` | 宿主侧也手写 `parsedJson` | 试用判定悄悄变 `unknown` | B6 | 待做 |
 | 4 | `plugins/native/coding/src/browser/main/click-commit.ts:27,35` | 按「原任务：」「宿主核实的事实」切文本 | — | B7 | 在途 #2824 后复核 |
-| 5 | `horizontal/memory/src/service.ts:172-176,358-361,1171`、`text.ts:8-9` | 手调权重、0.85 合并、90 天停用；只认拉丁字母与汉字 | 日文、韩文切不出词 | F1 | 待做（Q4） |
+| 5 | `horizontal/memory/src/service.ts:172-176,358-361,1171`、`text.ts:8-9` | 手调权重、0.85 合并、90 天停用；只认拉丁字母与汉字 | 日文、韩文切不出词 | F1 | 待做（Q4；期限的 R8 注释见 A2#42） |
 | 6 | `modules/private-work-context/src/project-suggestions.ts:58-75` | 按名字模糊打分 100 / 50 / 20 | 改名或通用名就指错项目 | F2 | 待做 |
 | 7 | `apps/local-host/src/material-source-providers.ts:23,71-74,173-229` | B 站、小红书抓取写在宿主；字幕永远优先中文；UA `Chrome/126` | 加站点要改宿主 | E3 | 待做 |
 | 8 | `plugins/native/feed/src/source-ports.ts:69-74`、`feed/src/work-events.ts:6`、`inbox/src/work-events.ts:34`、`feed/src/stage-ui.ts:215-220` | 35 个服务手写；组织来源集合两份；按本人写的标签猜服务 | 新连接器改两个插件 | E2 | 待做 |
@@ -158,6 +188,9 @@
 | 24 | `apps/workbench/src/settings-connectors.ts:40-59` | 连接器分组手写，特判 `model-api`、`mcp-bearer` | — | E7 | 待做 |
 | 25 | `memory-sources.ts:49,126`、`assistant-memory-tools.ts:92`、`memory-runtime-policy.ts:42`、`agent-host-composition.ts:158` | `"io.molis.work"` 重复；`appVersion: "0.0.0"` | — | E5 | 待做（低） |
 | 26 | `apps/local-host/src/connectors/access.ts:1229-1236`、`plugins/native/cognia/src/ai.ts:28-30` | 私有分词与排序 | 语言缺口 | F5 | 待做 |
+| 27 | `plugins/native/goals/src/fragment-offers.ts:21-27` | 单段计划按标点拆步骤，逗号后够 6 个字符才拆 | 短步骤容易粘在一起，一步里的长句也会被拆散；由模型按 schema 返回 `steps[]` | R3（Goals 插件） | 待做 |
+| 28 | `plugins/native/coding/src/browser/plans.ts:498` | 规划轮的消息以 `/^\s*\{/` 命中、换行后有左花括号或含代码围栏，就当计划卡处理 | 普通代码示例误进计划卡；按 B3 的结构化计划提案渲染 | B3（编码插件） | 待做 |
+| 29 | `modules/shelf/src/surface/browser/composer.ts:35`、`modules/shelf/src/settings.ts:286` | 输入框和设置各存一份默认材料类型 `["pdf","markdown","text","website"]` | 只改一处时，界面默认选项和实际保存的类型不同；两处共用置物架的一份默认值 | R5（置物架） | 待做 |
 
 **例外（核实后保留）：**
 - `model-provider-templates.ts` 的模板目录（模型能力来自每个模型的配置，没有按模型名猜能力）；
@@ -213,3 +246,10 @@
 | 按厂商或工具名的 if 链 | 约 12 |
 | 环境变量悄悄改行为 | 3 |
 | 宿主写文字再读回当状态 | 约 30（多数在途 #2800 / #2810 / #2824） |
+
+## A6. 界面主题与颜色
+
+| # | 位置 | 写死了什么 | 换场景会坏在哪 | 组 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `plugins/native/goals/src/momentum-styles.ts`（如 141-170 行）、`shell-styles.ts:14` | 前者有 39 处 `html[data-resolved-theme="dark"]`，后者还有 1 处 | 主题改色要逐处跟改；改用公共主题色和控件样式 | UI | 待做 |
+| 2 | `plugins/native/ppt/src/styles.ts:102-104`、`apps/workbench/src/scripts/client/global-search.ts:321`、`apps/workbench/src/side-panel-computer.ts:60,65`、`plugins/native/pages/src/styles.ts:55-114` | 放映备注、搜索高亮和侧栏主按钮写死颜色；Pages 用 `!important` 强盖边框、背景和焦点样式 | 换主题后颜色或焦点提示可能看不清；改用对应的主题色，收窄 Pages 的样式覆盖 | UI | 待做 |

@@ -488,6 +488,8 @@ export type {
   GoalEventStateOwnerView,
   GoalEventStateView,
   GoalEventSystemPayload,
+  GoalEventHeading,
+  GoalEventHeadingCode,
   GoalEventTimelineItem,
   GoalEventTimelinePage,
   GoalHistoryLane,
@@ -499,6 +501,7 @@ export type {
   GoalEventTypeSource,
   GoalEventTypeSourceKind,
   GoalEventUnmetReason,
+  GoalAgreementMissingPart,
   GoalEventWorkStateView,
   GoalEventWorkStatus,
   GoalReportWorkEventRecord,
@@ -519,6 +522,7 @@ export type {
   SubmitGoalEventClosureInput,
 } from "./goal-events.js";
 export {
+  goalAgreementMissingParts,
   goalEventAcknowledgementCategories,
   goalEventAcknowledgementTreatments,
   goalEventClosureKinds,
@@ -530,6 +534,8 @@ export {
   goalEventDecisionPurposes,
   goalEventDecisionRequestStatuses,
   goalEventFieldFormats,
+  goalEventHeadingCodes,
+  goalEventReopenCauses,
   goalEventSemanticFamilies,
   goalEventSystemOperations,
   goalEventTrustedAuthoritySources,

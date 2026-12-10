@@ -34,7 +34,8 @@ export class GovernanceProposalOperationStore {
     this.repository.appendEvent({
       event_id: randomUUID(), project_id: input.project_id, actor_id: input.authority.actor_id,
       type: "goal_tree_proposal.decided", object_type: "goal_tree_proposal", object_id: input.proposal_id,
-      reason: "用户在当前入口明确决定了 Goal Tree 提案中的部分条目",
+      // A journal reason is someone's own words; Goals' own records leave it empty and are named by their type when read (plugins-10).
+      reason: "",
       payload: {
         runtime_actor_id: input.runtime_actor_id, authority_source: input.authority.authority_source,
         conversation_ref: input.authority.conversation_ref, message_ref: input.authority.message_ref,
@@ -73,7 +74,7 @@ export class GovernanceProposalOperationStore {
     this.repository.appendEvent({
       event_id: randomUUID(), project_id: input.project_id, actor_id: input.authority.actor_id,
       type: "goal_tree_proposal.revision_requested", object_type: "goal_tree_proposal", object_id: input.proposal_id,
-      reason: "用户在当前对话要求修订部分 Goal Tree 条目",
+      reason: "",
       payload: {
         supersedes_proposal_id: input.supersedes_proposal_id, supersedes_item_ids: input.supersedes_item_ids,
         authority_source: input.authority.authority_source, conversation_ref: input.authority.conversation_ref,
@@ -84,11 +85,10 @@ export class GovernanceProposalOperationStore {
   }
 
   recordCheck(input: Parameters<GovernanceRecordsApi["recordGoalTreeCheck"]>[0]): number {
-    const conflict = input.conflict_item_ids.length > 0;
     this.repository.appendEvent({
       event_id: randomUUID(), project_id: input.project_id, actor_id: input.actor_id,
       type: "goal_tree_proposal.checked", object_type: "goal_tree_proposal", object_id: input.proposal_id,
-      reason: conflict ? "当前 Runtime 检查到部分 Goal Tree 提案条目不再满足当前校验或基准" : "当前 Runtime 检查到 Goal Tree 提案的各条目基准仍有效",
+      reason: "",
       payload: { conflict_item_ids: input.conflict_item_ids, planning_issue_codes: input.planning_issue_codes },
       at: input.at,
     });
@@ -100,9 +100,7 @@ export class GovernanceProposalOperationStore {
       event_id: randomUUID(), project_id: input.project_id, actor_id: input.actor_id,
       type: input.supersedes_proposal_id ? "goal_tree_proposal.revised" : "goal_tree_proposal.submitted",
       object_type: "goal_tree_proposal", object_id: input.proposal_id,
-      reason: input.supersedes_proposal_id
-        ? "当前 Runtime 提交了保留历史的 Goal Tree 提案修订版本"
-        : "当前 Runtime 提交了等待用户确认的统一 Goal Tree 提案",
+      reason: "",
       payload: { root_goal_id: input.root_goal_id,
         base_event_cursor: input.base_event_cursor, version: input.version,
         supersedes_proposal_id: input.supersedes_proposal_id, item_ids: input.item_ids },

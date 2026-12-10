@@ -11,7 +11,7 @@ import { todoFlags } from "./views.js";
  * What Todo contributes to the mainline: reminders that are due, what is overdue, due or planned today, and follow-ups due.
  * All of it is still to do today, so it sits on today; the time shown is the reminder's, or when the todo was written down.
  */
-export const todoWorkEventsAction = defineWorkEventsAction("todo.events", [TODO_SUBJECT_KIND], "待办事件", ["todo:read"]);
+export const todoWorkEventsAction = defineWorkEventsAction("todo.events", [TODO_SUBJECT_KIND], "待办事件", ["todo:read"], ["todo-changed"]);
 
 const open = (item: TodoItem) => ({ kind: "item" as const, surface: TODO_PROJECT_PLUGIN_ID, id: item.id, title: item.title, label: uiText.text("todo.work-event.open") });
 /** A due date with its time when it has one: a local wall time, shown in the person's own language. */
@@ -28,7 +28,7 @@ export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date):
   const push = (item: TodoItem, event: Omit<WorkEvent, "subject" | "category" | "title" | "content" | "facts" | "open">) => {
     if (seen.has(item.id)) return;
     seen.add(item.id);
-    events.push({ ...event, subject: { kind: TODO_SUBJECT_KIND, id: item.id }, category: "personal", title: item.title,
+    events.push({ ...event, event_kind: "todo-changed", subject: { kind: TODO_SUBJECT_KIND, id: item.id }, category: "personal", title: item.title,
       content: item.notes || uiText.text("todo.work-event.no-notes"), facts: facts(item), open: open(item) });
   };
   let cursor: string | null = null;

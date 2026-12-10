@@ -4,7 +4,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InboxBriefs, InboxContentPorts } from "./content-actions.js";
 import { inboxStatusLabel } from "./projection.js";
 
-export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"]);
+export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"], ["attention-created"]);
 export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf: (caller: ActionCallContext, entries: readonly ReturnType<InboxContentPorts["entries"]>[number][]) => Promise<InboxBriefs>) {
   return { ...inboxWorkEventsAction, handle: async (caller: ActionCallContext, value: unknown) => {
     assertWorkEventWindow(value as WorkEventWindow);
@@ -34,7 +34,7 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
       const target = sourceFault && source ? { kind: "group" as const, surface: "feed", id: source.source_id, title: source.name, label: uiText.text("inbox.work-event.view-source") }
         : related ? { kind: "item" as const, surface: entry.subject_type === "goal_decision" ? "goals" : "feed", id: entry.subject_id, title: related.title, label: uiText.text("inbox.work-event.open-item") }
         : { kind: "item" as const, surface: "inbox", id: key, title, label: uiText.text("inbox.work-event.view-item") };
-      return { event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
+      return { event_kind: "attention-created", event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
         category: sourceFault || ["github", "gmail", "youtube_channel"].includes(item?.source_kind || "") ? "organization" : "personal",
         title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : entry.subject_type === "goal_decision" ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
         content: sourceFault && typeof entry.detail?.user_action === "string" ? entry.detail.user_action

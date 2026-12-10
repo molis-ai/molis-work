@@ -1,5 +1,5 @@
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { DEFAULT_SESSION_TITLE } from "./session-title.js";
+import { sessionTitleFor } from "./session-title.js";
 import { CODING_SETTINGS_STYLES } from "./settings-styles.js";
 import { codingUsageSummary } from "./usage.js";
 import { CODING_SESSION_ASKS, CODING_SESSION_MARKS } from "./session-marks.js";
@@ -173,7 +173,7 @@ export function renderCodingDirectory(model: CodingUiModel): string {
  * out, not shown; where the state asks something of the person the chip shows its short word (CODING_SESSION_ASKS).
  */
 export function renderCodingSessionRow(entry: CodingSessionEntry, p: CodingUiPrimitives): string {
-  const mark = CODING_SESSION_MARKS[entry.state], id = p.escape(entry.session_id), shown = entry.title === DEFAULT_SESSION_TITLE ? uiText.text("coding.session.new-title") : entry.title;
+  const mark = CODING_SESSION_MARKS[entry.state], id = p.escape(entry.session_id), shown = sessionTitleFor(entry);
   const state = p.escape(uiText.text(mark.label)), short = CODING_SESSION_ASKS[entry.state];
   return `<a class="mw-dir-row mw-dir-row--meta coding-session-row" href="#session-${p.escape(encodeURIComponent(entry.session_id))}" data-coding-session="${id}" aria-current="false">`
     + `<span class="mw-dir-row__icon">${p.icon(CODING_DIRECTORY_FACES[0].icon)}</span><span class="mw-dir-row__copy"><span class="mw-dir-row__headline">`
@@ -233,7 +233,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
     <dialog class="mw-dialog mw-dialog--form" data-coding-step-dialog aria-label="${p.escape(uiText.text("coding.step.title"))}"><div class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.step.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-step-close":""}})}</header>
       <section class="mw-form__body"><div data-coding-step-detail></div><p>${p.escape(uiText.text("coding.step.note"))}</p>
-      <label class="mw-field"><span>${p.escape(uiText.text("coding.step.notes-label"))}</span><textarea class="mw-input" rows="4" maxlength="4000" data-coding-step-notes></textarea></label><p data-coding-step-status role="status"></p></section>
+      <label class="mw-field"><span>${p.escape(uiText.text("coding.step.notes-label"))}</span><textarea class="mw-input" rows="4" data-coding-step-notes></textarea></label><p data-coding-step-status role="status"></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.step.refresh"),variant:"secondary",attrs:{"data-coding-step-refresh":""}})}${renderButton({label:uiText.text("coding.step.accept"),attrs:{"data-coding-step-accept":""}})}${renderButton({label:uiText.text("coding.step.reject"),variant:"secondary",attrs:{"data-coding-step-reject":""}})}${renderButton({label:uiText.text("coding.step.rework"),variant:"secondary",attrs:{"data-coding-step-rework":""}})}</footer>
     </div></dialog>
     <dialog class="mw-dialog mw-dialog--form" data-coding-integration-dialog aria-label="${p.escape(uiText.text("coding.integration.title"))}"><div class="mw-form mw-dialog__shell">
@@ -251,8 +251,8 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
     <dialog class="mw-dialog mw-dialog--form" data-coding-delegate-dialog aria-label="${p.escape(uiText.text("coding.delegate.title"))}"><form class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.delegate.title"))}</h2></header>
       <section class="mw-form__body"><p>${p.escape(uiText.text("coding.delegate.note"))}</p>
-      <label class="mw-field"><span>${p.escape(uiText.text("coding.delegate.title-label"))}</span><input class="mw-input" data-coding-delegate-title maxlength="80" placeholder="${p.escape(uiText.text("coding.delegate.title-placeholder"))}"></label>
-      <label class="mw-field"><span>${p.escape(uiText.text("coding.delegate.task-label"))}</span><textarea class="mw-textarea" rows="5" maxlength="20000" data-fit data-coding-delegate-task required></textarea></label>
+      <label class="mw-field"><span>${p.escape(uiText.text("coding.delegate.title-label"))}</span><input class="mw-input" data-coding-delegate-title placeholder="${p.escape(uiText.text("coding.delegate.title-placeholder"))}"></label>
+      <label class="mw-field"><span>${p.escape(uiText.text("coding.delegate.task-label"))}</span><textarea class="mw-textarea" rows="5" data-fit data-coding-delegate-task required></textarea></label>
       <fieldset class="mw-field coding-delegate-outputs"><legend>${p.escape(uiText.text("coding.delegate.outputs-legend"))}</legend><div data-coding-delegate-outputs></div>${renderButton({label:uiText.text("coding.delegate.pick"),variant:"secondary",attrs:{"data-coding-delegate-pick":""}})}</fieldset>
       <p data-coding-delegate-status role="status"></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.common.cancel"),variant:"secondary",attrs:{"data-coding-delegate-cancel":""}})}<button class="mw-btn mw-btn--primary" type="submit" data-coding-delegate-create>${p.escape(uiText.text("coding.delegate.create"))}</button></footer>
@@ -261,7 +261,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.worktrees.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-writer-directories-close":""}})}</header>
       <section class="mw-form__body"><div><p data-coding-writer-parent></p><p>${p.escape(uiText.text("coding.worktrees.note"))}</p>
       <p>${p.escape(uiText.text("coding.worktrees.note-parallel"))}</p></div>
-      <div data-coding-writer-directories-list></div><p data-coding-writer-directories-status role="status"></p><div data-coding-writer-directory-reviews></div></section>
+      <div data-coding-writer-directories-list></div><p data-coding-writer-directories-status role="status"></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.worktrees.refresh"),variant:"secondary",attrs:{"data-coding-writer-directories-refresh":""}})}${renderButton({label:uiText.text("coding.worktrees.save"),variant:"secondary",attrs:{"data-coding-writer-assignments-save":""}})}${renderButton({label:uiText.text("coding.worktrees.create"),attrs:{"data-coding-writer-directories-create":""}})}</footer>
     </div></dialog>
     <dialog class="mw-dialog mw-dialog--form" data-coding-workspace-dialog aria-label="${p.escape(uiText.text("coding.workspace.title"))}"><form class="mw-form mw-dialog__shell" data-coding-workspace-form>
@@ -299,8 +299,8 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
       <section class="mw-form__body"><p>${p.escape(uiText.text("coding.progress.note"))}</p>
         <section class="coding-material" data-coding-progress-facts></section>
         <details class="mw-disclosure coding-material"><summary>${p.escape(uiText.text("coding.progress.source"))}</summary><pre data-coding-progress-source></pre></details>
-        <label class="mw-form__field">${p.escape(uiText.text("coding.progress.summary"))}<textarea class="mw-textarea" data-coding-progress-summary maxlength="10000" rows="4" placeholder="${p.escape(uiText.text("coding.progress.summary-placeholder"))}"></textarea></label>
-        <label class="mw-form__field">${p.escape(uiText.text("coding.progress.next"))}<textarea class="mw-textarea" data-coding-progress-next maxlength="10000" rows="2"></textarea></label>
+        <label class="mw-form__field">${p.escape(uiText.text("coding.progress.summary"))}<textarea class="mw-textarea" data-coding-progress-summary rows="4" placeholder="${p.escape(uiText.text("coding.progress.summary-placeholder"))}"></textarea></label>
+        <label class="mw-form__field">${p.escape(uiText.text("coding.progress.next"))}<textarea class="mw-textarea" data-coding-progress-next rows="2"></textarea></label>
         <p data-coding-progress-status role="status"></p>
       </section><footer class="mw-form__footer">
         ${renderButton({label:uiText.text("coding.progress.refresh"),variant:"secondary",attrs:{"data-coding-progress-refresh":""}})}
@@ -395,7 +395,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
             <div class="coding-change-feedback-foot"><button class="mw-btn mw-btn--primary" type="button" data-coding-feedback-return disabled>${p.escape(uiText.text("coding.feedback.return"))}</button></div>
           </section>
         </section>
-        <div data-coding-host-reviews hidden aria-label="${p.escape(uiText.text("coding.results.reviews"))}"></div>
+        <div data-coding-writer-directory-reviews></div><div data-coding-host-reviews hidden aria-label="${p.escape(uiText.text("coding.results.reviews"))}"></div>
         ${renderRecoverySection(p)}
         <section class="coding-result coding-commands" data-coding-commands aria-labelledby="coding-commands-title" hidden><h3 id="coding-commands-title">${p.escape(uiText.text("coding.commands.title"))}</h3></section>
         <section class="coding-result coding-outcomes" data-coding-outcomes hidden aria-labelledby="coding-outcomes-title"><h3 id="coding-outcomes-title">${p.escape(uiText.text("coding.outcomes.title"))}</h3><div data-coding-outcome-list></div></section>

@@ -52,10 +52,10 @@ test("relation actions preserve original receipts, direction, history, graph rul
     assert.equal(record.created_by, caller.actor_id); assert.equal(record.reason, "Own this result");
     assert.equal(record.state, "active");
     const before = await snapshot();
-    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, reason: "Changed" }));
+    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, reason: "Changed" }), { code: "goals.request.idempotency_key_reused" });
     await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, idempotency_key: "duplicate" }), { code: "goals.planning.relation_duplicate" });
     await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, from_goal_id: "parent", idempotency_key: "self" }), { code: "goals.relation.self_reference" });
-    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, from_goal_id: "parent", to_goal_id: "child", idempotency_key: "cycle" }));
+    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, from_goal_id: "parent", to_goal_id: "child", idempotency_key: "cycle" }), { code: "goals.planning.part_of_cycle" });
     await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, to_goal_id: "missing", idempotency_key: "missing" }), { code: "goals.not_found" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.relations, {}), { code: "actions.scope_mismatch" });
     // An identity, project or user action named in the input is dropped before Goals sees the call: the caller's own add replays.
@@ -96,7 +96,7 @@ test("relation actions preserve original receipts, direction, history, graph rul
     }
     await actions.invoke(goalsActions.trash, { goal_id: "other", trashed: true, reason: "Remove unused goal", idempotency_key: "trash" });
     const stable = await snapshot();
-    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, to_goal_id: "other", idempotency_key: "trashed" }));
+    await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, to_goal_id: "other", idempotency_key: "trashed" }), { code: "goals.goal.trashed" });
     assert.deepEqual(await snapshot(), stable);
     const all = await actions.invoke(goalsActions.relations, {});
     await host.close();
@@ -143,7 +143,7 @@ test("APR-19 project rules share original history, live permissions and atomic p
     await assert.rejects(served.grant("external-client", project.project_id, [view]), { status: 404, code: "actions.missing" });
     assert.deepEqual((await readMcpActionAccess(served.web, { clientId: "external-client", projectId: project.project_id })).entries.filter(entry => entry.status === "enabled"), []);
     await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER reject_policy BEFORE INSERT ON project_approval_rules BEGIN SELECT RAISE(ABORT, 'injected policy failure'); END`));
-    await assert.rejects(page.change(next));
+    await assert.rejects(page.change(next), { code: "actions.execution_failed" });
     assert.deepEqual(await page.read(), first);
     assert.deepEqual(await snapshot(), stable);
     await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER reject_policy"));

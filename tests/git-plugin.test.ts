@@ -204,7 +204,7 @@ async function seedConflictRepo(root: string, fileName = "one.txt", ours = "curr
   await writeFile(join(root, fileName), ours);
   await git("add", fileName);
   await git("commit", "-qm", "main");
-  await assert.rejects(git("merge", "incoming"));
+  await assert.rejects(git("merge", "incoming"), { code: 1 });
 }
 
 test("F-plugins-rest-w2-12: conflict parser preserves 8+ equals lines inside ours, recognizes tab-separated markers, and resolve validation matches", async t => {

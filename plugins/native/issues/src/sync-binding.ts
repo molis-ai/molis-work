@@ -7,7 +7,7 @@ export function syncBindings(context: PartitionSyncContext): PluginSyncBinding[]
   const scope=context.sync;
   if(!scope)return [];
   const service=context.services?.sync;
-  if(!service)throw new ActionError("actions.unredeemed","个人空间同步服务未提供");
+  if(!service)throw new ActionError("actions.unredeemed","The personal-space sync service is not provided");
   return [{collection_id:"issues",replica:service.collection("issues",issuesCollection),
     content:createIssueSyncContent({spaceId:scope.spaceId,authorize:()=>scope.assertActive()}),
     locate:syncTupleLocation("issues",false,1,false)}];

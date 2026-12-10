@@ -53,47 +53,44 @@ test("W1-07: a draft fills words and dates, never a choice, a flag, a reference 
   const withoutMaterial = JSON.parse(JSON.stringify(skipped.calls[0]!.options.structured)) as { schema: { properties: object } };
   assert.deepEqual(Object.keys(withoutMaterial.schema.properties), ["title", "due_date"], "the material field is the Host's to fill, never the model's");
 
-  const cut = await draftIntake({ target: target({ material_field: "notes" }), material: material({ text: "x".repeat(20_000) }), request_id: "r" }, ports(), live);
-  assert.equal((cut.input.notes as string).length, 10_000, "cut to the field's own limit; the whole passage is still in `kept`");
-  assert.equal(cut.kept.length, 20_000);
+  const long = await draftIntake({ target: target({ material_field: "notes" }), material: material({ text: "x".repeat(20_000) }), request_id: "r" }, ports(), live);
+  assert.equal(long.input.notes, "x".repeat(20_000), "decision 91: the passage is placed whole, never cut to the field");
+  assert.ok(long.missing.includes("notes"), "a passage the field does not take is named for the person to decide");
+  assert.equal(long.kept, "x".repeat(20_000));
   const objects = await draftIntake({ target: target({ material_field: "sources" }), material: material(), request_id: "r" }, ports(), live);
   assert.ok(!("sources" in objects.input), "a list of objects is the provider's own prepare to build");
   const lines = { type: "object", properties: { title: { type: "string" }, lines: { type: "array", items: { type: "string", maxLength: 5 } } } };
   const listed = await draftIntake({ target: target({ input_schema: lines, material_field: "lines" }), material: material({ text: "一二三四五六七" }), request_id: "r" }, ports(), live);
-  assert.deepEqual(listed.input.lines, ["一二三四五"]);
+  assert.deepEqual([listed.input.lines, listed.missing.includes("lines")], [["一二三四五六七"], true]);
 });
 
 // ---- T-230: the cuts drafting makes leave whole characters only ---------------------------------------------------------------
 /** A half of a two-unit character whose other half is missing: what a cut in the middle of one leaves at the end. */
 const LONE_HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
 
-test("RAC-2195 the material placed in a field is cut to the schema's maxLength in whole characters: it stays valid, and no half one is left", async () => {
+/** 60,000 characters with two-unit characters and newlines: longer than any one field or bound here. */
+const HUGE = Array.from({ length: 6_000 }, (_, index) => `第${index}行🙂\n`).join("").padEnd(60_000, "字");
+
+test("decision 91: the passage placed in a field is whole; one the field does not take is named, never cut", async () => {
   const schema = { type: "object", required: ["notes"], properties: { notes: { type: "string", maxLength: 10_000 } } } as const;
-  const placed = async (text: string) => (await draftIntake({ target: target({ input_schema: schema, material_field: "notes" }), material: material({ text }), request_id: "r" }, ports(), live)).input.notes as string;
-  // The 10000th character is a 🙂: cut in UTF-16 units it would keep only the high half of it.
-  const split = await placed("x".repeat(9_999) + "🙂" + "tail");
-  assert.equal(split, "x".repeat(9_999) + "🙂", "10000 whole characters, the 🙂 at the limit kept whole");
-  assert.deepEqual([[...split].length, split.length, LONE_HALF.test(split)], [10_000, 10_001, false], "10000 characters in 10001 units, no half one");
-  assert.doesNotThrow(() => assertActionInput(schema, { notes: split }), "Ajv counts characters, so 10001 UTF-16 units are valid");
-  // Exactly the limit, and one character over it: the whole characters that fit are kept.
-  assert.equal(await placed("x".repeat(9_999) + "🙂"), "x".repeat(9_999) + "🙂", "exactly the limit in characters: the 🙂 on it stays whole");
-  assert.equal(await placed("x".repeat(10_000) + "🙂"), "x".repeat(10_000), "one character more is cut at the limit, in whole characters");
+  const placed = async (text: string) => draftIntake({ target: target({ input_schema: schema, material_field: "notes" }), material: material({ text }), request_id: "r" }, ports(), live);
+  const fits = await placed("x".repeat(9_999) + "🙂");
+  assert.deepEqual([fits.input.notes, fits.missing], ["x".repeat(9_999) + "🙂", []], "a passage the field takes is placed as it is, nothing to fix");
+  const over = await placed(HUGE);
+  assert.deepEqual([over.input.notes, over.kept, over.missing], [HUGE, HUGE, ["notes"]], "every character stays; the field is named for the person");
   const list = { type: "object", required: ["lines"], properties: { lines: { type: "array", items: { type: "string", maxLength: 5 } } } } as const;
-  const listed = (await draftIntake({ target: target({ input_schema: list, material_field: "lines" }), material: material({ text: "🙂".repeat(6) }), request_id: "r" }, ports(), live)).input.lines as string[];
-  assert.deepEqual(listed, ["🙂".repeat(5)], "a list item is cut the same way: five whole characters, ten units");
+  const listed = await draftIntake({ target: target({ input_schema: list, material_field: "lines" }), material: material({ text: HUGE }), request_id: "r" }, ports(), live);
+  assert.deepEqual([listed.input.lines, listed.missing], [[HUGE], ["lines"]], "a list item is the whole passage too");
 });
 
-test("RAC-2196 the data a drafting model reads is cut to its bounds without leaving the half of a character", async () => {
+test("decision 91: the passage and the person's sentence reach the drafting model whole; the neighbourhood keeps whole characters", async () => {
   const { generate, calls } = fake(() => ({ title: "t" }));
-  await draftIntake({ target: target(), request_id: "r", material: material({ text: "x".repeat(7_999) + "🙂" + "tail", said: "y".repeat(599) + "🙂" + "tail",
+  const draft = await draftIntake({ target: target(), request_id: "r", material: material({ text: HUGE, said: `${HUGE}补充`,
     source: { kind: "pages_document", title: "z".repeat(199) + "🙂" + "tail", heading_path: ["风险"] } }) }, ports(generate), live);
   const data = JSON.parse(calls[0]!.prompt) as { 材料: string; 补充: string; 来源: { 标题: string } };
-  assert.deepEqual([data.材料, data.补充, data.来源.标题], ["x".repeat(7_999), "y".repeat(599), "z".repeat(199)],
-    "each part keeps its whole characters up to its bound of 8000, 600 and 200 UTF-16 units");
-  // JSON.stringify writes a lone half as a \ud83d escape, so a check of the prompt text alone could never fail: check the parsed values.
-  for (const [name, value] of [["材料", data.材料], ["补充", data.补充], ["来源标题", data.来源.标题]] as const) {
-    assert.equal(LONE_HALF.test(value), false, `no half of a character in ${name}`);
-  }
+  assert.deepEqual([data.材料, data.补充], [HUGE, `${HUGE}补充`], "nothing of what the person selected or said is cut");
+  assert.equal(draft.kept, HUGE);
+  assert.equal(LONE_HALF.test(data.来源.标题), false, "no half of a character in the neighbourhood's title");
   // The request id is cut to the same bound the schema counts (maxLength, in characters), in whole characters.
   const split = await draftIntake({ target: target(), request_id: `${"r".repeat(159)}🙂尾`, material: material({ text: "材料" }) }, ports(), live);
   const requestId = split.input.request_id as string;

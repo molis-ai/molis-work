@@ -87,7 +87,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     assert.deepEqual(made.sources.map(source => [source.kind, source.subject?.kind, source.subject?.id]), [["material", "pages_document", "doc-1"]]);
     assert.equal((await create("记成待办", focus("c3"), "req-todo")).subject?.id, made.id, "the same request makes it once");
     await invoke("todo.items.update", { id: made.id, title: "改过的待办", expected_revision: made.revision });
-    await assert.rejects(undoCreated(OWNER, todo.undo_token!, actions));
+    await assert.rejects(undoCreated(OWNER, todo.undo_token!, actions), { code: "todo.conflict" });
     assert.equal((await read(made.id)).title, "改过的待办", "still there, as edited");
     const other = await create("记成待办", focus("c4", "约设计评审"), "req-todo-2");
     await undoCreated(OWNER, other.undo_token!, actions);

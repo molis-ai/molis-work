@@ -747,13 +747,13 @@ test("RAC-2442 BL-1006 two in-flight requests of one page each take their own ca
 // address into a settings page through `molis-work:open-settings-path`; undeclared query parameters and an undeclared fragment must not
 // reach it, while what the page reads stays. The same table is injected into the shell and into the standalone Home model settings dialog.
 import {
-  GLOBAL_SETTINGS_QUERY_EXTRAS,
   HOME_MODEL_SETTINGS_CLIENT_SCRIPT,
   HOME_SETTINGS_QUERY_EXTRAS,
   PROJECT_ID_HASH_SECTION,
   PROJECT_SETTINGS_QUERY_EXTRAS,
+  PLATFORM_SETTINGS_HASHES,
+  PLATFORM_SETTINGS_QUERY,
   SETTINGS_ADDRESS_DEFAULTS,
-  SETTINGS_ADDRESS_HASHES,
   SETTINGS_DIRECTORY_FACTORY_SCRIPT,
 } from "@molis-ai/molis-work-app-workbench";
 import vm from "node:vm";
@@ -886,14 +886,14 @@ test("RAC-2412 S-47 the access declaration lists exactly what the access page re
   assert.ok(read.has("client") && read.has("client_custom"), "the reader reads the client selector");
   const shared = new Set(SETTINGS_ADDRESS_DEFAULTS.global.split(" "));
   const expected = [...read].filter(key => !shared.has(key)).sort();
-  const declared = (GLOBAL_SETTINGS_QUERY_EXTRAS.runtimes ?? "").split(" ").filter(Boolean).sort();
+  const declared = (PLATFORM_SETTINGS_QUERY.runtimes ?? "").split(" ").filter(Boolean).sort();
   assert.deepEqual(declared, expected, "the access declaration is exactly the reader's own parameters");
 });
 
 test("RAC-2412 S-47 both scripts carry the one declaration table", () => {
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_QUERY_EXTRAS"), JSON.parse(JSON.stringify(GLOBAL_SETTINGS_QUERY_EXTRAS)));
+  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_QUERY_EXTRAS"), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_QUERY)));
   assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_QUERY_EXTRAS"), JSON.parse(JSON.stringify(PROJECT_SETTINGS_QUERY_EXTRAS)));
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "ADDRESS_HASHES"), JSON.parse(JSON.stringify(SETTINGS_ADDRESS_HASHES)));
+  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "ADDRESS_HASHES"), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_HASHES)));
   assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.global);
   assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.project);
   assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_ID_HASH_SECTION"), PROJECT_ID_HASH_SECTION);
@@ -945,7 +945,7 @@ test("A4-M S-47 memory settings retain only their four declared session navigati
   assert.equal(openSettingsAddress("/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1&actor=forged&scope=all&evil=1#raw"),
     "/projects/p1/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1");
   assert.deepEqual(PROJECT_SETTINGS_QUERY_EXTRAS.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"], "the project memory declaration adds the exact four session navigation names");
-  assert.deepEqual(GLOBAL_SETTINGS_QUERY_EXTRAS.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"]);
+  assert.deepEqual(PLATFORM_SETTINGS_QUERY.memory?.split(" "), ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"]);
   // Another dialog page reads its own names only; the memory session names do not follow the person there.
   assert.equal(openSettingsAddress("/settings/models?memory_session_kind=assistant&memory_session_id=work-1&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=p&evil=1"), "/settings/models");
 });
@@ -1104,7 +1104,7 @@ test("X1-04 a page grant identifies its mounted view when several views share th
   assert.deepEqual(stage.refresh.view, { view_id: "items", refresh: { revalidate_on_visible: true } });
   const side = pages.open(probe.id, "p", "reader", undefined, undefined, "capture");
   assert.equal(side.refresh.view?.view_id, "capture");
-  assert.throws(() => pages.open(probe.id, "p", "reader", undefined, undefined, "missing"));
+  assert.throws(() => pages.open(probe.id, "p", "reader", undefined, undefined, "missing"), { code: "actions.forbidden" });
 });
 
 test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late output, fallback delivery and queued calls", async t => {

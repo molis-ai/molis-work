@@ -4,7 +4,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
+import { mock } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 
@@ -85,8 +85,11 @@ try {
   const page = cursor => get('/api/sync/conflicts', { namespace, after: cursor.key, snapshot: cursor.snapshot, waiting: String(cursor.waiting) });
   const first = await info(), cursor = replica.cursor();
   const warmOpens = [], latencies = [];
+  // The settings page polls every five seconds: those seconds pass on the fake clock, so every timer the Host set that falls
+  // due within them (an idle handle's close, the page-bus throttle) fires between the polls as it would on the wall clock.
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   for (let i = 0; i < 2; i++) {
-    await wait(5000);
+    mock.timers.tick(5000);
     opens = 0;
     const start = performance.now();
     assert.equal((await info()).decisionCount, 220);
@@ -105,6 +108,7 @@ try {
   assert.equal(replica.cursor(), cursor);
   process.stdout.write(JSON.stringify({ selected: selections.length, opens: warmOpens, warmMs: latencies, fullReadsOnWarmPages: warmScans, counts: [first.decisionCount, updated.decisionCount], pagesAfterRevocation: [100, 65] }) + '\n');
 } finally {
+  mock.timers.reset();
   if (server?.listening) await new Promise(resolve => server.close(resolve));
   service?.close(); db.close(); await catalog.close(); sqlite.DatabaseSync = Original; syncBuiltinESMExports();
   rmSync(home, { recursive: true, force: true });

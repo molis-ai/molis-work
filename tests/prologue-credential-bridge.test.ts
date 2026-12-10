@@ -78,7 +78,7 @@ test("密钥库里没有对应密钥时，明确说出是哪个引用", async ()
 test("空白密钥和没有密钥一样被拒", async () => {
   const { host, written } = hostDouble();
   const bridge = new PrologueCredentialBridge({ host, resolve: () => "   " });
-  await assert.rejects(() => bridge.prologueRefFor("model-provider:blank"));
+  await assert.rejects(() => bridge.prologueRefFor("model-provider:blank"), { message: /没有 model-provider:blank 对应的密钥/ });
   assert.equal(written.length, 0);
 });
 

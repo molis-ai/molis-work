@@ -260,7 +260,7 @@ async function quarantine(h: Host, bundle: PluginPackageBundle, observed: Return
   await add(h, "one");
   assert.deepEqual(await notes(h), ["one"], "the installation holds business data");
   await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
-  await assert.rejects(h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }));
+  await assert.rejects(h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }), { message: /^启用没有完成：/ });
   const crashed = await only(h), { runtime } = observed();
   assert.equal(crashed.state, "crashed");
   await assert.rejects(h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }), refused("plugin.state_invalid"));

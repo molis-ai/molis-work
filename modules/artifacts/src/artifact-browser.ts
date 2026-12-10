@@ -7,6 +7,7 @@ import { ARTIFACT_SUBJECT_KIND, artifactSubjectId, importedDocumentFile } from "
 import { type ActionCallContext, ActionError, subjectContext, type SubjectContextRequest, type ActionSubject, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { artifactsErrors } from "./artifact-errors.js";
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 export interface ArtifactBrowserView {
   readonly versions: readonly ArtifactVersionRecord[];
@@ -72,7 +73,7 @@ function importedDocumentText(record: ArtifactVersionRecord): string | null {
 /** `attached`: the objects a link kind's owner attached this version to (a Goal's input), each by its kind. */
 export function artifactAnalysisContext(record: ArtifactVersionRecord, attached: readonly ActionSubject[] = [], page?: { request: SubjectContextRequest; caller: ActionCallContext }): ActionSubjectContext {
   const related = [...new Map(attached.map(subject => [JSON.stringify([subject.kind, subject.id]), { kind: subject.kind, id: subject.id }])).entries()]
-    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, subject]) => subject);
+    .sort(([a], [b]) => compareCodeUnits(a, b)).map(([, subject]) => subject);
   const context = subjectContext({
     subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(record) },
     revision: JSON.stringify([record.version, record.content_digest, related]), title: record.title,

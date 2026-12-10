@@ -162,7 +162,7 @@ test('packed SDK: checkpoint review is a manual operation, reject does not write
     assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'original\n');
     assert.equal((await f.checkpoints.list(f.session))[0].rewound_at,f.queue.receipt(second.review_id)?.decided_at,'a rewind that took effect marks its checkpoint');
     const context=await f.checkpoints.context(f.session.session_id);assert.match(context,/回退已实际写入/);assert.match(context,/重新读取当前文件/);assert.match(context,/a.ts/);assert.doesNotMatch(context,/actual-model-run.*completed/);
-    await assert.rejects(f.queue.respond({review_id:second.review_id, version: second.reference.version,decision:'approve',actor_id:'user'}));
+    await assert.rejects(f.queue.respond({review_id:second.review_id, version: second.reference.version,decision:'approve',actor_id:'user'}), { code: "agent.review_already_decided" });
     await f.queue.refresh('board');assert.equal(f.queue.receipt(second.review_id)?.effect_settled,true);
     await writeFile(join(f.project,'a.ts'),'after review\n');await f.restart();await f.checkpoints.restore(f.session.session_id);
     assert.equal(f.queue.receipt(second.review_id)?.effect_settled,true);assert.equal(f.queue.receipt(review.review_id)?.status,'rejected');
@@ -182,7 +182,7 @@ test('packed SDK: changed files invalidate approval, empty files differ from abs
     assert.deepEqual((remove.document as any).files,[{path:'new.txt',change:'delete',before_text:'',after_text:null}]);
     await f.restart();await f.checkpoints.restore(f.session.session_id);
     assert.equal(f.queue.receipt(remove.review_id)?.status,'cancelled');assert.equal(f.checkpoints.busy!(f.session),false);
-    assert.equal(await readFile(join(f.project,'new.txt'),'utf8'),'');await assert.rejects(f.queue.respond({review_id:remove.review_id, version: remove.reference.version,decision:'approve',actor_id:'user'}));
+    assert.equal(await readFile(join(f.project,'new.txt'),'utf8'),'');await assert.rejects(f.queue.respond({review_id:remove.review_id, version: remove.reference.version,decision:'approve',actor_id:'user'}), { code: "agent.review_already_decided" });
     const again=await f.checkpoints.prepareRewind(f.session,empty);await f.queue.respond({review_id:again.review_id, version: again.reference.version,decision:'approve',actor_id:'user'});
     await waitUntil(()=>!f.checkpoints.busy!(f.session));await assert.rejects(readFile(join(f.project,'new.txt')),{code:'ENOENT'});
     const other=await f.runtime.sessions.create();f.indexes.set(other.ref.id,{...f.indexes.get(f.session.session_id),rewinds:[]});

@@ -631,6 +631,8 @@
     "coding.failure.budget.hint": "确认进度后从断点继续，会开启新的一轮额度。",
     "coding.failure.room": "同时在处理的内容已满",
     "coding.failure.room.hint": "等其他正在进行的工作结束后从断点继续，已完成的修改都保留着。",
+    "coding.failure.too-large": "这次要处理的内容超出了单次上限",
+    "coding.failure.too-large.hint": "把内容拆小、分批处理，或换一种方式读取，再从断点继续；已完成的修改都保留着。",
     "coding.failure.compaction": "上下文整理失败",
     "coding.failure.compaction.hint": "已完成的操作都保留着；从断点继续时改用前面对话的摘要，不再整理原文。",
     "coding.failure.context": "上下文超出模型上限",

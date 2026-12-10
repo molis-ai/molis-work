@@ -292,8 +292,7 @@ export async function handleAgentReviewHttp(
     });
     const rowWords = await reviewRowWords(rows, ports.pluginWords);
     const html = renderAgentReviewSurface({ rows, primitives: {
-      escape: escapeHtml,
-      icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
+      escape: escapeHtml, icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
     } });
     sendLocalWebJson(response, 200, { reviews: rows, html, total: matched.length, omitted: matched.length - rows.length });
     return true;

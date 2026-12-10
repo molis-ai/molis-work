@@ -15,10 +15,13 @@ const BEARER: { readonly token: ConnectorRequestCredential; readonly oauth: Conn
   oauth: "bearer",
 };
 
+/** Where an Atlassian OAuth token is sent for a site (`ConnectorRequestTenant.gateway`). */
+export const ATLASSIAN_GATEWAY: NonNullable<ConnectorRequestTenant["gateway"]> = { origin: "https://api.atlassian.com", path: "/ex/{service}/{cloud_id}" };
+
 const ATLASSIAN_SITE: ConnectorRequestTenant = {
   domain: "atlassian.net",
   site_keys: ["site_url", "site"],
-  gateway: { origin: "https://api.atlassian.com", path: "/ex/{service}/{cloud_id}" },
+  gateway: ATLASSIAN_GATEWAY,
 };
 
 const bearerHost = (

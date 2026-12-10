@@ -40,8 +40,8 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   presentation = (await invoke("update", { id, slides, color_primary: "#B34D32", color_background: "#FCFCFB", color_text: "#292A2E" })).presentation;
   assert.deepEqual(presentation.slides.map(slideContent),slides); assert.equal(presentation.color_primary,"#b34d32");
   const originalVersion=presentation.version;
-  for (const patch of [{color_primary:"red"},{slides:[]},{slides:[{id:"same"},{id:"same"}]},{slides:[{bullets:[3]}]}]) {
-    await assert.rejects(f.bound.invoke(actions.update,{id,...patch} as never));
+  for (const [patch,code] of [[{color_primary:"red"},"actions.input_invalid"],[{slides:[]},"actions.input_invalid"],[{slides:[{id:"same"},{id:"same"}]},"ppt.invalid"],[{slides:[{bullets:[3]}]},"actions.input_invalid"]] as const) {
+    await assert.rejects(f.bound.invoke(actions.update,{id,...patch} as never),{code});
     assert.equal((await invoke("get",{id})).presentation.version,originalVersion);
   }
   // The export holds the slides without the store's stamps.
@@ -320,7 +320,7 @@ test("113-6 PPT notifies the committed deck once and stays quiet on replays and 
   const edited = (await bound.invoke(actions.update, { id: deck.id, title: "Second" })).presentation;
   assert.deepEqual(notices.splice(0), [change(deck.id, "First"), change(deck.id, "Second")]);
   assert.equal((await bound.invoke(actions.update, { id: deck.id, title: "Second" })).presentation.version, edited.version);
-  await assert.rejects(f.client.invoke({ ...f.caller, signal: AbortSignal.abort() }, actions.update, { id: deck.id, title: "Cancelled" }));
+  await assert.rejects(f.client.invoke({ ...f.caller, signal: AbortSignal.abort() }, actions.update, { id: deck.id, title: "Cancelled" }), { name: "AbortError" });
   assert.equal((await bound.invoke(actions.get, { id: deck.id })).presentation.title, "Second");
   const handoff = { title: "Handoff", body: "## Handoff\n- One", request_id: "workflow-deck" };
   const received = await bound.invoke(pptContentActions.receive, handoff);

@@ -2,7 +2,9 @@ import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { renderButton } from "./button.js";
 import { renderInput } from "./field.js";
 import { activeUiIntlLocale, trySharedUiText } from "./text.js";
+import { firstDayOfWeek } from "../local-date.js";
 
+/** Monday-first (ISO order) narrow weekday names in the active UI language. */
 function defaultWeekdays(): readonly string[] {
   const intlLocale = activeUiIntlLocale();
   try {
@@ -40,15 +42,22 @@ export function renderCalendar(options: {
   compact?: boolean;
   labelledBy?: string;
   title?: string;
+  /** Seven weekday labels in ISO order, Monday first; the calendar turns them to start on the week's first day. */
   weekdays?: ReadonlyArray<string>;
+  /** First column, 1 = Monday … 7 = Sunday; defaults to the active UI locale's first day of the week. */
+  firstDayOfWeek?: number;
   prevLabel?: string;
   nextLabel?: string;
   className?: string;
   attrs?: Record<string, AttrValue>;
 }): string {
-  const weekdays = options.weekdays ?? defaultWeekdays();
+  const isoWeekdays = options.weekdays ?? defaultWeekdays();
+  const requested = options.firstDayOfWeek;
+  const firstDay = requested !== undefined && Number.isInteger(requested) && requested >= 1 && requested <= 7 ? requested : firstDayOfWeek(activeUiIntlLocale());
+  const weekdays = Array.from({ length: 7 }, (_, column) => isoWeekdays[(firstDay - 1 + column) % 7] ?? "");
   const start = new Date(options.year, options.month, 1);
-  const offset = (start.getDay() + 6) % 7;
+  // Date#getDay counts Sunday as 0; the week's first day 7 (Sunday) is the same column.
+  const offset = (start.getDay() - (firstDay % 7) + 7) % 7;
   start.setDate(1 - offset);
   const daysInMonth = new Date(options.year, options.month + 1, 0).getDate();
   const rows = Math.ceil((offset + daysInMonth) / 7);

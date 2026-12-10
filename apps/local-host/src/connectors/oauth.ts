@@ -480,8 +480,8 @@ export function oauthMethodOption(method: PluginOAuthMethodDeclaration, word = l
 }
 
 /**
- * A tenant's origin, as the platform's request table bounds it (the rule `salesforceOrigin` had): `https://`, no credentials, port,
- * path, query or fragment, a public name equal to or under the table's `tenant.domain`.
+ * A tenant's origin, as the platform's request table bounds it: `https://`, no credentials, port, path, query or fragment, a public
+ * name equal to or under the table's `tenant.domain`.
  */
 export function oauthTenantOrigin(serviceId: string, raw: string): string {
   const domain = service(serviceId)?.tenant?.domain;

@@ -131,7 +131,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.equal(outside.collection.goals.some(item => item.goal.goal_id === goal.goal_id), false);
   assert.equal(outside.presentation_states.some(item => subjects.some(subject => subject.id === item.goal_id)), false);
   const denied = bindActionClient(served.host.actionClient(project.reference), () => ({ ...caller, permissions: [] }));
-  await assert.rejects(denied.invoke(goalsActions.stage, { goal_id: goal.goal_id }));
+  await assert.rejects(denied.invoke(goalsActions.stage, { goal_id: goal.goal_id }), { code: "actions.forbidden" });
   const pageResponse = await fetch(`${served.origin}/projects/${project.project_id}/goals/${goal.goal_id}`);
   assert.equal(pageResponse.status, 200);
   const html = await pageResponse.text();

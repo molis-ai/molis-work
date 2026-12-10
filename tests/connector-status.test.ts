@@ -122,7 +122,7 @@ test("ASC-10 ASC-16: a result lost after a business dispatch is unknown and is n
     if (String(input) === "https://api.github.com/user") return reply({ id: 42, login: "work-account" });
     reads++; throw new Error("private provider diagnostic must not be stored");
   });
-  await assert.rejects(home.host.homeActionClient().invoke(caller, connectorRecordActions.read, { connection_id: row.connection_id }));
+  await assert.rejects(home.host.homeActionClient().invoke(caller, connectorRecordActions.read, { connection_id: row.connection_id }), { code: "connector.records.unavailable" });
   const result = await read(home.host, row.connection_id);
   assert.equal(reads, 1); assert.equal(result.last_call?.outcome, "unknown"); assert.equal(result.connectivity.state, "unknown");
   assert.doesNotMatch(JSON.stringify(result), /private provider|fixture-status-secret/);
@@ -138,7 +138,7 @@ test("ASC-10 ASC-25: cancellation or changed configuration during identity check
     });
     try {
       const running = home.host.homeActionClient().invoke({ ...caller, signal: abort.signal }, connectorRecordActions.read, { connection_id: row.connection_id });
-      const refused = assert.rejects(running); await entered.promise;
+      const refused = assert.rejects(running, change === "cancel" ? { name: "AbortError" } : { code: "connector.request.changed" }); await entered.promise;
       if (change === "cancel") abort.abort(); else withConnectorConnections(home.home, store => store.replaceToken(row.connection_id, "fixture-new-secret"));
       release.resolve(); await refused;
       assert.equal(reads, 0); const result = await read(home.host, row.connection_id);
@@ -190,15 +190,15 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
   const ref = { capability_id: tool.capability_id, provider_id: tool.provider.provider_id };
   await client.invoke(scope, ref, {});
   const success = await status(); assert.equal(success.last_call?.outcome, "succeeded"); assert.equal(calls, 1);
-  await assert.rejects(client.invoke({ ...scope, permissions: ["connectors:management:read"] }, ref, {}));
+  await assert.rejects(client.invoke({ ...scope, permissions: ["connectors:management:read"] }, ref, {}), { code: "actions.forbidden" });
   assert.deepEqual((await status()).last_call, success.last_call); assert.equal(calls, 1);
-  mode = "failed"; await assert.rejects(client.invoke(scope, ref, {}));
+  mode = "failed"; await assert.rejects(client.invoke(scope, ref, {}), { code: "MCP_CALL_FAILED" });
   assert.equal((await status()).last_call?.outcome, "failed"); assert.equal(calls, 2);
-  mode = "unknown"; await assert.rejects(client.invoke(scope, ref, {}));
+  mode = "unknown"; await assert.rejects(client.invoke(scope, ref, {}), { code: "EFFECT_RECONCILE_REQUIRED" });
   assert.equal((await status()).last_call?.outcome, "unknown"); assert.equal(calls, 3, "a lost result is not retried");
   assert.doesNotMatch(JSON.stringify(await status()), /private result/);
   rejectChecks = true;
-  await assert.rejects(client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id }));
+  await assert.rejects(client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id }), { message: /"tools\/list" got no final result/ });
   assert.equal((await status()).connectivity.state, "failed");
   rejectChecks = false;
   await client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id });
@@ -256,7 +256,7 @@ test("ASC-53 PF-A04: a check the service rate limits is remembered with when to 
   const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "slack", displayName: "Work", token: "fixture-status-secret" }));
   t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "120", "content-type": "application/json" } }));
   const before = Date.now();
-  await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }));
+  await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }), { code: "connector.check.rate_limited" });
   const limited = await read(home.host, row.connection_id);
   assert.equal(limited.connectivity.state, "failed");
   assert.equal(limited.connectivity.last_check?.code, "connector.check.rate_limited");
@@ -274,7 +274,7 @@ test("ASC-53: GitHub's and Gmail's health reads report a rate limit and when to 
     const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId, displayName: "Work", token: "fixture-status-secret" }));
     t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "120", "content-type": "application/json" } }));
     const before = Date.now();
-    await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }));
+    await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }), { code: "connector.check.rate_limited" });
     const limited = await read(home.host, row.connection_id);
     assert.equal(limited.connectivity.last_check?.code, "connector.check.rate_limited", serviceId);
     const retryAt = Date.parse(limited.connectivity.retry_at ?? "");
@@ -287,7 +287,7 @@ test("ASC-53: GitHub's and Gmail's health reads report a rate limit and when to 
 test("ASC-53: a service asking to be left alone for a day is looked at again within the hour", async t => {
   const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "slack", displayName: "Work", token: "fixture-status-secret" }));
   t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "86400", "content-type": "application/json" } }));
-  await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }));
+  await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }), { code: "connector.check.rate_limited" });
   const retryAt = Date.parse((await read(home.host, row.connection_id)).connectivity.retry_at ?? "");
   assert.ok(retryAt <= Date.now() + 60 * 60 * 1000 + 5_000, "an outside Retry-After is taken at no more than an hour");
 });

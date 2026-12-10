@@ -36,6 +36,6 @@ test("B112-06 SLIM-05: idempotent CREATE TABLE IF NOT EXISTS recovers renamed Je
     foreign.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   } finally { foreign.close(); }
   const before = readFileSync(file);
-  await assert.rejects(client.invoke(jellyActions.notes, {}));
+  await assert.rejects(client.invoke(jellyActions.notes, {}), { code: "actions.missing" });
   assert.deepEqual(readFileSync(file), before, "foreign-space Jelly library is left byte-identical");
 });

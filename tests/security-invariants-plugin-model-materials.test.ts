@@ -200,7 +200,7 @@ test("W5-01-SHM-03 choices use live metadata with zero requests/decryption and r
       { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: pluginSubjectKey(f.probe.id), capability: capability.service(permission), enabled: false });
   }
   const revokedModel = f.model();
-  assert.throws(() => choices(() => revokedModel.choices()));
+  assert.throws(() => choices(() => revokedModel.choices()), { code: "plugin.grant_denied" });
   await f.platform.runtime.stop(f.install.install_id);
   // BL-411: once stopped, the refusal throws nothing outside every call; `choices` still checks nothing was decrypted or sent.
   assert.equal(choices(() => revokedModel.choices()), undefined);
@@ -213,7 +213,7 @@ test("W5-01-SHM-03 C-09 turning model use off for a plugin ends its model call u
   f.answer(async () => { entered.resolve(); await release.promise; return { text: "late answer" }; });
   let handed = false;
   const pending = f.invoke(async model => { await f.complete(model, {}); handed = true; return "late"; });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { code: "plugin.grant_denied" });
   try {
     await entered.promise;
     await f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
@@ -228,7 +228,7 @@ test("W5-01-SHM-01 cancellation releases Host image sources and SDK intake resou
   f.answer(async () => { entered.resolve(); await release.promise; return { text: "late image answer" }; });
   let handed = false;
   const pending = f.invoke(async model => { await f.complete(model, { images: [{ bytes: png }] }); handed = true; return "late"; }, { signal: controller.signal });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { name: "AbortError" });
   try { await entered.promise; controller.abort(); await rejected; await f.host.close(); await f.assertClean(); }
   finally { release.resolve(); }
   assert.equal(handed, false);

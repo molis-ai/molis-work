@@ -120,7 +120,7 @@ for (const protocol of ["http", "https"]) test(`configured Cognia model runs thr
     hold = true;
     const abort = new AbortController();
     const pending = f.host.actionClient(f.reference).invoke({ actor_id: "network-user", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS, signal: abort.signal }, actions.synthesize, { material_ids: [material.id] });
-    const rejected = assert.rejects(pending);
+    const rejected = assert.rejects(pending, { name: "AbortError" });
     await entered.promise; abort.abort(); await rejected;
     assert.equal(requests, 2); assert.equal((await f.bound.invoke(actions.workspace, {})).drafts.length, 1);
   } finally { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); setDefaultCACertificates(priorCAs); rmSync(certificates, { recursive: true, force: true }); }

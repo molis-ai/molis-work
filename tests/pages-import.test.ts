@@ -83,11 +83,11 @@ test("Pages 导入拒绝无选择、重复选择、未知 key、坏请求标识�
     try {
       const prepared = await preview(store);
       const key = prepared.documents[0].key;
-      for (const selected_keys of [undefined, [], [key, key], ["unknown-document"], [12]]) {
-        await assert.rejects(() => post(store, "/api/pages/import", { files: FILES, selected_keys, request_id: randomUUID() }));
+      for (const [selected_keys, code] of [[undefined, "actions.input_invalid"], [[], "actions.input_invalid"], [[key, key], "actions.input_invalid"], [["unknown-document"], "pages.invalid"], [[12], "actions.input_invalid"]] as const) {
+        await assert.rejects(() => post(store, "/api/pages/import", { files: FILES, selected_keys, request_id: randomUUID() }), { code });
       }
       for (const request_id of [undefined, "", "not-a-uuid"]) {
-        await assert.rejects(() => post(store, "/api/pages/import", { files: FILES, selected_keys: [key], request_id }));
+        await assert.rejects(() => post(store, "/api/pages/import", { files: FILES, selected_keys: [key], request_id }), { code: "actions.input_invalid" });
       }
       assert.equal(store.list().length, 0);
     } finally { store.close(); }
@@ -156,7 +156,7 @@ test("Pages 一批文件中有坏文件时，预览与导入都不写入", async
       for (const pathname of ["/api/pages/import/preview", "/api/pages/import"]) {
         await assert.rejects(() => post(store, pathname, {
           files, selected_keys: [prepared.documents[0].key], request_id: randomUUID(),
-        }));
+        }), { code: "pages.invalid" });
         assert.equal(store.list().length, 0);
       }
     } finally { store.close(); }

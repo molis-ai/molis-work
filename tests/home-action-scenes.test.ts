@@ -69,11 +69,11 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal(policyReads - readsBefore, 1, "BRC-05 shares one live policy directory when offer scenes need it");
     assert.equal((await scenes.usages(caller)).find(usage => usage.scene_id === HOME_DOCK_SCENE_ID)!.availability.available, false);
     await assert.rejects(actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" }), { code: "actions.scene_incompatible" });
-    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] }));
+    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] }), { code: "actions.forbidden" });
     assert.equal(calls, 0, "host policy on a recommended write is checked before model invocation");
     denied = undefined;
     const subjects = [{ kind: "inbox_entry" as const, id: attentionEntryKey(entry) }];
-    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [...subjects, { kind: "feed_item", id: "foreign" }] }));
+    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [...subjects, { kind: "feed_item", id: "foreign" }] }), { code: "actions.subject_incompatible" });
     assert.equal(calls, 0, "validate all subjects before starting any judgment");
     let result = await actions.invoke(homeActions.evaluate, { subjects });
     assert.equal(result.judgments.length, 1);
@@ -301,11 +301,11 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     assert.deepEqual((await actions.invoke(homeActions.events, range)).events.find(event => event.subject.id === subject.id)?.suggested_behavior_ids, [selectedKey]);
     const noWrite = { ...caller, permissions: caller.permissions.filter(permission => permission !== "notes:write") };
     assert.equal((await scenes.usages(noWrite))[0]!.availability.available, false);
-    await assert.rejects(scenes.bind(noWrite, binding));
+    await assert.rejects(scenes.bind(noWrite, binding), { code: "actions.scene_incompatible" });
     assert.deepEqual(((await host.actionClient(reference).invoke(noWrite, homeActions.recommendations, {})) as { judgments: JudgmentRecord[] }).judgments, []);
     const noNotes = { ...caller, permissions: caller.permissions.filter(permission => permission !== "notes:read") };
     assert.deepEqual(((await host.actionClient(reference).invoke(noNotes, homeActions.recommendations, {})) as { judgments: JudgmentRecord[] }).judgments, []);
-    await assert.rejects(host.actionClient(reference).invoke(noNotes, homeActions.evaluate, { subjects: [subject] }));
+    await assert.rejects(host.actionClient(reference).invoke(noNotes, homeActions.evaluate, { subjects: [subject] }), { code: "actions.binding_invalid" });
     assert.equal(calls, 1);
     judgmentEffect = () => project.store.db.prepare("UPDATE fixture_home_judgment_notes SET revision = revision + 1, content = ?").run("插件修改后的原始正文");
     // Decision 70 / D-34: the note changed while the model answered; the judgment is kept as history, not shown as current.
@@ -314,7 +314,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     judgmentEffect = undefined; result = await evaluate();
     assert.deepEqual((await recommendations()).judgments.map(record => record.judgment_id), [result.judgments[0]!.judgment_id]);
     judgmentEffect = () => repository.save({ ...runtime!.get(installId), grants: [] });
-    const count = history().length; await assert.rejects(evaluate()); assert.equal(history().length, count, "revoked original reader prevents judgment publication");
+    const count = history().length; await assert.rejects(evaluate(), { code: "actions.binding_invalid" }); assert.equal(history().length, count, "revoked original reader prevents judgment publication");
     assert.deepEqual((await recommendations()).judgments, []);
     judgmentEffect = undefined; repository.save({ ...runtime.get(installId), grants: ["notes:read", "notes:write"] });
     const duplicate = { ...reader, capability_id: "different.notes.reader" };

@@ -205,7 +205,7 @@ export interface AssistantObjectRef {
 export interface AssistantContextSnapshot {
   source: AssistantSurfaceRef;
   object?: AssistantObjectRef;
-  /** Selected text, bounded; `truncated` says it was cut. */
+  /** The selected text, whole as the page read it (decision 91); `truncated`: the page could read only part of the selection. */
   selection?: { text: string; truncated?: boolean };
   /** The object has edits not yet saved: a selection or excerpt from it is a draft, not the saved version. */
   unsaved?: boolean;
@@ -225,7 +225,7 @@ export interface AssistantLanding {
   position: "cursor" | "selection" | "end" | "object";
   /** The headings above the place, outermost first. */
   heading_path?: string[];
-  /** Bounded text just before and after the place; for `selection`, the text that is selected. */
+  /** Bounded text just before and after the place; for `selection`, the text that is selected, whole (decision 91). */
   before?: string;
   after?: string;
   selected?: string;
@@ -455,7 +455,13 @@ export interface AssistantWorkView {
   /** Original SDK dispatches, separate from delegated Works; read failure is never an empty child list. */
   sdk_subtasks?: { children: import("./agent-host.js").AgentSubagentView[] } | { error: string };
   work: AssistantWork;
+  /** The latest rounds; the Assistant's earlier ones are read a page at a time (`earlier_rounds`), none is dropped. */
   rounds: AssistantRound[];
+  /**
+   * More of the Assistant's own rounds come before the first one here: `GET /api/assistant/works/:work_id/rounds?before=<this>`
+   * reads the page before it (`AssistantRoundsPage`). Absent: these are all of them.
+   */
+  earlier_rounds?: string;
   reviews: AssistantPendingReview[];
   cards: AssistantCard[];
   /** The objects this work started from, used, produced and handed to, as their owners have them now. */
@@ -487,6 +493,13 @@ export interface AssistantWorkView {
    * rounds is live. Absent: not read this time (a round is live, or a plugin runs the work); `[]`: read, and nothing waits.
    */
   queued_inputs?: AgentQueuedInput[];
+}
+
+/** GET /api/assistant/works/:work_id/rounds?before=<run_id>: the page of the Assistant's own rounds before that round, oldest first. */
+export interface AssistantRoundsPage {
+  rounds: AssistantRound[];
+  /** Where the page before this one ends, as in `AssistantWorkView.earlier_rounds`; absent at the work's first round. */
+  earlier_rounds?: string;
 }
 
 /** Structured next-step action attached to an Assistant work or Send failure; replaces locale-fragile string matching on the client. */
@@ -802,6 +815,7 @@ export interface AssistantThreadDraft {
 export interface AssistantThreadContext {
   title: string;
   revision: string;
+  /** The document and its comment thread as the owner reads them, whole: the Host hands them to the round in parts, never cut (decision 91). */
   text: string;
   truncated: boolean;
   message: { message_id: string; body: string; request_id: string };

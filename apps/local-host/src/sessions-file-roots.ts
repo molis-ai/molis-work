@@ -9,6 +9,7 @@ import {
   type SessionDirectoryEntry,
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 function isInsideRoot(realRoot: string, candidate: string): boolean {
   return candidate === realRoot || candidate.startsWith(realRoot + path.sep);
@@ -168,7 +169,7 @@ export function createHostSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.P
           // Vanished concurrently.
         }
       }
-      result.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      result.sort((a, b) => compareCodeUnits(a.name, b.name));
       return result;
     },
     async stat(root: string, relative: string, signal: AbortSignal): Promise<{ size: number; mtime_ms: number } | null> {

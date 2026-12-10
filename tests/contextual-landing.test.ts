@@ -144,6 +144,4 @@ test("SLIM-20-L1 RAC-1956–1959 retain every selected part and the page’s com
   assert.deepEqual(request.landing?.surroundings, surroundings);
   assert.equal(request.landing?.version, text);
   assert.deepEqual([request.recent, request.pinned, request.dismissed, request.previous?.primary], [headings, headings, headings, headings]);
-  const truncated = read(focusBody({ targets: [{ ...targets[0], truncated: true }] })).focus.targets[0];
-  assert.equal(truncated?.truncated, true);
 });

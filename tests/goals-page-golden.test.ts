@@ -601,22 +601,22 @@ test("RAC-2680 the precise owner move retains non-moved tokens and rejects chang
     changed(stable, '"after":"second","untouched":"\\u0041"'),
     changed("function L(key)", "function changedL(key)"),
     changed("function LF(owner, key)", "function changedLF(owner, key)"),
-  ]) assert.throws(() => assertGoalsDictionaryMove(reference, candidate, moved.words, "en"));
+  ]) assert.throws(() => assertGoalsDictionaryMove(reference, candidate, moved.words, "en"), /Full HTML differs outside the fixed dictionary owner move/);
 });
 
 test("RAC-2680 exact dictionary comparison checks assignment boundaries and retains Chinese and script-free fragments byte for byte", () => {
   const zh = '<script>globalThis.MOLIS_WORK_MESSAGES = {};\nglobalThis.MOLIS_WORK_PLUGIN_WORDS = {};</script>';
   assert.doesNotThrow(() => assertGoalsDictionaryMove(zh, zh, moved.words, "zh"));
-  for (const candidate of [
-    zh.replace("MOLIS_WORK_MESSAGES = {}", 'MOLIS_WORK_MESSAGES = {"injected":"English"}'),
-    zh.replace("</script>", "globalThis.MOLIS_WORK_MESSAGES = {};</script>"),
-    zh.replace("MOLIS_WORK_MESSAGES = {}", "MOLIS_WORK_MESSAGES = {} || {}"),
-    zh.replace("PLUGIN_WORDS = {}", 'PLUGIN_WORDS = {"broken":}'),
-    zh.replace("globalThis.MOLIS_WORK_PLUGIN_WORDS", "</script><script>globalThis.MOLIS_WORK_PLUGIN_WORDS"),
-  ]) { assert.notEqual(candidate, zh); assert.throws(() => assertGoalsDictionaryMove(zh, candidate, moved.words, "zh")); }
+  for (const [candidate, expected] of [
+    [zh.replace("MOLIS_WORK_MESSAGES = {}", 'MOLIS_WORK_MESSAGES = {"injected":"English"}'), /Full HTML differs outside the fixed dictionary owner move/],
+    [zh.replace("</script>", "globalThis.MOLIS_WORK_MESSAGES = {};</script>"), { code: "ERR_ASSERTION", message: /exactly one messages assignment/ }],
+    [zh.replace("MOLIS_WORK_MESSAGES = {}", "MOLIS_WORK_MESSAGES = {} || {}"), { code: "ERR_ASSERTION", message: /dictionary must be a complete object assignment/ }],
+    [zh.replace("PLUGIN_WORDS = {}", 'PLUGIN_WORDS = {"broken":}'), SyntaxError],
+    [zh.replace("globalThis.MOLIS_WORK_PLUGIN_WORDS", "</script><script>globalThis.MOLIS_WORK_PLUGIN_WORDS"), { code: "ERR_ASSERTION", message: /the two assignments stay in the same i18n script/ }],
+  ] as const) { assert.notEqual(candidate, zh); assert.throws(() => assertGoalsDictionaryMove(zh, candidate, moved.words, "zh"), expected); }
   const fragment = '<section>Unchanged</section><script type="application/json">{"x":1}</script>';
   assert.doesNotThrow(() => assertGoalsDictionaryMove(fragment, fragment, moved.words, "en"));
-  assert.throws(() => assertGoalsDictionaryMove(fragment, fragment.replace('"x":1', '"x":2'), moved.words, "en"));
+  assert.throws(() => assertGoalsDictionaryMove(fragment, fragment.replace('"x":1', '"x":2'), moved.words, "en"), /Full HTML differs outside the fixed dictionary owner move/);
 });
 
 // Pair the independently recorded B expectations with the exact new owners. Only typographic apostrophes change; the Chinese

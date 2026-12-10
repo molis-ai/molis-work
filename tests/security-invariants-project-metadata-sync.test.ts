@@ -123,7 +123,7 @@ test('PCSYNC-20 rejects foreign scope, extra path or grant fields, unknown forma
   const f=moduleFixture(t),p=f.create('project-a',true),before=f.owner.read(p.project_id);
   for(const invalid of [null,{...value(p.project_id),spaceId:'personal:bob'},{...value(p.project_id),format:2},{...value(p.project_id),database_path:'/etc'},
     {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},value(p.project_id,['pages','goals']),value(p.project_id,['goals','goals']),value('another-project')]){
-    assert.throws(()=>f.owner.apply(p.project_id,invalid));assert.deepEqual(f.owner.read(p.project_id),before);
+    assert.throws(()=>f.owner.apply(p.project_id,invalid),{code:invalid===null?'catalog.sync_project_lifecycle':'catalog.sync_project_invalid'});assert.deepEqual(f.owner.read(p.project_id),before);
   }
   assert.throws(()=>validatePortableProject('personal-root',value('personal-root'),f.options),{code:'catalog.sync_project_scope'});
 });

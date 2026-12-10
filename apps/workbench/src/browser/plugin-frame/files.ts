@@ -2,6 +2,7 @@ import type { UiPageFiles, UiRequest } from "@molis-ai/molis-work-contracts/plat
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameScope, FrameUp } from "./types.js";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export function pageFiles(port: MessagePort, scope: FrameScope, request: UiRequest, copyText: (text: string) => Promise<void>, takeCredential?: TakeInteractionCredential): UiPageFiles<HTMLImageElement | HTMLIFrameElement> {
   const media = new Map<Element, { controller: AbortController; address?: string }>();
@@ -69,7 +70,6 @@ const HREF_ATTRS = new Set(["href", "xlink:href"]);
 const activePrintCleanup = new WeakMap<FrameScope, () => void>();
 
 export const PRINT_DOCUMENT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src 'none'; frame-src 'none'; object-src 'none'; child-src 'none'; base-uri 'none'; form-action 'none'; navigate-to 'none'";
-
 
 function isSafePrintMediaUrl(value: string): boolean {
   return /^(?:data:|blob:)/iu.test(value.trim());

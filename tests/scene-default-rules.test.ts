@@ -132,6 +132,6 @@ test("RAC-487 a malformed default rule is refused with the scene, and nothing is
   assert.deepEqual(inspectActionDeclarations([], [scene("example.ok", rule("example_fine"))]), []);
 
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
-  assert.throws(() => home.host.actionRegistry().registerProvider(registration("50cd2840-b5a9-4aa6-abaa-268755bd3892", [scene("example.bad", bad[0]![1])])));
+  assert.throws(() => home.host.actionRegistry().registerProvider(registration("50cd2840-b5a9-4aa6-abaa-268755bd3892", [scene("example.bad", bad[0]![1])])), { code: "actions.definition_invalid" });
   assert.equal(withFunctionsService(home.home, service => service.getByKey("example_one"), OPTIONS), null);
 });

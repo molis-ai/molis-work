@@ -259,7 +259,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
       if (focus.surroundings?.heading_path.length && !mine) lines.push(`[Location] ${focus.surroundings.heading_path.map(verbatim).join(" › ")}`);
       focus.targets.forEach((target, index) => {
         const role = target.role ? ` (${target.role})` : "";
-        lines.push(`[Selection ${index + 1}${role}] ${mine ? hidden : `${verbatim(target.text)}${target.truncated ? " (truncated)" : ""}`}`);
+        lines.push(`[Selection ${index + 1}${role}] ${mine ? hidden : `${verbatim(target.text)}`}`);
       });
       if (focus.surroundings?.before && !mine) lines.push(`[Before] ${verbatim(focus.surroundings.before)}`);
       if (focus.surroundings?.after && !mine) lines.push(`[After] ${verbatim(focus.surroundings.after)}`);
@@ -286,7 +286,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
       if (focus.surroundings?.heading_path.length && !mine) lines.push(`【位置】${focus.surroundings.heading_path.map(verbatim).join(" › ")}`);
       focus.targets.forEach((target, index) => {
         const role = target.role ? `（${target.role}）` : "";
-        lines.push(`【選択内容 ${index + 1}${role}】${mine ? hidden : `${verbatim(target.text)}${target.truncated ? "（省略）" : ""}`}`);
+        lines.push(`【選択内容 ${index + 1}${role}】${mine ? hidden : `${verbatim(target.text)}`}`);
       });
       if (focus.surroundings?.before && !mine) lines.push(`【直前】${verbatim(focus.surroundings.before)}`);
       if (focus.surroundings?.after && !mine) lines.push(`【直後】${verbatim(focus.surroundings.after)}`);
@@ -313,7 +313,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
       if (focus.surroundings?.heading_path.length && !mine) lines.push(`【所在位置】${focus.surroundings.heading_path.map(verbatim).join(" › ")}`);
       focus.targets.forEach((target, index) => {
         const role = target.role ? `（${target.role}）` : "";
-        lines.push(`【选中内容 ${index + 1}${role}】${mine ? hidden : `${verbatim(target.text)}${target.truncated ? "（已截断）" : ""}`}`);
+        lines.push(`【选中内容 ${index + 1}${role}】${mine ? hidden : `${verbatim(target.text)}`}`);
       });
       if (focus.surroundings?.before && !mine) lines.push(`【前文】${verbatim(focus.surroundings.before)}`);
       if (focus.surroundings?.after && !mine) lines.push(`【后文】${verbatim(focus.surroundings.after)}`);

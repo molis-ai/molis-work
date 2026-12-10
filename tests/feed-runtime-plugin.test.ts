@@ -352,7 +352,7 @@ test("RAC-506 a Runtime Feed registers a source from the platform's vocabulary, 
   const youtube = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "youtube_channel", channel_id: "UCabcdefghijklmnopqrstuv" }) as { registered: boolean };
   assert.equal(youtube.registered, true);
   // An address the platform refuses is refused, and nothing is left behind.
-  await assert.rejects(client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "custom_rss", feed_url: "http://127.0.0.1/feed.xml" }));
+  await assert.rejects(client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "custom_rss", feed_url: "http://127.0.0.1/feed.xml" }), { code: "rss.custom_url_invalid" });
   assert.equal(sources(), before + 2);
 });
 
@@ -1315,7 +1315,7 @@ test("RAC-1029 feed.content.receive is one write: a delivery that fails after th
   const before = [sources(), items()];
   // The item cannot be written (Feed's database refuses it), after the source it would belong to has been.
   f.feedDb.exec("CREATE TRIGGER refuse_item BEFORE INSERT ON feed_items WHEN NEW.title = 'refused' BEGIN SELECT RAISE(ABORT, 'the item is refused'); END");
-  await assert.rejects(f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "refused", title: "refused", body: "b" }));
+  await assert.rejects(f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "refused", title: "refused", body: "b" }), { code: "ERR_SQLITE_ERROR", errcode: 23 });
   assert.deepEqual([sources(), items()], before, "nothing of the failed delivery remains");
   // The same delivery with an item the database takes is one source and one item.
   f.feedDb.exec("DROP TRIGGER refuse_item");

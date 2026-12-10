@@ -99,7 +99,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
     && JSON.parse(String(error.stderr).trim().split('\n').at(-1)!).code === 'actions.scope_mismatch',
    'a fresh CLI attaches to B and cannot install in the real project owned by A');
   const currentB=await stdio(),bProjects=await projects(currentB);assert.ok(bProjects.some(project=>project.project_id===b.project_id));assert.ok(!bProjects.some(project=>project.project_id===a.project_id));
-  await assert.rejects(snapshot(a));await snapshot(b);
+  await assert.rejects(snapshot(a), { code: "ERR_ASSERTION" });await snapshot(b);
   await login('alice');
   assert.equal((await previousInstall()).status, 403, 'returning to the same Home does not renew its retired CLI attachment');
   await assert.rejects(oldGateway.discover(caller),{code:'host.request_refused'},'the old direct client never rereads the renewed A token');
@@ -110,7 +110,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   const offlineA=await stdio();assert.ok((await projects(offlineA)).some(project=>project.project_id===a.project_id));await snapshot(a);
   for(const missing of [[NATIVE_SESSION_FILE],['config/web-control-token'],[NATIVE_SESSION_FILE,'config/web-control-token']]){
    for(const file of missing)unlinkSync(join(home,file));
-   try{await assert.rejects(snapshot(a),assert.AssertionError,'a missing installation credential must not select anonymous business');await assert.rejects(cli(['demo','create','--confirm','--json']));assert.equal(existsSync(join(home,'projects','catalog.db')),false);}
+   try{await assert.rejects(snapshot(a),assert.AssertionError,'a missing installation credential must not select anonymous business');await assert.rejects(cli(['demo','create','--confirm','--json']),{code:1,stderr:/未知命令：demo/});assert.equal(existsSync(join(home,'projects','catalog.db')),false);}
    finally{writeFileSync(join(home,NATIVE_SESSION_FILE),proof,{mode:0o600});writeFileSync(join(home,'config','web-control-token'),rootToken+'\n',{mode:0o600});}
   }
  }finally{

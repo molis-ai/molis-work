@@ -83,7 +83,7 @@ test('PCSYNC-06 disabling cancels a delayed response before applying policy; rev
   const before=f.requests();t.mock.timers.tick(60000);assert.equal(f.requests(),before);
   const b=f.create('bob');await b.sync.setDevice(true);await b.sync.run();b.authority.abort();b.sync.close();
   const revoked=f.requests();t.mock.timers.tick(60000);assert.equal(f.requests(),revoked);
-  await assert.rejects(()=>b.sync.setDevice(true));
+  await assert.rejects(()=>b.sync.setDevice(true), { name: "AbortError" });
 });
 
 test('PCSYNC-OPT-06 local writes coalesce into one opt-in round and cannot wake a disabled device',async t=>{
@@ -454,7 +454,7 @@ test('F-modules-server-20 revoked setDevice does not persist device.json and ret
   const pendingToggle = sync.setDevice(false);
   authority.abort(new Error('revoked'));
   releaseRound();
-  await assert.rejects(pendingToggle);
+  await assert.rejects(pendingToggle, { message: "revoked" });
   const persisted = JSON.parse(readFileSync(join(root, 'sync', 'device.json'), 'utf8')) as { automatic: boolean };
   assert.equal(persisted.automatic, true, 'revoked setDevice must not dirty device.json before draining and re-authenticating');
 

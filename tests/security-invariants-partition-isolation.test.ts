@@ -701,7 +701,7 @@ test("UPP-21 batch 107 taking a plugin out of a partition stops its instance the
   try {
     assert.deepEqual(due.entries().items.filter(entry => entry.install_id === installId).map(entry => entry.partition_id), [b.project_id], "A's due entry went with it, B's stays");
   } finally { due.close(); }
-  await assert.rejects(f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {}));
+  await assert.rejects(f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {}), { code: "actions.plugin_disabled" });
 });
 
 // A Host with no catalog bound (before `configurePersonalPlanning`, after `releaseHomeSide` while closing, or one that never binds it)

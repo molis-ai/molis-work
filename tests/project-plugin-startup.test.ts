@@ -40,7 +40,7 @@ test("background startup shares its instance with later UI execution adapters an
     }
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     assert.equal((await actions.client.discover(caller)).length, 0);
-    await assert.rejects(actions.client.invoke(caller, count, { before: "closed", after: "closed" }));
+    await assert.rejects(actions.client.invoke(caller, count, { before: "closed", after: "closed" }), { code: "actions.missing" });
     const reopened = await ensureProjectPlugins(ports);
     const reopenedDiff = projectPluginPlatform(reopened, DIFF_PLUGIN_ID);
     assert.notEqual(reopenedDiff, firstDiff);

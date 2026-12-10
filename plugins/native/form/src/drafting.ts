@@ -2,6 +2,7 @@ import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/mo
 import type { FormQuestionInput, FormQuestionType, FormRecord } from "./contract.js";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer, questionProblems, questionSetFlaw } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formErrors } from "./error.js";
 import { FORM_DRAFT_QUESTIONS } from "./prompts.js";
 
@@ -33,32 +34,39 @@ const KEPT = 32, LIFETIME_MS = 24 * 60 * 60 * 1000;
 /** The card's footer line: what answering leads to here (the Host draws the card and puts it in the reader's language). */
 const ANSWER_NOTE = "回答后接着生成题目。";
 const TYPES: readonly FormQuestionType[] = ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"];
+/** A question it drafted, in Form's terms. A missing title gets the form's own "question n"; options are for the choice types. */
+const replyDrafted = { type: "object", properties: { title: string, type: { enum: TYPES }, required: bool, options: { type: "array", items: string } }, required: ["type"] };
+/** A question it asks first: a choice question the shared card draws. */
+const replyAsked = { type: "object", properties: { id: string, prompt: string, required: bool, multiple: bool, allow_other: bool,
+  options: { type: "array", items: { type: "object", properties: { label: string, description: string, recommended: bool }, required: ["label"] } } }, required: ["prompt", "options"] };
+/**
+ * What the model hands back, through the Host's structured output (hardcoding-remediation Q7: never text Form parses): "done" with
+ * the questions it drafted, or "needs_input" with why and the questions to ask first.
+ */
+export const FORM_DRAFT_REPLY_SCHEMA = { type: "object", anyOf: [
+  { type: "object", properties: { status: { enum: ["done"] }, questions: { type: "array", items: replyDrafted } }, required: ["status", "questions"] },
+  { type: "object", properties: { status: { enum: ["needs_input"] }, why: string, questions: { type: "array", items: replyAsked } }, required: ["status", "questions"] },
+] };
+interface DraftedRow { title?: string; type: FormQuestionType; required?: boolean; options?: string[] }
+interface AskedRow { id?: string; prompt: string; required?: boolean; multiple?: boolean; allow_other?: boolean; options: Array<{ label: string; description?: string; recommended?: boolean }> }
+type FormDraftReply = { status: "done"; questions: DraftedRow[] } | { status: "needs_input"; why?: string; questions: AskedRow[] };
 interface Asked { form_id: string; project_id: string; prompt: string; why: string; questions: AgentQuestion[]; at: number; earlier: Heard[] }
 type Heard = ReturnType<typeof heard>[number];
 
-/** The model's reply, parsed: a JSON object, possibly inside a code fence. Anything else is no reply. */
-function parsed(text: string): Record<string, unknown> | null {
-  const body = text.trim().replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, "");
-  try { const value = JSON.parse(body); return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null; }
-  catch { return null; }
-}
-
 /**
  * The questions it drafted, in Form's own shape, as many as it wrote (B-F1: no count or length cap). They are paid for, so each one Form
- * can hold is kept as written, and one it cannot is kept as a text question for the person to finish: no type Form knows, or a choice
- * with fewer than two options, becomes text; no title gets the form's own "question n" (the store's). Only a row with nothing in it is left out.
+ * can hold is kept as written, and one it cannot is kept as a text question for the person to finish: a choice with fewer than two
+ * options becomes text; no title gets the form's own "question n" (the store's). Only a row with nothing in it is left out.
  */
-function drafted(value: unknown): FormQuestionInput[] {
-  const rows = Array.isArray(value) ? value.flatMap((row): FormQuestionInput[] => {
-    const item: Record<string, unknown> = typeof row === "string" ? { title: row } : row && typeof row === "object" ? row as Record<string, unknown> : {};
-    const title = typeof item.title === "string" ? item.title.trim() : "", type = TYPES.includes(item.type as FormQuestionType) ? item.type as FormQuestionType : null;
-    const options = Array.isArray(item.options) ? item.options.filter((label): label is string => typeof label === "string" && !!label.trim()).map(label => ({ label: label.trim() })) : [];
+function drafted(rows: readonly DraftedRow[]): FormQuestionInput[] {
+  const questions = rows.flatMap((item): FormQuestionInput[] => {
+    const title = item.title?.trim() ?? "", options = (item.options ?? []).filter(label => label.trim()).map(label => ({ label: label.trim() }));
     if (!title && !options.length) return [];
-    const choices = type === "singleChoice" || type === "multiChoice" || type === "dropdown", choice = choices && options.length >= 2;
-    return [{ type: type && (choice || !choices) ? type : "text", title, required: item.required === true, ...(choice ? { options } : {}) }];
-  }) : [];
-  if (!rows.length) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
-  return rows;
+    const choices = item.type === "singleChoice" || item.type === "multiChoice" || item.type === "dropdown", choice = choices && options.length >= 2;
+    return [{ type: choice || !choices ? item.type : "text", title, required: item.required === true, ...(choice ? { options } : {}) }];
+  });
+  if (!questions.length) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+  return questions;
 }
 
 /** At most `units` UTF-16 units of `text`, in whole characters: the question rules count an option's description in units, not characters. */
@@ -73,19 +81,11 @@ function clipUnits(text: string, units: number): string {
 }
 
 /** What it asks first, as questions the shared card draws: choice questions only, numbered in order, bounded and well formed. */
-function asked(value: unknown): AgentQuestion[] {
-  const rows = Array.isArray(value) ? value.slice(0, 4) : [];
-  const questions: AgentQuestion[] = rows.map((row, index) => {
-    const item = row && typeof row === "object" ? row as Record<string, unknown> : {};
-    const options = Array.isArray(item.options) ? item.options : [];
-    return { index, prompt: typeof item.prompt === "string" ? [...item.prompt.trim()].slice(0, 300).join("") : "", type: "choice", required: item.required !== false,
-      ...(typeof item.id === "string" ? { id: item.id } : {}), multiple: item.multiple === true, allow_other: item.allow_other === true,
-      options: options.map((option, at) => {
-        const one: Record<string, unknown> = option && typeof option === "object" ? option as Record<string, unknown> : { label: option };
-        return { index: at, label: typeof one.label === "string" ? [...one.label.trim()].slice(0, 120).join("") : "",
-          ...(typeof one.description === "string" && one.description.trim() ? { description: clipUnits(one.description.trim(), 300) } : {}), ...(one.recommended === true ? { recommended: true } : {}) };
-      }) };
-  });
+function asked(rows: readonly AskedRow[]): AgentQuestion[] {
+  const questions: AgentQuestion[] = rows.slice(0, 4).map((item, index) => ({ index, prompt: [...item.prompt.trim()].slice(0, 300).join(""), type: "choice",
+    required: item.required !== false, ...(item.id !== undefined ? { id: item.id } : {}), multiple: item.multiple === true, allow_other: item.allow_other === true,
+    options: item.options.map((option, at) => ({ index: at, label: [...option.label.trim()].slice(0, 120).join(""),
+      ...(option.description?.trim() ? { description: clipUnits(option.description.trim(), 300) } : {}), ...(option.recommended === true ? { recommended: true } : {}) })) }));
   if (!questions.length || questions.some(question => !question.prompt || question.options.some(option => !option.label)) || questionSetFlaw(questions)) {
     throw formErrors.invalid("模型想先问几个问题，但问题写得不完整，请把要求写得更具体后重试");
   }
@@ -101,8 +101,11 @@ function heard(questions: readonly AgentQuestion[], answers: ReadonlyArray<{ que
   });
 }
 
+/** One call to the Host's text model for an answer in `output`'s structure: `value` when it fits, the text with `json_invalid` when not. */
+export type FormModelCall = (prompt: InstructedPrompt, request: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> })
+  => Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
 interface FormDraftPorts {
-  completeText(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<string>;
+  complete: FormModelCall;
   now?(): number;
 }
 
@@ -132,23 +135,23 @@ export function createFormDrafting(ports: FormDraftPorts) {
       // The form's own questions stay on this computer: only the request and the answers go to the model.
       const answers = prior ? [...prior.row.earlier, ...heard(prior.row.questions, prior.answers)] : [];
       const data = { request, ...(answers.length ? { answers } : {}) };
-      const raw = await ports.completeText(instructed(FORM_DRAFT_QUESTIONS, fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", ""))), { signal: call.signal, beforeDispatch: call.beforeEffect });
+      const answer = await ports.complete(instructed(FORM_DRAFT_QUESTIONS, fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", ""))),
+        { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, beforeDispatch: call.beforeEffect });
       call.signal?.throwIfAborted();
-      const reply = parsed(raw);
-      if (!reply) {
-        const preserved = raw.trim();
+      if (answer.json_invalid) {
+        const preserved = answer.text.trim();
         if (!preserved) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
-        // Non-interference (P1-07 / plugins-04): keep paid non-JSON model output as an editable draft rather than discarding it.
+        // Non-interference (P1-07 / plugins-04): an answer outside the structure is still paid for, so it is kept whole as an editable draft.
         return { status: "drafted", questions: [{ type: "text", title: preserved, required: false }], raw_reply: preserved };
       }
+      const reply = answer.value as FormDraftReply;
       if (reply.status === "needs_input") {
         // Asked again after an answer: shown like the first time, and what was answered before goes along with the next answer.
         const questions = asked(reply.questions), interaction_id = `draft-${crypto.randomUUID()}`;
-        const why = typeof reply.why === "string" && reply.why.trim() ? reply.why.trim() : "生成前想先确认几件事";
+        const why = reply.why?.trim() || "生成前想先确认几件事";
         kept.set(interaction_id, { form_id: form.id, project_id: form.project_id, prompt: request, why, questions, at: now(), earlier: answers });
         return { status: "needs_input", interaction: { interaction_id, why, questions, note: ANSWER_NOTE } };
       }
-      // Any other status: what it drafted so far is kept.
       return { status: "drafted", questions: drafted(reply.questions) };
     },
   };

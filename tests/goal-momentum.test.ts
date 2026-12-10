@@ -158,7 +158,36 @@ test("dependency cycles and dangling relations remain visible with integrity dia
   assert.equal(view.selected_goal_id, "A");
 });
 
-test("cadence uses the first work event and applied closures without inventing missing history", () => {
+function inZone(t: { after(fn: () => void): void }, zone: string) {
+  const was = process.env.TZ;
+  process.env.TZ = zone;
+  t.after(() => { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; });
+}
+
+for (const scene of [
+  { zone: "America/Los_Angeles", now: "2026-08-31T03:00:00.000Z", today: "2026-08-30", note: "a Los Angeles evening when UTC is already tomorrow" },
+  { zone: "Asia/Shanghai", now: "2026-08-30T23:30:00.000Z", today: "2026-08-31", note: "a Shanghai morning before 08:00 when UTC is still yesterday" },
+]) {
+  test(`cadence counts work on the person's local today: ${scene.note}`, (t) => {
+    inZone(t, scene.zone);
+    const now = new Date(scene.now);
+    const justNow = new Date(now.getTime() - 60_000).toISOString();
+    const view = buildGoalMomentumView(
+      [goal("TODAY", { events: [{ type: "goal.work_event.reported", at: justNow }] })],
+      [],
+      undefined,
+      now,
+    );
+    for (const days of [7, 30] as const) {
+      const buckets = view.cadence[days].buckets;
+      assert.equal(buckets.at(-1)?.date, scene.today, `the ${days}-day window ends on the local today`);
+      assert.equal(buckets.find((bucket) => bucket.date === scene.today)?.started, 1, "work started just now lands on the local today");
+    }
+  });
+}
+
+test("cadence uses the first work event and applied closures without inventing missing history", (t) => {
+  inZone(t, "UTC");
   const view = buildGoalMomentumView(
     [
       goal("STARTED", {

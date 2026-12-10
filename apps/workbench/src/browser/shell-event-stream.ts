@@ -46,9 +46,9 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       }
       if (!leading && followerGap) { gap = true; followerGap = false; }
       if (previousCursor && previousCursor.split(":")[0] !== epoch || frame.kind === "reset") { history.length = 0; gap = true; }
-      if (atRender && (atRender.split(":")[0] !== epoch || frame.seq > Number(atRender.split(":")[1])) && frame.kind === "invalidate") {
-        const { subjects: _subjects, ...hint } = frame;
-        history.push(hint);
+      if (atRender && (atRender.split(":")[0] !== epoch || frame.seq > Number(atRender.split(":")[1])) && (frame.kind === "invalidate" || frame.kind === "home_recent")) {
+        if (frame.kind === "home_recent") history.push(frame);
+        else { const { subjects: _subjects, ...hint } = frame; history.push(hint); }
         if (history.length > 256) { history.shift(); gap = true; }
       }
       last = id;

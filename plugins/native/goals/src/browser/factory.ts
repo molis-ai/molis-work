@@ -283,6 +283,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     documentPane, route, isAbortError,
     showError: (message) => showToast(message, true),
     showStatus: (message) => showToast(message, false),
+    references: host,
     surfaceFor: host.surfaceFor,
     pluginTitle: host.pluginTitle,
     projectReview: host.projectReview,

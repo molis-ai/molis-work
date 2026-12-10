@@ -3,6 +3,8 @@
   "owner": "920e5488-c8d1-41dc-a336-5bcfd3581a69",
   "locale": "en",
   "messages": {
+    "git.cap.writers-removed.title": "Read removed worktrees",
+    "git.cap.writers-removed.description": "Read successful removal receipts for this caller",
     "git.action.stage": "Stage",
     "git.action.unstage": "Unstage",
     "git.branch.checkout": "Switch to it once created",
@@ -543,6 +545,13 @@
         "one": "and {count} more file",
         "other": "and {count} more files"
       }
-    }
+    },
+    "git.cap.writers-remove.title": "Review worktree removal",
+    "git.cap.writers-remove.description": "Remove a worktree after your approval. Uncommitted files are lost; committed branches remain.",
+    "git.permission.review-git-worktree-remove.reason": "Request approval before deleting an independent worktree",
+    "git.review.git-worktree-remove.title": "Remove worktree",
+    "git.review.remove-worktree.action": "Remove worktree",
+    "git.review.remove-worktree.dirty": "This worktree has uncommitted or untracked content, including ignored files. Approval permanently deletes that content. The committed branch remains.",
+    "git.review.remove-worktree.clean": "Delete the worktree directory and retain the committed branch."
   }
 }

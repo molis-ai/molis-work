@@ -68,6 +68,8 @@ export const pluginInstallActions = {
       preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text,
         permissions: { type: "array", items: permissionView },
+        artifact_reads: { type: "array", items: { type: "object", required: ["kind", "artifact_type_id", "schema_version"], properties: {
+          kind: { enum: ["artifact", "process_item"] }, artifact_type_id: text, schema_version: { type: "integer", minimum: 1 } } } },
         jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
         declarations: { type: "array", items: { type: "object", required: ["kind", "subject", "summary"], properties: { kind: text, subject: text, summary: text } } } } } } } } } as ActionDefinition<PluginInstallPreviewInput, PluginInstallPreviewResult>,
   bundled: { capability_id: "plugins.bundled.list", operation: "query", action: { ...metadata, scope: "home",
@@ -197,6 +199,10 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
     } },
     // The person's own, as installing is: a Skill imported here is a package installed here.
     ...imports ? [
+      bindActionHandler(skillImportActions.selectDirectory, async (_input, caller) => {
+        const who = pluginInstallPerson(caller);
+        return imports.selectDirectory(who, () => caller.beforeEffect(), caller.signal);
+      }),
       bindActionHandler(skillImportActions.preview, async (input, caller) => {
         const who = pluginInstallPerson(caller); await caller.beforeEffect();
         return imports.preview(input, who, caller.locale);

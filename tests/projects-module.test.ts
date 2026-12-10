@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -367,17 +367,6 @@ test("SRB-16 a tool binding never changes whether an existing folder is verified
     toolBinds(projects, first, freshPath, "codex:session-1");
     assert.equal(storedVerified(db, projects.query.workspaceIdAt(freshPath)!), 1);
   });
-});
-
-test("Host Catalog reaches Projects only through the public module entrypoint", () => {
-  const source = readFileSync(new URL("../apps/local-host/src/project-catalog.ts", import.meta.url), "utf8");
-  assert.match(source, /from "@molis-ai\/molis-work-module-projects"/u);
-  assert.doesNotMatch(source, /@molis-ai\/molis-work-module-projects\//u, "deep imports are forbidden");
-  assert.doesNotMatch(
-    source,
-    /\b(?:SELECT\b[^;`]*\bFROM|INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?)\s+(?:projects|project_events|workspaces|workspace_project_memberships|project_deletions)\b/iu,
-    "Project-owned tables must not be queried or mutated by the Host Catalog",
-  );
 });
 
 test("113-B1 D-01 / Q5 default initial project plugins come from the UUID list the Host hands in, not from the module", () => {

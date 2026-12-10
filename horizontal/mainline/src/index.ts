@@ -258,7 +258,7 @@ export interface WorkEventSourceAnswer {
  * the caller passes the registrants it found in its own directory, so a registrant it cannot see is not asked.
  */
 export type WorkEventSliceReader = (view: ActionView, window: WorkEventWindow, read: (signal?: AbortSignal) => Promise<WorkEventCollection>,
-  late: () => boolean) => Promise<WorkEventCollection>;
+  late: () => boolean) => Promise<WorkEventCollection | undefined>;
 
 export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, window: WorkEventWindow, sources: readonly ActionView[], slice?: WorkEventSliceReader): Promise<WorkEventSourceAnswer[]> {
   assertWorkEventWindow(window);
@@ -271,6 +271,7 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
       const result = await untilCancelled(caller.signal, signal =>
         slice ? slice(view, window, (override = signal) => read(override), () => signal.aborted) : read(signal));
 
+      if (!result) return { view, source }; // Still pending on a progressive display.
       const ids = new Set<string>();
       for (const event of result.events) {
         if (ids.has(event.event_id) || !view.action.subject_kinds.includes(event.subject.kind)) throw new ActionError("actions.event_invalid", "插件事项身份重复或超出已声明的对象类型");

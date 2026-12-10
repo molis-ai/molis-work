@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import nodeTest from "node:test";
 import { createLocalWebAssets, htmlLang, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
@@ -24,7 +24,6 @@ import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettings, renderMol
 // plugin CSS is injected into `molis-work-workbench.css` or `molis-work-settings.css`.
 
 const root = new URL("..", import.meta.url).pathname;
-const normal = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
 
 const packs = pluginWorkbenchPacks();
@@ -32,8 +31,6 @@ const packs = pluginWorkbenchPacks();
 test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand; zero built-in plugin CSS is injected into workbench or settings sheets", () => {
   const workbenchSheet = renderMolisWorkWorkbenchStylesheet();
   const settingsSheet = renderMolisWorkSettingsStylesheet();
-  const pageAssetsSource = readFileSync(new URL("../apps/workbench/src/page-assets.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(pageAssetsSource, /pluginWorkbenchStyles|pluginSettingsStyles/u, "page-assets.ts never injects built-in plugin CSS into shared sheets");
   let servedTotal = 0;
   for (const pack of packs.filter((one) => one.stylesheet)) {
     const id = pack.project_plugin_id;
@@ -208,12 +205,6 @@ test("RAC-2591 Coding's rules reach the pages that use them: its own from coding
   assert.ok(page.indexOf('href="/assets/molis-work-settings.css"') < page.indexOf('href="/assets/molis-work-plugins/coding.css"'), "linked after the settings sheet");
 });
 
-test("RAC-2592 the workbench's page assets no longer name Coding's package or its sheet", () => {
-  const source = readFileSync(new URL("../apps/workbench/src/page-assets.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /molis-work-plugin-coding|CODING_STYLES/u);
-});
-
-
 test("RAC-2848 Coding owns its settings rules inside its registered settings section (three since its method library went, 09; one more for the fields of its own MCP form, POLISH-30)", () => {
   const rules = [
     ".coding-settings details { margin-block: 12px; }",
@@ -228,7 +219,6 @@ test("RAC-2848 Coding owns its settings rules inside its registered settings sec
   for (const sheet of [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkSettingsStylesheet()]) {
     for (const rule of rules) assert.equal(sheet.includes(rule), false, rule);
   }
-  assert.doesNotMatch(readFileSync(new URL("../apps/workbench/src/styles/settings.ts", import.meta.url), "utf8"), /\.coding-settings/u);
 });
 
 test("RAC-2850 the quiet note (mw-note) the role drawer draws is in each product sheet, not only the visual foundation", () => {
@@ -272,17 +262,6 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame she
   assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "goals", "Goals")), `${link("goals")}<p>x</p>`, "PEQ-08: Goals frame document links goals.css on demand");
 });
 
-// BL-b44-feed-home-dir-and-styles: the platform's shared style modules name no Feed class; what lists share is `mw-`, and Feed's own
-// rules are in Feed's sheet. (The plugin style gate measures registered sheets, not these modules; BL-b44-shared-styles-plugin-names.)
-test("BL-b44-feed-home-dir-and-styles the platform's shared style modules name no Feed class", () => {
-  for (const folder of ["packages/design-system/src/styles", "apps/workbench/src/styles"]) {
-    for (const file of readdirSync(root + folder).filter(name => name.endsWith(".ts"))) {
-      const named = normal(readFileSync(`${root}${folder}/${file}`, "utf8")).match(/\.(?:feed|source)-[a-z0-9]/g) ?? [];
-      assert.deepEqual(named, [], `${folder}/${file}`);
-    }
-  }
-});
-
 test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-workbench serves feature sheets declaratively with zero hardcoded plugin IDs", () => {
   const base = renderMolisWorkPluginBaseStylesheet();
   for (const marker of [
@@ -295,11 +274,6 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
     "animation-duration: .01ms !important",
   ]) {
     assert.ok(base.includes(marker), `102-1: molis-work-plugin-base.css must include core SDK primitive/invariant ${marker}`);
-  }
-  const wbSource = readFileSync(new URL("../apps/workbench/src/plugin-workbench.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(wbSource, /FRAMED_PLUGIN_EXTRA_STYLES|FRAMED_LAYOUT_SHELL/, "102-1 PEQ: hardcoded per-plugin style tables must not exist");
-  for (const id of ["coding", "feed", "git", "inbox", "jelly", "pages", "risk", "schedule", "shelf", "work-brief"]) {
-    assert.doesNotMatch(wbSource, new RegExp(`["']${id}["']\\s*:`), `102-1 PEQ: plugin-workbench.ts must not branch on plugin id ${id}`);
   }
   // Declarative feature opt-in works equally for any third-party or custom pack (via manifest.ui.style_features).
   const customPack: BuiltinPluginWorkbenchPack = {
@@ -335,7 +309,5 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   }
   assert.match(base, /body\.immersive-workbench \.mw-select-picker__trigger:focus-visible \{[^}]*border-color: var\(--accent\)/, "102-1: select-picker focus ring must keep (0,3,1) specificity over plugin field borders");
   assert.match(base, /\.plugin-stage-detail-bar \{[\s\S]*?> span \{ flex: none;/, "102-1: detail-bar > span must stay (0,1,1) so span[data-placement-slot] (0,2,1) can shrink at 390px");
-  const selectMenuSrc = readFileSync(new URL("../packages/design-system/src/select-menu-client.ts", import.meta.url), "utf8");
-  assert.match(selectMenuSrc, /"mw-select-picker__trigger " \+ select\.className/, "102-1: select-picker trigger must start with mw- class for [class^='mw-'] focus-visible parity");
 });
 

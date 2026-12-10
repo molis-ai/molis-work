@@ -7,7 +7,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { checkedReference } from "./plugin-action-query.js";
 import { activeLocale } from "./web-locale.js";
 import { pluginActionView } from "./plugin-action-provider.js";
-import { routedPluginCaller } from "./plugin-callers.js";
+import { artifactReadCallers, routedPluginCaller } from "./plugin-callers.js";
 
 /** Dynamic discovery never borrows the user's permissions or widens the plugin audience. */
 export function pluginActionDependencies(context: PluginStartContext, manifest: PluginManifest,
@@ -32,7 +32,7 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
       audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants, plugin_install_id: context.install_id, locale: activeLocale() ?? undefined,
       // The plugins the call it is made in passes through are asked too (C-11, 统筹 12-05 security review): a dependency does not lend this
       // plugin's holding, or what the person left on for it, to the plugin that called it.
-      ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id),
+      ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id), ...artifactReadCallers(scope!.caller, options.pluginCaller),
       host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id),
       signal: scope!.signal && control?.signal ? AbortSignal.any([scope!.signal, control.signal]) : control?.signal ?? scope!.signal,
       query_only: pluginInvocationReadOnly(scope) || control?.query_only,

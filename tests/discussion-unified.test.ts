@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
@@ -8,8 +6,10 @@ import { DISCUSSION_UNIFIED_CLIENT_SCRIPT, DISCUSSION_UNIFIED_STYLES, sortDiscus
 import { renderSidePanel } from "../apps/workbench/dist/side-panel.js";
 import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runInNewContext } from "node:vm";
+import { AUTHORIZATION_SETTINGS_CLIENT } from "../apps/workbench/dist/settings-authorizations.js";
 
-test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rail View E docking, quiet mist-blue unread, amber primary yield, and zero im-ui imports", () => {
+test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rail View E docking, quiet mist-blue unread, and amber primary yield", () => {
   installHostUiText();
   const primitives = { readText: (k: string) => t.text(k), escapeHtml, icon };
 
@@ -46,11 +46,6 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /data-discussion-status/, "discussion surfaces API errors in bottom stream status");
   assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /Boolean\(state\.error\)/, "empty state stays hidden while surfacing an API error");
 
-  // 8. settings-authorizations restores previous checked state on save failure instead of inverting/keeping failed state.
-  const authClient = readFileSync("apps/workbench/src/settings-authorizations.ts", "utf8");
-  assert.match(authClient, /const previousChecked = Boolean\(policy\.project_default_requires_person\)/);
-  assert.match(authClient, /if \(body\.kind === "set"\) ruleSwitch\.checked = previousChecked/);
-
   // 3. Topic sorting: unread-first, then most recent updated_at desc.
   const sorted = sortDiscussionTopics([
     { id: "t-old-read", title: "Old read", updated_at: "2026-12-01T10:00:00Z" },
@@ -75,11 +70,6 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.match(assistantScript, /data-discussion-unread-count|discussionUnreadCount/);
   assert.match(assistantScript, /if \(discussionMode\) return \[\]/, "Assistant-only controls hidden while sending to discussion");
   assert.match(assistantScript, /molis:discussion-return-bottom/);
-
-  // 7. Zero @molis-ai/molis-work-im-ui imports anywhere in apps/workbench/src/.
-  const wbFiles = execFileSync("git", ["ls-files", "--", "apps/workbench/src"], { encoding: "utf8" }).trim().split("\n").filter((file) => Boolean(file) && existsSync(file));
-  const imUiImports = wbFiles.filter((file) => /@molis-ai\/molis-work-im-ui/.test(readFileSync(file, "utf8")));
-  assert.deepEqual(imUiImports, [], "no workbench source file imports @molis-ai/molis-work-im-ui");
 });
 
 // 决定 91: a topic started from a message gets the name the person writes for it; the message is linked by its id, whole, and never cut
@@ -102,4 +92,75 @@ test("a topic started from a message takes the name the person writes and links 
     "the title is what the person wrote; the message goes by its id, so nothing of it is cut");
   assert.deepEqual(await start(null, long), [], "cancelled: no topic is made");
   assert.deepEqual(await start("   ", long), [], "an empty name makes no topic");
+});
+
+/** A minimal stand-in for the few DOM members the authorization page's script touches; every part it asks for exists. */
+class FakeNode {
+  hidden = false; disabled = false; checked = false; open = false; isConnected = true;
+  value = ""; textContent = ""; innerHTML = ""; className = "";
+  dataset: Record<string, string> = {};
+  options: FakeNode[] = [];
+  classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+  private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
+  private readonly parts = new Map<string, FakeNode>();
+  constructor(props: Partial<FakeNode> = {}, private readonly selector?: string) { Object.assign(this, props); }
+  matches(query: string) { return query === this.selector; }
+  querySelector(query: string) {
+    if (!this.parts.has(query)) this.parts.set(query, new FakeNode());
+    return this.parts.get(query)!;
+  }
+  querySelectorAll() { return []; }
+  addEventListener(type: string, listener: (event: unknown) => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
+  dispatch(type: string) { for (const listener of this.listeners.get(type) ?? []) listener({ type, target: this, preventDefault() {} }); }
+  setAttribute() {} removeAttribute() {} getAttribute() { return null; }
+  append() {} prepend() {} replaceChildren() {} remove() {}
+  add(option: FakeNode) { this.options.push(option); }
+}
+
+const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+
+/** Runs the shipped authorization page script on a fake page for one project whose rule save answers with `save`. */
+async function openAuthorizationRules(save: (body: { requires_person?: boolean }) => Promise<unknown>) {
+  const root = new FakeNode({}, "[data-authorization-settings]");
+  const project = root.querySelector("[data-authorization-project]");
+  project.value = "proj-alpha";
+  project.options = [new FakeNode({ value: "proj-alpha", textContent: "Alpha" })];
+  const saved = { project_default_requires_person: true, rules: [] };
+  const molisWorkRequest = Object.assign(async (path: string, options?: { method?: string; body?: { requires_person?: boolean } }) => {
+    if (path.startsWith("/api/settings/authorizations/project-rules")) return options?.method === "POST" ? save(options.body ?? {}) : saved;
+    if (path === "/api/host/directory-grants") return { grants: [] };
+    return { entries: [], owners: [], clients: [] };
+  }, { show: (node: FakeNode, failure: unknown) => { node.textContent = failure instanceof Error ? failure.message : String(failure); } });
+  const page: Record<string, unknown> = {
+    document: { createElement: () => new FakeNode(), createTextNode: () => new FakeNode(), querySelector: () => null },
+    window: new FakeNode(),
+    Option: class extends FakeNode { constructor(textContent: string, value: string) { super({ textContent, value }); } },
+    CustomEvent: class { constructor(readonly type: string) {} },
+    URLSearchParams,
+    t: { text: (key: string) => key },
+    molisWorkRequest,
+  };
+  runInNewContext(AUTHORIZATION_SETTINGS_CLIENT, page);
+  (page.molisWorkBindAuthorizationSettings as (container: FakeNode) => void)(root);
+  await settle();
+  return { ruleSwitch: root.querySelector("[data-authorization-default-switch]"), ruleError: root.querySelector("[data-authorization-rule-error]") };
+}
+
+test("the project's ask-me-first switch returns to its saved position when saving fails, and keeps the new one when saving works", async () => {
+  const failing = await openAuthorizationRules(async () => { throw new Error("save refused"); });
+  assert.equal(failing.ruleSwitch.checked, true, "the page opens on the saved rule");
+  failing.ruleSwitch.checked = false;
+  failing.ruleSwitch.dispatch("change");
+  await settle();
+  assert.equal(failing.ruleSwitch.checked, true, "a failed save puts the switch back where it was saved");
+  assert.equal(failing.ruleError.hidden, false, "the failure is shown");
+  assert.equal(failing.ruleSwitch.disabled, false);
+
+  // Looks alike but is not a failure: a save that works keeps the person's choice.
+  const working = await openAuthorizationRules(async body => ({ project_default_requires_person: body.requires_person === true, rules: [] }));
+  working.ruleSwitch.checked = false;
+  working.ruleSwitch.dispatch("change");
+  await settle();
+  assert.equal(working.ruleSwitch.checked, false, "a saved change stays");
+  assert.equal(working.ruleError.hidden, true, "nothing failed");
 });

@@ -35,10 +35,11 @@ test("S-07 RAC-105-A-09: shipped stdio shares the resident Home for context tool
   await contextTool(client, "context_unbind", {});
   const workspace = await mkdtemp(join(tmpdir(), "home-context-rejection-workspace-"));
   t.after(() => rm(workspace, { recursive: true, force: true }));
-  const rejection = await homeContextStdio(t, { ...resident, workContext: "fresh-rejection-session", sessionTitle: "已有项目", workspace });
+  // A fresh Session is offered the project this Runtime's other Session was last confirmed to (the panel's switch to the second one).
+  const rejection = await homeContextStdio(t, { ...resident, workContext: "fresh-rejection-session", workspace });
   const suggestions = await contextTool<{ suggested_projects: Array<{ project_id: string }> }>(rejection, "context_resolve");
-  assert.ok(suggestions.suggested_projects.some(project => project.project_id === projects.one.project_id));
-  assert.equal((await contextTool<{ changed: boolean }>(rejection, "context_reject_suggestion", { project_id: projects.one.project_id })).changed, true);
+  assert.ok(suggestions.suggested_projects.some(project => project.project_id === projects.two.project_id));
+  assert.equal((await contextTool<{ changed: boolean }>(rejection, "context_reject_suggestion", { project_id: projects.two.project_id })).changed, true);
   await rejection.close();
   const input = { display_name: "真正由常驻服务创建", idempotency_key: "create-from-real-stdio" };
   const created = await contextTool<Resolution>(client, "context_create_and_bind", input);

@@ -1,3 +1,4 @@
+import { homeEventWindow, type HomeEventView } from "./home-event-actions.js";
 import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -6,7 +7,7 @@ import { projectOrNull } from "./catalog-lookup.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { lookingForArea } from "./web-view.js";
 import { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "@molis-ai/molis-work-app-workbench";
-import { ActionError, isResumeSummaryAction, type ActionDefinition, type ResumeSummary, type ResumeSummaryInput, type WorkEventView, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isResumeSummaryAction, type ActionDefinition, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeActions } from "./home-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -35,7 +36,6 @@ interface ProjectArrivalHttpPorts {
 const READ_TIMEOUT_MS = 8_000;
 /** Looking from project to project and back asks the same questions; one answer is good for a few seconds. */
 const BRIEF_TTL_MS = 5_000;
-const EVENT_WINDOW = { before_days: 14, after_days: 7 } as const;
 /** Reading a project opens it, which is not free: however quickly the person moves down the list, only this many are read at once. */
 const MAX_CONCURRENT_READS = 2;
 
@@ -67,15 +67,10 @@ async function settle<T>(read: Promise<T>): Promise<{ ok: true; value: T } | { o
   }
 }
 
-function eventWindow(now: Date): WorkEventWindow {
-  const day = 24 * 60 * 60 * 1000;
-  return { from: new Date(now.getTime() - EVENT_WINDOW.before_days * day).toISOString(), to: new Date(now.getTime() + EVENT_WINDOW.after_days * day).toISOString(), now: now.toISOString() };
-}
-
-function briefEvent(event: WorkEventView): BriefEvent {
+function briefEvent(event: HomeEventView): BriefEvent {
   const open = event.open;
   return {
-    event_id: event.event_id, title: event.title, summary: event.summary, occurred_at: event.occurred_at, placement: event.placement, needs_attention: event.needs_attention,
+    event_id: event.event_id, recent: event.recent, title: event.title, summary: event.summary, occurred_at: event.occurred_at, placement: event.placement, needs_attention: event.needs_attention,
     open: open ? { surface: open.surface, id: open.kind === "surface" ? null : open.id, title: open.title } : null,
     source_title: event.origin.title,
   };
@@ -149,7 +144,7 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     };
     const [resume, events, guidance] = await Promise.all([
       personal ? Promise.resolve({ ok: true as const, value: { items: [] as BriefProgressItem[], detail: null } }) : settle(readResume()),
-      settle(actions.invoke(homeActions.events, eventWindow(now))),
+      settle(actions.invoke(homeActions.events, homeEventWindow(now))),
       // The introduction the person accepted at creation is kept here; a project made another way may carry long-term notes instead.
       remembered?.description || personal ? Promise.resolve({ ok: false as const }) : settle(actions.invoke(pinnedProjectGuidanceRead, {})),
     ]);

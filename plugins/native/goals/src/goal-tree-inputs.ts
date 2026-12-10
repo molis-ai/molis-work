@@ -4,106 +4,11 @@ import type { GoalTreeProposalItemRecord } from "./contract/governance-collabora
 
 const GOAL_RELATION_TYPES = new Set<GoalRelationRecord["type"]>(goalRelationTypes);
 
-/** Parse existing Proposal payloads and compose the owner's input validation. */
-type NormalizedProposedRelation = Record<string, unknown> & {
-  from_goal_id: string;
-  to_goal_id: string;
-  type: string;
-  reason: string;
-};
-
+/** Reads a proposal item's payload in its one current shape and composes the owner's input validation. */
 export class GoalTreeInputReader {
-  normalizeProposedRelations(
-    relations: Array<Record<string, unknown>>,
-    allowNewGoalDefault = false,
-  ): NormalizedProposedRelation[] {
-    const validBases = new Set([
-      "contract_output",
-      "code_reference",
-      "test_dependency",
-      "business_sequence",
-      "impact_conflict",
-      "risk_policy",
-    ]);
-    return relations.map((relation) => {
-      const type = String(relation.type ?? "").trim();
-      const normalized: NormalizedProposedRelation = {
-        ...relation,
-        from_goal_id: String(
-          relation.from_goal_id ?? (allowNewGoalDefault ? "$new_goal" : ""),
-        ).trim(),
-        to_goal_id: String(relation.to_goal_id ?? "").trim(),
-        type,
-        reason: String(relation.reason ?? "").trim(),
-      };
-      if (type !== "depends_on") return normalized;
-
-      const action = String(relation.action ?? "add");
-      const basis = String(relation.basis ?? "");
-      const evidenceRefs = Array.isArray(relation.evidence_refs)
-        ? relation.evidence_refs.map(String).map((value) => value.trim()).filter(Boolean)
-        : [];
-      const impactIfRejected = String(relation.impact_if_rejected ?? "").trim();
-      const directionReason = String(relation.direction_reason ?? "").trim();
-      const confidence = relation.confidence;
-      if (
-        !normalized.from_goal_id ||
-        !normalized.to_goal_id ||
-        !normalized.reason ||
-        !impactIfRejected ||
-        !directionReason
-      ) {
-        throw treeErrors["goals.dependency_proposal.field_missing"]("Dependency Proposal 必须说明起点、前置 Goal、原因、拒绝影响和方向依据");
-      }
-      if (action !== "add" && action !== "deactivate") {
-        throw treeErrors["goals.dependency_proposal.action_invalid"]("依赖调整 action 必须是 add 或 deactivate");
-      }
-      if (!validBases.has(basis)) {
-        throw treeErrors["goals.dependency_proposal.basis_invalid"]("Dependency Proposal 的 basis 不在允许范围内");
-      }
-      if (evidenceRefs.length === 0) {
-        throw treeErrors["goals.dependency_proposal.evidence_required"]("Dependency Proposal 至少需要一个可查找的代码、文档、测试或 Contract 引用");
-      }
-      if (typeof confidence !== "number" || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
-        throw treeErrors["goals.dependency_proposal.confidence_invalid"]("Dependency Proposal 的 confidence 必须是 0 到 1 之间的数字");
-      }
-      return {
-        ...normalized,
-        action,
-        basis,
-        evidence_refs: evidenceRefs,
-        impact_if_rejected: impactIfRejected,
-        confidence,
-        direction_reason: directionReason,
-      };
-    });
-  }
-
   constructor(private readonly ports: {
     commands: Pick<GoalsCommandApi, "validateGoalInput">;
   }) {}
-
-  goalTreeCandidatePromotionRelations(
-    payload: Record<string, unknown>,
-    goalId: string,
-  ): Record<string, unknown>[] {
-    if (payload.proposed_relations == null) return [];
-    if (!Array.isArray(payload.proposed_relations)) {
-      throw treeErrors["goals.goal_tree_proposal.candidate_relations_invalid"]("Candidate proposed_relations 必须是关系列表");
-    }
-    return payload.proposed_relations.map((value) => {
-      const relation = this.goalTreePayloadRecord(value, "Candidate 关系");
-      return {
-        ...relation,
-        from_goal_id: String(relation.from_goal_id ?? "$new_goal").trim() === "$new_goal"
-          ? goalId
-          : String(relation.from_goal_id ?? "").trim(),
-        to_goal_id: String(relation.to_goal_id ?? "").trim() === "$new_goal"
-          ? goalId
-          : String(relation.to_goal_id ?? "").trim(),
-      };
-    });
-  }
 
   goalTreePayloadRecord(value: unknown, label: string): Record<string, unknown> {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -122,7 +27,7 @@ export class GoalTreeInputReader {
     item: Pick<GoalTreeProposalItemRecord, "kind" | "payload">,
   ): CreateGoalInput {
     const payload = this.goalTreePayloadRecord(item.payload, "Goal Tree 条目 payload");
-    const raw = this.goalTreePayloadRecord(payload.goal ?? payload.proposed_goal ?? payload, "Goal Contract");
+    const raw = payload;
     const definitionState = raw.definition_state == null ? undefined : String(raw.definition_state);
     const decompositionState = raw.decomposition_state == null ? undefined : String(raw.decomposition_state);
     if (definitionState != null && definitionState !== "draft" && definitionState !== "accepted") {
@@ -185,14 +90,8 @@ export class GoalTreeInputReader {
   }
 
   goalTreeRelationEntries(item: GoalTreeProposalItemRecord): Record<string, unknown>[] {
-    const payload = this.goalTreePayloadRecord(item.payload, "关系条目 payload");
-    // A stored relation item may carry several relations; new items carry one (repository-anti-corruption 例外清单).
-    const source = payload.relations ?? payload.relation ?? payload;
-    const values = Array.isArray(source) ? source : [source];
-    if (values.length === 0) {
-      throw treeErrors["goals.goal_tree_proposal.relations_required"]("关系条目至少需要一条关系");
-    }
-    return values.map((value) => this.goalTreePayloadRecord(value, "关系"));
+    // One relation per item: its payload is the relation.
+    return [this.goalTreePayloadRecord(item.payload, "关系条目 payload")];
   }
 
   normalizeGoalTreeRelation(

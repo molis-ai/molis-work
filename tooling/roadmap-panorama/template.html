@@ -372,7 +372,8 @@ const ITEM_TONE={'已合入':'done','无需处理':'skip','已认领':'doing','�
 const trackFam=t=>/^C/.test(t)?'C':t;
 const TRACK_NAMES={A:'助理与输入',B:'Coding',C:'合同、运行时与服务',C1:'合同与 SDK',C2:'AI 运行时',C3:'平台新服务',D:'外观与语言',E:'插件',F:'场景引导与发布',G:'服务端'};
 const tracksOf=b=>[...new Set(b.items.flatMap(i=>i.mainTracks||[]))].filter(t=>TRACK_NAMES[t]);
-const claimable=i=>i.s==='待认领'||i.s==='放弃';
+// 部分合入的交付余下部分仍可领；整项完成才算解开下游。
+const claimable=i=>i.s==='待认领'||i.s==='部分合入';
 const waitingExternal=i=>i.externalPrereqs?.some(r=>r.status!=='已合入' && r.status!=='已交接');
 const ACTIVE=new Set(['已认领','定样中','实施中','待评审']);
 const KIND={m:'可先开发，合入要等它',p:'只挡其中一部分',c:'核出缺口才等'};
@@ -566,7 +567,7 @@ function renderDetail(id){
     const sub=[];if(i.who&&i.who!=='—')sub.push(claimTag(i));if(free&&/doing|pause|open/.test(tone))sub.push(freeWord(i));(i.prs||[]).forEach(p=>sub.push('#'+p));
     if(sub.length)tt.append(el('span','it-s',sub.join(' · ')));
     su.append(el('i','mark '+tone),tt);
-    if(tone!=='wait'||i.s==='待核实'||i.dependencyReview||waitingExternal(i))su.append(el('span','it-w '+tone,tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone)));
+    if(tone!=='wait'||i.s==='待核实'||i.s==='部分合入'||i.dependencyReview||waitingExternal(i))su.append(el('span','it-w '+tone,tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone)));
     su.append(el('i','it-c'));
     const body=el('div','it-b');body.append(...itemBody(i,free));
     d.append(su,body);its.append(d)});
@@ -682,8 +683,8 @@ function trackText(i){
 function whoNote(i){const m=i.who&&i.who.match(/[（(]([^）)]*)/);return m?m[1].replace(/本机[，,、]?/,''):''}
 function freeWord(i){return {'定样设计':'只做定样','只读核查':'只读核查','验收运维':'验收运维','文档治理':'文档治理'}[i.kind]||i.draftWord||'非实现工作'}
 function itemStatus(b,i,tone){
-  if(tone==='wait'&&waitingExternal(i))return i.externalPrereqs.some(r=>r.status==='待核实')?'核对外部前置':'等外部前置';
-  return i.s==='待核实'?'进展待核实':i.dependencyReview&&tone==='wait'?'核对前置':tone==='open'&&b.partialItems.has(i)?'部分可领':toneText[tone];
+  const text=tone==='wait'&&waitingExternal(i)?(i.externalPrereqs.some(r=>r.status==='待核实')?'核对外部前置':'等外部前置'):i.s==='待核实'?'进展待核实':i.dependencyReview&&tone==='wait'?'核对前置':tone==='open'&&b.partialItems.has(i)?'部分可领':toneText[tone];
+  return i.s==='部分合入'?'部分合入 · '+text:text;
 }
 function statusLine(b,i,tone,free){
   const s=el('div',`mi-s ${tone}`);s.append(tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone));

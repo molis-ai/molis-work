@@ -125,6 +125,7 @@ export interface PrologueStartInput {
   };
   compaction?: { prompt: string; above_tokens: number }; ending_review?: { prompt: string };
   task: string;
+  task_material_id?: string;
   /** Memories the Host chose for this run; the runtime re-reads each and injects it as data. */
   memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory;
   text_materials?: readonly AgentTextMaterial[];
@@ -200,6 +201,8 @@ export interface PrologueRuntimePort {
   listenModelRequests?(listen: (request: import("@prologue/sdk").ModelRequestObserved, lineage: () => readonly string[]) => void): () => void;
   readWriteChecks?(sessionId: string, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
   readCommandOutput?(sessionId: string, ref: AgentCommandOutputRef): Promise<AgentCommandOutput>;
+  /** The Host's original gateway refusals and SDK approval decisions, addressed by this run and its call ids. */
+  readToolFailureReasons?(run: AgentRunRef): Promise<Record<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["failure_reason"] | null>>;
   sessions: {
     lifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
     create(input: AgentCreateSessionRequest, execution?: AgentStartExecution): Promise<{ ref: { id: string } }>;

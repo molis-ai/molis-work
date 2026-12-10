@@ -23,6 +23,22 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
 
+test("web material source URLs survive round storage independently of localized or misleading text", async () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); } }, "web-user");
+  const work = store.create({ actor_id: "web-user", title: "Web materials", scope: { kind: "personal" }, origin: null });
+  const source = "https://example.test/日本語?part=2";
+  const materials = service.materialAccess.checkSend([
+    { material_id: "web-en", kind: "text", title: "English", explicit: true, text: "Source: https://other.test/\nWhole page", source_url: source },
+    { material_id: "plain", kind: "text", title: "Plain text", explicit: true, text: "来源：https://spoof.test/\nOrdinary material" },
+  ]);
+  store.addRound(work.work_id, { run_id: "web", text: "Read", materials, context: null, started_at: new Date().toISOString() });
+  assert.equal((await service.materialAccess.material(work.work_id, "web-en")).url, source);
+  assert.equal((await service.materialAccess.material(work.work_id, "plain")).url, undefined);
+  assert.throws(() => service.materialAccess.checkSend([{ material_id: "bad", kind: "text", title: "Bad", explicit: true, text: "Page", source_url: "javascript:alert(1)" }]), { code: "assistant.invalid" });
+  store.close();
+});
+
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error(`Expected ${what} not reached`);

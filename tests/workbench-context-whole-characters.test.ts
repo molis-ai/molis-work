@@ -187,20 +187,18 @@ for (const label of ["存到项目资料", "Save to project knowledge"]) {
   }
 }
 
-for (const { name, second, expected } of CARDS) {
-  test(`RAC-2172 a card carries the passage whole; the Assistant brings its beginning past one material's text, on a whole character, and says so: ${name}`, async t => {
+for (const { name, second } of CARDS) {
+  test(`RAC-2172 a card carries the entire passage into the Assistant: ${name}`, async t => {
     const bodies = await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards([FIRST, second]);
     assert.equal(bodies.length, 1, "one card is asked for");
     const asked = materialOf(bodies[0]!);
     assert.equal(asked.text, FIRST + "\n\n" + second, "the page cuts nothing: the passage goes whole");
-    // The Host takes the card (an over-long passage is not refused, the whole card is not swallowed) and keeps its beginning.
     const { card } = await (await assistantHost(t))(bodies[0]!) as PlacedCard;
     assert.equal(card.materials?.length, 1, "the card is placed with its passage");
     const held = card.materials![0]!;
-    assert.equal(held.text, FIRST + "\n\n" + expected);
+    assert.equal(held.text, asked.text);
     assert.equal(lone(held.text), false, "no half of a character is left");
-    assert.ok(held.text.length <= ONE, `one material's text is at most ${ONE} units`);
-    assert.ok(held.title !== asked.title && held.title.includes(asked.title), "its title says only the beginning came along");
+    assert.equal(held.title, asked.title);
   });
 }
 
@@ -455,7 +453,7 @@ for (const { name, title } of TITLES) {
   });
 }
 
-test("BL-976 the Assistant's page messages cut each title and the passage on a whole character", async () => {
+test("BL-976 page materials keep their complete titles and passages", async () => {
   const strip = assistantStrip();
   const long = "题".repeat(199) + PAIR + "题";
   await strip.open({ source: { surface: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "页".repeat(79) + PAIR }, object: { kind: "pages_document", id: "doc-1", title: long },
@@ -465,7 +463,8 @@ test("BL-976 the Assistant's page messages cut each title and the passage on a w
       if (typeof value === "string") assert.equal(lone(value), false, `no half of a character in ${JSON.stringify(value.slice(-4))}`);
     }
   }
-  assert.equal((strip.files[0] as { text: string }).text, "字".repeat(ONE - 1), `the passage is cut before the pair at unit ${ONE}`);
+  assert.equal((strip.files[0] as { text: string }).text, "字".repeat(ONE - 1) + PAIR);
+  assert.equal((strip.files[0] as { title: string }).title, long);
 });
 
 // U-LIM: a card brings at most one Send's materials, each with words in it; past that the Host says so and places nothing.
@@ -522,29 +521,17 @@ test("U-LIM the composer says which of one Send's limits a file is past: how man
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "shot.png", { type: "" }))).state, "attached");
   const full: string[] = [];
   for (let left = limits.round_text_chars; left > 0; left -= limits.material_text_chars) full.push((await upload.upload(text(`${left}.txt`, Math.min(left, limits.material_text_chars)), full.map(ref => ({ ref })))).ref!);
-  assert.deepEqual(await upload.upload(text("over.txt", 1), full.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });
+  assert.equal((await upload.upload(text("over.txt", 1), full.map(ref => ({ ref })))).state, "attached");
 });
 
-test("U-LIM a text file read only in part brings its beginning and its title says so; a document past the Send's room is let go on the Host", async () => {
-  const limits = CONVERSATION_ATTACHMENT_LIMITS;
-  const { upload, asked } = composerUpload(path => { assert.equal(path, "/attachments"); throw Object.assign(new Error("材料正文合计过长"), { code: "assistant.limit" }); });
-  // Past four bytes a character, only the beginning is read: the `more` branch, even when that beginning is within one material's text.
-  const big = new File(["a".repeat(limits.material_text_chars * 4 + 1)], "big.txt", { type: "text/plain" });
-  const done = await upload.upload(big);
+test("a file on the composer retains the full filename, Unicode and final paragraph", async () => {
+  const { upload } = composerUpload(() => { throw new Error("plain text is read by the composer"); });
+  const text = "a".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars * 4) + "🟢\n\n尾段";
+  const name = "题".repeat(202) + ".txt";
+  const done = await upload.upload(new File([text], name, { type: "text/plain" }));
   assert.equal(done.state, "attached");
-  const material = upload.material(done.ref!)!;
-  assert.equal(material.text.length, limits.material_text_chars);
-  assert.equal(material.title, pageText("zh")("workbench.brought-text.beginning-only", { title: "big.txt" }));
-  // The rule itself, as the island joins it in: a beginning given as only a beginning is marked even when it is short.
-  const rule = ISLAND.indexOf("bringText = "), ruleEnd = ISLAND.indexOf(";\n  const readBase64", rule);
-  assert.ok(rule > 0 && ruleEnd > rule, "the composer still joins in the brought-text rule");
-  const bringText = new Function("globalThis", `return ${ISLAND.slice(rule + "bringText = ".length, ruleEnd)};`)({ t: { text: pageText("zh") } }) as (title: string, text: string, max: number, more?: boolean) => { title: string; text: string };
-  assert.deepEqual(bringText("a.txt", "短", 100, true), { title: pageText("zh")("workbench.brought-text.beginning-only", { title: "a.txt" }), text: "短" });
-  assert.deepEqual(bringText("a.txt", "短", 100, false), { title: "a.txt", text: "短" });
-  // A PDF goes to the Host with the room left; the Host's refusal reads as the page's own over-total reason.
-  const pdf = await upload.upload(new File(["%PDF-1.4"], "brief.pdf", { type: "application/pdf" }), [{ ref: done.ref }]);
-  assert.equal(asked.at(-1)!.body.room, limits.round_text_chars - limits.material_text_chars);
-  assert.deepEqual(pdf, { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });
+  assert.equal(upload.material(done.ref!)!.text, text);
+  assert.equal(upload.material(done.ref!)!.title, name);
 });
 
 // 决定 91: a page's unsaved draft goes with a Send whole, however long (the frame no longer drops a long page context either).

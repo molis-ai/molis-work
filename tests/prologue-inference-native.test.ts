@@ -85,7 +85,7 @@ test("#2693 a keyless model is refused past this machine with its own reason, an
     assert.equal(requests, 1); assert.equal(authorization, undefined, "a keyless check sends no key");
     const refused = await probe("https://models.example.com/v1/chat/completions").then(() => undefined, (error: { code?: string; message?: string }) => error);
     assert.equal(refused?.code, "MODEL_KEYLESS_REMOTE");
-    assert.equal(modelCheckReason(`${refused?.code}: ${refused?.message}`), "keyless_remote");
+    assert.equal(modelCheckReason(refused), "keyless_remote");
     assert.equal(requests, 1, "nothing is sent for a refused keyless check");
   } finally {
     await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));

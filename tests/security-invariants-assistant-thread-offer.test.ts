@@ -116,7 +116,7 @@ test("RAC-916 S-47: the reply goes to the plugin the shell named, for that objec
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ path: "/threads/start", body: { target: { provider_id: PAGES, subject_kind: "pages_document", subject_id: "doc-1", thread_id: "t1" }, message_id: "m1", draft } }]);
   assert.deepEqual(opened, ["w9"], "the panel opens on the work that carries the reply, where it is followed, retried or stopped");
   for (const raw of [null, "t1", { thread_id: "t1" }, { thread_id: "", message_id: "m1" }, { thread_id: "t".repeat(161), message_id: "m1" },
-    { ...THREAD, draft: { text: "x".repeat(100001), revision: "7" } }, { ...THREAD, draft: { text: "x", revision: "" } }, { ...THREAD, draft: "x" }])
+    { ...THREAD, draft: { text: "x", revision: "" } }, { ...THREAD, draft: "x" }])
     assert.equal(tidyThread(raw), null, `not a reply: ${JSON.stringify(raw).slice(0, 80)}`);
 });
 
@@ -187,68 +187,31 @@ async function commentSide() {
     send: async () => { node("form").fire("submit");await tick(); } };
 }
 
-test("RAC-916-L1: complete detail rejects long comments plus draft and JSON escaping before saving; pending input survives", async () => {
-  for (const text of ["x".repeat(85000), '"\n'.repeat(22000)]) {
-    const side = await commentSide();side.ai();side.body("c".repeat(19000));side.draft(text);
-    const request = side.pending()!.request_id;
+test("RAC-916: a long comment and unsaved draft reach the trusted offer whole; the person starts the reply", async () => {
+  for (const text of ["草稿开头" + "🟢".repeat(56_000) + "草稿末尾", '"\n'.repeat(55_000)]) {
+    const side = await commentSide();
+    const comment = "原评论  \n" + "字".repeat(20_000) + "末尾";
+    side.ai(); side.body(comment); side.draft(text);
     await side.send();
-    assert.deepEqual([side.saves, side.raw.length, side.assistant.steps.length], [0, 0, 0]);
-    assert.equal(side.node("error").textContent, "评论和附带草稿太长，评论没有发出。请先保存文档，或减少内容后再试。");
-    assert.equal(side.node("error").hidden, false);
-    assert.equal(side.node("run").textContent, "");
-    assert.equal(side.pending()!.body, "c".repeat(19000));
-    assert.equal(side.pending()!.request_id, request);
-  }
-});
-
-test("RAC-916-L1 RAC-916-L2 RAC-916-L3: final detail at the bridge cap passes; one character over keeps saved identity and retries without another save", async () => {
-  const sample = await commentSide();sample.ai();sample.body('评论"\n原文');sample.draft("");await sample.send();
-  const overhead = JSON.stringify(sample.raw[0]).length;
-  for (const extra of [0, 1]) {
-    const side = await commentSide();side.ai();side.body('评论"\n原文');side.draft("x".repeat(100000 - overhead + extra));
-    const request = side.pending()!.request_id;
-    await side.send();
-    assert.equal(side.saves, 1);
-    if (extra === 0) {
-      assert.equal(JSON.stringify(side.raw[0]).length, 100000);
-      assert.equal(side.framed.sent.length, 1, "the actual bridge accepts exactly its cap");
-      const forwarded = shell(false);forwarded.post({ ...side.raw[0], text: String(side.raw[0]!.text) + "x" });
-      assert.equal(forwarded.sent.length, 1, "P1-10 host-07: bridge delivers >100K payloads instead of silently dropping them");
-    } else {
-      assert.deepEqual([side.raw.length, side.framed.sent.length, side.assistant.steps.length], [0, 0, 0]);
-      assert.equal(side.node("error").textContent, "评论已保存，还没有交给助理。请先保存文档，或取消附带草稿后再试。");
-      assert.equal(side.node("run").textContent, "");
-      assert.equal(side.threads[0]!.messages[0]!.body, '评论"\n原文');
-      assert.equal(side.pending()!.body, '评论"\n原文');
-      assert.equal(side.pending()!.request_id, request);
-      assert.equal(side.pending()!.message_id, side.threads[0]!.messages[0]!.message_id);
-      await side.send();
-      assert.equal(side.saves, 1, "even an unchanged oversize retry reuses the saved comment");
-      assert.equal(side.pending()!.request_id, request);
-      side.draft('缩短后的"\n文档草稿');await side.send();
-      assert.equal(side.saves, 1, "recover by shortening the document draft, without saving the comment again");
-      const offer = side.framed.sent[0]!;
-      assert.deepEqual(offer.thread, { thread_id: side.threads[0]!.thread_id, message_id: side.threads[0]!.messages[0]!.message_id, draft: { text: '缩短后的"\n文档草稿', revision: "7" } });
-      assert.deepEqual(offer.object, { kind: "pages_document", id: "doc-1", title: '周报"\n草稿' });
-      assert.equal(offer.text, '评论"\n原文');
-      assert.equal(offer.source!.plugin_id, PAGES);
-    }
-    assert.equal(side.pending(), undefined, "successful forwarding clears only the pending draft");
-    assert.equal(side.node("error").hidden, true);
+    assert.deepEqual([side.saves, side.raw.length, side.framed.sent.length], [1, 1, 1]);
+    const offer = side.framed.sent[0]!;
+    assert.equal(offer.text, comment);
+    assert.equal(offer.source!.plugin_id, PAGES);
+    assert.deepEqual(offer.object, { kind: "pages_document", id: "doc-1", title: '周报"\n草稿' });
+    assert.deepEqual(offer.thread, { thread_id: side.threads[0]!.thread_id, message_id: side.threads[0]!.messages[0]!.message_id, draft: { text, revision: "7" } });
+    assert.equal(side.pending(), undefined);
     assert.equal(side.node("run").textContent, HANDED);
-    assert.deepEqual([side.assistant.steps.length, side.assistant.replied.length, side.assistant.taken.length], [1, 0, 0], "the real Assistant row still waits for a human press");
-    side.assistant.steps[0]!.click();assert.equal(side.assistant.replied.length, 1);
+    assert.equal(side.assistant.replied.length, 0);
+    side.assistant.steps[0]!.click();
+    assert.equal(side.assistant.replied.length, 1);
   }
 });
 
-test("RAC-916-L2 RAC-916-L3: ordinary comments skip offer limits; a later oversize ask clears the old handed status", async () => {
-  const side = await commentSide();side.savedDocument();side.body("c".repeat(20000));side.draft('"\n'.repeat(50000));await side.send();
+test("an ordinary comment leaves the unsaved draft in the editor", async () => {
+  const side = await commentSide();
+  side.body("一条普通评论"); side.draft("草稿".repeat(60_000)); await side.send();
+  assert.deepEqual([side.saves, side.draftReads, side.raw.length], [0, 0, 0]);
+  side.savedDocument(); await side.send();
   assert.deepEqual([side.saves, side.draftReads, side.raw.length], [1, 0, 0]);
   assert.equal(side.node("run").textContent, "");
-  side.ai();side.body("请助理回复");await side.send();
-  assert.equal(side.node("run").textContent, HANDED);
-  side.unsavedDocument();side.ai();side.body("c".repeat(19000));side.draft("x".repeat(85000));await side.send();
-  assert.equal(side.saves, 2, "the oversize subsequent ask was not saved");
-  assert.equal(side.node("run").textContent, "", "a previous success cannot label this failed attempt as handed");
-  assert.equal(side.node("error").hidden, false);
 });

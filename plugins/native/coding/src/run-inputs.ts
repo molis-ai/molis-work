@@ -23,10 +23,10 @@ const answerItem = { oneOf: [{
   properties: {
     question: { type: "integer" },
     indexes: { type: "array", maxItems: 20, items: { type: "integer" } },
-    other: { type: "string", maxLength: 500 },
+    other: { type: "string" },
   },
 }, { type: "object", required: ["question", "value"],
-  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string", maxLength: 2000 }, { type: "number" }, { type: "null" }, { type: "array", maxItems: REFERENCE_SELECTION_SIZE, items: {
+  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", maxItems: REFERENCE_SELECTION_SIZE, items: {
     type: "object", required: ["kind", "id", "label"], properties: { kind: reference, id: reference, label: reference } } }] } } }],
 };
 function controlBranch(kind: string, extra: Record<string, unknown>, required: readonly string[]): ActionSchema {
@@ -85,6 +85,11 @@ export function text(value: unknown, label: string, maximum = 200, keepWhitespac
  * thing a round is started with. Its path is kept only to show where; a round looks the worktree up again by id.
  */
 export interface CodingWorktreeChoice { readonly worktree_id: string; readonly canonical_path: string }
+
+export function personText(value: unknown, label: string, keepWhitespace = false): string {
+  if (typeof value !== "string" || !value.trim()) throw codingFailure("coding.server.field-required", { label: { key: label } });
+  return keepWhitespace ? value : value.trim();
+}
 
 function worktreeChoice(value: unknown): CodingWorktreeChoice {
   const tree = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
@@ -147,12 +152,12 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
     // to judge, and whether the person may hand the objects over is the Host's (S-26).
     if (indexes === undefined && typeof question === "number" && Number.isInteger(question)) {
       if (Array.isArray(given) && other === undefined) return { question, value: pickedObjects(given) };
-      if (!(given === null || typeof given === "string" && given.length <= 2000 || typeof given === "number" && Number.isFinite(given)) || other !== undefined) throw codingFailure("coding.server.answer-shape");
+      if (!(given === null || typeof given === "string" || typeof given === "number" && Number.isFinite(given)) || other !== undefined) throw codingFailure("coding.server.answer-shape");
       return { question, value: given as string | number | null };
     }
     if (typeof question !== "number" || !Number.isInteger(question) || !Array.isArray(indexes) || indexes.length > 20
       || !indexes.every(index => typeof index === "number" && Number.isInteger(index))
-      || other !== undefined && (typeof other !== "string" || other.length > 500)) throw codingFailure("coding.server.answer-index");
+      || other !== undefined && typeof other !== "string") throw codingFailure("coding.server.answer-index");
     return { question, indexes: indexes as number[], ...(other === undefined ? {} : { other: other as string }) };
   });
   return { kind: "answer", pending_id, pending_revision, answers };
@@ -203,7 +208,7 @@ export function roundImages(value: unknown): AgentImageMaterial[] {
       throw codingFailure("coding.server.image-reference");
     const media_type = text(one.media_type, "coding.field.image", 100);
     if (!(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(media_type)) throw codingFailure("coding.server.image-only");
-    return { material_id: text(one.material_id, "coding.field.image", 200), title: text(one.title, "coding.field.image", 300), media_type,
+    return { material_id: text(one.material_id, "coding.field.image", 200), title: personText(one.title, "coding.field.image"), media_type,
       attachment: { subject: { kind: attachment.subject.kind, id: attachment.subject.id }, pin: { mode: "current", read_revision: String(attachment.pin.read_revision) } } };
   });
 }

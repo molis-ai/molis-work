@@ -898,7 +898,7 @@
     "workbench.agent-review.feedback": "Feedback (optional)",
     "workbench.agent-review.feedback-hint": "Feedback goes back to the original task when you reject it. A new proposal will need a new review.",
     "workbench.agent-review.feedback-placeholder": "What should change? Add a note and reject to send it back to AI…",
-    "workbench.agent-review.feedback-too-long": "Review feedback can contain up to 2,000 characters.",
+    "workbench.agent-review.feedback-invalid": "Review feedback must be text.",
     "workbench.agent-review.file-missing": "File doesn’t exist",
     "workbench.agent-review.file-mode": "File mode: ",
     "workbench.agent-review.file-will-be-missing": "File will no longer exist",

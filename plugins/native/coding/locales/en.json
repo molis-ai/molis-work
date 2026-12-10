@@ -1378,6 +1378,7 @@
     "coding.server.effort": "The chosen model has no adjustable effort, or the effort isn’t Quick, Balanced or Deep",
     "coding.server.entry-unassembled": "Coding’s entry point isn’t set up yet",
     "coding.server.failed": "The Coding action failed",
+    "coding.server.field-required": "{label} is required",
     "coding.server.field-invalid": "{label} must be filled in, within {maximum} characters",
     "coding.server.file-path": "That file path isn’t valid",
     "coding.server.fill-in": "Fill in {label} (at most {max} characters)",

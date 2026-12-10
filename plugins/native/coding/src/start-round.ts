@@ -32,7 +32,7 @@ import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWr
 import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
-import { roundImages, chosenEffort, text } from "./run-inputs.js";
+import { personText, roundImages, chosenEffort, text } from "./run-inputs.js";
 import { codingSessionTitleFrom, DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { continuedBody } from "./waits.js";
@@ -217,7 +217,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (continueOf === undefined && body.plan_revision !== undefined && (!draft?.confirmed || draft.revision !== body.plan_revision || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.plan-confirm-first");
   const plan = continueOf !== undefined ? confirmedPlan(context, record.session_id, body.plan_revision as number) : draft ? confirmedPlan(context, record.session_id, draft.revision) : null;
   // 「请 AI 重新问」: the Host writes the round's words; the page names only the question.
-  let task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : text(body.task, "coding.field.task", 100_000, body.command_prompt === true);
+  let task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : personText(body.task, "coding.field.task", body.command_prompt === true);
   // What this round is asked, before the digest of earlier rounds or the files named with @ are put around it (rounds.ts).
   const request = task;
   // An explicit continuation is not a replay of the plan; the guard against starting the same plan twice stays for fresh starts.
@@ -258,7 +258,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     });
     task += WRITER_SPLIT_HEAD + JSON.stringify(tasks, null, 2);
     writers = tasks.map(row => ({ directory: row.directory, task: row.task, branch: row.branch, base_commit: row.base_commit }));
-    if (task.length > 100_000) throw codingFailure("coding.server.task-too-long");
   } else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingFailure("coding.server.parallel-only");
   // The one model list the platform keeps (`services.model`, PG-047): the chosen model must be on it and able to run now.
   const model = execution.models.list().find((entry) => entry.provider_id === body.provider_id && entry.model_id === body.model_id);

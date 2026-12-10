@@ -12,6 +12,8 @@ export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
 export interface PrologueCredentialInput {
   /** Host-only continuing authority check, immediately before each actual dispatch. */
   beforeDispatch?(): void | Promise<void>;
+  /** The same source's synchronous fence at the transport boundary, after any other awaited checks. */
+  assertDispatchCurrent?(): void;
   credential_ref: string;
   resolveCredential(ref: string): string | null | Promise<string | null>;
 }
@@ -21,6 +23,8 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   structured?: PrologueStructuredRequest;
   /** Original images selected by the trusted Host; never roots supplied by a model or serialized action. */
   images?: readonly PrologueInputImage[];
+  /** A read-only capability for this ephemeral Run, bound by the Host to its own source. */
+  readText?(id: string, offset: number, length: number): Promise<{ text: string; next: number | null }>;
   onProgress?(event: PrologueTextProgress): void;
   /** Terminal Run metadata from Prologue, available independently of result delivery. */
   onReceipt?(receipt: PrologueExecutionReceipt): void;

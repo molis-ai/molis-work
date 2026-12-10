@@ -1,3 +1,4 @@
+import { personText } from "./run-inputs.js";
 import { sessionState } from "./projection.js";
 import { withRound } from "./rounds.js";
 import {codingSavedHistoryPage} from './saved-history-view.js';
@@ -33,42 +34,42 @@ function origin(value: unknown): { origin?: string } {
 function stepAmendment(value: unknown): AgentStepAmendment {
   const entry = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const id = (key: string) => { const found = entry[key]; if (typeof found !== "string" || !/^(step|user)-\d{1,3}$/.test(found)) throw codingFailure("coding.server.step-ref"); return found; };
-  const words = (key: string, label: string, max: number) => { const found = entry[key]; if (typeof found !== "string" || !found.trim() || found.length > max) throw codingFailure("coding.server.fill-in", { label: { key: label }, max }); return found.trim(); };
-  const optionalWords = (key: string, label: string, max: number) => {
+  const words = (key: string, label: string) => personText(entry[key], label);
+  const optionalWords = (key: string, label: string) => {
     const found = entry[key];
     if (found === undefined || found === null) return undefined;
-    if (typeof found !== "string" || found.length > max) throw codingFailure("coding.server.fill-in", { label: { key: label }, max });
+    if (typeof found !== "string") throw codingFailure("coding.server.field-required", { label: { key: label } });
     const trimmed = found.trim();
     return trimmed || undefined;
   };
   switch (entry.kind) {
     case "skip": {
-      const reason = optionalWords("reason", "coding.field.skip-reason", 300) ?? "用户跳过";
+      const reason = optionalWords("reason", "coding.field.skip-reason") ?? "用户跳过";
       return { kind: "skip", node: id("node"), reason };
     }
     case "remove-scope": {
-      const reason = optionalWords("reason", "coding.field.skip-reason", 300) ?? "移出本轮范围";
+      const reason = optionalWords("reason", "coding.field.skip-reason") ?? "移出本轮范围";
       return { kind: "remove-scope", node: id("node"), reason };
     }
     case "estimate": {
       const points = entry.story_points === null ? null : entry.story_points;
       if (points !== null && !isValidFibonacciStoryPoints(points)) throw codingFailure("coding.server.plan-story-points", { step: 1 });
-      const reason = typeof entry.reason === "string" && entry.reason.trim() ? entry.reason.trim().slice(0, 500) : undefined;
+      const reason = typeof entry.reason === "string" && entry.reason.trim() ? entry.reason.trim() : undefined;
       return { kind: "estimate", node: id("node"), story_points: points, ...(reason ? { reason } : {}) };
     }
     case "progress": {
       const progress = Number(entry.progress);
       if (!Number.isFinite(progress) || progress < 0 || progress > 1) throw codingFailure("coding.server.plan-change");
-      const basis = optionalWords("basis", "coding.field.result-note", 300) ?? "用户更新进度";
+      const basis = optionalWords("basis", "coding.field.result-note") ?? "用户更新进度";
       return { kind: "progress", node: id("node"), progress, basis };
     }
     case "insert": {
       const points = entry.story_points === undefined || entry.story_points === null ? undefined : entry.story_points;
       if (points !== undefined && !isValidFibonacciStoryPoints(points)) throw codingFailure("coding.server.plan-story-points", { step: 1 });
-      const estimateReason = typeof entry.estimate_reason === "string" && entry.estimate_reason.trim() ? entry.estimate_reason.trim().slice(0, 500) : undefined;
+      const estimateReason = typeof entry.estimate_reason === "string" && entry.estimate_reason.trim() ? entry.estimate_reason.trim() : undefined;
       const parentId = entry.parent_id === undefined ? undefined : id("parent_id");
       return {
-        kind: "insert", after: id("after"), title: words("title", "coding.field.new-step", 120), acceptance: words("acceptance", "coding.field.acceptance", 300),
+        kind: "insert", after: id("after"), title: words("title", "coding.field.new-step"), acceptance: words("acceptance", "coding.field.acceptance"),
         ...(entry.mine === true ? { mine: true as const } : {}), ...origin(entry.origin),
         ...(parentId ? { parent_id: parentId } : {}),
         ...(points !== undefined ? { story_points: points, estimate_source: "human" as const } : {}),
@@ -76,19 +77,19 @@ function stepAmendment(value: unknown): AgentStepAmendment {
       };
     }
     case "unblock": {
-      const note = optionalWords("note", "coding.field.decision", 500) ?? "用户决定继续";
+      const note = optionalWords("note", "coding.field.decision") ?? "用户决定继续";
       return { kind: "unblock", node: id("node"), note };
     }
     case "move": if (entry.direction !== "up" && entry.direction !== "down") throw codingFailure("coding.server.move-direction"); return { kind: "move", node: id("node"), direction: entry.direction };
     case "assign": if (entry.to !== "me" && entry.to !== "session") throw codingFailure("coding.server.reassign-target"); return { kind: "assign", node: id("node"), to: entry.to };
     case "resolve": {
       if (entry.state !== "succeeded" && entry.state !== "failed") throw codingFailure("coding.server.result");
-      const note = optionalWords("note", "coding.field.result-note", 500) ?? (entry.state === "succeeded" ? "用户标记完成" : "用户标记失败");
+      const note = optionalWords("note", "coding.field.result-note") ?? (entry.state === "succeeded" ? "用户标记完成" : "用户标记失败");
       return { kind: "resolve", node: id("node"), state: entry.state, note };
     }
     case "reconcile": {
       if (entry.action !== "confirm-done" && entry.action !== "rerun") throw codingFailure("coding.server.plan-change");
-      const note = optionalWords("note", "coding.field.result-note", 500) ?? (entry.action === "confirm-done" ? "用户确认已完成" : "用户决定重新运行");
+      const note = optionalWords("note", "coding.field.result-note") ?? (entry.action === "confirm-done" ? "用户确认已完成" : "用户决定重新运行");
       return { kind: "reconcile", node: id("node"), action: entry.action, note };
     }
     default: throw codingFailure("coding.server.plan-change");

@@ -70,7 +70,7 @@ const listSessions = define("sessions.list", "浏览编码会话", "本人分页
 
 const createSession = define("sessions.create", "新建编码会话",
   "新建一个编码会话；第一轮任务开始前不会调用模型", ["coding.action.sessions-create.title", "coding.action.sessions-create.description"],
-  "local_write", closed({ title: { type: "string", maxLength: 200 } }, []), ["storage:private"], READS);
+  "local_write", closed({ title: { type: "string" } }, []), ["storage:private"], READS);
 export const codingCreateSessionAction = { ...createSession, action: { ...createSession.action,
   output_schema: closed({ session: open({
     project_id: id, session_id: id, title: { type: "string" }, state: { const: "idle" }, archived: { const: false },
@@ -148,13 +148,13 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   // A long session may first have the round's own model write a digest of its earlier rounds: that wait runs beside the project's queue.
   "coding.start-run": { definition: define("runs.start", "开始一轮编码", "在已授权的工作目录按所选方式（讨论、规划、修改、执行、评审、并行写入）开始一轮；写操作仍经审查",
       ["coding.action.runs-start.title", "coding.action.runs-start.description"], "local_write",
-      open({ ...session, task: { type: "string", maxLength: 100_000 }, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
+      open({ ...session, task: { type: "string" }, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
       ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.
   "coding.attachments": { definition: define("images.keep", "存下一张图片", "把贴进输入框的一张图片存成这个会话的附件，供下一轮发给模型；只收 PNG、JPEG、GIF、WebP，5 MB 以内",
       ["coding.action.images-keep.title", "coding.action.images-keep.description"], "local_write",
-      closed({ ...session, name: { type: "string", minLength: 1, maxLength: 300 }, data: { type: "string", minLength: 1, maxLength: 7_000_000 } }), ["materials:read"], LOCAL, undefined, "concurrent"),
+      closed({ ...session, name: { type: "string", minLength: 1 }, data: { type: "string", minLength: 1, maxLength: 7_000_000 } }), ["materials:read"], LOCAL, undefined, "concurrent"),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   "coding.round-images": { definition: define("images.read", "读取一轮带的图片", "读回某一轮发给模型的图片；只读，只认这一轮带过的",
       ["coding.action.images-read.title", "coding.action.images-read.description"], "query",

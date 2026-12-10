@@ -169,10 +169,10 @@ function control(scope: string, field: InteractionField): string {
   const c = field.control;
   switch (c.kind) {
     case "choice": return renderInteractionOptions(c.options, { id, labelledBy: fieldId(scope, field.id, "label"), describedBy, multiple: c.multiple, recommendedLabel: c.recommendedLabel }) + (c.other
-      ? `<label class="mw-ix-other"><span>${esc(c.other.label)}</span><input class="mw-input" data-slot="input"${renderAttrs({ type: "text", value: c.other.value, placeholder: c.other.placeholder, maxlength: 500, autocomplete: "off", "data-ix-other": field.id, "aria-describedby": describedBy })}></label>` : "");
+      ? `<label class="mw-ix-other"><span>${esc(c.other.label)}</span><input class="mw-input" data-slot="input"${renderAttrs({ type: "text", value: c.other.value, placeholder: c.other.placeholder, autocomplete: "off", "data-ix-other": field.id, "aria-describedby": describedBy })}></label>` : "");
     case "text": return c.multiline
-      ? `<textarea class="mw-textarea mw-ix-text" data-slot="textarea" rows="2"${renderAttrs({ id, placeholder: c.placeholder, maxlength: c.maxLength, ...value })}>${esc(c.value)}</textarea>`
-      : `<input class="mw-input mw-ix-text" data-slot="input"${renderAttrs({ id, type: "text", value: c.value, placeholder: c.placeholder, maxlength: c.maxLength, autocomplete: "off", ...value })}>`;
+      ? `<textarea class="mw-textarea mw-ix-text" data-slot="textarea" rows="2"${renderAttrs({ id, placeholder: c.placeholder, ...value })}>${esc(c.value)}</textarea>`
+      : `<input class="mw-input mw-ix-text" data-slot="input"${renderAttrs({ id, type: "text", value: c.value, placeholder: c.placeholder, autocomplete: "off", ...value })}>`;
     case "number": {
       const step = c.step ?? 1;
       const [less, more] = c.stepLabels ?? [

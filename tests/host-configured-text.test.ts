@@ -16,7 +16,7 @@ import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-
 import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { asideReply } from "./fixtures/ending-review.js";
-import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+const PREVIOUS_OVERRIDE_LIMIT = 20_000;
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial, type SkillTrialRunRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observed } from "./fixtures/observation-block.js";
@@ -200,7 +200,7 @@ test("configured image input goes to an unmarked or vision model and is refused 
 
 test("SLIM-20-L1q the configured-model entrance delivers the full long prompt and rejects a blank one", async () => fixture(async f => {
   configure(f);
-  const seen: string[] = [], limit = 180_000 + AGENT_PROMPT_MAX_CHARS + 100;
+  const seen: string[] = [], limit = 180_000 + PREVIOUS_OVERRIDE_LIMIT + 100;
   const complete = hostCompleteText({ homeDirectory: f.home, selection: { provider_id: "configured", model_id: "configured-model" },
     resolveInference: (async () => ({ completeTextResult: async (input: { prompt: string; model: string }) => {
       seen.push(input.prompt);

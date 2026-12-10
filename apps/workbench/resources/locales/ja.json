@@ -880,7 +880,7 @@
     "workbench.agent-review.feedback": "修正コメント（任意）",
     "workbench.agent-review.feedback-hint": "記入して拒否すると元のタスクへ返されます。新しい提案には再度レビューが必要です。",
     "workbench.agent-review.feedback-placeholder": "どう変更してほしいか記入して拒否すると、AIに差し戻されます…",
-    "workbench.agent-review.feedback-too-long": "レビューコメントは2,000文字以内で入力してください。",
+    "workbench.agent-review.feedback-invalid": "レビューコメントはテキストで入力してください。",
     "workbench.agent-review.file-missing": "ファイルが存在しません",
     "workbench.agent-review.file-mode": "ファイルモード：",
     "workbench.agent-review.file-will-be-missing": "ファイルは削除されます",

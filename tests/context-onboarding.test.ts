@@ -374,7 +374,7 @@ test('missing model preserves imported bodies, restart/retry does not re-read, a
   // Decision 70: a proposal is kept whatever its shape; the person reviews it before anything is adopted.
   const uncited=parseContextSummary('# Plain\nNo citations',refs);assert.deepEqual([uncited.title,uncited.body,uncited.references.map(r=>r.used_in_summary)],['Plain','No citations',[false]]);
   const wrong=parseContextSummary('# Wrong\nWrong [S2]',refs);assert.deepEqual([wrong.body,wrong.references.map(r=>r.used_in_summary)],['Wrong [S2]',[false]]);
-  const long=parseContextSummary('# '+'名'.repeat(121)+'\n'+'正文'.repeat(60_000),refs);assert.equal(long.title,'名'.repeat(120));assert.ok(long.body.startsWith('# '+'名'.repeat(121)+'\n')&&long.body.length===2+121+1+120_000,'an over-long heading stays whole in the body, and the body is not capped');
+  const long=parseContextSummary('# '+'名'.repeat(121)+'\n'+'正文'.repeat(60_000),refs);assert.equal(long.title,'名'.repeat(121));assert.equal(long.body,'正文'.repeat(60_000));
   assert.throws(()=>parseContextSummary('  ',refs),/没有返回正文/);
   assert.throws(()=>contextSources([{kind:'browser',selected:true,url:'javascript:alert(1)',text:'x'}]),/网址/);
   const cancelled=randomUUID();withContextJourneys(dir,s=>{const j=s.create(cancelled);j.phase='reading';s.save(j);});assert.equal(readContextJourney(dir,cancelled).phase,'failed');
@@ -926,17 +926,15 @@ test("RAC-2124 a failed round whose error is not an Error keeps the plain text o
   assert.equal((await failedRound(t, "x".repeat(700))).error, "整理失败，材料已保留");
 });
 
-// RAC-2250 RAC-2252: the onboarding's 120 limit on a project's name counts characters (码点), not UTF-16 units, so the message
-// "1–120 字" is what the check is; the projects module's create action takes the same name (it has no limit of its own).
-test('RAC-2250 RAC-2252 a 120-character project name of two-unit characters is taken by the start and by the project, and 121 is refused',async t=>{
+test('RAC-2250 RAC-2252 a long project name is adopted whole by the start and by the project',async t=>{
   const dir=await home(t),id=randomUUID();
   await new MolisWorkLocalHost({homeDirectory:dir,completeText:null}).close();
   withContextJourneys(dir,store=>store.create(id));
-  const wide='🟢'.repeat(120);assert.equal([...wide].length,120);assert.equal(wide.length,240,'one character, two UTF-16 units');
+  const wide='🟢'.repeat(500);
   const adopted=await adoptContextJourney(dir,id,{title:wide,blank:true},{...pagesPorts(dir)});assert.equal(adopted.phase,'complete',adopted.error??'');
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>assert.equal(catalog.listProjects().find(project=>project.project_id===adopted.project_id)?.display_name,wide,'the started project carries the name'));
   const over=randomUUID();withContextJourneys(dir,store=>store.create(over));
-  await assert.rejects(adoptContextJourney(dir,over,{title:'🟢'.repeat(121),blank:true},{...pagesPorts(dir)}),/请输入 1–120 字的项目名称/);
+  await assert.rejects(adoptContextJourney(dir,over,{title:'   ',blank:true},{...pagesPorts(dir)}),/请输入项目名称/);
 });
 
 test('RAC-2253 a long project name is saved whole in the summary artifact title',async t=>{
@@ -956,13 +954,14 @@ test('RAC-2253 a long project name is saved whole in the summary artifact title'
   assert.equal(title.isWellFormed(),true,'no lone half character');
 });
 
-// RAC-2250: the draft's rename check counts the same way (the same message is kept).
-test('RAC-2250 the draft\'s rename check counts 120 characters too',async t=>{
+test('RAC-2250 the draft keeps a long title and checks its type',async t=>{
   const dir=await home(t),id=randomUUID();
   withContextJourneys(dir,store=>{const journey=store.create(id);journey.phase='review';journey.summary={title:'草稿',body:'正文',references:[]};store.save(journey);});
   const wide='🟢'.repeat(120);
   assert.equal(updateContextDraft(dir,id,{title:wide,body:'正文'}).summary?.title,wide);
-  assert.throws(()=>updateContextDraft(dir,id,{title:'🟢'.repeat(121),body:'正文'}),/摘要内容过长或无效/);
+  const longer = '🟢'.repeat(500);
+  assert.equal(updateContextDraft(dir,id,{title:longer,body:'正文'}).summary?.title,longer);
+  assert.throws(()=>updateContextDraft(dir,id,{title:33,body:'正文'}),/摘要内容无效/);
 });
 
 test('ONB-37 a code folder\'s source, config, scripts, docs and files with no or a stranger suffix are taken; only build output, hidden folders, secrets and unreadable kinds are left out', async () => {

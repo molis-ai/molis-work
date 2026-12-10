@@ -139,8 +139,8 @@ export interface AssistantPluginMessage {
   object?: { kind: string; id: string; title?: string; version?: number | string | null };
   /** For suggest/delegate: the request in the person's words. For background: what the page shows now. */
   text?: string;
-  /** Text the request brings along: as with every material, past `CONVERSATION_ATTACHMENT_LIMITS.material_text_chars` the shell keeps its beginning and says so in its title. */
-  materials?: Array<{ title: string; text: string }>;
+  /** Text and titles the page brings to the Assistant in full. */
+  materials?: Array<{ title: string; text: string; source_url?: string }>;
   /** For reply (and to continue a work on delegate): the work it belongs to. */
   work_id?: string;
   /** For suggest, after a real user gesture on the page: an action the page already prepared exactly (the capability and
@@ -256,6 +256,8 @@ export interface AssistantMaterial {
   object?: AssistantObjectRef;
   /** Verbatim text the model may read, bounded. */
   text?: string;
+  /** The browser's source URL, independent of localized material text. Only http(s) is accepted. */
+  source_url?: string;
   /** From unsaved edits: the saved object says something else. */
   draft?: boolean;
 }

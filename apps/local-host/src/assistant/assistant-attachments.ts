@@ -11,7 +11,7 @@ import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, hold
 import { MATERIAL_PART_UNITS, materialParts } from "./assistant-material-parts.js";
 export { extractOoxmlText, OOXML_LIMITS, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason, type OoxmlLimits } from "./ooxml-extract.js";
 
-const { material_text_chars: MAX_ATTACHMENT_TEXT, round_text_chars: MAX_MATERIAL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
+const { material_text_chars: MAX_ATTACHMENT_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
 /** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
 export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;
 const TOO_LONG = "材料正文合计过长，请只带需要的片段";
@@ -218,7 +218,6 @@ export class AssistantMaterialAccess {
   async documentInputs(materials: AssistantMaterial[]): Promise<ChunkedAssistantMaterial[]> {
     if (!materials.some(item => item.file_attachment)) return materials;
     const textById = new Map<string, { text: string; truncated: boolean }>();
-    let total = 0;
     const resolved: ChunkedAssistantMaterial[] = [];
     for (const item of materials) {
       if (item.file_attachment) {
@@ -247,14 +246,9 @@ export class AssistantMaterialAccess {
           }
           continue;
         }
-        total += stored.text.length;
-        if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid(TOO_LONG);
         resolved.push({ ...item, text: stored.text, ...(stored.truncated ? { truncated: true as const } : {}) });
         continue;
       }
-      // Same budget as the composer's ordinary text. Images and registered capabilities have their own limits.
-      if (item.kind !== "image" && item.kind !== "capability" && !item.reference) total += item.text?.length ?? 0;
-      if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid(TOO_LONG);
       resolved.push(item);
     }
     return resolved;
@@ -273,8 +267,7 @@ export class AssistantMaterialAccess {
     const read = found.file_attachment ? await this.attachments?.read(found.file_attachment, { as: "text" }) : undefined;
     const text = read ? read.text ?? "" : typeof found.text === "string" ? found.text
       : isExternalSessionMaterial(found) ? "（外部会话内容仅在发送当轮提供给模型，不在助理记录中留存原文）" : undefined;
-    // A page brought from the browser says where it came from on its first line.
-    const url = text?.match(/^来源：\s*(https?:\/\/\S+)/u)?.[1];
+    const url = found.source_url;
     if (read && text !== undefined) {
       const partMatch = /#part-(\d+)$/u.exec(found.material_id);
       const chunks = splitAttachmentChunks(text, options.chunkSize);

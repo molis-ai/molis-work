@@ -2,7 +2,8 @@ import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
-import { AGENT_REASONING_EFFORTS, agentTextMaterialContent, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { randomUUID } from "node:crypto";
+import { AGENT_TEXT_MATERIAL_CHARS, AGENT_REASONING_EFFORTS, agentTextMaterialContent, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -132,11 +133,21 @@ export function addMaterialBytes(total: number, text: string): number {
 
 /** Validate the exact materials before any model or SDK run is started. */
 export function validateRunAttachments(request: AgentStartRequest, supportsImages: boolean) {
-  const textMaterials = request.text_materials ?? [];
+  const textMaterials = [...(request.text_materials ?? [])];
+  let taskMaterialId: string | undefined;
+  if (request.workspace !== "none" && request.task.length > AGENT_TEXT_MATERIAL_CHARS) {
+    taskMaterialId = "round-task-" + randomUUID();
+    textMaterials.push({ material_id: taskMaterialId, title: "本轮请求", text: request.task, read_by_range: true,
+      delivery: "on-demand", total_chars: request.task.length, delivered_chars: 0 });
+  }
   const ids = new Set<string>();
   let bytes = 0;
   for (const item of textMaterials) {
     bytes = addMaterialBytes(bytes, agentTextMaterialContent(item));
+    if (item.read_by_range) {
+      if (request.workspace === "none") throw new Error("无工具会话不能按需读取原文");
+      bytes = addMaterialBytes(bytes, item.title + "\n\n" + item.text);
+    }
     if (ids.has(item.material_id)) throw new Error("文本材料选择重复");
     ids.add(item.material_id);
   }
@@ -144,7 +155,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   if (new Set(imageMaterials.map(item => item.material_id)).size !== imageMaterials.length
     || imageMaterials.some(item => !item || item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND || !/^image\//.test(String(item.media_type)))) throw new Error("图片重复或格式无效");
   if (imageMaterials.length && !supportsImages) throw agentErrors.capability_unavailable("这个运行方式还不能把图片交给模型");
-  return { textMaterials, imageMaterials };
+  return { textMaterials, imageMaterials, taskMaterialId };
 }
 
 export function assertSessionCreation(input: AgentCreateSessionRequest, workspaceNone: boolean | undefined, workspaceBusiness: boolean | undefined): void {

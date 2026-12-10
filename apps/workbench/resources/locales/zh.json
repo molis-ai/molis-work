@@ -890,7 +890,7 @@
     "workbench.agent-review.feedback": "修改意见（可选）",
     "workbench.agent-review.feedback-hint": "填写后随拒绝交给原任务；新提案仍需重新审查。",
     "workbench.agent-review.feedback-placeholder": "要怎么改？写下修改意见后点拒绝，交回给 AI 重做…",
-    "workbench.agent-review.feedback-too-long": "审查说明最多 2000 字符",
+    "workbench.agent-review.feedback-invalid": "审查说明须为文字",
     "workbench.agent-review.file-missing": "文件不存在",
     "workbench.agent-review.file-mode": "文件模式：",
     "workbench.agent-review.file-will-be-missing": "文件将不存在",

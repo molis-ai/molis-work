@@ -1365,6 +1365,7 @@
     "coding.server.effort": "選択したモデルは推論の深さの調整に対応していないか、指定された値が「高速」「バランス」「詳細」のいずれでもありません。",
     "coding.server.entry-unassembled": "Coding の実行入口はまだ準備できていません。",
     "coding.server.failed": "Coding 操作に失敗しました。",
+    "coding.server.field-required": "{label} は必須項目です",
     "coding.server.field-invalid": "{label} は必須項目で、{maximum} 文字以内で入力してください。",
     "coding.server.file-path": "ファイルパスが無効です。",
     "coding.server.fill-in": "{label} を入力してください（{max} 文字以内）。",

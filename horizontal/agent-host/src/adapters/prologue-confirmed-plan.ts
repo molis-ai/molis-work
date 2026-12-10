@@ -207,6 +207,7 @@ function reportBy(runtime: Runtime, report: Report, session: string): ReportAuth
 function reportNote(runtime: Runtime, report: Report, session: string): string {
   if (!report.handover) return report.note;
   const name = (one: Assignee) => ownerOf(runtime, one, session).label;
+  // Prologue supplies an unstructured handover note. Translate known SDK labels for display only.
   const why = /^taken on by subagent /.test(report.note) ? "派出子任务时交给它"
     : /ended \((\w+)\) without finishing/.test(report.note) ? "子任务结束时没做完，交回" : report.note;
   return `${name(report.handover.from)} → ${name(report.handover.to)}（${why}）`;
@@ -510,7 +511,11 @@ async function amendPlan(
   if (amendment.kind !== "reconcile" && finished(board, place, stepFacts, unknownStepIds)) {
     throw new Error("任务图已经结束，不能再调整；请调整计划后开始新一轮");
   }
-  const text = (value: string, label: string, max: number) => { const trimmed = value.trim(); if (!trimmed || trimmed.length > max) throw new Error(`${label}不能为空，且不超过 ${max} 字`); return trimmed; };
+  const text = (value: string, label: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) throw new Error(`${label}不能为空`);
+    return trimmed;
+  };
   const exactNode = (id: string) => { const found = board.nodes.find(entry => entry.id === id); if (!found || !planStep(found, place)) throw new Error("找不到这个步骤"); return found; };
   const node = (id: string) => {
     const exact = board.nodes.find(entry => entry.id === id);
@@ -536,7 +541,7 @@ async function amendPlan(
   const target = "node" in amendment ? node(amendment.node) : undefined;
   switch (amendment.kind) {
     case "skip": {
-      const reason = text(amendment.reason, "跳过原因", 300);
+      const reason = text(amendment.reason, "跳过原因");
       if (["running", "succeeded", "cancelled"].includes(target!.state)) throw new Error(target!.state === "running" ? "这一步正在执行，先暂停或等它回报后再跳过" : "这一步已经结束，不需要跳过");
       const after = dependents(target!.id);
       if (target!.state === "failed") { if (after[0]) await report(after[0], `用户决定越过失败的「${title(target!, place)}」：${reason}`); else throw new Error("后面没有步骤，不需要越过"); }
@@ -550,7 +555,7 @@ async function amendPlan(
     }
     case "insert": {
       const anchor = node(amendment.after);
-      const heading = text(amendment.title, "步骤", 120), acceptance = text(amendment.acceptance, "完成条件", 300);
+      const heading = text(amendment.title, "步骤"), acceptance = text(amendment.acceptance, "完成条件");
       if (amendment.story_points !== undefined && !isValidStoryPoints(amendment.story_points)) {
         throw new Error("故事点要是正数");
       }
@@ -561,7 +566,7 @@ async function amendPlan(
       const origins = amendment.origin === undefined ? {} : { origins: [{ session: roundSession!.id, input: amendment.origin }] };
       if (amendment.origin !== undefined) checkOrigin(amendment.origin, ledger());
       board = await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id, title: heading, ...(parentNode ? { parent: parentNode } : {}), dependsOn: [anchor.id], onFailure: "block-for-human", ...(holder ? { assignee: holder } : {}), ...origins }] });
-      const estReason = amendment.estimate_reason?.trim() ? `，理由：${text(amendment.estimate_reason, "估算依据", 300)}` : "";
+      const estReason = amendment.estimate_reason?.trim() ? `，理由：${text(amendment.estimate_reason, "估算依据")}` : "";
       const pointsSuffix = amendment.story_points !== undefined ? `（估算 ${amendment.story_points} 点${estReason}）` : "";
       const at = Date.now();
       await report(id, `用户插入：${heading}${pointsSuffix}；完成条件：${acceptance}${amendment.mine ? "；由用户处理" : ""}`, undefined, at);
@@ -575,7 +580,7 @@ async function amendPlan(
       if (amendment.story_points !== null && !isValidStoryPoints(amendment.story_points)) {
         throw new Error("故事点要是正数，或清空未估点");
       }
-      const reason = amendment.reason?.trim() ? `（理由：${text(amendment.reason, "调整理由", 300)}）` : "";
+      const reason = amendment.reason?.trim() ? `（理由：${text(amendment.reason, "调整理由")}）` : "";
       const at = Date.now();
       await report(target!.id, amendment.story_points === null ? `用户清除点数估算${reason}` : `用户重估点数：${amendment.story_points} 点${reason}`, undefined, at);
       await record(target!.id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(reason ? { reason: amendment.reason!.trim() } : {}) });
@@ -586,7 +591,7 @@ async function amendPlan(
         throw new Error("步骤进度必须在 0 到 1 之间");
       }
       if (ENDED.includes(target!.state)) throw new Error("这一步已经结束，不能再更新中间进度");
-      const basis = text(amendment.basis, "进度依据", 300);
+      const basis = text(amendment.basis, "进度依据");
       const pct = Math.min(99, Math.max(0, Math.round(amendment.progress * 100)));
       const at = Date.now();
       await report(target!.id, `进度更新（${pct}%）：${basis}`, undefined, at);
@@ -594,18 +599,18 @@ async function amendPlan(
       break;
     }
     case "remove-scope": {
-      await removeStepFromScope({ runtime, ref, target: target!, reason: text(amendment.reason, "移出范围原因", 300), person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
+      await removeStepFromScope({ runtime, ref, target: target!, reason: text(amendment.reason, "移出范围原因"), person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
       await record(target!.id, { kind: "remove-scope", at_ms: Date.now() });
       break;
     }
     case "reconcile": {
       const facts = stepFacts?.[canonicalLocalId(place, target!.id) ?? target!.id] ?? [];
-      await record(target!.id, await reconcileAmendedStep({ runtime, place, target: target!, action: amendment.action, note: text(amendment.note, "核对说明", 500), facts, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard: next => { board = next; } }));
+      await record(target!.id, await reconcileAmendedStep({ runtime, place, target: target!, action: amendment.action, note: text(amendment.note, "核对说明"), facts, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard: next => { board = next; } }));
       break;
     }
     case "unblock": {
       if (target!.state !== "blocked") throw new Error("这一步没有受阻");
-      const note = text(amendment.note, "决定", 500), at = Date.now();
+      const note = text(amendment.note, "决定"), at = Date.now();
       await report(target!.id, `用户决定：${note}`, "ready", at);
       await record(target!.id, { kind: "unblock", at_ms: at, note, reported: true });
       break;
@@ -632,7 +637,7 @@ async function amendPlan(
       break;
     }
     case "resolve": {
-      const note = text(amendment.note, "结果说明", 500);
+      const note = text(amendment.note, "结果说明");
       if (!same(target!.assignee, person)) throw new Error("只有你认领的步骤才能由你标记结果");
       if (target!.state === "not-started") throw new Error("这一步的前置步骤还没完成");
       if (ENDED.includes(target!.state)) throw new Error("这一步已经结束");

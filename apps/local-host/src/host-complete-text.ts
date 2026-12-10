@@ -12,10 +12,13 @@ import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
+import type { PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 interface HostTextRequestBase {
   signal?: AbortSignal;
   beforeDispatch?(): void | Promise<void>;
+  assertDispatchCurrent?: PrologueTextInput["assertDispatchCurrent"];
+  readText?: PrologueTextInput["readText"];
   system?: string;
   /** Trusted Host sources; refused only for a configured model marked as not seeing images (decision 51 ③). */
   images?: readonly PrologueInputImage[];
@@ -297,6 +300,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       dispatched = true;
       const completed = await inference.completeTextResult({
         beforeDispatch: () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted)),
+        ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
+        ...(request.readText ? { readText: request.readText } : {}),
         protocol, endpoint: modelRequestShape(config, "").url,
         model: config.model_id, credential_ref: credentialRef,
         resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },

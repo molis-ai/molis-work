@@ -1,7 +1,7 @@
 import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PPT_SUBJECT_KIND, type PptRecord, type PptSlideInput } from "./contract.js";
+import { PPT_SUBJECT_KIND, type PptOutline, type PptRecord } from "./contract.js";
 import { pptErrors } from "./error.js";
 import type { PptStores } from "./store.js";
 
@@ -32,7 +32,7 @@ export function pptMarkdown(record: PptRecord): string {
  * Only the line's own marker (heading `#`, list `-`/`1.`, task `[ ]`, quote `>`) is read as structure; the text after it is kept as written.
  * The title is the outline's `#` heading, else `fallbackTitle`; empty when neither has one, and the store then names the deck as untitled.
  */
-export function slidesFromMarkdown(markdown: string, fallbackTitle: string): { title: string; slides: PptSlideInput[] } {
+export function slidesFromMarkdown(markdown: string, fallbackTitle = ""): PptOutline {
   const clean = (value: string) => value.trim();
   const lines = markdown.replace(/\r\n?/gu, "\n").split("\n");
   let title = "";

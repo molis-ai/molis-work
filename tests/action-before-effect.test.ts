@@ -99,7 +99,7 @@ test("typed Action handlers retain the Host Runtime and share the same live effe
 
 type Kind = "form" | "dataset" | "lingguang" | "pages" | "cognia" | "ppt";
 const actions = { form: formActions.draft, dataset: datasetActions.generateAi, lingguang: lingguangActions.message, pages: pagesActions.generate, cognia: cogniaActions.synthesize, ppt: pptActions.outlineAi };
-const output = { form: JSON.stringify({ status: "done", questions: [{ title: "A generated question", type: "text" }] }), dataset: JSON.stringify({ name: "Generated column" }), lingguang: "A considered reply", pages: "A research draft with source boundaries.", cognia: JSON.stringify({ title: "Evidence", body: "A finding [S1]", cited: ["S1"] }), ppt: "# Deck\n## A generated slide\n- A point" };
+const output = { form: JSON.stringify({ status: "done", questions: [{ title: "A generated question", type: "text" }] }), dataset: JSON.stringify({ name: "Generated column" }), lingguang: "A considered reply", pages: "A research draft with source boundaries.", cognia: JSON.stringify({ title: "Evidence", body: "A finding [S1]", cited: ["S1"] }), ppt: JSON.stringify({ title: "Deck", slides: [{ title: "A generated slide", bullets: ["A point"], notes: "" }] }) };
 
 async function prepare(kind: Kind, client: ReturnType<typeof bindActionClient>): Promise<Record<string, unknown>> {
   if (kind === "form") return { id: (await client.invoke(formActions.create, { title: "Original" })).form.id, prompt: "A question" };

@@ -36,7 +36,7 @@ export function createPptPlugin(): PluginDefinition {
     const ports: PptActionPorts = { ...stores,
       promote: (id, caller) => promotePpt(database, artifacts, partition, id, caller),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-      ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
+      ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => { await beforeDispatch?.(); return model.complete(prompt, request); } } : {}),
       ...(directory ? {
         listPages: async caller => {
           const stations = await discoverContentStations(directory);

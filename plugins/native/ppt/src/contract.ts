@@ -31,6 +31,11 @@ export function deckContent<T extends { readonly slides: readonly PptSlide[] }>(
 
 export type PptSlideInput = Partial<PptSlide>;
 
+export interface PptOutline {
+  readonly title: string;
+  readonly slides: readonly Pick<PptSlide, "title" | "bullets" | "notes">[];
+}
+
 export interface PptRecord {
   readonly id: string;
   readonly project_id: string;

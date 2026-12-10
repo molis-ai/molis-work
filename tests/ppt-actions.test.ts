@@ -11,9 +11,9 @@ import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-ho
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
-import { pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
-async function fixture(t: test.TestContext) {
-  const { home, host, createProject } = await openTestHome(t);
+import { pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
+  const { home, host, createProject } = await openTestHome(t, { host: { completeText } });
   const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
@@ -155,6 +155,37 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.deepEqual(current.presentation.slides.map(slide => slide.title), ["新的一页"], "a replace on the reading that is current replaces");
   await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.connection_required" });
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
+});
+
+test("B10: the host checks the slide outline and PPT surfaces the whole reply when it does not fit", async t => {
+  const outline = { title: "季度回顾", slides: [
+    { title: "# 成果", bullets: ["- 保留前缀", "## 这也是要点"], notes: "开场\n> 讲者提示" },
+    { title: "下一步", bullets: ["试用"], notes: "" },
+  ] };
+  const source = "  ## 我的提纲\n\n- 保留  原文  ";
+  let reply = JSON.stringify(outline);
+  const f = await fixture(t, async (prompt, options) => {
+    assert.ok(options?.structured?.name);
+    assert.ok(prompt.includes(JSON.stringify(source)));
+    return reply;
+  });
+  const { presentation: draft } = await f.bound.invoke(actions.create, {});
+  const generate = () => f.bound.invoke(actions.outlineAi, { id: draft.id, text: source, replace: true });
+  const { presentation, slide_count } = await generate();
+  assert.equal(slide_count, outline.slides.length);
+  assert.equal(presentation.title, outline.title);
+  assert.deepEqual(presentation.slides.map(({ title, bullets, notes }) => ({ title, bullets, notes })), outline.slides);
+
+  for (const [reason, raw] of [
+    ["wrong slide field type", JSON.stringify({ ...outline, slides: [{ title: "页", bullets: "非列表", notes: "" }] })],
+    ["empty outline", JSON.stringify({ ...outline, slides: [] })],
+    ["prose around a valid outline", `  这是大纲。\n${JSON.stringify(outline)}\n请查收。  \n`],
+  ] as const) await t.test(reason, async () => {
+    reply = raw;
+    await assert.rejects(generate(), (error: Error & { code?: string }) =>
+      error.code === "ppt.invalid" && error.message.endsWith(raw));
+    assert.deepEqual((await f.bound.invoke(actions.get, { id: draft.id })).presentation, presentation);
+  });
 });
 
 test("PPT outline: only a deck the store left unnamed takes the outline's title, whatever its title says", async t => {
@@ -632,7 +663,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
 
 test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT start and serve list/create/update while refusing model-backed outline_ai", async t => {
   const { host, createProject } = await openTestHome(t, {
-    host: { completeText: async () => "# AI 标题\n## 第一页\n- 要点一" },
+    host: { completeText: async () => { throw new Error("A denied model call must never dispatch"); } },
   });
   const { reference: ref } = await createProject("PPT partial grant", ["ppt", "pages"]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };

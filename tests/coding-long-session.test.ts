@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingHistoryDigest, historySummaryMaterial, summaryDigest, nextHistoryMode, digestTask, originalTask, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER,
+import { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER, type CodingRunView,
   codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -23,22 +23,29 @@ test("长会话的摘要：逐轮写明要求、结论和改动文件，说清�
   assert.match(digest, /第 1 轮（已完成）\n- 要求：第 1 个问题\n- 结论：第 1 个结论\n- 改动文件：src\/f1\.ts/);
   assert.match(digest, /第 2 轮（出错结束）[\s\S]*- 结束原因：模型请求超时/);
   assert.ok(!digest.includes("line 12"), "tool output never travels in the digest");
-  assert.equal(digestTask(digest), "接着把 f2 改完", "the round's own request is recoverable exactly");
+  assert.ok(digest.endsWith("接着把 f2 改完"), "the round's own request comes last");
 });
 
 test("摘要有上限：最旧的轮次先缩成一行，再整体从略并写明轮数，最近三轮始终详细", () => {
   const long = "很长的结论。".repeat(1_000);
   const shortened = codingHistoryDigest(Array.from({ length: 60 }, (_, i) => run(i + 1, { answer: long })), "下一步");
   assert.ok(shortened.length <= 24_000 + 200, `digest stays bounded (${shortened.length})`);
-  assert.match(shortened, /\n\n第 1 轮（已完成）要求：第 1 个问题\n\n/, "the oldest round is shortened to its request");
-  assert.ok(!/从略/.test(shortened), "nothing is left out while shortening is enough");
+  // Decision 91: a shortened round points at the person's words, whole in the material, never a cut of them.
+  const oldest = shortened.split("\n\n").find(part => /^Round 1 \(completed\)/.test(part));
+  assert.ok(oldest?.includes(EARLIER_WORDS_TITLE) && !oldest.includes("第 1 个问题"), "the oldest round points at its words instead of quoting part of them");
+  const words = earlierWordsMaterial(Array.from({ length: 60 }, (_, i) => run(i + 1, { answer: long })))!;
+  assert.equal(words.title, EARLIER_WORDS_TITLE);
+  for (let n = 1; n <= 60; n++) assert.ok(words.text.includes(`第 ${n} 个问题`), `round ${n}'s request is in the material whole`);
+  for (let n = 1; n <= 60; n++) assert.match(shortened, new RegExp(`(第 ${n} 轮（|Round ${n} \\()`), `round ${n} is still there while shortening is enough`);
   for (const n of [58, 59, 60]) assert.match(shortened, new RegExp(`第 ${n} 轮（已完成）\\n- 要求`), `round ${n} stays detailed`);
   assert.ok(shortened.endsWith("\n\n【本轮任务】\n下一步"));
   const omitted = codingHistoryDigest(Array.from({ length: 1_500 }, (_, i) => run(i + 1, { answer: long })), "下一步");
   assert.ok(omitted.length <= 24_000 + 200, `still bounded (${omitted.length})`);
-  const left = Number(/更早的 (\d+) 轮从略。/.exec(omitted)?.[1]);
-  assert.ok(left > 0, "rounds that no longer fit are counted, never silently dropped");
-  assert.match(omitted, new RegExp(`\\n\\n第 ${left + 1} 轮（已完成）要求`), "the digest resumes right after the omitted rounds");
+  const shown = [...omitted.matchAll(/(?:^|\n\n)(?:第 (\d+) 轮（|Round (\d+) \()/g)].map(match => Number(match[1] ?? match[2]));
+  const left = Math.min(...shown) - 1;
+  assert.ok(left > 0, "rounds that no longer fit are left out whole");
+  assert.ok(omitted.split("\n\n").some(part => part.includes(String(left)) && part.includes(EARLIER_WORDS_TITLE)), "they are counted and pointed at, never silently dropped");
+  assert.deepEqual(shown, Array.from({ length: shown.length }, (_, i) => left + 1 + i), "the digest resumes right after the omitted rounds");
   assert.match(omitted, /第 1500 轮（已完成）\n- 要求/);
 });
 
@@ -58,28 +65,54 @@ test("RCPT-101/102 仍然有效的补充：读到或已放进上下文的才算�
   assert.ok(!codingHistoryDigest([run(1)], "下一步").includes("仍然有效的话"), "no section without supplements");
 });
 
+test("决定 91：写摘要的模型拿不到原话材料，摘要材料不说原话在它手里，只说下一轮会整段带上；放得下的原话照样整段引用", () => {
+  const longAsk = "请把登录重试修好，细节如下。".repeat(300), runs = [run(1, { task: longAsk }), run(2, { task: "短要求" })];
+  const pointer = (text: string) => text.split("\n").find(line => line.startsWith("- 要求：") && line.includes(EARLIER_WORDS_TITLE));
+  const inDigest = pointer(codingHistoryDigest(runs, "下一步")), inSummary = pointer(historySummaryMaterial(runs));
+  assert.ok(inDigest && inSummary, "both point at where the long request is whole, neither quotes part of it");
+  assert.notEqual(inSummary, inDigest, "the summary's writer is not told it holds a material only the digest round carries");
+  for (const text of [codingHistoryDigest(runs, "下一步"), historySummaryMaterial(runs)]) {
+    assert.ok(!text.includes(longAsk.slice(0, 200)), "no piece of the long request");
+    assert.match(text, /- 要求：短要求\n/, "a request that fits is quoted whole");
+  }
+});
+
 test("RCPT-101/102 补充太多放不下时，最早的让位并写明条数和输入，从不悄悄丢；轮次先缩", () => {
   const many = run(1, { turns: [{ turn_id: "t", kind: "user", text: "问题", at: null },
     ...Array.from({ length: 40 }, (_, i) => ({ turn_id: `in-${i}`, kind: "user", text: `补充 ${i} ` + "很长".repeat(300), at: null, steer: { id: `in-${i}`, state: "read" } }))] } as never);
   const digest = codingHistoryDigest([many], "下一步");
-  const left = /- 更早的 (\d+) 条因篇幅没有带入：输入 ([^\n]+)/.exec(digest);
-  assert.ok(left, "the cut is said");
+  const left = new RegExp(`\\n- (\\d+) [^\\n]*"${EARLIER_WORDS_TITLE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^\\n]*: inputs ([^\\n]+)`).exec(digest);
+  assert.ok(left, "the cut is said, with where the words are whole");
   const count = Number(left[1]);
-  assert.deepEqual(left[2]!.split("、"), Array.from({ length: count }, (_, i) => `in-${i}`), "named, oldest first");
+  assert.deepEqual(left[2]!.split(", "), Array.from({ length: count }, (_, i) => `in-${i}`), "named, oldest first");
   assert.match(digest, /用户在第 1 轮补充（输入 in-39）/, "the latest stays");
   assert.ok(!digest.includes(`（输入 in-${count - 1}）：`), "a cut entry is not also quoted");
   assert.match(digest, new RegExp(`（输入 in-${count}）：`), "the next one is quoted");
 });
 
 test("摘要轮次和继续轮次互相嵌套时，原任务仍是用户说的那句", () => {
-  const digestRound = run(3, { task: codingHistoryDigest([run(1), run(2)], "修好 f3") });
-  assert.equal(originalTask(digestRound), "修好 f3");
+  // What the digest round was asked is its record's, kept when it started; the text is never searched for the heading.
+  const digestRound: CodingRunView = { ...run(3, { task: codingHistoryDigest([run(1), run(2)], "修好 f3") }),
+    round: { request: "修好 f3", origin_task: "修好 f3", digest: { account: "前两轮的记录", by: "records", rounds: 2 } } };
+  assert.equal(roundTask(digestRound), "修好 f3");
   const inDigest = codingHistoryDigest([run(1), digestRound], "再看看");
   assert.equal((inDigest.match(new RegExp(HISTORY_DIGEST_MARKER, "g")) ?? []).length, 1, "a digest never nests another digest");
   assert.match(inDigest, /第 2 轮（已完成）\n- 要求：修好 f3/);
-  const continued = codingContinuation({ number: 3, run: { ...digestRound, phase: "stopped", frozen: { ...digestRound.frozen, role_id: "builder" } } as AgentRunView, reviews: [], commands: [] });
+  const continued = codingContinuation({ number: 3, run: { ...digestRound, phase: "stopped", frozen: { ...digestRound.frozen, role_id: "builder" } } as CodingRunView, reviews: [], commands: [] });
   assert.ok(continued.task.startsWith(CONTINUATION_MARKER));
   assert.match(continued.task, /原任务：\n修好 f3\n/, "continuing a digest round continues the person's request, not the digest");
+});
+
+test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时的记录；没有记录的轮次按原文显示，不去拆标题", () => {
+  const values = new Map<string, string>(), storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); }, delete: (key: string) => values.delete(key) };
+  const composed = run(4, { task: codingHistoryDigest([run(1)], "修好 f4") });
+  saveRound(storage, composed.ref, { request: "修好 f4", origin_task: "修好登录", continues: { line: "第 3 轮没有完成" }, mentions: { files: 1, folders: 0 } });
+  const read = withRound({ services: { storage } } as never, composed);
+  assert.equal(roundRequest(read), "修好 f4");
+  assert.equal(roundTask(read), "修好登录");
+  const unrecorded = withRound({ services: { storage } } as never, run(5, { task: codingHistoryDigest([run(1)], "再看看") }));
+  assert.equal(unrecorded.round, undefined);
+  assert.ok(roundRequest(unrecorded).startsWith(HISTORY_DIGEST_MARKER), "without a record the text is shown as the model read it, never searched for its parts");
 });
 
 test("何时整理：上一轮结束时上下文过六成，或本人要求；窗口未知时不猜", () => {

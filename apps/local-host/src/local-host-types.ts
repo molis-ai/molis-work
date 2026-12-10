@@ -74,6 +74,8 @@ export interface LocalHostOptions<Runtime> {
    * admission and before each effect. Absent, every such call is refused (batch 113 P 0a).
    */
   pluginPermits?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean;
+  /** Additional input-specific authority; receives the verified caller and registered definition, never a plugin-supplied contract. */
+  inputAuthority?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): (() => void) | undefined;
   /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */
   admitActionProvider?(provider: ActionProvider, scenes?: readonly ActionSceneDefinition[]): void;
   /** A provider was registered or withdrawn, with the project it was bound to; on registration, also the consumption scenes it registered. Observers must not throw. */

@@ -3,7 +3,7 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION,
-  type PluginSourcePullClient, type SourcePullResult,
+  type PluginSourcePullClient, type PublicFeedPullLimits, type SourcePullResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { createPluginSourcePullClient, requirePluginReadGrant, type PluginSourcePullPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome, type EvidenceContentStore, type SecretStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -33,6 +33,8 @@ export const SOURCE_PULL_PERMISSIONS: readonly string[] = [PLUGIN_SOURCE_PULL_PU
 export interface SourcePullPortOptions {
   /** The project's library: where the platform keeps the search records of a pull. */
   db: SqliteDatabase;
+  /** The plugin's Manifest `limits.public_feed_pull`: the budget of a public-feed pull whose request leaves one out. */
+  limits?: PublicFeedPullLimits;
   /** Test seams. Production never passes them: the transports are the ones `createSourcePullRuntime` makes. */
   fetch?: FetchPort;
   secretStore?: SecretStore;
@@ -67,7 +69,7 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
     vocabulary: createSourceVocabulary(builtinPublicFeedDriver(), options.integrations ?? (() => homeIntegrationRegistry(home))),
     connector: createConnectorSourcePort({ home, registry: options.integrations ?? (() => homeIntegrationRegistry(home)),
       titles: async () => new Map((await homeConnectorDirectory(home)).map(entry => [entry.connector_id, entry.title])) }),
-    plan: request => ({ intent_fingerprint: request.kind === "web_query" ? webQueryFingerprint(request) : sourcePullFingerprint(request) }),
+    plan: request => ({ intent_fingerprint: request.kind === "web_query" ? webQueryFingerprint(request) : sourcePullFingerprint(request, options.limits) }),
     async pull(request, run) {
       // The Home's evidence key is lost while bodies sealed with it remain (BL-1065): stop before fetching what could not be kept.
       if (content.sealingStatus() === "missing") {
@@ -83,7 +85,7 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
           throw error;
         }
       }
-      const intent = buildSourcePullIntent(request);
+      const intent = buildSourcePullIntent(request, options.limits);
       // SEL turns a failed body write or caller check into a partial result; a body the plugin could not hold, or a call that went stale
       // (a revoked grant is not a cancellation: the signal stays live), fails the whole pull instead. A cancelled pull keeps its receipt.
       let refused: { readonly error: unknown } | undefined;
@@ -221,7 +223,9 @@ export function pluginSourcePullFor(definition: PluginDefinition, context: Plugi
   const { manifest } = definition;
   const db = library;
   if (!db || !isSqliteDatabase(db) || !manifest.permissions.some(item => SOURCE_PULL_PERMISSIONS.includes(item.permission))) return undefined;
-  return createPluginSourcePullClient(manifest, createSourcePullPort({ db, ...seams }), {
+  // The Manifest's own defaults, read the same way for every plugin: built in, made in the studio or installed.
+  const limits = manifest.limits?.public_feed_pull;
+  return createPluginSourcePullClient(manifest, createSourcePullPort({ db, ...(limits ? { limits } : {}), ...seams }), {
     install_id: context.install_id, installation_generation: context.installation_generation, ...(context.project_id ? { project_id: context.project_id } : {}), assertActive, requireGrant: permission => context.requireGrant(permission),
     requireRead: permission => requirePluginReadGrant(context, permission),
   });

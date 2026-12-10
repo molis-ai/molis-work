@@ -5,7 +5,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_RETAINED_KINDS } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { PERMISSION_WORDS, permissionTarget, permissionWords } from "@molis-ai/molis-work-app-workbench";
+import { PERMISSION_WORDS, permissionTarget, permissionWords, workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
 import { packageInstallHtml, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
 import { PLUGIN_RETAINED_ICONS, PLUGIN_RETAINED_WORDS } from "../apps/workbench/dist/settings-plugins.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -312,4 +312,29 @@ test("permissionWords maps common platform permissions to dedicated plain-langua
     assert.notEqual(words.name, PERMISSION_WORDS.platform.name, `${perm} should have a dedicated plain-language key`);
     assert.notEqual(words.name, PERMISSION_WORDS.own.name, `${perm} should not fall back to plugin-own key`);
   }
+});
+
+// D-16 (12 assets): disabling, uninstalling while keeping data, revoking consent and the pending default source ask nothing first;
+// uninstalling with its data deleted keeps its confirmation (C-08).
+test("D-16 plugin settings: no confirm on disable, keep-data uninstall or consent revoke; the delete-data uninstall keeps its C-08 confirm", () => {
+  const pluginScript = workbenchClientSource();
+  assert.doesNotMatch(pluginScript, /switch-plugin-off/);
+  assert.doesNotMatch(pluginScript, /plugin-uninstalled-its-data-kept-installing-same-plugin/);
+  assert.doesNotMatch(pluginScript, /kind-agreement-plugin-subject-revoking-takes-effect-once/);
+  assert.match(pluginScript, /plugin-uninstalled-its-data-deleted-cannot-be-undone/, "C-08 delete-data confirm retained");
+  assert.match(pluginScript, /pluginTrustUndo/, "disable/enable toast offers one-click undo");
+});
+
+test("BL-566 installation explanation comes from consumed artifact/process types and escapes their text", () => {
+  const manifest = packageManifest("ed25519:sha256:aa");
+  manifest.artifacts.consumes = [{ artifact_type_id: "example.report<img>", schema_version: 2 }];
+  manifest.process_items = { produces: [], consumes: [{ artifact_type_id: "example.step", schema_version: 1 }] };
+  const [installed] = installedPluginViews([{ record: record({}), manifest }], new MemoryPluginConsentLedger());
+  assert.deepEqual(installed!.artifact_reads, [{ kind: "artifact", artifact_type_id: "example.report<img>", schema_version: 2 },
+    { kind: "process_item", artifact_type_id: "example.step", schema_version: 1 }]);
+  const sheet: PackageInstallSheet = { preview_id: "preview", plugin_id: PACKAGE_PLUGIN_ID, name: "Reader", replacing: false,
+    runtime_scope: "project", publisher: { label: "Studio" }, already_installed: false, permissions: [], jobs: [], artifact_reads: installed!.artifact_reads };
+  const html = packageInstallHtml((key, values) => key + (values?.types ?? ""), "Studio", { stage: "review", sheet, step: 0, note: "", busy: false, answered: false });
+  assert.ok(html.includes("example.report&lt;img&gt; @2, example.step @1"));
+  assert.ok(!html.includes("example.report<img>"));
 });

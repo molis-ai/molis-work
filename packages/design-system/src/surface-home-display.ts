@@ -1,4 +1,4 @@
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSubject, WorkEventView, WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind, OwnedPresentationObject, PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HomeCustomPageAsset, HomeLayoutState, SurfaceCorrectionInput, SurfaceDescription, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -19,7 +19,10 @@ export interface SurfaceHomeRowDisplay {
  * (surface-composition §14.6). It is not a page, an action or a form credential.
  */
 export interface SurfaceHomeText { ref: string; owner: string; positions: readonly string[]; partition_id?: string | null }
+export interface HomeRecentOwner { owner: string; partition: string | null }
 export interface SurfaceHomeDisplay extends SurfaceDescription {
+  /** Source-declared events read by Home, with the same window used to recheck a click. Absent on other surfaces. */
+  recent?: { window: WorkEventWindow; events: Array<HomeRecentOwner & Pick<WorkEventView, "id" | "event_id" | "source" | "origin" | "title" | "summary" | "occurred_at" | "open">>; issues: Array<HomeRecentOwner & { message: string }> };
   /** The actual installation partitions represented by the visible plugin cards. */
   slice_partitions?: Readonly<Record<string, readonly (string | null)[]>>;
   /** The unique overview reader, including one still finishing after the first screen. */

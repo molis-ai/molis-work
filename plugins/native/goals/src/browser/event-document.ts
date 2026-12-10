@@ -1,8 +1,9 @@
-import type { UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiProjectReviewPort, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "./decision-actions.js";
 import { elementOf, failureOf, messageOf } from "./dom.js";
+import { mountConcernReferences } from "./event-references.js";
 import { eventDeliverables } from "./event-deliverables.js";
 import { buildPayload, fieldError, formPath, syncConcernForm, typeFields } from "./event-forms.js";
 import { appendTimelineItems, applyLaneFilter, conflictLines, type EventState, type TimelineItem, typeFieldRow } from "./event-timeline.js";
@@ -19,6 +20,7 @@ export interface EventRestore {
 }
 
 export interface EventDocumentHost {
+  readonly references?: Pick<UiPluginClientHost<HTMLElement>, "invokeAction" | "subjectKinds" | "surfaceFor" | "pluginTitle" | "view">;
   readonly documentPane: HTMLElement;
   readonly route: Route;
   readonly isAbortError: (error: unknown) => boolean;
@@ -38,7 +40,7 @@ interface FormReply {
   readonly event_id?: string;
   readonly details?: { readonly field_id?: string };
   readonly completion_applied?: boolean;
-  readonly unmet_reasons?: readonly { readonly message: string }[];
+  readonly unmet_reasons?: readonly UnmetReason[];
   readonly result?: FormReply;
   readonly record?: { readonly decision_id?: string };
 }
@@ -47,48 +49,6 @@ const READERS = new Set(["planning", "description", "requirements"]);
 const OPPOSITE_EFFECT: Readonly<Record<string, string>> = { accept_concerns: "reject_concerns", reject_concerns: "accept_concerns", authorize_action: "deny_action", deny_action: "authorize_action" };
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 const newKey = () => globalThis.crypto?.randomUUID?.() || (String(Date.now()) + Math.random());
-
-function createCitedSurfaceNamer(
-  documentPane: HTMLElement,
-  route: Route,
-  keepAlive: () => boolean,
-  surfaceFor?: (kind: string) => string | null,
-  pluginTitle?: (surface: string) => string | undefined,
-): () => void {
-  let citedSurfaces: Promise<Map<string, string> | null> | null = null;
-  const applyButton = (button: HTMLButtonElement, surface: string | null | undefined) => {
-    if (!button.isConnected) return;
-    button.dataset.goalCitedReady = "";
-    if (!surface) {
-      button.disabled = true;
-      return;
-    }
-    const label = pluginTitle?.(surface) ?? document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]')?.dataset.workSurfaceLabel;
-    button.dataset.workbenchItemPlugin = surface;
-    button.dataset.workbenchItemId = button.dataset.id;
-    const name = button.querySelector("[data-goal-cited-label]");
-    if (label && name) name.textContent = label;
-  };
-  return () => {
-    if (!keepAlive()) return;
-    const pending = [...documentPane.querySelectorAll<HTMLButtonElement>("[data-goal-cited]:not([data-goal-cited-ready])")];
-    if (!pending.length) return;
-    if (surfaceFor) {
-      pending.forEach((button) => applyButton(button, surfaceFor(button.dataset.kind || "")));
-      return;
-    }
-    citedSurfaces ??= molisWorkRequest<{ surfaces?: Record<string, { kind: string }> } | null>(route("/api/contextual/surfaces")).then((answer) => {
-      const by = new Map<string, string[]>();
-      for (const [surface, { kind }] of Object.entries(answer?.surfaces ?? {})) by.set(kind, [...(by.get(kind) ?? []), surface]);
-      return new Map([...by].filter(([, surfaces]) => surfaces.length === 1).map(([kind, surfaces]) => [kind, surfaces[0] ?? ""]));
-    }).catch(() => {
-      citedSurfaces = null;
-      return null;
-    });
-    // Not read is not none: the buttons wait unnamed, and the next change to the document asks again.
-    void citedSurfaces.then((surfaces) => surfaces && pending.forEach((button) => applyButton(button, surfaces.get(button.dataset.kind || ""))));
-  };
-}
 
 interface DecisionResponseLike {
   readonly ok: boolean;
@@ -144,7 +104,7 @@ function createDecisionPoster(route: Route, goalId: () => string, disconnected: 
 
 /** The event document of a Goal: its readers, forms and decisions. */
 export function eventDocumentClient(host: EventDocumentHost) {
-  const { documentPane, route, isAbortError, showError, showStatus, surfaceFor, pluginTitle, projectReview, reloadDocument } = host;
+  const { documentPane, route, isAbortError, showError, showStatus, projectReview, reloadDocument } = host;
   let selectedRequest = 0;
   let moreRequest = 0;
   let returnFocusTarget: HTMLElement | null = null;
@@ -386,7 +346,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     form.dataset.writeReceipt = body.event_id || "recorded";
     const refused = kind === "closure" && body.completion_applied === false && Boolean(body.unmet_reasons?.length);
     if (refused) {
-      reading.hold = escapeHtml(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect")) + "<ul>" + (body.unmet_reasons || []).map((item) => "<li>" + escapeHtml(item.message) + "</li>").join("") + "</ul>";
+      reading.hold = escapeHtml(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect")) + "<ul>" + (body.unmet_reasons || []).map((item) => "<li>" + escapeHtml(unmetReasonWords(item)) + "</li>").join("") + "</ul>";
       if (status) {
         status.hidden = false;
         status.innerHTML = reading.hold;
@@ -668,6 +628,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   let observer: MutationObserver | null = null;
   const dispose = () => {
     lifecycle.abort();
+    references?.dispose();
     observer?.disconnect();
     observer = null;
   };
@@ -683,7 +644,8 @@ export function eventDocumentClient(host: EventDocumentHost) {
     return true;
   };
 
-  const nameCited = createCitedSurfaceNamer(documentPane, route, keepAlive, surfaceFor, pluginTitle);
+  const references = host.references ? mountConcernReferences(documentPane, host.references, lifecycle.signal) : null;
+  const nameCited = () => { if (keepAlive()) references?.refresh(); };
 
   document.addEventListener("click", (event) => {
     if (!keepAlive()) return;
@@ -737,4 +699,27 @@ export function eventDocumentClient(host: EventDocumentHost) {
       else if (reading.item) void locateHistory(reading.item);
     },
   };
+}
+
+/** Why a completion did not take effect, as the closure answered it: a code and the author words it quotes (plugins-10). */
+interface UnmetReason { readonly code: string; readonly words?: string; readonly missing?: readonly string[] }
+
+/** The reason in the reader's language; each code's sentence is chosen here, as the Goal page's server words do (`event-title.ts`). */
+function unmetReasonWords(reason: UnmetReason): string {
+  const words = reason.words ?? "";
+  switch (reason.code) {
+    case "goals.event_closure.missing_agreement":
+      return globalThis.t.text("goals.unmet.missing-agreement", { parts: (reason.missing ?? []).map((part) => part === "outcome"
+        ? globalThis.t.text("goals.unmet.part.outcome") : globalThis.t.text("goals.unmet.part.requirement")).join(globalThis.t.text("common.list.separator")) });
+    case "goals.event_closure.missing_result": return globalThis.t.text("goals.unmet.missing-result");
+    case "goals.event_closure.requirement_rejected": return globalThis.t.text("goals.unmet.requirement-rejected", { statement: words });
+    case "goals.event_closure.human_decision_required": return globalThis.t.text("goals.unmet.human-decision-required", { statement: words });
+    case "goals.event_closure.requirement_unsupported": return globalThis.t.text("goals.unmet.requirement-unsupported", { statement: words });
+    case "goals.event_closure.blocking_concern": return globalThis.t.text("goals.unmet.blocking-concern", { title: words });
+    case "goals.event_closure.open_dependency": return globalThis.t.text("goals.unmet.open-dependency", { title: words });
+    case "goals.event_closure.human_approval_required": return globalThis.t.text("goals.unmet.human-approval-required");
+    case "goals.event_closure.pending_decision": return globalThis.t.text("goals.unmet.pending-decision", { question: words });
+    case "goals.event_closure.denied_action": return globalThis.t.text("goals.unmet.denied-action");
+    default: return globalThis.t.text("goals.unmet.other");
+  }
 }

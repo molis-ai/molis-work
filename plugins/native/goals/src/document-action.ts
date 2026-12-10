@@ -2,7 +2,8 @@ import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platfo
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalRecord } from "./contract/goals.js";
 import { goalAction } from "./action-contract.js";
-import { text, identifier, count, object, array, boolean, enumeration, nullable, goalStateSchema, goalHistoryPageSchema, eventType } from "./contract/goal-actions.js";
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, identifier, count, object, boolean, enumeration, goalStateSchema, goalHistoryPageSchema, eventType } from "./contract/goal-actions.js";
 import { goalRelationSchema } from "./configuration-actions.js";
 import { createGoalEventDocumentView, type GoalEventDocumentView, type GoalEventDocumentPorts } from "./event-document-model.js";
 import type { GoalHistoryQueryPorts } from "./history-query.js";

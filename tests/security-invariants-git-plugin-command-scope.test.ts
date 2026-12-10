@@ -792,3 +792,23 @@ test("D8 VCS processes run without platform wall-clock timeouts and still termin
   setTimeout(() => cancel.abort(new Error("user cancelled vcs")), 20);
   await assert.rejects(pending, { code: "vcs.cancelled" });
 });
+
+test("BL removal executor binds target and data loss to the exact approved review", async () => {
+  const f = await fixture(), creator = f.writer(), directory = { workspace_id: "out" };
+  const head = (await git(f.out, "rev-parse", "HEAD")).trim();
+  for (const name of ["remove-approved", "remove-other"]) {
+    await creator.allocate({ workspace_id: "out", name });
+    const added = await creator.run({ program: "git", args: ["worktree", "add", "-b", name, name, head], directory, presets: ["no-hooks"] });
+    assert.equal(added.exit_code, 0, added.stderr);
+  }
+  const command = (name: string, force = true) => ({ program: "git" as const, args: ["worktree", "remove", ...(force ? ["--force"] : []), "--", name], directory });
+  await refused(f, () => f.writer().run(command("remove-approved")), "vcs.outside_review", "ordinary review cannot remove a tree");
+  const approved = f.writer({ remove_derived: { name: "remove-approved", discard_changes: true } });
+  await refused(f, () => approved.run(command("remove-other")), "vcs.outside_review", "another same-installation tree is not approved");
+  const cleanOnly = f.writer({ remove_derived: { name: "remove-approved", discard_changes: false } });
+  await refused(f, () => cleanOnly.run(command("remove-approved")), "vcs.outside_review", "clean removal is not approval to discard contents");
+  const result = await approved.run(command("remove-approved")); assert.equal(result.exit_code, 0, result.stderr);
+  const listed = await f.read.run({ program: "git", args: ["worktree", "list", "--porcelain"], directory });
+  assert.ok(listed.stdout.includes("remove-other")); assert.ok(!listed.stdout.includes("remove-approved"));
+  await Promise.all([creator.close(), approved.close(), cleanOnly.close()]);
+});

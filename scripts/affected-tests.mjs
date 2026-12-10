@@ -25,14 +25,17 @@
 //   --symbol-limit <n>    a name exported by a changed file, or a route, mentioned by more tests than n says nothing about its readers (default 25)
 //   --full                state that the full suite is needed (end of a phase, or related tests failed unexpectedly after a merge)
 //   --run                 run the related unit tests with scripts/run-tests.mjs (add --include-browser for the browser ones, after the
-//                         unit run, only if it passed; --browser-only runs the browser ones alone). Refuses while another build or test run is going or the build is older than the
-//                         sources (--ignore-busy, --allow-stale). The full suite is never started from here.
+//                         unit run, only if it passed; --browser-only runs the browser ones alone). Refuses when the build is older than the
+//                         sources (--allow-stale). A unit run waits its turn in the machine slot (scripts/machine-slot.mjs) like any other
+//                         heavy job; with browser tests, or with the slot turned off (MOLIS_WORK_SLOT=off), it refuses while another build
+//                         or test run is going (--ignore-busy). The full suite is never started from here.
 // Exit: 0 (also when a full run is recommended), 2 the command or the repository is unusable, with --run the exit code of the run.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildTestIndex } from "./affected-tests/index.mjs";
 import { discoverPackages, listFiles, namedChanges, readChanges, resolveBase } from "./affected-tests/repository.mjs";
 import { LIMITS } from "./affected-tests/rules.mjs";
+import { slotWanted } from "./machine-slot.mjs";
 import { busyProcesses, runTests, staleBuilds } from "./affected-tests/run.mjs";
 import { sample, selectAffected } from "./affected-tests/select.mjs";
 
@@ -149,7 +152,11 @@ if (options.run) {
     const stale = staleBuilds(root, packages, changes);
     if (stale.length) die(`the build is older than the sources (${stale.slice(0, 3).map((item) => `${item.file}: ${item.why}`).join("; ")}${stale.length > 3 ? `; and ${stale.length - 3} more` : ""}). Run pnpm build first, or pass --allow-stale`);
   }
-  if (!options.ignoreBusy) {
+  // A unit run queues in the machine slot, which already caps how many heavy jobs run at once across checkouts; refusing whenever
+  // any other checkout builds or tests would make it fail on a busy machine instead of waiting its turn. Browser tests still need
+  // a quiet machine (Chrome under load times out), and with the slot off nothing else keeps two runs apart.
+  const queuesForSlot = slotWanted() || Boolean(process.env.MOLIS_WORK_SLOT_HELD); // held: a parent (pnpm t1) already has it
+  if (!options.ignoreBusy && (options.includeBrowser || !queuesForSlot)) {
     const busy = busyProcesses();
     if (busy === null) console.error("affected-tests: pgrep is not available here; could not check for another build or test run.");
     else if (busy.length) die(`another build or test run is going on this machine (${busy.slice(0, 3).map((item) => `${item.pid} ${item.command.slice(0, 80)}`).join("; ")}). Wait for it; two at once make browser tests time out. Pass --ignore-busy to run anyway`);

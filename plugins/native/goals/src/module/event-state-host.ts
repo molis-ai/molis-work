@@ -31,7 +31,6 @@ export interface GoalEventStateCore {
     goal: GoalRecord,
     actorId: string,
     actorKind: "user" | "runtime" | null,
-    title: string,
     payload: GoalEventSystemPayload,
   ): GoalSystemWorkEventRecord;
   requireOwnedWritable(projectId: string, goalId: string): GoalRecord;

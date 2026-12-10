@@ -57,7 +57,7 @@ function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], s
     const subject = { kind: "coding_session", id: session.session_id };
     const agentSession = shown === "waiting-approval" ? session.runtime_session_id : undefined;
     const ids = agentSession ? reviewIds.get(agentSession) : undefined;
-    const title = sessionTitleFor(session.title);
+    const title = sessionTitleFor(session);
     return { subject, title, state: mine && shown !== "running" ? "answer" : CODING_RING[shown] ?? "round-ended", updated_at: session.updated_at,
       waiting: !beforeRestart && (WAITING.has(session.state) || mine > 0),
       step: { text: beforeRestart ? uiText.text("coding.home-background.this-did-not-finish-before-the-service") : CODING_STANDING[session.state] ? uiText.text(CODING_STANDING[session.state]!) : ended }, details: holders,

@@ -24,14 +24,14 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
     archivedButton.setAttribute("aria-pressed", String(archived));
     const needle = root.querySelector<HTMLInputElement>("[data-coding-search]")?.value.trim().toLocaleLowerCase() ?? "";
     const filter = root.querySelector<HTMLElement>("[data-coding-filter][aria-pressed=true]")?.dataset.codingFilter ?? "all";
-    const visible = rows.filter(row => sessionTitle(row.title).toLocaleLowerCase().includes(needle)
+    const visible = rows.filter(row => sessionTitle(row).toLocaleLowerCase().includes(needle)
       && (archived || filter === "all" || filter === "running" && row.state === "running" || filter === "needs-you" && ["paused", "waiting-answer", "waiting-approval", "failed", "reconcile-required"].includes(row.state)));
     list.replaceChildren();
     for (const session of visible) {
       const incomplete = !session.archived && session.execution_state === "archived", restoring = archived || incomplete;
       const row = el("div", "", "mw-dir-row-wrap"), link = el("a", "", "mw-dir-row mw-dir-row--meta coding-session-row");
       link.href = "#session-" + encodeURIComponent(session.session_id); link.dataset.codingSession = session.session_id;
-      const shownTitle = sessionTitle(session.title);
+      const shownTitle = sessionTitle(session);
       const title = el("strong", shownTitle, "coding-session-title"); title.title = shownTitle;
       const copy = el("span", "", "mw-dir-row__copy"); copy.append(title);
       if (incomplete || session.runtime_session_id && session.execution_state === null) copy.append(el("small", uiText.text(incomplete ? "coding.session.lifecycle-incomplete" : "coding.session.lifecycle-unavailable"), "coding-session-state"));
@@ -78,7 +78,7 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
         finally { target.removeAttribute("disabled"); }
       } else if (target.dataset.codingSession) {
         event.preventDefault(); const session = rows.find(row => row.session_id === target.dataset.codingSession);
-        const shownTitle = session ? sessionTitle(session.title) : undefined;
+        const shownTitle = session ? sessionTitle(session) : undefined;
         if ((mouse.metaKey || mouse.ctrlKey) && host.openBeside) host.openBeside("coding", target.dataset.codingSession, shownTitle);
         else host.openItem?.("coding", target.dataset.codingSession, shownTitle);
       } else if (target.dataset.codingFilter) {

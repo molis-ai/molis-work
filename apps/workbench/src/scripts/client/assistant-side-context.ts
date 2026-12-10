@@ -176,6 +176,8 @@ export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ readText, el, p
     const details = el("details", "assistant-usage");
     details.open = wasOpen === undefined ? over : wasOpen || over;
     details.append(el("summary", "", globalThis.t.text("workbench.assistant-side-context.usage") + (usage ? " · " + number(usage.tokens) + " tokens" + (usage.budget_tokens !== null ? " / " + number(usage.budget_tokens) : "") : "") + (over ? " · " + globalThis.t.text("workbench.assistant-side-context.cap-reached") : "")));
+    // What the provider did not report is not in the sum: say so rather than let the number pass for the whole.
+    if (usage && usage.unreported_rounds) details.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-side-context.unreported-rounds", { count: usage.unreported_rounds })));
     if (round) {
       const report = round.usage, wait = round.ended_at ? globalThis.t.text("workbench.assistant-side-context.unavailable") : globalThis.t.text("workbench.assistant-side-context.progress");
       const tokens = report ? report.tokens : {}, coverage = report && report.coverage || {}, model = round.model, context = report && report.context, windowSize = model && model.window_tokens;

@@ -1950,6 +1950,12 @@
     "workbench.assistant-side-context.turn-n": "ターン{n}",
     "workbench.assistant-side-context.turns": "ターン",
     "workbench.assistant-side-context.unavailable": "利用不可",
+    "workbench.assistant-side-context.unreported-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "うち {count} ターンはプロバイダーが使用量を完全には報告していません。この合計と上限は報告分だけを数えます"
+      }
+    },
     "workbench.assistant-side-context.updated": "更新日時",
     "workbench.assistant-side-context.usage": "使用量",
     "workbench.assistant-side-context.used": "使用済み",
@@ -4889,6 +4895,12 @@
     "workbench.settings-assistant.switched-off": "オフ",
     "workbench.settings-assistant.turned-off-assistant-s-use-personal-memories": "アシスタントによる個人メモリの利用がオフになっています",
     "workbench.settings-assistant.turns": "ターン",
+    "workbench.settings-assistant.unreported-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "うち {count} ターンはプロバイダーが使用量を完全には報告していません。この合計と上限は報告分だけを数えます"
+      }
+    },
     "workbench.settings-assistant.until": "まで",
     "workbench.settings-assistant.until-end-today": "今日の終わりまで",
     "workbench.settings-assistant.usage-cap": "使用量と上限",

@@ -3,7 +3,9 @@ import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-con
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
@@ -1106,6 +1108,41 @@ test("91-0b sanitizeFrameToastOptions validates tone and rejects non-finite or n
   assert.deepEqual(norm({ tone: "warning", duration: Number.POSITIVE_INFINITY }), { tone: "warning" });
   assert.deepEqual(norm({ tone: "success", duration: -50 }), { tone: "success" });
   assert.deepEqual(norm({ tone: "default", duration: 999_999 }), { tone: "default", duration: 30_000 });
+});
+
+test("BL-b112-cleanup a toast's 「撤销」 hands its token back to a live page, and says it can no longer undo once the page was reloaded or closed", t => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "frameParentMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  const words = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+  t.after(installTextForTest({ locale: "en", packs: [{ format_version: 1, owner: "workbench", locale: "en", messages: Object.fromEntries(Object.entries(words.messages).filter(([key]) => key.startsWith("workbench.plugin-frame."))) }] }));
+  // The bundled page reads the words the way a page does, from its own global.
+  const textSlot = Symbol.for("molis.work.ui-text.v1");
+  const ctx: Record<PropertyKey, unknown> = { [textSlot]: Reflect.get(globalThis, textSlot) };
+  runInNewContext(bundled, ctx);
+  const { frameUi } = ctx.frameParentMod as { frameUi(...args: unknown[]): void };
+  const toasts: { text: string; options: unknown }[] = [], posted: unknown[] = [];
+  const host = { showToast: (text: string, options: unknown) => toasts.push({ text, options }) };
+  const root = { closest: () => null };
+  let closed = false;
+  const port = { postMessage: (message: unknown) => { if (closed) throw new Error("closed"); posted.push(message); } };
+  const scope = { alive: true };
+  frameUi(host, {}, { type: "ui", name: "showToast", args: ["Moved to trash", { undo: "7" }] }, "", undefined, root, () => false, port, scope, () => true);
+  const undo = (toasts[0]!.options as { undo?: () => void }).undo!;
+  undo();
+  assert.deepEqual(posted.map(message => ({ ...message as object })), [{ type: "toast-undo", token: "7" }], "a live page gets its token back");
+  assert.equal(toasts.length, 1, "nothing more is said while the page can still undo");
+  closed = true;
+  undo();
+  scope.alive = false;
+  undo();
+  assert.equal(posted.length, 1);
+  assert.equal(toasts.length, 3, "a closed port and a page that is gone each say the undo did not happen");
+  for (const said of toasts.slice(1)) {
+    assert.equal(said.options, true, "it is said as an error");
+    assert.ok(said.text && said.text !== toasts[0]!.text);
+  }
 });
 
 // The browser tests work out their waits and the heights around a framed area's floor from the fixture's two numbers; read the

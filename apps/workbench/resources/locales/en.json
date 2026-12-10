@@ -9349,6 +9349,7 @@
     "workbench.plugin-frame.retry-copy": "Select the copy button again to copy.",
     "workbench.plugin-frame.copy-failed": "Couldn’t copy that. Please try again.",
     "workbench.plugin-frame.storage-write-failed": "This page couldn’t save what it was keeping on this device (storage may be full), so the last change may not be kept.",
+    "workbench.plugin-frame.undo-gone": "This page has been reloaded or closed, so that change can no longer be undone.",
     "workbench.plugin-frame.project-jump-held": "You just switched projects, so this one stays put for now.",
     "workbench.placement.untitled-kind": "Untitled {kind}",
     "common.pagination.label": "Pagination",

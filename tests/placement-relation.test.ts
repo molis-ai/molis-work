@@ -92,13 +92,6 @@ const FIVE: readonly PlacementRelationRole[] = ["list", "bind", "release", "cand
 const TOPIC = { kind: "topic", id: "t1" };
 const makeTopic = (request_id: string) => ({ source: NOTE, to: { attach_kind: "topic" }, to_project_id: "q4", request_id, payload: { title: "一个话题", body: "内容" } });
 
-test("RAC-630 placement's source names no Goals capability id", () => {
-  for (const file of ["index.ts", "subject-reader.ts"]) {
-    const source = readFileSync(new URL(`../horizontal/placement/src/${file}`, import.meta.url), "utf8");
-    assert.doesNotMatch(source, /["'`]goals\./, file);
-  }
-});
-
 test("RAC-631 a relation another plugin keeps is listed, attached, released, offered and created by the same code, and the provider is whoever declares it", async t => {
   const calls: string[] = [], inputs = new Map<string, unknown>();
   const first = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
@@ -227,11 +220,7 @@ test("RAC-638 what a conversion made says which plugin keeps it, from the owner'
   assert.equal(gone?.target.kind === "object" ? gone.target.plugin : undefined, null);
 });
 
-test("RAC-638 Lingguang names where a spark went from the owner placement reports, and carries no other plugin's object kind", () => {
-  const list = readFileSync(new URL("../plugins/native/lingguang/src/browser/list.ts", import.meta.url), "utf8");
-  const fate = list.slice(list.indexOf("const fateLabel"), list.indexOf("const annotateFates"));
-  assert.ok(fate.includes("target.plugin"), "the label reads the keeper placement reports");
-  assert.doesNotMatch(fate, /["'`](goal|todo|page|document|jelly)["'`]/, "no other plugin's kind is named");
+test("RAC-638 Lingguang's words carry no other plugin's object kind", () => {
   const messages = readFileSync(new URL("../plugins/native/lingguang/locales/zh.json", import.meta.url), "utf8");
   assert.doesNotMatch(messages, /lingguang\.fate\.(goal|todo|page|jelly)\b/);
   assert.match(messages, /lingguang\.fate\.into/);

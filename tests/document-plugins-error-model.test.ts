@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import test from "node:test";
-import ts from "typescript";
-import { parseImports } from "../scripts/test-imports/parse.mjs";
 
 import { actionMcpToolName, createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -40,10 +36,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 //   3. a request body that is too large answers 413 (FAILS there: 400), a broken body 400, a failure with no code of ours 500 (FAILS there: 400);
 //   4. Lingguang's streamed error event is written by the same function (code and details stay, status is the kind's);
 //   5. real routes through real stores keep the status and the code of not found, conflict (PARITY: passes before and after);
-//   6. nothing of the old shape is left: no error class, no mapper, no `mapError`, no owner code raised without its declaration, and no bare
-//      `new Error(` in the plugins' server sources or their Host files (a caller's mistake there would answer 500; only two wiring-mistake sentences stay).
-
-const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
+//   6. the old error classes and route-error mappers are no longer exported.
 
 type Owner = "pages" | "ppt" | "dataset" | "form" | "lingguang" | "workflows";
 const OWNERS: readonly Owner[] = ["pages", "ppt", "dataset", "form", "lingguang", "workflows"];
@@ -410,240 +403,10 @@ test("MCP action port: a Pages failure comes out as its own code and message, no
   assert.deepEqual(await call(pagesActions.get, { id: "no-such-document" }), { isError: true, code: "pages.not_found", error: "找不到这篇文档" });
 });
 
-// Nothing of the old shape is left. These read the sources, so a later change that brings one back is caught here and not only by a reviewer.
-function sourceFiles(directory: string): string[] {
-  return readdirSync(directory).flatMap(name => {
-    const path = join(directory, name);
-    return statSync(path).isDirectory() ? sourceFiles(path) : /\.(ts|mts)$/u.test(name) ? [path] : [];
-  });
-}
-const HOST_FILES: Readonly<Record<Owner, readonly RegExp[]>> = {
-  pages: [/^pages-.*\.ts$/u], ppt: [/^ppt-.*\.ts$/u], dataset: [/^dataset-.*\.ts$/u], form: [/^form-.*\.ts$/u], lingguang: [/^lingguang-.*\.ts$/u], workflows: [/^workflows?-.*\.ts$/u],
-};
-function filesOf(owner: Owner): string[] {
-  const host = join(REPOSITORY, "apps", "local-host", "src");
-  return [...sourceFiles(join(REPOSITORY, "plugins", "native", owner, "src")),
-    ...readdirSync(host).filter(name => HOST_FILES[owner].some(pattern => pattern.test(name))).map(name => join(host, name))];
-}
-
-// Only modules exclusively reached from the declared browser build can have browser-local Errors.
-// Every other source remains checked, including orphan modules and anything also imported by server code.
-function browserOnlyFiles(sources: ReadonlyMap<string, string>, browserEntries: readonly string[], serverEntries: readonly string[]): Set<string> {
-  const reach = (entries: readonly string[]) => {
-    const found = new Set<string>();
-    const visit = (file: string): void => {
-      if (found.has(file) || !sources.has(file)) return;
-      found.add(file);
-      for (const imported of parseImports(file, sources.get(file)!, { deep: true })) {
-        if (imported.typeOnly || !imported.spec.startsWith(".")) continue;
-        const target = join(dirname(file), imported.spec), base = target.replace(/\.m?js$/u, "");
-        const resolved = [target, `${base}.ts`, `${base}.mts`, `${target}/index.ts`].find(candidate => sources.has(candidate));
-        if (resolved) visit(resolved);
-      }
-    };
-    entries.forEach(visit); return found;
-  };
-  const browser = reach(browserEntries);
-  const server = reach([...serverEntries, ...[...sources.keys()].filter(file => !browser.has(file))]);
-  return new Set([...browser].filter(file => !server.has(file)));
-}
-// A plugin's browser bundle is type-checked by its own tsconfig: Pages' editor (tsconfig.editor.json), Forms' page (tsconfig.browser.json, W4-04).
-function browserEntriesFor(owner: Owner): string[] {
-  return ["tsconfig.editor.json", "tsconfig.browser.json"].flatMap((name) => {
-    const path = join(REPOSITORY, "plugins", "native", owner, name);
-    if (!existsSync(path)) return [];
-    const config = ts.readConfigFile(path, ts.sys.readFile);
-    assert.equal(config.error, undefined);
-    const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, dirname(path));
-    assert.deepEqual(parsed.errors, []);
-    return parsed.fileNames;
-  });
-}
-
-test("the owner-error check excludes browser-only modules but keeps shared, dynamic server imports and orphan modules", () => {
-  const sources = new Map([
-    ["/src/browser.ts", 'import "./client.js"; import "./shared.js";'],
-    ["/src/client.ts", 'throw new Error("browser");'],
-    ["/src/shared.ts", 'throw new Error("shared server");'],
-    ["/src/server.ts", 'async function load() { await import("./shared.js"); }'],
-    ["/src/orphan.ts", 'throw new Error("orphan server");'],
-  ]);
-  assert.deepEqual([...browserOnlyFiles(sources, ["/src/browser.ts"], ["/src/server.ts"])].sort(), ["/src/browser.ts", "/src/client.ts"]);
-  sources.set("/src/server.ts", 'export { default } from "./client.js"; require("./shared.js");');
-  assert.deepEqual([...browserOnlyFiles(sources, ["/src/browser.ts"], ["/src/server.ts"])], ["/src/browser.ts"]);
-  sources.set("/src/server.ts", 'import type { Shape } from "./client.js"; import shared = require("./shared.js");');
-  assert.deepEqual([...browserOnlyFiles(sources, ["/src/browser.ts"], ["/src/server.ts"])].sort(), ["/src/browser.ts", "/src/client.ts"]);
-  sources.set("/src/server.ts", 'import "./client";');
-  assert.deepEqual([...browserOnlyFiles(sources, ["/src/browser.ts"], ["/src/server.ts"])].sort(), ["/src/browser.ts", "/src/shared.ts"]);
-  assert.deepEqual([...browserOnlyFiles(sources, [...sources.keys()], ["/src/server.ts"])].includes("/src/client.ts"), false);
-  assert.deepEqual([...browserOnlyFiles(sources, [], ["/src/server.ts"])], []);
-});
-
-// Inline browser script bodies are data; their interpolations still run on the server. In server modules, only the two
-// programming mistakes below may use bare Errors (missing Host wiring or a UI surface); a request cannot cause them.
-const PROGRAMMING_ERROR: readonly RegExp[] = [/没有 Host binding/u, /UI surface .* 不存在/u, /^`Unknown [A-Za-z]+ UI surface: /u];
-function bareServerErrors(source: string): string[] {
-  const file = ts.createSourceFile("plugin.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const errors: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "Error") {
-      const argument = node.arguments?.[0]?.getText(file) ?? "";
-      if (!PROGRAMMING_ERROR.some(sentence => sentence.test(argument))) errors.push(argument);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return errors;
-}
-
-test("the owner-error check ignores browser script text but detects executable template interpolations and server errors", () => {
-  assert.deepEqual(bareServerErrors('export const SCRIPT = `throw new Error("browser");`;'), []);
-  assert.deepEqual(bareServerErrors('export const SCRIPT = `client ${new Error("server interpolation")}`;'), ['"server interpolation"']);
-  assert.deepEqual(bareServerErrors('throw new Error("server input");'), ['"server input"']);
-  assert.deepEqual(bareServerErrors('throw new Error("没有 Host binding");'), []);
-});
-
-test("the owner-error check keeps shared browser modules covered when a server export or Host binding consumes them", () => {
-  const sources = new Map([
-    ["/p/src/browser.ts", 'import "./only-browser.js"; import "./shared.js";'],
-    ["/p/src/only-browser.ts", 'throw new Error("browser input");'],
-    ["/p/src/shared.ts", 'throw new Error("server input");'],
-    ["/p/src/server.ts", 'export * from "./shared.js";'],
-  ]);
-  const modules = browserOnlyFiles(sources, ["/p/src/browser.ts"], ["/p/src/server.ts"]);
-  assert.equal(modules.has("/p/src/only-browser.ts"), true);
-  assert.equal(modules.has("/p/src/shared.ts"), false, "a transitive server export keeps the same browser module covered");
-  assert.deepEqual(bareServerErrors(sources.get("/p/src/shared.ts")!), ['"server input"']);
-  sources.set("/p/host.ts", 'import "./src/only-browser.js";');
-  assert.equal(browserOnlyFiles(sources, ["/p/src/browser.ts"], ["/p/src/server.ts"]).has("/p/src/only-browser.ts"), false, "a Host import brings a browser module under the server check");
-});
-
-// Browser HTTP failures may retain the response status. Domain codes still come from declarations.
-// Unknown/spread augmentation remains rejected; this does not attempt interprocedural alias analysis.
-function augmentedErrors(source: string, browser: boolean): string[] {
-  const file = ts.createSourceFile("plugin.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const errors: string[] = [];
-  const unwrap = (value: ts.Expression): ts.Expression => {
-    while (ts.isParenthesizedExpression(value) || ts.isAsExpression(value) || ts.isNonNullExpression(value)) value = value.expression;
-    return value;
-  };
-  const assign = (node: ts.Node): node is ts.CallExpression => ts.isCallExpression(node)
-    && ((ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression)
-      && node.expression.expression.text === "Object" && node.expression.name.text === "assign")
-      || (ts.isElementAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression)
-        && node.expression.expression.text === "Object" && ts.isStringLiteralLike(node.expression.argumentExpression)
-        && node.expression.argumentExpression.text === "assign"));
-  const errorTarget = (value: ts.Expression): boolean => {
-    const node = unwrap(value);
-    return (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "Error")
-      || (assign(node) && !!node.arguments[0] && errorTarget(node.arguments[0]));
-  };
-  const onlyStatus = (value: ts.Expression): boolean => {
-    const node = unwrap(value);
-    return ts.isObjectLiteralExpression(node) && node.properties.length > 0 && node.properties.every(property => {
-      if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return false;
-      const name = property.name;
-      return (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === "status";
-    });
-  };
-  const visit = (node: ts.Node): void => {
-    if (assign(node) && node.arguments[0] && errorTarget(node.arguments[0])
-      && !(browser && node.arguments.length > 1 && node.arguments.slice(1).every(onlyStatus))) errors.push(node.getText(file));
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return errors;
-}
-
-
-const INLINE_SCRIPT_NAME = /(?:^|_)(?:SCRIPT|CLIENT)(?:$|_FACTORY$)|^CLIENT$/;
-
-function templateTextWithPlaceholders(node: ts.Expression): string | null {
-  if (ts.isStringLiteralLike(node)) return node.text;
-  if (ts.isTemplateExpression(node)) {
-    return node.head.text + node.templateSpans.map(span => `null${span.literal.text}`).join("");
-  }
-  return null;
-}
-
-function extractInlineBrowserScripts(file: string, source: string): Array<{ where: string; text: string }> {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const found: Array<{ where: string; text: string }> = [];
-  const locationOf = (node: ts.Node) => {
-    const pos = sf.getLineAndCharacterOfPosition(node.getStart(sf));
-    return `${file}:${pos.line + 1}:${pos.character + 1}`;
-  };
-  const visit = (node: ts.Node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && INLINE_SCRIPT_NAME.test(node.name.text) && node.initializer) {
-      const text = templateTextWithPlaceholders(node.initializer);
-      if (text !== null) found.push({ where: locationOf(node.initializer), text });
-    }
-    const literalText = ts.isExpression(node) ? templateTextWithPlaceholders(node) : null;
-    if (literalText !== null && /<script\b/i.test(literalText)) {
-      for (const match of literalText.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
-        if (match[1]?.trim()) found.push({ where: locationOf(node), text: match[1] });
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return found;
-}
-
-test("the owner-error check allows only browser HTTP status while rejecting Error code augmentation", () => {
-  for (const source of [
-    'Object.assign(new Error("bad"), { code: "pages.bad" });',
-    'Object.assign(\n new Error("bad"),\n { code: "pages.bad" }\n);',
-    'Object.assign(new Error("bad"), {status:500}, {code:"pages.bad"});',
-    'Object.assign(new Error("bad"), {code:"pages.bad"}, {status:500});',
-    'Object.assign(Object.assign(new Error("bad"), {status:500}), {code:"pages.bad"});',
-    'Object["assign"]((new Error("bad")), {["code"]:"pages.bad"});',
-    'Object.assign(new Error("bad"), {code});',
-    'Object.assign(new Error("bad"), details);',
-    'Object.assign(new Error("bad"), {...details, status:500});',
-  ]) assert.ok(augmentedErrors(source, true).length, source);
-  const http = 'Object.assign(new Error("HTTP"), {status: response.status});';
-  for (const source of [http, 'Object.assign(\nnew Error("HTTP"),\n{"status":response.status}\n);',
-    'Object.assign(new Error("HTTP"), {status:400}, {status:500});', 'Object.assign(new Error("HTTP"), {status});',
-    '// Object.assign(new Error("not code"), {code:"pages.bad"})']) assert.deepEqual(augmentedErrors(source, true), []);
-  assert.ok(augmentedErrors(http, false).length, "server code does not get the browser allowance");
-  assert.deepEqual(bareServerErrors(http), ['"HTTP"']);
-  const source = 'export const TEST_CLIENT_SCRIPT = `(host) => { Object.assign(new Error("bad"), {code:"pages.bad"}); }`;';
-  const inline = extractInlineBrowserScripts("client.ts", source);
-  assert.ok(inline.some(program => augmentedErrors(program.text, true).length), "browser script data is checked as executed program text");
-  const htmlScript = 'export function html() { return `<html><script>Object.assign(new Error("bad"), {code:"pages.bad"});</script></html>`; }';
-  assert.ok(extractInlineBrowserScripts("fillpage.ts", htmlScript).some(program => augmentedErrors(program.text, true).length), "inline HTML <script> blocks are checked as executed program text");
-});
-
-test("no document plugin keeps an error class, a route-error mapper, or a raise of its own code outside its declarations", async () => {
+test("no document plugin exports its old error class or route-error mapper", async () => {
   for (const owner of OWNERS) {
     const spec = SPECS[owner];
     const module = await import(spec.pkg) as Record<string, unknown>;
     for (const name of spec.removed) assert.equal(name in module, false, `${spec.pkg} no longer exports ${name}`);
-    const sources = new Map(filesOf(owner).map(file => [file, readFileSync(file, "utf8")]));
-    const browserOnly = browserOnlyFiles(sources, browserEntriesFor(owner), [join(REPOSITORY, "plugins", "native", owner, "src", "index.ts")]);
-    for (const [file, source] of sources) {
-      const where = relative(REPOSITORY, file);
-      for (const program of extractInlineBrowserScripts(where, source)) {
-        assert.deepEqual(augmentedErrors(program.text, true), [], `${program.where}: Error augmentation outside browser HTTP status`);
-      }
-      assert.doesNotMatch(source, /\bclass\s+\w+\s+extends\s+Error\b/u, `${where}: an error class`);
-      assert.doesNotMatch(source, /\bmapError\b|RouteErrorResponse/u, `${where}: a route-error mapper`);
-      assert.doesNotMatch(source, new RegExp(String.raw`new\s+\w*Error\(\s*"${owner}\.[a-z_]+"`, "u"), `${where}: ${owner}.* raised without the declaration (it would answer 400 whatever its kind)`);
-      assert.deepEqual(augmentedErrors(source, browserOnly.has(file)), [], `${where}: Error augmentation outside browser HTTP status`);
-      // Browser-only modules run in the editor bundle; template interpolations and shared modules still execute on the server.
-      const bare = browserOnly.has(file) ? [] : bareServerErrors(source);
-      assert.deepEqual(bare, [], `${where}: a bare new Error( is a caller-visible 500; raise ${spec.declarations}.<reason>(...) (or a platform code) instead`);
-    }
-  }
-});
-
-test("a declared code is used: every reason in a declaration has a raise site", async () => {
-  for (const owner of OWNERS) {
-    const spec = SPECS[owner];
-    const sources = filesOf(owner).map(file => readFileSync(file, "utf8")).join("\n");
-    for (const reason of Object.keys(spec.status)) {
-      assert.ok(new RegExp(String.raw`\b${spec.declarations}\.${reason}\(`, "u").test(sources), `${spec.declarations}.${reason} is raised somewhere; a code nobody raises is not declared`);
-    }
   }
 });

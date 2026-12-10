@@ -17,7 +17,6 @@
   },
   "files": [
     "dist",
-    "presets",
     "README.md"
   ],
   "scripts": {

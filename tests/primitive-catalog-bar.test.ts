@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, builtinPluginDirectory, pluginMarketCards, railEntries, renderPluginFrameSurface, renderStagePage, shippedDefaultPlugins } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, builtinPluginDirectory, pluginMarketCards, railEntries, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -19,9 +19,9 @@ installHostUiText();
 // personal plugin is added.
 const BACKBONE = railEntries(builtinPluginDirectory().map(entry => entry.id)).filter(entry => entry.rail === "core").map(entry => entry.id);
 
-// The plugins every new project starts with besides the backbone: read from `modules/projects` preset data (`shippedDefaultPlugins()`, D-01).
+// The bar specimen draws the backbone only: the release profile's default plugins belong to the Host and are not drawn by the board (Q5).
 // Where a plugin keeps its library (`databases.partition` or not) is not one of them: moving a library leaves the specimen's bright and grey cells as they are.
-const NEW_PROJECT_DEFAULTS = shippedDefaultPlugins();
+const NEW_PROJECT_DEFAULTS: string[] = [];
 
 const tiles = (html: string) => [...html.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]!);
 const toggles = (html: string) => [...html.matchAll(/data-plugin-toggle="([^"]+)"[^>]*data-state="(added|available)"/g)]

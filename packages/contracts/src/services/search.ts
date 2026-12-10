@@ -38,7 +38,10 @@ export interface SearchHit {
   /** Opaque and stable for one object of one source; pass it back to `search.open`. */
   hit_id: string;
   subject: ActionSubject;
-  /** null for personal (Home-scoped) content. */
+  /**
+   * The partition the object lives in: `"personal"` for the personal space, a project id otherwise. null only for Home-level content of
+   * the platform's own Home modules (such as Shelf), which belongs to no partition (batch 110: never "null = personal").
+   */
   project_id: string | null;
   plugin_id: string;
   plugin_title: string;
@@ -53,11 +56,14 @@ export interface SearchHit {
   /** First match inside the original field, for placing the reader at the hit. */
   locator: { field: SearchHitField; offset: number; length: number; text: string };
 }
+/** Partition label of a search source (batch 110): each result names the space it is in. */
+export type SearchSourceScope = "project" | "personal" | "home";
 export type SearchSourceState = "ready" | "indexing" | "stale" | "failed" | "unavailable" | "disabled";
 export interface SearchSourceStatus {
   plugin_id: string;
   title: string;
-  scope: "project" | "personal";
+  /** Where the source's content lives: a project, the personal space, or the Home itself (Home-level platform modules such as Shelf). */
+  scope: SearchSourceScope;
   state: SearchSourceState;
   reason: string | null;
   indexed_at: string | null;
@@ -118,7 +124,7 @@ const text = { type: "string" };
 const nullableText = { type: ["string", "null"] };
 const token = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-zA-Z0-9_.:-]+$" };
 const scope = { enum: ["project", "personal", "all", "everywhere"] };
-const sourceStatus = { type: "object", properties: { plugin_id: text, title: text, scope: { enum: ["project", "personal"] },
+const sourceStatus = { type: "object", properties: { plugin_id: text, title: text, scope: { enum: ["project", "personal", "home"] },
   state: { enum: ["ready", "indexing", "stale", "failed", "unavailable", "disabled"] }, reason: nullableText, indexed_at: nullableText, entries: { type: "integer", minimum: 0 } },
   required: ["plugin_id", "title", "scope", "state", "reason", "indexed_at", "entries"] };
 const hit = { type: "object", properties: { hit_id: { type: "string", minLength: 1 }, subject: ACTION_SUBJECT_SCHEMA, project_id: nullableText, plugin_id: text, plugin_title: text,

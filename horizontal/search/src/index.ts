@@ -43,7 +43,7 @@ export interface SearchAccess { client: ActionClient; caller: ActionCallContext 
 export interface SearchServiceOptions {
   index: SearchIndexPort;
   /**
-   * The local person's own access to one scope (a project, or null for personal content). Only the Host supplies it;
+   * The local person's own access to one scope (a partition, or null for Home-level content such as Shelf). Only the Host supplies it;
    * indexing reads with it, so the index is independent of whoever asks. Throws when the scope is not open.
    */
   indexer(projectId: string | null): Promise<SearchAccess>;
@@ -712,8 +712,9 @@ function searchScope(caller: ActionCallContext, scope: SearchScope | undefined):
 function inSearchScope(source: SourceView, scoped: Scoped, personalSpace: string | undefined): boolean {
   // The personal space is a project partition, but what is in it is the person's own.
   if (source.project_id && source.project_id === personalSpace) return scoped.personal || scoped.project;
-  // Another project's sources are only listed at all when the person reached it (`everywhere`).
-  return source.project_id ? scoped.project || scoped.elsewhere : scoped.personal;
+  // Another project's sources are only listed at all when the person reached it (`everywhere`). Home-level content (null: Shelf and the
+  // other Home modules) is in no partition; it is the person's own, so it is searched with their personal content.
+  return source.project_id !== null ? scoped.project || scoped.elsewhere : scoped.personal;
 }
 
 
@@ -736,8 +737,9 @@ function searchStatuses(options: SearchServiceOptions, sources: readonly SourceV
   return sources.map(source => {
     const record = options.index.source(source.key);
     const base = { plugin_id: source.view.provider.plugin_id ?? source.reference.provider_id, title: source.view.provider.title,
-      // What is in the personal space is the person's own, though it is a partition like a project (UPP-01).
-      scope: source.project_id && source.project_id !== options.personalSpace ? "project" as const : "personal" as const, indexed_at: record?.synced_at ? new Date(record.synced_at).toISOString() : null,
+      // Each source names where its content lives (batch 110): the personal space is a partition of its own, and Home-level content
+      // (null) is the Home's, never "personal".
+      scope: source.project_id === null ? "home" as const : source.project_id === options.personalSpace ? "personal" as const : "project" as const, indexed_at: record?.synced_at ? new Date(record.synced_at).toISOString() : null,
       entries: record ? options.index.count(source.key) : 0 };
     const availability = source.view.availability;
     if (!availability.available) return { ...base, state: availability.code === "actions.plugin_disabled" ? "disabled" as const : "unavailable" as const, reason: availability.reason, entries: 0 };

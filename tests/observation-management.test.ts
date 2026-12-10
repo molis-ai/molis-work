@@ -866,3 +866,30 @@ test("L5-15 (P1-23 / A4-1): default 90-day rolling retention automatically sweep
   assert.equal((f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n, 1, "unreferenced blob from expired record is reclaimed");
   assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "expired" && gap.reason === "retention_expired"));
 });
+
+test("M11-05: the rolling retention sweep takes a long backlog in bounded batches, one per flush, each with its own stretch", async t => {
+  const dayMs = 86_400_000;
+  let nowMs = Date.parse("2026-08-01T12:00:00.000Z");
+  const f = createFixture(t, { now: () => new Date(nowMs) });
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, { facts: [{ fact: "notes.old", outcome: "succeeded" }] });
+  f.layer.flush();
+  // 1,201 day-0 records: far more than one batch.
+  const db = f.db();
+  const columns = (db.prepare("PRAGMA table_info(records)").all() as { name: string }[]).map(column => column.name).filter(name => name !== "seq");
+  const copied = columns.map(name => name === "record_id" ? "record_id || '-' || n" : name).join(", ");
+  db.exec(`WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < 1200)
+    INSERT INTO records (${columns.join(", ")}) SELECT ${copied} FROM records, k`);
+  const old = () => (f.db().prepare("SELECT COUNT(*) AS n FROM records WHERE fact = 'notes.old'").get() as { n: number }).n;
+  assert.equal(old(), 1201);
+
+  nowMs += 95 * dayMs;
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, { facts: [{ fact: "notes.fresh", outcome: "succeeded" }] });
+  f.layer.flush();
+  const afterOne = old();
+  assert.ok(afterOne > 0 && afterOne < 1201, `one flush takes one batch, not the whole backlog (left ${afterOne})`);
+  for (let flushes = 0; flushes < 5 && old() > 0; flushes += 1) f.layer.flush();
+  assert.equal(old(), 0, "later flushes finish the backlog without another report");
+  assert.ok(readRecords(f.db()).some(record => record.fact === "notes.fresh"), "the record this flush brought stays");
+  const stretches = readCoverageGaps(f.db()).filter(gap => gap.state === "expired" && gap.reason === "retention_expired");
+  assert.ok(stretches.length >= 3, `each batch records its own expired stretch (${stretches.length})`);
+});

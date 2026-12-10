@@ -68,7 +68,7 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
           const value = "set" in change ? change.set : DEFAULT_RETENTION_MODE;
           if (!OBSERVATION_RETENTION_MODES.includes(value as ObservationRetentionMode)) throw observationErrors.setting_invalid("清理期限无效");
           writeStoredSettings(db, { ...readStoredSettings(db), retention_mode: value as ObservationRetentionMode }, { retention: "set" in change });
-          if ((sweepExpiredRecords(db, deps.env.now())?.deleted_records ?? 0) > 0) swept = true;
+          if ((sweepExpiredRecords(db, deps.env.now())?.result.deleted_records ?? 0) > 0) swept = true;
         },
         saveReceipt(identity, receipt) {
           db.prepare("INSERT INTO writer_state(key,value) VALUES (?,?)").run(receiptKey(identity), JSON.stringify(receipt));

@@ -61,6 +61,8 @@ export class ObservationWriter {
   private paused: boolean | undefined;
   private openBackoffUntil = 0;
   private lastRetentionSweepDay: string | undefined;
+  /** Expired records were left by the last sweep batch: the next flush takes another batch, without waiting for a report. */
+  private sweepPending = false;
   /** Conservative upper bound of stored `records` + `evidence_blobs` bytes so normal batches skip full-table scans until near `maxDiskBytes`. */
   private approxStoredBytes: number | undefined;
   private closed = false;
@@ -146,23 +148,34 @@ export class ObservationWriter {
     if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
     const batch = this.queue; this.queue = [];
     const quotas = [...this.quotas].filter(([, quota]) => quota.dirty);
-    const hasWork = batch.length > 0 || this.gaps.length > 0 || quotas.length > 0;
+    const hasWork = batch.length > 0 || this.gaps.length > 0 || quotas.length > 0 || this.sweepPending;
     if (!hasWork && this.started) return;
     if (!hasWork && !this.hasDatabase()) return;
     const wrote = this.borrow(db => {
       const effectiveBatch = this.paused === true ? [] : batch;
       const nowDate = this.options.env.now();
       const now = nowDate.toISOString(), today = now.slice(0, 10), gaps = this.gaps.splice(0);
-      const needsRetentionSweep = this.lastRetentionSweepDay !== today;
+      const needsRetentionSweep = this.sweepPending || this.lastRetentionSweepDay !== today;
       if (effectiveBatch.length === 0 && gaps.length === 0 && quotas.length === 0 && !needsRetentionSweep) return;
       // Gaps raised while the batch is written (a key that cannot be had) are written with it; if the transaction fails, every
       // one of them goes back, not only those already waiting before it.
       let pendingGaps: Gap[] = gaps;
       let clearedFolds = false;
       let nextStoredBytes = this.approxStoredBytes;
+      let sweepMore = false;
       const maxDiskBytes = this.options.maxDiskBytes ?? OBSERVATION_LIMITS.max_disk_bytes;
       try {
         homeTransaction(db, () => {
+          if (needsRetentionSweep) {
+            // One batch per flush, so opening the Home or a day's first write never waits on the whole backlog (M11-05).
+            // It runs before this batch is written: it ages out what was kept before, never what this flush brings.
+            const swept = sweepExpiredRecords(db, nowDate, { batches: 1 });
+            sweepMore = swept?.more ?? false;
+            if ((swept?.result.deleted_records ?? 0) > 0) {
+              clearedFolds = true;
+              nextStoredBytes = undefined;
+            }
+          }
           const tallies = new Map<string, Tally>();
           let batchBytes = 0;
           for (const record of effectiveBatch) batchBytes += this.write(db, record, now, tallies);
@@ -171,13 +184,6 @@ export class ObservationWriter {
           for (const gap of pendingGaps) this.writeGap(db, gap);
           for (const [reporter, quota] of quotas) this.run(db, "INSERT INTO report_quota (reporter, day, bytes) VALUES (?, ?, ?) ON CONFLICT (reporter, day) DO UPDATE SET bytes = excluded.bytes",
             reporter, quota.day, quota.bytes);
-          if (needsRetentionSweep) {
-            const swept = sweepExpiredRecords(db, nowDate);
-            if ((swept?.deleted_records ?? 0) > 0) {
-              clearedFolds = true;
-              nextStoredBytes = undefined;
-            }
-          }
           if (effectiveBatch.length > 0) {
             nextStoredBytes = nextStoredBytes === undefined ? measureStoredBytes(db) : nextStoredBytes + batchBytes;
             if (nextStoredBytes > maxDiskBytes) {
@@ -188,7 +194,8 @@ export class ObservationWriter {
           }
           this.run(db, "INSERT INTO writer_state (key, value) VALUES ('last_write_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", now);
         }, OBSERVATION_HOME_TABLES.owner);
-        this.lastRetentionSweepDay = today;
+        if (needsRetentionSweep && !sweepMore) this.lastRetentionSweepDay = today;
+        this.sweepPending = sweepMore;
         this.approxStoredBytes = nextStoredBytes;
         if (clearedFolds) this.folds.clear();
         for (const [, quota] of quotas) quota.dirty = false;
@@ -201,6 +208,7 @@ export class ObservationWriter {
       }
     });
     if (wrote === undefined) this.lose(batch, "store_unavailable");
+    else if (this.sweepPending) this.schedule();
   }
 
   private write(db: DatabaseSync, record: PendingRecord, now: string, tallies: Map<string, Tally>): number {
@@ -305,10 +313,9 @@ export class ObservationWriter {
     });
     this.paused = readStoredSettings(db).paused;
     const nowDate = this.options.env.now();
-    try {
-      sweepExpiredRecords(db, nowDate);
-      this.lastRetentionSweepDay = nowDate.toISOString().slice(0, 10);
-    } catch { /* retention sweep retries on next open or flush */ }
+    // The retention sweep is not run while opening: a flush right after takes it in batches, in the background.
+    this.sweepPending = true;
+    this.schedule();
     try {
       this.approxStoredBytes = enforceDiskCap(db, this.options.maxDiskBytes ?? OBSERVATION_LIMITS.max_disk_bytes, nowDate).stored_bytes;
     } catch { /* disk cap enforcement retries on next flush */ }

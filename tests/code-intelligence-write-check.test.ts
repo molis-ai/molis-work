@@ -11,6 +11,17 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createCodeIntelligence, languageServersFrom, registerWriteChecks, writeCheckKey } from "@molis-ai/molis-work-service-agent-host";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { checkProposedWrite } from "../horizontal/agent-host/dist/code-intelligence/write-check.js";
+import { CodeIntelligenceFailure } from "../horizontal/agent-host/dist/code-intelligence/failure.js";
+
+test("write-check causes are source facts even when an error's wording resembles another cause", async () => {
+  const failure = async (error: Error) => checkProposedWrite({ clientFor: async () => { throw error; }, closeDocument() {} }, { absolute: "/isolated/a.ts", before: undefined, after: "const n = 1;" });
+  const typed = await failure(new CodeIntelligenceFailure("missing", "different wording"));
+  assert.deepEqual(typed.checks.diagnostics, { state: "unchecked", cause: "missing", reason: "different wording" });
+  const lookalike = await failure(new Error("no language server is configured; no diagnostics"));
+  assert.equal(lookalike.checks.diagnostics.state, "unchecked");
+  if (lookalike.checks.diagnostics.state === "unchecked") assert.equal(lookalike.checks.diagnostics.cause, "failed");
+});
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
 const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");

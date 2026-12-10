@@ -24,7 +24,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { sessionProblem } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, belongsElsewhere, HANDOVER_MARK, whereNow, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, belongsElsewhere, whereNow, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
 import { stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -97,7 +97,8 @@ export class AssistantWorkReads {
       const first = run.turns.find(turn => turn.kind === "user")?.text ?? "";
       const view = this.roundView(own ?? { run_id: run.ref.run_id, text: first, materials: [], context: null, started_at: run.started_at }, run, undefined);
       // The handover note travels in the executor's task; the person's own message is what they read as theirs.
-      const turns = own ? view.turns.map(turn => turn.kind === "user" && turn.text?.startsWith(HANDOVER_MARK) ? { ...turn, text: own.text } : turn) : view.turns;
+      const initialUser = own?.handover ? view.turns.find(turn => turn.kind === "user" && !turn.steer)?.turn_id : undefined;
+      const turns = initialUser ? view.turns.map(turn => turn.turn_id === initialUser ? { ...turn, text: own!.text } : turn) : view.turns;
       return { ...view, turns, executor: "plugin" as const };
     });
     const host = await this.ports.host();

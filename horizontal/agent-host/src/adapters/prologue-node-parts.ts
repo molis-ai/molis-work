@@ -9,8 +9,10 @@ import { applyUnknownCommandOutcomes, createConfirmedPlanBoards, mergeStepFacts,
 import { restorePrologueRun } from "./prologue-restored-session.js";
 import { readSdkRunEvents } from "./prologue-run-events.js";
 import { createPrologueWaits } from "./prologue-waits.js";
-import { readResource, unexecutedApprovalCallOf, type CommandEvent, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
+import { unexecutedApprovalCallOf, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
+import { commandEndOf } from "./prologue-command-end.js";
+import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
 
 /**
  * The coordination parts of the Node composition (W4-06): the conversations' and projects' boards, messages between
@@ -140,22 +142,13 @@ async function readPlanUnknownStepIds(
       ...(attempt.stop_intent ? { stop_intent: attempt.stop_intent } : {}),
       ...(attempt.stop_reason ? { stop_reason: attempt.stop_reason } : {}),
     }, waiting => unexecutedApprovalCallOf(runtime, runRef, waiting));
-    const receipts = new Map<string, CommandEvent>();
-    for (const ev of events) if (ev.type === "command-receipt") receipts.set(ev.callId, ev);
-    for (const item of stream.activity) {
-      const ev = item.name === "start-command" && !/^exit \S+/.test(item.output ?? "") ? receipts.get(item.call_id) : undefined;
-      if (!ev) continue;
-      const rec = await readResource(runtime, ev.receiptRef).catch(() => undefined);
-      if (!rec) continue;
-      const r = rec.receipt;
-      const header = r?.exitCode !== undefined && Number.isInteger(r.exitCode)
-        ? `exit ${r.exitCode}`
-        : r?.timedOut || r?.stopReason === "timed-out"
-          ? "exit timed-out"
-          : r?.cancelled || r?.stopReason === "cancelled"
-            ? "exit cancelled"
-            : "exit none";
-      item.output = item.output ? `${header}\n${item.output}` : header;
+    const commands = stream.activity.filter(item => (item.name === "start-command" || item.name === "run-command") && item.state === "completed");
+    const receipts = await matchCommandReceipts({ runtime, index, state }, sessionId, attempt.run_id!, new Set(commands.map(item => item.call_id))).catch(() => undefined);
+    for (const item of commands) {
+      const match = receipts?.get(item.call_id);
+      if (!match) continue;
+      const receipt = await readCommandReceipt(runtime, attempt.run_id!, match).catch(() => undefined);
+      if (receipt) item.command_end = commandEndOf(receipt);
     }
     projected = applyUnknownCommandOutcomes({ phase: stream.phase, activity: stream.activity }, projected);
   }

@@ -9,8 +9,9 @@
  */
 
 import path from "node:path";
-import type { AgentWriteCheckCause, AgentWriteChecks, AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentWriteChecks, AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { fileUri, type LspClient } from "./lsp-client.js";
+import { CodeIntelligenceFailure, writeCheckCause } from "./failure.js";
 
 /** What the round's code intelligence lends the check. */
 export interface WriteCheckDeps {
@@ -43,7 +44,7 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
   const extension = path.extname(input.absolute) || path.basename(input.absolute);
   let server: Awaited<ReturnType<WriteCheckDeps["clientFor"]>>;
   try { server = await deps.clientFor(input.absolute); } catch (error) {
-    const reason = reasonOf(error, `no language server answers for ${extension}`), cause = causeOf(reason);
+    const reason = reasonOf(error, `no language server answers for ${extension}`), cause = writeCheckCause(error);
     return { text: input.after, checks: { diagnostics: { state: "unchecked", cause, reason }, formatting: { state: "unavailable", cause, reason } } };
   }
   const { client, languageId, name, capabilities } = server;
@@ -65,7 +66,7 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
     if (!client.alive) throw new Error("the language server stopped");
     if (capabilities.diagnosticProvider) {
       const report = await client.request<{ kind?: string; items?: readonly DiagnosticLike[] } | null>("textDocument/diagnostic", { textDocument: { uri } }, WAIT_MS);
-      if (report?.kind !== "full" || !Array.isArray(report.items)) throw new Error("the language server gave no diagnostics for this version");
+      if (report?.kind !== "full" || !Array.isArray(report.items)) throw new CodeIntelligenceFailure("silent", "the language server gave no diagnostics for this version");
       return report.items.filter(isError);
     }
     if (/^(typescript|javascript)(react)?$/u.test(languageId) && capabilities.executeCommandProvider?.commands?.includes(TS_REQUEST)) {
@@ -79,7 +80,7 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
         clearTimeout(limit);
         if (!client.alive) reject(new Error("the language server stopped"));
         else if (newest) resolve(newest.errors);
-        else reject(new Error("the language server gave no diagnostics for this version"));
+        else reject(new CodeIntelligenceFailure("silent", "the language server gave no diagnostics for this version"));
       };
       updated = () => {
         if (!newest) return;
@@ -93,22 +94,22 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
   try {
     deps.closeDocument(input.absolute);
     // What the server already finds wrong in the file as it is, so only what the change brings is reported.
-    let baseline: readonly DiagnosticLike[] | string = [];
+    let baseline: readonly DiagnosticLike[] | { cause: ReturnType<typeof writeCheckCause>; reason: string } = [];
     if (input.before !== undefined) {
       show(input.before);
-      baseline = await errorsFor().catch((error: unknown) => reasonOf(error, "the language server gave no diagnostics for the file as it is"));
+      baseline = await errorsFor().catch((error: unknown) => ({ cause: writeCheckCause(error), reason: reasonOf(error, "the language server gave no diagnostics for the file as it is") }));
     }
     show(input.after);
     const formatted = await format(client, uri, languageId, input, capabilities, name);
     if (formatted.text !== input.after) show(formatted.text);
     // A server silent about the file as it is cannot say what the change brings: no second wait for an answer that cannot count.
-    const after = typeof baseline === "string" ? baseline
-      : await errorsFor().catch((error: unknown) => reasonOf(error, "the language server gave no diagnostics in time"));
-    const diagnostics: AgentWriteChecks["diagnostics"] = typeof after === "string" ? { state: "unchecked", cause: causeOf(after), reason: after } : newErrors(baseline as readonly DiagnosticLike[], after, name);
+    const after = "reason" in baseline ? baseline
+      : await errorsFor().catch((error: unknown) => ({ cause: writeCheckCause(error), reason: reasonOf(error, "the language server gave no diagnostics in time") }));
+    const diagnostics: AgentWriteChecks["diagnostics"] = "reason" in after ? { state: "unchecked", ...after } : newErrors(baseline as readonly DiagnosticLike[], after, name);
     return { text: formatted.text, checks: { diagnostics, formatting: formatted.fact } };
   } catch (error) {
     const reason = reasonOf(error, "the language server stopped");
-    return { text: input.after, checks: { diagnostics: { state: "unchecked", cause: causeOf(reason), reason }, formatting: { state: "failed", source: name, reason } } };
+    return { text: input.after, checks: { diagnostics: { state: "unchecked", cause: writeCheckCause(error), reason }, formatting: { state: "failed", source: name, reason } } };
   } finally {
     stop();
     if (revision) try { client.closeDocument({ path: input.absolute }); } catch { /* the server is gone */ }
@@ -123,7 +124,7 @@ async function pullTypeScriptErrors(client: LspClient, uri: string): Promise<rea
       command: TS_REQUEST, arguments: [command, { file: uri, includeLinePosition: true }],
     }, WAIT_MS)));
   return reports.flatMap(report => {
-    if (report?.success !== true || !Array.isArray(report.body)) throw new Error("the language server gave no diagnostics for this version");
+    if (report?.success !== true || !Array.isArray(report.body)) throw new CodeIntelligenceFailure("silent", "the language server gave no diagnostics for this version");
     const diagnostics: readonly TypeScriptDiagnostic[] = report.body;
     return diagnostics.filter(item => item.category === "error").map(item => ({
       code: item.code, message: item.message, range: { start: { line: (item.startLocation?.line ?? 1) - 1, character: 0 } },
@@ -241,7 +242,4 @@ export function applyEdits(text: string, edits: readonly TextEditLike[]): string
   return result;
 }
 
-/** The cause a reason names, by the words this module and the code intelligence it uses write. */
-const causeOf = (reason: string): AgentWriteCheckCause => /no language server is configured|no language server answers/u.test(reason) ? "no-server"
-  : /not on this machine|no .* is installed/u.test(reason) ? "missing" : /no diagnostics/u.test(reason) ? "silent" : "failed";
 const reasonOf = (error: unknown, fallback: string) => error instanceof Error && error.message ? error.message.slice(0, 300) : fallback;

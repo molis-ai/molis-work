@@ -25,6 +25,21 @@ function played(events: PrologueEvent[]) {
   return presentActivity(state.activity, undefined);
 }
 
+test("activity failure reasons follow recorded codes and facts, never lookalike prose", () => {
+  const misleading = "This effect is denied; 已对助理关闭; actions.outcome_unknown; TOOL_INTERRUPTED; 拒绝";
+  const [plain] = played([{ type: "tool-call", call: { id: "plain", name: "change-capability" } },
+    { type: "tool-result", callId: "plain", name: "change-capability", outcome: "failed", text: misleading }]);
+  assert.equal(plain?.state, "failed");
+  assert.equal(plain?.reason, undefined);
+  const [interrupted] = played([{ type: "tool-call", call: { id: "stopped", name: "write" } },
+    { type: "tool-result", callId: "stopped", name: "write", outcome: "failed", errorCode: "TOOL_INTERRUPTED", text: "different wording" }]);
+  assert.equal(interrupted?.reason, "interrupted");
+  const [uncertain] = played([{ type: "tool-call", call: { id: "unknown", name: "change-capability" } },
+    { type: "tool-result", callId: "unknown", name: "change-capability", outcome: "failed", errorCode: "EFFECT_RECONCILE_REQUIRED", text: "different wording" }]);
+  assert.equal(uncertain?.state, "unknown");
+  assert.equal(uncertain?.reason, undefined);
+});
+
 // Business receipt semantics are projected after the same production tool event pipeline, not inferred from returned transport.
 function memoryReceipt(name: string, text: string, outcome: "returned" | "failed" = "returned") {
   return played([{ type: "tool-call", call: { id: "memory-result", name, input: {} } },
@@ -111,7 +126,7 @@ test("a professional Agent's own steps read as file and command work, never as b
   // Stopped while an edit waited for approval: the one never closed has no recorded outcome; the cancelled one did not run.
   assert.deepEqual(presentActivity([
     { call_id: "d", name: "write", target: "calc.js", state: "started", summary: "write", at: null },
-    { call_id: "e", name: "write", target: "README.md", state: "failed", summary: "write · TOOL_INTERRUPTED", output: "TOOL_INTERRUPTED: this run was cancelled before the tool ran.", at: null },
+    { call_id: "e", name: "write", target: "README.md", state: "failed", summary: "write · TOOL_INTERRUPTED", error_code: "TOOL_INTERRUPTED", failure_reason: "interrupted", output: "TOOL_INTERRUPTED: this run was cancelled before the tool ran.", at: null },
   ], undefined, true), [
     { call_id: "d", verb: "file-change", target: "calc.js", state: "unknown" },
     { call_id: "e", verb: "file-change", target: "README.md", state: "failed", reason: "interrupted", detail: "this run was cancelled before the tool ran." },
@@ -121,7 +136,7 @@ test("a professional Agent's own steps read as file and command work, never as b
 // BL-100: a write still waiting for an approval when the round ended was never dispatched, so it reads as not executed.
 test("a call whose approval never came when the round ended reads as not executed", () => {
   assert.deepEqual(presentActivity([
-    { call_id: "c", name: "edit", target: "report.md", state: "failed", summary: "edit · 等待批准时这一轮结束，没有执行", at: null },
+    { call_id: "c", name: "edit", target: "report.md", state: "failed", summary: "edit · 等待批准时这一轮结束，没有执行", failure_reason: "interrupted", at: null },
   ], undefined, true), [
     { call_id: "c", verb: "file-change", target: "report.md", state: "failed", reason: "interrupted" },
   ]);

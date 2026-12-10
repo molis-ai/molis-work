@@ -65,7 +65,8 @@ const lastDistinct = (ids: readonly string[], id: string) => [...ids.filter(othe
  * or the result's, which is never kept: only that the contract was not met stays. This holds for every message with these codes, whoever wrote it.
  */
 const reasonOf = (outcome: Extract<CallOutcome, { ok: false }>): string =>
-  /^actions\.(input|output)_invalid/.test(outcome.code ?? "") ? outcome.message.split("：")[0]! : outcome.message;
+  outcome.code?.startsWith("actions.input_invalid") ? "输入不符合约定"
+    : outcome.code?.startsWith("actions.output_invalid") ? "输出不符合约定" : outcome.message;
 const ranCommand = (row: ActionCallRecord) => row.operation === "command" && row.refused !== true;
 
 /** Which kind of row a call leaves, if any: every command, a read that failed or had an output mismatch, or a call to an unknown id. */

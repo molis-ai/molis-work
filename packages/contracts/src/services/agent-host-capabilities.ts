@@ -96,6 +96,7 @@ const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partia
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
   steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, questions: objects }) });
 const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
+  error_code: string, failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
   summary: string, output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
 const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { input: number, output: number, cached_input: number, cache_creation: number, reasoning: number }),
   compaction: shape(["recorded_calls", "incomplete"], { recorded_calls: number, incomplete: { type: "boolean" } }), cost_usd: number, coverage: object, unavailable_reason: string,
@@ -226,9 +227,9 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },
   reasoning_effort: { enum: ["low", "medium", "high"] },
   text_materials: { type: "array", items: { anyOf: [
-    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, instruction_prompt_id: entryId } },
+    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId } },
     { type: "object", required: ["material_id", "title", "text", "source_artifact_id", "source_version"],
-      properties: { ...materialFields, text: string, instruction_prompt_id: entryId, ...materialSource } },
+      properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId, ...materialSource } },
   ] } },
   image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: string,
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },

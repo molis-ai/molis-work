@@ -13,6 +13,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { FindProgram } from "./readiness.js";
+import { CodeIntelligenceFailure, writeCheckCause } from "./failure.js";
 
 /** Where a language server comes from when it is not installed: an npm package at an exact version, and the bin it ships. */
 export interface ToolInstallSpec {
@@ -100,7 +101,7 @@ export async function ensureTool(spec: ToolInstallSpec, options: ToolFetcherOpti
 
 async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, directory: string): Promise<ResolvedTool> {
   if (!(await options.allow())) {
-    throw new Error(`no ${spec.package} is installed and downloads are off; allow them in language-servers.json to fetch ${spec.package}@${spec.version}`);
+    throw new CodeIntelligenceFailure("missing", `no ${spec.package} is installed and downloads are off; allow them in language-servers.json to fetch ${spec.package}@${spec.version}`);
   }
   const registry = options.registry ?? DEFAULT_REGISTRY;
   const temporary = `${directory}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
@@ -116,7 +117,7 @@ async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, dire
     return { command: binPath(directory, spec.bin), source: "downloaded" };
   } catch (error) {
     await rm(temporary, { recursive: true, force: true }).catch(() => undefined);
-    throw new Error(`could not install ${spec.package}@${spec.version}: ${(error as Error).message}; remove ${directory} and retry`);
+    throw new CodeIntelligenceFailure(writeCheckCause(error), `could not install ${spec.package}@${spec.version}: ${(error as Error).message}; remove ${directory} and retry`);
   }
 }
 
@@ -126,7 +127,7 @@ async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, dire
  */
 async function npmInstall(input: { readonly package: string; readonly version: string; readonly registry: string; readonly destination: string }, findProgram: FindProgram, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> {
   const npm = findProgram("npm");
-  if (npm === null) throw new Error("npm is not on this machine");
+  if (npm === null) throw new CodeIntelligenceFailure("missing", "npm is not on this machine");
   const env = hostChildEnvironment(process.env);
   await new Promise<void>((resolve, reject) => {
     const child = spawn(npm, ["install", "--prefix", input.destination, "--no-save", "--ignore-scripts", "--no-audit", "--no-fund",

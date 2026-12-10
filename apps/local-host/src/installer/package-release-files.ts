@@ -18,12 +18,12 @@ export async function declaredReleaseFileEntries(
   metadata: { name: string; files?: unknown },
 ): Promise<string[]> {
   if (!Array.isArray(metadata.files) || metadata.files.length === 0) {
-    throw new Error(`Unsupported release files entry in ${metadata.name}: ${JSON.stringify(metadata.files ?? null)}`);
+    throw installerErrors["installer.source.invalid"](`Unsupported release files entry in ${metadata.name}: ${JSON.stringify(metadata.files ?? null)}`);
   }
   const declared: string[] = [];
   for (const entry of metadata.files) {
     if (typeof entry !== "string" || isUnsupportedReleaseFileEntry(entry)) {
-      throw new Error(`Unsupported release files entry in ${metadata.name}: ${entry}`);
+      throw installerErrors["installer.source.invalid"](`Unsupported release files entry in ${metadata.name}: ${entry}`);
     }
     declared.push(entry);
   }
@@ -32,7 +32,7 @@ export async function declaredReleaseFileEntries(
     const from = path.join(source, entry);
     if (!(await lstatOrNull(from))) {
       if (!declared.includes(entry)) continue;
-      throw new Error(`Missing release asset in ${metadata.name}: ${entry}`);
+      throw installerErrors["installer.source.asset_missing"](`Missing release asset in ${metadata.name}: ${entry}`);
     }
     if (entry === "vendor") entries.push(...await vendorReleaseAssetPaths(source));
     else entries.push(entry);
@@ -75,8 +75,6 @@ export async function runtimeDependencyReleaseEntries(directory: string): Promis
   } catch (error) {
     if ((error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code))) throw error;
     const message = error instanceof Error ? error.message : String(error);
-    throw installerErrors[message.includes("Missing release asset") ? "installer.source.asset_missing" : "installer.source.invalid"](message.startsWith("Missing release asset") || message.startsWith("Unsupported release files")
-        ? message
-        : `Molis Work 依赖发布文件范围无效: ${message}`);
+    throw installerErrors["installer.source.invalid"](`Molis Work 依赖发布文件范围无效: ${message}`);
   }
 }

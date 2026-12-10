@@ -219,12 +219,13 @@ export class AssistantDispatch {
         send: async input => { intent?.handed?.(); const receipt = await executor.send(sessionId, latest.ref.run_id, input); handoff?.accepted(); return receipt; } }, intent);
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
-    const task = work.handover_brief ? `${work.handover_brief}\n\n用户现在的要求：${text}` : text;
+    const handover = Boolean(work.handover_brief);
+    const task = handover ? `${work.handover_brief}\n\n用户现在的要求：${text}` : text;
     intent?.handed?.();
     const runId = await executor.start(sessionId, this.inputs.compose(task, told, context), skills, intent?.resume_answer);
     handoff?.accepted();
     if (work.handover_brief) work = this.store.update(this.actorId, work.work_id, null, { handover_brief: undefined }, false);
-    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(writtenBy ? { written_by: writtenBy } : {}) });
+    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}) });
     return this.result(work, "started", runId, stillCurrent, intent?.draftCurrent);
   }
 

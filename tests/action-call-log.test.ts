@@ -380,6 +380,11 @@ test("a contract failure keeps the fact and not the fields: a record keyed by wh
   } finally { await host.close(); }
 }));
 
+test("a command failure keeps a safe reason even when its nested contract message has no separator", () => logOf("nested-fields", (_home, log) => {
+  log.record(callBy(), action("fixture.returns-fields"), { ok: false, code: "actions.output_invalid", message: "personal-field-name failed validation" });
+  assert.equal(log.list(null)[0]?.message, "输出不符合约定");
+}));
+
 test("a read is recorded only when it failed, and a row says which kind of call it was", () => logOf("operations", (_home, log) => {
   log.record(callBy(), action("r.ok", "query"), { ok: true });
   log.record(callBy(), action("r.failed", "query"), { ok: false, code: "r.failed", message: "读取失败" });

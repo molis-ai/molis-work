@@ -55,6 +55,12 @@ export interface AgentToolActivity {
   target: string;
   state: AgentToolActivityState;
   summary: string;
+  /** The runtime's error code, retained independently of its display text. */
+  error_code?: string;
+  /** Why a tool did not run, recorded by its owner or original approval receipt. */
+  failure_reason?: "declined" | "not-authorized" | "interrupted" | "unavailable";
+  /** The verified command receipt's end; absent means no readable receipt. */
+  command_end?: number | "cancelled" | "timed-out" | "signal";
   /** Bounded execution evidence, shown only when the user expands the activity. */
   output?: string;
   output_truncated?: boolean;

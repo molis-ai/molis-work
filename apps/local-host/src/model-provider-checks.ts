@@ -1,3 +1,4 @@
+import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorCheckObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -32,18 +33,9 @@ export const modelProviderCheckErrors = defineErrorCodes("model_provider", {
 });
 export type ModelProviderCheckReason = keyof typeof modelProviderCheckErrors;
 
-/**
- * The HTTP status a failed check carries: the runtime writes it first in the brackets after its message, followed by a closed-set provider
- * reason when it read one ("(401)" or "(401, auth)").
- */
-export function modelCheckStatus(raw: string): number {
-  return Number(/\((\d{3})(?:[,)])/.exec(raw)?.[1] ?? 0);
-}
-
-/** The reason a failed check gives, from the error's code and status only, never its text (it may carry what the provider echoed). */
-export function modelCheckReason(raw: string): ModelProviderCheckReason {
-  const code = /^(MODEL_[A-Z_]+)/.exec(raw)?.[1];
-  const status = modelCheckStatus(raw);
+/** Provider detail stays in the redacted error message. Only structured outcomes affect stored connection health. */
+export function modelCheckReason(error: unknown): ModelProviderCheckReason {
+  const { code, status = 0 } = error instanceof PrologueInferenceError ? error : {};
   if (code === "MODEL_HTTP_ERROR") {
     if (status === 401 || status === 403) return "key_rejected";
     if (status === 429) return "rate_limited";

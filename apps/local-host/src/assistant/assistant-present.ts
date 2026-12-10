@@ -34,6 +34,7 @@ export const RELATION_WORDS: Record<AssistantWorkObject["relation"], string> = {
  * After the runtime compacts a long work, earlier replies reach the model labelled “[retained assistant …]” or
  * “[historical … run:…]”, and it sometimes opens its answer with them. They are the runtime's bookkeeping, not
  * something said to the person: labels at the very start of a reply are dropped, and a reply that was only labels goes.
+ * 兜底（决定 90）：SDK 的历史整理标签只有文本；这里只清理显示副本，不从标签推断状态或权限。
  */
 const RUNTIME_LABELS = /^(?:[^\S\n]*\[(?:retained|historical) [^\]\n]*\][^\S\n]*\n?)+/;
 export function spokenTurns<T extends { kind: string; text: string }>(turns: readonly T[]): T[] {
@@ -207,18 +208,8 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     const named = titles?.get(shownActivityTarget(item.target));
     const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : shownActivityTarget(item.target);
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
-    const uncertain = item.state === "failed" && /actions\.outcome_unknown|may or may not have taken effect/.test(`${item.summary} ${item.output ?? ""}`);
-    const said = `${item.summary} ${item.output ?? ""}`;
-    const reason = item.state !== "failed" || uncertain ? undefined
-      // The person answered “拒绝” on its confirmation.
-      : /This effect is denied/.test(said) ? "declined" as const
-      // Refused before anyone was asked: its input did not fit the capability (a plain failure the round can correct).
-      : /blocked "change-capability"|blocked "change-reversible"|blocked "read-capability"/.test(said) ? undefined
-      : /EFFECT_NOT_AUTHORIZED/.test(item.summary) ? "not-authorized" as const
-      : /TOOL_INTERRUPTED|等待批准时这一轮结束/.test(`${item.summary} ${item.output ?? ""}`) ? "interrupted" as const
-      // Switched off for the Assistant, uninstalled or no longer offered by the time it would run (even after approval).
-      : /not offered here any more|not available here|action_revoked|已对助理关闭/.test(`${item.summary} ${item.output ?? ""}`) ? "unavailable" as const
-      : /reject|declin|拒绝/i.test(item.summary) ? "declined" as const : undefined;
+    const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
+    const reason = item.state === "failed" && !uncertain ? item.failure_reason : undefined;
     // A round that is over has nothing still going on: a step it never closed is one whose outcome nobody recorded.
     const state = uncertain || (ended && item.state === "started") ? "unknown" as const : item.state;
     const { detail, failure } = failedStep(item);

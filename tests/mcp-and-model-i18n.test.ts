@@ -10,7 +10,7 @@ import type { RuntimeProjectConnection } from "../apps/local-host/dist/runtime-p
 
 const HAN = /\p{Script=Han}/u;
 
-test("MCP authority errors use localized i18n keys with zero hardcoded Chinese while preserving codes and flat details", () => {
+test("MCP authority errors follow the active locale while preserving codes and flat details", () => {
   const conn = (observeResult: "ok" | "refresh_required", explicit = false) =>
     ({ explicit, observe: () => observeResult }) as unknown as RuntimeProjectConnection;
   const host = {
@@ -90,9 +90,31 @@ test("MCP authority errors use localized i18n keys with zero hardcoded Chinese w
       (error: unknown) => error instanceof ActionError && error.code === "mcp.context_host_missing" && !HAN.test(error.message),
     );
   });
+
+  // 4. The same refusal switches wording with the locale; code and details stay the same.
+  const refusal = (locale: "en" | "zh") => runWithLocale(locale, () => {
+    try {
+      assertMcpToolAllowed(
+        { audience: "runtime", connectionState: conn("ok", true), runtimeConnection: {} as never, runtimeContextHost: host },
+        "disabled_tool",
+        { runtimeSessionId: null, runtimeSessionIdSource: null },
+        catalog,
+      );
+    } catch (error) {
+      assert.ok(error instanceof ActionError);
+      return error;
+    }
+    assert.fail("disabled tool must be refused");
+  });
+  const en = refusal("en");
+  const zh = refusal("zh");
+  assert.equal(zh.code, en.code);
+  assert.deepEqual(zh.details, en.details);
+  assert.ok(en.message.length > 0 && zh.message.length > 0);
+  assert.notEqual(zh.message, en.message, "refusal wording must follow the active locale");
 });
 
-test("BLIND-18 model-provider-test redacts secrets with locale-neutral [REDACTED] and has no hardcoded Chinese", async t => {
+test("BLIND-18 model-provider-test redacts secrets with locale-neutral [REDACTED] and words its result in the active locale", async t => {
   assert.equal(REDACTED_CREDENTIAL_MARKER, "[REDACTED]");
 
   const selection = (apiKey: string, authMode: "key" | "none" = "key"): ResolvedModelSelection => ({
@@ -130,6 +152,9 @@ test("BLIND-18 model-provider-test redacts secrets with locale-neutral [REDACTED
   assert.equal(okEn.ok, true);
   assert.equal(okEn.model_id, "test-model");
   assert.equal(HAN.test(okEn.message), false, `unexpected Han in English locale: ${okEn.message}`);
+  const okZh = await runWithLocale("zh", () => testConfiguredModel(selection("sk-secret-token-999"), { home: fakeHome }));
+  assert.equal(okZh.ok, true);
+  assert.notEqual(okZh.message, okEn.message, "success wording must follow the active locale");
 
   // 2. Non-empty key is redacted with [REDACTED] (never [凭据已隐藏])
   behavior = "leak";

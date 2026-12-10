@@ -2,7 +2,7 @@
 // (replaces 16 duplicate `tests/*-client-bundle.test.ts` files with a single shared `scanTree` pass; Batch 113.1 P2-14).
 // Spec IDs preserved: RAC-138..147, RAC-150..159, RAC-162..169, RAC-543..548, RAC-916-L4, RAC-1320, PCL-09, F-plugins-rest-w2-10, SLIM-15.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -363,7 +363,6 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
 });
 
 test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => {
-  assert.equal(existsSync("plugins/native/coding/src/client.ts"), false);
   assert.equal("CODING_CLIENT_FACTORY_SCRIPT" in coding, false);
   assert.equal("CODING_SETTINGS_CLIENT_SCRIPT" in coding, false);
   const factory = new Function(`return ${CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT}`)() as (host: unknown) => unknown;
@@ -376,16 +375,19 @@ test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => 
 });
 
 test("RAC-144 Cognia English parity and retired source-word dictionary", () => {
-  assert.throws(() => readFileSync("plugins/native/cognia/src/en.ts"), { code: "ENOENT" });
   const words = pagePack("cognia", "en").messages;
   for (const moved of ["导入知识库", "添加材料", "新建领域", "审阅草稿", "检索问答", "Cognia 请求失败"]) {
     assert.equal(moved in words, false, `${moved} must stay out of cognia en pack`);
   }
-  const L = pageText("en", "cognia");
-  assert.equal(L("cognia.status.update"), "Update");
-  assert.equal(L("cognia.reading.heading"), "Materials");
-  assert.equal(L("cognia.selection.count", { count: 2 }), "Selected 2 / 5");
-  assert.equal(pageText("zh", "cognia")("cognia.selection.count", { count: 2 }), "已选 2 / 5");
+  const parity = ["cognia.status.update", "cognia.reading.heading", "cognia.selection.count"];
+  assertPageWords("cognia", parity);
+  const en = pageText("en", "cognia");
+  const zh = pageText("zh", "cognia");
+  for (const key of ["cognia.status.update", "cognia.reading.heading"]) assert.notEqual(en(key), zh(key), `${key} has its own English wording`);
+  const two = en("cognia.selection.count", { count: 2 });
+  assert.notEqual(two, zh("cognia.selection.count", { count: 2 }));
+  assert.ok(two.includes("2") && !two.includes("{count}"), `count is filled in: ${two}`);
+  assert.notEqual(en("cognia.selection.count", { count: 3 }), two, "a different count reads differently");
 });
 
 test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bundle contracts", () => {

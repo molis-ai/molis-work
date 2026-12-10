@@ -40,6 +40,8 @@ export function mapReportEvent(records: GoalEventFactsRepository, row: StoredWor
     : null;
   return {
     ...workEventBase(row),
+    // A report is named by its author's own title, never by a heading code.
+    heading: null,
     kind: "report",
     type,
     payload: ownStringRecord(row.payload),

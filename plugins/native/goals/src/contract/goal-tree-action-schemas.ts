@@ -1,4 +1,5 @@
-import { text, identifier, count, boolean, object, array, nullable, enumeration } from "./goal-event-action-schemas.js";
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, identifier, count, boolean, object, enumeration } from "./goal-event-action-schemas.js";
 import { planningImpactSchema, planningGraphIssueSchema } from "./goal-planning-action-schemas.js";
 
 const strings = array(text), maybeText = nullable(text), record = { type: "object", additionalProperties: true };

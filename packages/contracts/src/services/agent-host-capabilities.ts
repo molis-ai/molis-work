@@ -351,6 +351,13 @@ export const agentHostCapabilities = {
     action: { title: "删掉一段对话的任务板", description: "先结束这段对话手上的事，再删掉它的任务板和它在项目板上的那一格。", kind: "operation", effect: "destructive", ...pluginOnly,
       input_schema: { type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }, output_schema: conversationEndedOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>,
+  /** Passive persisted round facts; a cold runtime returns no rows and is never started by this query. */
+  readFinishedRuns: {
+    capability_id: "agent.runs.finished", operation: "query",
+    action: { title: "读已结束轮次", description: "从已启动运行时读取本人会话的持久轮次标识、状态和结束时刻，不启动运行时。", kind: "query", effect: "read", ...pluginOnly,
+      input_schema: { type: "array", minItems: 1, maxItems: 1, items: [{ type: "array", items: sessionRef }], additionalItems: false },
+      output_schema: list(shape(["runtime_id", "session_id", "run_id", "phase", "ended_at"], { runtime_id: runtimeId, session_id: entryId, run_id: entryId, phase: { enum: ["completed", "failed", "cancelled", "stopped"] }, ended_at: string })) },
+  } as ActionDefinition<[sessions: AgentSessionRef[]], Array<{ runtime_id: string; session_id: string; run_id: string; phase: AgentRunView["phase"]; ended_at: string }>>,
   readSession: {
     capability_id: "agent.session.read", operation: "query",
     action: { title: "读 Agent 会话", description: "自己的一条会话：标题、各轮的引用和最近一轮。", kind: "query", effect: "read", ...pluginOnly,

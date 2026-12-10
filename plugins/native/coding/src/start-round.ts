@@ -1,4 +1,5 @@
 import { recordDigestUsage } from "./session-window.js";
+import { type CodingRound, saveRound, withRound } from "./rounds.js";
 import { tellSessionChanged } from "./session-notice.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -9,7 +10,6 @@ import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
-import { CONTINUATION_MARKER } from "./continuation.js";
 import { codingDraft } from "./drafts.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
@@ -218,6 +218,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const plan = continueOf !== undefined ? confirmedPlan(context, record.session_id, body.plan_revision as number) : draft ? confirmedPlan(context, record.session_id, draft.revision) : null;
   // 「请 AI 重新问」: the Host writes the round's words; the page names only the question.
   let task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : text(body.task, "coding.field.task", 100_000, body.command_prompt === true);
+  // What this round is asked, before the digest of earlier rounds or the files named with @ are put around it (rounds.ts).
+  const request = task;
   // An explicit continuation is not a replay of the plan; the guard against starting the same plan twice stays for fresh starts.
   if (plan && record.runtime_session_id && continueOf === undefined) {
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
@@ -236,8 +238,10 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
   // Files named with @ travel with the task when running in the linked workspace; worktrees live outside workspaceReadActions.file, so avoid attaching stale main-workspace copies and let the round read from its worktree directly.
-  if (!tree) task = (await attachMentions(workspaceFileReader(context), workspace.workspace_id, task)).task;
+  let attached: readonly string[] = [];
+  if (!tree) ({ task, attached } = await attachMentions(workspaceFileReader(context), workspace.workspace_id, task));
   const subagent_workspaces: AgentSubagentWorkspace[] = [];
+  let writers: CodingRound["writers"];
   if (role === "writers") {
     const assignments = codingWriterAssignments(body.writer_assignments, true);
     // A listed directory with a problem (its branch was switched by hand) is shown to the person, never assigned. Each writer works in a
@@ -253,6 +257,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       return { ...assignment, directory: child.canonical_path, branch: child.branch, base_commit: child.base_commit };
     });
     task += WRITER_SPLIT_HEAD + JSON.stringify(tasks, null, 2);
+    writers = tasks.map(row => ({ directory: row.directory, task: row.task, branch: row.branch, base_commit: row.base_commit }));
     if (task.length > 100_000) throw codingFailure("coding.server.task-too-long");
   } else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingFailure("coding.server.parallel-only");
   // The one model list the platform keeps (`services.model`, PG-047): the chosen model must be on it and able to run now.
@@ -307,13 +312,13 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     const runs = await sessionRuns();
     const last = runs.at(-1);
     if (!last) return undefined;
-    return latest ??= await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, last]);
+    return latest ??= await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, last]).then(view => withRound(a.context, view));
   };
   const earlierRuns = async () => {
     if (earlier) return earlier;
     const runs = await sessionRuns();
     return earlier = await Promise.all(runs.map((ref, index) =>
-      index === runs.length - 1 && latest ? Promise.resolve(latest) : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])));
+      index === runs.length - 1 && latest ? Promise.resolve(latest) : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
   };
   const priorRefs = record.runtime_session_id ? await sessionRuns() : [];
   let { history, reason: historyReason } = record.runtime_session_id ? nextHistoryMode(await latestRun(), context.services?.storage?.get(`compact-next:${record.session_id}`) === "1") : { history: "session" as const, reason: undefined };
@@ -364,7 +369,13 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
     // A round continued from a breakpoint goes on with the task it continues, not the continuation's own wording.
     const lastStart = (() => { try { return JSON.parse(context.services?.storage?.get(`last-start:${record.session_id}`) ?? "null") as { origin_task?: unknown } | null; } catch { return null; } })();
-    const continued = typeof body.task === "string" && body.task.startsWith(CONTINUATION_MARKER) && typeof lastStart?.origin_task === "string";
+    const continued = body.continued_from !== undefined && typeof lastStart?.origin_task === "string";
+    const originTask = typeof body.origin_task === "string" ? body.origin_task : continued ? lastStart!.origin_task as string : plan ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : request;
+    const line = body.continuation_line === undefined || continued_from === undefined ? undefined : text(body.continuation_line, "coding.field.task", 500);
+    const folders = attached.filter(path => path.endsWith("/")).length;
+    saveRound(context.services!.storage!, run.ref, { request, origin_task: originTask, ...(line ? { continues: { line } } : {}),
+      ...(history === "digest" && digest ? { digest: { account: digest.account, by: digest.source, rounds: digest.rounds } } : {}),
+      ...(attached.length ? { mentions: { files: attached.length - folders, folders } } : {}), ...(writers ? { writers } : {}) });
     context.services!.storage!.set(`last-start:${record.session_id}`, JSON.stringify({ intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
       ...(effort ? { reasoning_effort: effort } : {}),
       workspace_id: body.workspace_id, ...(tree ? { worktree_id: tree.worktree_id } : {}),
@@ -372,7 +383,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenMcpTools.length ? { mcp_tools: chosenMcpTools } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
-      origin_task: typeof body.origin_task === "string" ? body.origin_task : continued ? lastStart!.origin_task : plan ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : text(body.task, "coding.field.task", 100_000, body.command_prompt === true) }));
+      origin_task: originTask }));
     receipted = true;
     return { run, history, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}), ...(historyReason ? { history_reason: historyReason } : {}),
       ...(digest ? { digest: { source: digest.source, ...(digest.usage ? { usage: digest.usage } : {}), ...(digest.problem ? { problem: digest.problem } : {}) } } : {}) };

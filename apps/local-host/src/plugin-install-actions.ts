@@ -5,7 +5,7 @@ import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_
 export { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE };
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROJECT_INSTALLATION } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { assertPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
+import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
 import type { BundledPluginList, PluginInstallConfirmInput, PluginInstallConfirmResult, PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallService, ProjectPackageControl } from "./plugin-install-service.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { saveOwnSkill, type SkillAuthoringService } from "./skill-authoring.js";
@@ -68,6 +68,8 @@ export const pluginInstallActions = {
       preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text,
         permissions: { type: "array", items: permissionView },
+        artifact_reads: { type: "array", items: { type: "object", required: ["kind", "artifact_type_id", "schema_version"], properties: {
+          kind: { enum: ["artifact", "process_item"] }, artifact_type_id: text, schema_version: { type: "integer", minimum: 1 } } } },
         jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
         declarations: { type: "array", items: { type: "object", required: ["kind", "subject", "summary"], properties: { kind: text, subject: text, summary: text } } } } } } } } } as ActionDefinition<PluginInstallPreviewInput, PluginInstallPreviewResult>,
   bundled: { capability_id: "plugins.bundled.list", operation: "query", action: { ...metadata, scope: "home",
@@ -177,13 +179,13 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
     } },
     ...(["disable", "uninstall"] as const).map((action): ActionHandlerBinding => ({ capability_id: pluginControlActions[action].capability_id, handle: async (caller, input) => {
       // Taking a plugin off is the project settings door's alone (S-94, BL-915); switching it off and on stays the person's act in the project.
-      if (action === "uninstall") assertPluginPermissionSettingsEntry(caller);
+      if (action === "uninstall") pluginPermissionSettingsDoor.entryOf(caller);
       const who = pluginInstallPerson(caller); await caller.beforeEffect();
       const { plugin_id, keep_data, target } = input as { plugin_id: string; keep_data?: boolean; target?: PluginUninstallTarget };
       return { plugin_id, ...await service.control({ action, plugin_id, keep_data: keep_data === true, ...target ? { target } : {} }, who, caller) };
     } })),
     bindActionHandler(pluginControlActions.repair, async ({ plugin_id, target, bundle }, caller) => {
-      assertPluginPermissionSettingsEntry(caller);
+      pluginPermissionSettingsDoor.entryOf(caller);
       return service.repair({ plugin_id, expected_installation: { scope: "project", ...target }, bundle }, caller);
     }),
     bindActionHandler(pluginControlActions.enable, async (input, caller) => {
@@ -214,7 +216,7 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       }),
       bindActionHandler(skillAuthoringActions.remove, async (input, caller) => {
         // Removing the last one takes the package off, which is the project settings door's alone (S-94); so every removal asks that door.
-        assertPluginPermissionSettingsEntry(caller);
+        pluginPermissionSettingsDoor.entryOf(caller);
         const who = pluginInstallPerson(caller); await caller.beforeEffect();
         const removed = await authoring.service.remove(input, who, caller);
         authoring.cases.forgetSkill(input.scope === "home" ? "home" : who.project_id, input.skill_id);

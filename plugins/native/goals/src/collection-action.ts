@@ -1,6 +1,7 @@
 import type { ActionHandlerBinding, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalAction } from "./action-contract.js";
-import { text, count, boolean, array, object, nullable, enumeration } from "./contract/goal-actions.js";
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, count, boolean, object, enumeration } from "./contract/goal-actions.js";
 import { boardSnapshotSchema } from "./contract/goal-actions.js";
 import { goalPolicySchema } from "./configuration-actions.js";
 import { goalRecordSchema } from "./contract/goal-actions.js";

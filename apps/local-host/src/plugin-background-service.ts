@@ -31,11 +31,12 @@ export function pluginBackgroundFor(definition: PluginDefinition, context: Plugi
   const declarations = definition.manifest.background?.jobs ?? [];
   const home = jobs.home;
   const withLocale = home ? <T>(run: (locale: ActionLocale) => T) => runBackgroundWorkIn(home, run) : undefined;
+  const subscribeGrantChanges = home ? (check: () => void) => onHomePermissionRevoked(home, check) : undefined;
   const background = createPluginBackgroundClient({ install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission),
-    installationPermissions: definition.manifest.permissions.map(row => row.permission), withLocale,
+    installationPermissions: definition.manifest.permissions.map(row => row.permission), withLocale, subscribeGrantChanges,
     ...(declarations.length ? { jobs: { declarations, activation: jobs.activation ?? context, actor_id: jobs.actor_id, plugin_uuid: definition.manifest.plugin_uuid, ...(jobs.project_id ? { project_id: jobs.project_id } : {}),
       assertInstallationCurrent: installationCheck(jobs.record),
-      ...(home ? { subscribe: (onChange: () => void) => onHomePermissionRevoked(home, () => onChange()) } : {}),
+      subscribe: subscribeGrantChanges,
       // Each job is an operation of its own: the call records name it, never the call that kept it.
       operation: run => withCallId(newCallId(), () => withLocale ? withLocale(run) : run()) } } : {}) });
   // A run and a kept job are the activation's, not the call's that made them: a plugin in the ExtensionHost cancels them from a later call.

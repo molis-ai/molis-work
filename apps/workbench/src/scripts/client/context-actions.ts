@@ -12,6 +12,7 @@
 import { compactScript, CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { CONTEXT_BAR_SCRIPT } from "./context-bar.js";
 import { CONTEXT_BUS_SCRIPT } from "./context-bus.js";
+import { CONTEXTUAL_SURFACES_SCRIPT } from "./contextual-surfaces.js";
 import { CONTEXT_LANDING_PANE_SCRIPT, CONTEXT_LANDING_SCRIPT } from "./context-landing.js";
 import { SIDE_FRAME_FROM_SCRIPT } from "./pane-messages.js";
 
@@ -138,11 +139,10 @@ const PANE_PART = String.raw`  const readText = host.translate;
 
   if (host.surfaceOnly) return;
 
-  // What the plugins declare as their search sources: surface → the one kind it opens and the plugin that owns it. Read once.
-  // The declarations are a project's: a page with no project open (choosing one) has none and asks nothing (N53).
-  let surfaces = null;
-  document.addEventListener("molis-work:plugins-changed", () => { surfaces = null; });
-  const known=()=>!document.body.dataset.projectId?Promise.resolve({}):surfaces||(surfaces=molisWorkRequest(host.route("/api/contextual/surfaces")).then(value=>value.surfaces||{}).catch(()=>{surfaces=null;return {};}));
+  // What the plugins declare as their search sources: surface → the one kind it opens and the plugin that owns it, the page's one read
+  // shared with its plugin frames (BL-458). The declarations are a project's: a page with no project open (choosing one) has none and asks nothing (N53).
+  const surfacesOf = ${CONTEXTUAL_SURFACES_SCRIPT};
+  const known=()=>!document.body.dataset.projectId?Promise.resolve({}):surfacesOf(host.route("/api/contextual/surfaces")).catch(()=>({}));
   // A surface opened an item (the workbench's molis-work:select-item) but did not name it: name it from what the
   // plugins declare as their search sources (surface → kind), so its text can be acted on like any declared object.
   (() => {

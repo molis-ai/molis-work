@@ -2,8 +2,16 @@
 
 分组：9. 平台小项与工程流程
 
-三天复核（2026-11-21）里判为 P2、本次没有改的项。改了的见[三天复核](../archive/main-review-1121/spec.md)。
-
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BL-mr21-review-followups | ① 按 UTF-16 单位截断用户文字的门禁：本次只改了 Assistant 与知识整理里的已知处，缺一条静态检查拦新增的字符串 `.slice(0, N)`。②（已完成，2026-11-23 [#2255](https://github.com/molis-ai/molis-work/pull/2255) `86318acd55`：`@molis-ai/molis-work-contracts/platform/actions` 已统一提供 `findExactActionView` 收口重复兜底实现）。③ 场景采用失败步骤把主人的 `error.message` 原文写进记录并显示（`horizontal/blueprints/src/adopt.ts`），合同 `BlueprintStepError` 要改成只存码与参数；`sandbox_unsupported` 没有产生处。④ 项目设置页标题写死 24px／20px（`apps/workbench/src/styles/project-settings-page.ts`），应改用 `--type-display-*`，要跑 `pnpm visual:compare`。⑤（已完成，2026-12-02 第 113 批 B2 G4：灵光对话改为 Enter 发送、Shift+Enter 换行，输入法组字中不发送；统筹定 Q2）。⑥ `acceptance.reports.submit@1` 没有幂等键，重发同一份报告会再记一条核对、再问一次平台（原 EVD-18 随 #2155 失效）。⑦ `server/migrations/sync/0001_sync.sql` 里仍写 `version=6`，远端库，改前问用户。⑧ visual-audit 的路径过滤不含宿主渲染的页面（`apps/local-host/src/**` 的页面与样式），改这些的 PR 合前不跑巡检（MR21-15）。⑨ 验收编号没有测试：第 05 批 SSC-04（撤权后下一次读写被拒）、第 12 批 DRT 13 个、第 34 批 SRB-03、第 58 批 WLN-25、第 59 批 SAI-14/15、36A 的 75 个编号里 49 个查不到证明；第 12 批 BCD-13 的前提已被 #2163 取消，要改写或作废。 | [三天复核](../archive/main-review-1121/spec.md)（2026-11-21） | 明确后续做 | ③ 是合同改动；④ 要先定样；⑦ 碰远端库；⑧ 是 CI 改动且等 #2201 合入；⑨ 要逐条写真实路径的测试，各归原批主人 | 无 | 中 | 待分配 |
+| BL-mr21-review-followups | 场景采用失败存结构化错误；报告重发与设置标题两项待决定 | [三天复核](../archive/main-review-1121/spec.md)（2026-11-21） | 部分实现 | ③有现存错误呈现缺陷；④、⑥涉及不同产品语义，尚未擅自选择。 | 无 | 中 | 待分配 |
+
+2026-12-09 逐项复核，代码基线 `45e1e46db8fc57be5281fb2581cf5ca032e6caaf`。以下为待修复或待决定内容，不代表本次已实现；删除的旧子项见[清理记录](../../docs/backlog-removed.md)。
+
+| 原子项 | 处置 | 当前证据与下一步 |
+| --- | --- | --- |
+| ③ 场景采用错误 | FIX | `horizontal/blueprints/src/adopt.ts:58,305` 将主人的 error.message 写进 BlueprintStepError；`apps/workbench/src/browser/scene-review-view.ts:193` 直接显示。改 `packages/contracts/src/services/blueprints.ts:144` 的结构化码/词键/参数，并同步生产者、页面和三语文案；无可用词键时给通用提示，原错误留诊断。验收已知/未知 owner 错误、不同语言、采用与撤销失败，刷新后不回到旧语言字符串。不恢复无产生处的 sandbox_unsupported。 |
+| ④ 设置页标题 | DECIDE | `apps/workbench/src/styles/project-settings-page.ts:37,142` 为 24px/手机20px，与已接受的 `specs/screen-polish/p5-settings.md:15` 一致；其他设置表用 30px 的 --type-display-size。要保留既定24/20外观并整理同义 token，还是统一改为30px？不能把替换变量假装成无视觉变化。决定后改该样式及必要 token，做视觉对照。 |
+| ⑥ 重发核对报告 | DECIDE | `modules/acceptance/src/service.ts:161-206` 每次 report 都追加 check，并重新核查引用；视图取最新，不会重复满足要求。相同内容可能是网络重试，也可能是新的一次复核。要引入明确的请求幂等键（同一键重放一条，不同键仍是新复核），还是保留每次都记一条？若前者，改 acceptance 合同、service/store、宿主入口和生产调用者，验并发重试及键冲突；不按正文相等去重。 |
+
+③可先独立派发；④、⑥等决定，不因此阻塞其他修复。

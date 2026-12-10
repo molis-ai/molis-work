@@ -115,6 +115,11 @@ test("决定 90：「只说没做」跟着宿主的结论走，不看回复开�
   assert.match(promised, /data-coding-nudge="r-said"/, "宿主判定只说没做，就给「让它接着做」，不管它用什么语言说");
   const answered = footer({ ...base, turns: [{ kind: "assistant", text: "我先说结论：这里不需要改。" }] } as FooterRun);
   assert.doesNotMatch(answered, /data-coding-nudge/, "回复以「我先」开头不等于没做事");
+  // A plain stop's reason restates the title whatever its words; the category says so, not the text.
+  const stopped = footer({ ...base, phase: "stopped", stop_category: "stopped", stop_reason: "Stopped by the person" } as FooterRun);
+  assert.doesNotMatch(stopped, /coding-run-reason/);
+  const failed = footer({ ...base, phase: "failed", stop_category: "model-error", stop_reason: "已停止" } as FooterRun);
+  assert.match(failed, /coding-run-reason/, "a failure's reason shows even when its words look like a stop");
 });
 
 test("POLISH-26 「开始前已红」是普通说明，用灰色徽标；要重跑的核对摊开不折叠", () => {

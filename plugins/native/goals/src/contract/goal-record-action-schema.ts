@@ -1,4 +1,5 @@
-import { text, count, boolean, array, object, nullable, enumeration, recordedDecisionMethod, recordedReviewStatus } from "./goal-event-action-schemas.js";
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, count, boolean, object, enumeration, recordedDecisionMethod, recordedReviewStatus } from "./goal-event-action-schemas.js";
 
 const strings = array(text), maybeText = nullable(text);
 const coverageStatus = enumeration(["complete", "partial", "integration_required", "uncovered"]);

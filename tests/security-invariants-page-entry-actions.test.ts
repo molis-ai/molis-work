@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { agentReviewProvider, assistantPanelProvider, contextOnboardingProvider, installHostUiText, webEntryDoor, webEntryProvider } from "@molis-ai/molis-work-app-local-host";
+import { agentReviewProvider, assistantPanelProvider, contextOnboardingProvider, installHostUiText, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider,
+  webEntryDoor, webEntryProvider } from "@molis-ai/molis-work-app-local-host";
 
 // The doors' refusals are said in the request's language, from the Host's own text.
 installHostUiText();
@@ -89,6 +90,35 @@ test("S-page-entry-actions 4: a request that closed before its action runs reach
   await assert.rejects(door.invoke({ host, request: { headers: {} }, entry: "closed", signal: closed.signal }, action.definition, {}),
     error => error instanceof Error && error.name === "AbortError");
   assert.deepEqual(ran, [], "a closed request is refused before its handler");
+});
+
+test("S-page-entry-actions 5: a settings page's door enters with the caller its route built, for that request and project only", async () => {
+  const service = new ActionService(), ran: Array<{ entry: string; user_action: ActionUserAction | undefined }> = [];
+  const doorA = webEntryDoor<string>("test:settings-a", () => "A only"), doorB = webEntryDoor<string>("test:settings-b", () => "B only");
+  const schema = { type: "object", properties: {} } as const;
+  const a = doorA.define({ capability_id: "test.settings.a", title: "A", description: "A", scope: "project", effect: "local_write", input_schema: schema },
+    (entry, _input, caller) => { ran.push({ entry, user_action: caller.user_action }); return {}; });
+  const b = doorB.define({ capability_id: "test.settings.b", title: "B", description: "B", scope: "project", effect: "local_write", input_schema: schema }, () => ({}));
+  service.registerProvider(webEntryProvider("system.test-settings-doors", "Settings doors", [a, b]));
+  // The Home's agreements handler checks its own door first: an input of any shape is never read without it.
+  service.registerProvider(pluginConsentProvider({} as never));
+  const routed = person({ project_id: "project-one", permissions: [...PLUGIN_CONSENT_PERMISSIONS] });
+
+  await doorA.enter(routed, "request one", caller => service.invoke(caller, a.definition, {}));
+  assert.deepEqual(ran.map(row => row.entry), ["request one"], "the handler gets this request's entry");
+  const issued = ran[0]!.user_action!;
+  assert.ok(Object.isFrozen(issued));
+
+  const inside: Array<[string, (caller: ActionCallContext) => Promise<unknown>]> = [
+    ["another door's action", caller => service.invoke(caller, b.definition, {})],
+    ["the Home agreements' handler", caller => service.invoke({ ...caller, project_id: null }, pluginConsentActions.list, { plugin_id: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" })],
+    ["another project", caller => service.invoke({ ...caller, project_id: "project-two" }, a.definition, {})],
+    ["a call made on the person's behalf", caller => service.invoke({ ...caller, delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" }, a.definition, {})],
+    ["a copy of the credential", caller => service.invoke({ ...caller, user_action: { ...caller.user_action! } }, a.definition, {})],
+  ];
+  for (const [label, run] of inside) await assert.rejects(doorA.enter(routed, "request two", run), refused, `refused during the request: ${label}`);
+  await assert.rejects(service.invoke({ ...routed, user_action: issued }, a.definition, {}), refused, "the credential ends with its request");
+  assert.equal(ran.length, 1, "no refused call reached a handler");
 });
 
 /** The smallest input the schema accepts, so a refusal is the door's and not the schema's. */

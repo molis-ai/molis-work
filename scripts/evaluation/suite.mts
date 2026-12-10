@@ -1,5 +1,5 @@
 import {
-  servicesEvaluationContract,
+  EVALUATION_RULES_REVISION,
   type EvaluationExecutionKind,
   type EvaluationSampleInput,
   type EvaluationUnknownReason,
@@ -34,7 +34,7 @@ export interface CanonicalSuiteCase {
   readonly expectedUnknownReasons?: readonly EvaluationUnknownReason[];
 }
 
-const REV = servicesEvaluationContract.schemaVersion;
+const REV = EVALUATION_RULES_REVISION;
 const EVALUATOR_REV = `${String(REV)}.0.0`;
 
 export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly CanonicalSuiteCase[] {

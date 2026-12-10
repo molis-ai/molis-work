@@ -2,7 +2,6 @@ import type { AgentTurnView } from "@molis-ai/molis-work-contracts/services/agen
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { codingChangeHtml } from "./change-html.js";
-import { HISTORY_DIGEST_MARKER } from "./continuation.js";
 import { renderCodingReport } from "./ui.js";
 import { codingText } from "./words.js";
 
@@ -30,7 +29,7 @@ function richHtml(text: string): string {
 }
 
 type PageBody = {
-  runs?: Array<{ turns?: Array<{ text: string; kind: string; notice?: AgentTurnView["notice"] }>; awaiting_input?: unknown }>;
+  runs?: Array<{ turns?: Array<{ text: string; kind: string; notice?: AgentTurnView["notice"]; steer?: unknown }>; awaiting_input?: unknown; round?: { digest?: unknown } }>;
   subagents?: Array<{ children: Array<{ result: string | null }> }>;
   report?: { title: string; body_markdown: string; run_id: string };
 };
@@ -47,10 +46,11 @@ export function codingPageHtml<T>(body: T, request: { route_id: string; query: R
   if (Array.isArray(page?.runs)) for (const run of page.runs) {
     // Recovery reports also list runs, but carry receipt facts rather than turns.
     if (!Array.isArray(run.turns) || !Array.isArray(run.awaiting_input)) continue;
-    // A digest round's opening is drawn by the page from its text; rendering it as well would double what travels.
+    // A digest round's opening is drawn by the page from the round's record; rendering it as well would double what travels.
+    const opening = run.round?.digest ? run.turns.find(turn => turn.kind === "user" && !turn.steer) : undefined;
     for (const turn of run.turns) {
       if (turn.kind === "notice" && !turn.text && turn.notice) turn.text = codingText(`coding.subtask.notice.${turn.notice}`);
-      if (!(turn.kind === "user" && turn.text.startsWith(HISTORY_DIGEST_MARKER))) Object.assign(turn, {
+      if (turn !== opening) Object.assign(turn, {
         html: richHtml(turn.kind === "assistant" ? turn.text.replace(COMPACTION_LABELS, "") : turn.text) });
     }
   }

@@ -112,7 +112,10 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
   const cases: Array<{ name: string; run: (state: ReturnType<typeof newState>) => Promise<unknown>; unchanged: () => unknown }> = [
     { name: "form.questions.draft", unchanged: () => forms.get(form.id).questions.length,
       run: async state => handle(createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }),
-        completeText: hostModel(state, JSON.stringify({ status: "done", questions: [{ title: "题目？", type: "text" }] })) }), formActions.draft.capability_id)
+        complete: async (prompt, options) => {
+          const value = { status: "done", questions: [{ title: "题目？", type: "text" }] };
+          return { text: await hostModel(state, JSON.stringify(value))(prompt, options), value };
+        } }), formActions.draft.capability_id)
         .handle(revocable(state), { id: form.id, prompt: "加一题" }) },
     { name: "dataset.columns.ai", unchanged: () => datasets.get(dataset.id).columns.length,
       run: async state => handle(createDatasetActionHandlers({ ...ownDatasetStores(run => run(datasets)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "列") }), datasetActions.generateAi.capability_id)

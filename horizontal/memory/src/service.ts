@@ -1112,7 +1112,7 @@ export class MemoryService {
    * recent changes; nothing is ever deleted for good here.
    */
   async upkeep(caller: MemoryCaller, options: { projects: readonly string[];
-    tidy?: (entries: Array<{ memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource }>) => Promise<{ duplicates: Array<[string, string]>; conflicts: Array<{ a: string; b: string; why: string }> } | null>;
+    tidy?: (entries: Array<{ memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource }>, project_id: string | null) => Promise<{ duplicates: Array<[string, string]>; conflicts: Array<{ a: string; b: string; why: string }> } | null>;
     objectState?: (ref: { kind: string; id: string; project_id: string | null }) => Promise<"ok" | "missing" | "unknown">;
   }): Promise<MemoryUpkeepReport> {
     caller = this.operations.caller(caller);
@@ -1183,7 +1183,7 @@ export class MemoryService {
       if (options.tidy && active().length >= 2 && (this.ports.ledger.marker(caller.actor_id, tidyKey)?.body as { fingerprint?: string } | undefined)?.fingerprint !== fingerprint) {
         const current = active();
         const byId = new Map(current.map(one => [one.entry.memory_id, one]));
-        const found = await options.tidy(current.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source }))).catch(() => null);
+        const found = await options.tidy(current.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), where.project).catch(() => null);
         if (found) {
           report.tidied = true;
           for (const [x, y] of found.duplicates) { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b && similarity(a.entry.text, b.entry.text) >= RELATED_TEXT) await handleDuplicate(a, b, "意思相同"); }

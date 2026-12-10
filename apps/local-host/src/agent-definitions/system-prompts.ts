@@ -52,14 +52,14 @@ export const SKILL_REVISE = defineInstructionPrompt({
 /** The platform memory draws out, when a work ends, what may be worth keeping (specs/archive/memory-system §6.1). It only proposes. */
 const MEMORY_OWNER = "system:memory";
 export const MEMORY_EXTRACT = defineInstructionPrompt({
-  owner_id: MEMORY_OWNER, prompt_id: "memory.extract", version: 4, title: "从工作里提炼记忆",
+  owner_id: MEMORY_OWNER, prompt_id: "memory.extract", version: 5, title: "从工作里提炼记忆",
   purpose: "一项工作结束时，从用户本人的话里找出值得长期记住的偏好、项目约定和经验，只提议，由写入门决定记不记", used_by: [{ key: "workbench.agent-memory-prompt.memory-extract.used-by-1", fallback: "平台记忆" }],
   ...promptBody("memory.extract"),
 });
 
 /** Upkeep asks for possible duplicates and contradictions among one scope's memories; the person decides each pair. */
 export const MEMORY_TIDY = defineInstructionPrompt({
-  owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", version: 2, title: "整理记忆：找重复与冲突",
+  owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", version: 3, title: "整理记忆：找重复与冲突",
   purpose: "定期整理时，在同一范围的记忆里找出意思相同或互相矛盾的两两一对，交给用户选择保留哪条", used_by: [{ key: "workbench.agent-memory-prompt.memory-tidy.used-by-1", fallback: "平台记忆" }],
   ...promptBody("memory.tidy"),
 });

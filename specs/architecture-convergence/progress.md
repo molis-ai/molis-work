@@ -8,8 +8,8 @@
 | 安装器文件探测 | 名称相同的 stat/lstat 有不同链接语义；在安装器内部统一缺失文件读法，按跟随策略分别命名。原子替换的授权检查与模式恢复单独保留。 |
 | Unicode 前缀 | [BL-977](../backlog/BL-977.md)；按字符单位迁移。 |
 | 插件存储 owner、分区装配 | 与 [109-3](../post-anticorruption-roadmap/reference/batches/109.md) 在途工作重叠，直接看对应分支；当前 HOME-DATA §2 的 11 种独立库漏列了 work-brief，§3.3 提到两种 Home 插件库但表内无行。109-3 也在修改这两段，合入后按实际 Manifest 与 homeStores() 重核整份库清单。 |
-| 设置入口 | [现有任务](../backlog/BL-settings-doors-web-entry.md)。普通动作与本人确认入口对调用者、项目绑定和凭据寿命要求不同；须保留这些拒绝条件。 |
-| 首页等待事项与缓存 | [第 56 批](../backlog/BL-home-waiting-unified-read.md)有明确排期；[BL-458](../backlog/BL-458.md)涉及缓存失效与共享浏览器资源。 |
+| 设置入口 | 已并入通用 `webEntryDoor`（`apps/local-host/src/settings-entry-doors.ts`，BL-settings-doors-web-entry 已结清）；调用者、项目绑定和凭据寿命的拒绝条件由 S-page-entry-actions 5 守住。 |
+| 首页等待事项与缓存 | [第 56 批](../backlog/BL-home-waiting-unified-read.md)有明确排期；搜索来源的共享读取已落地（BL-458 已结清）。 |
 | Kernel 的能力注册表 | index 与 ActionService 相互导入。逐树对照各自分叉点和当前 main 后确认，此处的版本差异来自分支较旧，没有找到并行实现修改。AC-11 已拆开注册表实现与公开导出。 |
 | 余下同体函数 | [基线清单](duplicates.md)。先看调用方、跨包依赖、抽掉后会扩散的知识。小型 DOM 创建、同形不同 owner 的注册、展示样例等保留独立。 |
 | 包内循环依赖 | [源码清单与复量命令](dependencies.md#包内源码与原生程序)。优先检查平台公共入口的反向导入，以及关停顺序影响资源释放的宿主装配。AC-06 已移除动作合同一组。宿主最大分量中，5 个回到 project-host 的模块均只需构造项目引用。模拟分离该函数后，最大分量由 156 降至 99。109-3 签名插件分支正在同时修改 project-host、project-reach、home-side 与分区装配，在其新基线上再实施。 |

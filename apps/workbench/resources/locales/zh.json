@@ -8558,6 +8558,7 @@
     "workbench.plugin-frame.retry-copy": "请再点一次复制按钮。",
     "workbench.plugin-frame.copy-failed": "这次没能复制，请再试一次。",
     "workbench.plugin-frame.storage-write-failed": "这个页面要存的内容没能存下（可能是本机存储空间已满），刚才的改动可能没有保留。",
+    "workbench.plugin-frame.undo-gone": "这个页面已经重新载入或关闭，刚才的改动撤销不了了。",
     "workbench.plugin-frame.project-jump-held": "刚刚已经换过一次项目，这次先留在这里。",
     "workbench.placement.untitled-kind": "未命名{kind}",
     "common.pagination.label": "分页",

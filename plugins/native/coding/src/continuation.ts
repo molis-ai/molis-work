@@ -2,6 +2,7 @@ import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentCommandOutput, AgentReviewReceipt, AgentReviewRequest, AgentRunView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeLeafSteps } from "./recovery-parts.js";
 import { codingLocalFailure } from "./words.js";
+import { roundTask, type CodingRunView } from "./rounds.js";
 
 /**
  * Continuing an unfinished round from where it stopped.
@@ -29,7 +30,7 @@ const INTENT_BY_ROLE: Record<string, string> = {
 interface ContinuationInput {
   /** 1-based position of the round in its session. */
   number: number;
-  run: AgentRunView;
+  run: CodingRunView;
   reviews: ReadonlyArray<{ request: AgentReviewRequest; receipt: AgentReviewReceipt | null }>;
   commands: ReadonlyArray<{ call_id: string; output: AgentCommandOutput | null }>;
   /** The round ran a confirmed plan whose graph still has steps to do; it continues on that same graph. */
@@ -41,35 +42,17 @@ interface ContinuationInput {
 const shell = (command: string, args: readonly string[]) => [command, ...args].join(" ");
 const clip = (text: string, size: number) => cutWithEllipsis(text, size, { prefixLength: size });
 
-/** A round that started from the digest of earlier rounds carries it ahead of its own request. */
+/**
+ * A round that started from the digest of earlier rounds carries it ahead of its own request. These headings are for
+ * the model to read; what each part is, Coding keeps in the round's record (rounds.ts), never by finding them again.
+ */
 export const HISTORY_DIGEST_MARKER = "【前面的对话摘要】";
 export const HISTORY_DIGEST_TASK_HEAD = "\n\n【本轮任务】\n";
-
-/** A digest round's own request, without the digest it carried. */
-export function digestTask(text: string): string {
-  if (!text.startsWith(HISTORY_DIGEST_MARKER)) return text;
-  const at = text.indexOf(HISTORY_DIGEST_TASK_HEAD);
-  return at < 0 ? text : text.slice(at + HISTORY_DIGEST_TASK_HEAD.length);
-}
 
 /** Files a person named with @ travel after their words, as they were when sent. */
 export const MENTIONS_MARKER = "\n\n【你提到的文件（发送时的内容）】\n";
 
-/** What the person wrote: without a digest ahead of it or the files attached after it. */
-export function requestText(text: string): string {
-  const own = digestTask(text), at = own.indexOf(MENTIONS_MARKER);
-  return at < 0 ? own : own.slice(0, at);
-}
-
-/** The user's own task, even when the round being continued was itself a continuation or carried a digest. */
-export function originalTask(run: AgentRunView): string {
-  const first = requestText(run.turns.find(turn => turn.kind === "user")?.text ?? "");
-  if (!first.startsWith(CONTINUATION_MARKER)) return first;
-  const start = first.indexOf(ORIGINAL_HEAD), end = first.indexOf(FACTS_HEAD);
-  return start < 0 || end < start ? first : first.slice(start + ORIGINAL_HEAD.length, end);
-}
-
-export function codingContinuation(input: ContinuationInput): { task: string; intent: string } {
+export function codingContinuation(input: ContinuationInput): { task: string; intent: string; line: string } {
   const { run } = input;
   const left = activeLeafSteps(run.step_board?.nodes ?? []).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state)).length;
   if (!(["failed", "stopped", "cancelled"].includes(run.phase) || run.phase === "completed" && input.plan_unfinished && left)) {
@@ -79,7 +62,7 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
   }
   const intent = INTENT_BY_ROLE[run.frozen.role_id];
   if (!intent) throw codingLocalFailure("coding.server.continue-unsupported-mode", "这一轮的方式不支持从断点继续，请在输入框写明要继续的部分再发送");
-  const task = originalTask(run).trim();
+  const task = roundTask(run).trim();
   if (!task) throw codingLocalFailure("coding.server.continue-missing-task", "读不到这一轮的原任务，不能拼出继续说明");
 
   const reason = (run.stop_reason ?? "").trim().replace(/[。.]+$/, "");
@@ -130,7 +113,9 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
     .map(entry => `${entry.name}${entry.target ? " " + clip(entry.target, 160) : ""}`);
   // What the person put on the graph between rounds (a decision, a skip, an added step) travels with the step: a
   // step reading only "可开始" after being blocked leaves the model guessing, and it stalls rather than act.
-  const personNote = (node: NonNullable<AgentRunView["step_board"]>["nodes"][number]) => [...(node.reports ?? [])].reverse().find(report => report.note.startsWith("用户"))?.note;
+  type BoardNode = NonNullable<AgentRunView["step_board"]>["nodes"][number];
+  const personReport = (node: BoardNode) => [...(node.reports ?? [])].reverse().find(report => report.by?.kind === "person");
+  const personNote = (node: BoardNode) => personReport(node)?.note;
   const boardNodes = run.step_board?.nodes ?? [];
   const parentIds = new Set(boardNodes.map(node => node.parent_id).filter(Boolean));
   const steps = boardNodes.filter(node => !parentIds.has(node.id)).map((node, index) => {
@@ -144,7 +129,8 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
   const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() ?? "";
   const stallNote = run.phase === "completed" && said && !run.activity.some(entry => entry.name !== "reasoning")
     ? `\n\n上一轮你只说了「${clip(said, 120)}」就结束了，没有调用任何工具，所以什么都还没做。这一轮不要先宣布打算，直接调用工具开始（例如先 board-read）。` : "";
-  const decided = boardNodes.some(node => (node.unknown_outcome || node.state !== "succeeded") && personNote(node)?.startsWith("用户决定"));
+  // The person let a blocked step go on with a decision: the Host's own record of it, not the note's wording.
+  const decided = boardNodes.some(node => (node.unknown_outcome || node.state !== "succeeded") && personReport(node)?.decision === "unblock");
   const planNote = input.plan_unfinished ? "\n\n这一轮沿用同一张任务图继续：先 board-read，从第一个没完成的步骤接着做，已完成的步骤不要重报。全部完成或遇到需要我决定的阻塞时，再说明做了什么。"
     + (decided ? "写着「用户决定」的步骤，我已经给出决定：按这个决定直接做，不要再把它报告为受阻或再问我。" : "") : "";
 
@@ -176,8 +162,10 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
     section("子任务：", subtasks),
   ].join("");
 
+  const line = `第 ${input.number} 轮没有完成：${why}`;
   return {
     intent,
-    task: `${CONTINUATION_MARKER}第 ${input.number} 轮没有完成：${why}。请从断点继续完成原任务。\n\n${ORIGINAL_HEAD}${task}${FACTS_HEAD}（以此为准，不要凭对话记忆推断）：${facts || "\n\n- 这一轮没有经过审查的写入或命令"}\n\n继续时：先读取相关文件的当前内容核对状态；已写入的内容和已运行的命令不要重复，确需重新验证时说明原因；被拒绝的修改按意见调整后再提出；结果未知的操作先核对再决定。${closing}${planNote}${subtaskNote}${stallNote}`,
+    line,
+    task: `${CONTINUATION_MARKER}${line}。请从断点继续完成原任务。\n\n${ORIGINAL_HEAD}${task}${FACTS_HEAD}（以此为准，不要凭对话记忆推断）：${facts || "\n\n- 这一轮没有经过审查的写入或命令"}\n\n继续时：先读取相关文件的当前内容核对状态；已写入的内容和已运行的命令不要重复，确需重新验证时说明原因；被拒绝的修改按意见调整后再提出；结果未知的操作先核对再决定。${closing}${planNote}${subtaskNote}${stallNote}`,
   };
 }

@@ -276,7 +276,7 @@ export function sanitizeFrameToastOptions(opt: unknown): boolean | { tone?: "def
 }
 
 /** D0124/D0335: one typed UI boundary, after the live/visible frame check. */
-function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { type: "ui" }>, prefix: string, tabId: string | undefined, root: HTMLElement, claimReload: () => boolean, port: MessagePort, scope: FrameScope, consumeGesture: FrameGestureCheck): void {
+export function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { type: "ui" }>, prefix: string, tabId: string | undefined, root: HTMLElement, claimReload: () => boolean, port: MessagePort, scope: FrameScope, consumeGesture: FrameGestureCheck): void {
   const args = message.args;
   if (!Array.isArray(args) || args.length > 4) return;
   const text = (value: unknown, limit = 1000): value is string => typeof value === "string" && value.length <= limit;
@@ -289,8 +289,10 @@ function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { t
         const token = args[1] && typeof args[1] === "object" ? (args[1] as Record<string, unknown>).undo : undefined;
         const undo = typeof token === "string" && /^[0-9]{1,9}$/u.test(token)
           ? () => {
-            if (!scope.alive) return;
-            try { port.postMessage({ type: "toast-undo", token } satisfies FrameDown); } catch { /* Frame port already closed. */ }
+            // The token is kept only by the document that made the toast; once that page has been reloaded or closed, 「撤销」 says it can no longer undo.
+            const gone = () => host.showToast?.(uiText.text("workbench.plugin-frame.undo-gone"), true);
+            if (!scope.alive) return gone();
+            try { port.postMessage({ type: "toast-undo", token } satisfies FrameDown); } catch { gone(); }
           }
           : undefined;
         host.showToast?.(args[0], undo ? { ...(typeof normalized === "object" ? normalized : { tone: normalized ? "error" : "default" }), undo } : normalized);
@@ -466,11 +468,14 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const staticFrame = Boolean(pack.static || root.dataset.pluginStatic === "true");
   const effectivePack: FramePack = staticFrame ? { ...pack, static: true } : pack;
   let closing: Extract<FrameUp, {type: "on-closing"}>["action"] = null;
+  // The declared search sources are read beside the grant, not after it (BL-458); a mount that ends first leaves the read to the page.
+  const surfacesRead = staticFrame ? Promise.resolve({}) : subjectSurfaces(route, scope);
+  surfacesRead.catch(() => undefined);
   const { grant, page } = staticFrame
     ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
     : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
   const clientModule = staticFrame ? undefined : codeClientModule(page ?? host.page?.() ?? null);
-  const surfaces = staticFrame ? {} : await subjectSurfaces(route, scope);
+  const surfaces = await surfacesRead;
   scope.assertCurrent();
   if (accountTransition().preparing) throw new Error("Account is switching");
   if (grant.page_id) root.dataset.pluginPage = grant.page_id;

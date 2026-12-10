@@ -471,3 +471,18 @@ test("P0-04 A4-2 --fail-on-all-skipped fails when every case in a file skips and
   const strictMixed = spawnSync(process.execPath, [runner, "--jobs", "1", "--fail-on-all-skipped", mixed], { encoding: "utf8", timeout: 60_000 });
   assert.equal(strictMixed.status, 0, `${strictMixed.stdout}${strictMixed.stderr}`);
 });
+
+test("a local run expected to take more than 30 minutes is refused before it queues for a slot and names --allow-long; a shard is not refused", () => {
+  // Files with no recorded duration are guessed at 10 s each: 200 of them at one at a time is about 33 minutes.
+  const made = directory();
+  const files = Array.from({ length: 200 }, (_, index) => path.join(made, `never-run-${index}.test.mjs`));
+  const environment = { ...process.env, CI: "", MOLIS_WORK_TEST_JOBS: "", MOLIS_WORK_SLOT: "on", MOLIS_WORK_SLOT_HELD: "", MOLIS_WORK_SLOT_DIR: directory(), MOLIS_WORK_SLOTS: "1" };
+  delete environment.MOLIS_WORK_TEST_JOBS;
+  const refused = spawnSync(process.execPath, [runner, ...files], { encoding: "utf8", env: environment, timeout: 15_000 });
+  assert.equal(refused.status, 2, refused.stderr);
+  assert.match(refused.stderr, /200 files would take about 33 min at 1 at a time/);
+  assert.match(refused.stderr, /--allow-long/);
+  assert.equal(readdirSync(environment.MOLIS_WORK_SLOT_DIR).length, 0, "refused before taking a ticket or a slot");
+  const shard = spawnSync(process.execPath, [runner, "--shard", "1/400", ...files], { encoding: "utf8", env: environment, timeout: 15_000 });
+  assert.doesNotMatch(shard.stderr, /would take about/, "a shard is not refused");
+});

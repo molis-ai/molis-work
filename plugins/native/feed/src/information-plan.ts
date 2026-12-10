@@ -133,8 +133,7 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
     await caller.beforeEffect();
     reply.validateResult();
     const plan = checkedFeedInformationPlan(reply.json_invalid ? reply.text : reply.value, context);
-    // A writing proposal is offered to run only if Inbox's generation would take it as it is (a title or requirements longer than that
-    // action allows, say); otherwise what the model said is still shown, with nothing to run directly. Its limits are Inbox's, not copied.
+    // Inbox checks whether this exact proposal can run. When it refuses, preserve the model's response for the person.
     if (plan.action?.kind === "draft_pages" && ports.checkTarget) {
       const { kind: _kind, ...draft } = plan.action;
       try { await ports.checkTarget(FEED_PLAN_DRAFT_TARGET, { request_id: DRAFT_CHECK_REQUEST_ID, ...draft }); }

@@ -14,6 +14,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/
 import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { hostCompleteText } from "@molis-ai/molis-work-app-local-host";
@@ -318,7 +319,9 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
   const dbPath = join(home, "project.db"); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   try {
     const feed = createLocalFeedApplication(store.db);
-    let reply: unknown = null;
+    const title = "长🟢".repeat(100) + "结尾";
+    const reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title, instructions: "按事实整理" } };
+    let targetAvailable = true;
     const checked: unknown[] = [];
     const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
       model: { availability: () => ({ available: true }), complete: async () => ({ value: reply, validateResult: () => {} }) } as never,
@@ -327,13 +330,13 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
       checkTarget: async (reference, input) => {
         assert.equal(reference.capability_id, FEED_PLAN_DRAFT_TARGET.capability_id); checked.push(input);
         assertActionInput(inboxActions.generatePages.action.input_schema, input);
+        if (!targetAvailable) throw new ActionError("actions.forbidden", "Inbox drafting is unavailable");
       },
     });
     const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
-    reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "周报", instructions: "按事实整理" } };
-    const offered = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string } | null };
-    assert.equal(offered.action?.kind, "draft_pages");
-    reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "长".repeat(81), instructions: "按事实整理" } };
+    const offered = await handler.handle(caller, { prompt: "整理" }) as { action: unknown };
+    assert.deepEqual(offered.action, reply.action);
+    targetAvailable = false;
     const held = await handler.handle(caller, { prompt: "整理" }) as { action: unknown; message: string };
     assert.equal(held.action, null); assert.match(held.message, /^可以整理\n\n/);
     assert.equal(checked.length, 2);

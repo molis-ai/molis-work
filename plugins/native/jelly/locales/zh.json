@@ -87,7 +87,7 @@
     "jelly.error.category-style-invalid": "分类颜色或排序无效",
     "jelly.error.completion-orphan": "完成记录指向不存在的一次日程",
     "jelly.error.completion-single": "完成状态只能对一次日程单独标记",
-    "jelly.error.cursor-invalid": "分页游标无效",
+    "jelly.error.cursor-invalid": "列表位置已失效，请刷新后再往下翻。",
     "jelly.error.date-format": "日期应为 YYYY-MM-DD",
     "jelly.error.date-invalid": "日期无效",
     "jelly.error.days-invalid": "天数无效",

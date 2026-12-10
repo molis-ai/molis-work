@@ -448,7 +448,7 @@
     "git.error.no-default-folder": "这个项目还没有默认工作目录，请在项目设置的「目录」里指定",
     "git.error.result-unreadable": "原固定结果已不可读取；不会重新生成或覆盖",
     "git.error.result-mismatch": "固定结果与原操作不匹配",
-    "git.error.result-not-settled": "原操作尚未结束、结果仍未知，或不属于当前工作区，不能保存确定结果",
+    "git.error.result-not-settled": "这次操作还没结束，或者结果还没确认，暂时不能保存。刷新后再看看",
     "git.error.diff-switched": "已切换到另一处差异",
     "git.error.status-unreadable": "Git 状态不可读",
     "git.commit.draft.status.added": "新增",

@@ -87,7 +87,7 @@
     "jelly.error.category-style-invalid": "The category color or order is not valid.",
     "jelly.error.completion-orphan": "A completion record points to an occurrence that does not exist.",
     "jelly.error.completion-single": "Completion can only be marked on a single occurrence.",
-    "jelly.error.cursor-invalid": "The page cursor is not valid.",
+    "jelly.error.cursor-invalid": "The list moved on. Refresh to keep scrolling.",
     "jelly.error.date-format": "The date should be YYYY-MM-DD.",
     "jelly.error.date-invalid": "The date is not valid.",
     "jelly.error.days-invalid": "The number of days is not valid.",

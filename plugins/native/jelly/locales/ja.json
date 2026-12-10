@@ -87,7 +87,7 @@
     "jelly.error.category-style-invalid": "カテゴリの色または並び順が無効です",
     "jelly.error.completion-orphan": "完了記録が存在しない予定を指しています",
     "jelly.error.completion-single": "完了は 1 回分の予定にのみ付けられます",
-    "jelly.error.cursor-invalid": "ページの位置情報が無効です",
+    "jelly.error.cursor-invalid": "一覧の位置が古くなりました。更新してから続きを表示してください",
     "jelly.error.date-format": "日付は YYYY-MM-DD の形式で入力してください",
     "jelly.error.date-invalid": "日付が無効です",
     "jelly.error.days-invalid": "日数が無効です",

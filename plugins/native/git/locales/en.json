@@ -511,7 +511,7 @@
     "git.error.no-default-folder": "This project has no default folder yet. Set one under Folders in the project settings",
     "git.error.result-unreadable": "The saved result can no longer be read; it won’t be regenerated or overwritten",
     "git.error.result-mismatch": "The saved result doesn’t match the original operation",
-    "git.error.result-not-settled": "The operation hasn’t finished, its result is unknown, or it isn’t in this folder, so no settled result can be saved",
+    "git.error.result-not-settled": "This operation hasn’t finished or its result isn’t confirmed yet, so it can’t be saved. Refresh and check again",
     "git.error.diff-switched": "Another diff was selected in the meantime",
     "git.error.status-unreadable": "Couldn’t read the Git status",
     "git.commit.draft.status.added": "Add",

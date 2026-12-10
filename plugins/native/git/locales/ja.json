@@ -498,7 +498,7 @@
     "git.error.no-default-folder": "このプロジェクトにはまだ既定のフォルダがありません。プロジェクト設定の「フォルダ」で指定してください",
     "git.error.result-unreadable": "保存した結果を読み取れなくなりました。再生成や上書きはしません",
     "git.error.result-mismatch": "保存した結果が元の操作と一致しません",
-    "git.error.result-not-settled": "元の操作が終わっていないか、結果が不明か、このフォルダのものではないため、確定した結果を保存できません",
+    "git.error.result-not-settled": "この操作はまだ終わっていないか、結果が確認できていないため、保存できません。更新してもう一度確認してください",
     "git.error.diff-switched": "その間に別の差分が選ばれました",
     "git.error.status-unreadable": "Git の状態を読み取れませんでした",
     "git.commit.draft.status.added": "追加",

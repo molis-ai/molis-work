@@ -420,7 +420,7 @@ export const assistantPanelActions = {
       return { work: of(entry).service.saveDraft(input.work_id, draft, expected_draft_revision) };
     }, false, true),
   rename: panel("works.rename", "local_write", "改工作名", ofWork,
-    async (entry, input) => ({ work: await of(entry).service.rename(input.work_id, Number(input.body.revision), String(input.body.title ?? "")) })),
+    async (entry, input) => ({ work: await of(entry).service.rename(input.work_id, String(input.body.title ?? "")) })),
   mode: panel("works.mode", "local_write", "设定执行方的后续模式", ofWork,
     (entry, input) => of(entry).service.dispatcher.setExecutorMode(input.work_id, String(input.body.mode ?? ""))),
   takeBack: panel("works.take_back", "local_write", "收回委托的子任务", ofWork,

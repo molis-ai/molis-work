@@ -266,8 +266,8 @@ for (const scope of ["personal", "project"] as const) {
     m_route_grants_assert.equal(open.status, 200, await open.clone().text());
     m_route_grants_assert.deepEqual(probe.reached, ["open"], "the plugin runs and this entry dispatches its routes");
 
-    // Installing granted the route's permission with the rest (install means grant). An installation that does not hold it (only the
-    // Runtime's own grant() takes one away now) is refused the route, whatever the caller holds; given it back, the same route answers.
+    // Installing granted the route's permission with the rest (install means grant). An installation the person switched it off for in the
+    // permission service (perm-11b) is refused the route at admission, whatever the caller holds; switched back on, the same route answers.
     const regrant = async (held: boolean) => {
       const partition = await m_route_grants_partitionInstallation(host, current, probe.id);
       await partition.regrant(held ? [...new Set([...partition.install.grants, OWNER_PERMISSION])] : partition.install.grants.filter(permission => permission !== OWNER_PERMISSION));

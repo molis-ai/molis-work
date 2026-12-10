@@ -16,6 +16,8 @@
  * Its reports are feedback; nothing here can refuse a trial install or an install.
  */
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
+import { carriedPermissions } from "./plugin-service-permissions.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -464,7 +466,7 @@ class StudioSandbox implements StudioSandboxPort {
     const from = running.invalidated.length;
     const context: ActionExecutionContext = {
       actor_id: LOCAL_PERSON_ACTOR_ID, project_id: STUDIO_SANDBOX_PARTITION, audience: "user", principal: { kind: "system" },
-      permissions: [...running.context.grants], call_id: randomUUID(), ...(locale ? { locale } : {}), ...(signal ? { signal } : {}),
+      permissions: carriedPermissions(running.context.grants, permission => pluginHoldsNow(running.context, permission)), call_id: randomUUID(), ...(locale ? { locale } : {}), ...(signal ? { signal } : {}),
       current_action: { provider_id: running.context.provider_id, capability_id: handler.capability_id },
       beforeEffect: async () => { signal?.throwIfAborted(); if (!running.active) throw stopped(); },
     };

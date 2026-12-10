@@ -14,7 +14,7 @@ const pagesActions = pinPages(pagesPluginActions), pagesContentActions = pinPage
 
 /**
  * The probe runs in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin), installed holding what it declares;
- * without `grant` its installation holds its private storage only (not `pages:read`).
+ * without `grant` the person switched everything but its private storage off (not `pages:read`) in the permission service.
  */
 async function setup(t: TestContext, probe = queryProbe(undefined, "project"), grant = true) {
   const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
@@ -67,8 +67,8 @@ test("T405-FULL17-D query delegation removes stage metadata before target availa
 });
 
 // Batch 113 W1-f ①b: each refusal names its reason. A target the nested caller may not see (the person's own permission, the run's allow-list,
-// the plugin's grant or declared permission) is not in its directory at all, so it is the missing dependency; one it sees but may not keep
-// is forbidden.
+// the plugin's grant, now the permission service's answer, perm-11b, or its declared permission) is not in its directory at all, so it is
+// the missing dependency (S-43); one it sees but may not keep is forbidden.
 const QUERY_REFUSALS = { "caller-permission": "actions.dependency_missing", "direct-ref": "actions.dependency_missing", "nested-ref": "actions.forbidden",
   "source-grant": "actions.dependency_missing", "source-declaration": "actions.dependency_missing" } as const;
 for (const missing of Object.keys(QUERY_REFUSALS) as Array<keyof typeof QUERY_REFUSALS>) {

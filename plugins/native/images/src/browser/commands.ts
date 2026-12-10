@@ -18,7 +18,7 @@ async function whileBusy(page: ImagesPage, target: HTMLButtonElement, work: () =
 
 async function deleteConnection(page: ImagesPage, target: HTMLButtonElement, id: string): Promise<void> {
   const { s } = page;
-  if (!await page.host.confirm(uiText.text("images.service.delete-confirm"))) return;
+  if (!await page.host.confirm({ title: uiText.text("images.service.delete-confirm"), confirmLabel: uiText.text("images.service.delete-action"), tone: "danger" })) return;
   await whileBusy(page, target, async () => {
     try { await page.request("DELETE", `/connections/${encodeURIComponent(id)}`); }
     catch (error) { await loadConnections(page).catch(() => undefined); throw error; }
@@ -34,7 +34,7 @@ async function deleteConnection(page: ImagesPage, target: HTMLButtonElement, id:
 async function deleteJob(page: ImagesPage, target: HTMLButtonElement, id: string): Promise<void> {
   const { s } = page;
   const currentContext = s.context;
-  if (!await page.host.confirm(uiText.text("images.result.delete-confirm"))) return;
+  if (!await page.host.confirm({ title: uiText.text("images.result.delete-confirm"), confirmLabel: uiText.text("images.result.delete"), tone: "danger" })) return;
   await whileBusy(page, target, async () => {
     await page.request("DELETE", `/jobs/${encodeURIComponent(id)}`);
     if (!page.life.alive || currentContext !== page.projectId()) return;

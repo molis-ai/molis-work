@@ -9808,6 +9808,7 @@
     "workbench.discussion.request-failed": "Could not send right now. Please try again.",
     "workbench.discussion.return-bottom": "Return to bottom conversation",
     "workbench.discussion.search-empty": "No matching messages",
+    "workbench.discussion.search-more": "Show more results",
     "workbench.discussion.search-placeholder": "Search discussion",
     "workbench.discussion.send": "Send",
     "workbench.discussion.share-main": "Share to main",

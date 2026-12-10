@@ -1,3 +1,4 @@
+import type { Page } from "../platform/refresh.js";
 
 /** Shared group chat DTOs. Runtime Sessions are a separate product. */
 export interface ImMember {
@@ -50,7 +51,8 @@ export interface ImRoomList { rooms: ImRoom[] }
 export interface ImRoomState { room: ImRoom; members: ImMember[]; threads: ImThread[] }
 export interface ImThreadState { thread: ImThread; context: ImMessage[] }
 export interface ImMessagePage { messages: ImMessage[]; has_more: boolean; next_before: number | null }
-export interface ImSearchResult { messages: ImMessage[] }
+/** Matching messages, newest first. */
+export type ImSearchPage = Page<ImMessage>;
 export interface ImReadState { positions: Record<string, number>; unread: Record<string, boolean> }
 /** Safe invitation state. The caller keeps the original token only in its current page's memory. */
 export interface ImInviteState { room_id: string; token_hash: string | null }
@@ -93,8 +95,9 @@ export const IM_MESSAGE_SUBJECT_LIMIT = 8;
  * with or without text. Duplicates keep their first position. Ordinary chat
  * responses, quotes and shares carry message identity, not object references
  * or display values. The workbench uses that identity to read current objects.
- * GET /rooms/:room/search?q=text -> { messages: ImMessage[] }, matching message
- * bodies or topic titles within this room (up to 80 newest results).
+ * GET /rooms/:room/search?q=text&page_size=n&cursor=c -> ImSearchPage, matching
+ * message bodies or topic titles within this room, newest first. The caller picks
+ * page_size (default 50); next_cursor, passed back as cursor, reads the next page.
  * GET /rooms/:room/read -> { positions, unread }, keyed by thread id or an empty
  * string for the main room. POST with message_id advances only that message's
  * target cursor monotonically and returns the same shape.

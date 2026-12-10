@@ -9036,6 +9036,7 @@
     "workbench.discussion.request-failed": "发送失败，请重试。",
     "workbench.discussion.return-bottom": "移回底部对话",
     "workbench.discussion.search-empty": "没有找到匹配的消息",
+    "workbench.discussion.search-more": "显示更多结果",
     "workbench.discussion.search-placeholder": "搜索本空间讨论",
     "workbench.discussion.send": "发送",
     "workbench.discussion.share-main": "发到主讨论",

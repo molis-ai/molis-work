@@ -28,11 +28,11 @@ import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
+import { bindPrologueInference } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { rolePromptDelivery, rolePromptReader } from "../horizontal/agent-host/src/adapters/prologue-role-materials.js";
+import { rolePromptDelivery, rolePromptReader } from "../horizontal/agent-host/dist/adapters/prologue-role-materials.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -264,7 +264,7 @@ test("A role instruction that outgrows its model window is readable in full only
   const read = async (session: string, offset: number) => JSON.parse(await reader.run({
     args: { prompt: "editor", offset, characters: 20_000 }, origin: { session },
   } as Parameters<typeof reader.run>[0]) as string) as { text: string; next_offset: number | null };
-  await assert.rejects(read("other", 0));
+  await assert.rejects(read("other", 0), /unavailable in this session/u, "another session cannot read this role instruction");
   let copy = "", cursor: number | null = 0;
   while (cursor !== null) {
     const page = await read("mine", cursor);

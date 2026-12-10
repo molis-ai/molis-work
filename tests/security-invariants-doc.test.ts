@@ -87,8 +87,56 @@ for (const [label, column, ci, local] of [
 test("NSEC-03 each title fragment in one reference must be present", () => {
   assert.deepEqual(securityInvariantProblems(row(`new boundary | code | | ${namedEntry}「a refused mutation does not use up its key」`)), []);
   assert.deepEqual(securityInvariantProblems(row(`new boundary | code | | ${namedEntry}「${nobodyWrote}」`)), [
-    `${extra}:1: S-extra names 「${nobodyWrote}」 in tests/security-invariants-local-entry.test.ts, which says nothing of the sort`,
+    `${extra}:1: S-extra names 「${nobodyWrote}」 in tests/security-invariants-local-entry.test.ts, which has no matching test title`,
   ]);
+});
+
+test("A10 DOC-06 tests-09 rejects comment-only/non-title test fragments and missing code-column symbols", () => {
+  const commentFile = "tests/security-invariants-comment-fixture.test.ts";
+  const realTitle = "a real refusal test title";
+  const commentOnly = "COMMENT_ONLY_FRAGMENT_NOT_A_TITLE";
+  const nonTitleString = "NON_TITLE_BODY_LITERAL";
+  const source = [
+    `// ${commentOnly}`,
+    `import test from "node:test";`,
+    `test("${realTitle}", () => { const msg = "${nonTitleString}"; void msg; });`,
+  ].join("\n") + "\n";
+
+  // Real test title passes; comment-only fragment and body-only literal both fail.
+  assert.deepEqual(securityInvariantProblems(altered({
+    [commentFile]: source,
+    [extra]: `| S-extra | x | code | | \`${commentFile}\`「${realTitle}」 |\n`,
+  }, [commentFile, extra])), []);
+  for (const bogus of [commentOnly, nonTitleString]) {
+    const problems = securityInvariantProblems(altered({
+      [commentFile]: source,
+      [extra]: `| S-extra | x | code | | \`${commentFile}\`「${bogus}」 |\n`,
+    }, [commentFile, extra]));
+    assert.ok(
+      problems.some((problem: string) => problem.includes(`names 「${bogus}」 in ${commentFile}, which has no matching test title`)),
+      `${bogus}: ${JSON.stringify(problems)}`,
+    );
+  }
+
+  // Code-column symbol verification: real symbol passes, deleted/missing symbol fails.
+  const codeFile = "packages/contracts/src/services/materials.ts";
+  const missingSym = "deletedNonexistentSymbol";
+  const badSymbol = securityInvariantProblems(altered({
+    [commentFile]: source,
+    [extra]: `| S-extra | x | \`${codeFile}\` 的 \`${missingSym}\` | | \`${commentFile}\`「${realTitle}」 |\n`,
+  }, [commentFile, extra]));
+  assert.ok(
+    badSymbol.some((problem: string) => problem.includes(`names \`${missingSym}\` in \`${codeFile}\`, which does not appear in that file`)),
+    JSON.stringify(badSymbol),
+  );
+  const badParenSymbol = securityInvariantProblems(altered({
+    [commentFile]: source,
+    [extra]: `| S-extra | x | \`${codeFile}\`（\`${missingSym}\`） | | \`${commentFile}\`「${realTitle}」 |\n`,
+  }, [commentFile, extra]));
+  assert.ok(
+    badParenSymbol.some((problem: string) => problem.includes(`names \`${missingSym}\` in \`${codeFile}\`, which does not appear in that file`)),
+    JSON.stringify(badParenSymbol),
+  );
 });
 
 test("B27G-01 the code column names tracked files written from the root, whatever has the same name elsewhere", () => {

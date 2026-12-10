@@ -137,7 +137,9 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
     reply.validateResult();
     const answer = reply.json_invalid ? { message: reply.text, action: null } : reply.value as PlanReply;
     const plan = checkedFeedInformationPlan(answer, context);
-    // Inbox checks whether this exact proposal can run. When it refuses, preserve the model's response for the person.
+    // A writing proposal is offered to run only if Inbox's generation would take it as it is (the directory refuses a target this caller
+    // cannot reach or an input its schema rejects); otherwise what the model said is still shown, with nothing to run directly. Its rules
+    // are Inbox's, not copied.
     if (plan.action?.kind === "draft_pages" && ports.checkTarget) {
       const { kind: _kind, ...draft } = plan.action;
       try { await ports.checkTarget(FEED_PLAN_DRAFT_TARGET, { request_id: DRAFT_CHECK_REQUEST_ID, ...draft }); }

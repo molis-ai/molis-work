@@ -179,7 +179,7 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
   assert.equal(after.status, 200, JSON.stringify(after.body)); assert.deepEqual(after.body.items, []);
 });
 
-test("bound single remove replays the original operation despite a different observed version and refuses other sessions and operations", { timeout: 60_000 }, async t => {
+test("bound single remove replays the same complete HTTP body, refuses other Session and new operation, and replays with another observed version", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const open = async (title: string) => {
@@ -195,14 +195,18 @@ test("bound single remove replays the original operation despite a different obs
   const body = { action: "remove", memory_id: memory.memory_id, expected_version: memory.version, operation_id: crypto.randomUUID() };
   const first = await f.call(project, own + "/change", body); assert.equal(first.status, 200, JSON.stringify(first.body));
   const repeated = await f.call(project, own + "/change", body); assert.equal(repeated.status, 200, JSON.stringify(repeated.body)); assert.deepEqual(repeated.body, first.body);
-  for (const [url, input] of [[other + "/change", body], [own + "/change", { ...body, operation_id: crypto.randomUUID() }]] as const)
-    assert.notEqual((await f.call(project, url, input)).status, 200);
-  const changedVersion = await f.call(project, own + "/change", { ...body, expected_version: body.expected_version + 1 });
-  assert.equal(changedVersion.status, 200); assert.deepEqual(changedVersion.body, first.body);
+  // Another Session cannot take over this operation, and a new operation finds nothing left to remove.
+  const otherSession = await f.call<{ code?: string }>(project, other + "/change", body);
+  assert.equal(otherSession.status, 409, JSON.stringify(otherSession.body)); assert.equal(otherSession.body.code, "memory.conflict");
+  const newOperation = await f.call<{ code?: string }>(project, own + "/change", { ...body, operation_id: crypto.randomUUID() });
+  assert.equal(newOperation.status, 404, JSON.stringify(newOperation.body)); assert.equal(newOperation.body.code, "memory.not_found");
+  // The version the page saw is only what it observed (decision 88 / D6): the same operation with another or no version replays its result.
+  const otherVersion = await f.call(project, own + "/change", { ...body, expected_version: body.expected_version + 1 });
+  assert.equal(otherVersion.status, 200, JSON.stringify(otherVersion.body)); assert.deepEqual(otherVersion.body, first.body);
   const global = await f.call(project, "/api/memory/change", body); assert.equal(global.status, 200, JSON.stringify(global.body)); assert.deepEqual(global.body, first.body);
   const { expected_version: _missing, ...missingVersion } = body;
-  const replay = await f.call(project, "/api/memory/change", missingVersion);
-  assert.equal(replay.status, 200); assert.deepEqual(replay.body, first.body);
+  const noVersion = await f.call(project, "/api/memory/change", missingVersion);
+  assert.equal(noVersion.status, 200, JSON.stringify(noVersion.body)); assert.deepEqual(noVersion.body, first.body);
 });
 
 for (const failure of ["accepted-before-sdk-cleanup", "ledger-closed-before-response"] as const)
@@ -281,6 +285,9 @@ test("accepted bound removal is discoverable on its bound page and the reopened 
   const continued = await web.post<{ memory: unknown }>(prefix + "/api/memory/change", fixed); assert.equal(continued.memory, null);
   assert.equal((await read<{ items: unknown[] }>(prefix + "/api/memory/operations?scope=project")).items.length, 0);
   assert.deepEqual((await web.post<{ memory: unknown }>(prefix + base + "/change", body)).memory, null);
+  // Only the original request continues: the same operation cannot change its action. The version it saw is only what it observed
+  // (decision 88 / D6), so without one it replays the result.
+  await assert.rejects(web.post(prefix + "/api/memory/change", { ...body, action: "disable" }), { code: "memory.conflict" });
   const { expected_version: _version, ...missing } = body;
   assert.deepEqual(await web.post(prefix + "/api/memory/change", missing), continued);
   } finally { await close(); }

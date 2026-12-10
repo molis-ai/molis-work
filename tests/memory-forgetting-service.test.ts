@@ -208,6 +208,9 @@ test("MEM-40: accepted pending cleanup hides formal and candidate bodies from pu
   assert.equal(prompts.length, 1, "the actual registered extractor receives current context");
   assert.equal(prompts[0]!.includes("独有旧正文甲"), false);
   assert.equal(prompts[0]!.includes("独有待审正文乙"), false);
+  // The same operation cannot change its action; the version the page saw is only what it observed (decision 88 / D6), so a retry
+  // carrying another one still finishes the original cleanup.
+  await assert.rejects(service.change(caller("forget"), { ...request, action: "disable" }), { code: "memory.conflict" });
   await assert.rejects(service.change(caller("forget"), { ...request, memory_id: survivor.memory!.memory_id }), { code: "memory.conflict" });
   assert.equal(fs.readFileSync(join(f.home, "memory-forgetting.json"), "utf8"), accepted);
   const completed = await service.change(caller("forget"), { ...request, expected_version: request.expected_version + 1 });

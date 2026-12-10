@@ -234,6 +234,32 @@ test("PG-054 a Runtime whose matrix offers no MCP shows no MCP servers and refus
   } finally { await h.close(); }
 });
 
+test("BL-371 a first delegation leaves its sender unbound when its Runtime is missing or cannot send letters", { timeout: 30_000 }, async () => {
+  const h = await harness([]);
+  try {
+    await h.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "a", title: "发起", runtime_id: "beta", at: new Date().toISOString() });
+    const delegate = () => h.call("/sessions/a/delegations", { task: "整理会议记录" });
+    for (const [runtimes, reason] of [
+      [[runtime("prologue")], /已不在运行时目录里/],
+      [[runtime("beta", { "session.message": "unsupported" }), runtime("prologue")], /不能在会话之间发信/],
+    ] as const) {
+      h.world.runtimes = [...runtimes];
+      const refused = await delegate();
+      assert.deepEqual([refused.status, refused.body.code], [503, "coding.runtime_unavailable"]);
+      assert.match(refused.body.error, reason);
+      assert.deepEqual(h.sessions.list(DEMO_PROJECT_ID).map(session => [session.session_id, session.runtime_session_id]), [["a", null]]);
+      for (const action of [agent.createSession, agent.readMessages, agent.sendPeopleMessage, agent.actOnPeopleMessage])
+        assert.equal(h.made(action).length, 0, action.capability_id);
+    }
+    h.world.runtimes = [runtime("beta")];
+    const retried = await delegate();
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    assert.equal(retried.body.delegation.state, "delivered");
+    assert.deepEqual(h.made(agent.createSession).map(args => args[0]), ["beta", "beta"]);
+    assert.equal(h.made(agent.sendPeopleMessage).length, 1);
+  } finally { await h.close(); }
+});
+
 test("PG-054 a delegation is made on the Runtime of the session that asks, and a Runtime with no letters between sessions refuses before sending anything", { timeout: 30_000 }, async () => {
   const h = await harness([runtime("beta"), runtime("prologue")]);
   const at = new Date().toISOString();

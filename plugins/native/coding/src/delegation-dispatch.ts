@@ -6,7 +6,6 @@ import type { CodingSessionRecord } from "./store.js";
 import type { CodingExecution } from "./routes.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { asAttachment, isDelegation } from "./delegation-view.js";
-import { requireSessionLetters } from "./runtime-choice.js";
 
 /** A known pre-dispatch failure may put the draft away; an uncertain dispatch keeps its original target and outbox. */
 export async function dispatchCodingDelegation(context: PluginStartContext, execution: CodingExecution,
@@ -15,9 +14,6 @@ export async function dispatchCodingDelegation(context: PluginStartContext, exec
   view: (letter: AgentSessionMessage, observed: AgentSessionMessage[], execution: CodingExecution) => unknown) {
   const { mine, task, title, materials, hops } = input;
   const projectId = context.project_id!, actions = codingActions(context, beforeWrite);
-  // The work happens in the Runtime of the session that asks (PG-054): the letter goes between two sessions of that one Runtime,
-  // so a Runtime whose matrix carries no letters refuses here, before a session is made for it.
-  await requireSessionLetters(actions, record.runtime_id);
   await beforeWrite(); beforeWrite.assert_current();
   const at = new Date().toISOString();
   let target = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(), title: "委派：" + title, runtime_id: record.runtime_id, at });

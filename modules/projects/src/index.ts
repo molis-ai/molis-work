@@ -223,7 +223,6 @@ export {
 } from "./project-guidance.js";
 export { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "./project-guidance-replica.js";
 export {
-  DEFAULT_INITIAL_PROJECT_PLUGIN_UUIDS,
   defaultInitialProjectPluginIds,
   type DefaultProjectPluginCatalogEntry,
 } from "./default-plugins.js";

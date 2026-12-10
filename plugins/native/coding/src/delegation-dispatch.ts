@@ -6,6 +6,7 @@ import type { CodingSessionRecord } from "./store.js";
 import type { CodingExecution } from "./routes.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { asAttachment, isDelegation } from "./delegation-view.js";
+import { codingText } from "./words.js";
 
 /** A known pre-dispatch failure may put the draft away; an uncertain dispatch keeps its original target and outbox. */
 export async function dispatchCodingDelegation(context: PluginStartContext, execution: CodingExecution,
@@ -53,6 +54,6 @@ export const startDelegation = async (record: CodingSessionRecord, actions: Plug
   const letters = await actions.invoke(agent.readMessages, [record.runtime_id, runtimeSession]);
   const incoming = letters.filter(letter => isDelegation(letter) && letter.to_session === runtimeSession).at(-1);
   if (!incoming || !["delivered", "accepted"].includes(incoming.state) || (incoming.history ?? []).some(entry => entry.event === "started")) return;
-  if (incoming.state === "delivered") await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "accept", { note: "发送第一轮即视为接受" }]);
+  if (incoming.state === "delivered") await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "accept", { note: codingText("coding.delegation.accepted-on-start") }]);
   await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "record", { event: "started" }]);
 };

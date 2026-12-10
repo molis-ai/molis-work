@@ -644,7 +644,7 @@ test("Connector failure commits Source and event together while retaining the Li
     assert.equal(updated.last_error_code, "connector.needs_auth");
     assert.deepEqual(updated.cursor, source.cursor);
     const events = store.db.prepare("SELECT actor_id, reason, payload_json FROM events WHERE project_id = ? AND object_id = ? AND type = 'feed_connector.sync_failed'").all(DEMO_PROJECT_ID, source.source_id) as Array<{ actor_id: string; reason: string; payload_json: string }>;
-    assert.deepEqual(events, [{ actor_id: "feed-connector-service", reason: "GitHub 同步失败：Provider request failed safely", payload_json: JSON.stringify({ failure: "needs_auth", action: "Reconnect and retry" }) }]);
+    assert.deepEqual(events, [{ actor_id: "feed-connector-service", reason: 'feed.journal.connector-failed {"name":"GitHub","message":"Provider request failed safely"}', payload_json: JSON.stringify({ failure: "needs_auth", action: "Reconnect and retry" }) }]);
     assert.equal(service.feed.listInboxEntries(DEMO_PROJECT_ID).find((entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id)?.status, "open");
   });
 });

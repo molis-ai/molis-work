@@ -4,6 +4,7 @@ import { collectSourceHistoryHolding } from "./history-pages.js";
 import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
 import type { FeedSourceHistoryRelease } from "./source-history.js";
 import type { FeedSourceService } from "./source-service.js";
+import { journalReason } from "./journal-reason.js";
 
 /**
  * Deleting a source whose history may leave the Home. Holds the source's sync lease so no pull races the deletion, collects the
@@ -35,7 +36,7 @@ export async function removeFeedSource(service: FeedSourceService, sourceId: str
         service.projectId,
         sourceId,
         "feed_source.history_released",
-        outcome.complete ? "来源的本地正文与检索记录已清理" : "来源的本地历史未能全部清理",
+        journalReason(outcome.complete ? "feed.journal.history-released" : "feed.journal.history-partly-released"),
         { ...outcome },
       );
     }).catch(() => undefined);

@@ -1,6 +1,8 @@
 import {
+  addLocalDays,
   escapeHtml as esc,
   icon,
+  localDate,
   renderAlert,
   renderButton,
   renderEmpty,
@@ -10,8 +12,6 @@ import {
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderMarkdown, noteName } from "./markdown.js";
 import {
-  addDays,
-  civil,
   clockLabel,
   dateLabel,
   dayDate,
@@ -21,6 +21,7 @@ import {
   TONE_COLORS,
   TONES,
   weekdayLabel,
+  weekdaysInOrder,
   weekStart,
 } from "./util.js";
 import type { Draft, JellyCategory, JellyOccurrence, JellyState, NoteEditor } from "./types.js";
@@ -63,11 +64,11 @@ const timeOf = (entry: JellyOccurrence, long = true): string =>
 export function period(state: JellyState): { start: string; end: string } {
   if (state.mode === "week") {
     const start = weekStart(state.anchor);
-    return { start, end: addDays(start, 6) };
+    return { start, end: addLocalDays(start, 6) };
   }
-  if (state.mode === "list") return { start: state.anchor, end: addDays(state.anchor, 13) };
+  if (state.mode === "list") return { start: state.anchor, end: addLocalDays(state.anchor, 13) };
   const start = weekStart(`${state.anchor.slice(0, 7)}-01`);
-  return { start, end: addDays(start, 41) };
+  return { start, end: addLocalDays(start, 41) };
 }
 
 export function renderHeader(state: JellyState): string {
@@ -136,15 +137,15 @@ export const renderRow = (state: JellyState, entry: JellyOccurrence): string => 
 
 function month(state: JellyState, noteDays: ReadonlySet<string>): string {
   const { start } = period(state),
-    today = civil(),
+    today = localDate(),
     inMonth = state.anchor.slice(0, 7);
   const heads = Array.from(
     { length: 7 },
-    (_, index) => `<div class="jelly-wd">${esc(weekdayLabel(addDays(start, index)))}</div>`,
+    (_, index) => `<div class="jelly-wd">${esc(weekdayLabel(addLocalDays(start, index)))}</div>`,
   ).join("");
   let cells = "";
   for (let index = 0; index < 42; index++) {
-    const day = addDays(start, index),
+    const day = addLocalDays(start, index),
       list = onDay(state, day);
     cells += `<div class="jelly-day" role="gridcell" tabindex="-1" ${day.slice(0, 7) !== inMonth ? "data-out" : ""} ${day === today ? "data-today" : ""} ${day === state.selected ? 'data-selected aria-selected="true"' : ""} data-jelly-day="${day}">
       <span class="jelly-dn">${dayDate(day).getDate()}</span>${noteDays.has(day) ? `<span class="jelly-day-note" title="${uiText("jelly.rail.has-note")}">${icon("note")}</span>` : ""}
@@ -159,8 +160,8 @@ function month(state: JellyState, noteDays: ReadonlySet<string>): string {
 }
 function week(state: JellyState): string {
   const { start } = period(state),
-    today = civil(),
-    days = Array.from({ length: 7 }, (_, index) => addDays(start, index));
+    today = localDate(),
+    days = Array.from({ length: 7 }, (_, index) => addLocalDays(start, index));
   // Split timed entries at midnight. Both the ruler and the columns use these visible intervals.
   const slots = days.map(day => onDay(state, day).flatMap(entry => {
     if (entry.start_time === null || entry.end_time === null) return [];
@@ -197,7 +198,7 @@ function week(state: JellyState): string {
 function list(state: JellyState): string {
   const { start, end } = period(state),
     sections: string[] = [];
-  for (let day = start; day <= end; day = addDays(day, 1)) {
+  for (let day = start; day <= end; day = addLocalDays(day, 1)) {
     const entries = onDay(state, day);
     if (entries.length)
       sections.push(
@@ -328,9 +329,10 @@ export function renderPanel(state: JellyState, draft: Draft): string {
   const existing = draft.occurrence,
     series = existing?.series_id ?? null;
   const ruleShown = existing ? Boolean(series) && draft.scope !== "onlyThis" : draft.repeat;
-  const weekdays = Array.from({ length: 7 }, (_, index) => {
-    const day = addDays("2024-01-01", index);
-    return `<button type="button" class="jelly-wd-pick" aria-pressed="${draft.weekdays.includes(index + 1)}" data-jelly-weekday="${index + 1}" aria-label="${esc(weekdayLabel(day))}">${esc(weekdayLabel(day, true))}</button>`;
+  const weekdays = weekdaysInOrder().map((weekday) => {
+    // 2024-01-01 is a Monday, so weekday n falls n - 1 days after it.
+    const day = addLocalDays("2024-01-01", weekday - 1);
+    return `<button type="button" class="jelly-wd-pick" aria-pressed="${draft.weekdays.includes(weekday)}" data-jelly-weekday="${weekday}" aria-label="${esc(weekdayLabel(day))}">${esc(weekdayLabel(day, true))}</button>`;
   }).join("");
   const chips = state.categories
     .map(

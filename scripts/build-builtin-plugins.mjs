@@ -170,6 +170,37 @@ function inlineLocaleSourcePlugin(integrationsRoot) {
   };
 }
 
+/**
+ * The bundled runtime and Host drivers read no files: each service's own words (`providers/<service>/locales/*.json`, and nothing else
+ * from `providers/`) are put into `provider-locale.js` as data, in a fixed order, so the same sources build the same bundle.
+ */
+function inlineProviderLocalesPlugin(integrationsRoot) {
+  return {
+    name: "inline-provider-locales",
+    setup(buildApi) {
+      buildApi.onLoad({ filter: /provider-locale\.js$/ }, async (args) => {
+        const rel = relative(integrationsRoot, args.path);
+        const topDir = rel.split(/[\\/]/)[0];
+        const providersDir = topDir && !topDir.startsWith("..") ? join(integrationsRoot, topDir, "providers") : null;
+        const files = {};
+        if (providersDir && existsSync(providersDir)) {
+          const services = (await readdir(providersDir, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+          for (const service of services) {
+            const localesDir = join(providersDir, service, "locales");
+            if (!existsSync(localesDir)) continue;
+            const names = (await readdir(localesDir, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith(".json")).map(entry => entry.name).sort();
+            for (const name of names) files[`${service}/locales/${name}`] = await readFile(join(localesDir, name), "utf8");
+          }
+        }
+        return {
+          contents: `const FILES = ${JSON.stringify(files)};\nexport function providerLocale(service, path) { const key = service + "/" + path; return Object.hasOwn(FILES, key) ? FILES[key] : null; }\n`,
+          loader: "js",
+        };
+      });
+    },
+  };
+}
+
 const integrationPackageEntries = existsSync(integrationsSourceRoot)
   ? (await readdir(integrationsSourceRoot, { withFileTypes: true }))
       .filter(entry => entry.isDirectory())
@@ -272,7 +303,7 @@ if (runtimeImports.length > 0) {
     target: "node24",
     charset: "utf8",
     banner: { js: SAFE_REQUIRE_BANNER },
-    plugins: [inlineLocaleSourcePlugin(integrationsSourceRoot)],
+    plugins: [inlineLocaleSourcePlugin(integrationsSourceRoot), inlineProviderLocalesPlugin(integrationsSourceRoot)],
   });
   const runtimeCode = runtimeResult.outputFiles[0]?.text;
   if (!runtimeCode) throw new Error("official integrations runtime: esbuild produced empty bundle");
@@ -316,15 +347,7 @@ const hostDriversResult = await build({
   plugins: integrationPackageEntries.length > 0
     ? [
         inlineLocaleSourcePlugin(integrationsSourceRoot),
-        {
-          name: "stub-provider-locale",
-          setup(esbuild) {
-            esbuild.onLoad({ filter: /provider-locale\.js$/ }, () => ({
-              contents: "export function providerLocale() { return null; }\n",
-              loader: "js",
-            }));
-          },
-        },
+        inlineProviderLocalesPlugin(integrationsSourceRoot),
       ]
     : [],
 });

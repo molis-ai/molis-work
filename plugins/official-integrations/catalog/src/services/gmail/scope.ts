@@ -1,27 +1,27 @@
-/** Gmail Provider scope presets owned by the official Integration Plugin. */
+/** Gmail Provider scope presets owned by the official Integration Plugin; their names are keys of Gmail's own words (`gmailSays`). */
 export const GMAIL_SCOPE_PRESETS = [
   {
     value: "in:inbox is:unread",
-    label: "未读收件箱",
-    description: "只读取仍在收件箱且未读的邮件",
+    label_key: "gmail.scope.unread-inbox",
+    description_key: "gmail.scope.unread-inbox-description",
     requiredLabels: ["INBOX", "UNREAD"],
   },
   {
     value: "in:inbox",
-    label: "全部收件箱",
-    description: "读取收件箱中的最近邮件，包括已读邮件",
+    label_key: "gmail.scope.inbox",
+    description_key: "gmail.scope.inbox-description",
     requiredLabels: ["INBOX"],
   },
   {
     value: "is:starred",
-    label: "星标邮件",
-    description: "只读取 Gmail 中已加星标的邮件",
+    label_key: "gmail.scope.starred",
+    description_key: "gmail.scope.starred-description",
     requiredLabels: ["STARRED"],
   },
   {
     value: "is:important",
-    label: "重要邮件",
-    description: "只读取 Gmail 标记为重要的邮件",
+    label_key: "gmail.scope.important",
+    description_key: "gmail.scope.important-description",
     requiredLabels: ["IMPORTANT"],
   },
 ] as const;

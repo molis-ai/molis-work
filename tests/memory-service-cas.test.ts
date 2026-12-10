@@ -1528,6 +1528,16 @@ test("D6 single-user Memory update, renew, disable and remove apply to the live 
   const removed = await memory.change(personCaller("mem-remove-stale"), { memory_id: expId, action: "remove", expected_version: 1 });
   assert.equal(removed.memory, null);
   assert.equal(await current(expId), undefined);
+  // Not the person: an assistant that read an older version does not overwrite the person's newer edit (user 2026-12-10, QEA-56).
+  const assistantCaller = (op: string): MemoryCaller => ({ ...personCaller(op), person: false, consumer: "assistant", current_scene: "assistant" });
+  const live = (await current(memoryId))!;
+  // (The Assistant's own forget tool is the change it may make here: switching one memory off.)
+  await assert.rejects(memory.change(assistantCaller("mem-disable-assistant-stale"), { memory_id: memoryId, action: "disable",
+    expected_version: live.version - 1 }), { code: "memory.conflict" }, "an assistant's stale version is refused");
+  assert.deepEqual([(await current(memoryId))?.text, (await current(memoryId))?.disabled], [live.text, live.disabled], "the person's newer edit stays");
+  // Look-alike: the same Assistant with the live version is not refused.
+  const onLive = await memory.change(assistantCaller("mem-disable-assistant-live"), { memory_id: memoryId, action: "disable", expected_version: live.version });
+  assert.equal(onLive.change.memory_id, memoryId, "the Assistant's change on the live version is not refused");
 });
 
 test("P1-06 single-user memory batch, move, and erase apply cleanly with stale or omitted expected_version", async t => {

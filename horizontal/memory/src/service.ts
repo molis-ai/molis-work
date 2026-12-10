@@ -694,6 +694,10 @@ export class MemoryService {
     if (request.action !== "remove") this.preferences.assertEnabled(caller.actor_id, located);
     caller.signal?.throwIfAborted();
     this.operations.changeRequest(caller, request, { scope: located.scope, owner: located.owner, version: located.entry.version });
+    // An assistant, agent or other non-person caller that read an older version does not overwrite what changed since (the person's
+    // newer edit stays); only the person's own local saves go last-write-wins (Decision 88 / D6, user 2026-12-10 for QEA-56).
+    if (!caller.person && request.expected_version !== undefined && request.expected_version !== located.entry.version
+      && !this.operations.find(caller, `change:${located.entry.memory_id}`)) throw memoryErrors.conflict("记忆已变化，请重新查看后再决定");
     // A single-user local change applies to the live version, last write wins (Decision 88 / D6); `expected_version` is only the observed
     // version, and an edit's change record keeps the version it replaced for undo. A retry of the same operation keeps its first base.
     const stamp = this.operations.begin(caller, `change:${request.memory_id}`, { kind: request.action, scope, owner, memory_id: located.entry.memory_id, expected_version: located.entry.version, original_state: located.meta.state,

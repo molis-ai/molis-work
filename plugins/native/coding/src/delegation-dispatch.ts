@@ -18,7 +18,9 @@ export async function dispatchCodingDelegation(context: PluginStartContext, exec
   await beforeWrite(); beforeWrite.assert_current();
   const at = new Date().toISOString();
   // The work happens in the Runtime of the session that asks (PG-054): the letter goes between two sessions of that one Runtime.
-  let target = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(), title: codingText("coding.delegation.session-prefix") + title, runtime_id: record.runtime_id, at });
+  // The title stays as given (or the untitled marker, which its first round names like any session's); that it was made for a
+  // delegation is a fact of its own, drawn beside the title where it is shown (`sessionTitleText`, session-title.ts).
+  let target = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(), title, delegated: true, runtime_id: record.runtime_id, at });
   let sent: AgentSessionMessage | undefined, dispatchStarted = false;
   try {
     await execution.sessions.inputs.write(beforeWrite,target.session_id,0,{draft:task});

@@ -90,7 +90,7 @@ export class GoalEventStateEffects {
         throw goalErrors["goals.event_decision.scope_required"]("决定请求需要明确的作用范围");
       }
       const requestId = `gdec-req-${randomUUID()}`;
-      const event = this.core.insertSystem(goal, input.actor_id, actorKind, `请求决定：${question}`, {
+      const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
         operation: "decision_requested",
         request_id: requestId,
         question,
@@ -148,7 +148,7 @@ export class GoalEventStateEffects {
       const requested = this.core.requireLocalScope(goal, input.scope, input.acceptance);
       this.assertReusable(goal, existing, requested, input.acceptance);
       const scope = emptyScope(requested) ? existing.scope : requested;
-      const event = this.core.insertSystem(goal, input.actor_id, actorKind, "复用已有决定", {
+      const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
         operation: "decision_cited",
         decision_id: existing.decision_id,
         scope,
@@ -238,7 +238,7 @@ export class GoalEventStateEffects {
       const configVersion = this.host.configVersion(goal.goal_id);
       const agreementVersion = agreement?.version ?? 0;
       const decisionId = `gdec-${randomUUID()}`;
-      const event = this.core.insertSystem(goal, recorded.actor_id, "user", "记录用户决定", {
+      const event = this.core.insertSystem(goal, recorded.actor_id, "user", {
         operation: "user_decision",
         decision_id: decisionId,
         governance_decision_id: recorded.decision_id,
@@ -276,7 +276,7 @@ export class GoalEventStateEffects {
       if (this.records.owner.workStatus(goal.goal_id) === "completed") {
         const deniedComplete = resolved.effects.some((effect) => effect.kind === "deny_action" && effect.action === "complete");
         if (deniedComplete) {
-          reopenCompletion(this.records, this.context, this.core, goal, recorded.actor_id, "user", resolved.scope.requirement_ids, "后续用户拒绝使当前完成不再成立");
+          reopenCompletion(this.records, this.context, this.core, goal, recorded.actor_id, "user", resolved.scope.requirement_ids);
         }
       }
       const outcomeResult = {
@@ -335,7 +335,7 @@ export class GoalEventStateEffects {
           this.records.outcomes.supersedeAppliedClosures(goal.goal_id, "用户取消使已完成效果不再成立");
         }
         const closureId = `gclo-${randomUUID()}`;
-        const event = this.core.insertSystem(goal, input.actor_id, actorKind, "取消当前 Goal", {
+        const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
           operation: "closure_submitted",
           kind: "cancel",
           result,
@@ -376,7 +376,7 @@ export class GoalEventStateEffects {
       const blocking = input.person_entry === true ? unmet.filter((item) => PERSON_COMPLETION_BLOCKERS.has(item.code)) : unmet;
       const applied = blocking.length === 0;
       const closureId = `gclo-${randomUUID()}`;
-      const event = this.core.insertSystem(goal, input.actor_id, actorKind, applied ? "显式完成当前 Goal" : "记录完成报告但未生效", {
+      const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
         operation: "closure_submitted",
         kind: "complete",
         result,
@@ -436,13 +436,14 @@ export class GoalEventStateEffects {
         this.records.outcomes.supersedeAppliedClosures(goal.goal_id, reason);
       }
       const event = previous === "completed"
-        ? this.core.insertSystem(goal, input.actor_id, actorKind, "明确继续已完成目标，开启新一轮工作", {
+        ? this.core.insertSystem(goal, input.actor_id, actorKind, {
           operation: "completion_reopened",
+          cause: "resumed",
           requirement_ids: [],
           reason,
           previous_work_status: previous,
         })
-        : this.core.insertSystem(goal, input.actor_id, actorKind, "显式继续已取消的 Goal", {
+        : this.core.insertSystem(goal, input.actor_id, actorKind, {
           operation: "work_resumed",
           reason,
           previous_work_status: previous,

@@ -27,7 +27,7 @@ function shortcuts(ports: CommandPorts, palette: PaletteControl, run: (command: 
   const { lifetime, input, commands, sessions, current, openSession } = ports;
   const step = (delta: number) => {
     const list = sessions(), at = list.findIndex(session => session.session_id === current()), next = list[at < 0 ? 0 : (at + delta + list.length) % list.length];
-    if (next) void openSession(next.session_id, sessionTitle(next.title));
+    if (next) void openSession(next.session_id, sessionTitle(next));
   };
   lifetime.listen(document, "keydown", event => {
     if (!(event instanceof KeyboardEvent)) return;

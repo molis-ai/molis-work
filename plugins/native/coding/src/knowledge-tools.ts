@@ -34,7 +34,7 @@ export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient,
   if (!actions || !tools.some(tool => tool.capability_id === list.capability_id && tool.provider_id === KNOWLEDGE_PROVIDER_ID)) return null;
   try {
     // One listing, the related pieces first: it is the whole catalog when small, otherwise its first 20 are the related ones.
-    const related = words.trim().slice(0, 2000);
+    const related = words.trim();
     const first = await actions.invoke(list, { ...(related ? { related_to: related } : {}), limit: KNOWLEDGE_CATALOG_WHOLE_PIECES }, control);
     const whole = knowledgeCatalogWhole(first);
     const pieces = whole ? first.pieces : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);

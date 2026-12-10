@@ -11,6 +11,7 @@ import { fakeKnowledgeReader, pluginActions, withFakeAgentHost } from "./fixture
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createRequire } from "node:module";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 // The SDK's own delivery box stands behind the messages capability: its rules, not a copy of them, decide each move.
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
@@ -75,6 +76,8 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     assert.equal(made.status, 200, JSON.stringify(made.body));
     const id = made.body.delegation.delegation_id, C = made.body.session.session_id;
     assert.equal(made.body.delegation.state, "delivered");
+    // Decision 90: the title is kept as given; that the session was made for a delegation is a field of its own, never words in the title.
+    assert.deepEqual([made.body.session.title, made.body.session.delegated], ["补测试", true]);
     // A letter for the people of the two sessions, never shown among the models' letters.
     const sent = box.get(letter(id));
     assert.deepEqual([sent.audience, sent.kind, sent.from.id, sent.to.id, JSON.parse(sent.body)], ["people", "request", "sdk-0", "sdk-1", { title: "补测试", task: "为 checkInCount 补三个边界测试" }]);
@@ -92,6 +95,21 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     const declinedRes = await call(`/sessions/${declinedMade.body.session.session_id}/delegations/${declinedMade.body.delegation.delegation_id}`, "POST", { action: "reject" });
     assert.equal(declinedRes.status, 200, JSON.stringify(declinedRes.body));
     assert.equal(declinedRes.body.delegation.state, "rejected");
+    // An untitled delegation keeps the plain untitled marker, so its first round names it like any session's. Turning it down, a
+    // reason is kept whole on the letter, or refused in so many words where the letter could not keep it whole: never cut (decision 91).
+    const untitled = await call("/sessions/A/delegations", "POST", { task: "没写标题的委派" });
+    assert.equal(untitled.status, 200, JSON.stringify(untitled.body));
+    assert.deepEqual([untitled.body.session.title, untitled.body.session.delegated], [DEFAULT_SESSION_TITLE, true]);
+    const untitledPath = `/sessions/${untitled.body.session.session_id}/delegations/${untitled.body.delegation.delegation_id}`;
+    assert.equal((await call(untitledPath, "POST", { action: "reject", reason: "这次不接。".repeat(2_000) })).status, 400, "too long for the letter: refused, not cut");
+    const reason = "这次不接，原因写得比较长。".repeat(100);
+    const declined = await call(untitledPath, "POST", { action: "reject", reason });
+    assert.equal(declined.status, 200, JSON.stringify(declined.body));
+    assert.equal(declined.body.delegation.receipts.at(-1).note, reason, "the reason is on the letter whole");
+    // Looks similar but is not: a session the person named with the delegation word is an ordinary session.
+    await codingSessions(root, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "named-like", title: "委派：补测试", runtime_id: "prologue", at: new Date().toISOString() });
+    assert.equal((await call("/sessions/named-like")).body.session.delegated, false);
+    assert.equal((await call("/sessions/A")).body.session.delegated, false, "the asking session was not made for a delegation");
     assert.equal((await call(`/sessions/${C}/delegations/${id}/deliveries`, "POST", { run_id: "r1", kind: "report" })).status, 400, "nothing to deliver before a round ran");
 
     const started = await call(`/sessions/${C}/runs`, "POST", { task: target.draft, intent: "execute", provider_id: "p", model_id: "m", workspace_id: "w" });

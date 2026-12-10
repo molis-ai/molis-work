@@ -514,12 +514,10 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
       }), async (genericMcp) => {
         await genericMcp.initialize();
         const genericSessionA = { sessionId: "generic-session-a" };
-        // A new Session confirms even its only candidate (PRODUCT.md; W1-18-SESSION-CONFIRM): the directory's one project is a
-        // suggestion until this Session binds it, and another new Session is asked again.
-        const genericSuggested = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA) as { status: string; connection: unknown; suggested_projects: Array<{ project_id: string }> };
-        assert.equal(genericSuggested.status, "suggested");
-        assert.equal(genericSuggested.connection, null);
-        assert.deepEqual(genericSuggested.suggested_projects.map((project: { project_id: string }) => project.project_id), [created.project.project_id]);
+        // The directory is linked to one project, so a new Session connects to it (W1-18-SESSION-CONFIRM, user decision 2026-12-10).
+        const genericSuggested = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA) as { status: string; connection: { project_id: string } | null };
+        assert.equal(genericSuggested.status, "bound");
+        assert.equal(genericSuggested.connection?.project_id, created.project.project_id);
         const genericBound = await genericMcp.call("molis_work_v1_context_bind", {
           project_id: created.project.project_id,
         }, genericSessionA) as { connection: { project_id: string } };
@@ -532,8 +530,8 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
           {},
           { sessionId: "generic-session-b" },
         );
-        assert.equal(freshGenericSession.status, "suggested");
-        assert.equal(freshGenericSession.connection, null);
+        assert.equal(freshGenericSession.status, "bound");
+        assert.equal((freshGenericSession.connection as { project_id: string }).project_id, created.project.project_id);
       });
 
       const removePlanResponse = await post(origin, token, "/api/settings/runtimes/codex/plan", { action: "remove" });

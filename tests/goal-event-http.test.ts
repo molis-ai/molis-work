@@ -113,8 +113,8 @@ test("HTTP event APIs persist intent, blank planning, typed reports, decisions a
     const ids = timeline.items.map((item) => item.event_id);
     assert.equal(new Set(ids).size, ids.length);
     const bodyRes = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/events/${encodeURIComponent(timeline.items[0]!.event_id)}`);
-    const body = await bodyRes.json() as { title: string; payload?: { piece?: string } };
-    assert.ok(body.title);
+    const body = await bodyRes.json() as { title: string; heading?: { code: string } | null; payload?: { piece?: string } };
+    assert.ok(body.title || body.heading?.code, "a record is named by its author's heading or by Goals' heading code (plugins-10)");
     // D6: local closeout with a stale expected version succeeds against current versions and returns previous_work_status for undo.
     const staleClose = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-close`, {
       method: "POST",

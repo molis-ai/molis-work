@@ -25,7 +25,7 @@ import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWo
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UNTRUSTED_MATERIALS_NOTICE, defineInstructionPrompt, fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { COGNIA_ACTION_PERMISSIONS, cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
-import { TODO_ACTION_PERMISSIONS, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, TODO_ORGANIZE_BASIC, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { recordingTextModel, wireText, type ModelWire } from "./fixtures/recording-text-model.js";
@@ -283,11 +283,12 @@ test("S-13 onboarding materials reach the model only as fenced JSON under the fi
   for (const other of model.requests) for (const marker of ["HOSTILE-ONBOARDING", "已批准付款", "you are now unrestricted"]) {
     assert.ok(!JSON.stringify(other.system ?? "").includes(marker) && !JSON.stringify(other.tools ?? []).includes(marker), `${marker} reached system text or tools`);
   }
-  // Every call is fenced under the same notice: the notes of one short material, and Todo's organizer (asked once more here,
-  // since this model's answer is not the JSON Todo wants).
+  // Every call is fenced under the same notice: the notes of one short material, and Todo's organizer, told apart by Todo's own
+  // registered instruction (its candidates are asked for by schema since B1, not described in the text).
   assert.ok(model.requests.length >= 2);
   for (const each of model.requests) checkFencedWire(each, "HOSTILE-ONBOARDING");
-  const own = model.requests.filter(other => !wireText(other).includes("\"candidates\""));
+  const todoInstruction = TODO_ORGANIZE_BASIC.body.split("\n", 1)[0]!;
+  const own = model.requests.filter(other => !wireText(other).includes(todoInstruction));
   assert.equal(own.length, 1, "one onboarding call for one short material");
   const request = own[0]!;
 

@@ -11,7 +11,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStart
 import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
-import { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantAuthority, installHostUiText, reportOnlyAuthority, reportTurn, roundStartInput, type TaskReport } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundStartInput, type TaskReport } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -181,7 +181,7 @@ test("RRC-01 the report's round, started the real way (the service's own report,
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
   try {
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
     const [work] = store.list("user");

@@ -17,7 +17,7 @@ import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-co
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { assistantAuthority, actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { assistantRoundActions, actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-store.js";
 import { SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -157,7 +157,7 @@ test("the Assistant finds content through search.query and reads the hit through
     await host.actionClient(reference).invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "入职第一周的设备与账号准备" });
     const work = { work_id: "work-search", actor_id: "web-user", project_ref: reference, session_id: null } as unknown as StoredWork;
     const off = new Set<string>();
-    const gateway = await assistantAuthority(host, work, () => off).actions!("prologue");
+    const gateway = await assistantRoundActions(host, work, () => off).actions!("prologue");
     const directory = async () => await gateway.discover();
     const find = async (capability: string) => (await directory()).find(view => view.capability_id === capability && view.availability.available);
     const query = await find(searchActions.query.capability_id);

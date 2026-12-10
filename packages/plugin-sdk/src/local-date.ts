@@ -6,19 +6,19 @@
 
 const pad = (value: number, width = 2) => String(value).padStart(width, "0");
 
-/** Machine-only format for reading a zone's year/month/day parts: Gregorian calendar, Latin digits. Never shown to a person. */
-const PARTS_LOCALE = "en-u-ca-gregory-nu-latn";
-
 /**
  * The calendar date of `at` as `YYYY-MM-DD`: in this computer's time zone by default, or in the IANA `timeZone` given
- * (for example a person's saved zone). Throws `RangeError` for an unknown zone or an invalid date.
+ * (for example a person's saved zone). Throws `RangeError` for an unknown zone or an invalid date. It uses nothing from
+ * its module, so a page script can carry it whole (`(${localDate.toString()})()`).
  */
 export function localDate(at: Date = new Date(), timeZone?: string): string {
+  const two = (value: number, width = 2) => String(value).padStart(width, "0");
   if (!Number.isFinite(at.getTime())) throw new RangeError("localDate needs a valid date");
-  if (timeZone === undefined) return `${pad(at.getFullYear(), 4)}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-  const parts = new Intl.DateTimeFormat(PARTS_LOCALE, { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(at);
+  if (timeZone === undefined) return `${two(at.getFullYear(), 4)}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+  // Machine-only format for reading the zone's parts: Gregorian calendar, Latin digits. Never shown to a person.
+  const parts = new Intl.DateTimeFormat("en-u-ca-gregory-nu-latn", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(at);
   const part = (type: "year" | "month" | "day") => Number(parts.find(entry => entry.type === type)?.value);
-  return `${pad(part("year"), 4)}-${pad(part("month"))}-${pad(part("day"))}`;
+  return `${two(part("year"), 4)}-${two(part("month"))}-${two(part("day"))}`;
 }
 
 /** The calendar date `days` whole days after `date` (`YYYY-MM-DD`; negative steps back). Daylight-saving changes never shift the day. */

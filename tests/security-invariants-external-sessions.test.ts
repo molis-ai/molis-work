@@ -319,10 +319,8 @@ test("S-sessions-recheck-before-return 1: disabling a source or narrowing its di
 
     const svc = new SessionsService(homeDir, ports);
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      const s1 = await svc.scopeSet(
+      await svc.scopeSet(
         {
-          expected_revision: s0.scope_revision,
           sources: [
             { entry_id: "claude-code", allowed: true, directories: { mode: "all" } },
             { entry_id: "droid", allowed: true, directories: { mode: "all" } },
@@ -337,9 +335,8 @@ test("S-sessions-recheck-before-return 1: disabling a source or narrowing its di
       const droidLoc = (listedAll.sources.find(s => s.entry_id === "droid") as { location_key: string }).location_key;
 
       // Narrow directories to `linked_projects`: `unlinkedDir` session immediately disappears from list, historyRead, and toolSearch!
-      const s2 = await svc.scopeSet(
+      await svc.scopeSet(
         {
-          expected_revision: s1.scope_revision,
           sources: [
             { entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } },
             { entry_id: "droid", allowed: true, directories: { mode: "linked_projects" } },
@@ -362,15 +359,15 @@ test("S-sessions-recheck-before-return 1: disabling a source or narrowing its di
       );
 
       // Re-open `all`, then disable mid-flight during `historyRead`: must throw `sessions.scope_changed` with zero leaked content!
-      const s3 = await svc.scopeSet(
-        { expected_revision: s2.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+      await svc.scopeSet(
+        { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
         PERSON,
       );
       await svc.waitForDiscoveryIdle();
       pauseMidRead = async () => {
         pauseMidRead = null;
         await svc.scopeSet(
-          { expected_revision: s3.scope_revision, sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] },
+          { sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] },
           PERSON,
         );
       };
@@ -426,9 +423,8 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
 
     const svc = new SessionsService(homeDir, ports);
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet(
-        { expected_revision: s0.scope_revision, sources: [{ entry_id: "copilot-coding-agent", connection_id: "conn-1", allowed: true, directories: { mode: "all" } }] },
+        { sources: [{ entry_id: "copilot-coding-agent", connection_id: "conn-1", allowed: true, directories: { mode: "all" } }] },
         PERSON,
       );
       await svc.waitForDiscoveryIdle();
@@ -508,8 +504,7 @@ test("S-sessions-untrusted-text 1: prompt-injection, HTML, script and tool paylo
     });
 
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
 
@@ -571,8 +566,7 @@ test("S-sessions-untrusted-text 2: binary attachments stay unread markers, overs
       directories: { identify: () => null },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
 
       const key = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
@@ -622,8 +616,7 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
     });
 
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       const reportedKey = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
 
@@ -637,7 +630,7 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
 
       for (const caller of nonPersonCallers) {
         await assert.rejects(() => svc.scopeRead({}, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
-        await assert.rejects(() => svc.scopeSet({ expected_revision: 1, sources: [] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
+        await assert.rejects(() => svc.scopeSet({ sources: [] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.attributionSet({ session_key: reportedKey, decision: { kind: "project", project_id: "proj-1" }, expected_revision: 0 }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.attributionSuggest({ session_keys: [reportedKey] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
@@ -696,8 +689,7 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
     });
 
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
 
@@ -765,8 +757,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
     assert.ok(capturedPlugin, "captured real Host-issued Coding plugin caller holding knowledge:read");
 
     const svc = home.host.sessions!.service;
-    const s0 = await svc.scopeRead({}, PERSON);
-    await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+    await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
     await svc.waitForDiscoveryIdle();
     const sessionKey = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
 
@@ -940,8 +931,7 @@ test("S-sessions-recheck-before-return 3: unlinking a root-exact workspace direc
     });
     const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-exact", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-exact" });
 
@@ -1254,10 +1244,8 @@ test("AC-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME or 
     let codexKeyA = "";
     let claudeKeyA = "";
     try {
-      const s0 = await svcA.scopeRead({}, PERSON);
       await svcA.scopeSet(
         {
-          expected_revision: s0.scope_revision,
           sources: [
             { entry_id: "codex", allowed: true, directories: { mode: "all" } },
             { entry_id: "claude-code", allowed: true, directories: { mode: "all" } },
@@ -1391,8 +1379,7 @@ test("S-sessions-untrusted-text 4 F-horiz-runtime-45: non-person history.read qu
     });
     const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
 
@@ -1461,8 +1448,7 @@ test("S-sessions-untrusted-text 3: attribution suggest redacts secrets in the wh
       },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       const key = (await svc.list({ view: "unfiled" }, PERSON)).sessions[0]!.session_key;
       await svc.attributionSuggest({ session_keys: [key] }, PERSON);
@@ -1701,8 +1687,7 @@ test("S-sessions-person-decides 3 P1-05 ai-01: SessionsService refuses missing U
     });
     const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
 

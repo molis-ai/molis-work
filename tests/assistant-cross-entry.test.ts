@@ -9,7 +9,7 @@ import test from "node:test";
 // Host's text context installed, as a running Host has it.
 installHostUiText();
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, AssistantService, AssistantStore, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
 import { crossEntrySchedule as subject, isCrossEntryObject } from "./fixtures/cross-entry-subjects.js";
@@ -37,7 +37,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => agent,
-    authority: async work => assistantAuthority(home.host, work, () => store.disabledActions("web-user")),
+    authority: async work => assistantRoundActions(home.host, work, () => store.disabledActions("web-user")),
     projectTitle: async () => project.display_name }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
   const expected = new Date(Date.now() + 12 * 60 * 60_000), clock = `${String(expected.getHours()).padStart(2, "0")}:${String(expected.getMinutes()).padStart(2, "0")}`;
@@ -109,7 +109,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => agent,
-    authority: async work => assistantAuthority(home.host, work, () => new Set()), projectTitle: async () => project.display_name }, "web-user");
+    authority: async work => assistantRoundActions(home.host, work, () => new Set()), projectTitle: async () => project.display_name }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
   const requests: unknown[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {

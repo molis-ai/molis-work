@@ -2076,6 +2076,13 @@
     "workbench.assistant-side-context.turn-n": "Turn {n}",
     "workbench.assistant-side-context.turns": "turns",
     "workbench.assistant-side-context.unavailable": "Unavailable",
+    "workbench.assistant-side-context.unreported-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} turn was not fully reported by the provider; this total and the cap count only what was reported",
+        "other": "{count} turns were not fully reported by the provider; this total and the cap count only what was reported"
+      }
+    },
     "workbench.assistant-side-context.updated": "Updated",
     "workbench.assistant-side-context.usage": "Usage",
     "workbench.assistant-side-context.used": "Used",
@@ -5437,6 +5444,13 @@
     "workbench.settings-assistant.switched-off": "switched off",
     "workbench.settings-assistant.turned-off-assistant-s-use-personal-memories": "you turned off the Assistant’s use of personal memories",
     "workbench.settings-assistant.turns": "turns",
+    "workbench.settings-assistant.unreported-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} turn was not fully reported by the provider; this total and the cap count only what was reported",
+        "other": "{count} turns were not fully reported by the provider; this total and the cap count only what was reported"
+      }
+    },
     "workbench.settings-assistant.until": "until",
     "workbench.settings-assistant.until-end-today": "Until end of today",
     "workbench.settings-assistant.usage-cap": "Usage and cap",

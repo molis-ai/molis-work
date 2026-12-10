@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -473,4 +473,12 @@ test("all builtin action declarations feed the Agent palette without maintaining
   assert.ok(expected.length > 0);
   assert.equal(actual.options.length, expected.length);
   for (const action of expected) assert.ok(actual.options.some(row => row.action_ref?.capability_id === action.capability_id && row.action_ref.provider_id === action.provider.provider_id), action.capability_id);
+});
+
+// D-16 (12 assets): a judgment rule change offers Undo instead of asking first.
+test("D-16 judgment rule settings: the client offers undo", async () => {
+  const fnEvents = await readFile(new URL("../apps/workbench/dist/judgment-rules/client-events.js", import.meta.url), "utf8");
+  const fnRecords = await readFile(new URL("../apps/workbench/dist/judgment-rules/client-records.js", import.meta.url), "utf8");
+  assert.match(fnEvents, /const offerUndoAction/);
+  assert.match(fnRecords, /offerUndoAction\(/);
 });

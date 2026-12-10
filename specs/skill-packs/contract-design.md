@@ -244,6 +244,7 @@ A local import assembles a content-only plugin and records the local Skill sourc
 
 | 动作 | 输入 | 输出 |
 | --- | --- | --- |
+| `skills.import.directory.select` | `{}` | 本人选择目录后返回 `picked` 与绑定本人及当前项目的单次只读 `directory_id`，五分钟有效。取消返回 `cancelled`。 |
 | `skills.import.preview@1` | `{ source: { kind: "runtime"; runtime_id } \| { kind: "project_directory"; directory_id } }` | `preview_id`；拟定的包身份（`plugin_id` 由来源种类和来源根目录确定地算出，同一来源再导入就是升级）；候选 Skill 列表，每项给 `name`、`description`、`file_count`、`bytes`、`compatibility`（`portable` 或 `native-only` 加 `reason`）、`runs_scripts`、`change`（`new`，或同名已装时 `upgrade`：会升级成新版本）；能导入的给 `applies_to` 与 `applies_to_from`（`file` 或 `suggested`）；整次导入按来源预选的 `applies_to` |
 | `skills.import.confirm@1` | `{ preview_id; skill_ids: string[]; scope: "project" \| "home"; applies_to?: { skill_id; applies_to }[] }`，同样不带启用参数；`applies_to` 是本人为每个 SKILL.md 没写的选中技能选的「给谁用」，写了的不能改 | 与 `plugins.install.confirm` 相同 |
 
@@ -251,7 +252,7 @@ A local import assembles a content-only plugin and records the local Skill sourc
 
 - 「给谁用」（spec §9，2026-11-08 用户定）：SKILL.md 写了 `applies_to` 的照它的；没写的由本人在确认里选，预览只按来源预选（编程工具的技能目录 `coding`，别的 `both`），预选本身不进包。缺、多、重复或改了作者取值的选择以 `import_applies_to_invalid` 拒绝。
 - 确认全程携带原调用的取消与授权控制；留包及安装提交前重新检查，异步等待读取后取消或撤权不得继续写。使用同一安装服务的提交边界，不另开导入安装路径。可信控制继续经 project/Home 安装初始化、生命周期和 Supervisor 传到 Runtime 的安装锁内及版本／running 写入前；取消只恢复原安装，不记新的 crashed 或失败业务记录。若执行器已经启动且合同兑现成功，最终检查取消时须先撤销该次激活授权，再等待该实例的停止清理；清理失败仍返回原取消错误，不记 crashed。升级须先清理候选实例，再恢复原版本，不能让旧版启动覆盖尚未释放的候选会话（SKC-10）。控制为进程内可选回调，不进动作输入、Manifest 或存储，普通启动调用不受影响。
-- 导入的是确认那一刻的固定拷贝，原目录之后的变化不影响已装的包。「重新导入」就是再走一次预览，按 4.3 自动加版本并列出差异；用户在宿主里改过的设置不被覆盖。
+- 确认安装预览时读取的固定拷贝，原目录之后的变化不影响已装的包。「重新导入」就是再走一次预览，按 4.3 自动加版本并列出差异；用户在宿主里改过的设置不被覆盖。
 - `native-only` 的 Skill 可以导入，但在内置引擎里显示「不可用」并写原因；只有本地 Agent 能用它。
 - 来源读取遵守 Character 导入已有的路径和大小限制，不读来源目录之外的文件。
 - 预览只给本人的界面；导入的动作不交给 Agent、工作流或插件。
@@ -343,7 +344,7 @@ interface SkillCatalogEntry {
 **C-2 定下的**（`packages/contracts/src/services/skills.ts`，只声明，提供方由 08-7、08-8 登记；稿子没写死的在这里定）：
 
 - **读不了的原因**（`SkillReadRefusal`）：上表的七个码，加 `not_current`（选择的安装、代次或技能修订已失效）、`off`（本范围没启用）、`not_named`（`manual`，且不在本轮冻结名单里）。`skills.body.read@1` 逐项回答这些原因；`skills.resource.read@1` 只读一项，读不了就抛 `skills.read_refused`，`details.reason` 是同一组词。
-- **范围**：六个动作的 `scope` 都是 `home`，调用上下文带项目就是那个项目（连同装给个人空间的），不带就是个人空间。项目 id、操作者、调用方的安装都不进输入；输入 schema 一律 `additionalProperties: false`，夹带 `project_id`、`actor_id` 就被拒。`skills.settings.set@1` 与 `skills.import.confirm@1` 里的 `scope` 是第 6、7 节已有的二选一 `"project" | "home"`：`project` 指上下文里的项目，不能借它点名别的项目；上下文没有项目时由实现拒绝。
+- **范围**：目录、设置和导入动作的 `scope` 都是 `home`，调用上下文带项目就是那个项目（连同装给个人空间的），不带就是个人空间。项目 id、操作者、调用方的安装都不进输入；输入 schema 一律 `additionalProperties: false`，夹带 `project_id`、`actor_id` 就被拒。`skills.settings.set@1` 与 `skills.import.confirm@1` 里的 `scope` 是第 6、7 节已有的二选一 `"project" | "home"`：`project` 指上下文里的项目，不能借它点名别的项目；上下文没有项目时由实现拒绝。
 - **权限**：读目录、正文、资源要 `skills:read`；改状态、导入要 `skills:manage`。宿主在 `local-owner-permissions.ts` 给本人这两项，随 08-7 接。导入的确认和 `plugins.install.confirm` 一样只认受保护入口的本人操作（`user_action`），随 08-8 接。
 - **`skills.settings.set@1` 的输出**是改完的那一项 `SkillCatalogEntry`，界面拿它就地刷新；`settings_revision` 在 `off`（没有行）时是 0。
 - **错误码**（`skillErrors`，主人 `skills`，只给这个新文件在 `tooling/gates/error-owners.json` 加了一条）：`not_found`、`read_refused`、`resource_undeclared`、`settings_conflict`、`settings_locked`（`details.reason` 是 `plugin_disabled`、`resource_invalid` 之一）、`scope_mismatch`（对装进项目的 Skill 写 `home`）、`import_source_unavailable`、`import_preview_unknown`、`import_skill_unknown`、`import_applies_to_invalid`（08-8 加）。

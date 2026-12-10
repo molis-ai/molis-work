@@ -51,4 +51,19 @@ CI 结果以 PR 最终提交的检查为准；本记录不把创建 PR 或 CI �
 
 旧提交的远端 T1 另发现 Coding 动作目录的测试身份缺少工作树移除所需的两项权限。使用真实 Host 验证：获授 workspace:read 和 vcs:run 的本人能看到移除动作，分别缺任一项时均看不到。运行项目测试入口，coding-actions 与早先出现夹具错误的 coding-writer-assignments-http 两个文件共 3 项全部通过。
 
-memory-owner-routing 的两项失败与较早的 [main 夜测](https://github.com/molis-ai/molis-work/actions/runs/48488131411/job/148953164892) 在相同断言得到相同错误值。UPP-34 固定提醒时间到期对应 [#2960](https://github.com/molis-ai/molis-work/pull/2960)，本线复用该修正。远端 950 个 T1 文件的 8 个分组测试产品提交 `b14d61f3ec`，随后改动仅涉及验证文档与上述测试。
+memory-owner-routing 的两项失败与较早的 [main 夜测](https://github.com/molis-ai/molis-work/actions/runs/48488131411/job/148953164892) 在相同断言得到相同错误值。UPP-34 固定提醒时间到期对应 [#2960](https://github.com/molis-ai/molis-work/pull/2960)，本线复用该修正。远端 950 个 T1 文件的 8 个分组测试产品提交 `b14d61f3ec`。
+
+## 远端 T1 八组结果与候选复验
+
+`b14d61f3eca3f591169ff6f34da2f3618d7513a9` 的 950 个受影响文件在远端全部执行，944 个通过。第 1、2、4、5 组各 119/119；[第 3 组](https://github.com/molis-ai/molis-work/actions/runs/48512471069) 117/119，[第 6 组](https://github.com/molis-ai/molis-work/actions/runs/48512492834) 118/119，[第 7 组](https://github.com/molis-ai/molis-work/actions/runs/48512499772) 116/118，[第 8 组](https://github.com/molis-ai/molis-work/actions/runs/48512506045) 117/118。该头 CI 中，最初失败的回执契约 5/5 和子模块保护 3/3 已通过，只剩 UPP-34 的到期用例失败。
+
+| 文件 | 候选处置与验证 |
+| --- | --- |
+| coding-actions | 本人持两项必需权限可见移除动作，分别去掉任一项时不可见；声明只允许 user，MCP 目录也没有移除动作。真实 Host 测试通过。 |
+| skill-catalog-actions | 动作清单补入目录选择器。带技能管理权限的本人可打开，Agent、插件、MCP、工作流和只有读取权限的本人均被拒绝。14/14 通过。 |
+| plugin-client-bundles | Goals 直接引用完整翻译键，扫描器能逐项核对。6/6 通过，实际 Goals 页面重新运行通过，覆盖两种语言、浅深色及三档宽度。 |
+| security-invariants-partition-isolation | 复用 #2960 的提醒时间修正，完整文件 36/36 通过。 |
+| memory-owner-routing | [较早主线夜测](https://github.com/molis-ai/molis-work/actions/runs/48488131411/job/148953164892) 有相同的两个失败断言与输出值。 |
+| shelf-coding-results | W5-01-CODING-08 的内容哈希和指纹实际值、期望值均与[较早主线夜测](https://github.com/molis-ai/molis-work/actions/runs/48488131411/job/148953164726) 相同。 |
+
+候选构建、health、boundary、lint 通过。本地三个相关文件共 21 项通过，加上分区隔离 36 项。Coding 分工 HTTP 在项目运行器和远端第 4 组均 2/2 通过。远端 T1 原批、修正后的定向回归及 PR CI 独立记录。

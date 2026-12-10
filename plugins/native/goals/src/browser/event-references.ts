@@ -3,7 +3,6 @@ import { GOAL_CONCERN_CITED_SUBJECT_LIMIT } from "../contract/goal-event-state.j
 
 type Host = Pick<UiPluginClientHost<HTMLElement>, "invokeAction" | "subjectKinds" | "surfaceFor" | "pluginTitle" | "view">;
 type Candidate = { kind: string; id: string; label: string };
-const text = (key: string) => globalThis.t.text("goals.references." + key);
 
 /** References remain owner objects: the form keeps kind/id; the owner's presentation supplies the visible name. */
 export function mountConcernReferences(pane: HTMLElement, host: Host, signal: AbortSignal) {
@@ -16,7 +15,7 @@ export function mountConcernReferences(pane: HTMLElement, host: Host, signal: Ab
       if (slots.has(node)) continue;
       const slot = host.view.surfaceSlot(node, { slot_id: "goals.cited", subjects: [{ kind: node.dataset.kind!, id: node.dataset.id! }] });
       slots.set(node, slot);
-      void slot.ready.catch(() => { if (node.isConnected && !signal.aborted) node.textContent = text("unavailable"); });
+      void slot.ready.catch(() => { if (node.isConnected && !signal.aborted) node.textContent = globalThis.t.text("goals.references.unavailable"); });
     }
     for (const picker of pane.querySelectorAll<HTMLElement>("[data-concern-references]:not([data-ready])")) {
       picker.dataset.ready = "true";
@@ -41,12 +40,12 @@ export function mountConcernReferences(pane: HTMLElement, host: Host, signal: Ab
       button.textContent = candidate.label;
       button.addEventListener("click", () => {
         const status = picker.querySelector<HTMLElement>("[data-reference-status]")!;
-        if (selected.children.length >= GOAL_CONCERN_CITED_SUBJECT_LIMIT) { status.textContent = text("limit"); return; }
+        if (selected.children.length >= GOAL_CONCERN_CITED_SUBJECT_LIMIT) { status.textContent = globalThis.t.text("goals.references.limit"); return; }
         const row = document.createElement("div"); row.className = "mw-item"; row.dataset.citedSelection = "";
         row.dataset.kind = candidate.kind; row.dataset.id = candidate.id;
         const label = document.createElement("span"); label.textContent = candidate.label;
         const remove = document.createElement("button"); remove.type = "button"; remove.className = "mw-btn mw-btn--secondary mw-btn--sm";
-        remove.textContent = text("remove"); remove.addEventListener("click", () => { row.remove(); drawResults(picker); }, { signal });
+        remove.textContent = globalThis.t.text("goals.references.remove"); remove.addEventListener("click", () => { row.remove(); drawResults(picker); }, { signal });
         row.append(label, remove); selected.append(row); status.textContent = "";
         drawResults(picker);
       }, { signal });
@@ -60,16 +59,16 @@ export function mountConcernReferences(pane: HTMLElement, host: Host, signal: Ab
     const status = picker.querySelector<HTMLElement>("[data-reference-status]")!;
     latestCandidates.set(picker, []);
     picker.querySelector("[data-reference-results]")!.replaceChildren();
-    if (!kind || !query) { status.textContent = text("query"); return; }
-    status.textContent = text("loading");
+    if (!kind || !query) { status.textContent = globalThis.t.text("goals.references.query"); return; }
+    status.textContent = globalThis.t.text("goals.references.loading");
     const current = () => !signal.aborted && pane.contains(picker) && searches.get(picker) === seq;
     try {
       const answer = await host.invokeAction<{ candidates: Candidate[] }>({ capability_id: "search.references" }, { kinds: [kind], query, limit: 8 });
       if (!current()) return;
-      status.textContent = answer.candidates.length ? "" : text("empty");
+      status.textContent = answer.candidates.length ? "" : globalThis.t.text("goals.references.empty");
       latestCandidates.set(picker, answer.candidates);
       drawResults(picker);
-    } catch { if (current()) status.textContent = text("unavailable"); }
+    } catch { if (current()) status.textContent = globalThis.t.text("goals.references.unavailable"); }
   }
   pane.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target : null;

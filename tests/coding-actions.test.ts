@@ -35,6 +35,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     assert.deepEqual(directory.map(row => row.capability_id).sort(), forPerson.map(row => row.capability_id).sort());
 
     const remove = find("coding.remove-writer-directory");
+    assert.deepEqual(remove.action.audiences, ["user"]);
     for (const missing of ["workspace:read", "vcs:run"]) {
       const limited = { ...owner, permissions: owner.permissions.filter(permission => permission !== missing) };
       assert.ok(!(await client.discover(limited)).some(row => row.capability_id === remove.capability_id), `removal hidden without ${missing}`);
@@ -62,7 +63,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     // Other identities see the directory rows unavailable; starting rounds never reaches an Agent or MCP client at all.
     const external = (await client.discover({ ...owner, actor_id: "runtime:client", audience: "mcp" })).filter(row => row.provider.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
     assert.ok(external.length > 0 && external.every(row => !row.availability.available));
-    assert.ok(!external.some(row => ["coding.runs.start", "coding.runs.control", "coding.sessions.update"].includes(row.capability_id)));
+    assert.ok(!external.some(row => ["coding.runs.start", "coding.runs.control", "coding.sessions.update", remove.capability_id].includes(row.capability_id)));
     await assert.rejects(client.invoke({ ...owner, actor_id: "runtime:client", audience: "mcp" }, find("coding.state"), {}),
       (error: { code?: string }) => ["actions.owner_mismatch", "actions.forbidden"].includes(error.code ?? ""));
   } finally {

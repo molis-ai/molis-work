@@ -23,11 +23,13 @@
 import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { PERSONAL_ACCESS_CARD_SCRIPT } from "./personal-access-card.js";
 
 export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, projectId, openItem, route: contextRoute, home = false } = host;
   const route = (path) => { const address = contextRoute(path); return home ? address + (address.includes("?") ? "&" : "?") + "view=home" : address; };
   if (document.body.dataset.paneEmbedded === "true") return;
+  (${PERSONAL_ACCESS_CARD_SCRIPT})();
   const tab = document.querySelector('[data-side-tab="tasks"]');
   const count = tab?.parentElement?.querySelector("[data-background-tasks-count]");
   const list = document.querySelector("[data-background-tasks-list]");

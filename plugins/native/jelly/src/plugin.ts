@@ -16,10 +16,10 @@ export function createJellyPlugin(): PluginDefinition {
     async start(context) {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       const services = context.services;
-      if (!services?.database) throw new ActionError("actions.unredeemed", "宿主未提供 Jelly 库");
+      if (!services?.database) throw new ActionError("actions.unredeemed", "The host did not provide the Jelly database");
       const { database, due, ui } = services;
       const readOnly = () => {
-        throw new ActionError("actions.execution_failed", "Jelly 的读取不写入");
+        throw new ActionError("actions.execution_failed", "Jelly reads do not write");
       };
       const roll = async (check: () => void, nowMs = Date.now()) => {
         const changed = await database.transaction(

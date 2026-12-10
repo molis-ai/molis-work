@@ -812,7 +812,8 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     const payload = await res.json() as { reviews: Array<{ request: { review_id: string; document: { fields?: Array<{ key?: string; label: string; value: string }> } } }> };
     const byId = new Map(payload.reviews.map(row => [row.request.review_id, row.request.document.fields ?? []]));
     assert.deepEqual(byId.get("rev-browser-upload")?.map(f => f.key), ["site", "action", "detail", "warning"]);
-    assert.deepEqual(byId.get("rev-legacy-fixture")?.map(f => f.key), ["site", "warning", "app"]);
+    // A field without a key stays without one: its label's words are never read back as what it is (ui-08, zero compatibility).
+    assert.deepEqual(byId.get("rev-legacy-fixture")?.map(f => f.key), [undefined, undefined, undefined]);
   } finally {
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
     await localHost.close();

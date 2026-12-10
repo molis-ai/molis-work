@@ -63,13 +63,13 @@ test("Feed is a named plugin view, not a later-only plugin", () => {
   assert.equal(named.activeTab(state), null);
 });
 
-test("RAC-84 PG-060 tab-title rules fall back to a plugin id and retain Host surface titles", () => {
+test("RAC-84 PG-060 tab-title rules fall back to a plugin id and take the titles the page passes", () => {
   // Fallback rules only: Manifest title derivation is covered by plugin-declarative-mounting, not this unit test.
   assert.equal(ops.pluginTitle("feed"), "feed");
   assert.equal(ops.pluginTitle("lingguang"), "lingguang");
-  assert.equal(ops.pluginTitle("home"), "项目主页");
-  assert.equal(ops.pluginTitle("characters"), "Characters");
-  assert.equal(ops.pluginTitle("market"), "插件市场");
+  // Without a UI text provider the Host's own surfaces have no words of their own either: the id stands in, in no language.
+  assert.equal(ops.pluginTitle("home"), "home");
+  assert.equal(ops.pluginTitle("market"), "market");
   assert.equal(createTabWorkspaceOps({ home: "Project home" }).pluginTitle("home"), "Project home");
   assert.equal(createTabWorkspaceOps({ market: "Plugin market" }).pluginTitle("market"), "Plugin market");
 });

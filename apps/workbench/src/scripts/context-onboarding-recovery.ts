@@ -17,7 +17,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
         if (!file) return null;
         title = file.path;
         lines.push(file.path);
-        lines.push([input.size(file.size ?? 0), file.modified_ms ? new Date(file.modified_ms).toISOString().slice(0, 10) : '', src.path || input.sourceLabel].filter(Boolean).join(' · '));
+        lines.push([input.size(file.size ?? 0), file.modified_ms ? globalThis.format.date(new Date(file.modified_ms).toISOString(), 'date') : '', src.path || input.sourceLabel].filter(Boolean).join(' · '));
         status = input.text((src.excluded || []).some(path => file.path === path || file.path.startsWith(path + '/')) ? 'workbench.context-onboarding.not-read' : 'workbench.context-onboarding.read');
       } else {
         const issue = (src.issues || []).find(item => item.path === input.issuePath);

@@ -39,6 +39,40 @@
 | BL-983 | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：连接器 CLI 与引导说明按自有键查（`Object.hasOwn`），`constructor`、`__proto__` 之类原型上的名字不再查到东西。用例在 `tests/connector-cli.test.ts`。 |
 | BL-1016 | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：`review-show` / `review-shown` 带上本次展示的 nonce，同一个槽位连着两次展示时，前一次的回执只结清前一次。用例在 `tests/plugin-frame-toolbar-actions.test.ts`（只加载工作台源码，避免与 e2e 的构建产物混载）。 |
 | BL-550 | 已完成并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：质感收尾的页面脚本从字符串改为带类型的 `packages/design-system/src/browser/craft-finish.ts`，构建时由 esbuild 打成 `dist/craft-finish-client.js`，经 `page-clients.ts` 读入，`CRAFT_FINISH_CLIENT_SCRIPT` 的出口不变。 |
+| BL-009 | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-111 | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-320 | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-batch20-membership-acceptance | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-165 | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-1009 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-1023 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-1053 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-101 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-110 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-412 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-997 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-host-log-stray-input-invalid | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-connections-draft-resume-covered | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-assistant-more-menu-shift | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-installed-plugin-mac-fixtures | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-032 | 按模型能力不打补丁关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：属模型能力问题，不加禁令、正则或特例补丁。 |
+| BL-089 | 按模型能力不打补丁关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：属模型能力问题，不加禁令、正则或特例补丁。 |
+| BL-104 | 按模型能力不打补丁关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：属模型能力问题，不加禁令、正则或特例补丁。 |
+| BL-037 | 由第 116 批结清并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：由记忆批 [116](../specs/post-anticorruption-roadmap/reference/batches/116.md) 承接，[116-3](../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3) 定自动写入的默认值，并让一次性事项不进长期记忆。 |
+| BL-093 | 由第 116 批结清并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：由记忆批 [116](../specs/post-anticorruption-roadmap/reference/batches/116.md) 承接，[116-3](../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3) 定自动写入的默认值，并让一次性事项不进长期记忆。 |
+| BL-160 | 无使用数据关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：没有使用数据支撑；真觉得烦时再另立新条目。 |
+| BL-mcp-delegation-chain | 接受现行行为关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：接受现行行为：下一次调用会重新核对并拒绝。 |
+| BL-mcp-dependency-caller-revoke | 接受现行行为关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：接受现行行为：下一次调用会重新核对并拒绝。 |
+| BL-1045 | 接受现行行为关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：接受现行行为：下一次调用会重新核对并拒绝。 |
+| BL-167 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-169 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-030 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-034 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-039 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-334 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-307 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。采用线 10-20 已停，余项归第 62／65 批。 |
+| BL-308 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。采用线 10-20 已停，余项归第 62／65 批。 |
+| BL-app-account-environment | 并入发行批 REL-2 并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：打包时选账号环境、dev 回调地址由配置生成，记在 [REL-2](../specs/post-anticorruption-roadmap/reference/batches/rel-2.md#review-2026-12-09)。 |
 | BL-969 | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：项目关系缺失（`project_relation_missing`）改为 `internal`（HTTP 500），拒绝后不回写关系。用例在 `tests/runtime-binding-error-codes.test.ts`。 |
 | BL-1019 | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：agent-host 每条起步路径只核一次动作是否受支持（`frozenGateway` 先核再取授权动作）；流事件已按自有键分派，用例补上 `constructor` / `toString` / `__proto__` 帧都算未知帧（`tests/prologue-stream.test.ts`）。 |
 | BL-frame-container-double-read | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：读法成立：画框重画时为展开块新建正文并再读一次。`plugins/native/goals/src/browser/frame-blocks.ts` 现在让同一块正文在读取途中共用这一次读取，读完即释放、下次打开重新读。原 e2e `tests/workbench-frame-container.e2e.test.ts` 已在瘦身中删除，新用例在 `tests/goals-frame-blocks.test.ts`（不加载 Goals 构建产物）。 |

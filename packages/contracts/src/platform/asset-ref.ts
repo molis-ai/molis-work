@@ -4,7 +4,8 @@
  * Nothing writes back into the owner's rows or commits across libraries. When people share a project, the publisher uploads the real
  * bytes by UUID and the others download them by UUID; the project library keeps the reference only.
  */
-import { PLUGIN_UUID_PATTERN, type PluginUuid } from "./plugin-identity.js";
+import type { PluginUuid } from "./plugin-identity.js";
+import { isUuid } from "./uuid.js";
 
 /** The asset's identity: minted by its owner when created, unique in the Home, unchanged by a move, never reused after deletion. */
 export type AssetUuid = string;
@@ -31,10 +32,7 @@ export interface AssetRef {
   readonly snapshot: AssetSnapshot;
 }
 
-/** Asset UUIDs are spelled like plugin UUIDs. */
-const ASSET_UUID = new RegExp(PLUGIN_UUID_PATTERN, "u");
-
-/** Whether a value is spelled as an asset UUID: lowercase, as `mintAssetUuid()` writes it. */
+/** Whether a value is spelled as an asset UUID: the platform's one UUID spelling (`isUuid`), as `mintAssetUuid()` writes it. */
 export function isAssetUuid(value: unknown): value is AssetUuid {
-  return typeof value === "string" && ASSET_UUID.test(value);
+  return isUuid(value);
 }

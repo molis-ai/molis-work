@@ -1,5 +1,6 @@
 import { LOCALE_TAG, type UiFileResult, type UiFrameLanguage, type UiLanguageCatalog, type UiLanguageDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { childPath, finishFile, readObject, readStrictJson } from "./file-reader.js";
+import { firstLocaleMatch } from "./locale-pack.js";
 import { isRecord } from "../json-value.js";
 
 const safeLabel = (value: unknown): boolean => typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= 80 && !/[<>&"'\p{C}]/u.test(value);
@@ -36,16 +37,8 @@ export function parseUiLanguageCatalog(source: string, file = "languages.json"):
 
 /** Match the system's language list in priority order, keeping exact region/script preferences before the base. */
 export function preferredUiLanguage(catalog: UiLanguageCatalog, requested: readonly string[]): UiLanguageDescriptor | undefined {
-  for (const value of requested) {
-    const parts = value.toLowerCase().split("-");
-    const match = (key: string) => catalog.languages.find(item => item.tag.toLowerCase() === key)
-      ?? catalog.languages.find(item => item.html_lang.toLowerCase() === key || item.intl.toLowerCase() === key);
-    for (; parts.length; parts.pop()) {
-      const selected = match(parts.join("-"));
-      if (selected) return selected;
-    }
-  }
-  return undefined;
+  return firstLocaleMatch(requested, key => catalog.languages.find(item => item.tag.toLowerCase() === key)
+    ?? catalog.languages.find(item => item.html_lang.toLowerCase() === key || item.intl.toLowerCase() === key));
 }
 
 /** A projection from a checked catalog, or the exact closed shape expected on the frame channel. */

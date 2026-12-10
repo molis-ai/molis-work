@@ -1,5 +1,5 @@
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
+import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { githubAccountIdentity, grantedScopes, type GithubAccountIdentity } from "./account-identity.js";
 /**
  * GitHub Connector — live mode by default.
@@ -311,12 +311,9 @@ function githubHeaders(token: string): Record<string, string> {
 }
 
 function retryAfterAt(response: Response, at: Date): string {
-  const retryAfterSeconds = Number(response.headers.get("retry-after"));
   const resetSeconds = Number(response.headers.get("x-ratelimit-reset"));
   const candidates = [
-    Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
-      ? at.getTime() + retryAfterSeconds * 1_000
-      : 0,
+    parseRetryAfter(response.headers.get("retry-after"), at.getTime()) ?? 0,
     Number.isFinite(resetSeconds) && resetSeconds > 0 ? resetSeconds * 1_000 : 0,
     at.getTime() + 60_000,
   ];

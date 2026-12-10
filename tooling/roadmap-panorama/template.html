@@ -95,16 +95,6 @@ h1{flex:none;margin:0;font-size:15px;font-weight:640;letter-spacing:-.01em;white
 h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .stage-head span{color:var(--ink-soft)}
 .stage-head span:not(.stage-count){font-size:13px;font-weight:520}
-.stage-actions{display:flex;align-items:center;gap:8px;white-space:nowrap}
-.topic-toggle{border:1px solid var(--line-strong);border-radius:5px;background:var(--paper);color:var(--ink-soft);padding:3px 7px;font:inherit;cursor:pointer}
-.topic-toggle:hover{color:var(--ink)}
-.topic-group+.topic-group{margin-top:8px;border-top:1px solid var(--line)}
-.topic-group>summary{padding:7px 4px;color:var(--ink-soft);font-size:13px;font-weight:620;cursor:pointer}
-.topic-group>summary::marker{color:var(--stage-rule);font-size:11px}
-.topic-count{margin-inline-start:8px;color:var(--muted);font-size:12px;font-weight:400;white-space:nowrap}
-.topic-group[open]>.batch-grid{margin-block:6px 16px}
-.topic-group:not([open])>.batch-grid{display:none}
-.topic-group>summary:focus-visible,.topic-toggle:focus-visible{outline:2px solid var(--action);outline-offset:1px}
 .batch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card)),1fr));gap:16px var(--col-gap)}
 .card{position:relative;z-index:1;display:flex;flex-direction:column;min-width:0;width:100%;text-align:left;padding:10px 12px;background:var(--rest);border:0;border-radius:12px;cursor:pointer;box-shadow:var(--sh-0);transition:opacity .2s,transform .2s var(--ease),box-shadow .2s,background .2s}
 .card:hover{background:var(--paper);box-shadow:var(--sh-2);transform:translateY(-1px)}
@@ -396,7 +386,7 @@ const trackFam=t=>/^C/.test(t)?'C':t;
 const TRACK_NAMES={A:'助理与输入',B:'Coding',C:'合同、运行时与服务',C1:'合同与 SDK',C2:'AI 运行时',C3:'平台新服务',D:'外观与语言',E:'插件',F:'场景引导与发布',G:'服务端'};
 const tracksOf=b=>[...new Set(b.items.flatMap(i=>i.mainTracks||[]))].filter(t=>TRACK_NAMES[t]);
 const claimable=i=>i.s==='待认领'||i.s==='放弃';
-const waitingExternal=i=>i.externalPrereqs?.some(r=>r.status!=='已合入');
+const waitingExternal=i=>i.externalPrereqs?.some(r=>r.status!=='已合入' && r.status!=='已交接');
 const ACTIVE=new Set(['已认领','定样中','实施中','待评审']);
 const KIND={m:'可先开发，合入要等它',p:'只挡其中一部分',c:'核出缺口才等'};
 const byId=Object.fromEntries(D.batches.map(b=>[b.id,b]));
@@ -513,52 +503,15 @@ function buildCard(id){
   c.addEventListener('click',()=>select(selected===id?null:id));
   cards[id]=c;return c;
 }
-function cardGrid(ids){
-  const grid=el('div','batch-grid');
-  ids.forEach(id=>grid.append(buildCard(id)));
-  return grid;
-}
-let topicFrame=0;
-function queueTopicLines(){
-  if(!topicFrame)topicFrame=requestAnimationFrame(()=>{topicFrame=0;drawLines()});
-}
 STAGES.forEach(([s,name,sub])=>{
   const sec=el('section','stage');sec.dataset.s=s;
   const heading=el('h2',null,name);heading.id='stage-'+s;
   sec.setAttribute('aria-labelledby',heading.id);
-  const ids=layout(s).flat(),topics=D.topics[s];
-  const h=el('div','stage-head'),actions=el('div','stage-actions');
-  actions.append(el('span','stage-count',`${ids.length} 批`));
-  h.append(heading,el('span',null,sub),actions);sec.append(h);
-  if(topics.length<2){
-    sec.append(cardGrid(ids));
-  }else{
-    const groups=topics.map((topic,index)=>{
-      const group=el('details','topic-group'),summary=el('summary',null,topic.title);
-      group.id=`stage-${s}-topic-${index+1}`;group.open=true;
-      const members=new Set(topic.ids),ordered=ids.filter(id=>members.has(id));
-      summary.append(el('span','topic-count',`${ordered.length} 批`));
-      group.append(summary,cardGrid(ordered));sec.append(group);
-      return group;
-    });
-    const toggle=el('button','topic-toggle');toggle.type='button';
-    toggle.setAttribute('aria-describedby',heading.id);
-    toggle.setAttribute('aria-controls',groups.map(group=>group.id).join(' '));
-    const updateToggle=()=>{
-      const allOpen=groups.every(group=>group.open);
-      toggle.textContent=allOpen?'收起分组':'展开分组';
-      if(allOpen||groups.every(group=>!group.open))toggle.setAttribute('aria-expanded',String(allOpen));
-      else toggle.removeAttribute('aria-expanded');
-    };
-    toggle.onclick=()=>{
-      const open=groups.some(group=>!group.open);
-      groups.forEach(group=>{group.open=open});
-      updateToggle();queueTopicLines();
-    };
-    groups.forEach(group=>group.addEventListener('toggle',()=>{updateToggle();queueTopicLines()}));
-    actions.append(toggle);updateToggle();
-  }
-  $('stages').append(sec);
+  const ids=layout(s).flat(),h=el('div','stage-head');
+  h.append(heading,el('span',null,sub),el('span','stage-count',`${ids.length} 批`));
+  const grid=el('div','batch-grid');
+  ids.forEach(id=>grid.append(buildCard(id)));
+  sec.append(h,grid);$('stages').append(sec);
 });
 $('foot').textContent=D.foot;
 const src=el('a','src','main · '+D.revision.slice(0,9));
@@ -657,9 +610,7 @@ function select(id){
 }
 function revealCard(id){
   if(tab!=='all'&&tab!==byId[id].stage)setTab(byId[id].stage);
-  const group=cards[id].closest('.topic-group');
-  if(group&&!group.open)group.open=true;
-  // 在详情面板展开、网格重排后再定位；若用户此时收起了组，尊重刚才的操作。
+  // 等详情面板展开、网格重排后再定位。
   setTimeout(()=>{if(selected!==id||view!=='deps'||cards[id].offsetParent===null)return;
     const bd=$('board'),r=cards[id].getBoundingClientRect(),b=bd.getBoundingClientRect(),right=Math.min(b.right,$('detail').getBoundingClientRect().left||b.right);
     const top=b.top+cards[id].closest('.stage').querySelector('.stage-head').offsetHeight;

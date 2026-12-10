@@ -176,8 +176,27 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
   const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
+  // Recording only, installed in the mounted page before the press (no served asset changes, so no timing changes): on CI since
+  // 12-10 the pressed entry's detail was sometimes hidden again before Open could be pressed. This names what hid it.
+  await inbox.evaluate(`(() => {
+    const trace = window.molisInboxTrace = [], note = (what, extra) => trace.push({ what, at: Math.round(performance.now()), ...extra });
+    const hidden = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "hidden");
+    Object.defineProperty(HTMLElement.prototype, "hidden", { ...hidden, set(value) {
+      if (value && !this.hidden && this.matches("[data-inbox-stage-workspace]")) note("workspace-hidden", { stack: String(new Error().stack).split("\\n").slice(2, 9).join(" | ") });
+      hidden.set.call(this, value);
+    } });
+    document.addEventListener("molis-work:select-item", event => note("select-item", { detail: JSON.stringify(event.detail ?? null) }), true);
+    document.addEventListener("pointerdown", event => { if (event.isTrusted) note("press", { row: event.target.closest?.("[data-inbox-entry-key]")?.dataset.inboxEntryKey ?? event.target.tagName }); }, true);
+  })()`);
   await inbox.click(inboxEntry);
-  await inbox.click('[data-inbox-detail="' + attentionEntryKey(entry) + '"] [data-inbox-action="open"]');
+  try { await inbox.click('[data-inbox-detail="' + attentionEntryKey(entry) + '"] [data-inbox-action="open"]'); }
+  catch (cause) {
+    const page = await inbox.evaluate(`({ trace: window.molisInboxTrace ?? "a different document than the one pressed", expanded: document.querySelector("[data-inbox-stage-shell]")?.dataset.expanded,
+      selected: [...document.querySelectorAll("[data-inbox-row].is-selected")].map(row => row.dataset.inboxEntryKey) })`).catch(error => String(error));
+    const frames = await b.evaluate(`[...document.querySelectorAll('iframe[data-plugin-frame="inbox"]')].map(frame => ({ hidden: !!frame.closest("[hidden]"),
+      expanded: frame.parentElement?.dataset.expanded, client: frame.parentElement?.dataset.uiClientState }))`);
+    throw new Error(JSON.stringify({ page, frames }), { cause });
+  }
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === "open"`);
   assert.deepEqual(ownerRow(), [entry.status, entry.revision], "reopening from the Inbox does not write the owner's row either");
   assert.deepEqual(handling(), ["open", entry.revision], "the platform records the reopening");

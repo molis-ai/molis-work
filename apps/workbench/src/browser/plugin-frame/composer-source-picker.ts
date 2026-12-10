@@ -104,7 +104,7 @@ export function pageComposerSourcePicker(
       unavailable: text(message.labels?.unavailable, "Unavailable"),
       title: text(message.labels?.title, mode === "mention" ? "@" : "+"),
     };
-    const initialQuery = typeof message.query === "string" ? message.query.slice(0, MAX_TEXT) : "";
+    const initialQuery = typeof message.query === "string" ? message.query : "";
     const near = sanitizeNear(message.near, pack.plugin_id);
     const position = clampAnchor(frame, message.anchor);
 

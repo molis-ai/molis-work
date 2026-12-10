@@ -1,4 +1,3 @@
-import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
 
 export function isConcealedClipboard(types: readonly string[] = []): boolean {
@@ -27,7 +26,5 @@ export function clipTitleFor(kind: "text" | "url", body: string): string {
       /* fall through to text title */
     }
   }
-  const line = body.replace(/\s+/gu, " ").trim();
-  if (!line) return "文本";
-  return cutWithEllipsis(line, 40, { prefixLength: 40, trimEnd: true });
+  return body.trim() || "文本";
 }

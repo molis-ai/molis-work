@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors, PROMPT_OVERRIDES_FILE_MAX_ROWS, type PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { agentDefinitionErrors, PROMPT_OVERRIDES_FILE_MAX_ROWS, type PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import type { AgentDefinitions } from "./agent-definitions.js";
 
@@ -15,7 +15,7 @@ const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const file = { type: "object", required: ["format", "format_version", "exported_at", "overrides"], properties: {
   format: { const: "molis.prompt-overrides" }, format_version: { const: FORMAT_VERSION }, exported_at: { type: "string", maxLength: 64 },
   overrides: { type: "array", maxItems: PROMPT_OVERRIDES_FILE_MAX_ROWS, items: { type: "object", required: ["owner_id", "prompt_id", "title", "base_version", "body"], properties: {
-    owner_id: id, prompt_id: id, title: { type: "string", maxLength: 200 }, base_version: { type: "integer", minimum: 1 }, body: { type: "string", minLength: 1, maxLength: AGENT_PROMPT_MAX_CHARS } } } } } } as const;
+    owner_id: id, prompt_id: id, title: { type: "string" }, base_version: { type: "integer", minimum: 1 }, body: { type: "string", minLength: 1 } } } } } } as const;
 const meta = { audiences: ["user"], subject_kinds: [], scope: "project", permissions: [] } as const;
 
 export const promptOverrideActions = {
@@ -32,7 +32,7 @@ export const promptOverrideActions = {
       input_schema: { type: "object", required: ["file"], properties: { file } },
       output_schema: { type: "object", required: ["preview_id", "rows"], properties: { preview_id: id, rows: { type: "array", maxItems: PROMPT_OVERRIDES_FILE_MAX_ROWS, items: {
         type: "object", required: ["row_id", "owner_id", "prompt_id", "title", "base_version", "default_version", "status", "diff"], properties: {
-          row_id: id, owner_id: id, prompt_id: id, title: { type: "string", maxLength: 200 }, base_version: { type: "integer" }, default_version: { type: ["integer", "null"] },
+          row_id: id, owner_id: id, prompt_id: id, title: { type: "string" }, base_version: { type: "integer" }, default_version: { type: ["integer", "null"] },
           status: { enum: ["applicable", "base_mismatch", "prompt_missing", "same"] }, diff: { type: "object" } } } } } } } } as ActionDefinition<{ file: PromptOverridesFile }, { preview_id: string; rows: PreviewRow[] }>,
   confirm: { capability_id: "agent-definitions.prompt-overrides.import.confirm", operation: "command",
     action: { ...meta, kind: "operation", effect: "local_write", title: "确认导回提示词改写", title_text: { key: "workbench.prompt-overrides.import-confirm.title" },
@@ -57,7 +57,7 @@ export function promptOverrideHandlers(definitions: () => AgentDefinitions, now 
       const wanted = input.keys && new Set(input.keys);
       return { format: "molis.prompt-overrides", format_version: FORMAT_VERSION, exported_at: new Date(now()).toISOString(),
         overrides: definitions().prompts().filter(view => view.user && view.override_policy !== "protected" && (!wanted || wanted.has(view.key))).slice(0, PROMPT_OVERRIDES_FILE_MAX_ROWS)
-          .map(view => ({ owner_id: view.owner_id, prompt_id: view.prompt_id, title: view.title.slice(0, 200), base_version: view.user!.base_version, body: view.body })) };
+          .map(view => ({ owner_id: view.owner_id, prompt_id: view.prompt_id, title: view.title, base_version: view.user!.base_version, body: view.body })) };
     }),
     bindActionHandler(promptOverrideActions.preview, (input, caller) => {
       const register = definitions(), rows: PreviewRow[] = [], kept: Held["rows"] = new Map();

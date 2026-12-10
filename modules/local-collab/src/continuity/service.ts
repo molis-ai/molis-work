@@ -12,15 +12,15 @@ function count(value: unknown): number {
 export function progressInput(value: Record<string, unknown>, projectId: string): ProgressCommand {
   const allowed = ["command_id", "project_id", "item_id", "cursor", "summary", "next_step", "next_actor"];
   if (Object.keys(value).some(k => !allowed.includes(k)) || value.project_id !== projectId) throw new ImError("im.continuity.invalid_input", "操作不属于此项目或包含不支持的字段");
-  const optional = (v: unknown, max: number) => v === "" || v === undefined ? "" : textInput(v, "后续说明", max);
+  const optional = (v: unknown) => v === "" || v === undefined ? "" : textInput(v, "后续说明");
   return {
     command_id: clientId(value.command_id),
     project_id: projectId,
     item_id: textInput(value.item_id, "工作项", 128),
     cursor: count(value.cursor),
-    summary: textInput(value.summary, "进展", 4000),
-    next_step: optional(value.next_step, 2000),
-    next_actor: optional(value.next_actor, 100),
+    summary: textInput(value.summary, "进展"),
+    next_step: optional(value.next_step),
+    next_actor: optional(value.next_actor),
   };
 }
 

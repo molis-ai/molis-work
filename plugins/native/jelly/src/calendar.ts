@@ -36,10 +36,10 @@ const stamp = (value: unknown): boolean => typeof value === "string" && Number.i
 export type JellyCategoryIds = Pick<ReadonlySet<string>, "has">;
 export function validateJellyEntry(entry: Omit<JellyItem, "completed_at"> & { completed_at?: string | null }, categories: JellyCategoryIds): void {
   jellyAssert(typeof entry.id === "string" && entry.id.length > 0 && entry.id.length <= 200 && !entry.id.includes("@"), "jelly.error.entry-id-invalid");
-  jellyAssert(typeof entry.title === "string" && entry.title.trim().length > 0 && entry.title.length <= 500, "jelly.error.entry-title-length");
+  jellyAssert(typeof entry.title === "string" && entry.title.trim().length > 0, "jelly.error.entry-title-length");
   jellyAssert(entry.kind === "task" || entry.kind === "event", "jelly.error.entry-kind-invalid");
   jellyAssert(categories.has(entry.category_id), "jelly.error.category-missing");
-  jellyAssert(typeof entry.notes === "string" && entry.notes.length <= 20_000, "jelly.error.notes-too-long");
+  jellyAssert(typeof entry.notes === "string", "jelly.error.notes-too-long");
   jellyAssert((entry.completed_at === undefined || entry.completed_at === null || stamp(entry.completed_at)) && stamp(entry.created_at) && stamp(entry.updated_at), "jelly.error.entry-timestamp-invalid");
   jellyAssert(Number.isSafeInteger(entry.revision) && entry.revision >= 1, "jelly.error.entry-revision-invalid");
   validateSchedule(entry);

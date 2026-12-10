@@ -92,7 +92,7 @@ export const SHELF_ADMIT_ACTION: ActionDefinition<ShelfAdmitActionInput, { item:
     input_schema: {
       type: "object",
       properties: {
-        text: { type: "string", maxLength: 2_000_000, title: "文字" }, title: { type: "string", maxLength: 200, title: "标题" },
+        text: { type: "string", maxLength: 2_000_000, title: "文字" }, title: { type: "string", title: "标题" },
         filename: { type: "string", maxLength: 500, title: "文件名" }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "文件内容（Base64）" }, mime: { type: "string", maxLength: 200, title: "文件类型" },
         sensitive: { type: "boolean", title: "敏感文件标记" },
         reference_only: { type: "boolean", title: "仅保存引用" },

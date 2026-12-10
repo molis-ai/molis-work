@@ -361,7 +361,7 @@ export async function runToolSearch(
 ): Promise<ExternalSessionToolSearchOutput> {
   assertPersonalCaller(caller);
   const query = typeof input.query === "string" ? input.query.trim() : "";
-  if (!query || query.length > 400 || query.startsWith("-")) {
+  if (!query || query.startsWith("-")) {
     throw new ActionError("actions.input_invalid", "搜索词不能为空且不能以连字符开头");
   }
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT), EXTERNAL_SESSION_LIST_MAX);

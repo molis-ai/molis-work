@@ -207,7 +207,8 @@ test("the person's edit is kept apart from the default: saved, the last save win
   const definitions = registry(() => new Date(Date.UTC(2026, 8, 28, 0, 0, clock++)));
   const key = `${ASSISTANT_PLUGIN_ID}/assistant-base`;
   assert.throws(() => definitions.save(key, "   ", "web-user"), /不能为空/);
-  assert.throws(() => definitions.save(key, "x".repeat(20_001), "web-user"), /最长/);
+  const long = "x".repeat(20_001) + "🟢尾";
+  assert.equal(registry().save(key, long, "web-user").body, long);
   const saved = definitions.save(key, "只用中文回答。", "web-user");
   assert.deepEqual([saved.effective, saved.body, saved.user?.revision, saved.user?.base_version, saved.default_updated], ["user", "只用中文回答。", 1, BASE_VERSION, false]);
   // One person, one machine: a second save needs no revision to match and simply wins (AGENTS: no single-person CAS blocks a save).

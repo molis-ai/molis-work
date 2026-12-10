@@ -7,7 +7,7 @@ from pathlib import Path
 G, R, OUT = map(Path, sys.argv[1:4])
 sys.path.insert(0, str(G))
 from data import N, L, M1_HARD, M1_PART, FINAL, M1, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER
-from roadmap import assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, independent_parts, resolve_nodes
+from roadmap import USES_COMMON, assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, independent_parts, resolve_nodes
 
 sha = sys.argv[4]
 review = json.loads((G/'reviewed-inputs.json').read_text())
@@ -123,8 +123,11 @@ for u,n in nodes.items():
 red = [[p,u] for u in nodes if u not in (M1,FINAL) for p in sorted(parents[u])
        if not any(p in closure(q,parents) for q in parents[u] if q!=p)]
 for b in batch.values():
-    if b['_common'] and any(re.search(r'共用本批(?:全部)?前置|本批前置|本专项共同前置',i.get('prereq','')) for i in b['items']):
-        b['common'] = clean(re.sub(r'\n\s*-\s*',' ',b['_common'])).replace('`','')
+    if b['_common']:
+        common = clean(re.sub(r'\n\s*-\s*',' ',b['_common'])).replace('`','')
+        for item in b['items']:
+            if any(part in USES_COMMON for part in independent_parts(item['_raw'])):
+                item['commonPrereq'] = common
     for key in ('_common','_common_source','_gate','stage'):
         del b[key]
     for item in b['items']:

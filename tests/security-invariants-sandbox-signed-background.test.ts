@@ -90,13 +90,19 @@ test('RAC2874 cancellation, grant withdrawal and disable stop runs without late 
   await r.call('release',{job_id:'cancel'});
   await r.launch('revoke','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='revoke'")[0]?.state==='running');
   await r.set('owner-files:write',false);await r.call('release',{job_id:'revoke'});await r.set('owner-files:write',true);
+  // Regrant before the worker resumes. Only a newly launched job may use this new grant.
+  await r.launch('regrant','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='regrant'")[0]?.state==='running');
+  await r.set('owner-files:write',false);await r.set('owner-files:write',true);await r.call('release',{job_id:'regrant'});
   await r.launch('disable','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='disable'")[0]?.state==='running');
   await r.control('disable');await r.control('enable');await r.call('release',{job_id:'disable'});
   await r.launch('new');await r.until(async()=> (await r.status('new')).state==='done');
   assert.deepEqual(r.read("SELECT id FROM results ORDER BY id").map(row=>row.id),['new:a','new:b'],'only the run that was let finish wrote');
   assert.equal(r.read("SELECT * FROM jobs WHERE state='failed'").length,0);
-  for(const id of ['cancel','revoke','disable'])assert.equal((await r.status(id)).state,'待核对');
-  assert.equal(existsSync(await r.ownerFile('cancel.txt')),false);assert.equal(readFileSync(await r.ownerFile('new.txt'),'utf8'),'done');
+  for(const id of ['cancel','revoke','regrant','disable']) {
+    assert.equal((await r.status(id)).state,'待核对');
+    assert.equal(existsSync(await r.ownerFile(id+'.txt')),false);
+  }
+  assert.equal(readFileSync(await r.ownerFile('new.txt'),'utf8'),'done');
 });
 
 test('RAC2874 a grant switched off and straight back on ends the run at the withdrawal, and giving it back never lets that run write', sandboxTimeout,async t=>{

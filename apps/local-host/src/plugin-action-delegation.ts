@@ -1,3 +1,5 @@
+import { artifactReadCallers } from "./plugin-callers.js";
+import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, requireSynchronous, withControlChecks, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -23,7 +25,7 @@ export const declaresActionDelegation = (manifest: PluginManifest): boolean => m
  * pass calling the target itself. The plugin that delegates adds nothing to it (its own grants do not count) and takes nothing from it.
  */
 export function pluginActionDirectory(context: PluginStartContext, manifest: PluginManifest,
-  options: { client: ActionClient; project_id?: string; assertActive(): void }): PluginActionDirectory {
+  options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }): PluginActionDirectory {
   const grant = () => { options.assertActive(); context.requireGrant(ACTIONS_DELEGATE_PERMISSION); };
   /** The running action of this installation whose caller the call is made for; the grant first, so a revoked grant is said as one. */
   const originOf = () => {
@@ -58,9 +60,9 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     const delegating = AsyncLocalStorage.snapshot();
     const fence = { beforeEffect: async () => { await check(); if (control) await delegating(() => control.beforeEffect()); },
       assert_authority_current: () => { source(); requireSynchronous(control?.assert_authority_current ? delegating(() => control.assert_authority_current!()) : undefined); } };
-    const checks: ActionCallContext = { ...inherited, validate_authority: async target => { await original.validate_authority?.(target); source(); },
+    const checks: ActionCallContext = { ...inherited, ...artifactReadCallers(original, options.pluginCaller), validate_authority: async target => { await original.validate_authority?.(target); source(); },
       assert_authority_current: original.assert_authority_current };
-    const caller: ActionCallContext = { ...inherited, ...(plugin ? { plugin_install_id, host_plugin } : { audience: "workflow" as const }), locale: activeLocale() ?? undefined,
+    const caller: ActionCallContext = { ...inherited, ...artifactReadCallers(original, options.pluginCaller), ...(plugin ? { plugin_install_id, host_plugin } : { audience: "workflow" as const }), locale: activeLocale() ?? undefined,
       // Who handed the call on is asked about what the target names (C-11, 统筹 12-05 security review), and so are the plugins the original
       // call came through, an earlier delegating plugin among them.
       delegated_by: manifest.plugin_uuid, ...enclosingPluginsOf(original, manifest.plugin_uuid), delegated_audience: original.audience, ...(scope.source ? { delegated_action: scope.source } : {}),

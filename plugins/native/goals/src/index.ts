@@ -2,8 +2,6 @@ export * from "./decision-view.js";
 export * from "./actions.js";
 export type { InitializeBoardOutput } from "./library-actions.js";
 export * from "./decision-groups.js";
-export * from "./decision-results.js";
-export * from "./decision-results-ui.js";
 export * from "./proposal-styles.js";
 export * from "./proposal-ui.js";
 export * from "./proposal-ui-model.js";

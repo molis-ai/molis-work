@@ -129,8 +129,8 @@ test("PREP-108-01/03: a command cancelled, revoked or disabled before its handle
   const client = host.actionClient(reference);
   const register = { kind: "web_query" as const, query: "拒绝之前不会登记", name: "处理器之前被拒的记录测试" };
   // The operation the caller is in: after a refusal, its number is one a person can look up.
-  const operation = async (id: string, run: () => Promise<unknown>) => withCallId(id, async () => {
-    await assert.rejects(run());
+  const operation = async (id: string, run: () => Promise<unknown>, expected: Parameters<typeof assert.rejects>[1]) => withCallId(id, async () => {
+    await assert.rejects(run(), expected);
     assert.equal(recordedCallId(), id, "the refusal left a row, so this number may be shown to a person");
   });
   try {
@@ -142,14 +142,14 @@ test("PREP-108-01/03: a command cancelled, revoked or disabled before its handle
     });
     assert.equal(opened, 0, "a command already cancelled does not open its project or prepare its plugins");
     const homeId = idOf(9005);
-    await operation(homeId, () => host.homeActionClient().invoke({ ...caller, actor_id: "home-person", project_id: null, signal }, s.register, register));
+    await operation(homeId, () => host.homeActionClient().invoke({ ...caller, actor_id: "home-person", project_id: null, signal }, s.register, register), error => error === stopped);
     const homeRefusal = host.callLog!.list(null).find(row => row.call_id === homeId)!;
     assert.deepEqual([homeRefusal.actor_id, homeRefusal.project_id, homeRefusal.capability_id, homeRefusal.code, homeRefusal.refused], ["home-person", null, s.register.capability_id, undefined, true]);
     assert.equal(opened, 0);
     assert.ok(!lines(home).some(line => line.includes("private preparation reason") || line.includes(register.query)), "a preparation refusal records no reason or input content");
-    await operation(revoked, () => client.invoke({ ...caller, validate_authority: () => { throw new ActionError("actions.revoked", "授权已撤销"); } }, s.register, register));
+    await operation(revoked, () => client.invoke({ ...caller, validate_authority: () => { throw new ActionError("actions.revoked", "授权已撤销"); } }, s.register, register), { code: "actions.revoked" });
     availability = { available: false, code: "actions.plugin_disabled", reason: "插件已停用" };
-    await operation(disabled, () => client.invoke(caller, s.register, register));
+    await operation(disabled, () => client.invoke(caller, s.register, register), { code: "actions.plugin_disabled" });
     availability = { available: true };
     const refused = host.callLog!.list(PROJECT);
     assert.deepEqual(refused.map(row => [row.call_id, row.ok, row.refused === true]), [[disabled, false, true], [revoked, false, true], [aborted, false, true]],

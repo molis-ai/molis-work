@@ -809,7 +809,7 @@ test("文档按项目隔离，缺项目拒绝，跨项目找不到", async () =>
     const pageB = other.create({ title: "项目乙" });
     assert.deepEqual(store.list().map((item) => item.title), ["项目甲"]);
     assert.deepEqual(other.list().map((item) => item.title), ["项目乙"]);
-    assert.throws(() => other.get(pageA.id));
+    assert.throws(() => other.get(pageA.id), { code: "pages.not_found" });
     // The project a caller works in is the bound one: it reads its own page and gets the other project's page as missing.
     const { actions } = pagesTestPorts(store, PROJECT);
     assert.deepEqual((await actions.invoke(pagesActions.list, {})).items.map((item) => item.title), ["项目甲"]);
@@ -839,7 +839,7 @@ test("文件夹删了之后文档回到未分类，收藏和模板会落库", as
     const after = store.get(created.id);
     assert.equal(after.folder_id, "");
     assert.equal(after.starred, true);
-    assert.throws(() => store.create({ template_id: "no-such" }));
+    assert.throws(() => store.create({ template_id: "no-such" }), { code: "pages.invalid" });
     const templateIds = [
       "meeting-notes", "weekly-report", "project-plan", "prd", "sprint-retro",
       "user-interview", "okr", "postmortem", "tech-design", "competitor",

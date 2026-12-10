@@ -57,7 +57,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
       fields: { body: "旧回执和原文保留" } }] };
     const before = (await state()).goal_event_cursor;
     await assert.rejects(actions.invoke(goalsActions.report, { ...report, idempotency_key: "bad-batch",
-      events: [...report.events, { ...report.events[0]!, type_id: "missing" }] }));
+      events: [...report.events, { ...report.events[0]!, type_id: "missing" }] }), { code: "goals.event_type.version_not_found" });
     assert.equal((await state()).goal_event_cursor, before, "an invalid batch must not partially save its first fact");
     const recorded = await management.invoke(goalsActions.report, report);
     assert.equal(recorded.events.length, 1); assert.equal(recorded.events[0]?.actor_id, LOCAL_PERSON_ACTOR_ID);
@@ -111,7 +111,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     assert.equal(namedUser.replayed, true);
     assert.deepEqual(namedUser.events.map(event => [event.actor_id, event.actor_kind]), runtimeRecorded.events.map(event => [event.actor_id, event.actor_kind]));
     assert.notEqual(namedUser.events[0]?.actor_kind, "user");
-    await assert.rejects(actions.invoke(goalsActions.citeDecision, { goal_id, decision_id: "fabricated", idempotency_key: "fake" }));
+    await assert.rejects(actions.invoke(goalsActions.citeDecision, { goal_id, decision_id: "fabricated", idempotency_key: "fake" }), { code: "goals.event_decision.not_found" });
     const incomplete = await actions.invoke(goalsActions.close, { goal_id, kind: "complete", reason: "申请收尾", idempotency_key: "blocked", ...versions });
     assert.equal(incomplete.completion_applied, false); assert.ok(incomplete.unmet_reasons.length > 0);
     const decision = await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.recordTrustedDecision({ project_id, goal_id,

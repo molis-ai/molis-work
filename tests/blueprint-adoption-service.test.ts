@@ -292,7 +292,7 @@ test("ONB-28/SPC-04: the Assistant keeps the setting and original receipt togeth
     const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try {
       db.exec("CREATE TRIGGER interrupt_receipt BEFORE INSERT ON assistant_settings WHEN NEW.key LIKE 'preferences/receipt/%' BEGIN SELECT RAISE(ABORT,'interrupted'); END");
-      await assert.rejects(invoke("write", request));
+      await assert.rejects(invoke("write", request), { code: "ERR_SQLITE_ERROR", errcode: 1811 });
       assert.deepEqual((await invoke("read", { keys: [key] })).values[0], original);
       assert.equal(db.prepare("SELECT count(*) AS n FROM assistant_settings WHERE key LIKE 'preferences/receipt/%'").get()!.n, 0);
       db.exec("DROP TRIGGER interrupt_receipt");

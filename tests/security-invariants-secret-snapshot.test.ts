@@ -62,7 +62,7 @@ test("S-12 RAC-104: empty plaintext is authenticated data; missing ciphertext, i
     if (fault === "wrong-key") writeFileSync(f.key, randomBytes(32).toString("base64"));
     altered.entries["empty-entry"] = Buffer.from(JSON.stringify(envelope)).toString("base64");
     const before = unchanged(f.home);
-    assert.throws(() => inspect(f.home, JSON.stringify(altered)));
+    assert.throws(() => inspect(f.home, JSON.stringify(altered)), { code: "storage.secrets_snapshot.integrity_failed" });
     assert.deepEqual(unchanged(f.home), before);
   }
 });
@@ -79,7 +79,8 @@ test("S-12 RAC-104: a missing or wrong key and invalid snapshots fail before any
     if (fault === "backend") parsed.backend = "unregistered";
     if (fault === "ciphertext") parsed.entries["snapshot-test"] = Buffer.from('{"v":1,"alg":"aes-256-gcm","ct":"altered"}').toString("base64");
     const before = unchanged(f.home);
-    assert.throws(() => inspect(f.home, JSON.stringify(parsed)));
+    const code = { "wrong-key": "integrity_failed", ciphertext: "integrity_failed", version: "invalid", backend: "invalid" }[fault] ?? "key_unavailable";
+    assert.throws(() => inspect(f.home, JSON.stringify(parsed)), { code: `storage.secrets_snapshot.${code}` });
     assert.deepEqual(unchanged(f.home), before);
     if (fault === "missing-key") assert.equal(existsSync(f.key), false);
   }

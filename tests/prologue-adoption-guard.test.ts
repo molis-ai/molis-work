@@ -115,7 +115,7 @@ for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on 
     assert.equal(world.requests.length, opened.length + 2, "an eligible continuation waits for the Host");
     // The person's authority is gone when the next round would start: refused before the Runtime starts it; nothing is asked of a model.
     await assert.rejects(host.start("prologue", { ...owner, directory, session, role_id: "coordinator", task: "Go on." },
-      { ...authority, beforeStart: () => { throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); } }));
+      { ...authority, beforeStart: () => { throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); } }), { code: "actions.revoked" });
     assert.equal(world.requests.length, opened.length + 2);
     assert.equal((await adapter.collaboration!.read("project", session.session_id))[0]?.continuation?.state, "eligible", "the continuation stays where it was");
     // The Host's next round takes the continuation up: one run, under its request key, given the child's report.

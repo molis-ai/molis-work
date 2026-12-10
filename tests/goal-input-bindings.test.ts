@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { GoalInputBindings } from "./fixtures/goals-modules.js";
 import { GOALS_DATABASE } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalInputBindingRecord } from "@molis-ai/molis-work-plugin-goals/contract";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { PROJECT_ROOT_SCHEMA_SQL, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 
 /** A library this test made, with its partition bound as the Goals plugin binds it at start (batch 109-1). */
@@ -42,6 +42,7 @@ test("Goal input receipts retain opaque locators and snapshots, refuse a Goal of
   insertBoard(db, "project-a");
   insertGoal(db, "goal-a");
   try {
+    createContextLedgerSchema(db);
     const inputs = new GoalInputBindings(db, createContextLedger(db, { authorize: () => true }));
     const record: GoalInputBindingRecord = { binding_id: "binding-a", project_id: "project-a", goal_id: "goal-a",
       input_name: "Product requirements", source_type: "url", source_ref: "https://example.com/requirements",
@@ -79,6 +80,7 @@ test("Feed input provenance is recorded once and survives reopen independently o
   let db = bound(openTestSqlite(path));
   try {
     seedGoal(db);
+    createContextLedgerSchema(db);
     let ledger = createContextLedger(db, { authorize: () => true });
     let inputs = new GoalInputBindings(db, ledger);
     inputs.register(feedReceipt);
@@ -99,6 +101,7 @@ test("Feed input provenance is recorded once and survives reopen independently o
     assert.deepEqual(inputs.list(), [feedReceipt]);
     db.close();
     db = bound(openTestSqlite(path));
+    createContextLedgerSchema(db);
     ledger = createContextLedger(db, { authorize: () => true });
     inputs = new GoalInputBindings(db, ledger);
     assert.deepEqual(inputs.list(), [feedReceipt]);
@@ -115,6 +118,7 @@ test("Source registration rolls back ledger writes and receipt changes on failur
   const db = bound(openTestSqlite(":memory:"));
   try {
     seedGoal(db);
+    createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: () => true });
     const access = { actor_id: "reader", scope: { kind: "personal" as const, id: "project-a" } };
     let fail = true;

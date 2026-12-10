@@ -67,7 +67,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   await refused({ ...person, actor_id: "someone-else" }, input, "actions.forbidden", "another actor");
   await refused(person, input, "actions.forbidden", "a person action without the original card decision");
   await assert.rejects(run(other, input), /请在建议所属的项目里本人确认操作/u);
-  await assert.rejects(run(project, { ...input, adopt: ["f".repeat(64)] }));
+  await assert.rejects(run(project, { ...input, adopt: ["f".repeat(64)] }), { code: "assistant.invalid" });
   assert.deepEqual(await skills(), ["off", "off"]);
   // Undo only for this project's own adoptions.
   await assert.rejects(client.invoke(person, undoRef, { adoption_id: "00000000-0000-4000-8000-000000000000" }),

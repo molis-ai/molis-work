@@ -128,7 +128,7 @@ for (const invalidation of ["cancel", "revoke", "withdraw"] as const) {
     syncBuiltinESMExports(); t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
     const controller = new AbortController();
     const pending = f.read(f.a, { ...f.caller(), signal: controller.signal });
-    const rejected = assert.rejects(pending);
+    const rejected = assert.rejects(pending, { cancel: { message: "directory read cancelled" }, revoke: { code: "actions.forbidden" }, withdraw: { code: "plugin.grant_denied" } }[invalidation]);
     try {
       await entered.promise;
       if (invalidation === "cancel") controller.abort(new Error("directory read cancelled"));

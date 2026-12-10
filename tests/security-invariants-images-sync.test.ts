@@ -58,7 +58,7 @@ test('S-128 PCSYNC-01/23 image restoration refuses foreign identities, execution
   replica.receive({key,operationId:'bad:'+revision,base:0,revision:++revision,value:bad});
   assert.equal(replica.conflicts().length,1,'owner rejection retains the original event without a business write');
   assert.equal(replica.hasProjectChanges!('project'),true);assert.equal(replica.hasProjectChanges!('unrelated'),false);
-  assert.throws(()=>replica.resolve(key,'remote',revision));assert.equal(replica.counts().pending,0);
+  assert.throws(()=>replica.resolve(key,'remote',revision), { code: "images.invalid" });assert.equal(replica.counts().pending,0);
   const db=new DatabaseSync(runtime.library('project'),{readOnly:true});try{assert.equal(db.prepare('SELECT COUNT(*) AS n FROM jobs').get()!.n,0);}finally{db.close();}
  }
  replica.receive({key,operationId:'good',base:0,revision:++revision,value});replica.resolve(key,'remote',revision);assert.equal(replica.cursor(),revision);assert.equal(replica.counts().pending,0);

@@ -162,7 +162,7 @@ test("ASC-58 nothing is counted for a request outside a plugin action, refused b
   withConnectorConnections(r.home, store => store.setEnabled(r.connection.connection_id, false));
   assert.equal(r.notices().length, 0, "the person turned it off: the notice is settled");
   const stopped = r.call();
-  for (let i = 0; i < 3; i++) await assert.rejects(r.send("/401"));
+  for (let i = 0; i < 3; i++) await assert.rejects(r.send("/401"), { code: "connector.plugin_requests.connection_unavailable" });
   assert.deepEqual(r.call(), stopped);
   assert.equal(r.notices().length, 0);
   // Turned on again it is a new version: a new run, told again only when it fails again; removing it settles that too.

@@ -174,7 +174,7 @@ test("S-upgrade-too-new-untouched: a poll does not ask for the token once the va
   assert.equal(sessionSecrets(home, started.state).get("device"), "private-device-code", "a read still finds the authorization's own entry");
   time.advance(6);
   remote.options.polls = [tokenAnswer];
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }));
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }), { code: "storage.secret_entry_invalid" });
   assert.equal(remote.of(TOKEN_URL).length, 0, "the token the person granted is not claimed into a vault that cannot keep it");
   assert.equal(readFileSync(vault, "utf8"), before);
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
@@ -384,7 +384,7 @@ test("RAC-2541: a device code is stored only after the authorization is recorded
       const value = Reflect.get(target, property); return typeof value === "function" ? value.bind(target) : value;
     } });
   } as never);
-  await assert.rejects(startDeviceOAuth(home, START));
+  await assert.rejects(startDeviceOAuth(home, START), { message: "disk full" });
   const { sessionId } = JSON.parse(recorded) as { sessionId: string };
   assert.ok(sessionId, "the attempt got as far as recording");
   assert.ok(!connectorProtocolSecrets(home, sessionId).get("device"), "no device code was left under a session nobody can reach");
@@ -446,7 +446,7 @@ test("RAC-2544: the declaring plugin and its method are judged before every requ
   time.advance(6); remote.options.polls = [tokenAnswer];
   const calls: string[] = [];
   const watching: OAuthOwners = async (serviceId, grant) => { calls.push(remote.of(TOKEN_URL).length ? "after-token" : "before-token"); if (calls.length > 2) state.owner = undefined; return owners(state)(serviceId, grant); };
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: last.state }, undefined, watching));
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: last.state }, undefined, watching), { message: /插件在授权期间已停用或变更/ });
   assert.equal(remote.of(USER_URL).length, 0);
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
 });
@@ -461,9 +461,9 @@ test("RAC-2545: a token is claimed once, and a state the Host never issued, or i
   assert.equal(remote.of(TOKEN_URL).length, 1);
   assert.equal(withConnectorConnections(home, store => store.list()).length, 1);
   // A state the Host never issued, or issued for another origin, reads nothing.
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: "forged" }));
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: "forged" }), { message: /授权状态无效/ });
   const other = await startDeviceOAuth(home, { ...START, displayName: "Other" });
-  await assert.rejects(pollDeviceOAuth(home, { origin: "http://127.0.0.1:19999", state: other.state }));
+  await assert.rejects(pollDeviceOAuth(home, { origin: "http://127.0.0.1:19999", state: other.state }), { message: /授权会话不存在或已过期/ });
   assert.equal(remote.of(TOKEN_URL).length, 1);
 });
 
@@ -491,7 +491,7 @@ test("RAC-2547: a GitHub connection of the dedicated flow's shape is reauth_requ
   const stale = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub · octo", token: "stale-device-token", authMethod: "oauth" }));
   const view = listConnectorConnectionViews(home, "github")[0] as { state: string };
   assert.equal(view.state, "reauth_required");
-  await assert.rejects(resolveApiConnection(home, stale.connection_id, connectorControl(), "github"));
+  await assert.rejects(resolveApiConnection(home, stale.connection_id, connectorControl(), "github"), { message: /旧的授权方式/ });
   assert.equal(await resolveApiConnection(home, stale.connection_id, connectorControl(), "github", "if_available"), null);
   assert.deepEqual(remote.sent, []);
   // A pasted token is read as it always was.

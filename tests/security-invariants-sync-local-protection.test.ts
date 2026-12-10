@@ -85,7 +85,7 @@ test('S-109 PCSYNC-01 a protected owner refuses plaintext, wrong keys and cross-
   const key=randomBytes(32),owner={authorize(){},protection:protection(key),read:(id:string)=>'private-'+id,apply(){assert.fail('this test never applies content')}};
   const replica=createSqliteReplica(db,owner);queueReplicaChange(db,'first');const first=replica.next()!;
   const sealed=db.prepare('SELECT operation FROM replica_outbox WHERE key=?').get('first')!.operation;
-  assert.throws(()=>createSqliteReplica(db,{...owner,protection:protection(randomBytes(32))}).next());
+  assert.throws(()=>createSqliteReplica(db,{...owner,protection:protection(randomBytes(32))}).next(),{message:/unable to authenticate data/});
   replica.acknowledge('first',first.operationId,1);queueReplicaChange(db,'second');replica.next();
   db.prepare('UPDATE replica_outbox SET operation=? WHERE key=?').run(sealed,'second');
   assert.throws(()=>replica.next(),/Unsupported state or unable to authenticate data/u,'ciphertext is bound to the original asset');

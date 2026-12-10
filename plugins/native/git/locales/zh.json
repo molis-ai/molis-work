@@ -442,6 +442,26 @@
     "git.error.writer.worktree-unavailable": "这一轮用的独立工作树已不在，或不是 Git 为这个文件夹建的",
     "git.error.writer.recovery": "原结果仍需核对，暂不能整合",
     "git.error.writer.running": "这一轮或会话里后来的一轮仍在执行或需核对，暂不能整合",
-    "git.error.writer.child-running": "父任务或子任务仍在执行或需核对，暂不能整合"
+    "git.error.writer.child-running": "父任务或子任务仍在执行或需核对，暂不能整合",
+    "git.error.request-invalid": "Git 请求无效，请刷新后再试",
+    "git.error.select-conflict-file": "请选择冲突文件",
+    "git.error.no-default-folder": "这个项目还没有默认工作目录，请在项目设置的「目录」里指定",
+    "git.error.result-unreadable": "原固定结果已不可读取；不会重新生成或覆盖",
+    "git.error.result-mismatch": "固定结果与原操作不匹配",
+    "git.error.result-not-settled": "这次操作还没结束，或者结果还没确认，暂时不能保存。刷新后再看看",
+    "git.error.diff-switched": "已切换到另一处差异",
+    "git.error.status-unreadable": "Git 状态不可读",
+    "git.commit.draft.status.added": "新增",
+    "git.commit.draft.status.modified": "修改",
+    "git.commit.draft.status.deleted": "删除",
+    "git.commit.draft.status.renamed": "重命名",
+    "git.commit.draft.status.copied": "复制",
+    "git.commit.draft.status.type-changed": "类型变化",
+    "git.commit.draft.status.other": "更新",
+    "git.commit.draft.title-one": "{status} {name}",
+    "git.commit.draft.title-folder": "更新 {folder}/ 下的 {count} 个文件",
+    "git.commit.draft.title-many": "更新 {count} 个文件",
+    "git.commit.draft.line": "{status} {path}",
+    "git.commit.draft.more": "另有 {count} 个文件"
   }
 }

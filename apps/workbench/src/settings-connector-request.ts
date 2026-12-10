@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorPrimitives } from "./settings-connector-guide.js";
 import { renderLocalConnectorPlan } from "./settings-connector-local.js";
-import { renderMethodGuide, requestGuideVariant } from "./settings-connector-guide.js";
+import { connectorName, renderMethodGuide, requestGuideVariant } from "./settings-connector-guide.js";
 import type { ConnectorMethodKind } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ConnectorSettingsCardView } from "./settings-view.js";
 
@@ -28,12 +28,12 @@ export function renderConnectorRequest(request: ConnectorSetupView | null, cards
   return `<section class="settings-document" data-connectors-settings data-setup-id="${e(request.id)}" data-open-connector="${e(card.connector_id)}" data-setup-connection="${e(plan.connection_id ?? "")}">
     <div data-connectors-list hidden></div>
     <section class="settings-connector-detail" data-connector-detail="${e(card.connector_id)}">
-      <header class="settings-heading"><h2 tabindex="-1">${e(plan.display_name)}</h2><p>${e(plan.local_setup ? uiText.text("workbench.settings-connector-request.local-mcp") : card.title)}</p></header>
+      <header class="settings-heading"><h2 tabindex="-1">${e(plan.display_name)}</h2><p>${e(plan.local_setup ? uiText.text("workbench.settings-connector-request.local-mcp") : connectorName(card))}</p></header>
       <p data-connector-feedback>${e(uiText.text(message))}</p><div class="settings-body">
       ${prepared ? `${plan.local_setup ? renderLocalConnectorPlan(plan, p) : renderMethodGuide(card, selected!, p, plan, request.presentation?.cli_job, requestGuideVariant(selected!))}<input data-connector-new-name type="hidden" value="${e(plan.display_name)}">` : ""}
       ${pending ? `<div data-protocol="${e(plan.method)}" data-protocol-service="${e(card.connector_id)}" data-pending-setup="${e(request.id)}" data-setup-expires="${request.expires_at}"><div data-protocol-result></div>
         ${request.presentation?.authorization_url ? `<a class="mw-btn mw-btn--secondary" href="${e(request.presentation.authorization_url)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connector-request.reopen-official-authorization-page")}</a>` : ""}
-        ${request.presentation?.user_code ? `<p>${e(uiText.text("workbench.settings-connector-request.enter-device-code-name-code", { name: card.title, code: request.presentation.user_code }))}</p>` : ""}</div>` : ""}
+        ${request.presentation?.user_code ? `<p>${e(uiText.text("workbench.settings-connector-request.enter-device-code-name-code", { name: connectorName(card), code: request.presentation.user_code }))}</p>` : ""}</div>` : ""}
       <footer class="settings-connector-actions settings-connector-request__footer">${prepared || pending ? `<button class="mw-btn mw-btn--ghost" data-setup-cancel>${uiText("workbench.settings-connector-request.cancel-connection-request")}</button>` : ""}
       <a class="mw-btn mw-btn--secondary" href="/settings/connections">${uiText("workbench.settings-connector-request.view-all-connections")}</a></footer>
       </div>

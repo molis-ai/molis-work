@@ -170,11 +170,12 @@ test("UXUP-03 one change, one motion: turn, ask and carry are written once, on t
   assert.match(styles, /prefers-reduced-motion: reduce\) \{ \[data-craft-turn\], \[data-craft-ask\] \{ animation: none; \} \}/u);
   for (const name of ["craft-turn", "craft-ask"]) assert.equal(styles.split(`@keyframes ${name} {`).length - 1, 1, `${name} is written once`);
 
-  const script = CRAFT_FINISH_CLIENT_SCRIPT;
-  assert.match(script, /globalThis\.molisCraft = Object\.freeze\(\{ celebrate, land, turn, ask, carry \}\)/u);
-  for (const body of [/const turn = \(node, back\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u, /const ask = \(node\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u]) assert.match(script, body);
-  assert.match(script, /if \(!from \|\| reduced\(\) \|\| typeof document\.startViewTransition !== "function"\) return change\(\);/u,
+  const script = source("packages/design-system/src/browser/craft-finish.ts");
+  assert.match(script, /const craft: MolisCraft = \{ celebrate, land, turn, ask, carry \};\s*window\.molisCraft = Object\.freeze\(craft\);/u);
+  for (const body of [/const turn = \(node: Element \| null, back\?: boolean\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u, /const ask = \(node: Element \| null\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u]) assert.match(script, body);
+  assert.match(script, /if \(!\(from instanceof HTMLElement\) \|\| reduced\(\) \|\| typeof document\.startViewTransition !== "function"\) return change\(\);/u,
     "without view transitions, or with reduced motion, the change simply happens");
+  assert.ok(CRAFT_FINISH_CLIENT_SCRIPT.includes("molisCraft"), "the bundled program publishes window.molisCraft");
 });
 
 test("UXUP-01 UXUP-02 POLISH-79 Home is headed by the project's name, and only the first next step carries the ink-blue button", () => {

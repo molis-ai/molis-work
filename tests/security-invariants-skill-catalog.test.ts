@@ -21,7 +21,7 @@ test("SKC-06 SKC-09: missing grants and changed declared resource bytes refuse S
     const skill = await list();
     const read = () => h.client.invoke(person, action(skillCatalogActions.readBodies), { refs: [skill.ref] }) as Promise<{ results: SkillBodyReadResult[] }>;
     const set = () => h.client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "auto", expected_revision: 0 });
-    await assert.rejects(h.client.invoke({ ...person, permissions: [] }, action(skillCatalogActions.readBodies), { refs: [skill.ref] }));
+    await assert.rejects(h.client.invoke({ ...person, permissions: [] }, action(skillCatalogActions.readBodies), { refs: [skill.ref] }), { code: "actions.forbidden" });
     await set();
     assert.equal((await read()).results[0]!.ok, true);
     // A field the action does not declare is dropped before the handler (batch 113 W1-b): naming more refs that way reads nothing more.
@@ -74,7 +74,7 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
     assert.equal((await catalog.readBodies(caller, [skill.ref])).results[0]!.ok, false, "without the Host's named list a manual Skill stays closed");
     await catalog.recordAcceptedUses({ ...caller, skill_round: { named: [skill.ref] } }, { accepted: true, refs: [skill.ref], run_ref: "page" });
     assert.equal(definitions.skills.uses("install", "review").length, 2, "a page view without a round consumer records no use");
-    controller.abort(); await assert.rejects(accept()); assert.equal(definitions.skills.uses("install", "review").length, 2);
+    controller.abort(); await assert.rejects(accept(), { name: "AbortError" }); assert.equal(definitions.skills.uses("install", "review").length, 2);
     definitions.skills.forget("project-a", "install");
     assert.equal(definitions.skills.uses("install", "review")[0]?.name, "Review v1");
   } finally { await rm(home, { recursive: true, force: true }); }

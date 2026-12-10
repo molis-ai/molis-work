@@ -60,7 +60,7 @@ for (const invalidation of ["cancel", "disable", "revoke"] as const) {
       finally { over.resolve(); }
     };
     const pending = client.invoke({ ...as(probe.permissions), signal: abort.signal }, probe.ask, {});
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, { cancel: { name: "AbortError" }, disable: { code: "actions.plugin_unavailable" }, revoke: { code: "actions.plugin_unavailable" } }[invalidation]);
     try {
       await Promise.race([entered.promise, pending]);
       if (invalidation === "cancel") abort.abort();
@@ -94,7 +94,7 @@ async function stoppedWhileAnswering(t: TestContext, invalidation: "disable" | "
     } finally { over.resolve(); }
   };
   const pending = client.invoke(as(probe.permissions), probe.ask, {});
-  const refused = assert.rejects(pending);
+  const refused = assert.rejects(pending, { code: "actions.forbidden" });
   await Promise.race([entered.promise, pending]);
   if (invalidation === "disable") { platform.supervisor.revoke(probe.id); await platform.runtime.stop(install.install_id); }
   else { await platform.runtime.stop(install.install_id); await switchServicesTo(host.permissions!.service, probe.id, space.project_id, probe.permissions, ["storage:private"]); }
@@ -156,7 +156,7 @@ test("W3-06-F-07 a disconnected real Home HTTP request cancels the model and can
     } finally { over.resolve(); }
   };
   const abort = new AbortController(), pending = request(`/api/plugins/${probe.id}/ask`, { method: "POST", body: {}, signal: abort.signal });
-  const refused = assert.rejects(pending);
+  const refused = assert.rejects(pending, { name: "AbortError" });
   try { await Promise.race([entered.promise, pending]); abort.abort(); await cancelled.promise; }
   finally { release.resolve(); }
   await refused; await over.promise;

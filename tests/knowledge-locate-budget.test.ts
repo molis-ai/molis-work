@@ -96,7 +96,7 @@ test("RAC-2499 knowledge.locate@1 answers with omitted, and its output schema re
   assert.doesNotThrow(() => assertActionInput(schema, found));
   const { omitted: _omitted, ...older } = found;
   assert.throws(() => assertActionInput(schema, older), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid", "an answer without omitted is not the current contract");
-  assert.throws(() => assertActionInput(schema, { ...found, omitted: -1 }));
+  assert.throws(() => assertActionInput(schema, { ...found, omitted: -1 }), { code: "actions.input_invalid" });
 });
 
 /** A half of a two-unit character whose other half is missing: what a cut in the middle of one leaves behind (as in tests/contextual-draft.test.ts). */

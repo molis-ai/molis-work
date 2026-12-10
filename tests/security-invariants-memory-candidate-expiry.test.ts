@@ -104,7 +104,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   };
   const upkeep = client.invoke({ ...person, signal: writeController.signal, validate_authority: async (reference?: { capability_id: string }) => authority(reference),
     assert_authority_current: (reference?: { capability_id: string }) => authority(reference) }, memoryActions.upkeep, {});
-  const cancelled = assert.rejects(upkeep);
+  const cancelled = assert.rejects(upkeep, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
   await writeEntered.promise;
   const ledger = openMemoryLedger({ homeDirectory: home.home });
   const atFence = { ...before, markers: ledger.listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:", limit: 100 }) };

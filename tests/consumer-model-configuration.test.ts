@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, existsSync, rmSync } from "node:f
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { LocalSqliteStorage, LocalCatalogMetadata, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { ModelProviderStore, initializeCatalog, hostCompleteText, CATALOG_SCHEMA_VERSION, bindPrologueInference } from "@molis-ai/molis-work-app-local-host";
 type Selection = { provider_id: string; model_id: string };
 const completion = (home: string, selection?: Selection) => hostCompleteText({ homeDirectory: home, ...(selection ? { selection } : {}) });
@@ -40,7 +40,7 @@ function homeFor(t: test.TestContext, catalog = true): string {
     mkdirSync(join(home, "projects"));
     const db = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
     try {
-      createContextLedger(db.db, { initializeSchema: true, authorize: () => false });
+      createContextLedgerSchema(db.db);
       initializeCatalog(db);
     } finally { db.close(); }
   }

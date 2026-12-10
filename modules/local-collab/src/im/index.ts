@@ -13,6 +13,9 @@ import type { DiscussionMessagePart } from "./reads.js";
 export type { ImDomainOptions, ImSession, ImIdentity, ImEvents, ImRequest, ImDatabase } from "./types.js";
 export { ImError } from "./errors.js";
 
+/** Search page size when the caller names none; any caller may ask for another. */
+const SEARCH_PAGE_SIZE = 50;
+
 /** Identity/cookie/Origin/SSE lifecycle belongs to the shared server transport. */
 export function createImDomain({ db, identity, events }: ImDomainOptions) {
   createImSchema(db);
@@ -78,7 +81,8 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
             assertObjects();
           }
           if (parts.length === 2 && get) result = reads.state(roomId);
-          else if (parts.length === 3 && parts[2] === 'search' && get) result = reads.searchMessages(roomId,url.searchParams.get('q') ?? '');
+          else if (parts.length === 3 && parts[2] === 'search' && get) result = reads.searchMessages(roomId,url.searchParams.get('q') ?? '',
+            integerQuery(url.searchParams, "cursor", null), integerQuery(url.searchParams, "page_size", SEARCH_PAGE_SIZE)!);
           else if (parts.length === 3 && parts[2] === 'read') result = get ? reads.readPositions(roomId,member.id)
             : mutation(() => writes.markRead(roomId,member.id,textInput(body.message_id,'消息',100)));
           else if (parts.length === 3 && parts[2] === "invite" && get) result = invites.state(roomId, member.id);

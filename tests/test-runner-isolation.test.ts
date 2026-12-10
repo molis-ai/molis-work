@@ -30,8 +30,8 @@ backend:store.backend().kind, encryptionKeyEmpty:process.env.MOLIS_WORK_ENCRYPTI
     assert.equal(result.environment, "test"); assert.equal(result.backend, "aes-gcm-file");
     assert.equal(result.encryptionKeyEmpty, true); assert.equal(result.roundtrip, "fixture credential");
     assert.equal(await readFile(join(home, "sentinel"), "utf8"), "unchanged");
-    await assert.rejects(access(join(root, "keychain-called")));
-    await assert.rejects(access(join(home, "security")));
+    await assert.rejects(access(join(root, "keychain-called")), { code: "ENOENT" });
+    await assert.rejects(access(join(home, "security")), { code: "ENOENT" });
     await assert.rejects(access(result.home), { code: "ENOENT" }, "runner cleans up its own temporary Home");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

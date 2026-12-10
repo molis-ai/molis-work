@@ -153,6 +153,10 @@ export const PAGE_STATE_OWNERS = {
     files: ["apps/workbench/src/browser/skill-picks.ts", "apps/workbench/src/browser/plugin-frame/skill-picks.ts"],
     state: "The one 「依据」 panel of a round's Skills (specs/prologue-strategies/skill.md §10): which round's line asked, the catalog as read when it opened, and the person's choice until they make it; for a plugin frame, the page's own mark for the round it asked about.",
   },
+  discussion: {
+    files: ["apps/workbench/src/discussion-unified.ts"],
+    state: "The project discussion: its room, topics and unread counts, which topic is open, and whether it is shown in the bottom bar or docked on the right side.",
+  },
   "mainline-switcher": {
     files: [
       "apps/workbench/src/browser/mainline-switcher.ts",
@@ -262,6 +266,11 @@ export const DOM_EVENTS = [
     name: "molis-work:layout-holds", kind: "request", owner: "tab-workspace", on: "document",
     detail: "{ pane, surface, answer? }; the handler sets answer to a boolean, synchronously",
     summary: "Is a return trip's place still in the layout: the pane is there and has a view or a tab of this surface (not a frame's key). Sent by the settings-return owner when a trip settles with no page claiming it; an embedded pane document does not answer, and with no answer the sender does not judge.",
+  },
+  {
+    name: "molis-work:locate-text", kind: "request", owner: "tab-workspace", on: "document", cancelable: true,
+    detail: "{ surface, text, reply(found: boolean) }",
+    summary: "Highlight and scroll to plain text inside one plugin surface after the search palette opened it (BLIND-21). Cancelable: the visible frame of that surface calls preventDefault to claim it, passes only the text through its port and calls reply with whether the page found it; the shell never reads the page's document.",
   },
   {
     name: "molis-work:memory-changed", kind: "announcement", owner: "assistant", on: "document",
@@ -495,6 +504,16 @@ export const DOM_EVENTS = [
     name: "molis:context-tools", kind: "request", owner: "context-toolbar", on: "element", bubbles: true,
     detail: "ContextTools (services/contextual)",
     summary: "A plugin offers its tools for the context it names, as ordered data. The toolbar draws them at the left of the bar and ignores ones for another context.",
+  },
+  {
+    name: "molis:discussion-return-bottom", kind: "announcement", owner: "discussion", on: "document",
+    detail: "{ threadId }: the topic that was open on the right side, or an empty string",
+    summary: "The person moved the discussion from the right side back to the bottom bar; the bottom input enters discussion mode on that topic.",
+  },
+  {
+    name: "molis:discussion-state", kind: "announcement", owner: "discussion", on: "document",
+    detail: "{ room, threads, unread, unreadCount, showUnreadDot, target: { threadId }, dockedRight, bottomActive }",
+    summary: "The discussion's room, topics, unread counts, open topic or placement changed; the bottom input follows the open topic and shows the unread dot.",
   },
   {
     name: "molis:help-retry", kind: "announcement", owner: "on-demand-help", on: "document",

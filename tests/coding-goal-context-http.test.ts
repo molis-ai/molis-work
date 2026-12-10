@@ -145,7 +145,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     const start = () => request(`${sessionPath}/runs`, "POST", { task: "只读已关联目标", intent: "discuss", workspace_id: workspaceId, provider_id: "p", model_id: "m", goal_id: "foreign", text_materials: [{ text: "伪造目标与已验收" }] });
     const pick = (value: any) => request(`${sessionPath}/goal`, "PUT", { goal_id: value.snapshot.goal.goal_id, expected_artifact_id: value.reference.artifact_id, text: "伪造正文" });
     assert.equal((await request("/goals/foreign")).status, 400);
-    await assert.rejects(goalActions.invoke(goalPluginActions.contract, { goal_id: "foreign", project_id: "other" } as never));
+    await assert.rejects(goalActions.invoke(goalPluginActions.contract, { goal_id: "foreign", project_id: "other" } as never), { code: "goals.not_found" });
     // A Goal too large for one material is refused as too large (413, agent.material_too_large), not as malformed input.
     const oversized = await request("/goals/oversized");
     assert.equal(oversized.status, 413, JSON.stringify(oversized.body));
@@ -243,7 +243,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal((await request(progressPath)).body.current, null, "receipt is read without pretending a new progress confirmation is needed");
     assert.equal(await goalActions.invoke(goalPluginActions.receipt, { goal_id: "next", idempotency_key: `coding-report-progress:${report.body.reference.artifact_id}@1` }), null, "a receipt cannot be relabeled as another Goal");
     const { actor_id: _forgedActor, ...forgedProgress } = confirmed;
-    await assert.rejects(goalActions.invoke(goalPluginActions.progress, { ...forgedProgress, project_id: "other", goal_id: "foreign", idempotency_key: "forged-board", based_on_cursor: 0 } as any));
+    await assert.rejects(goalActions.invoke(goalPluginActions.progress, { ...forgedProgress, project_id: "other", goal_id: "foreign", idempotency_key: "forged-board", based_on_cursor: 0 } as any), { code: "actions.input_invalid" });
 
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
     assert.equal(starts[2].text_materials?.[0]?.source_artifact_id, next.reference.artifact_id);

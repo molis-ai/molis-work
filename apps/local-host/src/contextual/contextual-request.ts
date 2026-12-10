@@ -47,7 +47,7 @@ function readTargets(raw: unknown, field: string): SurfaceFocusTarget[] {
     if (typeof target.text !== "string") throw invalid(`${field}[${index}].text`);
     return { kind: target.kind, ...(target.role !== undefined ? { role: target.role as SurfaceFocusTarget["role"] } : {}),
       ...(target.ref !== undefined ? { ref: readRef(target.ref, `${field}[${index}].ref`) } : {}),
-      text: target.text, ...(target.truncated === true ? { truncated: true } : {}),
+      text: target.text,
       ...(Number.isInteger(target.anchor) ? { anchor: target.anchor as number } : {}), ...(Number.isInteger(target.head) ? { head: target.head as number } : {}) };
   });
 }

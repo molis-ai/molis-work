@@ -165,7 +165,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
   const request = (target: AgentSessionRef): [string, AgentStartInput] => ["prologue", { session: target, directory, role_id: "reader", task: "Read without tools." }];
   t.after(async () => { release.resolve(); response.resolve(); await local.close(); permits.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const original = client.invoke(as(plugin_caller, { signal: controller.signal, beforeEffect: beforeEffect, current: assertCurrent }), agent.startRun, request(session));
-  const rejected = assert.rejects(original);
+  const rejected = assert.rejects(original, { name: "AbortError" });
   await entered.promise;
   const accepted = await peerClient.invoke(as(peerCaller), agent.startRun, request(peer)); await network.promise;
   assert.equal(providerCalls, 1, "a peer with the same permissions cannot lend its authority to the held call");
@@ -200,7 +200,7 @@ for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session r
     if (phase === "sdk-session" || written.length) { entered.resolve(); await release.promise; }
   }, assert_current: () => { if (!current) throw new Error("original session guard revoked"); } },
     () => adapter.createSession({ project_id: "project", plugin_id: "coding", install_id: "install", actor_id: "person", title: "Held", directory: { canonical_path: home, realpath_verified: true } }));
-  const rejected = assert.rejects(pending); await entered.promise;
+  const rejected = assert.rejects(pending, { message: "original session guard revoked" }); await entered.promise;
   const before = (await inspector.storage.list({ kind: appId + "~sessions" })).records;
   assert.equal(before.length, phase === "owner-index" ? 1 : 0, "the second barrier is after the SDK's actual Session commit");
   current = false; release.resolve(); await rejected;
@@ -213,7 +213,7 @@ for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session r
       sessionRef: { kind: "session", id: record.id, revision: 1 }, atVersion: before[0]!.version,
       destroysKey: true, runs: 0, resources: 0,
     } } });
-    await assert.rejects(inspector.storage.readSecure({ kind: appId + "~sessions", id: record.id }));
+    await assert.rejects(inspector.storage.readSecure({ kind: appId + "~sessions", id: record.id }), { code: "STORAGE_NOT_FOUND" });
   }
   const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   assert.deepEqual((await inspector.storage.list({ kind: indexKind })).records, []);
@@ -289,7 +289,7 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
     await client.invoke(as(plugin_caller), agent.controlRun, requested("peer"));
     assert.equal((await adapter.read(handle.ref)).model_switch?.requested, "B");
     const refused = client.invoke(as(plugin_caller, { signal: controller.signal, beforeEffect: async () => check(), current: check }), agent.controlRun, requested("denied"));
-    const rejected = assert.rejects(refused);
+    const rejected = assert.rejects(refused, { code: invalidation === "cancel" ? "agent.control_failed" : "actions.forbidden" });
     if (stage === "sdk-acceptance") { await rejected; assert.equal(held, true, "the original checker reached the actual SDK acceptance frame"); }
     else await entered.promise;
     assert.equal((await adapter.read(handle.ref)).model_switch?.requested, "B", "preparing C does not alter the accepted display");

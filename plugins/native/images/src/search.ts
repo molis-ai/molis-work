@@ -19,7 +19,7 @@ export const imagesSearchActions = {
 };
 const revisionOf = (job: ImageJob) => `${job.status}:${job.finished_at ?? ""}:${job.images.length}`;
 const titleOf = (job: ImageJob) => searchText(job.prompt, 80) || "生成记录";
-const summaryOf = (job: ImageJob) => searchText([job.model, job.connection_name, job.size || job.aspect_ratio, job.error].filter(Boolean).join(" · "), 400);
+const summaryOf = (job: ImageJob) => searchText([job.model, job.connection_name, job.size || job.aspect_ratio].filter(Boolean).join(" · "), 400);
 
 export function createImagesSearchHandlers(service: () => ImagesService): ActionHandlerBinding[] {
   const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };

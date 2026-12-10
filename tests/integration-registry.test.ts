@@ -349,6 +349,20 @@ test("RAC-490 a declaration outside the shape is refused before it reaches the r
   assert.ok(parsePluginManifest(base({ integration_id: "shape", kind: "document_import", service_id: "shape", document_source: "notes", connection_methods: ["token"] })));
 });
 
+// specs/hardcoding-remediation P8: whose work a service's account brings in is the declaring plugin's fact, read from the directory.
+test("P8 a plugin nothing names declares its service's account_scope and the directory carries it; a word outside the two is refused", async () => {
+  const declared = (scope: unknown) => manifestOf("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [service("ext-org", { account_scope: scope } as never)], []);
+  for (const scope of ["organization", "personal"]) assert.ok(parsePluginManifest(declared(scope)), scope);
+  for (const scope of ["team", "", 1, null]) assert.throws(() => parsePluginManifest(declared(scope)), { code: "plugin.declaration_invalid" }, String(scope));
+  for (const manifest of [githubIntegrationManifest, gmailIntegrationManifest]) assert.ok(parsePluginManifest(manifest), manifest.name);
+  const registry = new IntegrationRegistry();
+  await registry.enable(fixturePlugin("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [service("ext-org", { account_scope: "organization" }), service("ext-own")],
+    [{ integration_id: "ext-org", kind: "source", service_id: "ext-org" }, { integration_id: "ext-own", kind: "source", service_id: "ext-own" }]));
+  const scopes = Object.fromEntries(registry.connectionServices().map(entry => [entry.declaration.service_id, entry.declaration.account_scope]));
+  assert.equal(scopes["ext-org"], "organization");
+  assert.equal(scopes["ext-own"], undefined, "an undeclared scope stays absent; readers take it as personal");
+});
+
 test("RAC-490 a source integration is not a document import, and a document import is not a source", async () => {
   const registry = new IntegrationRegistry();
   await registry.enable(fixturePlugin("63f30a9a-84cb-4cd2-9fd4-0ceb8566ad32", [service("both")], [
@@ -486,7 +500,16 @@ test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unk
   }
   assert.throws(() => parsePluginManifest(base({ integration_id: "methods", kind: "source", service_id: "methods", connection_methods: ["token"] })),
     { code: "plugin.declaration_invalid", message: /只有文档导入才写 connection_methods/u });
-  assert.ok(parsePluginManifest(documents({ connection_methods: ["token", "oauth", "cli"] })));
+  assert.ok(parsePluginManifest(documents({ connection_methods: ["token", "cli"] })), "a client is the Host's fixed table, so cli needs no declared method");
+});
+
+test("BL-690 a document import reads only with ways its service declares", () => {
+  const manifest = (methods: readonly string[], declared: PluginConnectionServiceDeclaration["auth"]["methods"] = [{ kind: "token", label: "methods token" }]) => ({
+    ...manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("methods", { auth: { methods: declared } })], []),
+    integrations: [{ integration_id: "methods", kind: "document_import", service_id: "methods", document_source: "notes", connection_methods: methods }] });
+  assert.throws(() => parsePluginManifest(manifest(["token", "oauth"])), { code: "plugin.declaration_invalid", message: /没声明的接入方式：oauth/u });
+  assert.throws(() => parsePluginManifest(manifest(["mcp"])), { code: "plugin.declaration_invalid", message: /没声明的接入方式：mcp/u });
+  assert.ok(parsePluginManifest(manifest(["token", "mcp"], [{ kind: "token", label: "methods token" }, { kind: "mcp" }])), "both ways are the service's own");
 });
 
 // W5-11 slice 3 §2.8 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md): until installs are trusted by

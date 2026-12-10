@@ -124,7 +124,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     assert.deepEqual((await library.catalog!()).map(entry => entry.owner), [owner]);
     const assistant: ActionCallContext = { ...user, actor_id: "assistant:test-work", audience: "agent" };
     assert.ok((await client.discover(assistant)).some(row => row.capability_id === ref.capability_id));
-    await assert.rejects(client.invoke({ ...assistant, project_id: "another-project" }, ref, { note: "跨项目拒绝" }));
+    await assert.rejects(client.invoke({ ...assistant, project_id: "another-project" }, ref, { note: "跨项目拒绝" }), { code: "actions.scope_mismatch" });
     directoryAllowed = false;
     await assert.rejects(client.invoke(assistant, ref, { note: "撤销目录授权" }), /取消授权/);
     assert.equal((await library.list(owner))[0]?.health, "disconnected", "a revoked directory never starts a process");

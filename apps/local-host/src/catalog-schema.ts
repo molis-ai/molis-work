@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "node:path";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { LocalCatalogMetadata, LocalSqliteStorage, sqliteVersionRefusal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createProjectsSchema } from "@molis-ai/molis-work-module-projects";
 import { createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable } from "@molis-ai/molis-work-module-private-work-context";
@@ -36,7 +36,7 @@ function requiredCatalogTables(): ReadonlySet<string> {
   if (cachedRequiredTables) return cachedRequiredTables;
   const reference = new LocalSqliteStorage(":memory:");
   try {
-    createContextLedger(reference.db, { initializeSchema: true, authorize: () => false });
+    createContextLedgerSchema(reference.db);
     initializeCatalog(reference, false);
     cachedRequiredTables = catalogTables(reference.db);
     return cachedRequiredTables;
@@ -65,7 +65,7 @@ function catalogSchemaStatements(personal: boolean): string {
   if (known !== undefined) return known;
   const reference = new LocalSqliteStorage(":memory:");
   try {
-    createContextLedger(reference.db, { initializeSchema: true, authorize: () => false });
+    createContextLedgerSchema(reference.db);
     initializeCatalog(reference, personal);
     const objects = reference.db.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all() as Array<{ sql: string }>;
     const statements = objects.map(({ sql }) => `${sql};`).join("\n");

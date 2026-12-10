@@ -546,7 +546,7 @@ for (const later of ["edit", "forget"] as const) test(`pending upkeep refuses ${
   await memory.change(person(), { memory_id: original.memory_id, action: later === "forget" ? "remove" : "update", ...(later === "edit" ? { text: "人工后继决定" } : {}) });
   const before = env.ledger().revisions(original.memory_id);
   await env.close(); memory = await env.open();
-  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" }));
+  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" }), { code: later === "edit" ? "STORAGE_CONFLICT" : "memory.conflict" });
   assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 0);
   assert.deepEqual(env.ledger().revisions(original.memory_id), before);
   const entries = (await memory.list(person())).items;
@@ -583,7 +583,7 @@ test("cancellation after the real maintenance preview prepares no new history or
     backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, previewMutation: async input => {
       await bound.previewMutation(input); previewed = true; controller.abort();
     } })) });
-  await assert.rejects(cancelling.upkeep({ ...person(), signal: controller.signal }, { projects: ["project-a"], objectState: async () => "missing" }));
+  await assert.rejects(cancelling.upkeep({ ...person(), signal: controller.signal }, { projects: ["project-a"], objectState: async () => "missing" }), { name: "AbortError" });
   assert.equal(previewed, true, "cancellation occurs after an actual accepted SDK preview");
   assert.deepEqual(env.ledger().revisions(original.memory_id), before);
   assert.equal((await memory.list(person())).items[0]!.version, original.version);

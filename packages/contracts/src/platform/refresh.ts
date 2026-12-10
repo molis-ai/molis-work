@@ -89,15 +89,22 @@ export interface PageRequest {
   readonly page_size?: number;
 }
 
+/**
+ * One page of a list. A list that stops short says so: `next_cursor` reaches the rest, and `omitted` counts what the owner
+ * left out that no page returns. A page with neither is complete.
+ */
 export interface Page<T> {
   readonly items: readonly T[];
   /** Null on the last page. */
   readonly next_cursor: string | null;
   readonly total?: number;
+  /** How many items were left out and are not reachable through `next_cursor`. Absent when none were. */
+  readonly omitted?: number;
 }
 
 export const PAGE_REQUEST_PROPERTIES = { cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } } as const;
 export const NEXT_CURSOR_SCHEMA = { type: ["string", "null"] } as const;
+export const OMITTED_SCHEMA = { type: "integer", minimum: 1 } as const;
 
 /** A positive safe integer. The owner supplies the default and can accept a different size on the next page. */
 export function pageSize(value: unknown, defaultSize: number): number {

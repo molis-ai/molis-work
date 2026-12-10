@@ -88,7 +88,7 @@ test("AIC-10: defineAction built from a schema alone runs the handler with (cont
   assert.equal(handler.handle(caller, { id: "a" }), "actor:a");
   const typed = defineAction(definition, (_context, input) => input.id);
   assert.equal(typed.handler.handle(caller, { id: "b" }), "b");
-  assert.throws(() => defineAction({ ...declared, capability_id: "" }, () => "never"));
+  assert.throws(() => defineAction({ ...declared, capability_id: "" }, () => "never"), { message: /有效身份/ });
 });
 
 test("AIC-11: a plugin author gets the same tools from the SDK, not a second copy", () => {

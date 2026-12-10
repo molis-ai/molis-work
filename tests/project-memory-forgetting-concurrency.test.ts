@@ -25,7 +25,7 @@ test(`project deletion refuses an actual ${change} mutation during its last asyn
     return current;
   } }));
   const operation = caller(`delete-race-${change}`), pending = purgeProjectMemories({ backend, ledger: f.ledger(), caller: operation }, "project-a");
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { code: "agent.memory_read_changed" });
   await reached;
   if (change === "formal") await f.raw(caller("later-edit")).update({ scope: "project", owner: "project-a", memory_id: saved.memory_id,
     expected_version: saved.version, operation_id: "later-edit", change: { text: "新版不能被旧预览删除" } });
@@ -93,7 +93,7 @@ test("a new candidate committed after SDK cleanup cannot be erased by the old re
   release();
   assert.equal(await outcome, "pending", "an old fixed selection cannot certify cleanup of a new identity");
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === later.candidate_id), true);
-  await assert.rejects(purgeProjectMemories({ backend: f.raw(), ledger: f.ledger(), caller: original }, "project-a"));
+  await assert.rejects(purgeProjectMemories({ backend: f.raw(), ledger: f.ledger(), caller: original }, "project-a"), { code: "memory.conflict" });
   assert.equal((await f.raw().candidates.list("project", "project-a")).some(one => one.candidate_id === later.candidate_id), true);
 });
 

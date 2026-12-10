@@ -52,7 +52,7 @@ test("an ordinary Session start inside Memory beforeEffect cannot inherit Memory
   };
   await assert.rejects(f.memory().withCaller(caller).withExecution!(control).write({ scope: "user", owner: LOCAL_PERSON_ACTOR_ID,
     text: "发布前核对结果", origin: "原确认", operation_id: "nested-ordinary-start", meta: { kind: "convention", source: "said",
-      approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" } } }));
+      approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" } } }), { code: "ERR_ASSERTION" });
   assert.ok(checks >= 2, "the nested no-control start must execute the inherited asynchronous check");
   assert.deepEqual(await f.raw().list("personal", LOCAL_PERSON_ACTOR_ID), []);
 });

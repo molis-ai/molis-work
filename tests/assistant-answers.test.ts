@@ -76,7 +76,7 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     const before = requests.length;
     await assert.rejects(service.outcomes.answer(sent.work.work_id, { run_id: round.run_id, pending_id: question.pending_id, text: "三段" }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.stale" && error.kind === "conflict");
-    await assert.rejects(service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "approve" }));
+    await assert.rejects(service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "approve" }), { code: "agent.review_already_decided" });
     assert.equal(requests.length, before, "a late answer or approval starts no model call");
     assert.deepEqual(written, [], "and revives no old action");
 

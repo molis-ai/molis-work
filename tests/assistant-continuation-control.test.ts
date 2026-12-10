@@ -45,7 +45,7 @@ test("ASC-34: a failed latest Send keeps a durable pause and draft", async () =>
   const work = store.create({ actor_id: "user", title: "Waiting work", scope: { kind: "personal" }, origin: null });
   store.update("user", work.work_id, null, { session_id: "waiting-session" });
   try {
-    await assert.rejects(service.send({ work_id: work.work_id, request_id: "latest-failed", text: "只查资料，别保存" }, {}));
+    await assert.rejects(service.send({ work_id: work.work_id, request_id: "latest-failed", text: "只查资料，别保存" }, {}), { code: "actions.execution_failed" });
     const saved = store.get("user", work.work_id);
     assert.equal(saved.continuation_hold, "input"); assert.equal(saved.draft, "只查资料，别保存");
     service.continuations.close();
@@ -67,7 +67,7 @@ test("ASC-34: an earlier Send failing after a newer accepted input cannot replac
   const work = store.create({ actor_id: "user", title: "Waiting work", scope: { kind: "project", project_id: "project" },
     project_ref: { project_id: "project", storage_key: "memory:project" }, origin: null });
   try {
-    const earlier = assert.rejects(service.send({ work_id: work.work_id, request_id: "earlier-input", text: "Old request", character: { kind: "project", member_id: "character" } }, {}));
+    const earlier = assert.rejects(service.send({ work_id: work.work_id, request_id: "earlier-input", text: "Old request", character: { kind: "project", member_id: "character" } }, {}), { message: "old character lookup failed" });
     await entered.promise;
     const later = service.continuations.begin(store.get("user", work.work_id), "New draft");
     later.accept(); later.end();
@@ -89,7 +89,7 @@ test("B10-R3: a late failed Send preserves a newer saved or explicitly cleared d
       const work = store.create({ actor_id: "user", title: "Draft owner", scope: { kind: "personal" }, origin: null });
       const original = service.saveDraft(work.work_id, "Old unsent text");
       service.saveDraft(work.work_id, newer);
-      await assert.rejects(service.send({ work_id: work.work_id, text: "Old unsent text", request_id: "late-draft-request", draft_revision: original.draft_revision }, {}));
+      await assert.rejects(service.send({ work_id: work.work_id, text: "Old unsent text", request_id: "late-draft-request", draft_revision: original.draft_revision }, {}), { code: "actions.execution_failed" });
       assert.equal(store.get("user", work.work_id).draft, newer, "neither the input hold nor the failure writes an older draft");
       assert.equal(store.rounds(work.work_id).length, 0);
     } finally { service.continuations.close(); db.close(); }

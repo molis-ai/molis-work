@@ -177,7 +177,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual(discarded, [1]);
     // The owner took the ticket back and then failed with an error that is not its own refusal: the same, with what it said this time.
     failDiscardAfterWrite = true;
-    await assert.rejects(actions.invoke(w.undoStep, { id: second.instance_id, step: 1, retry: true }));
+    await assert.rejects(actions.invoke(w.undoStep, { id: second.instance_id, step: 1, retry: true }), { message: "工单系统没有应答" });
     const failed = (await actions.invoke(w.instance, { id: second.instance_id })).instance.steps[1]!;
     assert.deepEqual(discarded, [1, secondTicket], "the owner wrote before it failed");
     assert.ok(failed.undo_sent_at);
@@ -238,7 +238,7 @@ test("a workflow step runs any registered action — even one the Host never hea
       pauseTicket = async () => { entered.resolve(); await release.promise; };
       const controller = new AbortController();
       const pending = host.actionClient(reference).invoke({ ...caller, signal: controller.signal }, w.continue, { id: instance.instance_id });
-      const rejected = assert.rejects(pending);
+      const rejected = assert.rejects(pending, { name: "AbortError" });
       await entered.promise;
       const read = () => { const store = openWorkflowsStore(home, PROJECT); try { return store.instance(instance.instance_id); } finally { store.close(); } };
       const before = read();
@@ -298,7 +298,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     const unpermitted = { ...caller, permissions: caller.permissions.filter(permission => permission !== "tickets:write") };
     const refusedUnpermitted = assert.rejects(client.invoke(unpermitted, w.undoStep, { id: guarded.instance_id, step: 1 }), { code: "workflows.unavailable" });
     const cancelled = new AbortController();
-    const refusedCancelled = assert.rejects(client.invoke({ ...caller, signal: cancelled.signal }, w.undoStep, { id: guarded.instance_id, step: 1 }));
+    const refusedCancelled = assert.rejects(client.invoke({ ...caller, signal: cancelled.signal }, w.undoStep, { id: guarded.instance_id, step: 1 }), { name: "AbortError" });
     cancelled.abort();
     pauseDiscard = undefined; guardRelease.resolve();
     const [allowed] = await Promise.all([owner, refusedUnpermitted, refusedCancelled]);
@@ -312,7 +312,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     const stoppedTicket = (stopped.steps[1]!.result as { ticket_id: number }).ticket_id;
     const controller = new AbortController();
     afterDiscard = () => controller.abort();
-    await assert.rejects(host.actionClient(reference).invoke({ ...caller, signal: controller.signal }, w.undoStep, { id: stopped.instance_id, step: 1 }));
+    await assert.rejects(host.actionClient(reference).invoke({ ...caller, signal: controller.signal }, w.undoStep, { id: stopped.instance_id, step: 1 }), { name: "AbortError" });
     afterDiscard = undefined;
     const unsure = (await actions.invoke(w.instance, { id: stopped.instance_id })).instance.steps[1]!;
     assert.ok(unsure.undo_sent_at, "the run says the undo was sent");

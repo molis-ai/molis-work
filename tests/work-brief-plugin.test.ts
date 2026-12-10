@@ -187,7 +187,7 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   // A key naming another partition is refused before anything is read or written, whatever the value says.
   const forged = a.withReplica(replica => replica.next())!, foreign = forged.key.replace(source.project().project_id, "proj-elsewhere");
   assert.notEqual(foreign, forged.key);
-  assert.throws(() => b.withReplica(replica => replica.receive({ ...forged, key: foreign, revision: 99 })));
+  assert.throws(() => b.withReplica(replica => replica.receive({ ...forged, key: foreign, revision: 99 })), { code: "actions.plugin_unavailable" });
   assert.equal(count("SELECT COUNT(*) AS n FROM briefs"), 0, "a brief keyed to another partition writes nothing here");
   assert.equal(overview(), undefined);
   const first = await syncOne();

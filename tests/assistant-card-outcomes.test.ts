@@ -117,7 +117,7 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
   const client = await authority.actions!("prologue");
   const reference = { capability_id: action.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" };
   if (outcome === "unknown") {
-    await assert.rejects(client.invoke(reference, {}));
+    await assert.rejects(client.invoke(reference, {}), { code: "actions.outcome_unknown" });
     assert.deepEqual(store.cards(work.work_id), [], "failed and unconfirmed calls have no successful entry");
     return;
   }

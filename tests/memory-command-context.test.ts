@@ -67,7 +67,7 @@ test("invalid HTTP Memory identities fail before dispatch and an aborted request
   const rejected = assert.rejects(request, /abort/i);
   const caller = await held; controller.abort(); await rejected;
   if (!caller.signal!.aborted) await new Promise<void>(resolve => caller.signal!.addEventListener("abort", () => resolve(), { once: true }));
-  assert.throws(() => caller.signal!.throwIfAborted());
+  assert.throws(() => caller.signal!.throwIfAborted(), { code: "actions.cancelled" });
   assert.ok(await finished, "the production writer must reject after cancellation before the persisted state is checked");
   const overview = await env.request("/api/memory/overview?scope=personal");
   const empty = await overview.json() as { items: unknown[] };

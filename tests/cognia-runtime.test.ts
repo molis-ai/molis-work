@@ -37,6 +37,8 @@ test("RAC-37 RAC-40 RAC-41: a 32 MB batch previews, cancels and commits through 
   finally { reopened.close(); other.close(); }
 });
 
+const lateDraftRefusal = { stop: { code: "extension_host.plugin_stopped" }, revoke: { code: "extension_host.plugin_stopped" }, restart: { code: "extension_host.plugin_stopped" },
+  "caller-revoke": { message: "caller revoked" }, cancel: { name: "AbortError" }, "delete-domain": { code: "cognia.not_found" } } as const;
 for (const mode of ["stop", "revoke", "restart", "caller-revoke", "cancel", "delete-domain"] as const) {
   test(`RAC-42: Cognia ${mode} refuses the late draft; recovery and reopened library retain fixed evidence`, { timeout: 60_000 }, async t => {
     const entered = deferred(), release = deferred(); let calls = 0, allowed = true;
@@ -53,7 +55,7 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke", "cancel", "del
     const { material } = await bound.invoke(actions.createMaterial, { title: "Source", body: "Fixed evidence", domain_id: domain.id });
     const abort = new AbortController();
     const pending = client.invoke({ ...caller, signal: abort.signal, assert_authority_current: () => { if (!allowed) throw new Error("caller revoked"); } }, actions.synthesize, { material_ids: [material.id] });
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, lateDraftRefusal[mode]);
     try {
       await entered.promise;
       const { platform, install: installation } = await partitionInstallation(f.host, space, COGNIA_PLUGIN_ID);

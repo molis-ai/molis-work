@@ -83,7 +83,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     enabled = false;
     assert.match(await read(selected), /测试服务已断开/);
     // A call turned away because the service is disconnected is in the call history, marked as not run (not as failed), with its error code and not the reason.
-    await assert.rejects(host.actionClient(reference).invoke(caller, definition, {}));
+    await assert.rejects(host.actionClient(reference).invoke(caller, definition, {}), { code: "test.disconnected" });
     const turnedAway = await read(`/settings/history?project=${project.project_id}`);
     assert.match(turnedAway, /<span class="is-unavailable">未执行<\/span>/);
     assert.match(turnedAway, /<p>错误码：test\.disconnected<\/p>/);

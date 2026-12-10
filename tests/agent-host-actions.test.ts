@@ -698,7 +698,7 @@ test("RAC-181 113 P 0b PW-6 following a round is a concurrent plugin-only query 
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(observers.size, 1);
   cancelled.abort(new ActionError("actions.cancelled", "page closed"));
-  await assert.rejects(pending);
+  await assert.rejects(pending, { code: "actions.cancelled" });
   assert.equal(observers.size, 0, "the cancelled wait let go of the round");
   assert.deepEqual(rows().map(row => [row.ok, row.code, row.message]), [[false, "actions.cancelled", undefined]], "only the cancelled wait left a row, with its code alone");
 
@@ -929,7 +929,7 @@ test("RAC-184 MCP servers are the caller's own; a list republishes the caller's 
   await new Promise(resolve => setTimeout(resolve, 20));
   const stopping = consumerRuntime.runtime.stop(consumerRuntime.install_id);
   opened.resolve(); tooling.current = undefined;
-  await assert.rejects(pending);
+  await assert.rejects(pending, { code: "actions.forbidden" });
   await stopping;
   assert.equal(named("mcp.tools").length, synced + 2);
   assert.equal(mcpRegistrations.length, registrations, "the stopped plugin's list registered nothing");

@@ -370,7 +370,7 @@ test("APR-17/18 S-17 an installed code package commits its review and project wr
   });
   await assert.rejects(client.invoke(active, action, offer.commands.accept), { code: "actions.forbidden" });
   const rejected = await webRead("b");
-  await assert.rejects(decide(rejected, "invalid-business-rows"));
+  await assert.rejects(decide(rejected, "invalid-business-rows"), { code: "actions.execution_failed" });
   const lastCheck = await webRead("c");
   const library = realpathSync(pkgDbPath);
   let readyForPermit = false;

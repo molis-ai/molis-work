@@ -123,7 +123,7 @@ test("APR-07/12: unreadable new Git history later absent restores the original o
   assert.equal(receipt.status, "approved"); assert.equal(receipt.source, undefined); assert.equal(receipt.decided_by, "original-reviewer");
   assert.equal(receipt.decision_save_error, undefined); assert.ok(receipt.effect_error); assert.equal(receipt.effect_settled, false);
   assert.equal((await f.ports.queue.decisions(f.request.review_id)).reject.available, false);
-  assert.throws(() => f.ports.queue.consumeApproval(f.request.review_id)); assert.equal(answers.mock.callCount(), 0);
+  assert.throws(() => f.ports.queue.consumeApproval(f.request.review_id), { code: "agent.review_not_approved" }); assert.equal(answers.mock.callCount(), 0);
 });
 
 for (const freeReader of [false, true]) test(`${freeReader ? "R38-GIT-RECEIVER-02" : "R38-GIT-RECEIVER-01"} production Git settlement restores the stored decision with ${freeReader ? "a receiver-free reader" : "a stateful Ports method"}`, async t => {
@@ -356,7 +356,7 @@ test("BL-359: closing while a Git decision is saving proves cancellation without
   ports.queue.observeSettlement(review => events.push(review.review_id));
   const request = await prepare("closing-before-dispatch", async () => { executions++; });
   const decision = ports.queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
-  const rejected = assert.rejects(decision);
+  const rejected = assert.rejects(decision, { message: /决定不会送达/ });
   await saving.promise;
   const closing = reviews.close();
   try { await cancelled.promise; } finally { release.resolve(); }
@@ -517,7 +517,7 @@ test("worktree creation with a missing dispatch receipt remains unknown after re
     await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();await queue.refresh("b");
     assert.equal(queue.get(request.review_id)?.operation?.kind,"git-worktree");assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
     await assert.rejects(adapter.pluginOperations!.prepare({...intent,operation:{...intent.operation,operation_id:"worktree-next"}},execution),/结果未知/);
-    await assert.rejects(queue.respond({review_id:request.review_id, version: request.reference.version,decision:"approve",actor_id:"test"}));
+    await assert.rejects(queue.respond({review_id:request.review_id, version: request.reference.version,decision:"approve",actor_id:"test"}), { code: "agent.review_already_decided" });
     assert.equal(calls,1);assert.equal(await readFile(path.join(root,"created"),"utf8"),"created once");
   } finally {await adapter.close();await rm(root,{recursive:true,force:true});}
 });
@@ -544,7 +544,7 @@ test("Git uses the SDK's durable effect receipt and blocks redispatch after an u
     await adapter.close(); await start(); await queue.refresh("board");
     assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
     await assert.rejects(adapter.pluginOperations!.prepare({ ...intent, operation: { ...intent.operation, operation_id: "second-operation" } }, { authority: held, check: async () => {}, execute: async () => { calls++; } }), /结果未知/);
-    await assert.rejects(queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }));
+    await assert.rejects(queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }), { code: "agent.review_already_decided" });
     assert.equal(calls, 1); assert.equal(await readFile(target, "utf8"), "1");
   } finally { await adapter!?.close(); await rm(root, { recursive: true, force: true }); }
 });
@@ -612,8 +612,8 @@ test("BL-360: a real persisted Git wait restored after adapter shutdown offers n
     assert.equal(queue.receipt(original.review_id)?.status, "cancelled");
     const decisions = await queue.decisions(original.review_id);
     assert.equal(decisions.approve.available, false); assert.equal(decisions.reject.available, false);
-    await assert.rejects(queue.respond({ review_id: original.review_id, version: original.reference.version, decision: "reject", actor_id: "person" }));
-    await assert.rejects(queue.respond({ review_id: original.review_id, version: original.reference.version, decision: "approve", actor_id: "person" }));
+    await assert.rejects(queue.respond({ review_id: original.review_id, version: original.reference.version, decision: "reject", actor_id: "person" }), { code: "agent.review_already_decided" });
+    await assert.rejects(queue.respond({ review_id: original.review_id, version: original.reference.version, decision: "approve", actor_id: "person" }), { code: "agent.review_already_decided" });
     assert.equal(executions, 0); assert.equal(queue.receipt(original.review_id)?.decided_by, null);
   } finally { await adapter.close(); queue.close(); await rm(root, { recursive: true, force: true }); }
 });

@@ -41,31 +41,31 @@ test('S-127 PCSYNC-11/16 cloud inspection decodes full declared bytes without ow
 
 test('S-127 PCSYNC-16 stale or repeated pagination cursors are refused instead of creating an unbounded history loop',async t=>{
  const f=await fixture(t);
- f.setKeys({items:[{key:'asset',currentRevision:1,versions:1,retainedAt:1000}],more:true,next:'wrong'});await assert.rejects(()=>f.client.history.keys(f.namespace));
- f.setKeys({items:[{key:'asset',currentRevision:1,versions:1,retainedAt:1000}],more:false,next:null});await assert.rejects(()=>f.client.history.keys(f.namespace,'asset'));
- f.setVersions({items:[{revision:2,createdAt:1000,action:'archive',retained:true,current:false}],more:true,next:3,currentRevision:1});await assert.rejects(()=>f.client.history.versions(f.namespace,'asset'));
+ f.setKeys({items:[{key:'asset',currentRevision:1,versions:1,retainedAt:1000}],more:true,next:'wrong'});await assert.rejects(()=>f.client.history.keys(f.namespace), { code: "sync_replication.sync_invalid" });
+ f.setKeys({items:[{key:'asset',currentRevision:1,versions:1,retainedAt:1000}],more:false,next:null});await assert.rejects(()=>f.client.history.keys(f.namespace,'asset'), { code: "sync_replication.sync_invalid" });
+ f.setVersions({items:[{revision:2,createdAt:1000,action:'archive',retained:true,current:false}],more:true,next:3,currentRevision:1});await assert.rejects(()=>f.client.history.versions(f.namespace,'asset'), { code: "sync_replication.sync_invalid" });
  assert.deepEqual(f.counts(),{prepared:0,applied:0});
 });
 
 for(const mode of ['wrong-key','wrong-revision','undeclared','corrupt'] as const)test('S-127 PCSYNC-11/16 malformed history is refused without owner writes: '+mode,async t=>{
  const f=await fixture(t),wire=structuredClone(f.version);
  if(mode==='wrong-key')wire.event.key='foreign';else if(mode==='wrong-revision')wire.event.revision=3;else if(mode==='undeclared')wire.event.attachments=[];else f.corrupt();f.setVersion(wire);
- await assert.rejects(()=>f.client.history.inspect(f.namespace,'asset',2));assert.deepEqual(f.counts(),{prepared:0,applied:0});
+ await assert.rejects(()=>f.client.history.inspect(f.namespace,'asset',2),{code:mode==='undeclared'?'sync_replication.sync_scope':'sync_replication.sync_invalid'});assert.deepEqual(f.counts(),{prepared:0,applied:0});
  if(mode!=='corrupt')assert.ok(!f.calls.includes('/v1/blobs/chunk'));
 });
 
 for(const mode of ['stop-owner','stop-device'] as const)test('S-127 PCSYNC-06/16 delayed history response cannot cross a stopped scope: '+mode,async t=>{
  const f=await fixture(t);f.onVersion(async()=>{if(mode==='stop-owner')f.stop();else await f.client.setDevice(false);});
- await assert.rejects(()=>f.client.history.inspect(f.namespace,'asset',2));assert.deepEqual(f.counts(),{prepared:0,applied:0});assert.ok(!f.calls.includes('/v1/blobs/chunk'));
+ await assert.rejects(()=>f.client.history.inspect(f.namespace,'asset',2), { code: "sync_replication.sync_scope" });assert.deepEqual(f.counts(),{prepared:0,applied:0});assert.ok(!f.calls.includes('/v1/blobs/chunk'));
  if(mode==='stop-device'){f.onVersion(async()=>{});assert.deepEqual((await f.client.history.inspect(f.namespace,'asset',2)).value,f.original,'a later explicit manual inspection uses a new operation scope');}
 });
 
 test('S-127 PCSYNC-01/16 unselected namespaces, current-version restore and unconfirmed purge never send a request',async t=>{
  const f=await fixture(t);
- await assert.rejects(()=>f.client.history.keys('foreign'));await assert.rejects(()=>f.client.history.restore(f.namespace,'asset',1,1,'operation'));
- await assert.rejects(()=>f.client.history.purge(f.namespace,'asset',2,1,false));assert.deepEqual(f.calls,[]);
+ await assert.rejects(()=>f.client.history.keys('foreign'), { code: "sync_replication.sync_scope" });await assert.rejects(()=>f.client.history.restore(f.namespace,'asset',1,1,'operation'), { code: "sync_replication.sync_invalid" });
+ await assert.rejects(()=>f.client.history.purge(f.namespace,'asset',2,1,false), { code: "sync_replication.sync_invalid" });assert.deepEqual(f.calls,[]);
  f.setKeys({items:Array.from({length:21},()=>({key:'asset',currentRevision:1,versions:1,retainedAt:1})),more:true,next:'asset'});
- await assert.rejects(()=>f.client.history.keys(f.namespace));assert.deepEqual(f.counts(),{prepared:0,applied:0});
+ await assert.rejects(()=>f.client.history.keys(f.namespace), { code: "sync_replication.sync_invalid" });assert.deepEqual(f.counts(),{prepared:0,applied:0});
 });
 
 for(const mode of ['response','decoded-content'] as const)test('S-134 S-127 PCSYNC-16/26 malformed history JSON never includes private content in its diagnostic: '+mode,async t=>{

@@ -230,7 +230,7 @@ test("query filters evidence by domain; failure and cancellation never persist a
   assert.equal(kept.draft.body, "Something"); assert.equal(kept.draft.uncited, true);
   output = ""; await assert.rejects(f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id }), { code: "cognia.model_invalid" });
   const controller = new AbortController(); controller.abort();
-  await assert.rejects(f.service.invoke({ ...f.caller, signal: controller.signal }, actions.query, { question: "知识导入", domain_id: domain.id }));
+  await assert.rejects(f.service.invoke({ ...f.caller, signal: controller.signal }, actions.query, { question: "知识导入", domain_id: domain.id }), { name: "AbortError" });
   assert.equal((await f.read()).drafts.length, 2);
   const store = openCogniaStore(f.home, "a"); try { assert.equal(store.drafts().length, 2); } finally { store.close(); }
 });

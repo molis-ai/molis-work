@@ -200,7 +200,7 @@ test("RAC2866 RAC2870 real installed partition libraries persist and remain isol
   const { client, who } = { client: r.h.host.actionClient(r.projects[0]!.reference), who: { ...person(r.projects[0]!.project_id), permissions: [] as string[] } };
   // Found as the person who may write sees it; called by one who may not.
   const available = await operationsOf(client, { ...who, permissions: ALL }, ID), write = available.find(view => view.capability_id === ADD())!;
-  await assert.rejects(client.invoke(who, { capability_id: write.capability_id, provider_id: write.provider.provider_id }, { text: JSON.stringify({ op: "db.write", text: "caller lacks write" }) }));
+  await assert.rejects(client.invoke(who, { capability_id: write.capability_id, provider_id: write.provider.provider_id }, { text: JSON.stringify({ op: "db.write", text: "caller lacks write" }) }), { code: "actions.forbidden" });
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }]);
   const second = idFor("second"); await r.install(partitionBundle(publisher, { id: second }));
   assert.deepEqual(await r.query({ op: "db.read" }, second), [], "another package's library is its own");

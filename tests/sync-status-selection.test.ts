@@ -200,13 +200,13 @@ test('T6 merges interleaved journals with exact totals, stable cursors and parti
   const filtered = withConflictPartition('even',()=>page(first.nextConflict!));
   assert.ok(filtered.restarted);
   assert.deepEqual([filtered.decisionCount,filtered.waitingCount,filtered.conflicts[0].key],[51,50,'000']);
-  assert.throws(()=>withConflictPartition('foreign',()=>page()));
+  assert.throws(()=>withConflictPartition('foreign',()=>page()), { code: "actions.forbidden" });
   databases[1].prepare('UPDATE replica_conflicts SET waiting=0 WHERE key=?').run('200');
   assert.equal(page(first.nextConflict!).restarted,true);
   owners.delete('odd');
   assert.equal(page(first.nextConflict!).decisionCount,52);
   active=false;
-  assert.throws(()=>page());
+  assert.throws(()=>page(), { code: "ERR_ASSERTION" });
 });
 
 test('T6 a failed or aborted cycle closes all borrowed owner connections and rejects late uses', async () => {
@@ -221,7 +221,7 @@ test('T6 a failed or aborted cycle closes all borrowed owner connections and rej
     assert.equal(borrow('project',open).db,db);
     control.abort(); await Promise.resolve();
     assert.equal(db.isOpen,false);
-    assert.throws(()=>borrow('project',open));
+    assert.throws(()=>borrow('project',open), { message: "SYNC_CYCLE_CLOSED" });
     throw new Error('cycle failed');
   }), /cycle failed/);
   const separate = borrow('project',open);
@@ -277,5 +277,5 @@ test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a lo
   t.mock.timers.tick(1000);
   assert.deepEqual(heard,['sync','sync'],'quiet once the changes stop');
   active=false;
-  await assert.rejects(client.settingsStatus());
+  await assert.rejects(client.settingsStatus(), { code: "ERR_ASSERTION" });
 });

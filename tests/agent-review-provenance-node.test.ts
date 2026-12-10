@@ -131,7 +131,7 @@ for (const refuseProjection of [false, true]) test(`APR-07/12: real Node Git dec
   assert.deepEqual(history.get(request.review_id)?.reference, request.reference);
   assert.equal(receipt?.effect_settled, !refuseProjection); if (refuseProjection) assert.ok(receipt?.effect_error);
   assert.equal((await history.decisions(request.review_id)).approve.available, false);
-  await assert.rejects(history.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "another-person" }));
+  await assert.rejects(history.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "another-person" }), { code: "agent.review_already_decided" });
   assert.equal(executions, refuseProjection ? 0 : 1);
 });
 

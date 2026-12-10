@@ -226,7 +226,7 @@ test("RAC-399 S-75 a record whose UUID the Host's build later ships crashes befo
       assert.equal(runtime.get(installed.install_id).state, "crashed"); assert.equal(runtime.get(installed.install_id).last_error_code, "plugin.id_namespace_conflict");
       assert.deepEqual(calls, priorCalls); assert.deepEqual(registrations, priorRegistrations); assert.deepEqual(consents.consents(id), priorConsents);
       assert.deepEqual(service.discover(caller), [], "an existing live provider is withdrawn and a new one is never registered");
-      await assert.rejects(service.invoke(caller, { ...old.action, provider_id: id }, {}));
+      await assert.rejects(service.invoke(caller, { ...old.action, provider_id: id }, {}), { code: "actions.missing" });
       await assert.rejects(runtime.recover(installed.install_id), code("plugin.id_namespace_conflict"));
       assert.equal(runtime.get(installed.install_id).state, "crashed"); assert.equal(runtime.get(installed.install_id).last_error_code, "plugin.id_namespace_conflict");
       assert.deepEqual(calls, priorCalls); assert.deepEqual(registrations, priorRegistrations);

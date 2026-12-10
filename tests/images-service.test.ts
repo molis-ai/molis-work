@@ -181,7 +181,7 @@ test("W5-01-IMGPORT-03: project deletion cancels admission before any job or pro
   } });
   const { connection } = await f.connection(), input = { request_id: "admitting", connection_id: connection.id, prompt: "固定项目" };
   pause = true;
-  const pending = f.client().invoke(actions.start, input), refused = assert.rejects(pending);
+  const pending = f.client().invoke(actions.start, input), refused = assert.rejects(pending, { code: "actions.plugin_unavailable" });
   await entered.promise;
   assert.equal(await f.clearProject("project-a"), true);
   release.resolve(); await refused;

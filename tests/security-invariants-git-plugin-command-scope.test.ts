@@ -758,7 +758,7 @@ test("S-53 asking where Git keeps its configuration fails without a temporary di
   assert.equal(await client.available("git"), true);
   await rm(temp, { recursive: true });
   const before = (await readdir(v.root)).length;
-  await assert.rejects(() => client.run(v.diff));
+  await assert.rejects(() => client.run(v.diff), { code: "ENOENT" });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(unhandled, [], "no rejection left unhandled");
   assert.equal((await readdir(v.root)).length, before, "nothing made in its place");

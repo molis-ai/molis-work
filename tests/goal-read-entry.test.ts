@@ -59,7 +59,7 @@ test("management and MCP active Goal capabilities preserve rejection, canonical 
     const request ={ database_path: databasePath, project_id: projectId,
       payload: { ...input, project_id: "forged-board", idempotency_key: "active-mcp", legacy_note: "preserved" } };
     const beforeUnbound = await snapshot();
-    await assert.rejects(management.callTool("molis_work_v1_action_goals.active.set", request));
+    await assert.rejects(management.callTool("molis_work_v1_action_goals.active.set", request), { code: "mcp.tool_unknown" });
     assert.deepEqual(await snapshot(), beforeUnbound);
     await grantGoalsMcp(served, project);
     const active = { goal_id: input.goal_id, reason: input.reason, idempotency_key: "active-mcp" };
@@ -67,7 +67,7 @@ test("management and MCP active Goal capabilities preserve rejection, canonical 
     const afterMcp = await snapshot();
     assert.deepEqual(JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set", active)), { ...mcpSelected, replayed: true });
     assert.deepEqual(await snapshot(), afterMcp);
-    await assert.rejects(runtime.callTool("molis_work_v1_action_goals.active.set", { ...active, reason: "different reason" }));
+    await assert.rejects(runtime.callTool("molis_work_v1_action_goals.active.set", { ...active, reason: "different reason" }), { code: "goals.request.idempotency_key_reused" });
     // Undeclared fields are dropped before the handler (W1-b): what is left is the same request, so it replays rather than selecting anew.
     for (const extra of [{ legacy_note: "unregistered field" }, { project_id: "foreign" }]) {
       assert.deepEqual(JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set", { ...active, ...extra })), { ...mcpSelected, replayed: true });

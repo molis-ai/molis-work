@@ -62,7 +62,7 @@ test('S-136 PCSYNC-01/06/25 actual Host refuses malformed scope, inner tombstone
     await assert.rejects(() => b.prepare({ ...event, value }), { code: 'actions.input_invalid' });
     assert.throws(() => b.withReplica(replica => replica.receive({ ...event, value })), { code: 'actions.input_invalid' });
   }
-  for (const key of [`[ "${PERSONAL_SPACE_PROJECT_ID}","note"]`, `["${PERSONAL_SPACE_PROJECT_ID}","note",0]`, '["unknown-project","note"]']) await assert.rejects(() => b.prepare({ ...event, key }));
+  for (const [key, code] of [[`[ "${PERSONAL_SPACE_PROJECT_ID}","note"]`, 'actions.input_invalid'], [`["${PERSONAL_SPACE_PROJECT_ID}","note",0]`, 'actions.input_invalid'], ['["unknown-project","note"]', 'actions.plugin_unavailable']]) await assert.rejects(() => b.prepare({ ...event, key }), { code });
   assert.deepEqual(f.samples[1]!.read(), { notes: {} });
   const { platform, install: installation } = await partitionInstallation(f.owners[1]!, f.personal[1]!, f.samples[1]!.definition.manifest.plugin_uuid);
   await platform.runtime.stop(installation.install_id);

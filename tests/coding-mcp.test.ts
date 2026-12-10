@@ -27,10 +27,10 @@ test("MCP real stdio handshake, version selection, revocation and persisted conf
     await library.validate(owner,connected.tools);
     const source={server:saved.id,configuration_version:1};
     assert.equal((await library.validateSources(owner,[source]))[0]?.server_label,'Local MCP');
-    await assert.rejects(library.validateSources(other,[source]));
+    await assert.rejects(library.validateSources(other,[source]), {message:/找不到这个 MCP 配置/});
     // Decision 70 / SLIM-20: stale configuration_version & tool shape-version locks are retired; live connected server/tool checks remain.
     assert.equal((await library.validateSources(owner,[{...source,configuration_version:99}]))[0]?.configuration_version, 1);
-    await assert.rejects(library.validate(other,connected.tools));
+    await assert.rejects(library.validate(other,connected.tools), {message:/找不到这个 MCP 配置/});
     assert.equal((await library.validate(owner,[{...connected.tools[0]!,version:'old-shape'}]))[0]?.tool, connected.tools[0]!.tool);
     // Decision 70: single-user local MCP config save does not refuse on stale `expected_version`.
     const resaved = await library.save(owner,{...input,id:saved.id,expected_version:0});
@@ -95,13 +95,13 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     assert.ok(durable.auth_connection_id);
     assert.equal(withConnectorConnections(root,store=>store.resolveToken(durable.auth_connection_id!, 'mcp-bearer')),secret);
     const hanging=await library.save(owner,{...input,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:5000});
-    const connecting=library.control(owner,hanging.id,'connect');const failed=assert.rejects(connecting);
+    const connecting=library.control(owner,hanging.id,'connect');const failed=assert.rejects(connecting, {message:/"initialize" was cancelled/});
     while(initialized===0)await new Promise(resolve=>setTimeout(resolve,10));
     assert.equal((await library.list(owner)).find(item=>item.id===hanging.id)?.busy,'connect');
     await library.control(owner,hanging.id,'cancel');await failed;
     assert.notEqual((await library.list(owner)).find(item=>item.id===hanging.id)?.health,'connected');
     await library.save(owner,{...input,id:hanging.id,expected_version:1,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:1000});
-    await assert.rejects(library.control(owner,hanging.id,'connect'));
+    await assert.rejects(library.control(owner,hanging.id,'connect'), {message:/"initialize" was cancelled/});
     assert.notEqual((await library.list(owner)).find(item=>item.id===hanging.id)?.health,'connected');
   }finally{await host.close();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});}
 });

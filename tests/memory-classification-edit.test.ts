@@ -99,13 +99,13 @@ test("one change identity rejects changed targets, actions, class, text and dead
   const b = (await service.write(caller("b"), { scope: "project", text: "Original preference b" })).memory!;
   const request = { ...target(a.memory_id, a.version), expires_at: new Date(Date.now() + DAY).toISOString() };
   const result = await service.change(caller("fixed"), request);
-  for (const changed of [{ ...request, memory_id: b.memory_id }, { ...request, action: "disable" },
-    { ...request, classification: { scenes: ["assistant"], lifecycle: "long-term" } }, { ...request, text: "Another body" },
-    { ...request, expires_at: new Date(Date.now() + 2 * DAY).toISOString() }])
-    await assert.rejects(service.change(caller("fixed"), changed as MemoryChangeRequest));
+  for (const [changed, code] of [[{ ...request, memory_id: b.memory_id }, "memory.conflict"], [{ ...request, action: "disable" }, "memory.conflict"],
+    [{ ...request, classification: { scenes: ["assistant"], lifecycle: "long-term" } }, "MEMORY_NOT_ACCEPTED"], [{ ...request, text: "Another body" }, "MEMORY_NOT_ACCEPTED"],
+    [{ ...request, expires_at: new Date(Date.now() + 2 * DAY).toISOString() }, "MEMORY_NOT_ACCEPTED"]] as const)
+    await assert.rejects(service.change(caller("fixed"), changed as MemoryChangeRequest), { code });
   await f.close(); service = await f.open();
   assert.equal((await service.change(caller("fixed"), request)).memory!.version, result.memory!.version);
-  await assert.rejects(service.change(caller("fixed"), { ...request, classification: { scenes: ["assistant"], lifecycle: "long-term" } }));
+  await assert.rejects(service.change(caller("fixed"), { ...request, classification: { scenes: ["assistant"], lifecycle: "long-term" } }), { code: "MEMORY_NOT_ACCEPTED" });
   const entries = await f.raw().list("project", "project-a"); assert.equal(entries.find(item => item.memory_id === a.memory_id)!.version, result.memory!.version); assert.equal(entries.find(item => item.memory_id === b.memory_id)!.version, b.version);
   assert.equal(f.ledger().changesOf(a.memory_id).filter(change => change.kind === "edited").length, 1);
 });
@@ -165,7 +165,7 @@ test("SDK commit with ledger failure repairs once after expiry and restart but r
   const current = (await raw.list("project", "project-a")).find(item => item.memory_id === fresh.memory_id)!;
   const edited = await raw.update({ scope: "project", owner: "project-a", memory_id: current.memory_id, operation_id: "human-successor", expected_version: current.version, change: { text: "Later human edit", meta: current.meta } });
   await f.close(); service = await f.open();
-  await assert.rejects(service.change(caller("second"), second));
+  await assert.rejects(service.change(caller("second"), second), { code: "STORAGE_CONFLICT" });
   assert.equal((await f.raw().list("project", "project-a")).find(item => item.memory_id === fresh.memory_id)!.text, edited.text);
   assert.equal(f.ledger().changesOf(fresh.memory_id).filter(item => item.kind === "edited").length, 0);
 });
@@ -181,7 +181,7 @@ test("a human successor after an unrecorded SDK correction cannot be backfilled 
   await raw.update({ scope: "project", owner: "project-a", memory_id: saved.memory_id, operation_id: "human-successor", expected_version: entry.version,
     change: { text: "Later human content", meta: entry.meta } });
   await f.close(); service = await f.open();
-  await assert.rejects(service.change(caller("pending"), request));
+  await assert.rejects(service.change(caller("pending"), request), { code: "STORAGE_CONFLICT" });
   assert.equal((await f.raw().list("project", "project-a"))[0]!.text, "Later human content");
   assert.equal(f.ledger().changesOf(saved.memory_id).filter(item => item.kind === "edited").length, 0);
   assert.equal(f.ledger().revisions(saved.memory_id).length, 1);
@@ -206,17 +206,17 @@ test("stale versions, expired or Session targets, invalid classes, off and cance
   let now = START;
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(now) }); const service = await f.open();
   const saved = (await service.write(caller("seed"), { scope: "project", text: "Bounded correction", expires_at: new Date(START + DAY).toISOString() })).memory!;
-  for (const request of [{ ...target(saved.memory_id, saved.version), kind: undefined },
-    { ...target(saved.memory_id, saved.version), classification: { scenes: ["unknown"], lifecycle: "long-term" } },
-    { ...target(saved.memory_id, saved.version), classification: { scenes: ["coding"], lifecycle: "short-term" }, expires_at: null },
-    { ...target(saved.memory_id, saved.version), expires_at: new Date(START).toISOString() }]) await assert.rejects(service.change(caller(crypto.randomUUID()), request as MemoryChangeRequest));
-  const abort = new AbortController(); abort.abort(); await assert.rejects(service.change(caller("cancelled", { signal: abort.signal }), target(saved.memory_id, saved.version)));
+  for (const [request, code] of [[{ ...target(saved.memory_id, saved.version), kind: undefined }, "memory.invalid"],
+    [{ ...target(saved.memory_id, saved.version), classification: { scenes: ["unknown"], lifecycle: "long-term" } }, "MEMORY_SCOPE_DENIED"],
+    [{ ...target(saved.memory_id, saved.version), classification: { scenes: ["coding"], lifecycle: "short-term" }, expires_at: null }, "memory.invalid"],
+    [{ ...target(saved.memory_id, saved.version), expires_at: new Date(START).toISOString() }, "memory.invalid"]] as const) await assert.rejects(service.change(caller(crypto.randomUUID()), request as MemoryChangeRequest), { code });
+  const abort = new AbortController(); abort.abort(); await assert.rejects(service.change(caller("cancelled", { signal: abort.signal }), target(saved.memory_id, saved.version)), { name: "AbortError" });
   const results = await Promise.allSettled([service.change(caller("one"), target(saved.memory_id, saved.version)), service.change(caller("two"), target(saved.memory_id, saved.version, "fact"))]);
   assert.equal(results.filter(item => item.status === "fulfilled").length, 1);
   const current = (await f.raw().list("project", "project-a"))[0]!;
-  now += 2 * DAY; await assert.rejects(service.change(caller("expired"), target(current.memory_id, current.version)));
+  now += 2 * DAY; await assert.rejects(service.change(caller("expired"), target(current.memory_id, current.version)), { code: "memory.invalid" });
   assert.equal((await f.raw().list("project", "project-a"))[0]!.version, current.version);
-  service.savePrefs(caller("off"), "project", "off"); await assert.rejects(service.change(caller("off-change"), target(current.memory_id, current.version)));
+  service.savePrefs(caller("off"), "project", "off"); await assert.rejects(service.change(caller("off-change"), target(current.memory_id, current.version)), { code: "memory.off" });
   service.savePrefs(caller("on"), "project", "reviewed"); now = START;
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", workspace: "none", role_id: "coding", title: "Session classification boundary" });
@@ -246,9 +246,9 @@ test(`Session to ${lifecycle} repairs only the original canonical CAS after post
   assert.equal(canonical.version, saved.version + 1); assert.equal(canonical.meta.session_ref, undefined); assert.equal(canonical.meta.classification?.lifecycle, lifecycle);
   assert.equal(f.ledger().revisions(saved.memory_id).filter(one => one.version === canonical.version).length, 0);
   await f.close(); const reopened = await f.open();
-  await assert.rejects(reopened.change({ ...who, operation_id: "new-operation" }, request));
-  await assert.rejects(reopened.change({ ...who, memory_session: { ...who.memory_session!, session: { ...session, session_id: "other-session" } }, session_id: "other-session" }, request));
-  await assert.rejects(reopened.change(who, { ...request, text: "changed retry command" }));
+  await assert.rejects(reopened.change({ ...who, operation_id: "new-operation" }, request), { code: "memory.not_found" });
+  await assert.rejects(reopened.change({ ...who, memory_session: { ...who.memory_session!, session: { ...session, session_id: "other-session" } }, session_id: "other-session" }, request), { code: "memory.conflict" });
+  await assert.rejects(reopened.change(who, { ...request, text: "changed retry command" }), { code: "MEMORY_NOT_ACCEPTED" });
   const repaired = await reopened.change(who, request);
   assert.equal(repaired.memory!.memory_id, saved.memory_id); assert.equal(repaired.memory!.version, canonical.version); assert.equal(repaired.memory!.expires_at, saved.expires_at);
   assert.equal(repaired.memory!.text, saved.text); assert.equal(repaired.memory!.state, saved.state);

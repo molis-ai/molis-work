@@ -43,7 +43,7 @@ test("Goals actions keep the runtime author; the management caller and the first
   const bound = bindActionClient(actions, () => caller);
   try {
     const input = { title: "通过同一动作", goal_id: "ACTION-GOAL", outcome: "用户能看到结果", idempotency_key: "create-one", source_kind: "runtime" as const };
-    await assert.rejects(actions.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.create, input));
+    await assert.rejects(actions.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.create, input), { code: "actions.forbidden" });
     // W1-b: an actor written into the input is dropped before the handler, so the goal is the caller's own.
     const created = await bound.invoke(goalsActions.create, { ...input, actor_id: "forged" } as typeof input);
     assert.doesNotMatch(JSON.stringify(await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.listEvents(project.project_id, input.goal_id))), /forged/u);
@@ -58,7 +58,7 @@ test("Goals actions keep the runtime author; the management caller and the first
     const recorded = await bound.invoke(goalsActions.note, note);
     assert.equal(recorded.recorded, true);
     assert.deepEqual(await actions.invoke(caller, goalsActions.note, note), { ...recorded, replayed: true });
-    await assert.rejects(actions.invoke(caller, goalsActions.note, { ...note, body: "不同内容" }));
+    await assert.rejects(actions.invoke(caller, goalsActions.note, { ...note, body: "不同内容" }), { code: "goals.request.idempotency_key_reused" });
     // W1-b: another board written into the input is dropped: the call is the plain one and replays this board's note.
     assert.deepEqual(await actions.invoke(caller, goalsActions.note, { ...note, project_id: "other-board" } as never), { ...recorded, replayed: true });
     await assert.rejects(actions.invoke(managementCaller("other-board", note.idempotency_key), goalsActions.note, note), { code: "actions.scope_mismatch" });

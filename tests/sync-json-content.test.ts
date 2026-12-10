@@ -9,8 +9,8 @@ test('PCSYNC-11/13 public JSON content helper preserves exact business values an
  const encoded=codec.encode('asset',value);assert.ok(encoded.blobs.length>1);assert.ok(Buffer.byteLength(JSON.stringify(encoded.value))<4096);
  const read=async(ref:{digest:string;size:number})=>{const source=encoded.blobs.find(b=>b.digest===ref.digest&&b.size===ref.size);assert.ok(source);return source.bytes;};
  assert.deepEqual(await codec.decode('asset',encoded.value,read),value);
- await assert.rejects(()=>codec.decode('other',encoded.value,async()=>{assert.fail('foreign manifest must be rejected before reads');}));
- await assert.rejects(()=>codec.decode('asset',encoded.value,async()=>Buffer.from('bad')));
+ await assert.rejects(()=>codec.decode('other',encoded.value,async()=>{assert.fail('foreign manifest must be rejected before reads');}), { code: "plugin.sync_scope" });
+ await assert.rejects(()=>codec.decode('asset',encoded.value,async()=>Buffer.from('bad')), { code: "plugin.sync_invalid" });
 });
 test('PCSYNC-11/13 Issue and Pages owners project image bytes, not base64 strings, and restore exact fields',async()=>{
  const png=Buffer.alloc(600000,31),uri='data:image/png;base64,'+png.toString('base64');

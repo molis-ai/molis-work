@@ -291,7 +291,7 @@ test("SSC-12: “最近用过” keeps only what the caller can read now, says n
     assert.deepEqual(recent.page({ kind: "plugin", id: "goals" }).items, [fileRef(2), fileRef(1)]);
     // The person's list is their own; one recorded under a revoked call is not kept.
     refuse = true;
-    await assert.rejects(handler(materialRecentActions.record.capability_id).handle(call("user"), { refs: [fileRef(3)] }) as Promise<unknown>);
+    await assert.rejects(handler(materialRecentActions.record.capability_id).handle(call("user"), { refs: [fileRef(3)] }) as Promise<unknown>, { code: "actions.forbidden" });
     assert.deepEqual(recent.page({ kind: "user", id: "local-person" }).items, []);
     refuse = false;
     recent.record({ kind: "plugin", id: "goals" }, [page, deleted], "2026-11-08T00:01:00.000Z");

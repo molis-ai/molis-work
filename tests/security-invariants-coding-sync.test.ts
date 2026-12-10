@@ -135,7 +135,7 @@ test('S-116 PCSYNC-01/14 malformed Coding owner content cannot create a project,
   const client=(await createPersonalSync(home,f.space,lease,withMolisWorkProjectCatalog,check))!;
   try{await client.run();assert.notEqual(client.status().error,null);assert.deepEqual(await client.withCatalog({homeDirectory:home},catalog=>catalog.listProjects()),[]);}finally{client.close();}
  }
- assert.throws(()=>validateProjectContentReplication(event.value,[f.definition],{...f.contexts[0]!,spaceId:'foreign'}));
+ assert.throws(()=>validateProjectContentReplication(event.value,[f.definition],{...f.contexts[0]!,spaceId:'foreign'}), { code: "storage.sync_sections_invalid" });
 });
 
 test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water marks together',async t=>{

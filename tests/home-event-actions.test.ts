@@ -52,7 +52,7 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     const stopAlias = service.registerProvider({ provider: { provider_id: "another-plugin", title: "Second query", kind: "plugin", project_id: caller.project_id! }, definitions: [alias], handlers: [{ ...alias, handle: () => ({ source: { surface: "notes", title: "第二视图", icon: "note" }, events: [original] }) }] });
     assert.equal(new Set((await read()).events.map(event => event.id)).size, 2, "same event ID in distinct providers cannot overwrite a row"); stopAlias();
     const denied = await read({ ...caller, permissions: ["home:read"] }); assert.equal(denied.events.length, 0); assert.equal(denied.issues.length, 0, "ungranted providers stay outside the visible directory");
-    await assert.rejects(service.invoke({ ...caller, project_id: "foreign" }, homeEventActions.events, window));
+    await assert.rejects(service.invoke({ ...caller, project_id: "foreign" }, homeEventActions.events, window), { code: "actions.missing" });
     for (const bad of [{ ...window, to: window.from }, { ...window, now: window.to }]) await assert.rejects(service.invoke(caller, homeEventActions.events, bad), { code: "actions.input_invalid" });
     const ports = createActionMcpPorts({ service, context: () => ({ ...caller, audience: "mcp" }), serverInfo: { name: "events", version: "1" } });
     const reply = await handleMcpMessage({ id: 1, method: "tools/call", params: { name: actionMcpToolName(homeEventActions.events), arguments: window } }, ports);
@@ -64,7 +64,7 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     const revokeAtReturn: ActionCallContext = { ...caller, validate_authority: reference => {
       if (reference.provider_id === install.plugin_id) repository.save({ ...runtime.get(install.install_id), grants: [] });
     } };
-    await assert.rejects(service.invoke(revokeAtReturn, homeEventActions.openEvent, request));
+    await assert.rejects(service.invoke(revokeAtReturn, homeEventActions.openEvent, request), { code: "actions.plugin_permission" });
     repository.save({ ...runtime.get(install.install_id), grants: ["notes:read"] });
     await runtime.stop(install.install_id); assert.equal((await read()).events.length, 0);
     await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_source_changed" });

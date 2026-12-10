@@ -26,7 +26,7 @@ test('RAC2871 RAC2877 a signed launcher returns a persistent job, its run may fi
 
 test('RAC2871 RAC2872 RAC2876 a quick query stays responsive during a run, the launcher refuses before pending without a permission its run needs, and restart reports only confirmed business state', sandboxTimeout,async t=>{
   const r=await backgroundRig(t);await r.install(signedBackgroundPackage());
-  await assert.rejects(r.launch('no-caller','fast',r.caller({permissions:BACKGROUND_PERMISSIONS.filter(permission=>permission!=='owner-files:write')})));
+  await assert.rejects(r.launch('no-caller','fast',r.caller({permissions:BACKGROUND_PERMISSIONS.filter(permission=>permission!=='owner-files:write')})), { code: "actions.forbidden" });
   assert.deepEqual(r.read('SELECT * FROM jobs'),[]);
   const run=await r.launch('waiting','hold') as Job;
   await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='waiting'")[0]?.state==='running');
@@ -57,7 +57,7 @@ test('RAC2873 an installed query cannot start a background run', sandboxTimeout,
 test('RAC2872 RAC2874 repeated enable keeps Runtime grant admission, and regrant restores the same signed package', sandboxTimeout,async t=>{
   const r=await backgroundRig(t);await r.install(signedBackgroundPackage());await r.set('owner-files:write',false);
   // A project's enable applies to a stopped installation only: a second one is refused and leaves the running one as it was.
-  await r.control('disable');await r.control('enable');await assert.rejects(r.control('enable'));await assert.rejects(r.launch('grant-denied'));
+  await r.control('disable');await r.control('enable');await assert.rejects(r.control('enable'), { code: "plugin.state_invalid" });await assert.rejects(r.launch('grant-denied'), { code: "actions.plugin_permission" });
   assert.deepEqual(r.read('SELECT * FROM jobs'),[],'the grant refusal precedes pending even after a repeated enable');
   await r.set('owner-files:write',true);await r.launch('regranted');await r.until(async()=> (await r.status('regranted')).state==='done');
 });

@@ -157,7 +157,7 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     assert.equal((await host.actionClient(a.reference).invoke(user("a"), issuesActions.list, {}) as { items: Issue[] }).items.length, 1);
     const running = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
     running.platform.supervisor.revoke(ISSUES_PLUGIN_ID); await running.platform.runtime.stop(running.install.install_id);
-    await assert.rejects(host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input));
+    await assert.rejects(host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input), { code: "actions.missing" });
     await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     await host.actionClient(a.reference).discover(user("a"));
     const platform = await host.withProject(a.reference, runtime => runningPluginPlatform(runtime.store, "a", ISSUES_PLUGIN_ID));
@@ -180,7 +180,7 @@ test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or kee
     assert.equal(contribution?.kind, "app");
     const oldRoute = contribution?.kind === "app" ? contribution.routes?.find(route => route.route_id === "issues.create") : undefined;
     const pending = host.actionClient(a.reference).invoke({ ...user("a"), validate_authority: async () => { entered.resolve(); await release.promise; } }, issuesActions.create, input);
-    const refusal = assert.rejects(pending);
+    const refusal = assert.rejects(pending, { code: "actions.provider_changed" });
     await entered.promise;
     // The person stops Issues and switches issues:write off in the permission service (perm-11b).
     await platform.runtime.stop(install.install_id);
@@ -248,7 +248,7 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   assert.equal(((await (await request(`${base}/read?id=${saved.id}`)).json()) as Issue).title, "过期页面");
   await mcp.invoke(caller, issuesActions.delete, { id: mcpIssue.id, expected_version: 1 });
   await served.revoke(clientId, project.project_id, [{ capability_id: issuesActions.create.capability_id }]);
-  await assert.rejects(mcp.invoke(caller, issuesActions.create, input));
+  await assert.rejects(mcp.invoke(caller, issuesActions.create, input), { code: "mcp.action_revoked" });
   const remaining = await request(`${base}/list`);
   assert.equal((await remaining.json()).items.length, 1);
 });

@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduledOperationView } from './operation-management.js';
-import type { ScheduledOperationOccurrence } from './operations.js';
+import type { ScheduledOperationNote, ScheduledOperationOccurrence } from './operations.js';
 import type { ScheduleUiPrimitives } from './ui.js';
 
 const ringStates = { enabled: 'ready', paused: 'paused', needs_review: 'verify', completed: 'done' };
@@ -24,6 +24,20 @@ const occurrenceWords = (state: ScheduledOperationOccurrence["state"]): string =
     case "skipped": return uiText.text("schedule.occurrence.skipped");
   }
 };
+/** What a stored note says in the reader's language; each code's words are chosen here, and an operation's own answer is shown as it came. */
+export const operationNoteText = (note: ScheduledOperationNote | null | undefined): string => {
+  if (!note) return "";
+  switch (note.code) {
+    case "result": return note.result ?? "";
+    case "interrupted": return uiText.text("schedule.operation.note.interrupted");
+    case "result_unknown": return uiText.text("schedule.operation.note.result-unknown", { result: note.result ?? "" });
+    case "unknown_remaining": return uiText.text("schedule.operation.note.unknown-remaining");
+    case "skipped_done": return uiText.text("schedule.operation.note.skipped-done");
+    case "missed_skipped": return uiText.text("schedule.operation.note.missed-skipped");
+    case "retry_chosen": return uiText.text("schedule.operation.note.retry-chosen");
+    case "skip_chosen": return uiText.text("schedule.operation.note.skip-chosen");
+  }
+};
 export function renderOperationRow(run: ScheduledOperationView, p: ScheduleUiPrimitives): string {
   return `<article class="inbox-stage-item mw-stage-item"><button class="mw-stage-entry directory-list-row" type="button" role="option" aria-selected="false" tabindex="-1" data-schedule-row data-schedule-kind="job" data-schedule-job-id="operation:${p.escape(run.id)}">
     <span class="mw-stage-leading"><strong>${p.escape(run.pluginTitle)} · ${p.escape(run.operationTitle)}</strong></span>
@@ -42,7 +56,7 @@ export function renderOperationDetail(run: ScheduledOperationView, p: ScheduleUi
   return `<article class="mw-detail mw-reference-detail" data-schedule-detail="operation:${p.escape(run.id)}" hidden>
     <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText('schedule.action.back')}">${p.icon('chevron-right')}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${p.escape(run.pluginTitle)}</span><span class="mw-status mw-status--${review ? 'attention' : 'quiet'}" data-mw-state="${ringStates[run.state]}">${stateWords(run.state)}</span></div></header>
     <header class="mw-detail-header"><h1>${p.escape(run.operationTitle)}</h1></header>
-    <div class="mw-reference-body"><p>${p.escape(run.detail ?? '')}</p><p data-schedule-operation-target>${target ? p.escape(`${target.title} · ${target.publisher}`) : uiText('schedule.job.install-first')}</p>
+    <div class="mw-reference-body"><p>${p.escape(operationNoteText(run.detail))}</p><p data-schedule-operation-target>${target ? p.escape(`${target.title} · ${target.publisher}`) : uiText('schedule.job.install-first')}</p>
       ${target && !canRecover && review ? `<p>${uiText('schedule.operation.gone')}</p>` : ''}
       <dl class="mw-detail-context"><div><dt>${uiText('schedule.operation.function')}</dt><dd>${p.escape(run.operationId)}</dd></div><div><dt>${uiText('schedule.job.repeat')}</dt><dd>${run.repeat === 'none' ? uiText('schedule.label.once') : run.repeat === 'daily' ? uiText('schedule.operation.daily') : uiText('schedule.operation.weekly')}</dd></div></dl>
       <p>${uiText('schedule.operation.input')}</p><pre data-schedule-operation-input>${p.escape(JSON.stringify(run.input, null, 2))}</pre>
@@ -52,8 +66,8 @@ export function renderOperationDetail(run: ScheduledOperationView, p: ScheduleUi
   </article>`;
 }
 function renderOccurrence(item: ScheduledOperationOccurrence, p: ScheduleUiPrimitives): string {
-  return `<article class="schedule-turn"><header><strong data-mw-state="${occurrenceStates[item.state]}">${occurrenceWords(item.state)}</strong><time>${p.escape(p.formatDate(item.dueAt))}</time></header><p>${p.escape(item.detail ?? '')}</p>
-    ${(item.decisions ?? []).map(decision => `<p>${p.escape(p.formatDate(decision.at))} · ${decision.decision === 'retry' ? uiText('schedule.operation.retry-confirmed') : uiText('schedule.operation.skip-confirmed')} · ${p.escape(decision.previousDetail ?? '')}</p>`).join('')}</article>`;
+  return `<article class="schedule-turn"><header><strong data-mw-state="${occurrenceStates[item.state]}">${occurrenceWords(item.state)}</strong><time>${p.escape(p.formatDate(item.dueAt))}</time></header><p>${p.escape(operationNoteText(item.detail))}</p>
+    ${(item.decisions ?? []).map(decision => `<p>${p.escape(p.formatDate(decision.at))} · ${decision.decision === 'retry' ? uiText('schedule.operation.retry-confirmed') : uiText('schedule.operation.skip-confirmed')} · ${p.escape(operationNoteText(decision.previousDetail))}</p>`).join('')}</article>`;
 }
 export function renderOperationRecoveryDialog(p: ScheduleUiPrimitives): string {
   return `<dialog class="mw-dialog mw-dialog--form" data-schedule-operation-dialog aria-labelledby="schedule-operation-title"><form class="mw-form mw-dialog__shell" data-schedule-operation-form>

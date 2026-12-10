@@ -38,7 +38,7 @@ interface FormReply {
   readonly event_id?: string;
   readonly details?: { readonly field_id?: string };
   readonly completion_applied?: boolean;
-  readonly unmet_reasons?: readonly { readonly message: string }[];
+  readonly unmet_reasons?: readonly UnmetReason[];
   readonly result?: FormReply;
   readonly record?: { readonly decision_id?: string };
 }
@@ -386,7 +386,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     form.dataset.writeReceipt = body.event_id || "recorded";
     const refused = kind === "closure" && body.completion_applied === false && Boolean(body.unmet_reasons?.length);
     if (refused) {
-      reading.hold = escapeHtml(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect")) + "<ul>" + (body.unmet_reasons || []).map((item) => "<li>" + escapeHtml(item.message) + "</li>").join("") + "</ul>";
+      reading.hold = escapeHtml(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect")) + "<ul>" + (body.unmet_reasons || []).map((item) => "<li>" + escapeHtml(unmetReasonWords(item)) + "</li>").join("") + "</ul>";
       if (status) {
         status.hidden = false;
         status.innerHTML = reading.hold;
@@ -737,4 +737,27 @@ export function eventDocumentClient(host: EventDocumentHost) {
       else if (reading.item) void locateHistory(reading.item);
     },
   };
+}
+
+/** Why a completion did not take effect, as the closure answered it: a code and the author words it quotes (plugins-10). */
+interface UnmetReason { readonly code: string; readonly words?: string; readonly missing?: readonly string[] }
+
+/** The reason in the reader's language; each code's sentence is chosen here, as the Goal page's server words do (`event-title.ts`). */
+function unmetReasonWords(reason: UnmetReason): string {
+  const words = reason.words ?? "";
+  switch (reason.code) {
+    case "goals.event_closure.missing_agreement":
+      return globalThis.t.text("goals.unmet.missing-agreement", { parts: (reason.missing ?? []).map((part) => part === "outcome"
+        ? globalThis.t.text("goals.unmet.part.outcome") : globalThis.t.text("goals.unmet.part.requirement")).join(globalThis.t.text("common.list.separator")) });
+    case "goals.event_closure.missing_result": return globalThis.t.text("goals.unmet.missing-result");
+    case "goals.event_closure.requirement_rejected": return globalThis.t.text("goals.unmet.requirement-rejected", { statement: words });
+    case "goals.event_closure.human_decision_required": return globalThis.t.text("goals.unmet.human-decision-required", { statement: words });
+    case "goals.event_closure.requirement_unsupported": return globalThis.t.text("goals.unmet.requirement-unsupported", { statement: words });
+    case "goals.event_closure.blocking_concern": return globalThis.t.text("goals.unmet.blocking-concern", { title: words });
+    case "goals.event_closure.open_dependency": return globalThis.t.text("goals.unmet.open-dependency", { title: words });
+    case "goals.event_closure.human_approval_required": return globalThis.t.text("goals.unmet.human-approval-required");
+    case "goals.event_closure.pending_decision": return globalThis.t.text("goals.unmet.pending-decision", { question: words });
+    case "goals.event_closure.denied_action": return globalThis.t.text("goals.unmet.denied-action");
+    default: return globalThis.t.text("goals.unmet.other");
+  }
 }

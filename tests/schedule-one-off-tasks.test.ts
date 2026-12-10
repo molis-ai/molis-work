@@ -11,7 +11,9 @@ import {
   getScheduleConversationTask,
   handleScheduleTaskWakeup,
   rescheduleEnabledConversationTasks,
+  SCHEDULE_READER_ROLE,
   scheduleActions,
+  scheduledTaskRunner,
 } from "@molis-ai/molis-work-plugin-schedule";
 import { directScheduleActions } from "./schedule-direct-actions.js";
 import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
@@ -214,8 +216,25 @@ test("RISK-07 tasks.list with a subject lists only that object's tasks, whole; w
   } finally { h.db.close(); }
 });
 
-test("RISK-07 the round's words name the object", () => {
-  const prompt = composeScheduledTaskPrompt({ title: "复查", instructions: "看", history: [], subject });
-  assert.match(prompt, /任务关心的对象：risk risk_1/);
-  assert.doesNotMatch(composeScheduledTaskPrompt({ title: "每天", instructions: "看", history: [] }), /任务关心的对象/);
+test("RISK-07 the reader's round carries the task's object; a task without one carries none", async () => {
+  const asked: Array<{ role_id: string; title: string; task: string }> = [];
+  const agents = { run: async (request: { role_id: string; title: string; task: string }) => { asked.push(request); return { text: "IMPORTANT: no\n没有变化。" }; } };
+  const runner = scheduledTaskRunner(agents as never);
+  const h = harness(input => runner.run(input as never));
+  try {
+    const about = await h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", repeat: "none", at: inAnHour(), subject });
+    h.clock.now = new Date(Date.parse(about.task.run_at!) + 60_000);
+    await h.schedule.tick();
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0]!.role_id, SCHEDULE_READER_ROLE);
+    assert.equal(asked[0]!.title, "复查");
+    for (const value of [subject.kind, subject.id]) assert.ok(asked[0]!.task.includes(value), `the round is told the object's ${value}`);
+  } finally { h.db.close(); }
+
+  // Looks alike but is about nothing: the same task with no object tells the round no object.
+  const other = { kind: "risk", id: "risk_unrelated_9" };
+  const plain = composeScheduledTaskPrompt({ title: "复查", instructions: "看", history: [] });
+  const named = composeScheduledTaskPrompt({ title: "复查", instructions: "看", history: [], subject: other });
+  assert.equal(plain.includes(other.id), false);
+  assert.ok(named.includes(other.id));
 });

@@ -1500,7 +1500,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     `).get(itemId) as { count: number };
     assert.deepEqual(item, { disposition: "promoted", read_at: null });
     assert.equal(createLocalFeedApplication(store.db, undefined, fixture.project.project_id).findLinkedGoalItem(fixture.project.project_id, goalId, itemId)?.linked_goal_id, goalId);
-    assert.equal(goal.title, "需要处理的 Inbox Message");
+    assert.equal(goal.title, "处理 Feed Item：需要处理的 Inbox Message");
     assert.equal(bindings.length, 1);
     assert.equal(materialCount.count, 1);
   } finally {

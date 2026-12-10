@@ -3913,6 +3913,7 @@
     "workbench.mcp-access.switch-off": "先打开这个空间的开关",
     "workbench.mcp-access.choose-space": "外部客户端在空间里使用，请先选一个空间",
     "workbench.mcp-access.project-gone": "所选项目已不存在。",
+    "workbench.mcp-access.host-agent-client": "内置 Agent（Prologue）",
     "workbench.model-provider-list.base-url-must-be-full-address": "Base URL 必须是完整地址",
     "workbench.model-provider-list.base-url-must-use-https-http-machine-no": "Base URL 必须使用 HTTPS 或本机 HTTP，不能包含密码、查询参数或片段",
     "workbench.model-provider-list.choose-saved-connection-enter-new-api-key-not": "请只选择已有连接，或填写新的 API Key",

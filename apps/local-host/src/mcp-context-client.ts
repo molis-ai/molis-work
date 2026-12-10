@@ -14,7 +14,7 @@ export async function forwardMcpContext(options: {
   checkCurrent(): void; updateCache(update: ContextCacheUpdate): void;
 }): Promise<string | null> {
   const home = options.host.homeDirectory;
-  if (!home) throw new ActionError("actions.home_required", "上下文转发需要明确的 Runtime Home");
+  if (!home) throw new ActionError("actions.home_required", "Forwarding context needs an explicit Runtime Home");
   const origin = residentHostOrigin(options.url), homeId = actionGatewayHomeId(home);
   const metadata = runtimeHostMetadata(options.host), protocol = structuredClone(options.context);
   const tool = options.tool ? structuredClone(options.tool) : undefined;
@@ -25,24 +25,24 @@ export async function forwardMcpContext(options: {
       signal: options.signal, retryHint: "请重新解析当前连接并核对原请求结果，不会自动重发",
       body: { ...body, home_id: homeId } });
     options.checkCurrent(); options.signal.throwIfAborted();
-    if (!answer) throw new ActionError("actions.service_unavailable", "对应 Home 的常驻服务尚未连接");
+    if (!answer) throw new ActionError("actions.service_unavailable", "The resident service for this Home is not connected yet");
     return answer;
   };
   const description = await request({ operation: "context.describe" });
   if (!description.ok) throw actionErrorFromResponse(description.status, description.body);
   const instance = description.body.instance_id;
-  if (typeof instance !== "string" || !instance) throw new ActionError("actions.transport_invalid", "常驻上下文服务响应无效");
+  if (typeof instance !== "string" || !instance) throw new ActionError("actions.transport_invalid", "Invalid response from the resident context service");
   const answer = await request({ operation: `context.${options.operation}`, instance_id: instance, metadata, protocol,
     call_id: callId, ...(tool ? { tool } : {}) });
   if (answer.body.instance_id !== instance) {
     if (!answer.ok && answer.body.instance_id === undefined) throw actionErrorFromResponse(answer.status, answer.body);
-    throw new ActionError("actions.host_replaced", "常驻服务已更换；请重新解析，不会重发原请求");
+    throw new ActionError("actions.host_replaced", "The resident service was replaced; resolve again. The original request is not resent");
   }
   if (answer.body.call_id === callId && currentCallId() === callId) markCallRecorded();
   if (answer.body.cache !== undefined) options.updateCache(readCache(answer.body.cache));
   if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);
   const result = answer.body.result;
-  if (!(typeof result === "string" || result === null)) throw new ActionError("actions.transport_invalid", "常驻上下文结果无效");
+  if (!(typeof result === "string" || result === null)) throw new ActionError("actions.transport_invalid", "Invalid resident context result");
   return result;
 }
 
@@ -57,5 +57,5 @@ function readCache(value: unknown): ContextCacheUpdate {
       return { kind: "accept", connection: { projectId: connection.projectId, databasePath: connection.databasePath, webBaseUrl: connection.webBaseUrl } };
     }
   }
-  throw new ActionError("actions.transport_invalid", "常驻上下文连接状态无效");
+  throw new ActionError("actions.transport_invalid", "Invalid resident context connection state");
 }

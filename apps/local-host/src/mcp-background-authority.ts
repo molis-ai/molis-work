@@ -24,7 +24,7 @@ export function mcpBackgroundAuthority(
     const pinned: readonly ActionReference[] = references.map(ref => Object.freeze({ ...ref }));
     const required = Object.freeze([...new Set(additionalPermissions)]);
     if (!required.every(permission => caller.permissions.includes(permission))) {
-      throw mcpGrantErrors.permission_revoked("不能保留当前未授权的权限");
+      throw mcpGrantErrors.permission_revoked("Cannot keep a permission that is not granted now");
     }
     const controller = new AbortController();
     const initialService = permissions();
@@ -51,33 +51,33 @@ export function mcpBackgroundAuthority(
     const checkPermissions = (views: readonly ActionGrantRow[]) => {
       const permitted = resolveMcpActionContext(retained, views, permissions(), activeFence).permissions;
       if (!required.every(permission => permitted.includes(permission))) {
-        throw mcpGrantErrors.permission_revoked("后台任务所需的原授权已撤销");
+        throw mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked");
       }
     };
 
     const matchesRevocation = (event: PermissionRevokedEvent): Error | undefined => {
       if (event.capability === capability.spaceCross) {
-        return mcpGrantErrors.permission_revoked("跨空间授权已撤销");
+        return mcpGrantErrors.permission_revoked("The cross-space grant was revoked");
       }
       if (event.capability.startsWith("space:use:")) {
         const target = event.capability.slice("space:use:".length);
         if (target === "all" || !caller.project_id || target === caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID) {
-          return mcpGrantErrors.permission_revoked("目标空间的授权已撤销");
+          return mcpGrantErrors.permission_revoked("The grant for the target space was revoked");
         }
       }
       if (event.subjectKey !== clientSubject) return undefined;
       if (event.capability === capability.clientUse && (event.scopeKey === "home" || event.scopeKey === projectScope)) {
-        return mcpGrantErrors.permission_revoked("此客户端的接入开关已关闭");
+        return mcpGrantErrors.permission_revoked("This client's access switch is off");
       }
       if (event.capability.startsWith("action:")) {
         const capId = event.capability.slice("action:".length);
         if (pinned.some(reference => reference.capability_id === capId)) {
-          return mcpGrantErrors.action_revoked("后台任务所需的原动作授权已撤销");
+          return mcpGrantErrors.action_revoked("The action grant this background task relies on was revoked");
         }
         if (required.length > 0 && currentCatalog.some(view => view.capability_id === capId && view.action.permissions.some(p => required.includes(p)))) {
           const permitted = resolveMcpActionContext(retained, currentCatalog, permissions(), activeFence).permissions;
           if (!required.every(permission => permitted.includes(permission))) {
-            return mcpGrantErrors.permission_revoked("后台任务所需的原授权已撤销");
+            return mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked");
           }
         }
       }
@@ -91,7 +91,7 @@ export function mcpBackgroundAuthority(
 
     const check = () => {
       if (controller.signal.aborted) {
-        throw revokedError ?? (controller.signal.reason instanceof Error ? controller.signal.reason : mcpGrantErrors.permission_revoked("后台任务所需的原授权已撤销"));
+        throw revokedError ?? (controller.signal.reason instanceof Error ? controller.signal.reason : mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked"));
       }
       requireSynchronous(assertHost());
       checkPermissions(currentCatalog);

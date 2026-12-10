@@ -4241,6 +4241,7 @@
     "workbench.mcp-access.switch-off": "Turn on the switch for this space first",
     "workbench.mcp-access.choose-space": "Outside clients work inside a space. Choose a space first.",
     "workbench.mcp-access.project-gone": "The selected project no longer exists.",
+    "workbench.mcp-access.host-agent-client": "Built-in Agent (Prologue)",
     "workbench.model-provider-list.base-url-must-be-full-address": "The Base URL must be a full address.",
     "workbench.model-provider-list.base-url-must-use-https-http-machine-no": "The Base URL must use HTTPS, or HTTP on this machine, with no password, query or fragment.",
     "workbench.model-provider-list.choose-saved-connection-enter-new-api-key-not": "Choose a saved connection, or enter a new API key, not both.",

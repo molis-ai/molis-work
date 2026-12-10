@@ -3773,6 +3773,7 @@
     "workbench.mcp-access.switch-off": "先にこのスペースのスイッチをオンにしてください",
     "workbench.mcp-access.choose-space": "外部クライアントはスペースの中で使います。先にスペースを選んでください。",
     "workbench.mcp-access.project-gone": "選択したプロジェクトはもう存在しません。",
+    "workbench.mcp-access.host-agent-client": "組み込みエージェント（Prologue）",
     "workbench.model-provider-list.base-url-must-be-full-address": "Base URLには完全なアドレスを入力してください。",
     "workbench.model-provider-list.base-url-must-use-https-http-machine-no": "Base URLにはHTTPS、またはこの端末上のHTTPのみ指定でき、パスワード・クエリ・フラグメントは含められません。",
     "workbench.model-provider-list.choose-saved-connection-enter-new-api-key-not": "保存済みの接続を選ぶか、新しいAPIキーを入力してください（両方は指定できません）。",

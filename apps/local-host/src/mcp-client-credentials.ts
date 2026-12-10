@@ -10,7 +10,7 @@ const CREDENTIAL_VERSION = 1;
 const PROOF_TTL_MS = 60_000;
 interface ClientCredential { schema_version: number; home_id: string; client_id: string; key_id: string; secret: string }
 interface ClientProof { client_id: string; key_id: string; home_id: string; instance_id: string | null; expires_at: number }
-const refused = () => new ActionError("actions.forbidden", "客户端连接凭据无效或已撤销，请重新接入 Runtime");
+const refused = () => new ActionError("actions.forbidden", "The client connection credential is invalid or revoked; reconnect the Runtime");
 
 function validClient(clientId: string): boolean {
   return typeof clientId === "string" && clientId.length > 0 && clientId.length <= 200 && clientId === clientId.trim()
@@ -83,7 +83,7 @@ export function changeMcpClientCredential(home: string, clientId: string, action
 /** A short-lived transport proof. Its key stays in the registration file, never in a Runtime's config or HTTP body. */
 export function createMcpClientProof(credentialHome: string, clientId: string, targetHome: string, instanceId: string | null): string {
   const credential = readCredential(credentialHome, clientId);
-  if (!credential) throw new ActionError("actions.connection_required", "此 Runtime 缺少独立连接凭据，请在设置中重新接入");
+  if (!credential) throw new ActionError("actions.connection_required", "This Runtime has no connection credential of its own; reconnect it in Settings");
   const claims: ClientProof = { client_id: clientId, key_id: credential.key_id, home_id: actionGatewayHomeId(targetHome), instance_id: instanceId, expires_at: Date.now() + PROOF_TTL_MS };
   const encoded = Buffer.from(JSON.stringify(claims)).toString("base64url");
   return `mcp1.${encoded}.${createHmac("sha256", Buffer.from(credential.secret, "hex")).update(encoded).digest("hex")}`;
@@ -105,7 +105,7 @@ export function authenticateMcpClientProof(credentialHome: string, targetHome: s
   const expected = createHmac("sha256", Buffer.from(credential.secret, "hex")).update(match[1]!).digest();
   if (!timingSafeEqual(expected, Buffer.from(match[2]!, "hex"))) throw refused();
   if (invoking && claims.instance_id !== instanceId || claims.instance_id !== null && claims.instance_id !== instanceId)
-    throw new ActionError("actions.host_replaced", "系统服务已重启，请重新发现能力");
+    throw new ActionError("actions.host_replaced", "The system service restarted; discover capabilities again");
   return { clientId: credential.client_id, assertCurrent() {
     const current = readCredential(credentialHome, credential.client_id);
     if (!current || current.key_id !== credential.key_id || current.secret !== credential.secret) throw refused();

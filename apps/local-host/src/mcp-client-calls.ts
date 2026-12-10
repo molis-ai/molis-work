@@ -107,7 +107,7 @@ export function assertMcpActionAuthority(caller: ActionCallContext, catalog: rea
   const allowed = resolveMcpActionContext(caller, catalog, service, fence).allowed_actions ?? [];
   if (!allowed.some(item => item.capability_id === reference.capability_id
     && (!reference.provider_id || item.provider_id === reference.provider_id))) {
-    throw mcpGrantErrors.action_revoked("这个客户端现在不能用这项能力：请在设置 › 对外接入里打开它在本空间的开关，或允许这项能力");
+    throw mcpGrantErrors.action_revoked("This client cannot use this capability now: in Settings › External access, turn on its switch for this space or allow this capability");
   }
 }
 

@@ -173,7 +173,7 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
   }).join("");
   const fold = more > 0 ? { key: "more", label: home("since-more", more) } : view.showAll && rows.length > opening ? { key: "less", label: home("show-less") } : null;
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
-    + recent.issues.map(issue => `<p class="mw-first-page__quiet">${e(issue)}</p>`).join("");
+    + recent.issues.map(issue => `<p class="mw-first-page__quiet">${e(issue.message)}</p>`).join("");
   return renderFirstPageSection({ title: home(since ? "since" : "recent"), note: since ? homeAt("since-after", view.since!) : undefined,
     attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || `<p class="mw-first-page__quiet">${e(home("recent-empty"))}</p>`}</div>` + quiet });
 }

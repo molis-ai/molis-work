@@ -8,7 +8,8 @@
 - Coding 使用真实 SDK 持久轮次的 run_id/ended_at；两轮真实执行（本地模型替身）、改名、挂目标、再次开轮、SDK 重启及窗口过滤已验证。原事项线会话摘要保留。
 - `agent.runs.finished` 只读已启动运行时，沿原 actor/project/plugin/install 归属检查；真实 Host 冷态调用启动计数为零。记忆冷态同样不启动运行时，启动后仍按当前空间和可读权限产生事件。
 - 无最近声明的受控慢源没有被首页调用，完整事项读取仍调用它；实际 HTTP 首页的其他展示分片正常返回，SCS-07/08 冷态断言保留。
-- 隔离测试浏览器在 1440 与 390 宽度展示真实结束轮次，没有横向溢出，并通过 Host 重读打开原 Coding 会话。此次浏览器测试走真实 SDK 记录，非手设 done 的完成夹具。
+- 注册了最近事件的慢源仍在等待时，真实 HTTP 首页显示正常事件和卡片，正常来源可单独刷新。慢源完成后原页面收到通知，按安装取回同一次调用的结果，保留正常来源。这条回归没有用睡眠模拟完成时刻。
+- 隔离测试浏览器在 1440 与 390 宽度展示真实结束轮次，没有横向溢出，并通过 Host 重读打开原 Coding 会话。来自真实 SDK 记录。隔离浏览器也从「最近」点击可见项目记忆，确认打开当前项目的记忆设置。工作台脚本未声明名称检查通过。Todo 浏览器回归验证提醒和逾期事件只进入「最近」，没有声明概览的插件仍不显示概览卡。
 
 对应：`home-event-actions`、`home-recent-declarations`、`home-recent-passive`、`coding-work-events`、`home-recent.e2e`、`security-invariants-surface-home-http`、`assistant-line`、`project-brief` 测试。
 

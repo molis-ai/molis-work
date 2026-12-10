@@ -1,4 +1,5 @@
-import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-event-actions.js";
+import { homeEventActions, type HomeEventOpenInput } from "./home-event-actions.js";
+import { readSurfaceRecent } from "./surface-home-recent.js";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import { randomUUID } from "node:crypto";
@@ -267,19 +268,20 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
             && (entry.plugin.scope === "home" ? null : reference.project_id) === intent.slice_partition);
           context = { ...context, catalog: { ...context.catalog, entries, plugins: entries.map(entry => entry.plugin) } };
         }
-        const sample = await composeSurface(context, { slot: { kind: "home" } }, deadline);
+        const [sample, recent] = await Promise.all([composeSurface(context, { slot: { kind: "home" } }, deadline),
+          intent.kind === "read" ? readSurfaceRecent(client, caller, context.homeDirectory, signal, intent) : undefined]);
         requireSynchronous(transport.assert_authority_current?.());
         const deliverCurrent = (result: unknown) => { requireSynchronous(transport.assert_authority_current?.()); deliver(result); };
         if (intent.kind === "read") {
-          const eventWindow = homeEventWindow(new Date());
-          const [display, events] = await Promise.all([
-            projectHomeDisplay(sample, signal, displayValues(sample, client, caller, transport)),
-            // A display read never prepares sources or recommendation scenes; only the inner, already-running directory is read.
-            createHomeEventReader(client, undefined, undefined, true)(caller, eventWindow),
-          ]);
-          display.recent = { window: eventWindow, events: events.events.filter(event => event.recent)
-            .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || a.id.localeCompare(b.id))
-            .map(({ id, event_id, source, origin, title, summary, occurred_at, open }) => ({ id, event_id, source, origin, title, summary, occurred_at, open })), issues: events.issues };
+          const display = await projectHomeDisplay(sample, signal, displayValues(sample, client, caller, transport));
+          if (recent) {
+            display.recent = recent.recent;
+            // A declared source may have no overview or card. Its completion still belongs to this page.
+            const partitions = { ...display.slice_partitions };
+            for (const { plugin, partition } of recent.owners) if (plugin && !partitions[plugin]?.includes(partition))
+              partitions[plugin] = [...partitions[plugin] ?? [], partition];
+            display.slice_partitions = partitions;
+          }
           sample.assertCurrent();
           const words = homeDirectory ? grantSurfaceHomeText(sample, display, { home: homeDirectory, project_id: reference.project_id, actor_id: caller.actor_id,
             record: installation => installation.scope === "home" ? owner.shelf?.installation(installation.install_id)

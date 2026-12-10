@@ -56,7 +56,7 @@ export class AggregateSlices {
   }
 
   async read<T>(owner: RefreshOwner, topic: InvalidateTopic, reader: AbortSignal, source: string, input: string,
-    current: () => void, load: () => Promise<T>, late: () => boolean, notify: (revision?: string) => void): Promise<T> {
+    current: () => void, load: () => Promise<T>, late: () => boolean, notify: (revision?: string) => void, pickPending = false): Promise<T> {
     const check = () => {
       reader.throwIfAborted();
       current();
@@ -64,15 +64,18 @@ export class AggregateSlices {
     };
     check();
     const collection = this.collection(owner, topic, reader), key = JSON.stringify([source, input]);
-    const previous = collection.get(key);
+    // Recent advances its clock on refresh. The same page may first need the previous window's still pending or unclaimed answer.
+    const previousKey = pickPending ? [...collection].find(([, entry]) => entry.source === source
+      && (entry.awaitingPickup || entry.revision === undefined))?.[0] ?? key : key;
+    const previous = collection.get(previousKey);
     if (previous) {
       try {
         const value = await previous.pending as T;
         check();
         if (!previous.invalidated) {
-          if (previous.awaitingPickup) {
+          if (previous.awaitingPickup && !late()) {
             previous.awaitingPickup = false;
-            if (previous.revision === undefined && collection.get(key) === previous) collection.delete(key);
+            if (previous.revision === undefined && collection.get(previousKey) === previous) collection.delete(previousKey);
           }
           return value;
         }
@@ -84,7 +87,7 @@ export class AggregateSlices {
           && (error.name === "AbortError" || (error as { code?: unknown }).code === "actions.cancelled");
         if (!cancelled) throw error;
       }
-      if (collection.get(key) === previous) collection.delete(key);
+      if (collection.get(previousKey) === previous) collection.delete(previousKey);
     }
     const entry: Slice = { source, awaitingPickup: false, invalidated: false, pending: Promise.resolve().then(async () => {
       check();

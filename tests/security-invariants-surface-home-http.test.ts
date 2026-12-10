@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import { replaceHomeSlice } from "@molis-ai/molis-work-app-workbench";
+import { pluginPagesFor } from "../apps/local-host/dist/plugin-page-authority.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { bindActionHandler, defineWorkEventsAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -65,16 +68,24 @@ async function removedInbox(f: Fixture) {
   return enable;
 }
 
-async function fixture(t: TestContext, slowEvents = false) {
+async function fixture(t: TestContext, slowEvents?: "declared" | "undeclared") {
   const dual = probePlugin("surface-dual", true);
   // The overview's start is the project action, so it declares a starting point on its intake (contract-design §2.4); with no form it is called as it is.
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
   const overview = definePresentationOverviewAction("surface-dual.overview", "Project overview", [dual.read]);
   const start = { capability_id: dual.actions.project.capability_id };
-  const slow = defineWorkEventsAction("surface-dual.events", ["surface-dual-item"], "Slow work line", [dual.read]);
+  const slow = defineWorkEventsAction("surface-dual.events", ["surface-dual-item"], "Slow work line", [dual.read], slowEvents === "declared" ? ["saved"] : undefined);
   dual.manifest.actions = [...dual.manifest.actions ?? [], overview, ...(slowEvents ? [slow] : [])];
-  let eventReads = 0;
+  let eventReads = 0, fastReads = 0;
+  const answer = (id: string, at: string) => ({ source: { surface: "notes", title: "Notes", icon: "note" }, events: [{
+    event_id: id, event_kind: "saved", subject: { id, kind: "surface-dual-item" }, title: id, summary: "", content: "", facts: [],
+    placement: "occurred" as const, category: "personal" as const, needs_attention: false, open: null, occurred_at: at,
+  }] });
+  const fast = probePlugin("surface-fast");
+  const fastAction = defineWorkEventsAction("surface-fast.events", ["surface-dual-item"], "Fast source", [fast.read], ["saved"]);
+  fast.manifest.actions = [...fast.manifest.actions ?? [], fastAction];
+  const fastPlugin = fast.definition(() => ({ actions: [bindActionHandler(fastAction, input => { fastReads++; return answer("fast", input.now); })] }));
   const eventRelease = deferred(); t.after(() => eventRelease.resolve());
   dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, 
     note: { key: `${dual.id}.note` }, start: [start] } };
@@ -85,14 +96,14 @@ async function fixture(t: TestContext, slowEvents = false) {
     const paused = wait;
     if (paused) { paused.entered.resolve(); await paused.release.promise; }
     return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text" as const, text: caller.project_id! }] }, items: [], next_cursor: null, start: [start] };
-  }), ...(slowEvents ? [bindActionHandler(slow, async () => { eventReads++; await eventRelease.promise;
-    return { source: { surface: "slow", title: "Slow", icon: "note" }, events: [] }; })] : [])] }));
+  }), ...(slowEvents ? [bindActionHandler(slow, async input => { eventReads++; await eventRelease.promise;
+    return answer("slow", input.now); })] : [])] }));
   const counted: PluginDefinition = { ...projectHalf, start(context) { starts++; return projectHalf.start(context); } };
   const crashing = probePlugin("surface-crashing");
   const crashed: PluginDefinition = { manifest: { ...crashing.manifest, actions: [], ports: undefined, events: undefined, routes: [],
     artifacts: { produces: [], consumes: [] } }, start() { throw new Error("Fixture plugin crashed on its actual startup"); } };
   // Both run in each partition (batch 109-3): the crashing one fails its real startup there.
-  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [counted, crashed] },
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [counted, crashed, ...(slowEvents === "declared" ? [fastPlugin] : [])] },
     completeText: async () => { modelCalls++; throw new Error("Homepage must not invoke the model"); } });
   const project = await f.project("Homepage"), prefix = "/projects/" + project.project_id;
   const post = (path: string, body: unknown = {}, headers?: Record<string, string>) => f.request(prefix + path, { method: "POST", body, headers });
@@ -100,7 +111,7 @@ async function fixture(t: TestContext, slowEvents = false) {
   const click = (owner_plugin_id: string, target: unknown) => post(route + "/click", { owner_plugin_id, target });
   const warm = async () => { await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, project.reference); };
   return { ...f, project, prefix, post, read, click, warm, dual, crashing, counts: () => ({ reads, starts, modelCalls }),
-    eventReads: () => eventReads, holdOverview() { return wait = { entered: deferred(), release: deferred() }; } };
+    fast, eventRelease, eventReads: () => eventReads, fastReads: () => fastReads, holdOverview() { return wait = { entered: deferred(), release: deferred() }; } };
 }
 
 test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold project, a plugin or a model; the plugin's partition instance supplies one card", { timeout: 60_000 }, async t => {
@@ -366,8 +377,41 @@ test("S-surface-composition SCS-12 a restore saved before its Runtime switch fai
 
 
 test("Recent excludes an undeclared blocked source before HTTP gathering so the other Home slices render", { timeout: 30_000 }, async t => {
-  const f = await fixture(t, true); await f.warm();
+  const f = await fixture(t, "undeclared"); await f.warm();
   const home = await f.read();
   assert.equal(findCard(home, f.dual.id)?.state, "ok");
   assert.equal(f.eventReads(), 0, "the work-line-only promise is never entered by Home");
+});
+
+test("Recent displays fast declared events and refreshes their slice while another declared source is still pending", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, "declared"); await f.warm();
+  const page = await fetch(f.origin + "/settings/appearance");
+  const proof = /<meta name="molis-work-page-session" content="([^"]+)"/.exec(await page.text())?.[1];
+  const cookie = page.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0];
+  assert.ok(proof && cookie);
+  const read = (body: unknown) => f.request(f.prefix + route, { method: "POST", authorized: false,
+    headers: { cookie, "x-molis-work-page-session": proof }, body }).then(response => json<SurfaceHomeDisplay>(response));
+  const events = pluginPagesFor(f.home).events, notified = deferred();
+  const late = events.late.bind(events);
+  t.mock.method(events, "late", (...args: Parameters<typeof late>) => {
+    late(...args);
+    if (args[0].plugin_uuid === f.dual.id && args[1] === "home") notified.resolve();
+  });
+  try {
+    const initial = await read({});
+    assert.equal(findCard(initial, f.dual.id)?.state, "ok");
+    assert.deepEqual(initial.recent?.events.map(event => event.event_id), ["fast"]);
+    assert.equal(f.eventReads(), 1);
+    const slice = (plugin: string) => read({ slice: plugin, slice_partition: f.project.project_id });
+    const update = replaceHomeSlice(initial, await slice(f.fast.id), f.fast.id, f.project.project_id);
+    assert.deepEqual(update.recent?.events.map(event => event.event_id), ["fast"]);
+    assert.equal(f.eventReads(), 1); assert.equal(f.fastReads(), 2);
+    const stillPending = await slice(f.dual.id);
+    assert.deepEqual(stillPending.recent?.events, [], "a repeated read before release leaves the handoff available");
+    f.eventRelease.resolve(); await notified.promise;
+    const recovered = replaceHomeSlice(update, await slice(f.dual.id), f.dual.id, f.project.project_id);
+    assert.deepEqual(recovered.recent?.events.map(event => event.event_id), ["fast", "slow"]);
+    assert.equal(f.eventReads(), 1, "the late answer was picked up without repeating the query");
+    assert.equal(f.fastReads(), 2, "the late refresh left the other installation alone");
+  } finally { f.eventRelease.resolve(); }
 });

@@ -92,7 +92,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (!ops.moveToMain(state, tabId)) return;
     column = "main"; sidePane?.restore(); apply(); persist(); focusActiveTab();
   };
-  const openSettingsPage = (plugin) => document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin } }));
+  const openSettingsPage = (plugin, scope = "global") => document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin, scope } }));
   const openPlugin = (plugin, view, panel, file) => {
     if (embedded) { notifyParent("workbench-pane-open", { plugin, ...(typeof view === "string" ? { view, panel, viewIntent: "open" } : {}) }); return; }
     if (openInSide(plugin)) return;
@@ -297,7 +297,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       const target = result.target;
       if (!target || typeof target.id !== "string") return false;
       if (target.surface === "settings") { openSettingsPage(target.id); return true; }
-      if (target.surface === "project-settings") { openProjectSettings(target.id); return true; }
+      if (target.surface === "project-settings") { openSettingsPage(target.id, "project"); return true; }
       if (target.surface === "assistant") { openItem(target.surface, target.id, target.title); return true; }
       return false;
     }

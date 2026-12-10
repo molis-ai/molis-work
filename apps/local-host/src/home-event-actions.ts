@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, assertWorkEventWindow, withinWorkEventWindow, ACTION_REFERENCE_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, OPEN_TARGET_SCHEMA,
   type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionView, type WorkEventView, type WorkEventWindow, type OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
-import { gatherWorkEvents } from "@molis-ai/molis-work-service-mainline";
+import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostLog } from "./host-log.js";
 import { matchingActions, type HostActionClient } from "./local-host-types.js";
@@ -25,18 +25,26 @@ export function homeEventWindow(now: Date): WorkEventWindow {
   return { from: new Date(now.getTime() - 14 * day).toISOString(), to: new Date(now.getTime() + 7 * day).toISOString(), now: now.toISOString() };
 }
 const same = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
+/** The browser selects one installation on a slice refresh and retains ownership of each displayed answer. */
+export interface RecentDisplayRead {
+  select(view: ActionView): boolean;
+  slice: WorkEventSliceReader;
+  issue(view: ActionView, message: string): void;
+}
 /** `projectPlugins` asks whether the project reaches a provider's plugin: absent (old callers and tests) keeps the previous rule, turning off only `plugin_disabled`. */
-export function createHomeEventReader(client: HostActionClient, recommendations?: ActionReference, projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>, recentOnly = false) {
+export function createHomeEventReader(client: HostActionClient, recommendations?: ActionReference, projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>, recentOnly: boolean | RecentDisplayRead = false) {
   const isSource = ({ action }: Pick<ActionView, "action">) => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE;
   const collect = async (caller: ActionCallContext, window: WorkEventWindow, pinned?: ActionReference): Promise<HomeEventsResult> => {
     assertWorkEventWindow(window);
     const directory = await matchingActions(client, caller, definition => isSource(definition)
       || !pinned && !!recommendations && definition.capability_id === recommendations.capability_id);
+    const display = typeof recentOnly === "object" ? recentOnly : undefined;
     const sources = directory.filter(view => isSource(view) && (!recentOnly || !!view.action.recent_event_kinds?.length)
-      && (!pinned || same(pinned, { ...view, provider_id: view.provider.provider_id })));
+      && (!display || display.select(view)) && (!pinned || same(pinned, { ...view, provider_id: view.provider.provider_id })));
     if (pinned && sources.length !== 1) throw new ActionError("actions.event_source_changed", "原事项提供方已不可访问，请重新读取首页");
     const events: HomeEventView[] = [], issues: string[] = [];
     // A source that failed while reading is not reported again as withdrawn: the same reference is one line, by its exact identity.
+    const issue = (view: ActionView, message: string) => { issues.push(message); display?.issue(view, message); };
     const reported = new Set<string>(), sourceKey = (source: ActionView) => JSON.stringify([source.provider.provider_id, source.capability_id]);
     // The exposure judgement is only needed for a source that cannot answer; when it is needed and the read fails, the person sees
     // that code (not a plugin silently turned off). A read with no such source never asks for it.
@@ -53,7 +61,7 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
       return reaches?.(pluginId);
     };
     // The registrants are asked by the mainline service's one gatherer (specs/work-line §5): once each, in parallel, each bounded.
-    for (const { view: source, events: said, failure } of await gatherWorkEvents(caller, client, window, sources)) {
+    for (const { view: source, events: said, failure } of await gatherWorkEvents(caller, client, window, sources, display?.slice)) {
       if (failure?.kind === "unavailable") {
         if (pinned) throw new ActionError(failure.code, failure.reason);
         // A source behind a plugin this project reaches that cannot answer (turned off, or refused by policy) is shown; one it does
@@ -62,12 +70,12 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
         // Main already showed every unavailable source but `plugin_disabled`; the judgement only decides that ambiguous code.
         const judged = projectPlugins && caller.project_id && pluginId !== undefined ? await reachesOf(pluginId) : undefined;
         if (failure.code !== "actions.plugin_disabled" || judged === true) {
-          issues.push(source.action.title + uiText.text("common.punctuation.label-separator") + failure.reason);
+          issue(source, source.action.title + uiText.text("common.punctuation.label-separator") + failure.reason);
           reported.add(sourceKey(source));
         }
       } else if (failure) {
         if (pinned) throw failure.error;
-        issues.push(source.action.title + uiText.text("common.punctuation.label-separator")
+        issue(source, source.action.title + uiText.text("common.punctuation.label-separator")
           + (failure.error instanceof ActionError ? failure.error.message : uiText.text("workbench.home-event-actions.could-not-read-items")));
         reported.add(sourceKey(source));
       } else events.push(...(said ?? []).map(event => ({ ...event, recent: !!event.event_kind && source.action.recent_event_kinds?.includes(event.event_kind) === true
@@ -88,7 +96,7 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
     const withdrawn = sources.filter(source => source.availability.available && !current.some(view => view.capability_id === source.capability_id && view.provider.provider_id === source.provider.provider_id && view.availability.available));
     if (pinned && withdrawn.length) throw new ActionError("actions.event_source_changed", "事项提供方在读取期间已失效");
     for (const source of withdrawn) if (!reported.has(sourceKey(source))) {
-      issues.push(source.action.title + uiText.text("common.punctuation.label-separator") + uiText.text("workbench.home-event-actions.source-unavailable"));
+      issue(source, source.action.title + uiText.text("common.punctuation.label-separator") + uiText.text("workbench.home-event-actions.source-unavailable"));
     }
     return { events: events.filter(event => !withdrawn.some(source => same(event.source, { ...source, provider_id: source.provider.provider_id }))), issues };
   };

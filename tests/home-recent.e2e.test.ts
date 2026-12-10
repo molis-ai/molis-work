@@ -5,6 +5,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -47,4 +48,20 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   await b.click('[data-home-recent] [data-home-control]');
   await b.waitFor("Boolean(document.querySelector('iframe[data-plugin-frame=\"coding\"]'))", 20_000);
   assert.equal(await b.evaluate("document.querySelector('[data-work-surface=\"coding\"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame=\"coding\"]')?.getClientRects().length)"), true);
+});
+
+test("clicking project memory in Recent opens that project's memory settings", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null);
+  if (!b) return;
+  const project = b.projectId!;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, project_id: project,
+    principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
+  const client = b.localHost.actionClient({ project_id: project, storage_key: b.databasePath });
+  const saved = await client.invoke(caller, memoryActions.write, { scope: "project", text: "项目总结先列结论" });
+  assert.ok(saved.memory);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project }, b.sessionId));
+  const row = '[data-home-recent]';
+  await b.waitFor(`[...document.querySelectorAll('${row}')].some(el => el.textContent.includes('项目总结先列结论'))`, 25_000);
+  await b.click('[data-home-recent*="' + saved.memory.memory_id + '"] [data-home-control]');
+  await b.waitFor("Boolean(document.querySelector('[data-work-surface=project-settings] [data-settings-panel=memory]')?.getClientRects().length)", 20_000);
 });

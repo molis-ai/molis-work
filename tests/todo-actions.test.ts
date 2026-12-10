@@ -404,11 +404,12 @@ test("search entries and the object reader read this partition's todos", async t
 });
 
 /** What a model would answer for one quick-entry line: the date words it found and what they mean. */
-const datesReply = (...dates: Record<string, unknown>[]) => JSON.stringify({ dates });
+type DateEntry = Parameters<typeof readQuickDates>[0]["dates"][number];
+const datesReply = (...dates: DateEntry[]) => ({ dates });
 
 test("quick entry: the model says what the date words mean in any language and Todo counts the day; the line itself is left as typed", () => {
   const now = new Date(2026, 8, 28, 10, 30); // Monday 2026-09-28 10:30 on the person's wall clock
-  const read = (line: string, ...dates: Record<string, unknown>[]) => readQuickDates(datesReply(...dates), line, now);
+  const read = (line: string, ...dates: DateEntry[]) => readQuickDates(datesReply(...dates), line, now);
   const zh = read("周四前给王总回电话", { phrase: "周四前", when: { kind: "weekday", weekday: 4, time: null }, by: true });
   assert.deepEqual(zh, { parts: [{ field: "due_date", phrase: "周四前", date: "2026-10-01", time: null, note: null }] }, "only the dates come back: nothing to rewrite the line with");
   const en = read("Call Lee back by next Friday 3pm", { phrase: "by next Friday 3pm", when: { kind: "week", offset: 1, weekday: 5, time: "15:00" }, by: true });
@@ -424,19 +425,18 @@ test("quick entry: the model says what the date words mean in any language and T
   assert.equal(read("next Monday review", { phrase: "next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity: "Could also be the 5th." }).parts[0]!.note, "Could also be the 5th.");
 });
 
-test("quick entry keeps only dates that hold up: words really in the line, a day that exists, one per field; an unreadable answer gives none", () => {
+test("quick entry keeps only dates that hold up: words really in the line, a day that exists, one per field", () => {
   const now = new Date(2026, 8, 28, 10, 30);
   const line = "2月30日前交材料";
-  const none = (raw: string, text = line) => assert.deepEqual(readQuickDates(raw, text, now), { parts: [] }, raw);
+  const none = (reply: ReturnType<typeof datesReply>, text = line) => assert.deepEqual(readQuickDates(reply, text, now), { parts: [] });
   none(datesReply({ phrase: "2月30日前", when: { kind: "date", year: null, month: 2, day: 30, time: null }, by: true }));
   none(datesReply({ phrase: "周四前", when: { kind: "weekday", weekday: 4, time: null }, by: true }), "给王总回电话");
   none(datesReply({ phrase: "35号", when: { kind: "month_day", day: 35, time: null } }), "35号会议室开会");
   none(datesReply({ phrase: "9点", when: { kind: "time", time: "09:00" }, by: true }), "9点开会");
-  none("no dates here, sorry");
   none(datesReply());
-  const fenced = "```json\n" + datesReply({ phrase: "10月2日截止", when: { kind: "date", year: null, month: 10, day: 2, time: null }, by: true },
-    { phrase: "周五", when: { kind: "weekday", weekday: 5, time: null }, by: true }) + "\n```";
-  const read = readQuickDates(fenced, "10月2日截止 发新版方案 周五", now);
+  const twoDeadlines = datesReply({ phrase: "10月2日截止", when: { kind: "date", year: null, month: 10, day: 2, time: null }, by: true },
+    { phrase: "周五", when: { kind: "weekday", weekday: 5, time: null }, by: true });
+  const read = readQuickDates(twoDeadlines, "10月2日截止 发新版方案 周五", now);
   assert.deepEqual(read.parts.map(part => [part.field, part.date]), [["due_date", "2026-10-02"]]);
 });
 
@@ -475,12 +475,15 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
   const store = openTodoStore(home, undefined, PERSONAL_SPACE_PROJECT_ID);
   t.after(() => store.close());
   const asked: { prompt_id: string; data: string }[] = [];
-  const service = (model: boolean) => {
+  const service = (model: boolean, raw?: string) => {
     const value = new ActionService();
     value.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
       definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY,
-        ...(model ? { completeText: async prompt => { asked.push({ prompt_id: prompt.instruction.prompt_id, data: prompt.data });
-          return datesReply({ phrase: "tomorrow", when: { kind: "days", offset: 1, time: null } }); } } : {}) }) });
+        ...(model ? { complete: async (prompt, { output }) => {
+          assert.ok(output.name);
+          asked.push({ prompt_id: prompt.instruction.prompt_id, data: prompt.data });
+          return raw === undefined ? { value: datesReply({ phrase: "tomorrow", when: { kind: "days", offset: 1, time: null } }), text: "" } : { text: raw, json_invalid: true as const };
+        } } : {}) }) });
     return bindActionClient(value, () => ({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: simulatedPrincipal("user"), permissions: TODO_ACTION_PERMISSIONS }));
   };
   const read = await service(true).invoke(todoDateActions.read, { text: "tomorrow send the deck", now: "2026-12-31T23:10" });
@@ -488,6 +491,8 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
   assert.equal(asked[0]!.prompt_id, "todo.dates.read");
   assert.deepEqual(JSON.parse(asked[0]!.data), { now: "2026-12-31 23:10", weekday: "Thursday", text: "tomorrow send the deck" });
   assert.equal(store.list({ actor: "user", actorId: "web-user" }).length, 0);
+  const raw = '  Here are the dates.\n{"dates":[]}\nThat is all.  ';
+  assert.deepEqual(await service(true, raw).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { parts: [], raw_reply: raw });
   await assert.rejects(service(false).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { code: "actions.connection_required" });
 });
 

@@ -494,7 +494,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
     if (wireText(request).includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) {
       todoSent = true;
       await pendingTodo.promise;
-      return JSON.stringify({ candidates: [] });
+      return JSON.stringify({ reference_only: [], candidates: [] });
     }
     const title = ++summaries === 1 ? "原模型摘要" : "当前模型摘要";
     return JSON.stringify({ title, body: "项目进度与后续事项", cited: ["S1"] });
@@ -540,7 +540,7 @@ test("QEA-132 a model change during real onboarding note staging prevents public
   let notes = 0;
   const model = await recordingTextModel(t, dir, request => {
     const prompt = wireText(request);
-    if (prompt.includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) return JSON.stringify({ candidates: [] });
+    if (prompt.includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) return JSON.stringify({ reference_only: [], candidates: [] });
     if (prompt.includes(marker)) return ++notes === 1 ? "# 失效笔记\n原结果 [S1]" : "# 新笔记\n跟进项目进度 [S1]";
     return JSON.stringify({ title: "当前模型摘要", body: "保留的项目进度", cited: ["S1"] });
   });

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelPromptText, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
@@ -35,7 +36,15 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
       const store = openTodoStore(home, undefined, project_id), service = new ActionService();
       service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
         definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
-          ...(model ? { completeText: async (prompt: InstructedPrompt) => { prompts.push(prompt); return model(prompt); } } : {}) }) });
+          ...(model ? { complete: async (prompt, { output }) => {
+            prompts.push(prompt);
+            assert.ok(output.name);
+            const raw = model(prompt);
+            try {
+              const { value } = checkPrologueLocalStructure(raw, output.schema);
+              return { value, text: "" };
+            } catch { return { text: raw, json_invalid: true as const }; }
+          } } : {}) }) });
       partitions.set(project_id, partition = { store, service });
     }
     return partition;
@@ -72,7 +81,7 @@ test("W2-18-TODO-DATE-01: new and existing todos use the same literal date and t
     })).item;
     if (mode === "protected" || mode === "accepted") await f.me.invoke(todoActions.update, { id: before!.id, due_date: "2026-10-06", due_time: "19:00" });
     const material = { title: "工程约定", text: "请在10月2日上午10点发送方案。", received_at: "2026-09-28T09:00:00+08:00" };
-    answer = JSON.stringify({ candidates: [{ ref: "literal", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
+    answer = JSON.stringify({ reference_only: [], candidates: [{ ref: "literal", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
       due: { date: "2030-01-01", time: "22:00", phrase: "10月2日上午10点", when: { kind: "date", year: null, month: 10, day: 2, time: "10:00" } }, evidence: [{ material: 1, excerpt: material.text }],
       existing: before ? { id: before.id, relation: "update", changes: { due_date: "2031-01-01", due_time: "23:00" } } : null }] });
     const { batch } = await f.me.invoke(organize.extract, { materials: [material] });
@@ -102,7 +111,7 @@ test("W2-18-TODO-DATE-01: a date-only phrase adds no invented clock time; unprot
     const f = fixture(t, () => answer);
     const existing = (await f.agent.invoke(todoActions.create, { title: "发送方案", due_date: "2026-10-05", due_time: "18:00" })).item;
     if (protect) await f.me.invoke(todoActions.update, { id: existing.id, due_time: "19:00" });
-    answer = JSON.stringify({ candidates: [{ ref: "date-only", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
+    answer = JSON.stringify({ reference_only: [], candidates: [{ ref: "date-only", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
       due: { date: "2030-01-01", time: "22:00", phrase: "10月2日", when: { kind: "date", year: null, month: 10, day: 2, time: null } }, evidence: [{ material: 1, excerpt: "请10月2日发方案" }],
       existing: { id: existing.id, relation: "update", changes: { due_date: "2031-01-01", due_time: "23:00" } } }] });
     const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "日期约定", text: "请10月2日发方案", received_at: "2026-09-28T09:00:00+08:00" }] });
@@ -123,7 +132,7 @@ test("W2-18-TODO-DATE-01: missing or ambiguous date evidence cannot overwrite an
     const f = fixture(t, () => answer);
     const existing = (await f.agent.invoke(todoActions.create, { title: "发送方案", due_date: "2026-10-05", due_time: "18:00" })).item;
     const text = phrase === "模型编造的日期" ? "请发送方案" : `请${phrase}发送方案`;
-    answer = JSON.stringify({ candidates: [{ ref: "uncertain", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
+    answer = JSON.stringify({ reference_only: [], candidates: [{ ref: "uncertain", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
       due: { date: "2030-01-01", time: "22:00", phrase, when: phrase === "周五前" ? { kind: "weekday", weekday: 5, time: null } : null }, evidence: [{ material: 1, excerpt: text }],
       existing: { id: existing.id, relation: "same", changes: { due_date: "2031-01-01", due_time: "23:00" } } }] });
     const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "待核对日期", text, received_at: null }] });
@@ -214,7 +223,7 @@ test("an existing todo: the same thing merges sources, a hand-edited date stays 
   assert.equal(item.due_date, "2026-10-06", "不选就保留你改过的日期");
   assert.equal(item.sources.length, 2, "补上这封邮件作为来源");
 
-  answer = JSON.stringify({ candidates: [{ ref: "c1", kind: "request", title: "发送新版方案", why: "张总确认收到", owner: { who: "你", stated: true },
+  answer = JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "发送新版方案", why: "张总确认收到", owner: { who: "你", stated: true },
     due: { date: null, phrase: null }, evidence: [{ material: 1, excerpt: "方案已收到，谢谢" }], existing: { id: existing.id, relation: "maybe_done", reason: "张总回信说收到了" } }] });
   const reply = { title: "张总：收到", text: "方案已收到，谢谢。", subject: { kind: "feed_item", id: "mail-2" } };
   const second = (await f.me.invoke(organize.extract, { materials: [reply] })).batch;
@@ -327,14 +336,15 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   assert.deepEqual(batch.reference_only.map(entry => entry.summary), ["甲只是参考"], "the part that worked is kept");
   // BP todo raw reply kept: the answer that could not be read is kept for the person to read, next to the mark.
   assert.deepEqual(batch.raw_replies, [{ materials: [2], text: "没有 JSON" }]);
-  const none = fixture(t, () => "没有 JSON");
+  const wrongShape = JSON.stringify({ candidates: [{ title: "missing the kind" }], reference_only: [] });
+  const none = fixture(t, () => wrongShape);
   const unread = (await none.me.invoke(organize.extract, { materials })).batch;
   assert.deepEqual(unread.materials.map(material => material.read), ["failed", "failed"], "no part could be read: every material is marked");
-  assert.deepEqual(unread.raw_replies, [{ materials: [1], text: "没有 JSON" }, { materials: [2], text: "没有 JSON" }], "and every answer is still there to read");
+  assert.deepEqual(unread.raw_replies, [{ materials: [1], text: wrongShape }, { materials: [2], text: wrongShape }], "and every answer is still there to read");
   assert.equal((await none.me.invoke(organize.list, {})).items.length, 1);
   const empty = fixture(t, () => "  ");
-  await assert.rejects(empty.me.invoke(organize.extract, { materials }), { code: "todo.model_invalid" }, "nothing came back at all: still a failure, with no batch");
-  assert.equal((await empty.me.invoke(organize.list, {})).items.length, 0);
+  const blank = (await empty.me.invoke(organize.extract, { materials })).batch;
+  assert.deepEqual(blank.raw_replies?.map(reply => reply.text), ["  ", "  "]);
   // A model call that fails on a later part (the provider errors or times out) marks that part the same way, without asking again.
   let tries = 0;
   const flaky = fixture(t, () => { if (++tries > 1) throw Object.assign(new Error("provider down"), { code: "actions.connection_required" }); return JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }); });
@@ -355,12 +365,14 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   assert.equal((await down.me.invoke(organize.list, {})).items.length, 0);
 });
 
-test("a reply with fences, notes or reasoning around the JSON still yields the organizing result", async () => {
-  const { organizeJson } = await import("@molis-ai/molis-work-plugin-todo");
-  const body = '{"candidates":[{"ref":"c1","title":"含 } 括号的标题"}],"reference_only":[]}';
-  assert.equal((organizeJson("```json\n" + body + "\n```") as any).candidates[0].title, "含 } 括号的标题");
-  assert.equal((organizeJson("思考：先看 {材料} 再输出。\n" + body + "\n以上。") as any).candidates.length, 1);
-  assert.throws(() => organizeJson("没有 JSON"), /不是有效 JSON/);
+test("organizing keeps a prose-wrapped answer whole in the saved review batch", async t => {
+  const raw = `  Before the list.\n${exampleAnswer()}\nAfter the list.  `;
+  const f = fixture(t, () => raw);
+  const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
+  const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
+  assert.deepEqual(saved.candidates, []);
+  assert.deepEqual(saved.raw_replies, [{ materials: [1], text: raw }]);
+  assert.equal(saved.materials[0]?.read, "failed");
 });
 
 test("the model's reading of a date phrase is counted against when the material was written; its ambiguity note is kept as a suggestion", async () => {
@@ -380,7 +392,7 @@ test("the model's reading of a date phrase is counted against when the material 
 });
 
 test("a due phrase the model reads with two fair meanings becomes a suggestion with the model's note, in its own words", async t => {
-  const f = fixture(t, () => JSON.stringify({ candidates: [{ ref: "c1", kind: "request", title: "Send the deck", owner: { who: "你", stated: true },
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "Send the deck", owner: { who: "你", stated: true },
     due: { date: "2026-09-28", phrase: "by next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity: "Written on a Sunday: may mean Sep 28 or Oct 5." },
     evidence: [{ material: 1, excerpt: "Please send the deck by next Monday." }] }] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text: "Please send the deck by next Monday.", received_at: "2026-09-27T16:00:00+08:00" }] });
@@ -395,7 +407,7 @@ test("a stated due date that differs from an existing todo is an update, or a co
   const mine = (await f.me.invoke(todoActions.create, { title: "发送新版方案", due_date: "2026-10-05" })).item;
   await f.me.invoke(todoActions.update, { id: mine.id, due_date: "2026-10-06" });
   const theirs = (await f.agent.invoke(todoActions.create, { title: "等待小李确认预算", due_date: "2026-10-09" })).item;
-  answer = JSON.stringify({ candidates: [
+  answer = JSON.stringify({ reference_only: [], candidates: [
     { ref: "c1", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], existing: { id: mine.id, relation: "same" } },
     { ref: "c2", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, due: { date: "2026-10-02", phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: theirs.id, relation: "same" } },
   ] });
@@ -410,7 +422,7 @@ test("two candidates about the same existing todo become one: the one that says 
   let answer = "";
   const f = fixture(t, () => answer);
   const mine = (await f.me.invoke(todoActions.create, { title: "发送新版方案", due_date: "2026-10-05" })).item;
-  answer = JSON.stringify({ candidates: [
+  answer = JSON.stringify({ reference_only: [], candidates: [
     { ref: "c1", kind: "suggestion", title: "把发送新版方案的截止日期改到周五", owner: { who: "你", stated: false }, due: { date: null, phrase: null }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], existing: { id: mine.id, relation: "same" } },
     { ref: "c2", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: mine.id, relation: "update", changes: { due_date: "2026-10-02" } } },
     { ref: "c3", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, due: { date: null, phrase: null }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], depends_on: ["c1"] },
@@ -434,7 +446,7 @@ test("the time a phrase was written comes from the material itself: the chat lin
 
 test("a phrase no rule can read (“这周”) never becomes a due date on the model's word", async t => {
   t.after(inChinese());
-  const f = fixture(t, () => JSON.stringify({ candidates: [{ ref: "c1", kind: "waiting", title: "等阿杰给报价", owner: { who: "阿杰", stated: true },
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "waiting", title: "等阿杰给报价", owner: { who: "阿杰", stated: true },
     due: { date: "2026-09-28", phrase: "这周" }, evidence: [{ material: 1, excerpt: "报价我这周搞定" }] }] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "群聊", text: "[2026-09-28 09:41] 阿杰: 报价我这周搞定" }] });
   assert.deepEqual([batch.candidates[0]!.due_date, batch.candidates[0]!.suggested_date], [null, "2026-09-28"]);
@@ -446,7 +458,7 @@ test("RAC-1677: organizing preserves full AI candidate titles past 200 character
   const wide = (count: number) => "🟢".repeat(count);
   const name = "a" + wide(119), source = "a" + wide(199), twin = "b".repeat(119), longTitle = "a" + wide(250);
   const passage = [{ material: 1, excerpt: "请周五前发新版方案" }];
-  const f = fixture(t, () => JSON.stringify({ candidates: [
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
     { ref: "long", kind: "request", title: longTitle, evidence: passage },
     { ref: "one", kind: "request", title: twin + "\u{20000}", evidence: passage, depends_on: ["long"] },
     { ref: "two", kind: "request", title: twin + "\u{20001}", evidence: passage },
@@ -473,7 +485,7 @@ test("RAC-1678: adopting a candidate keeps its whole why as the source's reason,
   const wide = (count: number) => "🟢".repeat(count);
   const why = "a" + wide(499), reason = "a" + wide(99);
   const passage = [{ material: 1, excerpt: "请周五前发新版方案" }];
-  const f = fixture(t, () => JSON.stringify({ candidates: [
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [
     { ref: "add", kind: "request", title: "发送新版方案", why, evidence: passage },
     { ref: "skip", kind: "request", title: "准备季度汇报", why: "顺带一提", evidence: passage },
   ] }));

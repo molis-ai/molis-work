@@ -169,12 +169,3 @@ export function writtenStamps(text: string, locale: string | undefined = activeU
   }
   return found.sort((a, b) => a.index - b.index);
 }
-
-/** The JSON object in a model reply that may carry a code fence or words around it; null when there is none. */
-export function replyObject(raw: string): Record<string, unknown> | null {
-  const whole = raw.trim().replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, "");
-  for (const candidate of [whole, raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)]) {
-    try { const value = JSON.parse(candidate); if (value && typeof value === "object" && !Array.isArray(value)) return value; } catch { /* next */ }
-  }
-  return null;
-}

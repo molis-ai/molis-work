@@ -118,7 +118,7 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
         } }), formActions.draft.capability_id)
         .handle(revocable(state), { id: form.id, prompt: "加一题" }) },
     { name: "dataset.columns.ai", unchanged: () => datasets.get(dataset.id).columns.length,
-      run: async state => handle(createDatasetActionHandlers({ ...ownDatasetStores(run => run(datasets)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "列") }), datasetActions.generateAi.capability_id)
+      run: async state => handle(createDatasetActionHandlers({ ...ownDatasetStores(run => run(datasets)), modelAvailability: () => ({ available: true }), complete: async (prompt, request) => ({ text: await hostModel(state, JSON.stringify({ name: "列" }))(prompt, request), value: { name: "列" } }) }), datasetActions.generateAi.capability_id)
         .handle(revocable(state), { id: dataset.id, prompt: "加一列" }) },
     { name: "ppt.outline_ai", unchanged: () => decks.get(deck.id).version,
       run: async state => handle(createPptActionHandlers({ ...ownPptStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeModel(state, "## 一页\n- 要点") }), pptActions.outlineAi.capability_id)

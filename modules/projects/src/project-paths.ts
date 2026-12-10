@@ -2,13 +2,13 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { projectCatalogErrors as catalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 
 const PROJECT_DATABASE_FILE = "molis-work.db";
 /** Where every partition's root sits under the Home (`<Home>/projects/<partition_id>/`). */
 export const PROJECTS_DIRECTORY = "projects";
 /** The personal space's partition root under the Home (`<Home>/projects/personal/`, Decision 70 / A5-2). */
 export const PERSONAL_SPACE_DIRECTORY = `${PROJECTS_DIRECTORY}/${PERSONAL_SPACE_PROJECT_ID}`;
-const STAGE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * The one place a partition's root is derived (specs/unified-partition-plugins §4.1, A5-2): every partition lives under
@@ -91,7 +91,7 @@ export function stagedProjectDirectoryPath(projectsDirectory: string, projectId:
  */
 export function recordedStagedProjectDirectoryPath(projectsDirectory: string, projectId: string, recorded: string): string {
   const name = path.basename(recorded), prefix = `.deleting-${projectId}-`;
-  if (!name.startsWith(prefix) || !STAGE_UUID.test(name.slice(prefix.length))) {
+  if (!isPrefixedUuid(name, prefix)) {
     throw catalogErrors.project_storage_invalid("这条删除记录写的暂存目录不是这个项目删除时留下的，这次清理什么也没有动。从备份恢复目录库后再重试清理");
   }
   return stagedProjectDirectoryPath(projectsDirectory, projectId, name.slice(prefix.length));

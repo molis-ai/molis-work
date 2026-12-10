@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ModelProviderStore, createModelProviderTables, readProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { isLoopbackHostname, isLoopbackHttpOrigin, isLoopbackHttpUrl, LOOPBACK_BIND_HOST, LOOPBACK_HOSTNAMES, loopbackHost, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname, isLoopbackHostname, isLoopbackHttpOrigin, isLoopbackHttpUrl, LOOPBACK_BIND_HOST, LOOPBACK_HOSTNAMES, loopbackHost, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -33,6 +33,20 @@ test("S-09 only the loopback spellings count as the local machine; names that me
   assert.equal(isLoopbackHttpUrl(new URL("http://0x7f.0.0.1/")), true);
   assert.equal(isLoopbackHttpUrl(new URL("http://[0:0:0:0:0:0:0:1]/")), true);
   assert.equal(isLoopbackHttpUrl(new URL("http://[::ffff:127.0.0.1]/")), false);
+});
+
+test("S-09 C-04 a name public DNS never answers for is local-only by its name, whatever its case or trailing dots; look-alike public names are not", () => {
+  for (const name of ["127.0.0.1", "localhost", "LOCALHOST", "[::1]", "::1", "localhost.", "Localhost..", "foo.localhost", "A.B.LOCALHOST.", "printer.local", "Printer.Local.",
+    "metadata.google.internal", "router.home.arpa", "1.0.0.127.in-addr.arpa", "nas.lan", "box.home", "intranet.corp", "hidden.onion", "local", "internal"]) {
+    assert.equal(isLocalOnlyHostname(name), true, name);
+  }
+  for (const name of ["example.com", "example.com.", "localhost.evil.example", "local.example.com", "internal.example", "home.arpa.example", "notlocal", "mylocalhost",
+    "evil-localhost", "printer-local", "arpa-mirror.example", "127.0.0.1.evil.example", "127.0.0.2", "10.0.0.1", "0.0.0.0", "[::ffff:127.0.0.1]", ""]) {
+    assert.equal(isLocalOnlyHostname(name), false, JSON.stringify(name));
+  }
+  // This machine alone: the loopback spellings and `localhost` with its subdomains; the person's network names are not counted.
+  for (const name of ["127.0.0.1", "[::1]", "LOCALHOST.", "foo.localhost"]) assert.equal(isLocalOnlyHostname(name, { machineOnly: true }), true, name);
+  for (const name of ["printer.local", "router.home.arpa", "metadata.google.internal", "nas.lan", "example.com"]) assert.equal(isLocalOnlyHostname(name, { machineOnly: true }), false, name);
 });
 
 test("S-09 a loopback origin is plain HTTP on a loopback host with no credentials, path, query or fragment", () => {

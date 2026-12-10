@@ -1,14 +1,13 @@
 import { providerLocale } from "../../provider-locale.js";
 import { Buffer } from "node:buffer";
 import type { MailboxDriver, MailboxFile } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import { activeUiLocale, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, matchLocale, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me/";
 const GMAIL_LOCALES = new Map<string, Readonly<Record<string, string>>>();
 
 function gmailMessages(locale: string): Readonly<Record<string, string>> {
-  const base = locale.trim().toLowerCase().split(/[-_]/)[0] || "zh";
-  const tag = base === "en" || base === "ja" ? base : "zh";
+  const tag = matchLocale(locale.replaceAll("_", "-"), ["zh", "en", "ja"], "zh");
   let cached = GMAIL_LOCALES.get(tag);
   if (!cached) {
     try {

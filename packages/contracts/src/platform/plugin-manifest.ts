@@ -360,6 +360,17 @@ export interface PluginManifest {
    * for none of its own. Memory and Skills use the name; plugins that declare the same one share it (BL-b44-coding-scene-enum).
    */
   memory_scene?: string;
+  /**
+   * The plugin's own default budgets for the platform services it calls (R2: the caller sets limits). A request's own value wins over
+   * these; a value set in neither is no limit of the platform's, only the physical floors (C-01..C-12, L5) remain.
+   */
+  limits?: PluginLimitsDeclaration;
+}
+
+/** Default budgets by service, each value a positive integer; `parsePluginManifest` refuses any other key. */
+export interface PluginLimitsDeclaration {
+  /** A public-feed pull (`services.sourcePull.pull`, kind `public_feed`). */
+  readonly public_feed_pull?: import("./plugin-source-pull.js").PublicFeedPullLimits;
 }
 
 /** One surface a Manifest opts into, with the policy written there and the Manifest path an author tool points at. */

@@ -7,7 +7,7 @@ from pathlib import Path
 G, R, OUT = map(Path, sys.argv[1:4])
 sys.path.insert(0, str(G))
 from data import N, L, M1_HARD, M1_PART, FINAL, M1, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER
-from roadmap import assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, resolve_nodes
+from roadmap import assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, independent_parts, resolve_nodes
 
 sha = sys.argv[4]
 review = json.loads((G/'reviewed-inputs.json').read_text())
@@ -22,6 +22,7 @@ def note(n, reason):
 # External conditions apply only while the delivery still names that prerequisite.
 # The 113.3 closeout is distinct from delivery 113-3 in the numbered graph.
 receipts = external_receipts(R, sha)
+direct_contracts = {'W0-P'} | {contract for _, contract in receipts if contract != '113.3'}
 
 def attach_receipt(node, item, contract, fallback):
     receipt = receipts.get((item['anchor'], contract))
@@ -37,10 +38,10 @@ for n in nodes.values():
     for item in items:
         if ext114 and item['anchor'] == 'batch-114-item-8':
             attach_receipt(n, item, '113.3', '批次清单要求整项验收前核实 '+clean(ext114).replace('`',''))
-        # Only a leading list element is a positive prerequisite, not a mention in later commentary.
-        raw = item.get('prereq','')
-        if re.search(r'(?:^|[、，,])\s*W0-P(?=$|[、，,（；])', raw):
-            attach_receipt(n, item, 'W0-P', 'W0-P 尚缺对应本项的核对记录')
+        for part in independent_parts(item.get('prereq', '')):
+            contract = part.partition('（')[0].strip()
+            if contract in direct_contracts:
+                attach_receipt(n, item, contract, contract+' 尚缺对应本项的核对记录')
 
 resolve_nodes(batch, nodes, review, set(MOVED), cross_changed)
 

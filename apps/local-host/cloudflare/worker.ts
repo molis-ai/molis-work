@@ -1,9 +1,10 @@
-import { connectorApplicationReferences } from "../src/release-profile.js";
+import { connectorApplicationReferences, releaseProfile } from "../src/release-profile.js";
 import { API_OAUTH_PROVIDERS, apiOAuthProvider } from "./providers.js";
 
 export interface BrokerEnv {
   PUBLIC_ORIGIN: string;
-  MOLIS_WORK_RELEASE_PROFILE?: string;
+  /** Set per deployment in wrangler.jsonc `vars`; there is no fallback profile (R7). */
+  MOLIS_WORK_RELEASE_PROFILE: string;
   /** Worker Secret: base64url-encoded 32 random bytes. */
   ENVELOPE_KEY: string;
   /** Individually named app Secrets and the optional map are read through the release configuration. */
@@ -51,9 +52,15 @@ function origin(env: BrokerEnv): string {
   if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) throw new Error("configuration");
   return url.origin;
 }
-function application(env: BrokerEnv, service: string): App {
+/** The deployment's release profile, or undefined when the deployment names none or an unknown one. */
+function deployedProfile(env: BrokerEnv): string | undefined {
+  const name = env.MOLIS_WORK_RELEASE_PROFILE;
+  if (typeof name !== "string" || !name) return undefined;
+  try { releaseProfile(name); return name; } catch { return undefined; }
+}
+function application(env: BrokerEnv, profile: string, service: string): App {
   if (!Object.hasOwn(API_OAUTH_PROVIDERS, service)) throw new Error("unsupported_service");
-  const { primary, fallback } = connectorApplicationReferences(env.MOLIS_WORK_RELEASE_PROFILE ?? "dev", service);
+  const { primary, fallback } = connectorApplicationReferences(profile, service);
   if (!primary) throw new Error("not_configured");
   const configured = env[primary], shared = fallback && env[fallback];
   const raw = typeof configured === "string"
@@ -82,11 +89,14 @@ async function requestBody(request: Request) {
 export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => number = Date.now) {
   return { async fetch(request: Request, env: BrokerEnv): Promise<Response> {
     try {
+      // A Worker deployed without its profile serves nothing, health included, so the post-deploy check fails at once.
+      const profile = deployedProfile(env);
+      if (!profile) return json({ error: "not_configured", missing: "MOLIS_WORK_RELEASE_PROFILE" }, 503);
       const url = new URL(request.url); const now = clock(); const base = origin(env);
       if (url.origin !== base) return json({ error: "invalid_origin" }, 400);
       if (request.method === "GET" && url.pathname === "/health") return json({ service: "Molis OAuth", status: "ok" });
       if (request.method === "GET" && url.pathname === "/providers") {
-        const services = Object.keys(API_OAUTH_PROVIDERS).filter(service => { try { application(env, service); return true; } catch { return false; } });
+        const services = Object.keys(API_OAUTH_PROVIDERS).filter(service => { try { application(env, profile, service); return true; } catch { return false; } });
         return json({ services });
       }
       if (["/start", "/token"].includes(url.pathname)) {
@@ -99,7 +109,7 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
         }
       }
       if (request.method === "POST" && url.pathname === "/start") {
-        const input = await requestBody(request); const service = text(input.service_id); const app = application(env, service);
+        const input = await requestBody(request); const service = text(input.service_id); const app = application(env, profile, service);
         const local = localReturn(text(input.return_uri)); const localState = text(input.state); const challenge = text(input.code_challenge);
         if (!/^[A-Za-z0-9_-]{32,256}$/u.test(localState) || !/^[A-Za-z0-9_-]{43}$/u.test(challenge)) throw new Error("invalid_request");
         const verifier = base64(crypto.getRandomValues(new Uint8Array(32)));
@@ -115,7 +125,7 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
       }
       if (request.method === "GET" && url.pathname === "/callback") {
         const state = await unseal(env, url.searchParams.get("state") || "", "state", now);
-        const app = application(env, state.service); if (app.clientId !== state.clientId) throw new Error("changed_client");
+        const app = application(env, profile, state.service); if (app.clientId !== state.clientId) throw new Error("changed_client");
         const local = localReturn(text(state.local)); local.searchParams.set("state", text(state.localState));
         const code = url.searchParams.get("code");
         if (url.searchParams.has("error") || !code) local.searchParams.set("error", "access_denied");
@@ -127,7 +137,7 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
         return new Response(null, { status: 302, headers: { ...headers, location: local.href } });
       }
       if (request.method === "POST" && url.pathname === "/token") {
-        const input = await requestBody(request); const service = text(input.service_id); const app = application(env, service);
+        const input = await requestBody(request); const service = text(input.service_id); const app = application(env, profile, service);
         const refreshing = input.grant_type === "refresh_token";
         if (!refreshing && input.grant_type !== "authorization_code") throw new Error("invalid_grant");
         const payload = await unseal(env, text(refreshing ? input.refresh_token : input.code), refreshing ? "refresh" : "ticket", now);

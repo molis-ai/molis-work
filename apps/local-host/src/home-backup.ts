@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, type Stats } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -442,10 +443,9 @@ function bytesIn(path: string): number {
   if (!info.isDirectory() || info.isSymbolicLink()) return info.size;
   return readdirSync(path).reduce((total, name) => total + bytesIn(join(path, name)), 0);
 }
-const ORIGINALS_NAME = new RegExp(`^${escape(ORIGINALS)}[0-9a-f-]{36}$`, "u");
 export function listRestoredOriginals(options: { readonly homeDirectory?: string } = {}): HomeRestoreOriginals[] {
   const home = existingHome(options.homeDirectory);
-  return readdirSync(home).filter(name => ORIGINALS_NAME.test(name) && lstatSync(join(home, name)).isDirectory())
+  return readdirSync(home).filter(name => isPrefixedUuid(name, ORIGINALS) && lstatSync(join(home, name)).isDirectory())
     .sort().map(name => ({ name, path: join(home, name), bytes: bytesIn(join(home, name)) }));
 }
 export async function removeRestoredOriginals(options: { readonly homeDirectory?: string; readonly name: string }): Promise<HomeRestoreOriginals> {

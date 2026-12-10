@@ -22,7 +22,7 @@ const OPERATION_ID = /^[A-Za-z0-9._:-]{1,200}$/u;
 const EVIDENCE_REF = /^molis-work-evidence\/sha256\/[0-9a-f]{64}$/u;
 /** The fields each kind of request may carry, and no others: where a pull goes is the platform's to decide, never an argument. */
 const REQUEST_FIELDS: Readonly<Record<SourcePullKind, readonly string[]>> = Object.freeze({
-  public_feed: ["kind", "operation_id", "source_name", "definition_id", "address", "cursor"],
+  public_feed: ["kind", "operation_id", "source_name", "definition_id", "address", "cursor", "max_items", "max_bytes", "deadline_ms"],
   web_query: ["kind", "operation_id", "source_name", "query", "read_pages"],
 });
 const TEXT_FIELD: Readonly<Record<SourcePullKind, { readonly name: string; readonly max: number }>> = Object.freeze({
@@ -226,5 +226,13 @@ function checkedRequest(request: unknown): SourcePullRequest {
   const address = value.address;
   if (address !== undefined && (typeof address !== "string" || address.length === 0 || address.length > 2_048)) throw errors.source_pull_request_invalid("address 必须是 1 到 2048 个字符");
   const cursor = value.cursor === undefined ? {} : { cursor: structuredClone(value.cursor) };
-  return { kind: "public_feed", ...base, definition_id: text, ...(address === undefined ? {} : { address }), ...cursor };
+  // The pull's own budget, when the plugin sets one; what it leaves out the Host takes from the Manifest's `limits`, or sets none.
+  const limits: Record<string, number> = {};
+  for (const field of ["max_items", "max_bytes", "deadline_ms"] as const) {
+    const amount = value[field];
+    if (amount === undefined) continue;
+    if (!Number.isSafeInteger(amount) || (amount as number) <= 0) throw errors.source_pull_request_invalid(`${field} 必须是正整数`);
+    limits[field] = amount as number;
+  }
+  return { kind: "public_feed", ...base, definition_id: text, ...(address === undefined ? {} : { address }), ...cursor, ...limits };
 }

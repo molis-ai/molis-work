@@ -75,7 +75,7 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 | `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases; empty today), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
 | `page-asset-budgets.json` | Reference sizes for routes, total payloads and the four first-screen routes' cold and warm ceilings, read by the on-demand tools `pnpm page-assets:check` and `node scripts/gates/first-screen.mjs`. Not a CI gate; raising a ceiling or moving an asset off a route is explained in the PR | People, in review |
 | `first-screen.json` | The fixed project and requests the first-screen sampler measures (`scripts/first-screen/manifest.mjs`) | With the change that needs it |
-| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
+| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit`, `no-hardcoded-locale-format.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
 
 ## On-demand tools
 
@@ -149,8 +149,9 @@ text. A Biome version cannot select one plugin with `--only`, which is why the s
 | --- | --- |
 | `no-window-dialog` (`lint/no-window-dialog.grit`) | `window` / `globalThis` / `self` `.confirm` / `.alert` / `.prompt` calls; use `pageConfirm()` in workbench pages, `host.confirm` / `host.prompt` in plugin pages |
 | `no-compat-name` (`lint/no-compat-name.grit`) | A declared name (binding, property, private member) starting `legacy`, `compat` or `backfill` in either case; pre-1.0 changes a contract or store in place and keeps no compatibility path (`AGENTS.md`) |
+| `no-hardcoded-locale-format` (`lint/no-hardcoded-locale-format.grit`) | An `Intl.*Format` / `Intl.Collator` given a hardcoded `zh` / `ja` / `ko` locale literal, or `.toLocale*String()` given a hardcoded BCP-47 literal; format with the active locale or the SDK locale helpers instead |
 
-The reminder rule set of the root `biome.jsonc` (it also lists the two blocking rules, so the editor shows them):
+The reminder rule set of the root `biome.jsonc` (it also lists the three blocking rules, so the editor shows them):
 
 | Rule | What it flags |
 | --- | --- |
@@ -191,7 +192,8 @@ authors and reviewers:
 - Register every page-level DOM `CustomEvent` in `packages/contracts/src/platform/dom-events.ts`, in the same change as the code
   that dispatches it ([UI Platform](../../docs/platform/UI-PLATFORM.md#页面里的事件与状态归属)).
 - No compatibility markers or historical-format readers (`legacy`, `compat`, `backfill`): the pre-release stage keeps no
-  migrations (`AGENTS.md`).
+  migrations (`AGENTS.md`). Declared names starting with these words are blocked again by the `no-compat-name` lint rule
+  (see "Static checks"); comments, `@deprecated` and `ALTER TABLE` stay with review.
 - A change to a public API (contracts subpaths, the plugin SDK, a package's `./contract`) says in the PR what it means for
   callers; there are no API snapshots to refresh.
 - The kernel core does not import contextual ranking, and contextual ranking stays pure (`packages/kernel/README.md`).

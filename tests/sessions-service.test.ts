@@ -746,7 +746,53 @@ test("P1-05 C-09: external session scopes and project AI read permits live in Un
   });
 });
 
-test("C-02 ai-04: attribution suggest redacts secrets before truncating opening messages, titles, directories, and project names", async () => {
+// Decision 91: what the person wrote in another tool is theirs. The title taken from it, the message read back and what the
+// suggestion is given are the whole text as written; past one call's budget the directory groups go in several calls, none cut.
+test("decision 91: a session's title, its messages and the suggestion's material keep the person's words whole", async () => {
+  await withTempDir("molis-sessions-verbatim-", async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user");
+    const typed = (n: number) => `  第${n}句  两个空格\n\n${"😀 原话\t制表\r\n".repeat(4000)}结尾 ${n}  `;
+    const dirs = [path.join(root, "w", "one"), path.join(root, "w", "two")];
+    for (const dir of [homeDir, userHome, ...dirs]) await mkdir(dir, { recursive: true });
+    const folder = path.join(userHome, ".claude", "projects", "verbatim");
+    await mkdir(folder, { recursive: true });
+    const messages = [1, 2, 3].map(typed);
+    for (const [index, cwd] of dirs.entries()) {
+      await writeFile(path.join(folder, `verbatim-${index}.jsonl`), messages.map(text => JSON.stringify({ sessionId: `verbatim-${index}`, cwd, timestamp: "2026-11-10T10:00:00Z",
+        type: "user", message: { role: "user", content: text } })).join("\n") + "\n", "utf8");
+    }
+    const calls: Array<{ groups: number; opening: string[][]; titles: string[][] }> = [];
+    const suggester: SessionAttributionSuggester = { promptVersion: () => 1, suggest: async input => {
+      calls.push({ groups: input.groups.length, opening: input.groups.map(group => group.opening), titles: input.groups.map(group => group.titles) });
+      return { items: input.groups.map(group => ({ group: group.ref, project: 0, alternatives: [], reason: "matched", evidence: [] })) };
+    } };
+    const snapshot: SessionProjectSnapshot = { projects: [{ project_id: "p1", display_name: "  项目\n名字  " }], directories: [], bindings: [] };
+    const svc = new SessionsService(homeDir, createHostSessionsPorts(homeDir, () => undefined, () => {}, {
+      homeRoot: userHome, ports: { projects: { read: async op => op(snapshot) }, suggester: () => suggester },
+    }));
+    try {
+      const initial = await svc.scopeRead({}, PERSON_CALLER);
+      await svc.scopeSet({ expected_revision: initial.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      const rows = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions;
+      assert.equal(rows.length, 2);
+      for (const row of rows) assert.equal(row.title, messages[0]!.trim(), "the title is the first message whole, only the outer blank trimmed");
+      const history = await svc.historyRead({ session_key: rows[0]!.session_key, limit: 10 }, PERSON_CALLER);
+      assert.deepEqual(history.entries.map(entry => [entry.text, entry.truncated]), messages.map(text => [text, false]), "every message reads back whole");
+      const out = await svc.attributionSuggest({ session_keys: rows.map(row => row.session_key) }, PERSON_CALLER);
+      assert.deepEqual(out.suggestions.map(item => item.suggestion.status), ["ready", "ready"]);
+      assert.deepEqual(calls.map(call => call.groups), [1, 1], "two groups past one call's budget go in two calls");
+      for (const call of calls) {
+        assert.deepEqual(call.opening, [messages.map(text => text.trim())], "the opening messages go whole");
+        assert.deepEqual(call.titles, [[messages[0]!.trim()]]);
+      }
+    } finally {
+      svc.close();
+    }
+  });
+});
+
+test("C-02 ai-04: attribution suggest redacts secrets in the opening messages, titles, directories, and project names it sends whole", async () => {
   await withTempDir("molis-sessions-redact-before-cut-", async root => {
     const homeDir = path.join(root, "home"), userHome = path.join(root, "user");
     const longDirBase = path.join(root, "w", "a".repeat(80), "b".repeat(80), "c".repeat(80));

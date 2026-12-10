@@ -55,6 +55,7 @@ export function classifyFeedBody(
     ct.includes("text/html");
 
   if (looksHtml) {
+    // 兜底（决定 90）：第三方站点的拦截页不给结构化标记；命中只把这次抓取记为被拦，不做别的决定。
     const waf =
       /captcha|challenge|waf|security|verify|robot|access denied|ddos|火山|火山引擎|x-tt-system|geetest|cloudflare/iu.test(
         body.slice(0, 20_000),

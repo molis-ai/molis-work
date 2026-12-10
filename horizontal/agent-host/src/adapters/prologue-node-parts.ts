@@ -5,7 +5,7 @@ import { prepareInferenceCredential, type PrologueCredentialBridge } from "./pro
 import { createPrologueInference } from "./prologue-inference.js";
 import { withDispatchControl } from "./prologue-dispatch.js";
 import { createSessionMessages } from "./prologue-messages.js";
-import { applyUnknownCommandOutcomes, createConfirmedPlanBoards, mergeReconciledSteps, shape, type PlanPlace, type ReconciledStepMap } from "./prologue-confirmed-plan.js";
+import { applyUnknownCommandOutcomes, createConfirmedPlanBoards, mergeStepFacts, shape, type PlanPlace, type StepFactLog } from "./prologue-confirmed-plan.js";
 import { restorePrologueRun } from "./prologue-restored-session.js";
 import { readSdkRunEvents } from "./prologue-run-events.js";
 import { createPrologueWaits } from "./prologue-waits.js";
@@ -85,13 +85,13 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
   const stepBoards = createConfirmedPlanBoards(runtime, boards, async run => {
     const saved = await index.read(run.session_id), attempt = saved?.attempts.find(item => item.run_id === run.run_id);
     if (!attempt || !saved) return undefined;
-    const mergedReconciled: ReconciledStepMap | undefined = attempt.plan_revision !== undefined
-      ? mergeReconciledSteps(saved.attempts.filter(item => item.plan_revision === attempt.plan_revision).map(item => item.reconciled_steps))
-      : attempt.reconciled_steps;
+    const mergedFacts: StepFactLog | undefined = attempt.plan_revision !== undefined
+      ? mergeStepFacts(saved.attempts.filter(item => item.plan_revision === attempt.plan_revision).map(item => item.step_facts))
+      : attempt.step_facts;
     return {
       ...attempt,
       session: saved.ref,
-      ...(mergedReconciled && Object.keys(mergedReconciled).length ? { reconciled_steps: mergedReconciled } : {}),
+      ...(mergedFacts && Object.keys(mergedFacts).length ? { step_facts: mergedFacts } : {}),
     };
   }, async (run, text) => {
     // Only a round still running hears about changes; a settled one reads the graph when it next starts.
@@ -99,10 +99,10 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
     if (!active?.live()) return false;
     await active.steer(text);
     return true;
-  }, sessionId => state.liveSessions.has(sessionId), async (run, stepId, entry) => {
+  }, sessionId => state.liveSessions.has(sessionId), async (run, stepId, fact) => {
     await index.update(run.session_id, saved => {
       const attempt = saved.attempts.find(item => item.run_id === run.run_id);
-      if (attempt) (attempt.reconciled_steps ??= {})[stepId] = entry;
+      if (attempt) ((attempt.step_facts ??= {})[stepId] ??= []).push(fact);
     });
   }, (place, sessionId) => readPlanUnknownStepIds(runtime, index, state, place, sessionId));
   return { messages, waitsPort, stepBoards };
@@ -118,8 +118,8 @@ async function readPlanUnknownStepIds(
   const saved = await index.read(sessionId).catch(() => undefined);
   const attempts = saved?.attempts.filter(item => item.plan_revision === place.revision && item.run_id) ?? [];
   if (!saved || !attempts.length) return new Set();
-  const reconciled = mergeReconciledSteps(attempts.map(item => item.reconciled_steps));
-  let projected = shape(runtime, runtime.boards.get(place.ref), place, sessionId, id => state.liveSessions.has(id), reconciled);
+  const facts = mergeStepFacts(attempts.map(item => item.step_facts));
+  let projected = shape(runtime, runtime.boards.get(place.ref), place, sessionId, id => state.liveSessions.has(id), facts);
   const sdkSession = await runtime.sessions.open(saved.ref).catch(() => undefined);
   if (!sdkSession) return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
   const terminal = (await sdkSession.terminalRuns().catch(() => undefined)) ?? [];
@@ -157,7 +157,7 @@ async function readPlanUnknownStepIds(
             : "exit none";
       item.output = item.output ? `${header}\n${item.output}` : header;
     }
-    projected = applyUnknownCommandOutcomes({ phase: stream.phase, activity: stream.activity }, projected, reconciled);
+    projected = applyUnknownCommandOutcomes({ phase: stream.phase, activity: stream.activity }, projected);
   }
   return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
 }

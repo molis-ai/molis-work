@@ -31,9 +31,10 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "command-stop": kind("command-stop", "terminal"),
     "await-commands": kind("await-commands", "clock", ""),
     "session-send": kind("session-send", "share"),
-    // The runtime names these two activities in Chinese; the names are data, the words come from the keys.
-    "上下文整理": kind("compact", "clock"),
-    "工具调用纠正": kind("correct", "circle-alert"),
+    // The Host's own activities, by the ids it gives them; the words come from the keys.
+    compaction: kind("compact", "clock"),
+    "tool-call-repair": kind("correct", "circle-alert"),
+    "continue-writing": kind("continue", "sparkles", ""),
     "sleep-wait": kind("sleep", "clock"),
     "model-switch": kind("model-switch", "sparkles"),
   };

@@ -125,7 +125,10 @@ export const OUTLINE_MIN_CHARS = 2_000;
 const MAX_NOTES = 60;
 
 const keyOf = (subject: ActionSubject) => `${subject.kind}\u0000${subject.id}`;
+/** What a model wrote for a card, folded onto one line. */
 const cardText = (value: unknown) => (typeof value === "string" ? value : "").replace(/\s+/gu, " ").trim();
+/** What the owner named and described a piece as (often the person's own title): kept as written, only the outer blank trimmed. */
+const ownText = (value: string) => value.trim();
 const sameFields = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -139,7 +142,7 @@ export function cardFor(projectId: string, piece: KnowledgePiece): KnowledgeCard
   const listed = bare(piece);
   return { project_id: projectId, subject: piece.subject, source_key: piece.source_key, provider_id: piece.provider_id, plugin_id: piece.plugin_id, plugin_title: piece.plugin_title,
     content_policy: piece.content_policy, revision: piece.revision, organized_revision: null, state: listed ? "listed" : "pending",
-    title: cardText(piece.title), brief: listed ? cardText(piece.summary) : "", keywords: [], outline: [], edited: [], suggestion: null,
+    title: ownText(piece.title), brief: listed ? ownText(piece.summary) : "", keywords: [], outline: [], edited: [], suggestion: null,
     excluded: false, error: null, updated_at: piece.updated_at, organized_at: null, open: piece.open };
 }
 
@@ -154,7 +157,7 @@ export function cardSeen(card: KnowledgeCardRecord, piece: KnowledgePiece): Know
     content_policy: piece.content_policy, revision: piece.revision, updated_at: piece.updated_at, open: piece.open };
   if (bare(piece)) {
     // Nothing of its text was organized: the owner's own title and summary, unless the person wrote their own.
-    const own = { title: cardText(piece.title), brief: cardText(piece.summary) };
+    const own = { title: ownText(piece.title), brief: ownText(piece.summary) };
     return { ...next, state: "listed", outline: [], organized_revision: null,
       title: card.edited.includes("title") ? card.title : own.title, brief: card.edited.includes("brief") ? card.brief : own.brief };
   }

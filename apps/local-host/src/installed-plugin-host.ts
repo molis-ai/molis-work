@@ -167,7 +167,9 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     if (!host) throw pluginErrors.capability_denied('这个插件按分区运行，需要分区插件宿主');
     return host.openPluginInstance(pluginId, projectId, installId);
   };
-  const listed = installedRecords(() => platform.runtime.list().map(row => {
+  // Only a stored package is this host's (`ours`, `isPendingUninstall`): the built-ins beside it in the same assembly are passed over before
+  // their instance is looked up, so one listing reads each package's own instance once, not every built-in's whole list again.
+  const listed = installedRecords(() => platform.runtime.list().filter(hasStoredPackage).map(row => {
     const own = partitionHost()?.platform(row.plugin_id, projectId);
     return own ? own.runtime.list().find(item => item.install_id === row.install_id) ?? row : row;
   }), record => hasStoredPackage(record) && (listedHere(record.plugin_id) || membershipRead && personalRow(record)));

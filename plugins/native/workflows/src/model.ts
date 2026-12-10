@@ -4,7 +4,6 @@ import { WORKFLOWS_AI_HANDOFF } from "./prompts.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
@@ -340,7 +339,6 @@ function parseActionStep(value: unknown): WorkflowActionStep {
       if (!WORKFLOW_PAYLOAD_FIELDS.includes(entry.from as WorkflowPayloadField)) throw workflowsErrors.invalid(`字段 ${name} 的来源无效`);
       mapping[name] = { from: entry.from as WorkflowPayloadField };
     } else if ("value" in entry && ["string", "number", "boolean"].includes(typeof entry.value)) {
-      if (typeof entry.value === "string" && exceedsCharacters(entry.value, 8000)) throw workflowsErrors.invalid(`字段 ${name} 的固定值过长`);
       mapping[name] = { value: entry.value as string | number | boolean };
     } else throw workflowsErrors.invalid(`字段 ${name} 的映射无效`);
   }
@@ -355,7 +353,7 @@ function parseLink(value: unknown): WorkflowLink {
   const text = (field: unknown) => typeof field === "string" ? field : "";
   // Fields of the other kinds are kept, so switching back restores what was written.
   const judgment = parseJudgmentRef(raw.judgment);
-  const pass = Array.isArray(raw.pass) ? [...new Set(raw.pass.filter((value): value is string => typeof value === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(value)))] : undefined;
+  const pass = Array.isArray(raw.pass) ? [...new Set(raw.pass.filter((value): value is string => typeof value === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(value)))].slice(0, 8) : undefined;
   return {
     kind,
     title_template: text(raw.title_template),

@@ -384,6 +384,22 @@ test("skillDeclarationFromFrontmatter turns a SKILL.md into the declaration the 
   assert.equal("version" in skillDeclarationFromFrontmatter(markdown, { resources }), false, "A3: Skills are versionless");
 });
 
+test("skillDeclarationFromFrontmatter keeps a plain value as the author wrote it (decision 91)", () => {
+  const read = (lines: string[]) => skillDeclarationFromFrontmatter(["---", ...lines, "applies_to: both", "---", "正文"].join("\n"));
+  const plain = read(["name: tips", "description: C# tips, see #12", "when_to_use: 007", "argument_hint: issue #12 # or a branch"]);
+  assert.equal(plain.description, "C# tips, see #12");
+  assert.equal(plain.summary, "C# tips, see #12");
+  assert.equal(plain.when_to_use, "007");
+  assert.equal(plain.argument_hint, "issue #12 # or a branch");
+  const quoted = read(["name: quoted", "description: \"see #12\"   # a comment after the quotes", "when_to_use: '007'", "tools: [\"ask-user\"]", "connector_categories: [\"007\", c-sharp]"]);
+  assert.equal(quoted.description, "see #12");
+  assert.equal(quoted.when_to_use, "007");
+  assert.deepEqual(quoted.connector_categories, ["007", "c-sharp"]);
+  const flagged = read(["name: flagged # the id", "description: d", "user_invocable: true # shown in the / menu"]);
+  assert.equal(flagged.skill_id, "flagged", "a comment after an identifier is a YAML comment");
+  assert.equal(flagged.user_invocable, true);
+});
+
 test("skillDeclarationFromFrontmatter refuses what the Manifest check refuses, and values it cannot read", () => {
   const head = (lines: string[]) => ["---", ...lines, "---", "正文"].join("\n");
   assert.deepEqual(refused(() => skillDeclarationFromFrontmatter(head(["name: bad", "description: d", "applies_to: All"]))),

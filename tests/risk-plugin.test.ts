@@ -558,6 +558,13 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
   assert.equal(closed.review_left, undefined);
   assert.deepEqual(deletedIds, [first.review.task_id, second.review.task_id], "closing a risk invokes schedule.tasks.delete@1");
   assert.equal(tasks.size, 0);
+
+  // Decision 91: the review task carries the risk's whole title, however long.
+  const longTitle = "依赖 🟢 a*b_c ".repeat(40) + "末尾";
+  const { risk: long } = await harness.boundActions.invoke(riskActions.create, { title: longTitle, statement: "说明", impact: "low", likelihood: "low" }) as { risk: RiskRecord };
+  const third = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: long.risk_id, at }) as { review: RiskReview };
+  assert.equal(tasks.get(third.review.task_id)?.title, long.title);
+  assert.ok([...long.title].length > 80);
 });
 
 test("RISK-07 C-08 risk.status.set declares destructive so non-human callers cannot close risks or delete Schedule reviews without approval", { timeout: 60_000 }, async t => {

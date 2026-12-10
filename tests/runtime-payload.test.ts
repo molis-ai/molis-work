@@ -5,8 +5,9 @@ import { promisify } from "node:util";
 import { copyFile, lstat, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import test from "node:test";
-import { createMolisWorkRuntimePayload, exists } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkRuntimePayload, exists, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { checkNativePtyPrereqs, checkNodeVersion, runPreflight } from "../scripts/preflight-env.mjs";
 
@@ -33,7 +34,7 @@ test("AC-03 payload creation preserves a dangling destination link and propagate
   const link = join(root, "destination");
   await symlink(target, link);
   const prepare = (destinationDirectory: string) => createMolisWorkRuntimePayload({
-    sourceDirectory: root, destinationDirectory, nodeExecutablePath: process.execPath,
+    sourceDirectory: root, destinationDirectory, nodeExecutablePath: process.execPath, desktopDistribution: { profile: "dev" },
   });
   assert.equal(await exists(link), false);
   await assert.rejects(prepare(link), { code: "installer.source.invalid", message: /输出已存在/ });
@@ -80,7 +81,7 @@ test("real workspace payload installs offline from an unrelated directory and pr
     }
     const marker = await readFile(join(payload, "release.json"));
     await assertLicenseMaterials(payload);
-    await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath }), /输出已存在/);
+    await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: { profile: "dev" } }), /输出已存在/);
     assert.deepEqual(await readFile(join(payload, "release.json")), marker);
     const home = join(directory, "home");
     const node = join(payload, "runtime", "node");
@@ -217,8 +218,11 @@ test("runtime payload keeps declared workspace assets and native files, not desk
       sourceDirectory: fixture.source,
       destinationDirectory: payload,
       nodeExecutablePath: process.execPath,
+      desktopDistribution: { profile: "dev" },
     });
     assert.equal(created.directory, payload);
+    // R7: the packaged Host reads the profile it was built for, never a default.
+    assert.equal(await readFile(join(payload, "node_modules", "@molis-ai", "molis-work-app-local-host", "dist", "selected-release-profile"), "utf8"), "dev\n");
     // CSL-03: a fixture without a declared license must not gain an invented grant.
     assert.equal(JSON.parse(await readFile(join(payload, "package.json"), "utf8")).license, undefined);
     const desktop = join(payload, "node_modules", "fixture-desktop");
@@ -233,6 +237,29 @@ test("runtime payload keeps declared workspace assets and native files, not desk
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("R7 a payload without a release profile is refused before anything is written; only a source checkout defaults to dev", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-work-runtime-profile-"));
+  try {
+    const fixture = await fixtureScopedRuntimeSource(directory, "1.0.0");
+    const payload = join(directory, "payload");
+    for (const desktopDistribution of [undefined, { profile: "" }]) {
+      await assert.rejects(createMolisWorkRuntimePayload({
+        sourceDirectory: fixture.source, destinationDirectory: payload, nodeExecutablePath: process.execPath,
+        desktopDistribution: desktopDistribution as unknown as { profile: string },
+      }), { code: "installer.source.invalid", message: /desktopDistribution\.profile/u });
+      assert.equal(await exists(payload), false);
+    }
+    // A source checkout carries no packaged profile: the environment variable or the developer default applies there.
+    const active = pathToFileURL(join(process.cwd(), "apps", "local-host", "dist", "active-release-profile.js")).href;
+    const probe = (environment: NodeJS.ProcessEnv) => exec(process.execPath, ["--input-type=module", "-e",
+      `const { activeReleaseProfile } = await import(${JSON.stringify(active)}); console.log(JSON.stringify(activeReleaseProfile()));`,
+    ], { env: environment }).then(output => JSON.parse(output.stdout));
+    const { MOLIS_WORK_RELEASE_PROFILE: _unset, ...unset } = process.env;
+    assert.deepEqual(await probe(unset), releaseProfile("dev"));
+    assert.deepEqual(await probe({ ...unset, MOLIS_WORK_RELEASE_PROFILE: "test" }), releaseProfile("test"));
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 test("failed payload preparation leaves an existing Desktop resource untouched", async () => {

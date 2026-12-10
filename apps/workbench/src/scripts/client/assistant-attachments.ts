@@ -1,5 +1,4 @@
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
-import { BROUGHT_TEXT_SCRIPT } from "./brought-text.js";
 
 /**
  * The composer's upload for the Assistant (unified-input K3; specs/visual-ui-experience §composer-mentions, VUX-16, VUX-18): a
@@ -14,16 +13,15 @@ import { BROUGHT_TEXT_SCRIPT } from "./brought-text.js";
  * one that still does not fit says so. How many pictures one Send shows is not counted here: the model's runtime says when a round
  * is more than it takes, and the person is told its reason (batch 113, BLIND-20).
  *
- * What one Send may carry is the contract's `CONVERSATION_ATTACHMENT_LIMITS`, the one copy the Host checks again: a text file
- * longer than one file's share brings its beginning and its title says so, and a file past the count or the text of one Send
- * says so on its own row the moment it is attached (audit 17B §1), not when Send is pressed.
+ * File sizes and the number of attachments are checked before upload. Text goes to the Host whole;
+ * the receiving round can read longer originals by range.
  *
  * `take` turns what the composer hands over into the Host's materials (implementation-plan §3.3): an attachment is the material
  * read for it; a source's pick is an object reference its owner checks again (`source` shown only, as `capability`). It checks
  * the same limits again, for files attached at the same moment, and the ones over say so on their own rows.
  */
 export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api }) => {
-  const held = new Map(), limits = ${JSON.stringify(CONVERSATION_ATTACHMENT_LIMITS)}, bringText = ${BROUGHT_TEXT_SCRIPT};
+  const held = new Map(), limits = ${JSON.stringify(CONVERSATION_ATTACHMENT_LIMITS)};
   // A file the system names no type for (common for a dragged or synced file) is known by its name, as the Host knows it by its bytes.
   const NAMED_TYPES = { __proto__: null, png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", pdf: "application/pdf" };
   const typeOf = (file) => file.type || NAMED_TYPES[(/\.([a-z0-9]+)$/i.exec(file.name || "") || [])[1]?.toLowerCase()] || "";
@@ -42,7 +40,8 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     if (isDocument(file)) return file.size > limits.document_bytes ? readText("workbench.assistant-attachments.file-over-25-mb-bring-only-part-need") : "";
     if (isSheet(file)) return readText("workbench.assistant-attachments.sheet-save-as-csv-or-pdf");
     if (isOffice(file)) return readText("workbench.assistant-attachments.document-save-as-pdf-or-text");
-    return isText(file) ? "" : readText("workbench.assistant-attachments.only-text-documents-images-can-be-read");
+    if (isText(file)) return file.size > limits.document_bytes ? readText("workbench.assistant-attachments.file-over-25-mb-bring-only-part-need") : "";
+    return readText("workbench.assistant-attachments.only-text-documents-images-can-be-read");
   };
   const shown = (file) => /^image\/(png|jpeg|gif|webp)$/.test(typeOf(file)) && file.size <= limits.image_bytes;
   // A canvas encodes what it can: a browser without WebP output hands back PNG, so JPEG is asked for then.
@@ -82,13 +81,9 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
   // One Send's tally: a material that fits is counted, one past a limit says which and is not.
   const number = (count) => ({ kind: "number", number: count, style: "decimal" });
   const fits = (sum, material) => {
-    const carried = material.kind === "image" || material.reference ? 0
-      : material.file_attachment ? Math.min((material.text || "").length, limits.material_text_chars)
-      : (material.text || "").length;
-    const next = { count: sum.count + 1, text: sum.text + carried };
-    if (next.count > limits.round_materials) return readText("workbench.assistant-attachments.most-materials-time", { count: number(limits.round_materials) });
-    if (next.text > limits.round_text_chars) return readText("workbench.assistant-attachments.text-over-total-bring-only-part-need", { count: number(limits.round_text_chars) });
-    Object.assign(sum, next);
+    if (material.kind === "image") return "";
+    if (sum.count >= limits.round_materials) return readText("workbench.assistant-attachments.most-materials-time", { count: number(limits.round_materials) });
+    sum.count++;
     return "";
   };
   const pick = (item) => {
@@ -101,25 +96,19 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
   // A pasted picture comes without a name of its own.
   const named = (file) => file.name && file.name !== "image.png" ? file
     : new File([file], readText("workbench.assistant-composer.pasted-image") + "." + ((typeOf(file).split("/")[1] || "png").replace("jpeg", "jpg")), { type: typeOf(file) });
-  const read = async (file, room) => {
+  const read = async (file) => {
     if (isImage(file)) {
       const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file) });
       return { material_id: material.material_id, kind: "image", title: material.title, image: material.image, explicit: true };
     }
     if (isDocument(file)) {
-      // The Host keeps a document only if its text fits what this Send has room for; one that does not is let go there, not kept.
-      const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file), room });
+      const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file) });
       return { material_id: material.material_id, kind: "file", title: material.title, text: material.text,
         ...(material.file_attachment ? { file_attachment: material.file_attachment } : {}), explicit: true };
     }
-    // Only as much is read as one file may bring: a character is at most four bytes.
-    let head;
-    const bytes = limits.material_text_chars * 4, part = file.size > bytes;
-    try { head = await file.slice(0, bytes).text(); }
-    catch { throw new Error(readText("workbench.assistant-attachments.can-t-read-file")); }
-    // A file read in part may end in half a character: it is dropped, and the title says only the beginning came.
-    if (part) head = head.replace(/\uFFFD$/u, "");
-    return { material_id: "file-" + crypto.randomUUID(), kind: "file", ...bringText(file.name, head, limits.material_text_chars, part), explicit: true };
+    try {
+      return { material_id: "file-" + crypto.randomUUID(), kind: "file", title: file.name, text: await file.text(), explicit: true };
+    } catch { throw new Error(readText("workbench.assistant-attachments.can-t-read-file")); }
   };
   return {
     accept: ".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.html,.htm,.pdf,application/pdf,.docx,.xlsx,.pptx,text/*,image/png,image/jpeg,image/gif,image/webp,.heic,.heif,image/heic,image/heif",
@@ -133,17 +122,12 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
         if (!smaller) return { state: "failed", reason: readText(known ? "workbench.assistant-attachments.image-still-over-5-mb" : "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can") };
         one = smaller;
       }
-      const sum = { count: 0, text: 0 };
+      const sum = { count: 0 };
       beside.forEach((item) => { const material = materialOf(item); if (material) fits(sum, material); });
       // The count is known before anything is read or kept; the text only after.
       const early = fits({ ...sum }, { kind: isImage(one) ? "image" : "file" });
       if (early) return { state: "failed", reason: early };
-      let material;
-      try { material = await read(one, limits.round_text_chars - sum.text); }
-      catch (error) {
-        if (error && error.code === "assistant.limit") return { state: "failed", reason: readText("workbench.assistant-attachments.text-over-total-bring-only-part-need", { count: number(limits.round_text_chars) }) };
-        throw error;
-      }
+      const material = await read(one);
       const over = fits(sum, material);
       if (over) return { state: "failed", reason: over };
       held.set(material.material_id, material);
@@ -152,7 +136,7 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     /** The material read for an attachment's ref, or null: what the side pane's 待发送 names it as (a picture, a file). */
     material: (ref) => held.get(ref) || null,
     take(list) {
-      const materials = [], over = [], positions = new Map(), sum = { count: 0, text: 0 };
+      const materials = [], over = [], positions = new Map(), sum = { count: 0 };
       list.forEach((item, index) => {
         const material = materialOf(item);
         if (!material) { over.push({ index, reason: readText("workbench.assistant-attachments.can-t-read-file") }); return; }

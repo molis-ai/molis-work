@@ -469,7 +469,6 @@ function normalizeTitle(value: string): string {
 
 function normalizeFolderTitle(value: string): string {
   const title = value.trim() || "未命名文件夹";
-  if ([...title].length > 40) throw pagesErrors.invalid("文件夹名须为 1 到 40 个字");
   return title;
 }
 

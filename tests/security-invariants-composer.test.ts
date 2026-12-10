@@ -66,7 +66,7 @@ test("S-composer-source-call UIC-02 a source declared as the platform fixes it, 
 
 test("S-composer-source-call UIC-02 item 1 a pick schema one character away from the platform's is refused", () => {
   const refusals: Array<[string, ActionDefinition]> = [
-    ["a query of 201 characters", source({ input_schema: widened(COMPOSER_PICK_INPUT_SCHEMA, copy => { copy.properties.query!.maxLength = 201; }) })],
+    ["a provider that caps the person's query", source({ input_schema: widened(COMPOSER_PICK_INPUT_SCHEMA, copy => { copy.properties.query!.maxLength = 201; }) })],
     ["a draft field beside the query", source({ input_schema: widened(COMPOSER_PICK_INPUT_SCHEMA, copy => { copy.properties.draft = { type: "string" }; }) })],
     ["a limit past 50", source({ input_schema: widened(COMPOSER_PICK_INPUT_SCHEMA, copy => { copy.properties.limit!.maximum = 51; }) })],
     ["more than 50 items back", source({ output_schema: widened(COMPOSER_PICK_OUTPUT_SCHEMA, copy => { copy.properties.items!.maxItems = 51; }) })],
@@ -120,9 +120,7 @@ test("S-composer-source-call item 1 a call carries only query, limit and the nea
   const kernel = registered(source(), reader, (_context, input) => { seen.push(input); return { items: [] }; });
   const person: ActionCallContext = { actor_id: "local-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const pick = { capability_id: "notes.pick" };
-  for (const input of [{ query: "x".repeat(201), limit: 5 }, { query: "q", limit: 51 }]) {
-    await assert.rejects(kernel.invoke(person, pick, input), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid", JSON.stringify(input).slice(0, 60));
-  }
+  await assert.rejects(kernel.invoke(person, pick, { query: "q", limit: 51 }), { code: "actions.input_invalid" });
   assert.deepEqual(seen, [], "the handler never ran");
   // An unsent draft or a receiver riding along is dropped before the handler (batch 113 W1-b).
   for (const input of [{ query: "q", limit: 5 }, { query: "q", limit: 5, draft: "没发出的字" }, { query: "q", limit: 5, receiver: "assistant" }]) {
@@ -159,8 +157,10 @@ test("S-composer-source-call item 1 near: a source gets only query, limit and th
   assert.deepEqual(source.seen.at(-1), { query: "访谈", limit: 5, near: { kind: NOTE_KIND, id: "n3" } }, "no draft, receiver or other material reaches the source");
   await ask({ near: { kind: "goal", id: "g-private" } });
   assert.deepEqual(source.seen.at(-1), { query: "访谈", limit: 5 }, "another owner's object is not handed over");
-  const wide = await ask({ query: "x".repeat(201) });
-  assert.equal(wide.status, 400, "the platform's schema bounds the query");
+  const query = "查访谈📝".repeat(100) + "全文末尾";
+  const wide = await ask({ query, draft: "未发送的草稿", receiver: "Coding", materials: [{ ref: "x" }] });
+  assert.equal(wide.status, 200);
+  assert.deepEqual(source.seen.at(-1), { query, limit: 5 }, "the selected source receives the whole query and no other page data");
 });
 
 // BL-composer-source-words-installed: a source's name and its plugin's name come from the running release's own language files,

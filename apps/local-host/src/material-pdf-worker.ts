@@ -31,4 +31,4 @@ async function extract(bytes: Uint8Array, limits: MaterialLimits): Promise<Mater
 }
 
 try { parentPort!.postMessage({ result: await extract(workerData.bytes, workerData.limits) }); }
-catch (error) { parentPort!.postMessage({ error: error instanceof Error ? error.message : "PDF 提取失败" }); }
+catch (error) { parentPort!.postMessage({ error: error instanceof Error ? error.message : "PDF 提取失败", passwordRequired: error instanceof Error && error.name === "PasswordException" }); }

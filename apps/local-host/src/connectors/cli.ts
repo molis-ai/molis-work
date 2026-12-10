@@ -197,7 +197,9 @@ function identity(service: string, value: unknown): { label: string; fingerprint
   if (driver.account) ({ label, stable } = driver.account(value, refuse));
   else if (typeof value === "string") {
     const lines = clean(value).split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
-    const userLine = lines.find(line => /^(?:username|user|email|logged in as)\s*:/iu.test(line));
+    const userLines = lines.filter(line => /^(?:username|user|email|logged in as)\s*:/iu.test(line));
+    // Official CLIs without an account driver may return only text. Refuse ambiguous identities.
+    const userLine = userLines.length === 1 ? userLines[0] : undefined;
     const candidate = userLine ? userLine.replace(/^(?:username|user|email|logged in as)\s*:\s*/iu, "") : lines.length === 1 ? lines[0] : "";
     label = candidate; stable = candidate;
   } else {
@@ -338,7 +340,7 @@ export interface CliSetupInput { service_id: string; display_name: string }
 /** A request to connect through the client already on this machine: the person installs it themselves; the Host never does. */
 export function cliSetupPlan(input: CliSetupInput): ConnectorSetupPlan {
   if (!connectorCli(input.service_id)) throw connectorErrors["connector.connection.invalid"]("此服务没有已配置的官方 CLI");
-  if (!input.display_name.trim() || input.display_name.length > 100) throw connectorErrors["connector.connection.invalid"]("请填写连接名称");
+  if (!input.display_name.trim()) throw connectorErrors["connector.connection.invalid"]("请填写连接名称");
   return { service_id: input.service_id, display_name: input.display_name.trim(), method: "cli" };
 }
 
@@ -373,7 +375,7 @@ const request = { type: "object", properties: { authorization_id: { type: "strin
 export const connectorCliActions = {
   prepare: { capability_id: "connectors.cli.prepare", operation: "command", action: { ...cliActionMetadata,
     title: "准备官方 CLI 接入", description: "为本机已装好的官方客户端准备一次接入请求，返回本人完成登录的页面。客户端须由本人按官方说明自己安装；不要尝试替本人安装或下载。此动作不登录，也不接收凭据。",
-    input_schema: { type: "object", properties: { service_id: cliActionText, display_name: { ...cliActionText, maxLength: 100 } }, required: ["service_id", "display_name"] },
+    input_schema: { type: "object", properties: { service_id: cliActionText, display_name: { type: "string", minLength: 1 } }, required: ["service_id", "display_name"] },
     output_schema: { type: "object" }, result_view: { summary: "接入请求已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/settings/connections?setup={/authorization_id}" } },
   } } as ActionDefinition,
   connect: { capability_id: "connectors.cli.connect", operation: "command", action: { ...cliActionMetadata, effect: "exec",
@@ -441,7 +443,7 @@ export const connectorLocalActions = {
   prepare: { capability_id: "connectors.local.prepare", operation: "command", action: { ...localActionMetadata,
     title: "准备本地 MCP 接入或更新", description: "为这台电脑上已装好的本地程序准备接入，executable 填它的绝对路径。程序须由本人按官方说明自己安装；找不到时请本人先装好，不要尝试替本人安装或下载。先查看已有连接。新建由系统分配连接 id：省略 connection_id；更新才传查询得到的已有连接 id。参数和环境变量名不得包含凭据，密钥仅由本人在受保护页面填写。返回程序、目录和本人步骤；此动作不运行程序。",
     input_schema: { type: "object", properties: {
-      display_name: { ...localActionText, maxLength: 100 },
+      display_name: { type: "string", minLength: 1 },
       connection_id: { type: "string", format: "uuid", description: "仅更新时填写查询得到的已有连接 id。新建时省略，由系统生成，不自拟 id。" },
       source: { type: "object", properties: { kind: { const: "executable" }, executable: localActionText }, required: ["kind", "executable"] }, args: { type: "array", maxItems: 64, items: { type: "string", maxLength: 8192 } }, cwd: localActionText,
       environment_names: { type: "array", maxItems: 32, uniqueItems: true, items: { type: "string", pattern: "^[A-Z_][A-Z0-9_]{0,99}$" } },

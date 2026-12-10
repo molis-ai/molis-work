@@ -246,7 +246,7 @@ test("W3-09-1-01 T5: a real Shelf page caller retains the operation id on schema
   const home = await openTestHome(t), project = await home.createProject("Literal page caller", []);
   const path = `/projects/${encodeURIComponent(project.project_id)}/api/platform/shelf`;
   const before = await home.web.get(path + "/");
-  const refused = await page(home, path + "/items", { text: "原材料保留", title: "x".repeat(201) });
+  const refused = await page(home, path + "/items", { text: "原材料保留", mime: "x".repeat(201) });
   assert.equal(refused.status, 400); assert.equal(refused.body.code, "actions.input_invalid");
   assert.equal(refused.callId, refused.body.call_id);
   const record = row(home, refused.callId, shelfActions.admit.capability_id);

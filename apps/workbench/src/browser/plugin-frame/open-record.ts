@@ -75,7 +75,7 @@ export function pageOpenRecords(port: MessagePort, scope: FrameScope, root: HTML
     const ask = (event as CustomEvent<LocateTextAsk>).detail;
     if (event.defaultPrevented || !ask || ask.surface !== pack.id
       || !root.isConnected || !visible() || typeof ask.text !== "string" || typeof ask.reply !== "function") return;
-    const text = ask.text.trim().slice(0, 200);
+    const text = ask.text.trim();
     if (!text) return;
     event.preventDefault();
     const id = ++sequence;

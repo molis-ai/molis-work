@@ -337,6 +337,8 @@ test("official MCP launcher: work records and tree proposals retain provenance a
     const reported = await invokeWork(goalsActions.report, { idempotency_key: "public-report", events: [{ type_id: "work", type_version: 1,
       title: "外部真实交付", fields: { body: "标准 MCP 保存的报告正文" } }] });
     assert.equal(reported.events[0]!.actor_id, sessionActor);
+    assert.equal(reported.events[0]!.title, "外部真实交付");
+    assert.equal(reported.events[0]!.heading, null);
     const progressed = await invokeWork(goalsActions.progress, { idempotency_key: "public-progress", based_on_cursor: reported.goal_event_cursor, summary: "报告已交付" });
     assert.equal(progressed.progress_summary.summary, "报告已交付");
     const receiptName = molisWorkActionToolName(goalsActions.progressReceipt);

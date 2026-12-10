@@ -188,7 +188,7 @@ export function appSampleActions(pluginId: string): ActionDefinition[] {
           properties: {
             entry_key: { type: "string", minLength: 1, maxLength: 120 },
             due_at: { type: "string", minLength: 1, maxLength: 64 },
-            title: { type: "string", minLength: 1, maxLength: 200 },
+            title: { type: "string", minLength: 1 },
           },
           required: ["entry_key", "due_at"],
         },

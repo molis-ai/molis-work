@@ -573,7 +573,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.ok(store.undos("web-user", workC.work_id).every(u => u.told));
 
     // Case D (U-LIM, decision 91): a text past one material's bound sent straight to the Send entry is kept and given to the round
-    // whole, in parts, under the title it came with.
+    // whole, under the title it came with.
     const { material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
     const longText = "长🟢\n".repeat(Math.ceil((one + 10) / 4));
     const sentD = await service.send({ text: "看这一段", request_id: "overflow-one-1",
@@ -592,12 +592,15 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     const [round] = store.rounds(sentE.work.work_id);
     assert.deepEqual(round?.materials.map(material => material.material_id), chosen.map(material => material.material_id));
 
-    // U-LIM: the person's own words are not brought text. Words as long as a whole file's material are refused as they are, never
-    // cut; the same text brought as a material goes with its beginning (Case D).
+    // A long request stays in the conversation and is offered to the model through the round's reader.
     const workF = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "长消息", origin: null });
-    await assert.rejects(service.send({ work_id: workF.work_id, text: "字".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars + 1), request_id: "long-words" }, {}),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /附件/u.test(error.message), "long words are refused and pointed to an attachment");
-    assert.equal(store.rounds(workF.work_id).length, 0, "nothing of the words was sent cut");
+    const words = "字".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars + 1) + "\n🟢末尾";
+    const sentF = await service.send({ work_id: workF.work_id, text: words, request_id: "long-words" }, {});
+    await until(async () => (await service.read(workF.work_id)).work.state === "completed", "case F");
+    assert.deepEqual(store.rounds(workF.work_id).map(item => item.text), [words]);
+    const session = (await service.read(workF.work_id)).work.session_id!;
+    const view = await adapter.read({ session_id: session, run_id: sentF.run_id! });
+    assert.ok(view.frozen.text_materials.some(material => material.title === "本轮请求" && material.delivery === "on-demand"));
 
     // RAC-2920: the SDK can refuse a text stage after hand-off but before opening a run.
     const work = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "材料暂存", origin: null });

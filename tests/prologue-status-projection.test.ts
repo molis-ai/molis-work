@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PrologueAgentAdapter, type PrologueRuntimePort, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyUnknownCommandOutcomes, PrologueAgentAdapter, type PrologueRuntimePort, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const owner = { project_id: "status-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "status-install", actor_id: "person" };
 const frozen = { role_id: "reader", execution: "read-only" as const, model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
@@ -8,6 +9,34 @@ const ref = { session_id: "status-session", runtime_id: "prologue" };
 type PrologueRestoredSession = NonNullable<Awaited<ReturnType<NonNullable<PrologueRuntimePort["sessions"]["restore"]>>>>;
 type SavedRun = PrologueRestoredSession["runs"][number];
 const savedFrozen: SavedRun["frozen"] = { ...frozen, workspace: "none" };
+
+test("command receipt fields survive restored reads and printed exit text cannot settle a plan", async () => {
+  const events: PrologueEvent[] = [];
+  for (const [id, name] of [["verified", "run-command"], ["background", "start-command"], ["lookalike", "run-command"]]) events.push(
+    { type: "tool-call", call: { id: id!, name: name! } },
+    { type: "command-receipt", callId: id! },
+    { type: "tool-result", callId: id!, name: name!, outcome: "returned", text: "exit 0\nprinted by the process" });
+  events.push({ type: "completed" });
+  const saved = { ref: { session_id: ref.session_id, run_id: "receipt-run" }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events };
+  const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "Receipts", owner, runs: [saved] }) },
+    readCommandOutput: async (_session, command) => {
+      if (command.call_id === "lookalike") throw new Error("unreadable original receipt");
+      return { ref: command, command: "test", exit_code: command.call_id === "verified" ? 7 : null,
+        timed_out: command.call_id === "background", stdout: "exit 0", stderr: "", truncated: false };
+    }, startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
+  } });
+  try {
+    const run = await adapter.read(saved.ref);
+    assert.deepEqual(run.activity.map(item => item.command_end), [7, "timed-out", undefined]);
+    const board: AgentStepBoard = { taskboard_id: "receipt-board", plan: 1, version: 1, terminal: true,
+      nodes: [{ id: "checked", title: "Check", state: "succeeded", reports: [], story_points: 1, owner: { kind: "session", label: "This session" } }] };
+    const unknown = applyUnknownCommandOutcomes(run, board);
+    assert.equal(unknown.nodes[0]?.unknown_outcome, true);
+    const known = applyUnknownCommandOutcomes({ ...run, activity: run.activity.slice(0, 2) }, board);
+    assert.equal(known.nodes[0]?.unknown_outcome, undefined);
+  } finally { await adapter.close(); }
+});
 
 test("warm status reads the current phase after an asynchronous step board lookup", async () => {
   let emit: (event: PrologueEvent) => void = () => {};

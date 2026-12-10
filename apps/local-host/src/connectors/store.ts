@@ -250,9 +250,10 @@ function connectionFromRow(row: Row): ConnectorConnectionRecord {
 }
 
 /** Counts UTF-16 units, unless told otherwise: ids a port admits by characters (`bind`) must be counted the same way here. */
-function requiredText(value: unknown, label: string, max: number, counted: "units" | "characters" = "units"): string {
+function requiredText(value: unknown, label: string, max?: number, counted: "units" | "characters" = "units"): string {
   const text = typeof value === "string" ? value.trim() : "";
-  if (typeof value !== "string" || !text || (counted === "characters" ? [...text].length : text.length) > max) {
+  if (!text) throw connectorErrors["connector.connection.invalid"](`${label}不能为空`);
+  if (max !== undefined && (counted === "characters" ? [...text].length : text.length) > max) {
     throw connectorErrors["connector.connection.invalid"](`${label}不能为空且最多 ${max} 个字符`);
   }
   return text;
@@ -268,7 +269,7 @@ function tokenValue(value: string): string {
 export function normalizeConnectorTokenInput(input: ConnectorTokenInput): ConnectorTokenInput {
   const serviceId = requiredText(input.serviceId, "服务", 100);
   if (!SERVICE_ID.test(serviceId)) throw connectorErrors["connector.connection.invalid"]("服务 ID 无效");
-  return { ...input, serviceId, displayName: requiredText(input.displayName, "连接名称", 100), token: tokenValue(input.token) };
+  return { ...input, serviceId, displayName: requiredText(input.displayName, "连接名称"), token: tokenValue(input.token) };
 }
 
 /** Consumers use updated_at as a revision: two writes in one clock tick must still differ. */
@@ -460,7 +461,7 @@ export class ConnectorConnectionStore {
   /** Register only after the protocol adapter has completed its real handshake. */
   saveProtocol(input: ConnectorProtocolConnectionInput): ConnectorConnectionRecord {
     if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) throw connectorErrors["connector.connection.invalid"]("连接标识无效");
-    const displayName = requiredText(input.displayName, "连接名称", 100);
+    const displayName = requiredText(input.displayName, "连接名称");
     let endpoint: URL | null = null;
     if (input.transport !== "stdio") {
       try { endpoint = new URL(input.endpoint); } catch { throw connectorErrors["connector.connection.invalid"]("MCP 地址无效"); }
@@ -500,7 +501,7 @@ export class ConnectorConnectionStore {
     if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) {
       throw connectorErrors["connector.connection.invalid"]("OAuth 连接标识无效");
     }
-    const displayName = requiredText(input.displayName, "连接名称", 100);
+    const displayName = requiredText(input.displayName, "连接名称");
     if (!this.secrets.get(input.accessRef)?.trim() || (input.refreshRef && !this.secrets.get(input.refreshRef)?.trim())) {
       throw connectorErrors["connector.connection.disconnected"]("OAuth 凭据尚未保存完整");
     }
@@ -551,7 +552,7 @@ export class ConnectorConnectionStore {
       VALUES (?,?,?,?,'cli',NULL,NULL,NULL,'external',NULL,?,?,?)
       ON CONFLICT(connection_id) DO UPDATE SET display_name=excluded.display_name,account_label=excluded.account_label,
         disconnected_at=NULL,removed_at=NULL,enabled=1,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
-      .run(connectionId, input.serviceId, requiredText(input.displayName, "连接名称", 100), input.accountLabel, now, now, now);
+      .run(connectionId, input.serviceId, requiredText(input.displayName, "连接名称"), input.accountLabel, now, now, now);
     if (existing) this.onChange?.(connectionId);
     return this.require(connectionId);
   }
@@ -559,7 +560,7 @@ export class ConnectorConnectionStore {
   rename(connectionId: string, displayName: string): ConnectorConnectionRecord {
     this.require(connectionId);
     this.db.prepare("UPDATE connector_connections SET display_name = ?, updated_at = ? WHERE connection_id = ?")
-      .run(requiredText(displayName, "连接名称", 100), nextChange(this.db, connectionId, this.now()), connectionId);
+      .run(requiredText(displayName, "连接名称"), nextChange(this.db, connectionId, this.now()), connectionId);
     return this.require(connectionId);
   }
 

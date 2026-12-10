@@ -32,7 +32,7 @@ const changed = () => new ActionError("knowledge.source_changed", "所选项目�
 export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<KnowledgeCardStorePort, "get">,
   lifecycle: (runtimeId: string) => AgentSessionLifecycleCapability | undefined): {
   capture: NonNullable<KnowledgeCatalogAccess["captureSubjectState"]>;
-  select(pieces: readonly KnowledgeListEntry[]): KnowledgeDispatchControl | undefined;
+  select(pieces: ReadonlyArray<Pick<KnowledgeListEntry, "subject">>): KnowledgeDispatchControl | undefined;
   dispose(): void;
 } {
   let selected: SelectedSource[] = [], observations: HeldObservation[] = [], disposed = false;

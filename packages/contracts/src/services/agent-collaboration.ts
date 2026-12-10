@@ -218,26 +218,26 @@ export interface AgentCollaborationReviseInput { runtime_id: string; session_id:
 
 /** A step of the round's plan: a confirmed step (`step-N`) or one a person inserted (`user-N`). */
 const STEP = { type: "string", pattern: "^(step|user)-\\d{1,3}$" } as const;
-const WORDS = (maxLength: number) => ({ type: "string", minLength: 1, maxLength, pattern: "\\S" }) as const;
+const WORDS = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const STORY_POINTS = { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] } as const;
 /** One person's change, each kind with exactly its own fields (`AgentStepAmendment`). */
 const AMENDMENT = { oneOf: [
-  { type: "object", required: ["kind", "node"], properties: { kind: { const: "skip" }, node: STEP, reason: { type: "string", maxLength: 300 } } },
+  { type: "object", required: ["kind", "node"], properties: { kind: { const: "skip" }, node: STEP, reason: { type: "string" } } },
   { type: "object", required: ["kind", "after", "title", "acceptance"],
-    properties: { kind: { const: "insert" }, after: STEP, title: WORDS(120), acceptance: WORDS(300), mine: { const: true }, origin: { type: "string", minLength: 1, maxLength: 200 }, parent_id: STEP, story_points: STORY_POINTS, estimate_source: { enum: ["agent", "human"] }, estimate_reason: WORDS(500) } },
-  { type: "object", required: ["kind", "node", "note"], properties: { kind: { const: "unblock" }, node: STEP, note: WORDS(500) } },
+    properties: { kind: { const: "insert" }, after: STEP, title: WORDS, acceptance: WORDS, mine: { const: true }, origin: { type: "string", minLength: 1, maxLength: 200 }, parent_id: STEP, story_points: STORY_POINTS, estimate_source: { enum: ["agent", "human"] }, estimate_reason: WORDS } },
+  { type: "object", required: ["kind", "node", "note"], properties: { kind: { const: "unblock" }, node: STEP, note: WORDS } },
   { type: "object", required: ["kind", "node", "direction"], properties: { kind: { const: "move" }, node: STEP, direction: { enum: ["up", "down"] } } },
   { type: "object", required: ["kind", "node", "to"], properties: { kind: { const: "assign" }, node: STEP, to: { enum: ["me", "session"] } } },
   { type: "object", required: ["kind", "node", "state", "note"],
-    properties: { kind: { const: "resolve" }, node: STEP, state: { enum: ["succeeded", "failed"] }, note: WORDS(500) } },
+    properties: { kind: { const: "resolve" }, node: STEP, state: { enum: ["succeeded", "failed"] }, note: WORDS } },
   { type: "object", required: ["kind", "node", "story_points"],
-    properties: { kind: { const: "estimate" }, node: STEP, story_points: STORY_POINTS, reason: WORDS(500) } },
+    properties: { kind: { const: "estimate" }, node: STEP, story_points: STORY_POINTS, reason: WORDS } },
   { type: "object", required: ["kind", "node", "progress", "basis"],
-    properties: { kind: { const: "progress" }, node: STEP, progress: { type: "number", minimum: 0, maximum: 1 }, basis: WORDS(500) } },
+    properties: { kind: { const: "progress" }, node: STEP, progress: { type: "number", minimum: 0, maximum: 1 }, basis: WORDS } },
   { type: "object", required: ["kind", "node"],
-    properties: { kind: { const: "remove-scope" }, node: STEP, reason: { type: "string", maxLength: 300 } } },
+    properties: { kind: { const: "remove-scope" }, node: STEP, reason: { type: "string" } } },
   { type: "object", required: ["kind", "node", "action", "note"],
-    properties: { kind: { const: "reconcile" }, node: STEP, action: { enum: ["confirm-done", "rerun"] }, note: WORDS(500) } },
+    properties: { kind: { const: "reconcile" }, node: STEP, action: { enum: ["confirm-done", "rerun"] }, note: WORDS } },
 ] } as const;
 
 /** Read and control the project's waits. A plugin hears that one of its sessions may go on as the host event `host.agent.continuation.ready@1`. */
@@ -255,7 +255,7 @@ export const agentCollaborationActions = {
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", required: ["runtime_id", "kind", "wait_id"], properties: {
         runtime_id: { type: "string", minLength: 1 }, kind: { enum: ["cancel-wait", "continue-now"] }, wait_id: { type: "string", minLength: 1 },
-        note: { type: "string", maxLength: 400 } } },
+        note: { type: "string" } } },
       output_schema: { type: "object", required: ["session"], properties: { session: { type: "object", required: ["session_id"] } } } },
   } as ActionDefinition<AgentCollaborationControlInput, { session: AgentCollaborationSessionView }>,
   /** The person changes a round's plan: the change is a report on the board itself; the confirmed plan is never rewritten. */

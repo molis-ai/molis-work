@@ -10,6 +10,7 @@ import { codingText } from "./words.js";
  * and it sometimes opens its answer with one or several of them. They are the SDK's bookkeeping, not something said to the
  * person; only labels at the very start are dropped.
  */
+// Prologue emits these display labels for compacted context. Removing them only affects presentation.
 const COMPACTION_LABELS = /^(?:[^\S\n]*\[(?:retained|historical) [^\]\n]*\][^\S\n]*\n?)+/;
 
 /**

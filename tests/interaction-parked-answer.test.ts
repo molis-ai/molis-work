@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority, QUESTION_CARD_TYPES, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, QUESTION_CARD_TYPES, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -55,7 +55,7 @@ async function parkedWork(t: TestContext, name: string) {
   };
   let current = await open();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => current.host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => current.host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await current.adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
   const sent = await service.send({ text: "帮我约一个复盘会", request_id: randomUUID() }, { project_ref: project });
   const workId = sent.work.work_id;

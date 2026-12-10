@@ -155,7 +155,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
     return { entry_id: src.entry_id, ...(conn ? { connection_id: conn } : {}), allowed: Boolean(check?.checked), directories };
   });
   try {
-    const saved = await sessionsApi.scopeSet({ sources: payload, expected_revision: st.scope.scope_revision });
+    const saved = await sessionsApi.scopeSet({ sources: payload });
     st.scope = saved;
     if (notice) notice.textContent = uiText.text("workbench.sessions.scope-saved");
     for (const fn of st.listeners) fn(saved);

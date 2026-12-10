@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readFileSync } from "node:fs";
 import {
-  AssistantService, AssistantStore, LocalHost, assistantAuthority, homeAgentDefinitions, installHostUiText,
+  AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, installHostUiText,
   pluginAgentRegistration, registeredBuiltinText, replyLanguagePrompt, resolveConfiguredHome,
 } from "@molis-ai/molis-work-app-local-host";
 import type { AgentPromptView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -272,7 +272,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user")) }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")) }, "web-user");
   try {
     const sent = await service.send({ text: "你好", request_id: "req-00000201" }, {});
     for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
@@ -307,7 +307,7 @@ test("the ending review runs with the person's version of its instructions, and 
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user")) }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")) }, "web-user");
   try {
     const sent = await service.send({ text: "看看有哪些待办", request_id: "req-00000202" }, {});
     for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));

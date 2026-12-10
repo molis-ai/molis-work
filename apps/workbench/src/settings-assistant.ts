@@ -396,7 +396,9 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     const used = usage.today.input + usage.today.output;
     usageLine.textContent = globalThis.format.number(used) + " tokens" + globalThis.t.text("common.punctuation.in-parens", { value: globalThis.t.text("workbench.settings-assistant.inputs") + " " + globalThis.format.number(usage.today.input) + globalThis.t.text("common.punctuation.clause-separator") + globalThis.t.text("workbench.settings-assistant.output") + " " + globalThis.format.number(usage.today.output)
       + (usage.today.cached_input ? globalThis.t.text("common.punctuation.clause-separator") + globalThis.t.text("workbench.settings-assistant.cached-reads") + " " + globalThis.format.number(usage.today.cached_input) : "") + globalThis.t.text("common.punctuation.clause-separator") + usage.today.rounds + " " + globalThis.t.text("workbench.settings-assistant.turns") })
-      + (usage.daily_tokens ? " · " + globalThis.t.text("workbench.settings-assistant.cap") + " " + globalThis.format.number(usage.daily_tokens) : " · " + globalThis.t.text("workbench.settings-assistant.no-cap"));
+      + (usage.daily_tokens ? " · " + globalThis.t.text("workbench.settings-assistant.cap") + " " + globalThis.format.number(usage.daily_tokens) : " · " + globalThis.t.text("workbench.settings-assistant.no-cap"))
+      // What the provider did not report is not in the sum: say so rather than let the number pass for the whole.
+      + (usage.today.unreported_rounds ? " · " + globalThis.t.text("workbench.settings-assistant.unreported-rounds", { count: usage.today.unreported_rounds }) : "");
   };
   async function refreshUsage() {
     try { paintUsage(await rulesApi("/usage")); } catch (failure) { molisWorkRequest.show(budgetError, failure); budgetError.hidden = false; }

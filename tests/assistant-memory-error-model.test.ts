@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, memoryErrors } from "@molis-ai/molis-work-service-memory";
 import { openMemoryLedger, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -118,7 +118,7 @@ test("Send keeps uncoded and owner failures correctly, overrides a forged work, 
     const store = new AssistantStore(db);
     let fault: unknown = new Error("decoder lost its resource");
     service = new AssistantService(store, { pages: async () => ["home"], host: async () => { if (fault) throw fault; return agent.agentHost; },
-      authority: async work => assistantAuthority(home.host, work, () => new Set()) }, LOCAL_PERSON_ACTOR_ID);
+      authority: async work => assistantRoundActions(home.host, work, () => new Set()) }, LOCAL_PERSON_ACTOR_ID);
     const input = { text: "保留我发送的原话", request_id: "g3-send-recovery-001" };
     await assert.rejects(service.send(input, {}), error => {
       assert.ok(error instanceof ActionError);

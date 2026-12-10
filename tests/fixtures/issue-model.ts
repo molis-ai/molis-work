@@ -5,6 +5,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { asideReply } from "./ending-review.js";
+import { requestAsWorkTitle } from "./work-title.js";
 
 const ISSUE_ASK = "你在哪个页面做了什么，出现了什么问题？也可以补充截图。";
 
@@ -51,7 +52,8 @@ export async function issueModel(t: TestContext, home: string, behavior: IssueMo
   let turn = 0, limited = 0;
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const raw = Buffer.concat(chunks).toString("utf8"), review = asideReply(raw);
+    // A new work's automatic title (decision 91 ④) is the request itself here, so a test finds each work by what was asked.
+    const raw = Buffer.concat(chunks).toString("utf8"), review = requestAsWorkTitle(raw) ?? asideReply(raw);
     // The ending review (D1②) and knowledge's background cards are answered aside, so neither spends a scripted turn or counts as a request.
     if (review) { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(undefined, review)); return; }
     const body = JSON.parse(raw);

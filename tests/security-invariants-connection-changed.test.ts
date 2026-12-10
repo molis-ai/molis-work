@@ -10,7 +10,7 @@ import {
   type PluginDefinition, type PluginEventRecord, type PluginEventSubscribeDeclaration, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, servicePermission, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginHostEvents, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -20,6 +20,8 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // FI-4 platform half, S-54: a connection of the Home changing is announced as `host.connection.changed@1` (broadcast, permission
 // `connections:observe`) to the installations of the projects whose platform runs now, with only the connection's id; what a subscriber
@@ -52,11 +54,14 @@ async function platform(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "connection-changed-")), file = join(home, "project.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID), privateStorage = new SqlitePluginPrivateStorage(store.db);
+  // What each plugin holds is the person's switch in the permission service, as the Host's Runtime asks it (perm-11b).
+  const permissions = testPermissionService();
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
-    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), home: null });
+    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), home: null,
+    servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) });
   t.after(async () => {
     try {
       await running.closeCoordination();
@@ -67,17 +72,16 @@ async function platform(t: TestContext) {
   const report = await running.start([watcher, switchedOff, deaf].map(item => ({ definition: registerHostCode(item.definition) })));
   assert.deepEqual(report.failed, [], JSON.stringify(report));
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
-  return { running, watcher, switchedOff, deaf, installOf };
+  /** The person switching one permission of a plugin off in the permission service. */
+  const switchOff = (pluginId: string, permission: string) => setServiceSwitch(permissions, pluginId, DEMO_PROJECT_ID, permission, false);
+  return { running, watcher, switchedOff, deaf, installOf, switchOff };
 }
 
 test("RAC-493a S-54 a connection change goes only to a subscriber that holds connections:observe, declared and granted, and names only the connection", async t => {
-  const { running, watcher, switchedOff, deaf, installOf } = await platform(t);
-  // An installation that no longer holds it (only the Runtime's own grant() takes a declared permission away now): still declared, not granted.
-  const off = installOf(V).install_id;
-  await running.runtime.stop(off);
-  running.runtime.grant(off, []);
-  await running.runtime.start(off);
-  assert.deepEqual(installOf(V).grants, []);
+  const { running, watcher, switchedOff, deaf, installOf, switchOff } = await platform(t);
+  // An installation the person switched it off for in the permission service: still declared and installed with it, no longer held.
+  await switchOff(V, OBSERVE.permission);
+  assert.deepEqual(installOf(V).grants, [OBSERVE.permission]);
 
   assert.equal(running.hostEvents.broadcast({ event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1, payload: PAYLOAD }), 1);
   await running.hostEvents.drain();
@@ -90,7 +94,7 @@ test("RAC-493a S-54 a connection change goes only to a subscriber that holds con
   assert.equal(record!.source_install_id, HOST_EVENT_SOURCE);
   assert.equal(record!.correlation_id, null);
   assert.equal(record!.sequence, 0, "not in the event log");
-  assert.deepEqual(switchedOff.heard, [], "declared but not granted");
+  assert.deepEqual(switchedOff.heard, [], "declared but switched off");
   assert.deepEqual(deaf.heard, [], "does not subscribe");
   assert.deepEqual(running.events.log(DEMO_PROJECT_ID).filter(item => item.event_type_id.startsWith("host.")), []);
 });

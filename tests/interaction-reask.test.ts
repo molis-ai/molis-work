@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantAuthority, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { codingReaskMaterial } from "@molis-ai/molis-work-plugin-coding";
 import { QUESTION_REASK, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
@@ -63,7 +63,7 @@ async function assistant(t: import("node:test").TestContext, name: string) {
   };
   let current = await open();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => current.host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => current.host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await current.adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
   const asked = async () => {
     const sent = await service.send({ text: "帮我约一个复盘会", request_id: `req-${name}` }, { project_ref: project });

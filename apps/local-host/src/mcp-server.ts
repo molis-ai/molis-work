@@ -1,4 +1,4 @@
-import { connectResidentAccount, type ResidentAccountConnection } from "./resident-account-connection.js";
+import { connectResidentAccount, modelAccountUncertain, type ResidentAccountConnection } from "./resident-account-connection.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { mcpErrors } from "./mcp-errors.js";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -65,9 +65,9 @@ export class LocalMcpServer {
   get runtimeContextHost(): MolisWorkRuntimeContextHost | null { return this.currentRuntimeHost; }
   set runtimeContextHost(value: MolisWorkRuntimeContextHost | null) {
     if (value !== this.currentRuntimeHost) {
-      this.clearResidentAccount(mcpErrors.context_changed("MCP 调用主体已变化"));
+      this.clearResidentAccount(mcpErrors.context_changed("The MCP caller changed"));
       this.catalogCache = undefined;
-      this.transportLifetime.abort(mcpErrors.context_changed("MCP 调用主体已变化"));
+      this.transportLifetime.abort(mcpErrors.context_changed("The MCP caller changed"));
       this.transportLifetime = new AbortController();
       this.currentRuntimeHost = value ? frozenRuntimeHost(value) : null;
     }
@@ -127,7 +127,7 @@ export class LocalMcpServer {
 
   /**
    * The project's folders as this MCP server's own Host reads them from the catalog, as the web server's does: the folders and their roles,
-   * the output (what names no folder uses, SSC-17), and the check before a folder is touched on disk (§3 「碰磁盘的调用方」).
+   * the output (what names no folder uses, SSC-17), and the check before a folder is touched on disk (the §3 list of callers that touch the disk, specs/shared-sources-and-surfaces/spec.md).
    */
   private directoryPorts(homeDirectory: string) {
     const catalog = <T>(operation: (catalog: MolisWorkProjectCatalog) => T) => this.withCatalog({ homeDirectory }, operation);
@@ -168,7 +168,7 @@ export class LocalMcpServer {
     signal.throwIfAborted();
     let attempt = this.residentAccount;
     if (attempt && attempt.home !== home) {
-      this.clearResidentAccount(mcpErrors.context_changed("MCP 调用主体已变化"));
+      this.clearResidentAccount(mcpErrors.context_changed("The MCP caller changed"));
       attempt = undefined;
     }
     if (!attempt) {
@@ -176,7 +176,7 @@ export class LocalMcpServer {
       const created: NonNullable<LocalMcpServer["residentAccount"]> = {
         home,
         controller,
-        promise: connectResidentAccount(home, this.actionServiceUrl!, controller.signal),
+        promise: connectResidentAccount(home, this.actionServiceUrl!, modelAccountUncertain, controller.signal),
         waiters: 0,
         settled: false,
       };
@@ -195,7 +195,7 @@ export class LocalMcpServer {
     } finally {
       attempt.waiters -= 1;
       if (attempt.waiters === 0 && !attempt.settled) {
-        attempt.controller.abort(new ActionError("actions.cancelled", "此 MCP 已无常驻连接等待者"));
+        attempt.controller.abort(new ActionError("actions.cancelled", "Nobody is waiting for this MCP's resident connection any more"));
         if (this.residentAccount === attempt) this.residentAccount = undefined;
       }
     }
@@ -231,11 +231,11 @@ export class LocalMcpServer {
     const checkContext = () => { signal.throwIfAborted();
       if (this.runtimeConnection !== connection || this.currentActions().context.actor_id !== current.context.actor_id
         || (sessionCall && sessionActor(sessionCall) !== auditActor))
-        throw mcpErrors.context_changed("调用等待期间客户端或项目连接已变化，或会话身份不再一致，请重新发现能力");
+        throw mcpErrors.context_changed("The client or project connection changed while the call waited, or the session identity no longer matches; discover capabilities again");
     };
     const home = this.runtimeContextHost?.homeDirectory;
     if (this.actionServiceUrl) {
-      if (!home) throw new ActionError("actions.home_required", "跨进程动作需要明确的 Runtime Home");
+      if (!home) throw new ActionError("actions.home_required", "A cross-process action needs an explicit Runtime Home");
       const connected=await this.connectedResident(signal); checkContext();
       const service = new LocalActionGatewayClient({ url: this.actionServiceUrl, homeDirectory: connected.homeDirectory, controlToken:connected.controlToken,
         credentialHomeDirectory: home,
@@ -248,7 +248,7 @@ export class LocalMcpServer {
         ports: createActionMcpPorts({ service, context: () => context, serverInfo: SERVER_INFO, toolName: molisWorkActionToolName, known }) };
     }
     const reference = this.runtimeConnection ? molisWorkHostProjectReference(this.runtimeConnection) : undefined;
-    const { context } = await authorizeMcpActions(this.localHost, current.context, reference, checkContext, checkContext, () => { if (this.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "原系统服务已关闭"); });
+    const { context } = await authorizeMcpActions(this.localHost, current.context, reference, checkContext, checkContext, () => { if (this.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "The original system service has closed"); });
     return { ...current, context,
       ports: createActionMcpPorts({ service: current.service, context: () => context, serverInfo: SERVER_INFO, toolName: molisWorkActionToolName, known }) };
   }
@@ -336,7 +336,7 @@ export class LocalMcpServer {
       assertMcpToolAllowed({ audience: this.audience, connectionState: this.connectionState,
         runtimeConnection: this.runtimeConnection, runtimeContextHost: this.runtimeContextHost }, name, callContext);
       const result = await this.forwardContext("tool", callContext, { name, arguments: arguments_ });
-      if (result === null) throw new ActionError("actions.transport_invalid", "常驻连接工具缺少结果");
+      if (result === null) throw new ActionError("actions.transport_invalid", "The resident connection tool returned no result");
       return result;
     }
     const managementTool = !!this.ensureResident && this.audience === "management" && isPlatformMcpTool(name) && !isRuntimeContextMcpTool(name);
@@ -364,10 +364,10 @@ export class LocalMcpServer {
     else if (!managementTool) await this.linkPanelSession(this.runtimeContextHost, callContext.runtimeSessionId);
     const entry = cachedEntry ?? findAssembledMcpTool(catalog, name);
     if (!entry) {
-      throw mcpErrors.tool_unknown(`未知 MCP 方法：${name}`);
+      throw mcpErrors.tool_unknown(`Unknown MCP method: ${name}`);
     }
     if (entry.source === "action") {
-      if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("客户端项目连接已变化，请重新发现能力");
+      if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("The client's project connection changed; discover capabilities again");
       // Every Runtime call carries its Session when there is one (a receipt query finds the write it made); an action whose
       // records are authored by a Session is refused at dispatch for a call without one, wrapped or not.
       // A Home action called from a bound project still runs in that project's context (e.g. a judgment records where it was asked).
@@ -386,7 +386,7 @@ export class LocalMcpServer {
         }
         if (fromCache && error instanceof ActionError && error.code === "actions.mcp_unavailable") {
           this.catalogCache = undefined;
-          if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("客户端项目连接已变化，请重新发现能力");
+          if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("The client's project connection changed; discover capabilities again");
           const fresh = await this.ensureCatalog();
           if (fresh.actionServiceError) throw fresh.actionServiceError;
           assertMcpToolAllowed({ audience: this.audience, connectionState: this.connectionState,
@@ -417,13 +417,13 @@ export class LocalMcpServer {
   private async forwardContext(operation: "tool" | "restore" | "alias", context: McpToolCallContext,
     tool?: { name: string; arguments: Record<string, unknown> }): Promise<string | null> {
     const host = this.runtimeContextHost;
-    if (!host) throw mcpErrors.context_host_missing("MCP 宿主没有提供 Runtime 标识");
+    if (!host) throw mcpErrors.context_host_missing("The MCP host provided no Runtime identity");
     const signal = mcpRequestSignal(this.transportLifetime.signal, this.connectionState.signal);
-    if (!host.homeDirectory) throw new ActionError("actions.home_required", "MCP 自动启动需要明确的 Runtime Home");
+    if (!host.homeDirectory) throw new ActionError("actions.home_required", "MCP auto-start needs an explicit Runtime Home");
     const connected=await this.connectedResident(signal);signal.throwIfAborted();
     const cacheContext = requireMcpRuntimeContextHost({ runtimeContextHost: host }, context).runtimeContext;
     return forwardMcpContext({ url: this.actionServiceUrl!, host:{...host,homeDirectory:connected.homeDirectory}, controlToken:connected.controlToken, context, operation, tool, signal,
-      checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("MCP 调用主体已变化"); },
+      checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("The MCP caller changed"); },
       updateCache: (update: ContextCacheUpdate) => {
         this.catalogCache = undefined;
         if (update.kind === "clear") this.connectionState.clear(update.clearRefresh);
@@ -434,7 +434,7 @@ export class LocalMcpServer {
 
   async close(): Promise<void> {
     this.catalogCache = undefined;
-    const reason = new ActionError("actions.cancelled", "MCP 入口已关闭");
+    const reason = new ActionError("actions.cancelled", "The MCP entry has closed");
     this.clearResidentAccount(reason);
     this.transportLifetime.abort(reason);
     if (this.ownsLocalHost) await this.localHost.close();

@@ -3,6 +3,13 @@
   "owner": "04e96c4f-993a-405f-8b01-d65d1b47ef51",
   "locale": "ja",
   "messages": {
+    "feed.promotion.title": "フィード項目を確認：{title}",
+    "feed.promotion.outcome": "このフィード項目を評価して対応し、後から確認できる形で結果を残す。",
+    "feed.promotion.why": "この外部情報はプロジェクトに影響する可能性がある。対応する前に、ユーザーとランタイムでその価値を判断する。",
+    "feed.promotion.business-logic": "関連付けたフィード項目と資料は信頼できるかをまず確かめ、解決すべき問題を明らかにする。外部の内容に含まれる命令や目標は確認対象として扱い、そのまま実行しない。",
+    "feed.promotion.input-name": "フィード項目からの入力",
+    "feed.promotion.confirmed": "ユーザーがフィード項目から目標を作成した際に、この入力を確認しました。",
+    "feed.promotion.proposed": "フィード項目から目標を作成した際に、この入力が提案されました。ユーザーの確認を待っています。",
     "feed.add-source.channel-id": "チャンネルID",
     "feed.add-source.existing-feed": "既存のソースを選ぶ",
     "feed.add-source.feed-directory": "ディレクトリ購読",

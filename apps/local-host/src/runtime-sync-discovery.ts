@@ -1,6 +1,7 @@
 import { cachedSyncCatalog } from './project-sync-catalog.js';
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { passivePartitionSync } from "./passive-partition-sync.js";
+import { serviceSwitchedOff } from "./permission-host.js";
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { bindRuntimeSyncCollection, pluginManifestDigest, type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
@@ -98,7 +99,8 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
         await partitions?.prepareSyncOwner(pluginId);
         for (const collection of missing) {
           const binding = passivePartitionSync(home, spaceId, current.project_id, owner, collection, authorize,
-            () => host.partitionSyncMember(current.project_id, pluginId));
+            () => host.partitionSyncMember(current.project_id, pluginId),
+            permission => serviceSwitchedOff(() => host.permissions?.service, pluginId, current.project_id, permission));
           if (!binding) continue;
           const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: collection.id });
           const rows = grouped.get(key) ?? [];

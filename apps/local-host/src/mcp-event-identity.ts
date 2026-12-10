@@ -26,7 +26,7 @@ export function runtimeConnectionIdentity(
   const runtimeId = host?.runtimeContext.runtime_id?.trim();
   if (!host || !runtimeId) {
     throw mcpErrors.runtime_identity_missing(
-      "MCP 宿主没有可信 Runtime 身份。请重新连接 Molis Work MCP，由宿主提供 runtime_id；不要在工具参数里填身份。",
+      "The MCP host has no trusted Runtime identity. Reconnect the Molis Work MCP so the host provides runtime_id; do not put an identity in tool arguments.",
     );
   }
   const clientId = `runtime:${runtimeId}`;

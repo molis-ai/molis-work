@@ -346,9 +346,6 @@ export function assistantRoundActions(
   };
 }
 
-/** Alias retained for existing test fixtures importing `assistantAuthority` from `@molis-ai/molis-work-app-local-host`. */
-export const assistantAuthority = assistantRoundActions;
-
 /** The project's confirmed guidance as the project layer; personal work and unreadable guidance contribute nothing. */
 export async function assistantProjectPrompts(localHost: Pick<MolisWorkLocalHost, "actionClient">, work: StoredWork): Promise<AgentPromptText[]> {
   const reference = work.project_ref;

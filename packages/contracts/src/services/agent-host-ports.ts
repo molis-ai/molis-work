@@ -108,6 +108,7 @@ export interface AgentSubagentBudgetView {
   max_attempts: number;
   max_turns?: number;
   max_total_tokens?: number;
+  /** Input plus output of the latest attempt; absent when the provider did not report both in full (never a 0 for unknown). */
   used_tokens?: number;
   exhausted?: true;
   retry_source?: AgentSubagentRetrySource;

@@ -155,11 +155,9 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
 
     const svc = new SessionsService(homeDir, ports);
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
       const localEntries: ExternalToolId[] = ["claude-code", "gemini-cli", "pi-agent", "qoder-cn", "kimi-code", "minimax-code"];
       await svc.scopeSet(
         {
-          expected_revision: s0.scope_revision,
           sources: localEntries.map(entry_id => ({ entry_id, allowed: true, directories: { mode: "all" as const } })),
         },
         PERSON,
@@ -369,10 +367,8 @@ test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subag
 
     const svc = new SessionsService(homeDir, ports);
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet(
         {
-          expected_revision: s0.scope_revision,
           sources: [
             { entry_id: "codex", allowed: true, directories: { mode: "all" } },
             { entry_id: "droid", allowed: true, directories: { mode: "all" } },
@@ -462,10 +458,8 @@ test("SRB-13 Claude Code reports unreadable_version source state instead of sile
 
     const svc = new SessionsService(homeDir, ports);
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet(
         {
-          expected_revision: s0.scope_revision,
           sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }],
         },
         PERSON,
@@ -508,9 +502,7 @@ test("SRB-13 every file adapter reports unreadable_version instead of a silent e
       directories: { identify: () => null },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet({
-        expected_revision: s0.scope_revision,
         sources: ["gemini-cli", "qoder-cn", "kimi-code", "minimax-code", "pi-agent"].map(entry_id => ({
           entry_id: entry_id as ExternalToolId,
           allowed: true,
@@ -556,8 +548,7 @@ test("SRB-01 SRB-02 Kimi Code reads state.json + wire.jsonl as well as context.j
       directories: { identify: () => null },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "kimi-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "kimi-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       const listed = await svc.list({ view: "all" }, PERSON);
       const row = listed.sessions.find(item => item.tool.entry_id === "kimi-code");
@@ -589,9 +580,7 @@ test("S-sessions-read-only-commands 3: an authenticated gh 403 is reported as a 
       },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet({
-        expected_revision: s0.scope_revision,
         sources: [{ entry_id: "copilot-coding-agent", connection_id: "conn-gh", allowed: true, directories: { mode: "all" } }],
       }, PERSON);
       await svc.waitForDiscoveryIdle();
@@ -629,8 +618,7 @@ test("SRB-13 a later discovery page with an unknown file does not discard valid 
       directories: { identify: () => null },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "qoder-cn", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "qoder-cn", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       const listed = await svc.list({ view: "all", limit: 100 }, PERSON);
       const source = listed.sources.find(item => item.entry_id === "qoder-cn");
@@ -669,8 +657,7 @@ test("S-sessions-untrusted-text 3 F-horiz-runtime-46: codexAdapter preserves ups
       },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "codex", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "codex", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
 
       const key = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
@@ -709,10 +696,8 @@ test("F-horiz-runtime-47: qoder-cn and minimax-code readHistory fall back to met
       directories: { identify: () => null },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet(
         {
-          expected_revision: s0.scope_revision,
           sources: [
             { entry_id: "qoder-cn", allowed: true, directories: { mode: "all" } },
             { entry_id: "minimax-code", allowed: true, directories: { mode: "all" } },
@@ -762,8 +747,7 @@ test("F-horiz-runtime-49: nanosecond, microsecond, and out-of-range timestamps n
       directories: { identify: () => null },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
 
       const listed = await svc.list({ view: "all" }, PERSON);
@@ -815,8 +799,7 @@ test("SRB-13 F-horiz-runtime-50: Claude Code auxiliary and unknown record types 
       directories: { identify: () => null },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
 
       const rows = (await svc.list({ view: "all" }, PERSON)).sessions as ExternalSessionRow[];

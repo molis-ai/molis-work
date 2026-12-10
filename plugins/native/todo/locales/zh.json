@@ -324,7 +324,6 @@
     "todo.date.year-month": "{y}年{m}月",
     "todo.date.prev-month": "上个月",
     "todo.date.next-month": "下个月",
-    "todo.week.letters": "一二三四五六日",
     "todo.wait.label": "在等",
     "todo.wait.hint": "记下在等谁、等什么，到跟进日会排进「今天」",
     "todo.wait.follow-up": "{when}跟进",

@@ -27,7 +27,7 @@ export function testPermissionService(options: { host?: PermissionHost; now?: ()
 
 /**
  * Attaches a real in-memory `UnifiedPermissionService` (`{ permissions: { service } }`) to a bare `LocalHost`
- * test double that invokes `assistantAuthority` / `assistantRoundActions` without a full `MolisWorkLocalHost`.
+ * test double that invokes `assistantRoundActions` without a full `MolisWorkLocalHost`.
  */
 export function withTestPermissions<T extends object>(
   host: T,

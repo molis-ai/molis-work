@@ -94,8 +94,7 @@ for (const source of ["claude-code", "codex"] as const) {
         codexThreadRead: async () => ({ entries: messages.map((m, i) => ({ ...m, position: `turn:${i}`, at, truncated: false })), activity: "idle" as const }),
       } } : {}) });
       try {
-        const scope = await svc.scopeRead({}, PERSON_CALLER);
-        await svc.scopeSet({ expected_revision: scope.scope_revision, sources: [{ entry_id: source, allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+        await svc.scopeSet({ sources: [{ entry_id: source, allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
         await svc.waitForDiscoveryIdle();
         const rows = await svc.list({ view: "unfiled" }, PERSON_CALLER);
         assert.equal(rows.sessions.length, 1);
@@ -147,9 +146,7 @@ for (const change of ["disable", "narrow"] as const) for (const stage of ["openi
       });
       const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
       try {
-        const initial = await svc.scopeRead({}, PERSON_CALLER);
-        const enabled = await svc.scopeSet({ expected_revision: initial.scope_revision,
-          sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+        await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
         await svc.waitForDiscoveryIdle();
         const key = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions[0]!.session_key;
         if (stage === "cached") {
@@ -162,15 +159,14 @@ for (const change of ["disable", "narrow"] as const) for (const stage of ["openi
         // Attach immediately, including the expected refusal, so a fast rejection is observed.
         const outcome = pending.then(value => ({ value, error: null }), error => ({ value: null, error }));
         await Promise.race([entered.promise, outcome.then(() => { throw new Error("Suggestion did not reach the held boundary"); })]);
-        const closed = await svc.scopeSet({ expected_revision: enabled.scope_revision, sources: [{ entry_id: "claude-code",
+        await svc.scopeSet({ sources: [{ entry_id: "claude-code",
           allowed: change !== "disable", directories: { mode: change === "narrow" ? "linked_projects" : "all" } }] }, PERSON_CALLER);
         release.resolve();
         const result = await outcome;
         assert.equal(dispatched, originalDispatches, "withdrawn material must never reach model dispatch");
         if (stage === "cached") assert.deepEqual(result.value, { suggestions: [] });
         else assert.equal(result.error?.code, "sessions.scope_changed");
-        await svc.scopeSet({ expected_revision: closed.scope_revision,
-          sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+        await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
         await svc.waitForDiscoveryIdle();
         const restored = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions.find(row => row.session_key === key)!;
         assert.equal(restored.attribution.state, "unfiled");
@@ -246,10 +242,8 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
 
     const svc = new SessionsService(homeDir, buildTestPorts(homeDir, userHome, state));
     try {
-      const initialScope = await svc.scopeRead({}, PERSON_CALLER);
       await svc.scopeSet(
         {
-          expected_revision: initialScope.scope_revision,
           sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }],
         },
         PERSON_CALLER,
@@ -387,9 +381,8 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
 
     const svc = new SessionsService(homeDir, buildTestPorts(homeDir, userHome, state));
     try {
-      const s0 = await svc.scopeRead({ include_counts: true }, personInProject("proj-1"));
-      const s1 = await svc.scopeSet(
-        { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+      await svc.scopeSet(
+        { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
         PERSON_CALLER,
       );
       await svc.waitForDiscoveryIdle();
@@ -411,8 +404,8 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
       assert.equal(countsOpen.counts?.blocked.length, 0);
 
       // Stop claude-code: `filed` stays 1, `ai_readable` drops to 0, `blocked` names claude-code (count 1).
-      const s2 = await svc.scopeSet(
-        { expected_revision: s1.scope_revision, sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] },
+      await svc.scopeSet(
+        { sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] },
         PERSON_CALLER,
       );
       const countsBlocked = (await svc.scopeRead({ include_counts: true }, personInProject("proj-1"))).project_ai_reads[0]!;
@@ -423,7 +416,7 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
 
       // Re-open source and verify `too_many_groups` (> 20 directory groups) + cached `suggest` + `retry: true`.
       await svc.scopeSet(
-        { expected_revision: s2.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
+        { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] },
         PERSON_CALLER,
       );
       await svc.waitForDiscoveryIdle();
@@ -495,9 +488,8 @@ test("F-horiz-runtime-44: cold-start historyAuthorize succeeds in linked_project
     let sessionKey = "";
     const svc1 = new SessionsService(homeDir, buildTestPorts(homeDir, userHome, state));
     try {
-      const s0 = await svc1.scopeRead({}, PERSON_CALLER);
       await svc1.scopeSet(
-        { expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] },
+        { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] },
         PERSON_CALLER,
       );
       await svc1.waitForDiscoveryIdle();
@@ -590,10 +582,8 @@ for (const trigger of ["narrow", "directoriesChanged"] as const) {
         },
       });
       try {
-        const s0 = await svc.scopeRead({}, PERSON_CALLER);
-        const s1 = await svc.scopeSet(
+        await svc.scopeSet(
           {
-            expected_revision: s0.scope_revision,
             sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: trigger === "narrow" ? "all" : "linked_projects" } }],
           },
           PERSON_CALLER,
@@ -603,7 +593,6 @@ for (const trigger of ["narrow", "directoriesChanged"] as const) {
         if (trigger === "narrow") {
           await svc.scopeSet(
             {
-              expected_revision: s1.scope_revision,
               sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
             },
             PERSON_CALLER,
@@ -659,8 +648,7 @@ test("Decision 70: attribution suggestions keep >120-char reason, >4 evidence it
       ports: { projects: { read: async op => op(snapshot) }, suggester: () => suggester },
     }));
     try {
-      const initial = await svc.scopeRead({}, PERSON_CALLER);
-      await svc.scopeSet({ expected_revision: initial.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
       await svc.waitForDiscoveryIdle();
       const key = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions[0]!.session_key;
       const result = await svc.attributionSuggest({ session_keys: [key] }, PERSON_CALLER);
@@ -771,8 +759,7 @@ test("decision 91: a session's title, its messages and the suggestion's material
       homeRoot: userHome, ports: { projects: { read: async op => op(snapshot) }, suggester: () => suggester },
     }));
     try {
-      const initial = await svc.scopeRead({}, PERSON_CALLER);
-      await svc.scopeSet({ expected_revision: initial.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
       await svc.waitForDiscoveryIdle();
       const rows = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions;
       assert.equal(rows.length, 2);
@@ -834,8 +821,7 @@ test("C-02 ai-04: attribution suggest redacts secrets in the opening messages, t
       ports: { projects: { read: async op => op(snapshot) }, suggester: () => suggester },
     }));
     try {
-      const initial = await svc.scopeRead({}, PERSON_CALLER);
-      await svc.scopeSet({ expected_revision: initial.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
       await svc.waitForDiscoveryIdle();
       const key = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions[0]!.session_key;
       await svc.attributionSuggest({ session_keys: [key] }, PERSON_CALLER);

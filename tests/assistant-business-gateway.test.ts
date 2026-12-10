@@ -21,7 +21,7 @@ import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, is
 import { ActionService, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { managementGoals } from "./goal-management-caller.js";
@@ -84,7 +84,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   host.register(adapter);
   const store = new AssistantStore(options.database ?? new DatabaseSync(":memory:"));
   const ports: ConstructorParameters<typeof AssistantService>[1] = { pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
+    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output), undefined,
       (view, call) => service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" };
@@ -643,7 +643,7 @@ test("PREP-108-04: a change the stop reaches before it is sent never runs, and t
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "completed");
     const work = f.store.get("web-user", sent.work.work_id);
     const tracked: Array<[string, Promise<unknown>]> = [];
-    const authority = assistantAuthority(f.local, work, () => new Set(), undefined, undefined, undefined, (view, call) => { tracked.push([view.capability_id, call]); f.service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call); });
+    const authority = assistantRoundActions(f.local, work, () => new Set(), undefined, undefined, undefined, (view, call) => { tracked.push([view.capability_id, call]); f.service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call); });
     const client = await authority.actions!("prologue");
     const stopped = new AbortController(); stopped.abort();
     await assert.rejects(client.invoke({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }, { text: "late" }, stopped.signal), { code: "actions.cancelled" });
@@ -2288,7 +2288,7 @@ test("SLIM-20-L1g BL-1076 memory lookup returns complete bodies and can resume a
   assert.deepEqual(await read({ page_size: memories.length }), { items: memories, next_cursor: null });
 });
 
-test("assistantAuthority discoverOne, check and validate_authority avoid full discover and inspectActions while enforcing live revocation", async t => {
+test("assistantRoundActions discoverOne, check and validate_authority avoid full discover and inspectActions while enforcing live revocation", async t => {
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   let writes = 0, unrelatedAvailability = 0;
@@ -2318,7 +2318,7 @@ test("assistantAuthority discoverOne, check and validate_authority avoid full di
     inspectActionsCalls++; return origInspectActions.apply(this, args);
   });
   try {
-    const actions = await assistantAuthority(local, work, () => store.disabledActions("web-user")).actions!("prologue", () => {});
+    const actions = await assistantRoundActions(local, work, () => store.disabledActions("web-user")).actions!("prologue", () => {});
     const writeRef = { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
     const countRef = { capability_id: count.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
 

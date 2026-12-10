@@ -55,7 +55,7 @@ interface Card {
   live(entry: Entry): boolean; draw(entry: Entry): void; act(entry: Entry, work: () => Promise<void>): Promise<void>;
   host<T>(entry: Entry, body: Record<string, unknown>): Promise<T>; settings<T>(path: string, body?: unknown, method?: "PATCH" | "DELETE"): Promise<T>;
   /** Shows what an answer says: connected folds the card, anything else is the stage it starts from again. */
-  settle(entry: Entry, answer: Read): void; fail(entry: Entry, note?: string): void; load(entry: Entry, initial?: Read): Promise<void>; put(entry: Entry, connection_id: string): Promise<void>;
+  settle(entry: Entry, answer: Read): void; fail(entry: Entry, note?: string): void; load(entry: Entry): Promise<void>; put(entry: Entry, connection_id: string): Promise<void>;
 }
 
 /** The person's own login or key, prepared as the person (C2), then in the browser or pasted, and the login watched until it ends. */
@@ -180,21 +180,23 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     entry.stage = "line"; entry.line = line; entry.busy = false; draw(entry);
     if (held) entry.area.surface?.querySelector<HTMLElement>("[role=status]")?.focus({ preventScroll: true });
   };
+  const settings: Card["settings"] = (path, body, method) => molisWorkRequest("/api/settings/connectors/" + path, { scope, ...(body === undefined ? {} : { body }), ...(method ? { method } : {}) });
+  /** This service's accounts the card may offer for what the target read says (an image target's: unpinned or pinned here). */
+  const offered = async (read: Read) => (await settings<{ connections: Array<ConnectorConnectionView | { project_id: string }> }>("connections?service_id=" + encodeURIComponent(read.service_id)))
+    .connections.filter((row): row is ConnectorConnectionView => !("project_id" in row) && row.state === "connected"
+      && row.connection_id !== read.connection?.connection_id && (!row.target_origin || row.target_origin === read.origin));
   const c: Card = {
-    t, scope, live, draw, host: (entry, body) => ask(entry.target, body),
-    settings: (path, body, method) => molisWorkRequest("/api/settings/connectors/" + path, { scope, ...(body === undefined ? {} : { body }), ...(method ? { method } : {}) }),
+    t, scope, live, draw, host: (entry, body) => ask(entry.target, body), settings,
     settle: (entry, answer) => {
       const bound = answer.connection;
       if (bound?.state === "connected") fold(entry, wordsFor(entry.target)("common.connection-need.name-connected-account", { name: entry.read!.service_title, account: bound.label }), { status: "connected", account: { label: bound.label } });
       else { entry.read = answer; entry.stage = startStage(entry); }
     },
     fail: (entry, note) => { entry.note = note || t("common.connection-need.not-connected-nothing-changed-here-can-try-again"); entry.danger = true; if (entry.stage === "running") entry.stage = startStage(entry); },
-    /** Reads the target and, when nothing usable is on it, this service's accounts the card may offer (an image target's: unpinned or pinned here). */
-    load: async (entry, initial) => {
-      const read = entry.read = initial ?? await ask<Read>(entry.target, { operation: "read" });
-      const directory = await c.settings<{ connections: Array<ConnectorConnectionView | { project_id: string }> }>("connections?service_id=" + encodeURIComponent(read.service_id));
-      entry.accounts = directory.connections.filter((row): row is ConnectorConnectionView => !("project_id" in row) && row.state === "connected"
-        && row.connection_id !== read.connection?.connection_id && (!row.target_origin || row.target_origin === read.origin));
+    /** Reads the target and the accounts the card may offer for it. */
+    load: async entry => {
+      const read = entry.read = await ask<Read>(entry.target, { operation: "read" });
+      entry.accounts = await offered(read);
     },
     /** The connection the person ended with goes on this place: a first one is bound, another over a working one is a switch (S-108). */
     put: async (entry, connection_id) => {
@@ -215,9 +217,9 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     },
   };
   const { connect, save } = loginSteps(c);
-  const begin = async (entry: Entry, initial?: Read) => {
+  const begin = async (entry: Entry) => {
     Object.assign(entry.heights, { narrow: CONNECTION_NEED_HEIGHTS.narrow, wide: CONNECTION_NEED_HEIGHTS.wide });
-    await c.load(entry, initial);
+    await c.load(entry);
     if (!live(entry)) return;
     entry.note = ""; entry.danger = false; c.settle(entry, entry.read!); if (entry.stage !== "line") draw(entry);
   };
@@ -282,12 +284,15 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
       return;
     }
     if (existing) close(key);
-    let read: Read;
+    let read: Read, accounts: ConnectorConnectionView[] = [];
     const previous = opening.get(key);
     if (previous) send("done", previous.id, { error: "AbortError" });
     opening.set(key, message);
     try {
       read = await ask<Read>(target, { operation: "read" });
+      // The card is drawn once, at the stage it starts from: the accounts it offers are read before it shows, so what it shows does
+      // not change under the person's aim once its steady time has passed (§3.3), however long the second read takes.
+      if (opening.get(key) === message && read.connection?.state !== "connected" && !refused.has(key)) accounts = await offered(read);
     } catch {
       if (opening.get(key) === message) {
         opening.delete(key);
@@ -314,20 +319,12 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
         return () => { draft = surface.querySelector<HTMLInputElement>(KEY)?.value ?? ""; };
       },
     });
-    const entry: Entry = { id: message.id, key, target, area, heights, read, stage: "ask", accounts: [], note: "", danger: false, busy: false, answered: false };
+    const entry: Entry = { id: message.id, key, target, area, heights, read, stage: "ask", accounts, note: "", danger: false, busy: false, answered: false };
     entries.set(key, entry);
-    send("shown", entry.id, { service: read.service_title });
     // Cancelled once on this page: asked again, only the folded line shows, opened by the person (§13.5 三第 1 条).
-    if (refused.has(key)) { heights.narrow = heights.wide = CONNECTION_NEED_HEIGHTS.line; entry.stage = "line"; entry.line = t("common.connection-need.not-connected"); draw(entry); return; }
-    try {
-      await begin(entry, read);
-    } catch {
-      if (live(entry)) {
-        const currentId = entry.id;
-        close(key);
-        send("done", currentId, { error: CONNECTION_NEED_UNAVAILABLE });
-      }
-    }
+    if (refused.has(key)) { heights.narrow = heights.wide = CONNECTION_NEED_HEIGHTS.line; entry.stage = "line"; entry.line = t("common.connection-need.not-connected"); }
+    else c.settle(entry, read);
+    send("shown", entry.id, { service: read.service_title });
   };
   return (message: ConnectionNeedUp) => {
     if (!message || !Number.isSafeInteger(message.id) || message.id < 1) return;

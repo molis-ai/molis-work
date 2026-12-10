@@ -85,7 +85,8 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: { works
     quiet_derived: [tree.worktree_id], remove_derived: { name: tree.worktree_id, discard_changes: Boolean(status) }, proposal_fingerprint: proposalFingerprint([input, tree, status]),
     document: { shape: "operation", action_text: gitText("git.review.remove-worktree.action"),
       boundary_text: gitText(status ? "git.review.remove-worktree.dirty" : "git.review.remove-worktree.clean"),
-      fields: [{ label_text: gitText("git.review.field.new-branch"), value: tree.branch }] } }, {
+      fields: [{ label_text: gitText("git.review.field.branch"), value: tree.branch },
+        ...(status ? [{ label_text: gitText("git.review.field.uncommitted"), value: status.replaceAll("\0", "\n") }] : [])] } }, {
     check: ({ vcs }) => check(vcs),
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");

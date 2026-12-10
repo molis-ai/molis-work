@@ -91,6 +91,8 @@ test("Coding formal worktree preparation requires the original review, grants on
     assert.deepEqual((await request(endpoint())).body.removed, [], "failed execution cannot claim removal");
     assert.deepEqual((await request(session)).body.configuration, configuration, "failure preserves binding");
     const dirtyRemoval = await remove(); assert.equal(dirtyRemoval.status, 200, JSON.stringify(dirtyRemoval));
+    const dirtyReview = (await request(reviews("?workspace_id=" + workspace.workspace_id))).body.reviews.find((row:any) => row.request.review_id === dirtyRemoval.body.review_id);
+    assert.ok(JSON.stringify(dirtyReview.request.document).includes("dirty.txt"), "the approval identifies the uncommitted file that will be lost");
     // The page is absent while the person approves through the project review queue.
     await decide(dirtyRemoval.body.review_id);
     await close(); await start();

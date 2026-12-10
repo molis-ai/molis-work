@@ -64,7 +64,8 @@ interface Dialog {
   ticket: number;
   renderKey: string;
   assignments: Map<string, Draft>;
-
+  /** Feedback belongs only to this page's requested target; historic receipts reconcile silently. */
+  removal?: string;
 }
 
 const draftKey = (state: Dialog) => "molis-coding-writer-draft:" + state.owner + ":" + state.parent;
@@ -134,6 +135,7 @@ function directoryRow(state: Dialog, directory: WriterDirectory) {
     state.busy = true; remove.disabled = true;
     try {
       await state.ports.api(path(state) + "/" + encodeURIComponent(id) + "/remove", "POST", { operation_id: crypto.randomUUID() });
+      state.removal = id;
       state.dialog.close();
       await state.ports.reviews(state.ports.q("[data-coding-writer-directory-reviews]"), state.parent);
       state.message.textContent = uiText.text("coding.worktrees.review-removal");
@@ -198,7 +200,10 @@ async function refresh(state: Dialog) {
     for (const id of data.removed) {
       if (ports.chosen() === id || ports.assignments().some(row => row.worktree_id === id)) await ports.removed(state.owner, state.parent, id);
       state.assignments.delete(id); remember(state);
-      message.textContent = uiText.text("coding.worktrees.removed");
+      if (state.removal === id) {
+        state.removal = undefined;
+        message.textContent = uiText.text("coding.worktrees.removed");
+      }
     }
     if (!dialog.open) return;
     const key = JSON.stringify(data.directories);

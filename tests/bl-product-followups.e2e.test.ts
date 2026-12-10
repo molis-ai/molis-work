@@ -119,7 +119,9 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: repo, encoding: "utf8" });
   git("init", "-q", "-b", "main"); git("add", "."); git("commit", "-qm", "fixture");
   const openDirectories = async () => {
-    if (await c.evaluate("document.querySelector('[data-coding-writer-directories-open]').checkVisibility()")) { await c.click("[data-coding-writer-directories-open]"); return; }
+    await c.waitFor("!document.querySelector('[data-coding-writer-directories-create]').disabled && !document.querySelector('[data-coding-writer-directories-list] section > button:disabled')");
+    const shown = () => c.waitFor("document.querySelector('[data-coding-writer-directories-dialog]').open");
+    if (await c.evaluate("document.querySelector('[data-coding-writer-directories-open]').checkVisibility()")) { await c.click("[data-coding-writer-directories-open]"); await shown(); return; }
     const { CODING_BOX } = await import("./fixtures/coding-composer.js");
     await b.click(CODING_BOX);
     await c.type("");
@@ -128,18 +130,19 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
     const commandId = await b.evaluate<string>("[...document.querySelectorAll('[data-composer-command]')].find(n => n.querySelector('.mw-menu__shortcut')?.textContent.trim() === '/context').dataset.composerCommand");
     await b.click(`[data-composer-command="${commandId}"]`);
     await c.click("[data-coding-writer-directories-open]");
+    await shown();
   };
   t.after(async () => { await screenshot(b, "coding-final").catch(() => {}); });
   const owner = await c.start("检查独立工作树移除");
   await openDirectories();
   await c.click("[data-coding-writer-directories-create]");
-  const approve = async () => {
+  const approve = async (phase = "done") => {
     await c.evaluate("document.querySelector('[data-coding-writer-directory-reviews]').scrollIntoView({block:'center'})");
     await b.waitFor("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].some(n => getComputedStyle(n).visibility === 'visible' && n.getBoundingClientRect().height > 0)", 20000);
     const reviewId = await b.evaluate<string>("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].find(n => getComputedStyle(n).visibility === 'visible').dataset.agentReviewApprove");
     await b.click(`[data-agent-review-approve="${reviewId}"]`);
     await b.click("[data-page-dialog=confirm] [type=submit]");
-    try { await b.waitFor(`document.querySelector('[data-agent-review-item="${reviewId}"]')?.dataset.agentReviewPhase === 'done'`, 20000); } catch (error) { t.diagnostic(await b.evaluate("[...document.querySelectorAll('[data-host-review-slot]')].map(n=>n.innerText).join(String.fromCharCode(10))")); throw error; }
+    try { await b.waitFor(`document.querySelector('[data-agent-review-item="${reviewId}"]')?.dataset.agentReviewPhase === '${phase}'`, 20000); } catch (error) { t.diagnostic(await b.evaluate("[...document.querySelectorAll('[data-host-review-slot]')].map(n=>n.innerText).join(String.fromCharCode(10))")); throw error; }
   };
   await approve();
   await openDirectories();
@@ -150,17 +153,19 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   for (const locale of ["zh", "en"]) {
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
     await b.surfaceReady("coding");
+    await c.waitFor(`document.querySelector('[data-coding-session][aria-current=true]')?.dataset.codingSession === ${JSON.stringify(owner)} && document.querySelector('[data-coding-workspace-label]')?.textContent.includes('coding-first-read')`);
     await openDirectories();
-    await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
+    try { await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1"); } catch (error) { t.diagnostic(await c.evaluate("document.querySelector('[data-coding-writer-directories-dialog]').innerText")); throw error; }
     for (const theme of ["light", "dark"]) for (const width of [390, 1024, 1440]) {
       await b.setViewport(width, 1000);
       await b.evaluate(`document.documentElement.dataset.theme='${theme}';document.documentElement.dataset.resolvedTheme='${theme}'`);
       assert.equal(await c.evaluate("[...document.querySelectorAll('[data-coding-writer-directories-dialog], [data-coding-writer-directories-dialog] .mw-form__body, [data-coding-writer-directories-dialog] .mw-form__footer')].every(n => n.scrollWidth <= n.clientWidth + 2)"), true, "worktree dialog fits " + width);
+      await c.evaluate("document.querySelector('[data-coding-writer-directories-list]').scrollIntoView({block:'start'})");
       await screenshot(b, `coding-worktree-${locale}-${theme}-${width}`);
     }
   }
   await c.click("[data-coding-writer-directories-list] section > button");
-  await b.waitFor("[...document.querySelectorAll('[data-host-review-slot]')].some(n => n.textContent.includes('uncommitted') && getComputedStyle(n).visibility === 'visible')", 20000);
+  await b.waitFor("[...document.querySelectorAll('[data-host-review-slot]')].some(n => n.textContent.includes('uncommitted') && n.textContent.includes('unfinished.txt') && getComputedStyle(n).visibility === 'visible')", 20000);
   await access(tree);
   await screenshot(b, "coding-dirty-removal-review");
   await approve();
@@ -168,4 +173,21 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===0", 20000);
   await assert.rejects(access(tree), { code: "ENOENT" });
   await screenshot(b, "coding-worktree-removed");
+  // A's historical receipt cannot announce success for a different B that is still pending or failed.
+  await c.click("[data-coding-writer-directories-create]");
+  await approve();
+  await openDirectories();
+  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
+  const secondTree = await c.evaluate<string>("document.querySelector('[data-coding-writer-directories-list] section p').textContent");
+  await c.click("[data-coding-writer-directories-list] section > button");
+  await b.waitFor("!!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')");
+  await openDirectories();
+  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
+  assert.notEqual(await c.evaluate("document.querySelector('[data-coding-writer-directories-status]').textContent"), "Worktree removed", "A's old success is silent while B is pending");
+  await writeFile(join(secondTree, "arrived-later.txt"), "changed since the clean removal proposal\n");
+  await c.click("[data-coding-writer-directories-close]");
+  await approve("failed");
+  await openDirectories();
+  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
+  assert.notEqual(await c.evaluate("document.querySelector('[data-coding-writer-directories-status]').textContent"), "Worktree removed", "A's old success is silent after B fails");
 });

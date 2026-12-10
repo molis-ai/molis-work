@@ -62,6 +62,7 @@
 | 依据 | 精确位置 / 范围 | 常量或硬保护 | 依据说明 |
 | --- | --- | --- | --- |
 | **外部预算：模型上下文（平台选定）** | `packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.bodyChars` = `MAX_SKILL_BODY_CHARS`）、`horizontal/agent-host/src/adapters/prologue-node-port.ts` | Skill 正文 20,000 字（UTF-16 单位） | Agent Host 交给 Prologue `config.skill.maxBodyChars` 的单轮整段注入预算；数值由平台选定（Prologue 自身默认 100,000，App 可设），不是 `L5`。保存、导入超出时按字段拒绝 |
+| **外部预算：模型上下文（外部会话归属建议自有）** | `horizontal/sessions/src/suggest.ts`（`OPENING_MAX_MESSAGES`）、`horizontal/sessions/src/suggest-input.ts`（`SUGGEST_INPUT_BUDGET_CHARS`） | 每个目录组代表会话的前 3 条本人消息；单次内联分组和项目资料 160,000 个 UTF-16 单位 | 分组保持完整，超预算的原文作为按需材料。超过运行时单份或整批材料内存上限时，该组返回 `reason_code: material_too_large` |
 | **外部预算：模型上下文（置物架自有）** | `modules/shelf/src/surface/ai.ts` | 组装后的单次输入 180,000 字；材料正文累计 175,000 字 | 单次模型调用的输入容量；超出抛 `shelf.too_large`，请人减少选择或先提取 |
 | **外部预算：模型多模态（置物架自有）** | `modules/shelf/src/surface/ai.ts`（`MAX_IMAGES`） | 单次 50 张图片 | 单次模型请求可附图片数的预算，按主流多模态接口的单请求图片上限选定（平台选值）；超出抛 `shelf.too_large` |
 | **内存缓冲（置物架自有）** | `modules/shelf/src/surface/ai.ts`、`admissions.ts`、`job-steps.ts`、`surface/actions.ts`、`surface/browser/admit.ts` | 单份材料 / 文件夹 32 MB；单次 AI 材料合计 128 MB | 材料整块读入宿主内存再交给提取与模型，缓冲有界；超出抛 `shelf.too_large` |

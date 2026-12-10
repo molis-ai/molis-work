@@ -7709,6 +7709,7 @@
     "workbench.session-source-specimens.you-person": "You (person)",
     "workbench.sessions.account-switched-back": "Switched back in terminal, recheck",
     "workbench.sessions.ai-panel-intro": "Project AI cannot read external chats by default. When turned on, it reads only chats filed to this project within your allowed folders.",
+    "workbench.sessions.ai-suggest-material-too-large": "The materials for this group exceed the memory limit for one request. You can choose the project manually.",
     "workbench.sessions.ai-suggest-unavailable": "AI suggestion unavailable; choose a project manually.",
     "workbench.sessions.ai-suggested-project": "Suggested for “{project}”",
     "workbench.sessions.ai-suggestion-alternatives": "Other candidates: {projects}",

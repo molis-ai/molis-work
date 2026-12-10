@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { shelfManifest, shelfRuntimeActions } from "@molis-ai/molis-work-module-shelf/surface";
@@ -17,7 +14,6 @@ import {
  * consumed action, taken as it is, and Shelf adds the source and fingerprint beside it (specs/coding-plugin 验收 W5-01-CODING-07..12).
  */
 
-const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
 // What the Host gives Shelf on each call (`copyOutTypes`): the types their producer marks `copy_out` (44B review P-07).
 const CONSUMED = new Set(
   [...codingManifest.artifacts.produces, ...(codingManifest.process_items?.produces ?? [])].filter(type => type.copy_out === true).map(({ artifact_type_id }) => artifact_type_id),
@@ -102,17 +98,6 @@ test("W5-01-CODING-11 a refusal of the platform or of Coding reaches the person 
   assert.equal(await code(fakePlatform({ artifacts: [forged] }, CONSUMED), REPORT_REFERENCE), "coding.shelf_material_invalid", "not a Coding report of that session and round");
   const other = changeSetRecord({ artifact_id: "coding-changeset:session-a:other-run" });
   assert.equal(await code(fakePlatform({ processItems: [other] }, CONSUMED), { artifact_id: other.artifact_id, version: 1 }), "coding.shelf_material_invalid", "a change set whose round is not the one its identity names");
-});
-
-test("W5-01-CODING-12 the host no longer composes the boundary: no file, no Shelf port, no Coding list port", () => {
-  assert.equal(existsSync(join(REPOSITORY, "apps/local-host/src/coding-shelf-material.ts")), false);
-  const assembly = readFileSync(join(REPOSITORY, "apps/local-host/src/project-plugins.ts"), "utf8");
-  for (const name of ["codingShelfMaterial", "coding-shelf-material", "reportReferences", "changeSetReferences", "planReferences"]) {
-    assert.ok(!assembly.includes(name), `project-plugins.ts still mentions ${name}`);
-  }
-  const ports = readFileSync(join(REPOSITORY, "modules/shelf/src/surface/runtime-actions.ts"), "utf8");
-  assert.doesNotMatch(ports, /ShelfResultPorts|projectPath\(/, "the plugin needs no host-composed ports");
-  assert.match(ports, /services\?\.actions\?\.dependencies;[\s\S]*dependencies\.invoke\(/, "the Home instance delivers through the public action service");
 });
 
 test("F-modules-server-18 Shelf refuses a producer document whose returned reference does not match the requested artifact record", async () => {

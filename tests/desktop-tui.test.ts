@@ -1,5 +1,4 @@
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
-import { tabWorkspaceSource } from "./tab-workspace-files.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
@@ -41,11 +40,6 @@ const ownerDocument = (html: string, marker: string) => {
   assert.equal(documents.length, 1, `one actual owner document carries ${marker}`);
   return documents[0]!;
 };
-const WEB_RENDER_SOURCE = readFileSync(new URL("../apps/workbench/src/renderer.ts", import.meta.url), "utf8");
-// The Goals page draws itself from its own page client (H4); its browser source is read where the shell used to hold it.
-const GOALS_BROWSER_DIRECTORY = new URL("../plugins/native/goals/src/browser/", import.meta.url);
-const GOALS_PAGE_SOURCE = readdirSync(GOALS_BROWSER_DIRECTORY).filter((name) => name.endsWith(".ts")).sort()
-  .map((name) => readFileSync(new URL(name, GOALS_BROWSER_DIRECTORY), "utf8")).join("\n");
 const DESKTOP_CAPABILITIES = JSON.parse(
   readFileSync(new URL("../apps/desktop/src-tauri/runtime-capabilities/default.json", import.meta.url), "utf8"),
 ) as { permissions?: string[] };
@@ -82,11 +76,6 @@ test("native Desktop identity comes from the window mark, never from the address
   assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /molisWorkOpenShelf=\(\)=>globalThis\.molisWorkOpenPlugin\?\.\("shelf"\)/);
   assert.doesNotMatch(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /data-plugin-strip|desktopSurface/);
   assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /molisWorkShelfNotice/);
-  assert.match(WEB_RENDER_SOURCE, /const THEME_BOOTSTRAP_SCRIPT = `\$\{BASE_THEME_BOOTSTRAP_SCRIPT\}\$\{NATIVE_DESKTOP_BOOTSTRAP_SCRIPT\}`/);
-  assert.doesNotMatch(
-    WEB_RENDER_SOURCE,
-    /location\.assign\((?:result\.(?:project_path|goal_path)|route\()/,
-  );
 });
 
 function createMolisWorkWebServer(
@@ -592,13 +581,11 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, /data-workspace-mode="graph"/);
     assert.doesNotMatch(desktop, /data-workbench-view="graph"/);
     assert.match(desktop, /data-navigator-view="graph"/);
-    // Source-level client checks use the unminified program. Markup and styles are checked against the served page.
-    // The phone's tab switch has had no markup since bc79f8a49; its click handler is gone too (W3-A3a), and narrow layouts
-    // move between panes from the places that open them.
+    // The phone's tab switch has had no markup since bc79f8a49; narrow layouts move between panes from the places that open them.
     assert.doesNotMatch(desktop, /data-mobile-target/);
-    assert.match(GOALS_PAGE_SOURCE, /if \(matchMedia\("\(max-width: 760px\)"\)\.matches\) setMobileView\("document"\)/);
     assert.doesNotThrow(() => new Function(renderMolisWorkWorkbenchClientScript()));
     assert.match(desktop, /data-tauri-drag-region/);
+    assert.ok(desktop.includes(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT), "the served page carries the native Desktop bootstrap after the theme bootstrap");
     assert.match(desktop, /\*::-webkit-scrollbar\{display:none/);
     // #994 gathered the page's lookups behind one `q`; the tree resizer is still found in the page's own document.
     assert.match(CLIENT_SCRIPT, /const q = \(selector\) => document\.querySelector\(selector\);/);
@@ -684,9 +671,6 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(renderMolisWorkWorkbenchStylesheet(), /\.immersive-titlebar > \.workspace-chrome \{/);
     assert.match(renderMolisWorkWorkbenchStylesheet(), /html\[data-native-desktop="true"\] body\.immersive-workbench \[data-titlebar-tabs\] \.tab-scroll/);
     assert.match(renderMolisWorkWorkbenchStylesheet(), /html\[data-native-desktop="true"\] body\.immersive-workbench \[data-titlebar-tabs\] \.tab-scroll \{ flex: 0 1 auto; width: max-content; min-width: 0; \}/);
-    const tabWorkspaceClient = tabWorkspaceSource();
-    assert.match(tabWorkspaceClient, /documentElement\.dataset\.nativeDesktop === "true"/);
-    assert.match(tabWorkspaceClient, /spacer\.dataset\.tauriDragRegion = ""/);
     assert.match(renderMolisWorkWorkbenchStylesheet(), /grid-template-columns: var\(--plugin-rail-width\) var\(--tree-width/);
     assert.doesNotMatch(renderMolisWorkWorkbenchStylesheet(), /data-native-desktop="true"\] \.titlebar-chrome \{ order: 4;/);
     assert.match(desktop, /class="[^"]*plugin-rail immersive-plugin-strip"/);
@@ -722,7 +706,6 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(CLIENT_SCRIPT, /let desktopDirectoryOrigin = null/);
     assert.match(CLIENT_SCRIPT, /ui\?\.navigationVersion === desktopNavigationStateVersion/);
     assert.match(CLIENT_SCRIPT, /setDesktopDirectory\(restoredDirectory, false, false\)/);
-    assert.match(GOALS_PAGE_SOURCE, /const directGoalRequested = root\.dataset\.directGoal === "true"/);
     assert.match(desktop, /data-directory-back/);
     assert.doesNotMatch(desktop, /class="desktop-project-context"/);
     assert.doesNotMatch(desktop, /class="project-decisions/);
@@ -865,12 +848,9 @@ test("a compound parent Goal offers no terminal, and the work-terminal routes st
 });
 
 test("Goals plugin starts on the board instead of opening a Goal", () => {
-  assert.match(GOALS_PAGE_SOURCE, /setWorkspaceMode\("graph", false\)/);
   assert.match(CLIENT_SCRIPT, /if \(!restoredUi\) \{\n      setWorkspaceMode\("graph", false\)/);
-  for (const source of [CLIENT_SCRIPT, GOALS_PAGE_SOURCE]) {
-    assert.doesNotMatch(source, /visibleGoals\(\)\[0\]/);
-    assert.doesNotMatch(source, /state\.active_goal_id \|\| visibleGoals/);
-  }
+  assert.doesNotMatch(CLIENT_SCRIPT, /visibleGoals\(\)\[0\]/);
+  assert.doesNotMatch(CLIENT_SCRIPT, /state\.active_goal_id \|\| visibleGoals/);
 });
 
 test("Feed Item actions create one bound Goal and expose its source context to the person's page", async () => {

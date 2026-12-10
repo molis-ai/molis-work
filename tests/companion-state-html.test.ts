@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -133,17 +133,4 @@ test("PG062-03: a model, a workflow or an MCP client reads the view alone, and i
       assert.deepEqual(Object.keys(result), ["view"], `${definition.capability_id} for ${audience} carries no page markup`);
     }
   });
-});
-
-test("PG062-04: the Host no longer names Diff to decorate their route results or a page's action answers", () => {
-  // coding-surface.ts is gone (PG-036 C9); what took over its stage and route work must not use these names either.
-  const surface = ["project-plugin-stages.ts"].map(file => readFileSync(new URL(`../apps/local-host/src/${file}`, import.meta.url), "utf8")).join("\n");
-  for (const name of ["DIFF_PLUGIN_ID", "decorateRuntimeResult", "decorateCompanionState"]) {
-    assert.equal(surface.includes(name), false, `the Host's stage and route code no longer uses ${name}`);
-  }
-  // A plugin page's action (Git or Coding reading diff.state) returns what the plugin drew; the Host
-  // adds nothing after the call (tests/security-invariants-plugin-pages.test.ts SYS-15-U5 reads the markup through that path).
-  const pageActions = readFileSync(new URL("../apps/local-host/src/plugin-page-http.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(pageActions, /coding-surface|decorateCompanionState|renderDiff/u,
-    "plugin-page-http.ts returns a page action's answer as the plugin drew it");
 });

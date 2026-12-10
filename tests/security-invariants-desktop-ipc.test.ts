@@ -19,7 +19,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { handoffPageFiles } from "../apps/workbench/src/browser/plugin-frame/native-files.js";
+import type { FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const SHELL = fileURLToPath(new URL("../apps/desktop/src-tauri/", import.meta.url));
 const MAIN_RS = fileURLToPath(new URL("../apps/desktop/adapters/tauri/src/main.rs", import.meta.url));
@@ -93,19 +97,40 @@ test("S-14 each permission is defined in the shell, allows only commands the she
 // PG-113, RAC-738: a page's files reach the shell as relative paths plus the Host route and the page's id. The shell asks the Host
 // which files those are and checks the answer before it opens, copies or drags anything (the Rust cases `rac_737_…` in
 // page_files.rs), so nothing in the main window can name a path of its own. The old commands took absolute paths.
-test("S-14 the shell's file commands are granted for a page's relative paths, the window sends the route and the page, and the old path-taking command names are gone", () => {
+test("S-14 the shell's file commands are granted for a page's relative paths, the window sends the route and the page, and the old path-taking command names are gone", async t => {
   const main = readFileSync(MAIN_RS, "utf8");
   const permission = readFileSync(join(SHELL, "permissions", "shelf.toml"), "utf8");
-  const client = readFileSync(new URL("../apps/workbench/src/browser/plugin-frame/native-files.ts", import.meta.url), "utf8");
   for (const old of ["shelf_open_path", "shelf_copy_files", "shelf_drag_out", "shelf_admit_paths"]) {
-    for (const [where, text] of [["main.rs", main], ["permissions/shelf.toml", permission], ["native-files.ts", client]] as const) assert.equal(text.includes(old), false, `${where} still names ${old}`);
+    for (const [where, text] of [["main.rs", main], ["permissions/shelf.toml", permission]] as const) assert.equal(text.includes(old), false, `${where} still names ${old}`);
   }
   const allowed = [...(/commands\.allow\s*=\s*\[([^\]]*)\]/.exec(permission)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(match => match[1]!);
   for (const command of ["files_open", "files_copy", "files_drag_out"]) assert.ok(allowed.includes(command), `${command} has no permission`);
-  // The window sends the route and the page's id, and no longer asks the Host itself or passes the answer on.
-  assert.match(client, /invoke\("files_open"/); assert.match(client, /"files_copy"/); assert.match(client, /"files_drag_out"/);
-  assert.match(client, /endpoint: route\("\/api\/host\/plugin-page-files"\)/);
-  assert.doesNotMatch(client, /molisWorkRequest|files\.paths|\.paths\[0\]/, "the window must not hold the absolute paths");
+  // The window sends the page's relative paths with the route and the page's id, and nothing else; the shell asks the Host for the files.
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] }));
+  const invoked: Array<[string, Record<string, unknown>]> = [];
+  const before = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, writable: true,
+    value: { frameElement: null, __TAURI__: { core: { invoke: async (name: string, input: Record<string, unknown>) => { invoked.push([name, input]); } } } } });
+  t.after(() => { if (before) Object.defineProperty(globalThis, "window", before); else Reflect.deleteProperty(globalThis, "window"); });
+  const posted: Array<{ id: number; error?: string }> = [];
+  const port = { postMessage: (message: { id: number; error?: string }) => { posted.push(message); } } as unknown as MessagePort;
+  const scope = { alive: true, assertCurrent() {} } as unknown as FrameScope;
+  const hand = (message: Record<string, unknown>, gesture = () => true) =>
+    handoffPageFiles(port, scope, "page-1", path => `/projects/p1${path}`, { type: "native-files", ...message } as Extract<FrameUp, { type: "native-files" }>, gesture);
+  await hand({ id: 1, operation: "open", paths: ["notes/a.txt"] });
+  await hand({ id: 2, operation: "copy", paths: ["a.txt", "b.txt"] });
+  await hand({ id: 3, operation: "drag", paths: ["a.txt"], itemIds: ["item-1"] });
+  const endpoint = "/projects/p1/api/host/plugin-page-files";
+  assert.deepEqual(invoked, [
+    ["files_open", { endpoint, pageId: "page-1", paths: ["notes/a.txt"] }],
+    ["files_copy", { endpoint, pageId: "page-1", paths: ["a.txt", "b.txt"], itemIds: undefined }],
+    ["files_drag_out", { endpoint, pageId: "page-1", paths: ["a.txt"], itemIds: ["item-1"] }],
+  ]);
+  // Without the person's own gesture, or for any other operation, nothing reaches the shell.
+  await hand({ id: 4, operation: "open", paths: ["a.txt"] }, () => false);
+  await hand({ id: 5, operation: "admit", paths: ["/etc/passwd"] });
+  assert.equal(invoked.length, 3);
+  assert.deepEqual(posted.map(message => [message.id, typeof message.error]), [[1, "undefined"], [2, "undefined"], [3, "undefined"], [4, "string"], [5, "string"]]);
 });
 
 test("S-14 the shell's own configuration does not turn on remote IPC for every domain or load anything but the local placeholder first", () => {

@@ -1,12 +1,13 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { compareCodeUnits } from "./json-value.js";
 
 /** Stable, trusted identity only. Grants, call IDs and signals are evaluated afresh by each entry. */
 export function pageCaller(caller: ActionCallContext & Partial<Pick<ActionExecutionContext, "current_action">>): string {
   const action = caller.current_action, scene = caller.scene_binding;
   return JSON.stringify([
     caller.actor_id, caller.audit_actor_id, caller.audience,
-    Object.entries(caller.principal).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
+    Object.entries(caller.principal).sort(([left], [right]) => compareCodeUnits(left, right)),
     caller.project_id, caller.calling_plugin_uuid, caller.calling_install_id, caller.plugin_install_id, caller.host_plugin?.install_id,
     caller.delegated_by, caller.runtime_session_id, scene && [scene.scene_id, scene.binding_id],
     action && [action.provider_id, action.capability_id],

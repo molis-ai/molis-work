@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { agentQuestionHtml, hostQuestionTypes, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host";
+import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, boundReferenceKinds, createPrologueNodeAdapter, type ReferenceKindCandidate, type ReferenceKindsFor } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -91,7 +91,7 @@ async function rounds(t: TestContext, referenceKindsFor: ReferenceKindsFor | und
     return reply(body, bodies.length - 1);
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "acf86db1-6739-4b65-a50c-49e0d4293f0f", appVersion: "1.0.0" },
-    storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
+    storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     ...(referenceKindsFor ? { referenceKindsFor } : {}),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
@@ -163,7 +163,7 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "b6914130-3f8b-4706-b9a5-ca25ca759cb4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), referenceKindsFor: async () => [external("x_note", "笔记")],
+    questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(), referenceKindsFor: async () => [external("x_note", "笔记")],
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(() => adapter.close());
   const host = new AgentHost({ reviews: queue }); host.register(adapter);

@@ -35,7 +35,7 @@ function renderCallLookup(view: MolisWorkSettingsView, p: DiagnosticsPrimitives)
   }
   return renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.find-diagnostic-id"), id: "call-lookup-title", className: "settings-section", attrs: { "data-call-lookup-section": true }, body: result,
     lead: `<form class="mw-list-toolbar" data-call-lookup action="/settings/diagnostics" method="get"><div class="mw-list-toolbar__main">${context ? `<input type="hidden" name="project" value="${e(context.project_id)}">` : ""}
-        <span class="mw-list-toolbar__search"><input class="mw-input" type="search" name="call" value="${e(query.text)}" maxlength="64" autocomplete="off" spellcheck="false" aria-label="${uiText("workbench.settings-call-diagnostics.diagnostic-id")}" placeholder="${uiText("workbench.settings-call-diagnostics.e-g-a1b2c3d4")}"></span>
+        <span class="mw-list-toolbar__search"><input class="mw-input" type="search" name="call" value="${e(query.text)}" autocomplete="off" spellcheck="false" aria-label="${uiText("workbench.settings-call-diagnostics.diagnostic-id")}" placeholder="${uiText("workbench.settings-call-diagnostics.e-g-a1b2c3d4")}"></span>
         <span class="mw-list-toolbar__end"><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.settings-call-diagnostics.find")}</button></span>
       </div></form>` });
 }

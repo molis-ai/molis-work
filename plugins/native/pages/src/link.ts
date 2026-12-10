@@ -1,5 +1,3 @@
-import { wholeEnds } from "./whole-characters.js";
-
 const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const HAS_SCHEME = /^[a-z][\w+.-]*:/iu;
 const BARE_DOMAIN = /^[\w-]+(\.[\w-]+)+([/?#].*)?$/u;
@@ -36,12 +34,9 @@ export function acceptedImageFile(file: { type: string; size: number }): boolean
   return encoded <= MAX_DATA_URL;
 }
 
-const MAX_CAPTION = 200;
-
-/** A one-line picture caption. Line breaks become spaces, and anything past 200 UTF-16 units is cut, never between the two units of one character. */
+/** A picture caption as the person typed it; only the blank ends are dropped. */
 export function safePagesImageCaption(value: unknown): string {
-  const raw = String(value ?? "").replace(/[\r\n\t]+/gu, " ").replace(/ {2,}/gu, " ").trim();
-  return wholeEnds(raw.slice(0, MAX_CAPTION));
+  return String(value ?? "").trim();
 }
 
 /** Pixel width for an image block. Zero means the picture uses the full line. */
@@ -67,10 +62,9 @@ export function linkClickOpens(event: { button: number; metaKey: boolean; ctrlKe
   return event.metaKey || event.ctrlKey;
 }
 
-/** A one-line bookmark name. Line breaks become spaces, and anything past 120 UTF-16 units is cut, never between the two units of one character. */
+/** A bookmark name as typed or fetched, kept whole; only the blank ends are dropped. A long one is shortened in display only. */
 export function safePagesBookmarkTitle(value: unknown): string {
-  const raw = String(value ?? "").replace(/[\r\n\t]+/gu, " ").replace(/ {2,}/gu, " ").trim();
-  return wholeEnds(raw.slice(0, 120));
+  return String(value ?? "").trim();
 }
 
 /** Short label for a bookmark card: the site, or the address of a mailto link. */

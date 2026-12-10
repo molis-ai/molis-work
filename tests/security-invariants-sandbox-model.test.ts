@@ -14,7 +14,6 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, createHostPermissions, createPlu
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // S-66 for `services.model` (PG-017 P1): an installed code package's own code, in its ExtensionHost worker, asks the Host's text model through
 // `context.services.model`, the client every plugin is given. Two gates in series, both the Host's: its client (the Manifest's `model:*`
@@ -270,14 +269,19 @@ test("S-66 RAC-2628 with nothing cancelled or revoked, the same checks, the held
 });
 
 for (const change of ["cancel", "revoke"] as const) test(`S-66 RAC-2628 ${change} after the model answered still refuses the original call's next checks, the held result and the next request`, { timeout: 60_000 }, async t => {
-  const r = await rig(t);
+  const r = await rig(t, standIn(), { permissionService: true });
   const outer = new AbortController();
   const answered = r.waitAnswered();
   const pending = r.invoke({ after: true }, ASK, { signal: outer.signal });
   await answered;
   assert.deepEqual(r.outcomes[0], { ok: { text: "摘要结果" }, keys: ["text", "validateResult"] });
   if (change === "cancel") outer.abort(new Error("the person cancelled after the answer"));
-  else await setInstallGrant(r.platform.runtime, r.state.install_id!, MODEL_INVOKE, false);
+  else {
+    // The person turns model use off in the permission service (perm-11b) while the plugin is stopped, and it starts again.
+    await r.platform.runtime.stop(r.state.install_id!, { preserve_enabled: true });
+    await r.turnOff(MODEL_INVOKE);
+    await r.platform.runtime.start(r.state.install_id!);
+  }
   r.release();
   // The command returns as it ended (the Kernel treats a returned command as committed); what is refused is everything the plugin tries after.
   await pending;

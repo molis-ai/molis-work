@@ -1,4 +1,4 @@
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { createProbePlugin, PROBE_PROJECT_PLUGIN_ID, probeManifest } from "./index.js";
 
 /**
@@ -6,8 +6,15 @@ import { createProbePlugin, PROBE_PROJECT_PLUGIN_ID, probeManifest } from "./ind
  * plugins/native/probe in a copy of the repository. It ships in no build.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: PROBE_PROJECT_PLUGIN_ID,
   manifest: probeManifest,
-  project_runtime: { create: createProbePlugin, package_name: "@molis-ai/molis-work-plugin-probe", factory_export: "createProbePlugin" },
-  workbench: { order: 900, contributions: [] },
+  create: createProbePlugin,
+  package_name: "@molis-ai/molis-work-plugin-probe",
+  factory_export: "createProbePlugin",
+};
+
+/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
+export const workbench: BuiltinPluginWorkbench = {
+  project_plugin_id: PROBE_PROJECT_PLUGIN_ID,
+  order: 900,
+  contributions: [],
 };

@@ -29,11 +29,11 @@ export async function dispatchMcpProjectTool(
 ): Promise<string> {
   const management = () => {
     if (ports.audience !== "management" || !actions) throw ports.createError("mcp.authority_denied",
-      "用户决定只能由受保护的管理入口或 Web 记录。Runtime 可以请求或引用已保存决定，不能自行批准。");
+      "A user decision can be recorded only by the protected management entry or the Web. A Runtime can request or cite a saved decision but cannot approve on its own.");
     return actions;
   };
   const bound = (actions: McpManagementActions, projectId: unknown) => {
-    if (projectId !== actions.project_id) throw new ActionError("actions.scope_mismatch", "请求不属于当前项目");
+    if (projectId !== actions.project_id) throw new ActionError("actions.scope_mismatch", "The request does not belong to the current project.");
   };
   let result: unknown;
   switch (name) {
@@ -48,7 +48,7 @@ export async function dispatchMcpProjectTool(
     break;
   }
   default:
-    throw ports.createError("mcp.tool_unknown", `未知 V1 tool: ${name}`);
+    throw ports.createError("mcp.tool_unknown", `Unknown V1 tool: ${name}`);
   }
   return JSON.stringify(result, null, 2);
 }

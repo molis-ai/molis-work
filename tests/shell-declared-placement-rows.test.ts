@@ -122,8 +122,7 @@ test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real 
   const original = Object.getOwnPropertyDescriptor(goals.manifest.ui, "views");
   assert.ok(original);
   const views = goals.manifest.ui.views!.map(view => view.slot === "navigator"
-    ? { ...view, creates: { station: "default-goal", title: '默认 "</button><script>&' },
-      start: { title: '起点 "</script>&', hint: '说明 " onmouseover="alert(1)', icon: "target" } } : view);
+    ? { ...view, creates: { station: "default-goal", title: '默认 "</button><script>&' } } : view);
   Object.defineProperty(goals.manifest.ui, "views", { ...original, value: views });
   t.after(() => Object.defineProperty(goals.manifest.ui, "views", original));
 

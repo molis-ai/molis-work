@@ -3,7 +3,7 @@ import { holdServicesAsGranted } from "./home-runtime.js";
 import { ISOLATED_OWNERS } from "./isolated-host.js";
 import { declaredReviews } from "./review-plugins.js";
 import assert from "node:assert/strict";
-import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, servicePermission, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionRegistryPort, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -97,12 +97,14 @@ export async function startProjectPlugins(host: { inspectActions(caller: ActionC
  * Starts `plugin` in a project through the Host's public plugin executor, acting for `actorId`, its installation recorded in the
  * project's own library: for a Host that starts no plugins of its own (a bare LocalHost), or a plugin that acts as itself
  * (`plugin:<id>`, as a generated plugin does). It is granted what the fixture holds, plus `grants`. With `dependencies` (the
- * Host's project client) its `services.actions.availability` asks the Host, as the running Host's does.
+ * Host's project client) its `services.actions.availability` asks the Host, as the running Host's does. With `permissionService` what it
+ * may use is answered by the Host's permission service (`servicePermission`), as the product's Runtime asks it, so the person's switch
+ * there (`setServiceSwitch`) takes a permission from it (perm-11b).
  */
 export async function startPlugin(host: { actionRegistry(reference: LocalHostProjectReference): ActionRegistryPort; actionClient(reference: LocalHostProjectReference): ActionClient;
   syncActionClient(reference: LocalHostProjectReference): SyncActionClient; overviewHome?(): string | undefined;
   runsPluginsBeside?(partitionId: string, plugins: BesideSet): () => void }, reference: LocalHostProjectReference, store: Pick<LocalProjectDatabase, "db" | "appendEvent" | "eventCursor">,
-  plugin: CallerPlugin, options: { actorId?: string; grants?: readonly string[]; dependencies?: Pick<LocalHostProjectClient, "availability">; home?: string } = {}) {
+  plugin: CallerPlugin, options: { actorId?: string; grants?: readonly string[]; dependencies?: Pick<LocalHostProjectClient, "availability">; home?: string; permissionService?: true } = {}) {
   const executor = new PluginHostExecutor({ project_id: reference.project_id, actor_id: options.actorId ?? LOCAL_PERSON_ACTOR_ID, ui: new UiHost(),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: reference.project_id },
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
@@ -112,7 +114,8 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   // A project library keeps no install table since batch 109-3; a platform without a Home keeps one beside its own library, as the product's
   // standalone platform does (`homelessInstallDatabase`).
   const installs = homelessInstallDatabase(store.db);
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS });
+  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS,
+    ...(options.permissionService ? { servicePermits: servicePermission(() => (host as Partial<MolisWorkLocalHost>).permissions?.service, reference.project_id) } : {}) });
   runsOutsideSupervisors(host, reference.project_id, runtime);
   const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });
   // What it is granted that a platform service gives only on a stored allow (`vcs:run` to drive Git's reads) is the person's agreement,

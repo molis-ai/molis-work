@@ -27,7 +27,7 @@
     "feed.information-plan.connect-text-model": "Connect a text model in Settings › Models first, then try drafting a plan.",
     "feed.information-plan.no-runnable-action": "There’s nothing in this plan to run directly. You can follow it yourself, or try wording the request differently.",
     "feed.information-plan.prompt-required": "Say in a sentence or two what to filter or organize.",
-    "feed.information-plan.rule-ready": "The rule plan is ready. Clicking creates a draft and runs a trial; after the trial you decide whether to turn it on.",
+    "feed.information-plan.rule-ready": "The rule plan is ready. Once you confirm, it takes effect as soon as it’s saved, for new items only; you can try it on the sample item first, and change or delete it any time.",
     "feed.information-plan.writing-ready": "The writing requirements are ready. Check the selected items, then click “Generate” to save the document.",
     "feed.rule-authoring.collect-source-content-first": "Collect source content first",
     "feed.rule-authoring.describe-messages-want-capture-first": "Describe the messages you want to capture first.",

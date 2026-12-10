@@ -214,7 +214,7 @@ test("B27G-08 a companion reached from any Host subdirectory, by any import form
 test("RAC-438 the Host has no file of its own for Coding: coding-surface.ts is gone, Coding is no hybrid, and only the supervisor starts the companions", () => {
   assert.equal(existsSync(join(repoRoot, "apps/local-host/src/coding-surface.ts")), false);
   const dir = join(repoRoot, "apps/local-host/src");
-  // Since PG-067 the supervisor starts a companion from its registration's `project_runtime`, and the Host reaches that registration
+  // Since PG-067 the supervisor starts a companion from its registration's factory, and the Host reaches that registration
   // only through the generated registry (#1299 PR-B4): no other Host file names Coding or a companion's package. Every file under the Host's
   // src/, at any depth, read from its syntax tree. Files (BL-616, RAC-2530) retired in batch 06: not even the registry names it.
   const host = hostSources(dir);
@@ -224,7 +224,7 @@ test("RAC-438 the Host has no file of its own for Coding: coding-surface.ts is g
     assert.equal(reached, name !== "files", name === "files" ? "the registry no longer reaches the retired Files" : `the registry reaches ${name}`);
   }
   assert.match(readFileSync(join(dir, "project-plugins.ts"), "utf8"), /projectRuntimeDeclarations\(\)[^;]*registeredNativePlugin\(entry,\s*homeDirectory\)/s,
-    "the supervisor starts the companions from their registrations' project_runtime");
+    "the supervisor starts the companions from their registrations' factories");
   // The supervisor's definition runs the bundled built-in in the single ExtensionHost, registered as code the Host owns (X-1a, 113-5 ②).
   assert.match(readFileSync(join(dir, "native-plugin-release-artifact.ts"), "utf8"), /function registeredNativePlugin[\s\S]+const definition = registerHostCode\(builtinCodeDefinition\(/u);
   // The one stage module draws any plugin's page from its declarations: it names no plugin. The Plugin Runtime and the plugin

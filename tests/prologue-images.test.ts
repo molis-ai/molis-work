@@ -17,12 +17,12 @@ const TOO_LARGE = { code: "RESOURCE_LIMIT_EXCEEDED", message: "A single resource
 
 /** A runtime that records what it was asked to take in, publish, cancel and revoke. */
 function fakeRuntime(mediaType = "image/png", refuseFrom = Infinity, refusal = POOL_FULL) {
-  const seen = { authorized: [] as string[], published: 0, cancelled: 0, revoked: [] as string[] };
+  const seen = { authorized: [] as string[], published: 0, cancelled: 0, revoked: [] as string[], labels: [] as string[] };
   let next = 0;
   const runtime = {
     workspace: { authorize: async ({ path }: { path: string }) => { seen.authorized.push(path); return { ref: { kind: "authorized-root", id: "root", revision: 1 } }; } },
     beginIntake: () => ({
-      add: async () => ({ mediaType, ref: { id: `res-${++next}`, revision: 1 } }),
+      add: async (_file: string, label: string) => { seen.labels.push(label); return { mediaType, ref: { id: `res-${++next}`, revision: 1 } }; },
       publish: async () => {
         if (seen.published + 1 >= refuseFrom) throw Object.assign(new Error(refusal.message), { code: refusal.code });
         seen.published += 1;
@@ -42,12 +42,18 @@ test("W2-18-PARSE-RESOURCES-01 a Run's pictures are taken in through an emptied 
     const port = { images: intake } as never;
     const taken = await takeImagesIn(port, [image("one"), image("two")], { images: [{ material_id: "one", bytes: pixel }, { material_id: "two", bytes: pixel }] } as never);
     assert.deepEqual(taken.materials.map(item => item.resource.id), ["res-1", "res-2"]);
+    assert.deepEqual(seen.labels, ["one.png", "two.png"], "each picture is taken in under the name it has");
     assert.equal(seen.published, 2);
     assert.equal(seen.authorized.length, 1, "the intake directory is authorized once");
     assert.deepEqual(await readdir(join(home, "agent-image-intake")), [], "no copy is left in the intake directory, which sits beside the runtime's store");
     taken.release(); taken.release();
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(seen.revoked, ["res-1", "res-2"], "each picture is revoked exactly once");
+
+    // The name the person gave the picture goes whole, however long (decision 91).
+    const long = { ...image("long"), title: `${"截图🟢 第二版 ".repeat(6_000)}.png` };
+    await takeImagesIn(port, [long], { images: [{ material_id: "long", bytes: pixel }] } as never);
+    assert.equal(seen.labels.at(-1), long.title);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 

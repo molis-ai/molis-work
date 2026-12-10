@@ -78,7 +78,7 @@ B/C 的通知格式、限定范围的内容版本与配套门禁已获批准；�
 
 用户最终决定第 16 批以现有输入入口立即推进 C 段切换，原定前置 K6 改为另行接入。验收覆盖切换时实际在用的创作台、Issues、Pages 等入口。用户同时批准 Files、Git、Diff、Coding 的固定文字修复，成果库可选类型翻译名称，以及两份启动词包、28 项静态增量、Issues 取词和独立讨论栏的实测资源。见 [运行接入合同](bc-runtime-contract.md) 和 [资源预算](resource-budget.md)。
 
-2026-11-11 复核实际主线已包含第 10 批 K3 和第 11 批 K4／K5。第 11 批的合并提交为 `83b10e462c`，范围为 Coding 输入框、待办来源和组件打磨。该提交中的创作台、Issues 与 Pages 评论仍各用自己的输入框。灵光接入前还需让插件框架内的统一输入框支持来源菜单，该工作随 K6 后续办理。[第 11 批合并记录](https://github.com/molis-ai/molis-work/pull/2016) · [K6 范围](../post-anticorruption-roadmap/reference/batches/11.md#batch-11-item-1) · [来源菜单待办](../backlog/BL-composer-frame-sources.md)
+2026-11-11 复核实际主线已包含第 10 批 K3 和第 11 批 K4／K5。第 11 批的合并提交为 `83b10e462c`，范围为 Coding 输入框、待办来源和组件打磨。该提交中的创作台、Issues 与 Pages 评论仍各用自己的输入框。灵光接入前还需让插件框架内的统一输入框支持来源菜单，该工作随 K6 后续办理。[第 11 批合并记录](https://github.com/molis-ai/molis-work/pull/2016) · [K6 范围](../post-anticorruption-roadmap/reference/batches/11.md#batch-11-item-1) · [来源菜单待办](../../docs/backlog-removed.md)
 
 第 11 批的收尾与来源菜单待办说明随后随 [#2027](https://github.com/molis-ai/molis-work/pull/2027) 合入主线 `7d5f2caddf`。该次合并涉及两份文档。
 
@@ -134,7 +134,7 @@ Ready 后经 Studio 发布并下载原始签包，从同一隔离项目的插件
 
 2026-11-11 最终复验使用候选 `622983c1e9`，只改测试等待时间的 `fc72402c35` 与该成品等价。助理 14 轮中 12 轮满足完成或对应动作的检查。两份英文纪要正文仍为中文，明确要求中文的续轮、原回复保留和两次真实侧栏观察通过。生产创作台走到代码阶段，最后一次代码检查在数组断言处失败。模型四次达到现行工具轮次上限，生成已停止，未安装或修订。此前同一创作台代码及指令的两份真实英文设计，设计卡、应用名与页面标题均为「Reading Notes」。
 
-用户于 2026-11-11 明确选择把[英文纪要](../backlog/BL-assistant-minimax-english-minutes.md)和[创作台实际生成](../backlog/BL-studio-minimax-code-generation.md)分别跟进，第 16 批先进入工程评审和 CI。保留真实失败结果和各自验收标准。
+用户于 2026-11-11 明确选择把[英文纪要](../backlog/BL-assistant-minimax-english-minutes.md)和[创作台实际生成](../../docs/backlog-removed.md)分别跟进，第 16 批先进入工程评审和 CI。保留真实失败结果和各自验收标准。
 
 ## 原生本机验证准备
 

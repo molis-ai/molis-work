@@ -84,7 +84,7 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
 
   const reason = (run.stop_reason ?? "").trim().replace(/[。.]+$/, "");
   const why = run.phase === "completed" ? `这一轮结束了，但计划还有 ${left} 步没完成` : run.phase === "stopped" ? "你停止了这一轮" : run.phase === "cancelled" ? "这一轮被取消"
-    : reason.startsWith("本轮因中断结束") ? "服务中断，中断前已发生的操作已核对"
+    : run.stop_category === "interrupted" ? "服务中断，中断前已发生的操作已核对"
     : reason ? `这一轮出错结束：${clip(reason, 400)}` : "这一轮出错结束";
 
   const writes: string[] = [], commands: string[] = [];

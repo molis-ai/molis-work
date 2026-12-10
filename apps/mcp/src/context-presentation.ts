@@ -40,7 +40,7 @@ export function createMcpContextPresenter(ports: McpContextPresentationPorts) {
     const accepted = ports.connection.connection;
     const checkContext = () => {
       if (contextSignal?.aborted || ports.connection.connection !== accepted)
-        throw ports.createError("mcp.context_changed", "读取连接摘要期间客户端或项目连接已变化，请重新解析");
+        throw ports.createError("mcp.context_changed", "The client or project connection changed while the connection summary was being read; resolve the context again");
     };
     checkContext();
     const guidance = connection ? await readOptional(() => ports.readGuidance(connection)) : { value: null };

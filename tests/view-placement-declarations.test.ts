@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, type UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  BUILTIN_PLUGIN_CATALOG, creatableKinds, pluginDirectoryFor, findPluginSettingsNavItem, homeStarts, listPluginSettingsNavItems, pluginSettingsNavItemsFrom,
+  BUILTIN_PLUGIN_CATALOG, creatableKinds, pluginDirectoryFor, findPluginSettingsNavItem, listPluginSettingsNavItems, pluginSettingsNavItemsFrom,
 } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineWorkflowContentActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -302,16 +302,4 @@ test("RAC-78 W5-06-PLACE-04 what a project can make new comes from the stations 
   ]);
   assert.deepEqual(creatableKinds(["goals", "ppt"]).map(kind => kind.id), ["ppt"], "only the plugins the project shows");
   assert.deepEqual(creatableKinds(["goals"]), []);
-});
-
-test("RAC-78 W5-06-PLACE-04 the project home's ways to start come from the intakes that declare a start, in the same order", () => {
-  const all = [...BUILTIN_PLUGIN_IDS];
-  assert.deepEqual(homeStarts(all), [
-    { id: "goals", plugin_id: pluginIdOf("goals"), title: "推进一个目标", hint: "明确要做成什么，接着往下走。", glyph: "target" },
-    // Coding's blank session intake declares a start (contract-design §2.4); homeStarts has no product caller, so nothing visible changes.
-    { id: "coding", plugin_id: pluginIdOf("coding"), title: "新建编码会话", hint: "新建一个编码会话；第一轮任务开始前不会调用模型", glyph: "code" },
-    { id: "pages", plugin_id: pluginIdOf("pages"), title: "写一份文档", hint: "把思路写下来，逐步整理成作品。", glyph: "file" },
-    { id: "lingguang", plugin_id: pluginIdOf("lingguang"), title: "记下一点灵感", hint: "还没想清楚，也可以先留下。", glyph: "idea" },
-  ]);
-  assert.deepEqual(homeStarts(["goals", "lingguang"]).map(start => start.id), ["goals", "lingguang"], "only the plugins the project shows");
 });

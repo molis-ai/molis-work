@@ -38,8 +38,8 @@ const bound = object({ binding_id: text, goal_id: text, subject, title: text, st
 /** Bind a live object (with what was read of it, when known), or a version the platform's materials service fixed, by its exact reference. */
 type GoalBindInput = { goal_id: string; subject: { kind: string; id: string }; title: string; read_revision?: string } | { goal_id: string; ref: MaterialRef; title?: string };
 const bindInput = { oneOf: [
-  object({ goal_id: identifier, subject, title: { ...identifier, maxLength: 200 }, read_revision: { ...identifier, maxLength: 200 } }, ["goal_id", "subject", "title"]),
-  object({ goal_id: identifier, ref: MATERIAL_REF_SCHEMA, title: { ...identifier, maxLength: 200 } }, ["goal_id", "ref"]),
+  object({ goal_id: identifier, subject, title: identifier, read_revision: { ...identifier, maxLength: 200 } }, ["goal_id", "subject", "title"]),
+  object({ goal_id: identifier, ref: MATERIAL_REF_SCHEMA, title: identifier }, ["goal_id", "ref"]),
 ] };
 /** What was read of a live object, kept as a digest only when it is the sha256 of its content; a size or nothing is not a check. */
 const digestOf = (revision: string | undefined) => revision && /^[0-9a-f]{64}$/u.test(revision) ? `sha256:${revision}` : null;

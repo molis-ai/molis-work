@@ -39,7 +39,7 @@ export type { ProjectSettingsFoldId } from "./project-settings-folds.js";
 export { createWorkbenchRenderer, type WorkbenchRendererPorts, type WorkbenchRenderer } from "./renderer.js";
 export { renderAssistantNoticeText, renderAssistantSavedText } from "./assistant-text-html.js";
 export { readAssistantReviewWords } from "./assistant-review-html.js";
-export { BUILTIN_PLUGIN_CATALOG, OWN_DIRECTORY_SURFACES, hostSurfaceDirectory, manifestFor, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, creatableKinds, homeStarts, builtinPluginDirectory, pluginDirectoryFor, extendPluginIds, shippedDefaultPlugins } from "./plugin-catalog.js";
+export { BUILTIN_PLUGIN_CATALOG, OWN_DIRECTORY_SURFACES, hostSurfaceDirectory, manifestFor, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, creatableKinds, builtinPluginDirectory, pluginDirectoryFor, extendPluginIds, shippedDefaultPlugins } from "./plugin-catalog.js";
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { clientPluginDirectory, renderPluginDirectoryData, renderPluginTabTitlesData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry } from "./plugin-directory.js";
 export { declaredStageContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, type RenderedStagePage } from "./declared-stages.js";
@@ -75,12 +75,10 @@ export {
 } from "./browser/return-trips.js";
 export { HOME_MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/home-model-settings.js";
 export {
-  GLOBAL_SETTINGS_QUERY_EXTRAS,
   HOME_SETTINGS_QUERY_EXTRAS,
   PROJECT_ID_HASH_SECTION,
   PROJECT_SETTINGS_QUERY_EXTRAS,
   SETTINGS_ADDRESS_DEFAULTS,
-  SETTINGS_ADDRESS_HASHES,
 } from "./settings-address-params.js";
 export { renderMolisWorkCapabilitiesClientScript } from "./scripts/capabilities-client.js";
 export { writeCheckerFromFields, writeCheckerFieldsOf, writeCheckersAfter } from "./scripts/write-checkers.js";
@@ -113,7 +111,7 @@ export { accountCacheOwner, ACCOUNT_CACHE_SCOPE_MISSING } from './account-cache-
 export { pageSessionScope } from './account-cache-key.js';
 
 export { renderMolisWorkAssistantSubtasksClientScript } from "./assistant-subtasks-client.js";
-export { MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, isHostGlobalSettingsSection, platformSettingsAt, type PlatformSettingsPage } from "./platform-settings-registry.js";
+export { MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, PLATFORM_SETTINGS_HASHES, PLATFORM_SETTINGS_QUERY, isHostGlobalSettingsSection, platformSettingsAt, type PlatformSettingsPage } from "./platform-settings-registry.js";
 
 export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';
 

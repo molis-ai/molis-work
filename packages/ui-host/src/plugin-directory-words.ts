@@ -6,8 +6,8 @@ import { pluginTextOwner, resolveManifestText, sanitizeSvgDataUri, type Manifest
 /**
  * What the shell reads of one plugin that runs in the project (W5-06 余项 2, BL-388, BL-542): the declarations of its Manifest
  * that place it, and nothing else. Built-in and installed-at-run-time plugins have this one shape. The Host takes it from the
- * Manifests its Runtimes run, once per page read; it also satisfies the view registry's Manifest subset, so the rail, the
- * create buttons and the project home's starts read it the way they read any Manifest.
+ * Manifests its Runtimes run, once per page read; it also satisfies the view registry's Manifest subset, so the rail and the
+ * create buttons read it the way they read any Manifest.
  */
 export interface PluginDirectoryEntry {
   /** The shell's key for the plugin: a built-in's project key, else the key the Host gave its surface. Safe in an attribute. */
@@ -91,7 +91,7 @@ function declaredUses(manifest: DirectoryWordSource): string[] {
 
 /**
  * A person's intakes in Manifest order, with the station whose `create` declares one (contract-design §2.3, §2.4): the blank ones a
- * station makes are 「从目标新建…」's kinds, and the ones with a `start` are the home's starting points.
+ * station makes are 「从目标新建…」's kinds. The project home's starting points are composed by the surfaces service, not read here.
  */
 function personIntakes(manifest: DirectoryWordSource): { readonly intake: PersonIntake; readonly station?: string }[] {
   return (manifest.actions ?? []).flatMap(({ action }) => {
@@ -140,17 +140,15 @@ function projectFileHandlers(handlers: PluginManifest["file_handlers"]): PluginF
  */
 export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver, icons?: Readonly<Record<string, string>>): Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui" | "dependency_reasons" | "file_handlers"> {
   const owner = pluginTextOwner(manifest), copy: WordCopier = (original, ref) => resolveManifestText(owner, original, ref, resolve);
-  // A plugin's intakes are placed on its first navigator or island view: where the home and 「从目标新建…」 open it.
+  // A plugin's blank intake is placed on its first navigator or island view: where 「从目标新建…」 opens it.
   const intakes = personIntakes(manifest), launch = (manifest.ui.views ?? []).find(view => view.slot === "navigator" || view.slot === "island");
-  const blank = intakes.find(({ intake, station }) => station && intake.accepts?.length === 0), started = intakes.find(({ intake }) => intake.start);
+  const blank = intakes.find(({ intake, station }) => station && intake.accepts?.length === 0);
   const uses = declaredUses(manifest);
   const fileHandlers = projectFileHandlers(manifest.file_handlers);
   const uiIcon = projectIcon(manifest.ui.icon, icons);
   const views = (manifest.ui.views ?? []).map(declared => {
     const { title_text, icon, toolbar_actions, ...view } = declared, own = declared === launch;
     const create = own && blank && { station: blank.station!, title: blank.intake.title, label: copy(blank.intake.title, blank.intake.title_text) };
-    const start = own ? started?.intake.start : undefined;
-    const opening = start && { title: copy(start.title, start.title_text), hint: copy(start.hint, start.hint_text), ...(start.icon ? { icon: start.icon } : {}) };
     const viewIcon = projectIcon(icon, icons);
     const toolbarActions: DirectoryViewToolbarAction[] | undefined = toolbar_actions?.length
       ? toolbar_actions.map(action => ({
@@ -162,7 +160,7 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: M
       }))
       : undefined;
     return { ...view, ...viewIcon, title: copy(view.title, title_text), ...(toolbarActions ? { toolbar_actions: toolbarActions } : {}),
-      ...(create ? { creates: create } : {}), ...(opening ? { start: opening } : {}) };
+      ...(create ? { creates: create } : {}) };
   });
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
   const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);

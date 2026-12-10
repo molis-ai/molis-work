@@ -85,7 +85,6 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
   const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
   const station = key(view.creates?.station), createTitle = line(view.creates?.title), createLabel = line(view.creates?.label);
-  const startTitle = line(view.start?.title), hint = line(view.start?.hint), startIcon = view.start?.icon;
   const spriteIcon = knownIcon(view.icon) ? view.icon : undefined;
   const svgIcon = spriteIcon ? null : sanitizeSvgDataUri(view.icon_svg_data_uri);
   const toolbarActions = sanitizeToolbarActions(view.toolbar_actions);
@@ -108,7 +107,6 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
     // `pinned_default` is not carried: the top strip keeps no plugins of its own, specs/screen-polish §3 方案 C.)
     ...(chosen && view.slot === "navigator" && view.rail && (UI_VIEW_RAILS as readonly string[]).includes(view.rail) ? { rail: view.rail } : {}),
     ...(station && createTitle ? { creates: { station, title: createTitle, ...(createLabel ? { label: createLabel } : {}) } } : {}),
-    ...(startTitle && hint ? { start: { title: startTitle, hint, ...(knownIcon(startIcon) ? { icon: startIcon } : {}) } } : {}),
   };
 }
 

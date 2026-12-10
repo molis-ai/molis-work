@@ -52,26 +52,25 @@ test("all shipping plugin stylesheets reference only defined CSS tokens and defi
     ...collectDefinedVars(renderMolisWorkPluginBaseStylesheet()),
     ...HOST_RUNTIME_CSS_VARS,
   ]);
-  const styleFiles = execFileSync("git", ["ls-files", "plugins/**/styles*.ts", "plugins/**/style.ts"], {
+  // Every shipping source file of every plugin, whatever it is named: CSS lives in `styles.ts`, but also in
+  // `canvas-styles.ts`, `fillpage.ts`, `browser/present.ts` and the like.
+  const sourceFiles = execFileSync("git", ["ls-files", "plugins"], {
     cwd: REPO_ROOT,
     encoding: "utf8",
-  }).trim().split("\n").filter(Boolean);
+  }).trim().split("\n").filter(file => /^plugins\/[^/]+\/[^/]+\/src\/.+\.(?:ts|css)$/.test(file) && !/\.test\./.test(file));
 
-  assert.ok(styleFiles.length > 0, "expected at least one shipping plugin stylesheet");
+  assert.ok(sourceFiles.length > 0, "expected at least one shipping plugin source file");
+  const sourceOf = new Map(sourceFiles.map(file => [file, fs.readFileSync(path.join(REPO_ROOT, file), "utf8")]));
+  const varsByPlugin = new Map();
+  for (const [file, source] of sourceOf) {
+    const pluginDir = file.split("/").slice(0, 3).join("/");
+    if (!varsByPlugin.has(pluginDir)) varsByPlugin.set(pluginDir, new Set(baseVars));
+    for (const name of collectDefinedVars(source)) varsByPlugin.get(pluginDir).add(name);
+  }
   const failures = [];
-  for (const relPath of styleFiles) {
-    const pluginDir = relPath.split("/").slice(0, 3).join("/");
-    const pluginSrcFiles = execFileSync("git", ["ls-files", `${pluginDir}/src`], {
-      cwd: REPO_ROOT,
-      encoding: "utf8",
-    }).trim().split("\n").filter(Boolean);
-    const pluginVars = new Set(baseVars);
-    for (const srcRel of pluginSrcFiles) {
-      for (const name of collectDefinedVars(fs.readFileSync(path.join(REPO_ROOT, srcRel), "utf8"))) {
-        pluginVars.add(name);
-      }
-    }
-    const result = inspectPluginStylesheet(fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8"), pluginVars);
+  for (const [relPath, source] of sourceOf) {
+    const pluginVars = varsByPlugin.get(relPath.split("/").slice(0, 3).join("/"));
+    const result = inspectPluginStylesheet(source, pluginVars);
     if (result.undefinedVars.length > 0) {
       failures.push(`${relPath}: undefined CSS token(s) without fallback: ${result.undefinedVars.map(v => `--${v}`).join(", ")}`);
     }

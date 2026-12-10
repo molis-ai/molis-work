@@ -3,12 +3,12 @@ import { ActionError, bindActionHandler, type ActionAvailability, type ActionHan
 import { instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { anchorText, replyObject, resolveTodoDate, todoDateExpression, wallClock } from "./date-reading.js";
 import { TODO_DATES_READ } from "./prompts.js";
-import { quickTitle, type TodoQuickPart, type TodoQuickRead } from "./quick-entry.js";
+import type { TodoQuickPart, TodoQuickRead } from "./quick-entry.js";
 
 const text = { type: "string" };
 const date = { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
 const time = { ...text, pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" };
-const part = object({ field: { enum: ["due_date", "planned_date", "remind_at"] }, phrase: text, remains: text, date, time: nullable(time), note: nullable(text) });
+const part = object({ field: { enum: ["due_date", "planned_date", "remind_at"] }, phrase: text, date, time: nullable(time), note: nullable(text) });
 
 /** A reminder asked for without a time rings in the morning. */
 const MORNING = "09:00";
@@ -20,7 +20,7 @@ export const todoDateActions = {
     scope: "project", audiences: ["user"], permissions: ["todo:read", "model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
     input_schema: object({ text: { ...text, minLength: 1, title: "这一句待办" },
       now: { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$", title: "此刻（本人所在地的日期和时间）" } }, ["text"]),
-    output_schema: object({ title: text, parts: arraySchema(part) }),
+    output_schema: object({ parts: arraySchema(part) }),
   }),
 };
 
@@ -30,7 +30,7 @@ export function quickDatesPrompt(line: string, now: Date): InstructedPrompt {
 
 /**
  * The dates of the model's reply that hold up: words that really are in the line and a day that exists. Each field is
- * filled once, by its first such date; a reply that cannot be read gives no dates, and the line is kept as it is.
+ * filled once, by its first such date; a reply that cannot be read gives no dates. The line itself is never changed.
  */
 export function readQuickDates(raw: string, line: string, now: Date): TodoQuickRead {
   const reply = replyObject(raw);
@@ -46,11 +46,9 @@ export function readQuickDates(raw: string, line: string, now: Date): TodoQuickR
     if (!expression || (expression.kind === "time" && field !== "remind_at") || parts.some(other => other.field === field)) continue;
     const reading = resolveTodoDate(expression, now);
     if (!reading) continue;
-    const timeWords = typeof value.time_words === "string" && value.time_words.trim() && phrase.includes(value.time_words.trim()) ? value.time_words.trim() : "";
-    parts.push({ field, phrase, remains: field === "planned_date" && reading.time ? timeWords : "", date: reading.date,
-      time: field === "remind_at" ? reading.time ?? MORNING : reading.time, note: expression.ambiguity });
+    parts.push({ field, phrase, date: reading.date, time: field === "remind_at" ? reading.time ?? MORNING : reading.time, note: expression.ambiguity });
   }
-  return { title: quickTitle(line, parts), parts };
+  return { parts };
 }
 
 export interface TodoDatePorts {

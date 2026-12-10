@@ -79,7 +79,7 @@
 | 24 | `apps/workbench/src/agent-review-surface.ts:409,424` | 批准前 diff 只渲染 600 行 | 有提示、看不全 | C6 | 待做（`C-08` 知情批准） |
 | 25 | `apps/local-host/src/computer/computer-ocr.ts:21-32`、`computer-windows.ts:9,18`、`computer-records.ts:63,121` | OCR 80 行 × 200 字、窗口 12 个、操作记录只留最后 400 步 | 静默 | C2 | 待做 |
 | 26 | `horizontal/agent-host/src/adapters/prologue-node-port.ts:178`、`prologue-messages.ts:35`、`prologue-conversation-board.ts:40,54,219` | 「让出这些文件」只通知前 5 个会话；重叠检测只看 40 个路径 | 静默 | C2 | 待做 |
-| 27 | `modules/local-collab/src/im/reads.ts:24`、`horizontal/blueprints/src/store.ts:112,115`、`apps/local-host/src/assistant/assistant-store.ts:349` | `LIMIT 80` / `LIMIT 50`，无游标 | 静默 | C2 | 待做（蓝图已合 #2857） |
+| 27 | `modules/local-collab/src/im/reads.ts:24`、`horizontal/blueprints/src/store.ts:112,115`、`apps/local-host/src/assistant/assistant-store.ts:349` | `LIMIT 80` / `LIMIT 50`，无游标 | 静默 | C2 | 在途 #2932（IM）；蓝图已合 #2857；助理存储待做 |
 | 28 | `apps/local-host/src/assistant/assistant-task-reports.ts:53,162` | 重试 5 次后静默放弃汇报 | 静默 | C7 | 待做 |
 | 29 | `plugins/official-integrations/catalog/src/services/gmail/history-cursor.ts:31-36`、`provider-sync.ts:124-125` | 首次或恢复同步只拉 25 封未读，水位线跳过其余 | 静默 | 插件自管 | 待做（插件内小 PR） |
 | 30 | `apps/local-host/src/material-source-providers.ts:187` | 字幕少于 30 段或 200 字母就丢弃 | 静默 | E3 | 待做 |
@@ -96,8 +96,8 @@
 
 | # | 位置 | 写死了什么 | 换场景会坏在哪 | 组 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts:240-613`、`prologue-plan-progress.ts:164-185` | 计划步骤状态写中文备注再读回 | 改字即丢状态 | — | 在途 #2800 |
-| 2 | `horizontal/agent-host/src/adapters/prologue-stream.ts:128-136,626-672`、`coding/src/continuation.ts:87`、`timeline.ts:437`、`report.ts:195`、`run-facts.ts:37` | 停止原因与「上下文整理」按中文认 | 同上 | — | 在途 #2800 / #2810 |
+| 1 | `horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts:240-613`、`prologue-plan-progress.ts:164-185` | 计划步骤状态写中文备注再读回 | 改字即丢状态 | — | 已合 #2800 |
+| 2 | `horizontal/agent-host/src/adapters/prologue-stream.ts:128-136,626-672`、`coding/src/continuation.ts:87`、`timeline.ts:437`、`report.ts:195`、`run-facts.ts:37` | 停止原因与「上下文整理」按中文认 | 同上 | — | 在途 #2810（agent-host 部分已合 #2800） |
 | 3 | `packages/contracts/src/platform/model-prompts.ts:29-38` + 约 70 对 `prompts/*.md` / `*.en.md` | 提示词按界面语言挑版本，日文拿中文 | 日文用户 | G | 127 |
 | 4 | `packages/kernel/src/contextual.ts:172-460` | 判断框架三语内联、默认 `zh`、按汉字猜语言 | 第四种语言变成中文 | G | 127 |
 | 5 | `horizontal/agent-host/src/adapters/prologue-action-tools.ts:108` | 工具标签「读取 / 不可撤回 / 修改」 | 模型可见文本中文 | G | 待做（补进 127） |
@@ -107,7 +107,7 @@
 | 9 | `apps/local-host/src/assistant/assistant-round-materials.ts:93-247`、`assistant-dispatch.ts:165-169,221`、`assistant-delegation.ts:59-60,196` | 每轮上下文中文；内联三语表默认 `zh` | 同上 | G | 待做（补进 127） |
 | 10 | `plugins/native/coding/src/continuation.ts:17-19,133-150`、`routes-timeline.ts:85-110`、`browser/main/click-commit.ts:10-29`、`run-folds.ts:20-35`、`history-digest.ts:164` | 续轮与计划调整的中文提示词，并按标记拆回 | 改字即坏 | B7 | 在途 #2824（标记）；提示词正文归 127 |
 | 11 | `apps/local-host/src/assistant/assistant-service-shared.ts:140`、`assistant-work-reads.ts:89` | 交接轮靠 `HANDOVER_MARK` 前缀认 | 改字即坏 | R4 | 待做（改 `turn.origin = "handover"`） |
-| 12 | `horizontal/agent-host/src/reviews.ts:186-196`、`apps/workbench/src/agent-review-surface.ts:215-223,385` | 授权目标回落按中文 `label` 认 | 权限路径靠文案 | — | 在途 #2800 |
+| 12 | `horizontal/agent-host/src/reviews.ts:186-196`、`apps/workbench/src/agent-review-surface.ts:215-223,385` | 授权目标回落按中文 `label` 认 | 权限路径靠文案 | — | 已合 #2800 |
 | 13 | `plugins/native/pages/src/store.ts:140,388,467,473`、`workflows/src/store.ts:264`、`modules/judgment-rules/src/record-rules.ts:37-39`、`inbox/src/pages.ts:44` | 「未命名文档 / 文件夹」「材料整理」存进数据 | 英日用户的数据里是中文 | D6 | 待做（PPT 那处归「批次外 4 处」） |
 | 14 | `plugins/native/workflows/src/model.ts:257-454`、`browser/link.ts:14-21`、`chain.ts:5`、`handoff.ts:95` | 模板占位符 `{标题}`、`{正文}`；输出剥 `标题：` | 英日用户要打中文 | D4 | 待做 |
 | 15 | `apps/local-host/src/agent-definitions/skill-connector-categories.ts:104-111`、`automation-recommender/report-document.ts:3-41`、`apps/mcp/src/action-tools.ts:81-110`、`gmail/recent-mail.ts:10-11` | 内联三语表默认 `zh` | 第四种语言变中文 | G / R6 | 模型可见的归 127；界面的待做（#2859 在改同处语言匹配，合后复核） |
@@ -144,17 +144,17 @@
 | 10 | `plugins/native/images/src/browser/connections.ts:14-17`、`images/src/contract.ts:4`、`apps/local-host/src/plugin-image-generation-service.ts:118-119`、`contracts/src/modules/model-providers.ts:24,247-261`、`agent-host/src/model-list.ts:32` | 图像模型表在插件里；协议名两套；`anthropic-version` 写两处 | 新图像模型要改插件 | E4 | 待做 |
 | 11 | `apps/local-host/src/automation-recommender/scan.ts:16-58`、`contracts/src/services/automation-recommender.ts:8`、`match.ts:41` | 技术栈表与封闭语言枚举 | Java、Swift、.NET 等没有信号 | F3 | 已合 #2797 |
 | 12 | `plugins/native/coding/src/environment-prep.ts:18-121`、`mentions.ts:57-75` | 只认 Node、Cargo、Python；私写符号正则 | Go、Java 报「无依赖」 | F4 | 待做 |
-| 13 | `packages/contracts/src/modules/workspace-artifacts.ts:194`、`contracts/src/services/materials.ts:96,113`、`coding/src/mentions.ts:18`、`cognia/src/content.ts:5,11`、`cognia/src/browser/upload.ts:8`、`plugin-sdk/src/material-upload.ts:6-10`、`context-onboarding-documents.ts:16`、`workbench/.../knowledge/import.ts:10-12`、`artifact-document-import.ts:182`、`pages/src/actions.ts:100`、`shelf/src/surface/browser/model.ts:6`、`shelf/src/surface/ai.ts:12-13` | 文件类型与跳过目录约 13 份 | 提取器学会新格式，有些地方仍拒 | E1 | 待做 |
+| 13 | `packages/contracts/src/modules/workspace-artifacts.ts:194`、`contracts/src/services/materials.ts:96,113`、`coding/src/mentions.ts:18`、`cognia/src/content.ts:5,11`、`cognia/src/browser/upload.ts:8`、`plugin-sdk/src/material-upload.ts:6-10`、`context-onboarding-documents.ts:16`、`workbench/.../knowledge/import.ts:10-12`、`artifact-document-import.ts:182`、`pages/src/actions.ts:100`、`shelf/src/surface/browser/model.ts:6`、`shelf/src/surface/ai.ts:12-13` | 文件类型与跳过目录约 13 份 | 提取器学会新格式，有些地方仍拒 | E1 | 在途 #2914（平台侧）；coding、cognia、shelf、pages、`workspace-artifacts.ts`、Rust、Office 清单待做 |
 | 14 | `apps/local-host/src/host-endpoint.ts:108`、`web-server.ts:64`、`space-web-server.ts:477`、`apps/server/src/main.ts:35`、`apps/mcp/src/context-presentation.ts:32`、`installer/web-service-detection.ts:40-99`、`web-service-process.ts:139` | 4173 字面量与「4173–4199」文案 | 端口回退后 server 连错宿主 | E5 | 待做（字面量已合 #2865 改读 `DEFAULT_HOST_PORT`；`apps/server`、`apps/mcp` 仍不读宿主地址文件） |
 | 15 | `apps/local-host/cloudflare/worker.ts:45`、`browser/browser-page.ts:36`、`browser/browser-host.ts:285`、`apps/workbench/src/browser/native-language.ts:51`、`mcp-resident-start.ts:74` | 手写回环判断（`browser-page.ts` 比 SSOT 宽） | 判断不一致 | E5 | 待做（`browser-host`、`native-language`、`mcp-resident-start` 已合 #2865） |
 | 16 | `modules/sync-replication/src/endpoint.ts:5`、`modules/local-collab/src/http.ts:41`、`apps/server/src/main.ts:60,82` | `8788`、`4187` 写死 | — | E5 | 待做 |
-| 17 | `plugin-sdk/src/integration-declarations.ts:166`、`plugin-sdk/src/oauth.ts:20`、`rss/custom-rss.ts:22-31`、`material-source-reader.ts:30`、`installer/runtime-payload.ts:41` | 本地域名后缀 5 份各不相同 | 紧邻 `C-04`，判断不一致 | E5（P6） | 待做 |
+| 17 | `plugin-sdk/src/integration-declarations.ts:166`、`plugin-sdk/src/oauth.ts:20`、`rss/custom-rss.ts:22-31`、`material-source-reader.ts:30`、`installer/runtime-payload.ts:41` | 本地域名后缀 5 份各不相同 | 紧邻 `C-04`，判断不一致 | E5（P6） | 在途 #2923（三处后缀清单）；`oauth.ts`、`custom-rss.ts` 待做 |
 | 18 | `apps/local-host/src/browser/browser-page.ts:18` | 搜索写死 Bing | 地区与偏好 | D3 | 待做 |
 | 19 | `apps/local-host/src/contextual/contextual-http.ts:151-154`、`judgment-rules-host.ts:77-109`、`modules/judgment-rules/src/service.ts:264`、`host-complete-text.ts:229-238` | `TYPESAFE_API_KEY` 覆盖界面选择；`MINIMAX_API_KEY` 固定模型 | 发布版也生效 | H | 待做（`HOST_CREDENTIAL_NAMES` 是 `C-02` 净化清单，保留） |
 | 20 | `apps/local-host/cloudflare/worker.ts:56`、`active-release-profile.ts:16` | 缺发布档位回落到 `dev` | 部署后悄悄用开发应用 | H | 待做 |
 | 21 | `plugins/native/todo/src/contract.ts:27`、`store-normalize.ts:11`、`actions.ts:41`、`browser/detail-panels.ts:26` | 来源枚举写 `lingguang` | 新来源要改 Todo | E2 | 待做 |
 | 22 | `apps/local-host/src/runtime-context.ts:69-77`、`character-native-execution.ts:13-15`、`character-import-plugins.ts:27-65`、`contracts/src/platform/external-tools.ts:288-301`、`horizontal/sessions/src/adapters/index.ts:14`、`workbench/.../sessions/sources-bar.ts:46` | 按外部工具名的 if 链与封闭联合 | 新 CLI 代理要改三层 | E4（P9） | 待做 |
-| 23 | `apps/desktop/adapters/tauri/src/main.rs:1080` | 只检测三款浏览器、只看 `/Applications` | 与 `shelf_hotkeys.rs` 支持范围不一致 | E6 | 待做 |
+| 23 | `apps/desktop/adapters/tauri/src/main.rs:1080` | 只检测三款浏览器、只看 `/Applications` | 与 `shelf_hotkeys.rs` 支持范围不一致 | E6 | 在途 #2920 |
 | 24 | `apps/workbench/src/settings-connectors.ts:40-59` | 连接器分组手写，特判 `model-api`、`mcp-bearer` | — | E7 | 待做 |
 | 25 | `memory-sources.ts:49,126`、`assistant-memory-tools.ts:92`、`memory-runtime-policy.ts:42`、`agent-host-composition.ts:158` | `"io.molis.work"` 重复；`appVersion: "0.0.0"` | — | E5 | 待做（低） |
 | 26 | `apps/local-host/src/connectors/access.ts:1229-1236`、`plugins/native/cognia/src/ai.ts:28-30` | 私有分词与排序 | 语言缺口 | F5 | 待做 |
@@ -174,7 +174,7 @@
 
 | 位置 | 模型被要求写的 | 代码怎么取 | 类型 | 组 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| `horizontal/agent-host/src/adapters/prologue-inference.ts:151-154`、`kept-json.ts:11` | — | `mode: "local"` 事后解码；扫括号救 JSON | 宿主基础 | W0-1b | 待做（等 #2800 栈） |
+| `horizontal/agent-host/src/adapters/prologue-inference.ts:151-154`、`kept-json.ts:11` | — | `mode: "local"` 事后解码；扫括号救 JSON | 宿主基础 | W0-1b | 待做（#2800 已合，等 #2810 / #2824） |
 | `plugins/native/todo/src/organize-model.ts:141-160`、`date-reading.ts:115-120` | JSON | 剥代码块、扫 `{}` | 单次 | B1 | 待做（撞 #2894） |
 | `plugins/native/form/src/drafting.ts:40-44,140-155` | JSON | 剥代码块后解析 | 单次 | B2 | 待做 |
 | `plugins/native/coding/src/plan-content.ts:100-115` | 规划轮末尾 JSON | 取最后代码块或末尾 `{}` | Agent | B3 | 待做（#2810 后） |
@@ -193,8 +193,8 @@
 | `announce-guard.ts:214-225`、`ending-review.ts:43-65` | 一行 JSON | `decodeJsonOutput` | 单次 | B15 | 待做 |
 | `apps/local-host/src/computer-action-risk.ts:76-91,184,196` | JSON 判决 | 剥代码块解析，判不出按不可逆 | 单次 | B16（Mode C） | 待做 |
 | `plugins/native/schedule/src/reply.ts:1-38`、`runtime-wakeups.ts:47`、`wakeup.ts:84` | 首行 `IMPORTANT: yes/no` | 正则读首行再删 | Agent | B17 | 待做 |
-| `horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts:244,338-343` | `Progress (NN%)` | `PROGRESS_UPDATE_RE` | Agent | B18 | 待做（#2800 后） |
-| `prologue-confirmed-plan.ts:243,328` | `点数估算：N 点` | `AGENT_ESTIMATE_RE` | Agent | — | 在途 #2800 |
+| `horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts:244,338-343` | `Progress (NN%)` | `PROGRESS_UPDATE_RE` | Agent | B18 | 待做（#2800 已合，可开） |
+| `prologue-confirmed-plan.ts:243,328` | `点数估算：N 点` | `AGENT_ESTIMATE_RE` | Agent | — | 已合 #2800 |
 | `plugins/native/coding/src/timeline.ts:420-424` | — | 正则认「只说没做」 | Agent | — | 在途 #2810 |
 | `announce-guard.ts:57-64` `writesToolCallAsText` | — | 发现工具调用被写成文字 | 兜底检查 | — | 例外（R8：必要兜底） |
 

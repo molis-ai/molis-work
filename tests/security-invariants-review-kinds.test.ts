@@ -277,7 +277,7 @@ async function openGitHost(t: TestContext, clean = false) {
     branch: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, operation_id, revision, operation: { action: "branch-create" as const, name: "fixture-branch", checkout: false } }),
     worktree: (operation_id: string) => ({ workspace_id: workspaceId, operation_id }),
     async start(name: string, grants: readonly string[]) {
-      const plugin = callerPlugin(name, { "artifact:read": false, "artifact:write": false, [READ]: false, [VCS]: false });
+      const plugin = callerPlugin(name, { "artifact:read": false, "artifact:write": false, "storage:private": false, [READ]: false, [VCS]: false });
       const started = await startPlugin(host, reference, store, plugin, { grants, dependencies: host.client(reference) });
       return { ...started, plugin, actions: plugin.actions(projectId), services: plugin.context(projectId).services! };
     },
@@ -668,7 +668,7 @@ test("S-50 PG-009 Coding cannot read the reviews Git starts for it", { timeout: 
 
 test("BL worktree removal keeps the directory until approval, names dirty loss, rejects changed status and removes only its owned tree", { timeout: 90_000 }, async t => {
   const h = await openGitHost(t, true);
-  const holder = await h.start("removal-holder", [READ, VCS]);
+  const holder = await h.start("removal-holder", [READ, VCS, "storage:private"]);
   const approve = (id: string) => h.reviews.respond({ review_id: id, version: h.reviews.get(id)!.reference.version, actor_id: "person", decision: "approve" });
   const created = await holder.actions.invoke(gitActions.writersPrepare, h.worktree("removal-create"));
   await approve(created.review_id);
@@ -698,6 +698,10 @@ test("BL worktree removal keeps the directory until approval, names dirty loss, 
   await approve(confirmed.review_id);
   assert.equal(h.reviews.receipt(confirmed.review_id)?.effect_error, null);
   assert.deepEqual(await removed(), [tree.worktree_id], "persisted receipt proves deletion after page closure");
+  const receiptReader = await h.start("receipt-reader", ["storage:private"]);
+  assert.deepEqual(await receiptReader.actions.invoke(gitActions.writersRemoved, { workspace_id: h.workspaceId }), [],
+    "reading receipts needs no Git access and cannot disclose another installation's deletion");
+
   await assert.rejects(access(tree.canonical_path), { code: "ENOENT" });
   assert.deepEqual(await holder.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }), []);
   assert.ok(h.git("show-ref", "--verify", "refs/heads/" + tree.branch).includes(tree.branch), "committed branch remains");

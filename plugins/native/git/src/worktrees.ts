@@ -200,13 +200,15 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
     },
     async removalStatus(worktree) {
       const tree = await owned(worktree);
-      return git(vcs, derived(workspaceId, tree.worktree_id), ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"]);
+      const directory = derived(workspaceId, tree.worktree_id);
+      await noFilters(vcs, directory);
+      return git(vcs, directory, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"]);
     },
     async remove(writer, worktree, force = false) {
       const tree = await owned(worktree);
       const place = derived(workspaceId, tree.worktree_id);
       await noFilters(writer, place);
-      if (!force && await git(writer, place, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"])) {
+      if (!force && await git(writer, place, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"])) {
         throw gitWorktreeErrors.dirty("工作树仍有未提交或未跟踪内容，已保留目录；请先保存成果");
       }
       await git(writer, output, ["worktree", "remove", ...force ? ["--force"] : [], "--", derivedArgument(tree.worktree_id)]);

@@ -26,7 +26,7 @@ import {
 } from "./plugin-vcs-arguments.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 import {
-  allocateDerived, derivedDirectory, derivedNamespace, indexBytes, indexLocked, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
+  allocateDerived, assertNoPopulatedSubmodules, derivedDirectory, derivedNamespace, indexBytes, indexLocked, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
   writeReviewedFiles as writeFiles, type VcsPlace,
 } from "./plugin-vcs-files.js";
 
@@ -659,6 +659,14 @@ class VcsExecutor {
         vetting = await vet(true);
         await this.gate(call);
         await this.recheck(place);
+      }
+      if (plan.subcommand === "worktree remove" && plan.derived && argv.includes("--force")) {
+        const target = argv[plan.derived.index]!;
+        const { gitdir } = await repositoryOf(target, { kind: "derived", output: place.output });
+        const index = await this.probe(call, { root: target }, ["ls-files", "--stage", "-z"]);
+        if (index.exit_code !== 0) throw vcsErrors.directory_denied("无法核对工作树中的子模块");
+        await assertNoPopulatedSubmodules(target, gitdir, index.stdout);
+        await this.gate(call);
       }
       if (filtersOff) configuration.push(...vetting.filters);
       const env = vcsEnvironment(this.environment(), { ceiling: path.dirname(place.root), configuration, ...(indexFile ? { indexFile } : {}) });

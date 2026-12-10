@@ -203,7 +203,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (!input || typeof input.workspace_id !== "string" || !input.workspace_id) throw gitRefusal("git.error.request-invalid");
       return listWriters(platform, input.workspace_id);
     }, browsing),
-    bindOwnerPluginAction(context, gitActions.writersRemoved, (input, _beforeWrite, caller) => removedWriters(platform, input.workspace_id, caller), browsing),
+    bindOwnerPluginAction(context, gitActions.writersRemoved, (input, _beforeWrite, caller) => removedWriters(platform, input.workspace_id, caller)),
     bindOwnerPluginAction(context, gitActions.writersRemove, (input, beforeWrite, caller) => prepareWriterRemoval(platform, input, beforeWrite, caller), browsing),
     bindOwnerPluginAction(context, gitActions.writersPrepare, async (input, beforeWrite) => {
       if (!input || typeof input.workspace_id !== "string" || typeof input.operation_id !== "string") throw gitRefusal("git.error.request-invalid");

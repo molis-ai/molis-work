@@ -139,7 +139,7 @@ export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.j
 export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";
 
 export { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
-export { buildSourcePullIntent } from "./source-pull-intent.js";
+export { buildSourcePullIntent, sourcePullFingerprint } from "./source-pull-intent.js";
 export { createIntelligenceCollectAdapter, type IntelligenceCollectRequest, type IntelligenceCollectResult, type IntelligenceCollectAdapter } from "./search-intelligence-client.js";
 
 

@@ -13,4 +13,5 @@ export interface TodoQuickPart {
 
 export interface TodoQuickRead {
   readonly parts: readonly TodoQuickPart[];
+  readonly raw_reply?: string;
 }

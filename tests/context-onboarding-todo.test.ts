@@ -391,10 +391,10 @@ test("onboarding keeps an adopted dependency across choices 80 and 81", { timeou
   let calls = 0;
   const { dir, id, ports } = await fixture(t, async () => {
     const sample = JSON.parse(TODOS).candidates;
-    if (++calls === 1) return JSON.stringify({ candidates: Array.from({ length: 79 }, (_, index) => ({
+    if (++calls === 1) return JSON.stringify({ reference_only: [], candidates: Array.from({ length: 79 }, (_, index) => ({
       ...sample[0], ref: "p" + index, title: "前置样本 " + index, depends_on: [],
     })) });
-    return JSON.stringify({ candidates: sample.slice(0, 2).map((candidate: { evidence: { excerpt: string }[] }) =>
+    return JSON.stringify({ reference_only: [], candidates: sample.slice(0, 2).map((candidate: { evidence: { excerpt: string }[] }) =>
       ({ ...candidate, evidence: candidate.evidence.map(entry => ({ ...entry, material: 2 })) })) });
   });
   const files = await Promise.all(["一", "二"].map(name => stageContextFile(dir, id, name + ".md", Buffer.from(MAIL + name.repeat(22_000)))));

@@ -19,7 +19,7 @@ export { todoOrganizeActions, createTodoOrganizeHandlers, batchText, TODO_BATCH_
 export type { TodoOrganizePorts } from "./organize-actions.js";
 export { TodoOrganizer, materialSourceKey } from "./organize.js";
 export type { TodoApplyResult, TodoCandidateDecision } from "./organize.js";
-export { phraseWrittenAt, readDueWhen, organizeJson, organizeParts, organizePrompt, parseOrganizeOutput, passageFound, normalizeForMatch } from "./organize-model.js";
+export { phraseWrittenAt, readDueWhen, organizeParts, organizePrompt, organizeCandidates, passageFound, normalizeForMatch } from "./organize-model.js";
 export type { TodoCandidateDraft, TodoOrganizeMaterial, TodoOrganizeParse, TodoOrganizePiece } from "./organize-model.js";
 export { resolveTodoDate, todoDateExpression } from "./date-reading.js";
 export type { TodoDateExpression, TodoDateWhen } from "./date-reading.js";

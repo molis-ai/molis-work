@@ -127,6 +127,7 @@
     "todo.quick.drop-date": "この日付を使わない",
     "todo.quick.due": "期限",
     "todo.quick.label": "やることを書き留める",
+    "todo.quick.raw-reply": "日付を読み取れませんでした。モデルの回答を見る",
     "todo.quick.original": "原文：",
     "todo.quick.placeholder": "やることを書き留める（例：木曜までに佐藤さんへ折り返す）",
     "todo.quick.planned": "予定",

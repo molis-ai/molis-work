@@ -1,3 +1,4 @@
+import type { TodoModelCall } from "./model-replies.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageFields, pageOutput } from "./pagination.js";
@@ -19,7 +20,6 @@ import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { todoOnboardingActions } from "./onboarding-drafts.js";
 import { todoErrors } from "./error.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 const TODO_READ = ["todo:read"] as const;
 const TODO_WRITE = ["todo:read", "todo:write"] as const;
@@ -198,7 +198,7 @@ export interface TodoActionPorts extends TodoStores {
   /** The current instant, for reminders; tests pin it. */
   now?(): Date;
   /** The Host's text model for organizing and reading quick-entry dates; absent when none is configured. */
-  completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal }): Promise<string>;
+  complete?: TodoModelCall;
   modelAvailability?(): ActionAvailability;
 }
 
@@ -215,7 +215,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   const { read } = ports;
   const write = notifyingWrites(ports, ports.ui);
   const deleteItem = notifyingWrites(ports, ports.ui, deleteTopics);
-  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.completeText ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" });
+  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" });
   return [
     bind(todoActions.list, (input, caller) => read(store => {
       const access = todoAccess(caller);
@@ -263,8 +263,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bind(todoActions.placementRemove, (input, caller) => write(caller, store => ({ subject: input.subject, removed: input.subject.kind === TODO_BATCH_SUBJECT_KIND
       ? new TodoOrganizer(store).removeCarriedBatch(input.subject.id, input.revision) : store.removeCarried(input.subject.id, input.revision) }))),
     createTodoWorkEventsHandler(read, ports.now),
-    ...createTodoOrganizeHandlers({ read, write, today: ports.today, completeText: ports.completeText, access: todoAccess, modelAvailability }),
-    ...createTodoDateHandlers({ completeText: ports.completeText, modelAvailability, now: ports.now }),
+    ...createTodoOrganizeHandlers({ read, write, today: ports.today, complete: ports.complete, access: todoAccess, modelAvailability }),
+    ...createTodoDateHandlers({ complete: ports.complete, modelAvailability, now: ports.now }),
     ...createTodoSearchHandlers(read),
   ];
 }

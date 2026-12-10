@@ -127,6 +127,7 @@
     "todo.quick.drop-date": "Ignore this date",
     "todo.quick.due": "Due",
     "todo.quick.label": "Write down a todo",
+    "todo.quick.raw-reply": "Couldn’t read the dates. View the model’s reply",
     "todo.quick.original": "As written: ",
     "todo.quick.placeholder": "Write down a todo, e.g. call Wang back by Thursday",
     "todo.quick.planned": "Planned",

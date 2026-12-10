@@ -127,6 +127,7 @@
     "todo.quick.drop-date": "不按这个日期",
     "todo.quick.due": "截止",
     "todo.quick.label": "记下一件事",
+    "todo.quick.raw-reply": "没能读出日期，查看模型原文",
     "todo.quick.original": "原文：",
     "todo.quick.placeholder": "记下一件事，例如：周四前给王总回电话",
     "todo.quick.planned": "计划",

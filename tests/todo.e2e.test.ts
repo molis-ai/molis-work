@@ -17,9 +17,12 @@ const QUICK_DATES: Record<string, unknown[]> = {
   "今天整理会议纪要": [{ phrase: "今天", when: { kind: "days", offset: 0, time: null } }],
   "今天交周报": [{ phrase: "今天", when: { kind: "days", offset: 0, time: null } }],
 };
+const lineWithSpacing = "明天  问问设计进展";
+const wrappedDates = `  Here is the answer.\n${JSON.stringify({ dates: [{ phrase: "明天", when: { kind: "days", offset: 1 } }] })}\nAll done.  `;
 const quickDatesModel = async (prompt: string) => {
   const data = prompt.split("\n").map(line => line.trim()).find(line => line.startsWith('{"now":'));
-  return JSON.stringify({ dates: QUICK_DATES[data ? JSON.parse(data).text : ""] ?? [] });
+  const line = data ? JSON.parse(data).text : "";
+  return line === lineWithSpacing ? wrappedDates : JSON.stringify({ dates: QUICK_DATES[line] ?? [] });
 };
 
 for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, complete and undo, batch, detail editing, delete`, { timeout: 120_000 }, async t => {
@@ -78,10 +81,15 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await chipped();
   await click("[data-todo-quick-submit]");
   await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('今天整理会议纪要')`);
-  // Saving never waits for the reading: a line with no dates goes in as written.
-  await type("[data-todo-quick-input]", "问问设计进展");
+  // The Host rejects prose around JSON. The person can read the whole answer and save the original line.
+  await type("[data-todo-quick-input]", lineWithSpacing);
+  await waitFor("Boolean(document.querySelector('[data-todo-quick-parts] details'))");
+  await click("[data-todo-quick-parts] summary");
+  assert.equal(await evaluate("document.querySelector('[data-todo-quick-parts] pre').textContent"), wrappedDates);
   await click("[data-todo-quick-submit]");
-  await waitFor("Boolean(document.querySelector('[data-todo-note-text]').textContent.includes('问问设计进展'))");
+  await waitFor("Boolean(document.querySelector('[data-todo-note-text]').textContent.includes('明天  问问设计进展'))");
+  const saved = byTitle(lineWithSpacing)!;
+  assert.deepEqual([saved.title, saved.planned_date], [lineWithSpacing, null]);
   await type("[data-todo-quick-input]", "今天交周报");
   await chipped();
   await click("[data-todo-quick-submit]");
@@ -113,7 +121,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
 
   // Views answer their questions.
   await click("[data-todo-view=unscheduled]");
-  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('问问设计进展') && !document.querySelector('[data-todo-rows]').textContent.includes('今天交周报')");
+  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('明天  问问设计进展') && !document.querySelector('[data-todo-rows]').textContent.includes('今天交周报')");
   await click("[data-todo-view=upcoming]");
   await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('明天前给王总回电话')");
 

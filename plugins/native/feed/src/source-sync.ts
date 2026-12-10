@@ -11,6 +11,7 @@ import { sourcePullRequestFor } from "./source-request.js";
 import { normalizeIdempotencyKey, stableId } from "./source-input.js";
 import { receiptContentRefs, withReceiptContentRefs } from "./source-history.js";
 import { resolveSourceFaults, safeErrorCode, interruptedMessage, rssFailureAction, sourceDedupeScope, cursorForMaterials, safeRssReceipt, terminalErrorCode } from "./source-sync-result.js";
+import { journalReason } from "./journal-reason.js";
 export class PublicSourceSync {
   private readonly feed: FeedApplication;
   constructor(private readonly ports: FeedSourcePorts, private readonly projectId: string) { this.feed = ports.feed; }
@@ -72,7 +73,7 @@ export class PublicSourceSync {
     const started = running;
     await write(() => {
       this.feed.sources.upsertRun(started);
-      this.ports.appendEvent(this.projectId, sourceId, "feed_source.sync_started", "开始同步 Feed 来源", {
+      this.ports.appendEvent(this.projectId, sourceId, "feed_source.sync_started", journalReason("feed.journal.sync-started"), {
         operation_id: operationId,
       });
     });
@@ -132,7 +133,7 @@ export class PublicSourceSync {
           last_error_code: errorCode,
           updated_at: updatedAt,
         });
-        this.ports.appendEvent(this.projectId, sourceId, "feed_source.sync_interrupted", "来源同步未取得终态，可安全重试", {
+        this.ports.appendEvent(this.projectId, sourceId, "feed_source.sync_interrupted", journalReason("feed.journal.sync-interrupted"), {
           operation_id: operationId,
           error_code: errorCode,
         });
@@ -255,7 +256,7 @@ export class PublicSourceSync {
         updated_at: completedAt,
       });
       this.feed.sources.upsertRun(terminal);
-      this.ports.appendEvent(this.projectId, latest.source_id, "feed_source.sync_completed", `来源同步${result.outcome}：新增 ${created}，去重 ${deduped}`, {
+      this.ports.appendEvent(this.projectId, latest.source_id, "feed_source.sync_completed", journalReason("feed.journal.sync-finished", { outcome: result.outcome, created, deduped }), {
         operation_id: running.operation_id,
         outcome: result.outcome,
         created,

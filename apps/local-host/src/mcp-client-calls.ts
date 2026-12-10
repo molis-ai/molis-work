@@ -9,7 +9,7 @@ type ActionRow = Omit<ActionView, "availability">;
 
 /**
  * What an MCP client (an outside one, or the Host's own Agent round) may call is the permission service's answer, asked each time (batch 113
- * P3a, BLIND-14; user 12-06 「每个空间一个开关（推荐）」). An outside client is an enabled part of a space only while the person's switch for
+ * P3a, BLIND-14; user 12-06: "one switch per space (recommended)"). An outside client is an enabled part of a space only while the person's switch for
  * it there is on (`client:use`): its reads and ordinary writes then pass on the space's default, and a send out of the Home or a deletion
  * needs the person's lasting allow for that one action (C-08). An action the person turned off is an explicit deny. Nothing is pinned to an
  * action's version, provider or permission set, and nothing is kept outside the permission service.
@@ -107,7 +107,7 @@ export function assertMcpActionAuthority(caller: ActionCallContext, catalog: rea
   const allowed = resolveMcpActionContext(caller, catalog, service, fence).allowed_actions ?? [];
   if (!allowed.some(item => item.capability_id === reference.capability_id
     && (!reference.provider_id || item.provider_id === reference.provider_id))) {
-    throw mcpGrantErrors.action_revoked("这个客户端现在不能用这项能力：请在设置 › 对外接入里打开它在本空间的开关，或允许这项能力");
+    throw mcpGrantErrors.action_revoked("This client cannot use this capability now: in Settings › External access, turn on its switch for this space or allow this capability");
   }
 }
 

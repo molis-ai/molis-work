@@ -48,7 +48,7 @@ const entry: SkillCatalogEntry = {
   runs_scripts: false, excerpt: "# 会议纪要", pack: { plugin_id: ref.source.plugin_id, title: "会议技能", publisher_label: "示例", scope: "project" },
   state: "auto", settings_revision: 3, enabled: { at: "2026-11-07T00:00:00.000Z", by: "user:someone", scope: "project" }, availability: { available: true },
 };
-const setInput = { scope: "project", install_id: "inst-1", skill_id: "meeting-notes", state: "manual", expected_revision: 3 };
+const setInput = { scope: "project", install_id: "inst-1", skill_id: "meeting-notes", state: "manual" };
 
 test("the catalog and import declarations match the design and do not wait for a model", () => {
   assert.deepEqual(inspectActionDeclarations(declared, undefined), []);
@@ -105,7 +105,6 @@ test("SKC-05: settings.set changes one Skill to one of three states from the rev
   const refused: ReadonlyArray<readonly [string, unknown]> = [
     ["an unknown state", { ...setInput, state: "on" }],
     ["enabled as a boolean", { ...setInput, state: true }],
-    ["a negative revision", { ...setInput, expected_revision: -1 }],
     ["an unknown scope", { ...setInput, scope: "everywhere" }],
     ["several Skills at once", { ...setInput, skill_id: undefined, skill_ids: ["a", "b"] }],
     ["an empty skill id", { ...setInput, skill_id: "" }],

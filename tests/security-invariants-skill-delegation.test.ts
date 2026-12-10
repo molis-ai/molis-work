@@ -38,7 +38,7 @@ async function delegationHost(t: TestContext) {
   await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const listed = await client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
   const skill = listed.skills.find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID)!;
-  await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "manual", expected_revision: 0 });
+  await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "manual" });
   const start = (await client.discover(person)).find((view: ActionView) => view.capability_id === roles["run.start"].capability_id && view.provider.plugin_id === CODING)!;
   const startRef = { capability_id: start.capability_id, provider_id: start.provider.provider_id };
   /** The Host's own delegation binding: these Skills, to this installation's exact `run.start`. */

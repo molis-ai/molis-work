@@ -42,7 +42,7 @@ interface Delivery {
   contribution: PluginAppContribution;
   /** How many times the recipient's activation had been withdrawn when the event was sent (`revoke`). */
   revocation: number;
-  /** What a broadcast's recipient must hold, declared and granted, from the type table. */
+  /** What a broadcast's recipient must hold, declared and held in the permission service, from the type table. */
   permission: string | undefined;
   record: PluginEventRecord;
 }
@@ -201,7 +201,8 @@ export class PluginHostEvents {
 
   /**
    * The recipient is still the one the event was sent to: same enablement, installation and running contribution, still
-   * subscribed, and for a broadcast still holding its permission — declared in the current Manifest and granted.
+   * subscribed, and for a broadcast still holding its permission — declared in the current Manifest and held now, as the permission
+   * service answers (`installation().holds`), so the person's switch drops what is queued.
    */
   #current({ recipient, generation, installation_generation, contribution, revocation, permission, record }: Delivery): boolean {
     const installation = this.#lifecycle.installation(recipient.plugin_id);
@@ -209,7 +210,7 @@ export class PluginHostEvents {
       && installation?.running === true && installation.install_id === recipient.install_id
       && installation.installation_generation === installation_generation
       && this.#lifecycle.contribution(recipient.plugin_id) === contribution
-      && (permission === undefined || (installation.grants.includes(permission)
+      && (permission === undefined || (installation.holds(permission)
         && (this.#lifecycle.manifest(recipient.plugin_id)?.permissions ?? []).some((declared) => declared.permission === permission)))
       && (this.#lifecycle.contract(recipient.plugin_id)?.subscribes ?? []).some((subscription) =>
         subscription.event_type_id === record.event_type_id && subscription.type_version === record.type_version);

@@ -189,7 +189,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const starts = createContinuationStarts(async id => (await index.read(id).catch(() => undefined))?.owner);
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
-  runtime = await createNodeRuntime(options, effects, task => dispatchGuards.exit(() => schedule.run(task)), () => surfaceHost, {
+  runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
     forRun: runId => state.dispatchChecks.get(runId),
     onAdmitted: async request => {
       const { parentRunId, parentSessionId, childSessionId, node } = request;
@@ -257,7 +257,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Board events live only in the process: each conversation board is matched with its project cell again.
   const boardFailures = await conversationBoards.resync();
   // From here on each conversation board's changes carry its project cell along.
-  const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: (error instanceof Error ? error.message : String(error)).slice(0, 300) }); });
+  const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: error instanceof Error ? error.message : String(error) }); });
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
   // A part's round that ended while the Host stopped before its step's end was written: its step ends now (§6.0n).

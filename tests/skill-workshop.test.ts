@@ -162,7 +162,7 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
   try {
     const first = await h.save({ scope: "project", fields: fields("周报整理", { applies_to: "both", body: "# 周报整理\n\n旧做法：照抄进展。" }) });
     const [listed] = await h.mine();
-    const skill = await h.call<SkillCatalogEntry>(h.person, skillCatalogActions.setState, { scope: "project", install_id: listed!.ref.install_id, skill_id: listed!.ref.skill_id, state: "auto", expected_revision: 0 });
+    const skill = await h.call<SkillCatalogEntry>(h.person, skillCatalogActions.setState, { scope: "project", install_id: listed!.ref.install_id, skill_id: listed!.ref.skill_id, state: "auto" });
     const uses = homeAgentDefinitions(h.home).skills;
     const record = (entry: SkillCatalogEntry, consumer: string, scope = DEMO_PROJECT_ID) =>
       uses.recordUse({ ref: entry.ref, name: entry.name, scope_ref: scope, caller: consumer, at: new Date().toISOString() });

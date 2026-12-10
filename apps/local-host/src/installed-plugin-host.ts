@@ -198,7 +198,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   };
   const recoveryErrors = new RecoveryErrors();
   // An integration package offers sources, no actions: its instance here joins the installation's sources in the Home's registry while it runs.
-  const integrations = integrationAttachments(homeDirectory, projectId, pluginId => platformNow(pluginId).supervisor.contribution(pluginId), recordFor, () => closed);
+  const integrations = integrationAttachments(homeDirectory, projectId, pluginId => platformNow(pluginId).supervisor.contribution(pluginId), recordFor, () => closed,
+    options.servicePermits);
   const withdraw = (pluginId: string) => integrations.detach(pluginId);
   // A package's actions are registered by the Runtime when its instance starts, as any plugin's; an integration package's sources join the Home's registry here.
   const expose = async (release: InstalledRelease): Promise<void> => { if (release.packaged.manifest.kind === 'integration') await integrations.attach(release); };
@@ -468,7 +469,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
  * and binds each partition's pulls to that partition's instance, which answers only while it runs here as the installation the Home recorded.
  */
 function integrationAttachments(home: string, partitionId: string, contribution: (pluginId: string) => PluginContribution | null,
-  recordFor: (pluginId: string) => PluginInstanceRecord | undefined, closed: () => boolean) {
+  recordFor: (pluginId: string) => PluginInstanceRecord | undefined, closed: () => boolean, permits?: PluginPlatformOptions['servicePermits']) {
   const attached = new Map<string, symbol>();
   return {
     async attach(release: InstalledRelease): Promise<void> {
@@ -485,8 +486,12 @@ function integrationAttachments(home: string, partitionId: string, contribution:
       const forget = () => { if (attached.get(pluginId) === token) { if (prior) attached.set(pluginId, prior); else attached.delete(pluginId); } };
       try {
         const registry = await homeIntegrationRegistry(home);
-        // What the installation holds is read from its record on every use, so a grant the person takes back stops the next request (C-09).
-        const granted = (permission: string) => live() && (recordFor(pluginId)?.grants.includes(permission) ?? false);
+        // What the installation holds is asked of the permission service on every use (perm-11b), so a permission the person switches off
+        // stops the next request (C-09); a platform given no permission service answers from what it was installed with.
+        const granted = (permission: string) => {
+          const now = recordFor(pluginId);
+          return live() && now !== undefined && (permits ? permits(now, permission) : now.grants.includes(permission));
+        };
         if (!await registry.attach(manifest, record.install_id, () => contribution(pluginId), live, release.packaged.localePacks, partitionId, granted)) forget();
       } catch (error) {
         forget();

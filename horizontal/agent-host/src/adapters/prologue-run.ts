@@ -1,5 +1,6 @@
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
+import { TIMER_MAX_MS } from "./prologue-inference.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childSetup } from "./prologue-child-setup.js";
@@ -61,6 +62,7 @@ import { worksOnBoard } from "../tool-catalog.js";
  * Character are put together, its intent is saved before the SDK can dispatch anything, then the run is started and
  * handed back with its controls.
  */
+
 
 // Codes the runtime raises before it creates a run: nothing ran, so the attempt is a settled refusal. The session's
 // checks before any write (a run parked on a question, one being recovered or handed over, a parked set it could not
@@ -468,8 +470,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       model: input.model.model,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
-      // R8 (A2#35): without a round deadline the Host owns the user-adjustable idle guard on this stream.
-      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? Infinity,
+      // A round with a time budget keeps that budget; one without has no platform clock (Decision 88 D8). R8 (A2#35): the Host's
+      // user-adjustable idle watchdog stops a stream that stays silent too long (user 2026-12-10); TIMER_MAX_MS keeps the SDK timer finite.
+      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? TIMER_MAX_MS,
       messages: [{ role: "user", text: input.task }],
       // Images the person brought ride on every model call of this Run; their bytes are spliced in by the Host.
       ...(input.image_materials?.length ? { attachments: input.image_materials.map(image => ({ ref: { kind: "resource" as const, id: image.resource.id, revision: image.resource.revision }, as: "original" as const })) } : {}),

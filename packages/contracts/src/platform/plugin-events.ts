@@ -270,7 +270,6 @@ export interface PluginEventResolutionRecord {
 /** Expected identities prevent a stale confirmation; none of them supplies authority. */
 export interface PluginEventRecoveryInput extends PluginEventSubscribeSource {
   subscriber_plugin_id: string;
-  expected_revision: string;
   expected_install_id: string;
   expected_generation: string;
   expected_manifest_digest: string;

@@ -70,7 +70,7 @@ test("没配好的衔接不算接上：Function 要有规则，AI 要有要求�
 
 test("Function 按规则填占位，AI 的第一行当标题", () => {
   const input = { title: "原标题", body: "正文内容", url: "https://example.com/a", source: "Gmail", source_ref: { kind: "feed_item", id: "item-1" } };
-  const out = applyFunctionRule(fn("来源：{来源}\n{正文}\n{未知}", "{日期} {标题}"), input, new Date("2026-09-24T08:00:00Z"));
+  const out = applyFunctionRule(fn("来源：{来源}\n{正文}\n{未知}", "{日期} {标题}"), input, new Date("2026-09-24T08:00:00"));
   assert.equal(out.title, "2026-09-24 原标题");
   assert.equal(out.body, "来源：Gmail\n正文内容\n{未知}");
   assert.equal(out.source_ref, undefined, "transformed content is new content, not the original Feed item");

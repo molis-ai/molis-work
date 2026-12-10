@@ -137,8 +137,8 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
       else assert.equal((await request("/api/assistant/threads/stop", { work_id: accepted.work.work_id })).status, 200);
       release.resolve(); await observedStart;
       for (const res of pending) if (!res.destroyed) { res.writeHead(200, { "content-type": "text/event-stream" }); res.end(streamed("LATE_REPLY_MUST_NOT_COMMIT")); }
-      // reply-last-wait: the held write's own outcome. The stop race has no such call to await: its fence is the product's
-      // 500 ms delivery poll (AssistantThreads.watch), which takes no clock from here, so it keeps a wait past one poll.
+      // reply-last-wait: the held write's own outcome. The stop race has no such call to await: the late reply reaches a run the
+      // stop already ended, and nothing in the product reports that it was dropped, so it keeps a short wait for a late commit.
       assert.equal(late.call !== undefined, race === "reply-last-wait", "only the reply-last-wait race holds a late write");
       if (late.call) await late.call.writing!.catch(() => undefined);
       else await new Promise(resolve => setTimeout(resolve, 700));

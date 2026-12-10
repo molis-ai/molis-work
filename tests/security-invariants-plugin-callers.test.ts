@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -164,7 +164,8 @@ test("PW-6 PW-4 PG110-05 S-15 an enabled plugin reaches another provider's actio
   const undeclared = consumer("callerundeclared", "undeclared"), optional = consumer("calleroptional", "optional");
   const granted = consumer("callergranted", "required");
   const { host, probe, space, client, installation } = await homeSetup(t, [undeclared, optional, granted]);
-  assert.equal(installation(optional.id).grants.includes(WRITE), false, "the fixture gave its installation only what it holds (a product install holds all it declares, batch 109-3)");
+  assert.equal(servicePermission(() => host.permissions?.service, space.project_id)(installation(optional.id), WRITE), false,
+    "the fixture switched off what it does not hold, in the permission service (a product install holds all it declares, batch 109-3)");
   const claimed = [READ, WRITE];
   // Batch 113 P 0a: the action's permission strings and the caller's grants are not what decides a call to another provider's action; the
   // Host's one permission service is, and an enabled plugin's local write in its own space is allowed by default (spec :228 step 3).

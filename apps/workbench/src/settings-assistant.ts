@@ -329,7 +329,8 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     rules.forEach((rule) => {
       const item = el("li"); item.dataset.ruleId = rule.rule_id;
       const expired = rule.until && new Date(rule.until) <= new Date();
-      const title = rule.label === "rule:quiet" || rule.label === "rule:pause" ? ruleTitle(rule) : rule.label;
+      // The person's own words for the rule when it has some; one made here is named from what it does.
+      const title = rule.label || ruleTitle(rule);
       const { control, toggle } = switchOf(rule.enabled, globalThis.t.text("workbench.settings-assistant.enable-rule", { label: title }));
       toggle.addEventListener("change", () => void run(() => rulesApi("/rules", { rule_id: rule.rule_id, rule: Object.assign({}, rule, { enabled: toggle.checked }) })));
       const remove = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.delete")); remove.type = "button";
@@ -360,14 +361,14 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     event.preventDefault();
     const form = event.currentTarget, surfaces = chosen();
     const except = exceptOf(form);
-    void add(form, { kind: "quiet", surfaces, except, label: "rule:quiet" }, () => { surfacesBox.querySelectorAll('[aria-pressed="true"]').forEach((chip) => chip.setAttribute("aria-pressed", "false")); paintChosen(); });
+    void add(form, { kind: "quiet", surfaces, except }, () => { surfacesBox.querySelectorAll('[aria-pressed="true"]').forEach((chip) => chip.setAttribute("aria-pressed", "false")); paintChosen(); });
   });
   root.querySelector("[data-assistant-rule-pause]").addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.currentTarget, choice = form.querySelector("[data-assistant-rule-duration]").value;
     const until = choice === "day" ? (() => { const end = new Date(); end.setHours(23, 59, 0, 0); return end; })() : new Date(Date.now() + Number(choice) * 60000);
     const except = exceptOf(form);
-    void add(form, { kind: "pause", surfaces: [], except, until: until.toISOString(), label: "rule:pause" });
+    void add(form, { kind: "pause", surfaces: [], except, until: until.toISOString() });
   });
   void run(() => rulesApi("/rules"));
   // Memory is managed on its own pages (个人 → 记忆, 项目记忆): here only how much there is and whether the Assistant may use it.

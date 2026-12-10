@@ -1043,7 +1043,7 @@ SLIM-20-L1e 验证最近资料按调用方保存完整历史，游标跨过原 2
   | `sync` | 集合由 Manifest `sync.collections` 声明，插件运行实例自己提供（`PluginAppContribution.sync`，或宿主读声明的 `sections`/`tracking`/`aggregates`）；内置插件已无登记绑定。平台自有面 Shelf 的绑定留在 `HostSurfaceRegistration.sync`（它不是插件，不在目录里） |
   | `observation` | Manifest `observation.coverage`（113.3 `2c-1`，`ai-03`） |
   | `summary` | Manifest `summary` / `summary_text` |
-  | `catalog_order`、`companions`、`default_enabled`、`home_dock_default` | Manifest `dependencies[].enable_with`；新建项目预设在 `modules/projects/presets/default-project-plugins.json`（`D-01`）；`home_dock_default` 照 `S20` 删 |
+  | `catalog_order`、`companions`、`default_enabled`、`home_dock_default` | Manifest `dependencies[].enable_with`；新建项目预设在发行配置 `apps/local-host/src/release-profiles.json` 的 `defaultProjectPlugins`（`D-01`，Q5 已从平台模块挪出）；`home_dock_default` 照 `S20` 删 |
   | `runtime`（Home 级） | 删除：目录插件只按分区运行（109-3、113-4） |
   | `workbench.searchRow`、`workbench.recordRow`、`workbench.frameStyleFeatures` | Manifest `ui.search_row`、`ui.record_row`、`ui.style_features`（113-B1） |
   | `clientUses`、`surfaceAliases`、`clientServed`、`clientAssets`、`settingsStylesheet`、`stylesheetPrefixes`/`stylesheetShared`/`stylesheetUses`/`stylesheetLayer`、`specimens` | 删除，无替代（`C5` 私有钩子与 `BLIND-27`） |

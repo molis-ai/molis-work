@@ -6,7 +6,8 @@ import type { HostPluginCaller, LocalHostProjectClient } from "@molis-ai/molis-w
 import { type PluginActionClient, type PluginExecutionControl, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { declaresActionDelegation, pluginActionDirectory } from "./plugin-action-delegation.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginInvocationReadOnly, withPluginPermissionChecks } from "@molis-ai/molis-work-plugin-runtime";
+import { carriedPermissions } from "./plugin-service-permissions.js";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginHoldsNow, pluginInvocationReadOnly, withPluginPermissionChecks } from "@molis-ai/molis-work-plugin-runtime";
 import { invokePluginQuery } from "./plugin-action-query.js";
 import { pluginActionProvider } from "./plugin-action-provider.js";
 import { artifactReadCallers, routedPluginCaller } from "./plugin-callers.js";
@@ -202,7 +203,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       ...enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id),
       ...(outer?.caller.scene_binding !== undefined ? { scene_binding: outer.caller.scene_binding } : {}),
       // The principal follows the outer call like its audience (113 W1-e); with none, the plugin's own code made the call.
-      audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
+      audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
       allowed_actions: [...(manifest.actions ?? []).map(action => ({ ...action, provider_id: ownProvider })), ...required],
       assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
       validate_authority: assertAuthority, assert_authority_current: assertAuthority,
@@ -228,7 +229,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       assertCapturedPluginActionCurrent(outer, context);
     };
     return {
-      actor_id: options.actor_id, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants,
+      actor_id: options.actor_id, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)),
       host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
       ...(pin ? { allowed_actions: [pin] } : {}),
       ...enclosing, ...artifactReadCallers(outer?.caller, options.pluginCaller),
@@ -272,7 +273,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
     // The plugin answers for its own action's permissions. What a nested call adds is the person's to hold, checked by the person's own
     // caller, only when the plugin holds `actions:delegate`: it reaches those targets as the person through its directory anyway (user
     // decision 2026-10-20). Without it, every permission a nested call carries must be the plugin's too.
-    const delegates = declaresActionDelegation(manifest) && context.grants.includes(ACTIONS_DELEGATE_PERMISSION);
+    const delegates = declaresActionDelegation(manifest) && pluginHoldsNow(context, ACTIONS_DELEGATE_PERMISSION);
     const check = (permissions: readonly string[] = []) => {
       options.assertActive();
       for (const permission of [...definition.action.permissions, ...(delegates ? [] : permissions)]) context.requireGrant(permission);

@@ -129,8 +129,10 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
 
       // Install means grant (batch 109): the install holds every permission its Manifest declares, so no separate grant precedes its start.
       assert.deepEqual([...runtime.get(installId).grants].sort(), githubIntegrationManifest.permissions.map(permission => permission.permission).sort());
+      // Nothing beyond what the Manifest declares is ever held: the Runtime holds no undeclared permission and refuses to record one.
+      assert.equal(runtime.holds(installId, "filesystem:all"), false);
       assert.throws(
-        () => runtime.grant(installId, ["filesystem:all"]),
+        () => runtime.install({ definition, deployment: "local", grants: ["filesystem:all"] }),
         (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
           && error.code === "plugin.grant_denied",
       );

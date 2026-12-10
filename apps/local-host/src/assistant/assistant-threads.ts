@@ -23,7 +23,10 @@ const identity = (input: StartThreadReply["target"]): string => JSON.stringify([
 
 /** Fixed destinations, retries and delivery. Runtime execution stays in the existing Assistant service. */
 export class AssistantThreads {
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Per work, the end of the watch on its running round (`watch`): an observation of the run, no timer. */
+  private readonly watching = new Map<string, () => void>();
+  /** Per work, the delivery check under way after its run ended (`tick`): a stop waits for it, so nothing is delivered after. */
+  private readonly ticking = new Map<string, Promise<void>>();
   private readonly guards = new Map<string, RetainedActionAuthority>();
   private readonly failures = new Map<string, string>();
   private readonly delivering = new Map<string, AbortController>();
@@ -111,8 +114,10 @@ export class AssistantThreads {
     if (work.thread_round!.state === "delivered") return this.status(workId, caller.project_id!);
     await caller.beforeEffect();
     this.delivering.get(workId)?.abort();
-    clearTimeout(this.timers.get(workId));this.timers.delete(workId);
+    this.watching.get(workId)?.();
     this.store.update(this.ports.actorId, workId, work.revision, { thread_round: { ...work.thread_round!, state: "stopped" } });
+    // A delivery check already under way reads the round again before it writes: let it finish against the stopped state.
+    await this.ticking.get(workId)?.catch(() => undefined);
     const stopRun = this.stopActiveRun(work);
     this.stopping.set(workId, stopRun);
     try {
@@ -186,14 +191,28 @@ export class AssistantThreads {
     return this.status(work.work_id, caller.project_id!);
   }
 
+  /** Follows the round's run until it ends (the runtime's own `observe`, no polling), then checks once whether to deliver its reply. */
   private watch(workId: string): void {
-    if (this.timers.has(workId)) return;
-    const timer = setTimeout(() => {
-      this.timers.delete(workId);
-      if (!this.ports.alive()) return;
-      void this.tick(workId).catch(error => this.failures.set(workId, error instanceof Error ? error.message : "回复暂未投递"));
-    }, 500);
-    timer.unref();this.timers.set(workId, timer);
+    if (this.watching.has(workId)) return;
+    let ended = false, stop: (() => void) | undefined;
+    const end = () => { if (ended) return; ended = true; if (this.watching.get(workId) === end) this.watching.delete(workId); stop?.(); };
+    this.watching.set(workId, end);
+    const failed = (error: unknown) => { this.failures.set(workId, error instanceof Error ? error.message : "回复暂未投递"); };
+    void (async () => {
+      const work = this.store.get(this.ports.actorId, workId);
+      if (!work.session_id || !work.thread_round?.run_id) { end(); return; }
+      const adapter = (await this.ports.host()).adapter("prologue");
+      if (ended) return;
+      const off = adapter.observe({ session_id: work.session_id, run_id: work.thread_round.run_id }, view => {
+        if (ended || !isTerminalAgentPhase(view.phase)) return;
+        end();
+        if (!this.ports.alive()) return;
+        const check = this.tick(workId).catch(failed).finally(() => { if (this.ticking.get(workId) === check) this.ticking.delete(workId); });
+        this.ticking.set(workId, check);
+      });
+      // The current view may have answered while subscribing.
+      if (ended) off(); else stop = off;
+    })().catch(error => { end(); failed(error); });
   }
   private async tick(workId: string): Promise<void> {
     const work = this.store.get(this.ports.actorId, workId);

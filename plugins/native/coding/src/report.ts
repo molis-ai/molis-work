@@ -8,33 +8,8 @@ import type { PluginArtifactClient } from "@molis-ai/molis-work-contracts/platfo
 import type { AgentCommandOutput, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingUsageSummary } from "./usage.js";
 import { codingGoalVersionLabel } from "./goal-versions.js";
-import { codingLocalFailure } from "./words.js";
+import { codingLocalFailure, codingText } from "./words.js";
 import { CODING_REPORT_TYPE, type CodingReport } from "./artifacts.js";
-
-/** Fixed Chinese wording for immutable persisted report Markdown so en/ja UI sessions never write mixed-language artifacts. */
-const REPORT_ZH_WORDS: Readonly<Record<string, string>> = {
-  "coding.goal-version.label": "工作约定 v{version}",
-  "coding.goal-version.none": "还没建立工作约定",
-  "coding.list.joiner": "、",
-  "coding.list.semicolon": "；",
-  "coding.usage-line.cache_creation": "缓存写入",
-  "coding.usage-line.cached_input": "缓存读取",
-  "coding.usage-line.compaction": "已计入上下文整理 {count} 次请求",
-  "coding.usage-line.compaction-incomplete": "，仍有整理过程缺少完整用量",
-  "coding.usage-line.cost_usd": "费用",
-  "coding.usage-line.estimated": "（估算）",
-  "coding.usage-line.incomplete": "用量不完整或含估算：{reason}",
-  "coding.usage-line.input": "输入",
-  "coding.usage-line.output": "输出",
-  "coding.usage-line.partial": "（已知小计）",
-  "coding.usage-line.partial-estimated": "（已知小计，含估算）",
-  "coding.usage-line.recorded": "（已记录）",
-  "coding.usage-line.unknown": "{label}未知",
-};
-const reportChineseText = (key: string, values?: Record<string, string | number>): string => {
-  const template = REPORT_ZH_WORDS[key] ?? key;
-  return values ? template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? "")) : template;
-};
 
 import { codingChangeSetReference } from "./changeset.js";
 
@@ -96,6 +71,10 @@ export function readCodingExecutionReport(artifacts: PluginArtifactClient, sessi
   return { report, reference, saved_at: artifact.created_at };
 }
 
+/** How the round ended, as the report's status says it. */
+const REPORT_PHASE = { completed: "coding.report.doc.phase.completed", failed: "coding.report.doc.phase.failed",
+  stopped: "coding.report.doc.phase.stopped", cancelled: "coding.report.doc.phase.cancelled" } as const;
+
 function literal(value: string): string {
   const fences = value.match(/`+/g) ?? [];
   const fence = "`".repeat(Math.max(3, ...fences.map(item => item.length + 1)));
@@ -113,19 +92,21 @@ export function createCodingExecutionReport(input: {
   if (!isTerminalAgentPhase(run.phase)) {
     throw codingLocalFailure("coding.server.report-not-ready", "这一轮尚未结束或仍需核对结果，暂不能保存报告");
   }
-  const phase = { completed: "本轮结束", failed: "执行失败", stopped: "已停止", cancelled: "已取消" };
+  const phase = (value: string) => codingText(REPORT_PHASE[value as keyof typeof REPORT_PHASE]);
+  const joiner = codingText("coding.list.joiner");
   // The round's own request as Coding recorded it (without the digest or the files it carried), then what was said after it.
   const task = [roundRequest(run), ...run.turns.filter(turn => turn.kind === "user" && !turn.steer).slice(1).map(turn => turn.text)].join("\n\n");
   const modelAnswer = run.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n");
   const supplemental = codingReportInputsMarkdown(run, literal);
   const commandEvidence = input.commands.map(({ call_id, output }) => {
-    if (!output) return `命令 ${call_id}：回执无法读取，结果未知。`;
-    const state = output.timed_out ? "超时" : output.cancelled ? "已取消" : output.exit_code === null ? "退出状态未知" : `退出码 ${output.exit_code}`;
-    return `${state}${output.truncated ? "；输出已截断" : ""}\n${literal(output.command)}\n标准输出\n${literal(output.stdout)}\n标准错误\n${literal(output.stderr)}`;
+    if (!output) return codingText("coding.report.doc.command-unreadable", { call: call_id });
+    const state = output.timed_out ? codingText("coding.report.doc.command-timed-out") : output.cancelled ? codingText("coding.report.doc.command-cancelled")
+      : output.exit_code === null ? codingText("coding.report.doc.command-exit-unknown") : codingText("coding.report.doc.command-exit", { code: String(output.exit_code) });
+    return `${state}${output.truncated ? codingText("coding.report.doc.command-truncated") : ""}\n${literal(output.command)}\n${codingText("coding.report.doc.stdout")}\n${literal(output.stdout)}\n${codingText("coding.report.doc.stderr")}\n${literal(output.stderr)}`;
   }).join("\n\n");
   // Model reasoning is not evidence of anything done, so the report's activity lists only operations.
   const activity = run.activity.filter(item => item.name !== "reasoning").map(item => `${item.name} · ${item.target} · ${
-    item.state === "completed" ? "已返回（不等于任务通过）" : item.state === "failed" ? "失败" : "结果未知，未收到结束回执"
+    codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
   }`).join("\n");
   const changedFiles = [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target))];
   let lastEditAt = -1, lastPassAt = -1;
@@ -143,32 +124,36 @@ export function createCodingExecutionReport(input: {
   const failedCmdCount = input.commands.filter(({ output }) => Boolean(output && (output.timed_out || (!output.cancelled && output.exit_code !== null && output.exit_code !== 0)))).length;
   const passedCmdCount = input.commands.filter(({ output }) => Boolean(output && !output.timed_out && !output.cancelled && output.exit_code === 0)).length;
   const openSteps = activeLeafSteps(run.step_board?.nodes ?? []).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state));
-  const zhJoiner = reportChineseText("coding.list.joiner");
   const deliveredSummary = changedFiles.length
-    ? `本轮已写入 ${changedFiles.length} 个文件：${changedFiles.slice(0, 12).join(zhJoiner)}${changedFiles.length > 12 ? ` 等 ${changedFiles.length} 个` : ""}。`
-    : "本轮没有写入工作区文件。";
+    ? codingText("coding.report.doc.delivered", { count: changedFiles.length, files: changedFiles.slice(0, 12).join(joiner),
+      more: changedFiles.length > 12 ? codingText("coding.report.doc.delivered-more", { count: changedFiles.length }) : "" })
+    : codingText("coding.report.doc.delivered-none");
   const verifiedSummary = input.commands.length === 0
-    ? "本轮未记录验证命令（无验证证据，不等于检查通过）。"
+    ? codingText("coding.report.doc.verified-none")
     : [
-        `共记录 ${input.commands.length} 条命令：通过 ${passedCmdCount} 条，失败 ${failedCmdCount} 条${cancelledCmdCount > 0 ? `，已取消 ${cancelledCmdCount} 条` : ""}，结果未知 ${unknownCmdCount} 条。`,
-        staleCheck ? "注意：最后一次通过的检查之后又改动过文件，旧检查不算对最终改动的验证。" : "",
-        unknownCmdCount > 0 ? "含退出状态未知的命令，结果待核对，不视作验证通过。" : "",
+        codingText("coding.report.doc.verified-counts", { count: input.commands.length, passed: passedCmdCount, failed: failedCmdCount,
+          cancelled: cancelledCmdCount > 0 ? codingText("coding.report.doc.verified-cancelled", { count: cancelledCmdCount }) : "", unknown: unknownCmdCount }),
+        staleCheck ? codingText("coding.report.doc.verified-stale") : "",
+        unknownCmdCount > 0 ? codingText("coding.report.doc.verified-unknown") : "",
       ].filter(Boolean).join(" ");
   const remainingSummary = [
-    openSteps.length ? `计划尚余 ${openSteps.length} 步未完成（${openSteps.slice(0, 6).map(n => n.title ?? n.id).join(zhJoiner)}）。` : "",
-    run.awaiting_input.length ? `遗留 ${run.awaiting_input.length} 个待回答问题。` : "",
-    unknownCmdCount > 0 ? `${unknownCmdCount} 条命令结果待核对。` : "",
-    run.phase !== "completed" ? `本轮以「${phase[run.phase as keyof typeof phase]}」结束，原任务可能尚未收尾。` : "",
-  ].filter(Boolean).join(" ") || "当前记录中无未结计划步骤或遗留提问（仍以人工审阅为准）。";
+    openSteps.length ? codingText("coding.report.doc.remaining-steps", { count: openSteps.length, steps: openSteps.slice(0, 6).map(n => n.title ?? n.id).join(joiner) }) : "",
+    run.awaiting_input.length ? codingText("coding.report.doc.remaining-questions", { count: run.awaiting_input.length }) : "",
+    unknownCmdCount > 0 ? codingText("coding.report.doc.remaining-commands", { count: unknownCmdCount }) : "",
+    run.phase !== "completed" ? codingText("coding.report.doc.remaining-phase", { phase: phase(run.phase) }) : "",
+  ].filter(Boolean).join(" ") || codingText("coding.report.doc.remaining-none");
   const lastCheckpoint = run.turn_changes?.at(-1)?.files?.at(-1)?.checkpoint_id;
   const whereSummary = [
-    run.frozen.directories?.execution.kind === "worktree" ? `运行位置：独立工作树 ${run.frozen.directories.execution.worktree_id}。` : "运行位置：项目里可读写的目录。",
-    changedFiles.length ? `工作区含本轮 ${changedFiles.length} 个改动文件${lastCheckpoint ? `（最近检查点 ${lastCheckpoint}）` : ""}，尚未自动提交 Git。` : "工作区无本轮文件改动。",
+    run.frozen.directories?.execution.kind === "worktree" ? codingText("coding.report.doc.where-worktree", { worktree: run.frozen.directories.execution.worktree_id }) : codingText("coding.report.doc.where-project"),
+    changedFiles.length ? codingText("coding.report.doc.where-changed", { count: changedFiles.length,
+      checkpoint: lastCheckpoint ? codingText("coding.report.doc.where-checkpoint", { checkpoint: lastCheckpoint }) : "" }) : codingText("coding.report.doc.where-unchanged"),
   ].join(" ");
-  const usage = codingUsageSummary(run.usage, reportChineseText);
+  const usage = codingUsageSummary(run.usage, codingText);
   const { directory: _directory, ...frozen } = run.frozen;
+  const none = codingText("coding.report.doc.none-chosen");
+  const section = (heading: string, body: string) => `## ${heading}\n${body}`;
   return {
-    title: `${input.title} · 执行报告`, run_id: run.ref.run_id,
+    title: `${input.title} · ${codingText("coding.report.label")}`, run_id: run.ref.run_id,
     source: { session_id: input.session_id, runtime_id: input.runtime_id, runtime_session_id: run.ref.session_id },
     ...(input.steps ? { steps: structuredClone(input.steps) } : {}),
     state: run.phase, ended_at: run.ended_at, task, model_answer: modelAnswer,
@@ -176,25 +161,33 @@ export function createCodingExecutionReport(input: {
     ...(input.goal_source_error ? { goal_source_error: structuredClone(input.goal_source_error) } : {}),
     frozen: structuredClone(frozen), usage: structuredClone(run.usage), commands: structuredClone(input.commands),
     body_markdown: [
-      `## 执行状态\n${phase[run.phase as keyof typeof phase]}。运行结束不代表需求完成或用户验收。\n结束时间：${run.ended_at ?? "未记录，不推断原结束时刻"}。${run.stop_reason ? `\n${literal(run.stop_reason)}` : ""}`,
-      `## 交付了什么\n${deliveredSummary}`,
-      `## 怎么验证的\n${verifiedSummary}`,
-      `## 没做完的\n${remainingSummary}`,
-      `## 代码停在哪\n${whereSummary}`,
-      `## 本轮任务\n${task || "任务正文未保存，不能补造。"}`,
+      section(codingText("coding.report.doc.status"), `${codingText("coding.report.doc.status-body", { phase: phase(run.phase) })}\n${codingText("coding.report.doc.status-ended", { ended: run.ended_at ?? codingText("coding.report.doc.ended-unrecorded") })}${run.stop_reason ? `\n${literal(run.stop_reason)}` : ""}`),
+      section(codingText("coding.report.doc.delivered-heading"), deliveredSummary),
+      section(codingText("coding.report.doc.verified-heading"), verifiedSummary),
+      section(codingText("coding.report.doc.remaining-heading"), remainingSummary),
+      section(codingText("coding.report.doc.where-heading"), whereSummary),
+      section(codingText("coding.report.doc.task-heading"), task || codingText("coding.report.doc.task-missing")),
       ...(input.steps ? [codingReportStepsMarkdown(run, input.steps, literal)] : []),
-      ...(input.goal_source_error ? [`## 目标来源暂不可读\n本轮回答和执行证据仍已保留。无法确认原目标归属，不使用会话后来选择的目标替代，也不能据此回写 Goal 进展。\n${literal(`${input.goal_source_error.reason}\n原固定来源：${input.goal_source_error.references.map(ref => `${ref.artifact_id} v${ref.version}`).join("、")}`)}`] : []),
-      ...(input.goal ? [`## 本轮关联目标\n${literal(`${input.goal.title}\n目标：${input.goal.goal_id}\n${codingGoalVersionLabel(input.goal, reportChineseText)} · 目标事件 ${input.goal.goal_event_cursor}\n固定来源：${input.goal.reference.artifact_id} v${input.goal.reference.version}`)}\n这是开始本轮时固定的目标，不随会话改关联；本报告不代表目标验收。`] : []),
+      ...(input.goal_source_error ? [section(codingText("coding.report.doc.goal-source-heading"), `${codingText("coding.report.doc.goal-source-body")}\n${literal(`${input.goal_source_error.reason}\n${codingText("coding.report.doc.goal-source-fixed", { references: input.goal_source_error.references.map(ref => `${ref.artifact_id} v${ref.version}`).join(joiner) })}`)}`)] : []),
+      ...(input.goal ? [section(codingText("coding.report.doc.goal-heading"), `${literal(`${input.goal.title}\n${codingText("coding.report.doc.goal-id", { goal: input.goal.goal_id })}\n${codingGoalVersionLabel(input.goal, codingText)} · ${codingText("coding.report.doc.goal-event", { cursor: String(input.goal.goal_event_cursor) })}\n${codingText("coding.report.doc.goal-fixed", { reference: `${input.goal.reference.artifact_id} v${input.goal.reference.version}` })}`)}\n${codingText("coding.report.doc.goal-note")}`)] : []),
       ...(supplemental ? [supplemental] : []),
-      ...(run.awaiting_input.length ? [`## 遗留问题\n${run.awaiting_input.map(question => `${literal(question.prompt)}\n${question.unavailable_reason || "本轮已结束，问题不可再回答；不能据此推断已收到正式回答。"}`).join("\n\n")}`] : []),
-      `## 模型答复\n以下是模型的表述；检查证据另列，不自动据此判定通过。\n\n${modelAnswer || "没有已保存的模型答复。"}`,
-      `## 命令与检查证据\n${commandEvidence || (run.command_outputs === undefined ? "运行时未提供命令索引，不能推断未执行。" : "本轮没有已记录的命令回执；这不等于检查通过。")}`,
-      `## 工具活动\n${activity ? literal(activity) : "没有已记录的工具活动。"}`,
-      `## 本轮 Character\n${frozen.character ? literal(`${frozen.character.title}\n保存时间：${frozen.character.saved_at}\n内置工具：${frozen.host_tools?.join("、") || "不使用内置工具"}\n\n${frozen.character.instructions}`) : "未使用 Character；沿用调用方角色。"}`,
-      ...(frozen.subagent_workspaces?.length ? [`## 本轮独立目录\n${literal(frozen.subagent_workspaces.map(item => item.directory.canonical_path).join("\n"))}\n目录按本轮授权固定；子任务结果须在原子任务记录中核对，不代表已经整合到主工作区。`] : []),
-      `## 本轮配置\n${literal(`模型：${frozen.model_id}\n角色：${frozen.role_id}\n提示：${frozen.prompts.map(p => `${p.layer}: ${p.prompt_id} v${p.version}`).join("、")}\n方法：${frozen.skills.map(s => s.name).join("、") || "未选择"}\nMCP：${frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} 配置 ${t.configuration_version}`).join("、") || "未选择"}\nMCP 资料：${(frozen.mcp_sources ?? []).map(s => `${s.server} 配置 ${s.configuration_version}`).join("、") || "未选择"}\n材料：${frozen.text_materials.map(m => m.source_artifact_id === undefined ? m.title || m.material_id : `${m.title ?? m.source_artifact_id} v${m.source_version} (${m.source_artifact_id})`).join("、") || "未选择"}`)}`,
-      `## 用量\n${usage}${!run.usage.compaction && run.activity.some(item => item.name === "compaction") ? "\n仅包含主执行请求；上下文整理的额外用量尚未计入。" : ""}`,
-      "## 保存边界\n报告记录这一轮已有证据，不包含工作区当前差异的固定版本，不撤销先前操作，也不替代 Goal 验收。",
+      ...(run.awaiting_input.length ? [section(codingText("coding.report.doc.questions-heading"), run.awaiting_input.map(question => `${literal(question.prompt)}\n${question.unavailable_reason || codingText("coding.report.doc.question-closed")}`).join("\n\n"))] : []),
+      section(codingText("coding.report.doc.answer-heading"), `${codingText("coding.report.doc.answer-note")}\n\n${modelAnswer || codingText("coding.report.doc.answer-missing")}`),
+      section(codingText("coding.report.doc.commands-heading"), commandEvidence || codingText(run.command_outputs === undefined ? "coding.report.doc.commands-no-index" : "coding.report.doc.commands-none")),
+      section(codingText("coding.report.doc.activity-heading"), activity ? literal(activity) : codingText("coding.report.doc.activity-none")),
+      section(codingText("coding.report.doc.character-heading"), frozen.character ? literal(`${frozen.character.title}\n${codingText("coding.report.doc.character-saved") + (frozen.character.saved_at)}\n${codingText("coding.report.doc.character-tools") + (frozen.host_tools?.join(joiner) || codingText("coding.report.doc.character-no-tools"))}\n\n${frozen.character.instructions}`) : codingText("coding.report.doc.character-none")),
+      ...(frozen.subagent_workspaces?.length ? [section(codingText("coding.report.doc.subagent-heading"), `${literal(frozen.subagent_workspaces.map(item => item.directory.canonical_path).join("\n"))}\n${codingText("coding.report.doc.subagent-note")}`)] : []),
+      section(codingText("coding.report.doc.config-heading"), literal([
+        codingText("coding.report.doc.config-model") + (frozen.model_id),
+        codingText("coding.report.doc.config-role") + (frozen.role_id),
+        codingText("coding.report.doc.config-prompts") + (frozen.prompts.map(p => `${p.layer}: ${p.prompt_id} v${p.version}`).join(joiner)),
+        codingText("coding.report.doc.config-skills") + (frozen.skills.map(s => s.name).join(joiner) || none),
+        codingText("coding.report.doc.config-mcp") + (frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} ${codingText("coding.report.doc.config-version", { version: String(t.configuration_version) })}`).join(joiner) || none),
+        codingText("coding.report.doc.config-mcp-sources") + ((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`).join(joiner) || none),
+        codingText("coding.report.doc.config-materials") + (frozen.text_materials.map(m => m.source_artifact_id === undefined ? m.title || m.material_id : `${m.title ?? m.source_artifact_id} v${m.source_version} (${m.source_artifact_id})`).join(joiner) || none),
+      ].join("\n"))),
+      section(codingText("coding.report.doc.usage-heading"), `${usage}${!run.usage.compaction && run.activity.some(item => item.name === "compaction") ? `\n${codingText("coding.report.doc.usage-main-only")}` : ""}`),
+      section(codingText("coding.report.doc.boundary-heading"), codingText("coding.report.doc.boundary")),
     ].join("\n\n"),
   };
 }

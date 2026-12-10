@@ -275,7 +275,7 @@ export function createPrologueConditionCheckers(deps: { readonly runtime: () => 
    */
   const workRound = async (wait: HeldWait): Promise<Remembered | CheckerResult> => {
     let authority: WorkCheckAuthority | undefined;
-    try { authority = await ports.workAuthority?.({ taskboard_id: wait.scope.board, node_id: wait.scope.node }); } catch (error) { return { status: "unknown", note: `还读不到这项工作：${error instanceof Error ? error.message : String(error)}`.slice(0, 300) }; }
+    try { authority = await ports.workAuthority?.({ taskboard_id: wait.scope.board, node_id: wait.scope.node }); } catch (error) { return { status: "unknown", note: `还读不到这项工作：${error instanceof Error ? error.message : String(error)}` }; }
     if (!authority) return refused(REFUSED, "跟进这个后台任务的工作已经不在");
     const tools = new Map<string, ExactActionReference>();
     for (const one of wait.on) {

@@ -1,3 +1,4 @@
+import { withoutRemovedWriters } from "./removed-worktrees.js";
 import { sessionState } from "./projection.js";
 import { withRound } from "./rounds.js";
 import {codingSavedHistoryPage} from './saved-history-view.js';
@@ -168,7 +169,6 @@ const ROUTES: RouteMaker[] = [
       if (body.taskboard_id !== board.taskboard_id || body.board_version !== board.version) throw codingFailure("coding.server.step-report-changed");
       if (!["accepted", "needs-work"].includes(String(body.action)) || body.action === "accepted" && (node.state !== "succeeded" || Boolean(node.unknown_outcome))) throw codingFailure("coding.server.accept-succeeded-only");
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-      if (notes.length > 4000) throw codingFailure("coding.server.rework-reason");
       await beforeWrite(); beforeWrite.assert_current();
       const key = stepVerdictKey(record.session_id, ref.run_id, node.id), saved = context.services!.storage!.get(key);
       const revision = typeof saved === "string" ? JSON.parse(saved).revision : 0;
@@ -189,7 +189,7 @@ const ROUTES: RouteMaker[] = [
       const plan_revision=execution.sessions.planRevision(projectId,record.session_id);
       const savedInputs=execution.sessions.inputs.read(record.session_id),draft=savedInputs.draft,input_revision=savedInputs.revision;
       const savedConfiguration = execution.sessions.configuration(record.session_id);
-      const configuration = savedConfiguration === null ? null : nextConfiguration(JSON.parse(savedConfiguration));
+      const configuration = savedConfiguration === null ? null : await withoutRemovedWriters(context, nextConfiguration(JSON.parse(savedConfiguration)), beforeWrite);
       const savedMcp = context.services?.storage?.get(`mcp:${record.session_id}`);
       const action_tools = savedActions(context, record.session_id);
       const mcp_tools = typeof savedMcp === "string" ? mcpSelection(JSON.parse(savedMcp)) : [];

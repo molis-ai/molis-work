@@ -42,6 +42,8 @@ export interface CodingSessionEntry {
   session_id: string;
   /** The user's own task title. Run ids are secondary facts and never the label. */
   title: string;
+  /** Made to take on another session's delegation (`CodingSessionRecord.delegated`). */
+  delegated?: boolean;
   state: CodingSessionState;
   updated_at: string;
   /** The Goal this session hangs under, when the user attached one. */

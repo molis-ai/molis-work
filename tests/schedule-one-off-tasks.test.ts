@@ -77,7 +77,7 @@ test("RISK-07 a one-off round that failed is not retried by the reconcile loop: 
     rescheduleEnabledConversationTasks(h.db, h.schedule, () => h.clock.now);
     const stored = getScheduleConversationTask(h.db, task.task_id)!;
     assert.equal(stored.enabled, false);
-    assert.match(stored.turns.at(-1)?.text ?? "", /这一轮没跑成：模型没接上/);
+    assert.deepEqual([stored.turns.at(-1)?.kind, stored.turns.at(-1)?.text], ["system", "模型没接上"]);
     h.clock.now = new Date(Date.parse(at) + 86_400_000 + 60_000);
     assert.equal((await h.schedule.tick()).invoked, 0);
   } finally { h.db.close(); }

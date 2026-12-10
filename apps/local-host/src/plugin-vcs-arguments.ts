@@ -353,8 +353,9 @@ function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): 
       }
       if (rest[0] === "remove") {
         write("worktree remove");
-        if (rest.length !== 3 || rest[1] !== "--" || !DERIVED_NAME.test(rest[2]!)) throw vcsErrors.value_invalid("worktree remove 只认 -- <派生目录名>");
-        return plan("worktree remove", "write", { derived: { index: 3, name: rest[2]!, allocated: false } });
+        const force = rest[1] === "--force", separator = force ? 2 : 1;
+        if (rest.length !== separator + 2 || rest[separator] !== "--" || !DERIVED_NAME.test(rest[separator + 1]!)) throw vcsErrors.value_invalid("worktree remove 只认 [--force] -- <派生目录名>");
+        return plan("worktree remove", "write", { derived: { index: separator + 2, name: rest[separator + 1]!, allocated: false } });
       }
       throw vcsErrors.subcommand_not_allowed("worktree 只开放 list、add、remove");
     }

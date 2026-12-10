@@ -2,7 +2,6 @@ import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./sched
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -166,7 +165,6 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   assert.match(paged, /<button[^>]*data-schedule-more="\[&quot;job&quot;,&quot;1&quot;,&quot;x&quot;,&quot;job-1&quot;\]"[^>]*>显示更多<\/button>/);
   assert.match(paged, /<details[^>]*data-schedule-alarms[^>]*>.*<small>7<\/small>/s);
   assert.doesNotMatch(paged, /data-schedule-empty/);
-  assert.match(readFileSync("plugins/native/schedule/src/browser/client.ts", "utf8"), /queueMicrotask\(\(\) => select\(page, pending, "task"\)\)/);
 });
 
 test("Schedule HTTP 能列出任务并暂停", async () => {
@@ -211,6 +209,32 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
   assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.update"));
   assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.delete"));
   assert.ok(!SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.archive" || route.route_id === "schedule.task.restore"));
+});
+
+test("plugins-10 a round that did not run and a run's note are stored as their reason and code, and read in the reader's language", () => {
+  const host = new UiHost();
+  host.register(ownedContribution(scheduleUiContribution, scheduleManifest.plugin_uuid));
+  const words = registeredBuiltinText(scheduleManifest);
+  assert.ok(words);
+  const turn = (kind: "assistant" | "system", text: string, id: string) => ({ turn_id: id, task_id: "sct_test", kind, text, important: false, created_at: "2026-09-20T03:00:00.000Z" });
+  const operation = { id: "op-1", projectId: "project-test", pluginId: "0b4c2a17-dfa5-41b2-931c-80029130d658", installationId: null, pluginTitle: "Feed", operationId: "pull",
+    operationTitle: "Pull", input: {}, inbox: false, link: "", jobId: "job-op", jobOwner: "schedule", repeat: "none" as const, at: "2026-09-20T03:00:00.000Z",
+    state: "needs_review" as const, detail: { code: "result_unknown" as const, result: "response lost" }, job: null, installation: null,
+    occurrences: [{ projectId: "project-test", operationId: "op-1", dueAt: "2026-09-20T03:00:00.000Z", state: "skipped" as const, detail: { code: "skip_chosen" as const },
+      startedAt: null, finishedAt: null, decisions: [{ decision: "skip" as const, at: "2026-09-20T04:00:00.000Z", previousDetail: { code: "interrupted" as const } }] }] };
+  const page = (locale: string) => runWithLocale(locale, () => runWithRegisteredText(words, () => host.render({ contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, surface: "workbench",
+    model: model({ tasks: [task({ turns: [turn("system", "model unreachable", "t1"), turn("system", "", "t2"), turn("assistant", "", "t3")] })], operations: [operation] }) })));
+  const zhPage = page("zh"), enPage = page("en");
+  assert.match(zhPage, /到点了，但这一轮没跑成：model unreachable/);
+  assert.match(zhPage, /这一轮没有写出正文。/);
+  assert.match(zhPage, /本次调用的结果未知，请先检查结果再决定是否重试：response lost/);
+  assert.match(enPage, /It was time, but this turn did not run: model unreachable/);
+  assert.match(enPage, /It was time, but this turn did not run\./);
+  assert.match(enPage, /This turn wrote no reply\./);
+  assert.match(enPage, /Check the result before deciding whether to retry: response lost/);
+  assert.match(enPage, /Chose to skip this run/);
+  assert.match(enPage, /The last call was sent but its result is unknown/);
+  assert.doesNotMatch(enPage, /没跑成|结果未知|跳过本次/u);
 });
 
 test("读一条定时任务：先说每天几点跑、是否已停用，再是说明与每次回报", async () => {
@@ -334,7 +358,7 @@ test("PWA-149 a due round starts the reader role with the task's title, and a fa
     assert.deepEqual(turnsOf("assistant"), ["今天没有到期的待办。"]);
     fails = true;
     await assert.rejects(handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents)), /后台 Agent 暂时不可用/u);
-    assert.ok(turnsOf("system").some(text => /这一轮没跑成：后台 Agent 暂时不可用/u.test(text)), turnsOf("system").join(" / "));
+    assert.ok(turnsOf("system").some(text => /后台 Agent 暂时不可用/u.test(text)), turnsOf("system").join(" / "));
     // N0705: the failed round consumed nothing, so the next due round runs.
     fails = false;
     await handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents));

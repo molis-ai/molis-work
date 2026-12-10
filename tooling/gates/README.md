@@ -133,6 +133,9 @@ See [Workbench interface words](../../apps/workbench/README.md#界面文字稳�
 
 The copy audit `node scripts/audit-ui-copy.mjs --strict` is separate and on demand: it checks the Chinese wording rules,
 CJK leaking into `en.json`, Japanese quality rules, and binary `zh`/`en` branches or hard-coded locales in production source.
+It is a reminder, not a gate: no CI step or test runs it over the repository's copy (user decision, batch 113.3). Run it when you
+change interface words, and before review; `--owner plugins/` (or any path prefix) narrows it to one owner, `--category` to one
+rule family, and without `--strict` it only prints. What it reports is judged by the author and the reviewer.
 
 ## Static checks (Biome)
 

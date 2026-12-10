@@ -22,6 +22,11 @@ export const PROJECT_HOME_STYLES = PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES 
   .home-read-state p { margin: 0; }
   .home-groups { min-inline-size: 0; }
   .home-rows { display: grid; min-inline-size: 0; }
+  .home-recent-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding-block: 10px; }
+  .home-recent-row time, .home-recent-row small { color: var(--muted); font-size: var(--type-note-size, 12px); }
+  .home-recent-row small { display: block; margin-block-start: 3px; }
+  .home-recent-row button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; }
+  @media (max-width: 480px) { .home-recent-row { grid-template-columns: 68px minmax(0, 1fr); gap: 8px; } }
   .home-row { min-inline-size: 0; }
   .home-row.mw-first-page__row > .mw-badge { margin-inline-start: 88px; }
   /* Why the page is arranged this way is one small line, its scope beside it, not a paragraph of its own. */

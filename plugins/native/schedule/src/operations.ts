@@ -6,6 +6,8 @@ import type { ScheduleTaskDatabase } from "./tasks.js";
 import { isScheduleJobNotFound, scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ScheduledOperationNote } from "./operation-notes.js";
+export { SCHEDULED_OPERATION_NOTES, type ScheduledOperationNote, type ScheduledOperationNoteCode } from "./operation-notes.js";
 
 export const SCHEDULE_OPERATION_WAKEUP = "schedule.operation.wakeup";
 export const OPERATIONS_PER_INSTALLATION = 20;
@@ -22,13 +24,13 @@ export interface ScheduledOperation {
   id: string; projectId: string; pluginId: string; installationId: string | null;
   pluginTitle: string; operationId: string; operationTitle: string; input: JsonValue; inbox: boolean; link: string;
   jobId: string; jobOwner: string; repeat: "none" | "daily" | "weekly"; at: string;
-  state: "enabled" | "paused" | "needs_review" | "completed"; detail: string | null;
+  state: "enabled" | "paused" | "needs_review" | "completed"; detail: ScheduledOperationNote | null;
 }
 export interface ScheduledOperationOccurrence {
   projectId: string; operationId: string; dueAt: string;
   state: "pending" | "running" | "succeeded" | "failed" | "unknown" | "skipped";
-  detail: string | null; startedAt: string | null; finishedAt: string | null;
-  decisions?: Array<{ decision: "retry" | "skip"; at: string; previousDetail: string | null }>;
+  detail: ScheduledOperationNote | null; startedAt: string | null; finishedAt: string | null;
+  decisions?: Array<{ decision: "retry" | "skip"; at: string; previousDetail: ScheduledOperationNote | null }>;
 }
 export interface ScheduledOperationScheduler {
   register(input: ScheduleRegisterInput): ScheduleJobRecord;
@@ -152,7 +154,7 @@ export function reconcileScheduledOperations(db: ScheduleTaskDatabase, schedule:
     if (!run || !job || schedule.isExecuting(job.job_id)) return;
     const occurrences = listScheduledOperationOccurrences(db, run.id), interrupted = occurrences.filter(entry => entry.state === "running");
     if (interrupted.length) {
-      const detail = "上次调用已派出但结果未知，请先检查结果，再决定重试或跳过本次";
+      const detail: ScheduledOperationNote = { code: "interrupted" };
       interrupted.forEach(entry => saveScheduledOperationOccurrence(db, { ...entry, state: "unknown", detail }));
       saveScheduledOperation(db, { ...run, state: "needs_review", detail });
       schedule.setEnabled(job.job_id, false, job.plugin_id); return;
@@ -174,7 +176,7 @@ export function setScheduledOperationEnabled(db: ScheduleTaskDatabase, schedule:
     if (!run) return null;
     if (enabled && (run.state === "needs_review" || run.state === "completed")) {
       if (run.state === "completed") throw scheduleErrors.job_invalid("这条一次性定时操作已经完成，请新建定时", undefined, { key: "schedule.error.operation-completed" });
-      throw scheduleErrors.job_invalid(run.detail ?? "请先在定时操作详情确认恢复方式", undefined, { key: "schedule.error.operation-confirm-first" });
+      throw scheduleErrors.job_invalid("请先在定时操作详情确认恢复方式", undefined, { key: "schedule.error.operation-confirm-first" });
     }
     if (enabled && run.state === "paused" && listScheduledOperationOccurrences(db, run.id).some(item => item.state === "running" || item.state === "unknown")) {
       throw scheduleErrors.job_invalid("上次定时操作的结果尚未确认，不能直接重跑", undefined, { key: "schedule.error.operation-unconfirmed" });
@@ -194,12 +196,12 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
 }): Promise<ScheduleWakeupReply> {
   const write = ports.write ?? (async (operation: () => void) => { db.transaction(operation).immediate(); });
   const run = scheduledOperationForJob(db, input.job_id);
-  if (!run || run.jobOwner !== input.plugin_id) return { detail: "定时执行已取消" };
-  if (run.state !== "enabled") return { status: "plugin_unavailable", detail: run.detail ?? "定时执行已暂停或完成" };
+  if (!run || run.jobOwner !== input.plugin_id) return { detail: "operation_cancelled" };
+  if (run.state !== "enabled") return { status: "plugin_unavailable", detail: "operation_inactive" };
   const occurrence = occurrenceAt(db, run, input.due_at);
   if (!occurrence) throw new Error("定时执行尚未登记本次持久记录");
-  if (occurrence.state === "succeeded" || occurrence.state === "failed") return { status: occurrence.state === "succeeded" ? "ok" : "failed", detail: occurrence.detail ?? "本次已处理" };
-  if (occurrence.state === "skipped") return { detail: "本次已明确跳过" };
+  if (occurrence.state === "succeeded" || occurrence.state === "failed") return { status: occurrence.state === "succeeded" ? "ok" : "failed", detail: "already_handled" };
+  if (occurrence.state === "skipped") return { detail: "skipped" };
   if (occurrence.state !== "pending") throw new Error("本次执行结果未知，不能自动重跑");
   const original = JSON.stringify(run), now = ports.now ?? (() => new Date());
   const assertCurrent = () => {
@@ -207,10 +209,10 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
     if (JSON.stringify(getScheduledOperation(db, run.id)) !== original) throw new Error("定时操作已暂停、取消或改变");
   };
   if (!ports.currentInstallation(run)) {
-    return { status: "plugin_unavailable", detail: "定时操作的所属插件当前未运行，本次仍在等待" };
+    return { status: "plugin_unavailable", detail: "plugin_not_running" };
   }
   const executor = ports.executor(run);
-  if (!executor) return { status: "plugin_unavailable", detail: "安装执行入口尚未就绪，本次仍在等待" };
+  if (!executor) return { status: "plugin_unavailable", detail: "executor_not_ready" };
   const signal = AbortSignal.any([wakeup.signal, executor.signal]);
   const control: ScheduleWakeupControl = { signal, beforeEffect() {
     signal.throwIfAborted(); assertCurrent(); executor.beforeEffect();
@@ -231,13 +233,13 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
     if (outcome.state !== "unknown" && (outcome.state === "failed" || run.inbox)) ports.deliver(run, input.due_at, outcome, text);
     control.beforeEffect();
     saveScheduledOperationOccurrence(db, { ...occurrence, startedAt: occurrenceAt(db, run, input.due_at)!.startedAt,
-      state: outcome.state, detail: text, finishedAt: outcome.state === "unknown" ? null : now().toISOString() });
-    if (outcome.state === "unknown") saveScheduledOperation(db, { ...run, state: "needs_review", detail: "本次调用的结果未知，请先检查结果再决定是否重试：" + text });
+      state: outcome.state, detail: { code: "result", result: text }, finishedAt: outcome.state === "unknown" ? null : now().toISOString() });
+    if (outcome.state === "unknown") saveScheduledOperation(db, { ...run, state: "needs_review", detail: { code: "result_unknown", result: text } });
     else if (run.repeat === "none" && !listScheduledOperationOccurrences(db, run.id).some(item => item.state === "pending")) {
-      saveScheduledOperation(db, { ...run, state: "completed", detail: text });
+      saveScheduledOperation(db, { ...run, state: "completed", detail: { code: "result", result: text } });
     }
   });
-  return { status: outcome.state === "succeeded" ? "ok" : "failed", detail: outcome.state === "unknown" ? "本次结果未知，已停止后续排期" : outcome.state === "failed" ? "运行失败：" + text : run.inbox ? "已运行，结果放进收件箱" : "已运行" };
+  return { status: outcome.state === "succeeded" ? "ok" : "failed", detail: outcome.state === "unknown" ? "result_unknown" : outcome.state === "failed" ? "run_failed" : run.inbox ? "ran_to_inbox" : "ran" };
 }
 
 function operationResultText(value: unknown): string {

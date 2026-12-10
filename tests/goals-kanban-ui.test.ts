@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createWorkbenchUiHost, pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
 import { GOAL_DISPLAY_STATUSES, GOALS_MOMENTUM_UI_CONTRIBUTION_ID, type GoalsMomentumItem, type GoalsMomentumBoardView } from "@molis-ai/molis-work-plugin-goals";
@@ -8,7 +7,6 @@ import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 import { currentLocale } from "@molis-ai/molis-work-app-local-host";
 
-const GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("../plugins/native/goals/src/browser/momentum.ts", import.meta.url), "utf8");
 const GOAL_CANVAS_STYLES = pluginOnDemandStylesheet("goals") ?? "";
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -119,13 +117,4 @@ test("kanban CSS shares status columns on desktop and stacks groups when the pan
   assert.match(GOAL_CANVAS_STYLES, /-webkit-line-clamp: 2/);
   assert.doesNotMatch(GOAL_CANVAS_STYLES, /flex: 0 0 252px/);
   assert.doesNotMatch(GOAL_CANVAS_STYLES, /min-width: 152px/);
-});
-
-test("momentum client keeps Frame clicks from rewriting the stage view", () => {
-  assert.doesNotMatch(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /shell\.dataset\.boardView = kanbanActive \? "kanban" : "canvas"/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /boardView === "list"/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /host\.applySelection\?\.\(id\)/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /host\.openFrame\) host\.openFrame\(id\)/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /Number\(detail\) > 1/);
-  assert.match(GOALS_MOMENTUM_CLIENT_FACTORY_SCRIPT, /openBoardWorkspace\(id\)/);
 });

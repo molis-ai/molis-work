@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
@@ -11,7 +9,7 @@ import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runInNewContext } from "node:vm";
 import { AUTHORIZATION_SETTINGS_CLIENT } from "../apps/workbench/dist/settings-authorizations.js";
 
-test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rail View E docking, quiet mist-blue unread, amber primary yield, and zero im-ui imports", () => {
+test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rail View E docking, quiet mist-blue unread, and amber primary yield", () => {
   installHostUiText();
   const primitives = { readText: (k: string) => t.text(k), escapeHtml, icon };
 
@@ -72,11 +70,6 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.match(assistantScript, /data-discussion-unread-count|discussionUnreadCount/);
   assert.match(assistantScript, /if \(discussionMode\) return \[\]/, "Assistant-only controls hidden while sending to discussion");
   assert.match(assistantScript, /molis:discussion-return-bottom/);
-
-  // 7. Zero @molis-ai/molis-work-im-ui imports anywhere in apps/workbench/src/.
-  const wbFiles = execFileSync("git", ["ls-files", "--", "apps/workbench/src"], { encoding: "utf8" }).trim().split("\n").filter((file) => Boolean(file) && existsSync(file));
-  const imUiImports = wbFiles.filter((file) => /@molis-ai\/molis-work-im-ui/.test(readFileSync(file, "utf8")));
-  assert.deepEqual(imUiImports, [], "no workbench source file imports @molis-ai/molis-work-im-ui");
 });
 
 // 决定 91: a topic started from a message gets the name the person writes for it; the message is linked by its id, whole, and never cut

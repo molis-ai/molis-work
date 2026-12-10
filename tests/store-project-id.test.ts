@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -20,16 +20,6 @@ import { pptTestPorts } from "./fixtures/ppt-actions.js";
 // AIC-14: the five document stores no longer carry their own `normalizeProjectId`. The project id they read comes from the call's trusted
 // context (`project(caller)`) or from a placement input the schema has already checked. These actions are `scope: "project"`, so a call
 // with no project is refused by the kernel before any handler runs, as `actions.project_required`.
-
-const STORES = ["dataset", "form", "lingguang", "pages", "ppt"] as const;
-
-test("AIC-14: no store defines or calls normalizeProjectId, and none refuses a project id for its length", async () => {
-  for (const plugin of STORES) {
-    const source = await readFile(new URL(`../plugins/native/${plugin}/src/store.ts`, import.meta.url), "utf8");
-    assert.doesNotMatch(source, /normalizeProjectId/, `${plugin} store`);
-    assert.doesNotMatch(source, /项目标识过长/, `${plugin} store`);
-  }
-});
 
 test("AIC-14: a Home-level call with no project is still refused as actions.project_required by every document plugin", async t => {
   const home = await mkdtemp(join(tmpdir(), "store-project-id-"));

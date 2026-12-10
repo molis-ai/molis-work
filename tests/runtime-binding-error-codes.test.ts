@@ -136,7 +136,9 @@ test("RAC-1522 BLIND-14 workspace_default requires a workspace before any effect
     // Unbinding workspace removes workspace_default cleanly.
     const unbound = catalog.unbindRuntimeContext({ context: inRepo("s-3"), actor_id: "runtime-codex", binding_scope: "workspace", project_id: alpha.project_id });
     assert.equal(unbound.changed, true);
-    assert.notEqual(catalog.resolveRuntimeContext(inRepo("s-4")).status, "bound");
+    // Alpha's default and link are gone; the folder's one remaining project is Beta, which the s-override bind linked, so a new Session
+    // connects to Beta through the folder (user decision 2026-12-10), not to Alpha.
+    assert.equal(catalog.resolveRuntimeContext(inRepo("s-4")).connection?.project_id, beta.project_id);
     // Create-and-bind with workspace_default creates project and sets directory default.
     const created = await catalog.createProjectAndBindRuntimeContext({ context: inRepo("s-create"), display_name: "Gamma",
       actor_id: "runtime-codex", binding_scope: "workspace_default", idempotency_key: "ws-default-create" }, () => { effects += 1; });
@@ -200,11 +202,11 @@ test("RAC-1650 removing a membership the workspace really has: the membership go
     const directoryRecord = () => catalog.listWorkspaceDirectory().find((record) => record.workspace_id === workspaceId);
     const unbind = () => catalog.unbindRuntimeContext({ context: member, actor_id: "runtime-codex",
       binding_scope: "workspace", project_id: alpha.project_id });
-    // (a) control: the workspace is Alpha's member, so a Runtime there with no Session is offered Alpha.
+    // (a) control: the workspace is Alpha's only member, so a Runtime there with no Session connects to Alpha (user decision 2026-12-10).
     assert.deepEqual(members(), [alpha.project_id]);
     assert.deepEqual(directoryRecord()?.project_ids, [alpha.project_id]);
-    assert.deepEqual(catalog.resolveRuntimeContext(noSession).suggested_projects.map((project) => project.project_id), [alpha.project_id]);
-    // (b) removing the membership reports Alpha, and the workspace no longer offers it.
+    assert.equal(catalog.resolveRuntimeContext(noSession).connection?.project_id, alpha.project_id);
+    // (b) removing the membership reports Alpha, and the workspace no longer connects or offers it.
     const removed = unbind();
     assert.equal(removed.changed, true);
     assert.deepEqual(removed.unbound_project, { project_id: alpha.project_id, display_name: "Alpha" });

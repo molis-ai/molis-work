@@ -3,9 +3,14 @@ import type { RuntimeWorkContext, NormalizedRuntimeWorkContext } from "./private
 
 export type MolisWorkProjectBindingScope = "session" | "workspace_default";
 
+/**
+ * Why a project is offered, as a code the Runtime reads (no sentence to translate): the working directory is a folder linked to it
+ * (`linked_exact`), lies inside one (`linked_ancestor`), or another Session of this Runtime was last confirmed to it (`confirmed_history`).
+ */
+export type MolisWorkProjectSuggestionReason = "linked_exact" | "linked_ancestor" | "confirmed_history";
+
 export interface MolisWorkProjectSuggestion extends MolisWorkProjectSelection {
-  /** Generic, user-safe explanation; never includes the host clue value. */
-  reasons: string[];
+  reason_code: MolisWorkProjectSuggestionReason;
 }
 
 export interface MolisWorkProjectConnection {
@@ -13,12 +18,17 @@ export interface MolisWorkProjectConnection {
   database_path: string;
 }
 
+/**
+ * `choose`: the working directory sits in folders linked to two or more projects (`suggested_projects`, nearest folder first). Nothing
+ * is connected; the person picks one (user decision 2026-12-10). One linked project alone resolves `bound`.
+ */
 export interface MolisWorkRuntimeContextResolution {
-  status: "bound" | "suggested" | "unbound";
+  status: "bound" | "suggested" | "choose" | "unbound";
   reason: "missing_stable_context" | "unknown_context" | null;
   next_action:
     | "continue"
     | "use_explicit_existing_selection_or_ask_user_to_confirm_suggestion"
+    | "ask_user_to_choose_one_linked_project"
     | "use_explicit_existing_selection_or_ask_user_to_select_or_create";
   context: NormalizedRuntimeWorkContext;
   project: MolisWorkProjectSelection | null;

@@ -1,7 +1,7 @@
 import type { ProjectRecord as MolisWorkProjectRecord, ProjectSelection as MolisWorkProjectSelection, ProjectsQueryApi } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { NormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext, MolisWorkProjectSuggestion, MolisWorkRuntimeContextResolution, RuntimeContextBindingRecord as MolisWorkRuntimeContextBinding } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import type { NormalizedRuntimeWorkContext, MolisWorkProjectSuggestion, MolisWorkRuntimeContextResolution, RuntimeContextBindingRecord as MolisWorkRuntimeContextBinding } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { RuntimeContextBindingRepository } from "./context-bindings.js";
-import { projectsOfNearestLinkedFolder } from "./project-suggestions.js";
+import { projectsOfLinkedFolders } from "./project-suggestions.js";
 
 /** Resolve confirmed Session and workspace facts before offering non-authoritative suggestions. Never writes a binding. */
 export class RuntimeProjectResolution {
@@ -22,9 +22,14 @@ resolveRuntimeContext(normalized: NormalizedRuntimeWorkContext): MolisWorkRuntim
     if (workspaceDefault) {
       return boundResolution(normalized, workspaceDefault);
     }
-    const workspaceSuggestions = this.workspaceMemberSuggestions(normalized.workspace);
-    if (workspaceSuggestions.length > 0) {
-      return suggestedResolution(normalized, workspaceSuggestions, availableProjects);
+    // A folder's row is found by its path (§3 「路径到行」); the folder and every folder above it count (user decision 2026-12-10).
+    const linked = normalized.workspace ? projectsOfLinkedFolders(normalized.workspace.canonical_path, this.projects) : [];
+    if (linked.length > 1) return chooseResolution(normalized, linked, availableProjects);
+    if (linked.length === 1) {
+      // One linked project connects, unless this Session was explicitly unbound ("stop using Molis Work here"): then it is only offered.
+      return this.hasRuntimeContextUnboundEvent(normalized)
+        ? suggestedResolution(normalized, linked, availableProjects)
+        : boundResolution(normalized, this.projects.getProject(linked[0]!.project_id));
     }
     const suggestedProjects = this.runtimeContextSuggestions(normalized);
     if (suggestedProjects.length > 0) {
@@ -38,20 +43,6 @@ private projectSelections(): MolisWorkProjectSelection[] {
     return this.projects.selections();
   }
 
-private workspaceMemberSuggestions(
-    workspace: NormalizedRuntimeWorkspaceContext | undefined,
-  ): MolisWorkProjectSuggestion[] {
-    // A folder's row is found by its path (§3 「路径到行」), and a path inside a linked folder belongs to that folder's projects.
-    const linked = workspace ? projectsOfNearestLinkedFolder(workspace.canonical_path, this.projects) : null;
-    if (!linked) return [];
-    const reason = linked.exact ? "这个项目已经与当前目录精确关联" : "当前目录在这个项目关联的文件夹里";
-    return linked.projects.map((project) => ({
-      project_id: project.project_id,
-      display_name: project.display_name,
-      reasons: [reason],
-    }));
-  }
-
   /** The project this Runtime's other Sessions were last confirmed to: an exact id from the binding history, never a name match. */
 runtimeContextSuggestions(
     context: NormalizedRuntimeWorkContext,
@@ -63,7 +54,7 @@ runtimeContextSuggestions(
     if (this.hasRuntimeContextUnboundEvent(context)) return [];
     const recent = this.latestConfirmedProjectForOtherSession(context);
     if (!recent || (!includeRejected && this.rejectedSuggestionProjectIds(context).has(recent.project_id))) return [];
-    return [{ project_id: recent.project_id, display_name: recent.display_name, reasons: ["这个 Runtime 的其他会话最近确认过这个项目"] }];
+    return [{ project_id: recent.project_id, display_name: recent.display_name, reason_code: "confirmed_history" }];
   }
 
 private rejectedSuggestionProjectIds(context: NormalizedRuntimeWorkContext): Set<string> {
@@ -136,6 +127,24 @@ function suggestedResolution(
     project: null,
     connection: null,
     suggested_projects: suggestedProjects,
+    available_projects: availableProjects,
+  };
+}
+
+/** Two or more projects are linked to this folder or a folder above it: nothing connects until the person picks one. */
+function chooseResolution(
+  context: NormalizedRuntimeWorkContext,
+  linkedProjects: MolisWorkProjectSuggestion[],
+  availableProjects: MolisWorkProjectSelection[],
+): MolisWorkRuntimeContextResolution {
+  return {
+    status: "choose",
+    reason: null,
+    next_action: "ask_user_to_choose_one_linked_project",
+    context,
+    project: null,
+    connection: null,
+    suggested_projects: linkedProjects,
     available_projects: availableProjects,
   };
 }

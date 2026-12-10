@@ -24,8 +24,9 @@ MOLIS_WORK_MCP_AUDIENCE="runtime" \
 
 > **宿主身份**：Molis Work 优先读取单次调用 `_meta["molis-work/sessionId"]`、`_meta.threadId`、`_meta.sessionId`，再沿用宿主启动时提供的身份。是否提供这些字段由 Runtime host 决定；不能假设所有版本都会提供。没有 Session 信号时，唯一已验证 workspace membership 仍可只读恢复；其他情况按返回的候选/未绑定状态处理。
 
-- `bound`：返回唯一项目与固定连接。后续普通调用省略 `project_id` 和操作者字段，由Host从该连接与Session注入；记录某个Goal时仍明确传 `goal_id`。
-- `suggested`：当前工作目录在某个项目关联的文件夹里（嵌套时最深的那个文件夹说了算），或同一 Runtime 的其他 Session 最近确认过某个项目。项目名称不参与判断：改名或通用名不会指错项目，名字像也不会被推荐；都不成立时返回 `unbound`，由 Runtime 的模型拿项目列表询问或选择。结果只含候选项目和不泄露原始路径的通用原因，没有项目连接。若当前用户消息已经明确要求用 Molis Work 连接或推进一个已命名项目，且返回的现有项目中只有一个无歧义匹配，Runtime 直接调用 `context_bind`；否则才展示候选并询问。
+- `bound`：返回唯一项目与固定连接。会话或目录默认绑定已有项目时如此；另外，当前工作目录本身或它上面任何一层文件夹关联的项目合起来只有一个时，也直接连上它（用户决定 2026-12-10），哪怕那是一个很大的文件夹。后续普通调用省略 `project_id` 和操作者字段，由Host从该连接与Session注入；记录某个Goal时仍明确传 `goal_id`。
+- `choose`：当前工作目录本身及上面各层文件夹关联的项目合起来有两个或更多（例如项目文件夹在主目录下，主目录又关联了另一个项目）。不连接任何项目；`suggested_projects` 列出全部候选，离当前目录最近的在前，每个带原因代码 `reason_code`（`linked_exact` 正好是关联文件夹，`linked_ancestor` 在关联文件夹里面），由人选一个，选定后调用 `context_bind`。项目名称不参与判断：改名或通用名不会指错项目，名字像也不会被推荐。
+- `suggested`：没有关联文件夹时，同一 Runtime 的其他 Session 最近确认过某个项目（`reason_code: confirmed_history`）；或者这个 Session 明确解绑过，唯一关联的项目只作候选、不自动连上。结果只含候选项目与原因代码，不含原始路径，没有项目连接。若当前用户消息已经明确要求用 Molis Work 连接或推进一个已命名项目，且返回的现有项目中只有一个无歧义匹配，Runtime 直接调用 `context_bind`；否则才展示候选并询问。都不成立时返回 `unbound`，由 Runtime 的模型拿项目列表询问或选择。
 - `unbound`：返回 `missing_stable_context` 或 `unknown_context`，不连接任何项目；同样先复用当前消息中对一个现有项目的明确选择，否则展示项目列表并询问选择或新建。
 - 用户明确拒绝某个 `suggested` 候选时，Runtime 调用 `molis_work_v1_context_reject_suggestion`。它只在这个 Session 不再提示该候选，随后可返回另一个候选或显式的项目列表／新建路径；不会解绑、删除或影响其他 Session。
 - 用户明确选定已有项目后，Runtime 调用 `molis_work_v1_context_bind`：`binding_scope=session` 只绑定当前原生 Session；`binding_scope=workspace_default` 将当前工作目录的默认项目记为所选项目，之后在该目录开启的新 Session 会在首次调用时自动衔接（显式 `session` 绑定仍可覆盖）；省略时有稳定 Session ID 则绑定当前 Session，并将工作目录关系记录为候选。对已绑定其他项目的入口再绑定，就是切换到新项目（可再切回）。

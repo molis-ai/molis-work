@@ -1,19 +1,24 @@
 import path from "node:path";
-import type { ProjectSelection, ProjectsQueryApi } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { MolisWorkProjectSuggestion } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import type { ProjectsQueryApi } from "@molis-ai/molis-work-contracts/modules/projects";
 
 /**
- * The projects of the nearest linked folder that holds this path: the path itself, then each parent up to the root. A folder belongs to
- * the projects it is linked to, and so does everything inside it; the deepest linked folder wins. Project names play no part (F2): a
- * renamed or generically named project is found by its folder, and a path under no linked folder decides nothing.
+ * Every project linked to this path or to a folder above it, nearest folder first (F2): the path itself, then each parent up to the root.
+ * A project linked at two levels counts once, at the nearer one. Project names play no part: a renamed or generically named project is
+ * found by its folder, and a path under no linked folder yields none.
  */
-export function projectsOfNearestLinkedFolder(
+export function projectsOfLinkedFolders(
   canonicalPath: string,
   projects: Pick<ProjectsQueryApi, "workspaceIdAt" | "workspaceProjectSelections">,
-): { projects: ProjectSelection[]; exact: boolean } | null {
+): MolisWorkProjectSuggestion[] {
+  const found = new Map<string, MolisWorkProjectSuggestion>();
   for (let current = canonicalPath; ; current = path.dirname(current)) {
     const workspaceId = projects.workspaceIdAt(current);
-    const linked = workspaceId ? projects.workspaceProjectSelections(workspaceId) : [];
-    if (linked.length > 0) return { projects: linked, exact: current === canonicalPath };
-    if (path.dirname(current) === current) return null;
+    for (const project of workspaceId ? projects.workspaceProjectSelections(workspaceId) : []) {
+      if (found.has(project.project_id)) continue;
+      found.set(project.project_id, { project_id: project.project_id, display_name: project.display_name,
+        reason_code: current === canonicalPath ? "linked_exact" : "linked_ancestor" });
+    }
+    if (path.dirname(current) === current) return [...found.values()];
   }
 }

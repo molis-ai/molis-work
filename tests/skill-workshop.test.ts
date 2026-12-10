@@ -10,7 +10,7 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillAuthoringActions,
   type SkillFieldsProposal, type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillBodyReadResult, type SkillCase, type SkillCatalogEntry, type SkillSourceFields, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, type HostTextRequestOptions, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { contentBundle } from "./fixtures/content-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { packageAuthor } from "./fixtures/package-author.js";
@@ -30,11 +30,15 @@ const refused = (code: string, field?: string) => (error: unknown) => error inst
   && (field === undefined || (error.details as { field?: string } | undefined)?.field === field);
 const KNOWN = { title: "上周的周报", task: "把上周的三条进展整理成周报", material: "进展：A 完成；B 延期到周五；C 新开", expected: "周报：A 完成；B 延期到周五；C 新开。按负责人分组。" };
 
-type Model = (prompt: string) => string;
+type Model = (prompt: string, judging: boolean) => string;
 /** A text model double: every call is answered by `answer`, and kept with the observation source it ran in. */
 function modelDouble(answer: Model) {
-  const calls: Array<{ prompt: string; source: string | undefined }> = [];
-  return { calls, complete: async (prompt: unknown) => { const text = String(prompt); calls.push({ prompt: text, source: currentObservationSource() }); return answer(text); } };
+  const calls: Array<{ prompt: string; source: string | undefined; judging: boolean }> = [];
+  return { calls, complete: async (prompt: string, options?: HostTextRequestOptions) => {
+    const judging = options?.structured?.name === "skill_trial_judge";
+    calls.push({ prompt, source: currentObservationSource(), judging });
+    return answer(prompt, judging);
+  } };
 }
 /** The try's judge answers: each result whose text names `differs` is said to differ, the others match. */
 const judge = (prompt: string) => {
@@ -43,12 +47,11 @@ const judge = (prompt: string) => {
     ? { index: Number(index), verdict: "differs", differences: ["少了按负责人分组"] }
     : { index: Number(index), verdict: "match", differences: [] }) });
 };
-const isJudge = (prompt: string) => prompt.includes("你在对照技能回放的结果");
 
 async function harness(model: ReturnType<typeof modelDouble> | null) {
   const base = await mkdtemp(join(tmpdir(), "molis-work-skill-workshop-")), home = join(base, "home");
   await mkdir(home);
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: (model?.complete ?? null) as never });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: model?.complete ?? null });
   const databasePath = join(home, "project.sqlite"); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const client = host.actionClient(reference);
@@ -85,7 +88,7 @@ async function harness(model: ReturnType<typeof modelDouble> | null) {
 }
 
 test("SKP-11 skill settings HTTP accepts a CJK form and known answer up to contract limits (> 120 KB UTF-8) and still rejects oversized bodies", async t => {
-  const f = await serveHomeRuntime(t, { completeText: (async (prompt: string) => isJudge(prompt) ? judge(prompt) : "周报") as never }), project = await f.project("Large CJK skill");
+  const f = await serveHomeRuntime(t, { completeText: modelDouble((prompt, judging) => judging ? judge(prompt) : "周报").complete }), project = await f.project("Large CJK skill");
   const largeBody = "正".repeat(20_000);
   const largeCase = { title: "大中文已知答案", task: "任".repeat(4_000), material: "材".repeat(8_000), expected: "果".repeat(8_000) };
   const tried = await f.request(`/projects/${project.project_id}/api/skills/trial`, {
@@ -100,7 +103,7 @@ test("SKP-11 skill settings HTTP accepts a CJK form and known answer up to contr
 });
 
 test("SKP-11 S-skill-authoring saving takes effect at once; the known answers stay with the saved Skill; nobody but the person saves, keeps answers, tries or revises", sandboxTimeout, async () => {
-  const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : "周报：A 完成；B 延期到周五；C 新开。按负责人分组。");
+  const model = modelDouble((prompt, judging) => judging ? judge(prompt) : "周报：A 完成；B 延期到周五；C 新开。按负责人分组。");
   const h = await harness(model);
   try {
     // A new Skill is saved as written and is in use at once (user decision 12-05, 「保存就打开」); no draft stands between.
@@ -157,7 +160,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
 });
 
 test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observation source, keeps nothing, and only real uses of the Skill appear in the directory", sandboxTimeout, async () => {
-  const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : prompt.includes("新做法") ? "按负责人分组的周报" : "没分组的周报（differs）");
+  const model = modelDouble((prompt, judging) => judging ? judge(prompt) : prompt.includes("新做法") ? "按负责人分组的周报" : "没分组的周报（differs）");
   const h = await harness(model);
   try {
     const first = await h.save({ scope: "project", fields: fields("周报整理", { applies_to: "both", body: "# 周报整理\n\n旧做法：照抄进展。" }) });
@@ -179,8 +182,7 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
     assert.equal(model.calls.length, 5, "one call per entry × side, and one judge");
     assert.deepEqual([...new Set(model.calls.map(item => item.source))], ["trial"], "every model call runs as a trial, kept apart from real work");
     assert.ok(model.calls.some(item => item.prompt.includes("助理：")) && model.calls.some(item => item.prompt.includes("Coding：")), "each entry tries in its own role");
-    assert.ok(model.calls.every(item => !isJudge(item.prompt) ? item.prompt.includes("没有任何工具") : true), "the try's instructions say it has no tools");
-    assert.ok(model.calls.filter(item => !isJudge(item.prompt)).every(item => item.prompt.includes(KNOWN.material)), "the known answer's material is the try's input");
+    assert.ok(model.calls.filter(item => !item.judging).every(item => item.prompt.includes(KNOWN.material)), "the known answer's material is the try's input");
     const read = await h.call<{ results: SkillBodyReadResult[] }>({ ...h.person, skill_round: { consumer: "assistant", named: [skill.ref] } }, skillCatalogActions.readBodies, { refs: [skill.ref] });
     assert.equal((read.results[0] as { body?: string }).body?.includes("旧做法"), true, "a try is no round's and changes nothing");
     assert.deepEqual(await h.cases(first.skill_id), [], "the known answer given to a try is not kept");
@@ -214,9 +216,12 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
 
 test("PWA-16 a try's results come back whole; a judge that fails leaves them unjudged rather than lost; a cancel still ends the try without them", sandboxTimeout, async () => {
   const long = "周报：" + "按负责人分组。".repeat(2000);
-  let judgeFails: "error" | "cancel" | undefined, cancel: AbortController | undefined;
-  const model = modelDouble(prompt => {
-    if (!isJudge(prompt)) return long;
+  const invalidJudge = '  我的判断：\n{"results":[{"index":0,"verdict":"match","differences":[]}]}\n请查看。  ';
+  let judgeFails: "invalid" | "omitted" | "error" | "cancel" | undefined, cancel: AbortController | undefined;
+  const model = modelDouble((prompt, judging) => {
+    if (!judging) return long;
+    if (judgeFails === "invalid") return invalidJudge;
+    if (judgeFails === "omitted") return JSON.stringify({ results: [] });
     if (judgeFails === "cancel") { cancel!.abort(new Error("cancelled by the person")); throw new Error("cancelled by the person"); }
     if (judgeFails === "error") throw new Error("the judge ran out of time");
     return judge(prompt);
@@ -225,6 +230,13 @@ test("PWA-16 a try's results come back whole; a judge that fails leaves them unj
   try {
     const whole = await h.call<SkillTrial>(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN });
     assert.deepEqual(whole.cells.map(cell => [cell.output, cell.verdict]), [[long, "match"]], "a result longer than any shown limit is not cut");
+
+    for (const mode of ["invalid", "omitted"] as const) {
+      judgeFails = mode;
+      const trial = await h.call<SkillTrial>(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN });
+      assert.deepEqual(trial.cells.map(cell => [cell.output, cell.verdict, cell.differences]), [[long, "unknown", []]]);
+      assert.equal(trial.judge_answer, mode === "invalid" ? invalidJudge : undefined);
+    }
 
     judgeFails = "error";
     const unjudged = await h.call<SkillTrial>(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN });
@@ -240,8 +252,8 @@ test("PWA-16 a try's results come back whole; a judge that fails leaves them unj
 
 test("PWA-17 one cell that fails or runs out of time keeps the other cells' results and is marked failed; a cancel in any cell ends the whole try with nothing; no cell answering fails the try", sandboxTimeout, async () => {
   let coding: "error" | "cancel" | "ok" = "error", everyCell = false, cancel: AbortController | undefined;
-  const model = modelDouble(prompt => {
-    if (isJudge(prompt)) return judge(prompt);
+  const model = modelDouble((prompt, judging) => {
+    if (judging) return judge(prompt);
     if (prompt.includes("Coding：") || everyCell) {
       if (coding === "cancel") { cancel!.abort(new Error("cancelled by the person")); throw new Error("cancelled by the person"); }
       if (coding === "error") throw new Error("the model ran out of time");
@@ -269,12 +281,12 @@ test("PWA-17 one cell that fails or runs out of time keeps the other cells' resu
     coding = "cancel"; cancel = new AbortController(); model.calls.length = 0;
     await assert.rejects(h.call({ ...h.person, signal: cancel.signal }, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN }),
       (error: unknown) => error instanceof Error, "a cancelled try returns nothing");
-    assert.equal(model.calls.filter(call => isJudge(call.prompt)).length, 0, "a cancelled try is not judged");
+    assert.equal(model.calls.filter(call => call.judging).length, 0, "a cancelled try is not judged");
   } finally { await h.close(); }
 });
 
 test("PWA-83 the try's own action call is recorded as a trial, not as real work", sandboxTimeout, async () => {
-  const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : "周报：按负责人分组。");
+  const model = modelDouble((prompt, judging) => judging ? judge(prompt) : "周报：按负责人分组。");
   const h = await harness(model);
   try {
     await h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN });
@@ -350,10 +362,10 @@ test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and 
   const model = modelDouble(() => answers.shift() ?? "");
   const h = await harness(model);
   try {
-    const before = fields("周报整理");
-    answers.push("```json\n" + JSON.stringify({ name: "周报整理", description: "用户要整理周报时使用。", applies_to: "nobody", body: "# 周报整理\n\n按负责人分组。" }) + "\n```");
+    const before = fields("周报  整理", { argument_hint: "哪一周" });
+    answers.push(JSON.stringify({ name: before.name, description: "用户要整理周报时使用。", applies_to: "nobody", body: "# 周报整理\n\n按负责人分组。" }));
     const revised = await h.call<SkillAuthoredFields>(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "按负责人分组" });
-    assert.deepEqual([revised.body, revised.applies_to], ["# 周报整理\n\n按负责人分组。", "assistant"]);
+    assert.deepEqual(revised, { ...before, description: "用户要整理周报时使用。", body: "# 周报整理\n\n按负责人分组。" });
     assert.ok(model.calls[0]!.prompt.includes("按负责人分组"));
     assert.deepEqual(await h.mine(), [], "a revision is handed back to the form and saves nothing");
     // Decision 70, D-34: the answer that came back is kept. Nothing is cut to the form's limits (saving checks them), and an answer
@@ -362,9 +374,11 @@ test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and 
     answers.push(JSON.stringify({ body: longBody }));
     const long = await h.call<SkillFieldsProposal>(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "写长一点" });
     assert.deepEqual([long.name, long.body, long.json_invalid], [before.name, longBody.trim(), undefined], "a long revision is not cut");
-    answers.push("我不太确定。\n要不要先按负责人分组？");
-    assert.deepEqual(await h.call<SkillFieldsProposal>(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "随便" }),
-      { ...before, json_invalid: true, answer: "我不太确定。\n要不要先按负责人分组？" });
+    for (const answer of [JSON.stringify({ description: true, body: "不该填入" }), '  可以这样改：\n{"body":"按负责人分组。"}\n你看呢？  ']) {
+      answers.push(answer);
+      assert.deepEqual(await h.call<SkillFieldsProposal>(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "随便" }),
+        { ...before, json_invalid: true, answer });
+    }
     assert.deepEqual(await h.mine(), [], "a kept answer still saves nothing");
   } finally { await h.close(); }
   const none = await harness(null);

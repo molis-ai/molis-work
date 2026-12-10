@@ -23,7 +23,7 @@ export const ONBOARDING_PROPOSAL = defineInstructionPrompt({
 
 /** Settings › 能力包 › 新建技能: one sentence becomes the form's fields for the person to change (batch 41, 定样 B). It only proposes. */
 export const SKILL_DRAFT = defineInstructionPrompt({
-  owner_id: "system:skills", prompt_id: "skills.draft", version: 3, title: "起草技能",
+  owner_id: "system:skills", prompt_id: "skills.draft", version: 4, title: "起草技能",
   purpose: "把用户一句话写成一个技能的初稿：名称、什么时候用、什么时候不用、给谁用和正文；只起草，由用户改完再保存", used_by: [{ key: "workbench.agent-skills-prompt.skills-draft.used-by-1", fallback: "设置里的新建技能" }],
   ...promptBody("skills.draft"),
 });
@@ -37,14 +37,14 @@ export const SKILL_TRIAL = defineInstructionPrompt({
 
 /** The same replay's judge: each result against the result the person accepted, as match, differs (with where) or unknown. */
 export const SKILL_TRIAL_JUDGE = defineInstructionPrompt({
-  owner_id: "system:skills", prompt_id: "skills.trial-judge", version: 1, title: "对照回放结果",
+  owner_id: "system:skills", prompt_id: "skills.trial-judge", version: 2, title: "对照回放结果",
   purpose: "把每次回放的结果和用户认可的结果对照，说一致、哪几处不同或判断不了", used_by: [{ key: "workbench.agent-skills-prompt.skills-trial-judge.used-by-1", fallback: "编辑技能时的试用与回放" }],
   ...promptBody("skills.trial-judge"),
 });
 
 /** 「告诉助理怎么改」 while a Skill is written: one sentence changes the form's fields. It only proposes; the person saves. */
 export const SKILL_REVISE = defineInstructionPrompt({
-  owner_id: "system:skills", prompt_id: "skills.revise", version: 2, title: "改技能",
+  owner_id: "system:skills", prompt_id: "skills.revise", version: 3, title: "改技能",
   purpose: "按用户一句话改正在编辑的技能的字段与正文，没让改的地方原样保留；只给出改后的内容，由用户看过再保存", used_by: [{ key: "workbench.agent-skills-prompt.skills-revise.used-by-1", fallback: "编辑技能时的「告诉助理怎么改」" }],
   ...promptBody("skills.revise"),
 });

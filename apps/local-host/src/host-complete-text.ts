@@ -5,7 +5,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { resolveConfiguredHome } from "./product-home.js";
 import { DEFAULT_PROMPT_CACHE_MODE, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { prologueProtocolFor, promptIncludesCache, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MINIMAX_ANTHROPIC_BASE_URL } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
@@ -44,7 +44,7 @@ export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: st
 export type HostTextGenerationResult = PrologueTextResult & { validateResult(): void; prompt_includes_cache?: boolean };
 export type HostTextGenerationFailure = Error & { execution?: PrologueInferenceError["execution"]; validateResult?: () => void };
 export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextGenerationResult>;
-export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "validateResult">;
+export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "structured" | "kept" | "validateResult">;
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
 export interface HostTextOptions { homeDirectory?: string; selection?: TextModelSelection; resolveInference?: typeof resolvePrologueInference; env?: NodeJS.ProcessEnv }
 interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number }
@@ -89,7 +89,13 @@ export function hostCompleteText(options: HostTextOptions = {}): HostCompleteTex
 /** The actual model's guard travels with its text through the owner's final authorization wait. Injected text has no model binding. */
 export function hostTextForCommit(homeDirectory: string, injected?: HostCompleteText | null): HostTextForCommit | undefined {
   if (injected === undefined) return hostTextGeneration({ homeDirectory });
-  if (injected) return async (prompt, request) => ({ value: await injected(prompt, request), validateResult() {} });
+  if (injected) return async (prompt, request) => {
+    const result = { value: await injected(prompt, request), validateResult() {} };
+    if (!request?.structured) return result;
+    // An injected text model has no native schema channel. Use the same local check as the configured model.
+    try { return { ...result, structured: checkPrologueLocalStructure(result.value, request.structured.schema).value }; }
+    catch { return { ...result, kept: "structure_invalid" }; }
+  };
 }
 
 /** Whether this Home has a usable text model set up: asks nothing of a model (the runtime overview's `waiting.model`). */
@@ -340,7 +346,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
   if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
-  return { ...result, value: result.value.trim(), prompt_includes_cache };
+  const value = request.structured && result.structured === undefined ? result.value : result.value.trim();
+  return { ...result, value, prompt_includes_cache };
 }
 
 function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, protocol: string, prompt_includes_cache: boolean): void {

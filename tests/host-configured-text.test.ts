@@ -101,10 +101,11 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   const fields = { name: "周报整理", description: "用来整理进展。", body: "# 整理最近的进展", applies_to: "assistant" };
   f.answer(async () => providerReply(JSON.stringify(fields)));
   const initial = await actions.invoke(skillAuthoringActions.draft, { intent: "只给模型看的起草材料" });
+  assert.deepEqual(initial, fields);
   f.answer(async () => providerReply(JSON.stringify({ ...fields, body: "按状态归类。" })));
   const revised = await actions.invoke(skillWorkshopActions.revise, { scope: "project", fields: initial, instruction: "按状态分组" });
   assert.equal(revised.body, "按状态归类。");
-  f.answer(async request => providerReply(String(request.messages.at(-1)?.content).includes("对照技能回放的结果")
+  f.answer(async request => providerReply(request.response_format?.type === "json_schema"
     ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。"));
   const trial = await actions.invoke(skillWorkshopActions.runTrial, { scope: "project", fields: revised,
     case: { title: "一份周报", task: "只给模型看的回放材料", expected: "按状态归类。" } });
@@ -130,6 +131,13 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   }
   assert.ok(usage.at(-1)?.install_id, "Feed usage belongs to the installed action provider");
   assert.doesNotMatch(JSON.stringify(usage), /只给模型看|只给调用方看|configured-fixture-key/);
+
+  // A provider may ignore the requested schema. Keep the full answer across Prologue, the Host and the draft action.
+  const raw = `  方案如下：\n${JSON.stringify(fields)}\n等你确认。  `;
+  f.answer(async () => providerReply(raw));
+  assert.deepEqual(await actions.invoke(skillAuthoringActions.draft, { intent: "起草周报" }),
+    { name: "", description: "", applies_to: "assistant", body: raw, json_invalid: true });
+  assert.equal(f.requests.at(-1)?.body.response_format?.type, "json_schema");
 }));
 
 test("B42-F01 a Prologue preflight refusal has no usage, and a response held back by the final authority check keeps its actual usage", async () => {
@@ -397,7 +405,7 @@ for (const use of ["revise", "replay"] as const) test(
     const body = "# 按最新配置生成的做法";
     let answered = false, checksAfterReply = 0, switched = false;
     f.answer(async request => {
-      const judge = JSON.stringify(request).includes("你在对照技能回放的结果");
+      const judge = request.response_format?.json_schema?.name === "skill_trial_judge";
       if (use === "revise" || judge) answered = true;
       const content = use === "revise" ? JSON.stringify({ ...fields, body }) : judge
         ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。";
@@ -429,7 +437,7 @@ test("QEA-128 replacing a connection after the Skill replies prevents sending th
   const bothStarted = Promise.withResolvers<void>(), firstChecked = Promise.withResolvers<void>();
   let outputs = 0, replied = 0, afterReply = 0, changed = false, judged = 0;
   f.answer(async request => {
-    if (JSON.stringify(request).includes("你在对照技能回放的结果")) {
+    if (request.response_format?.json_schema?.name === "skill_trial_judge") {
       judged++;
       return { choices: [{ message: { content: JSON.stringify({ results: [0, 1].map(index => ({ index, verdict: "match", differences: [] })) }) } }] };
     }

@@ -5,7 +5,7 @@ import { PermissionConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult, type SkillResourceContent, type SkillSceneChoice, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
-import { PluginPackageStore, homeAgentDefinitions, hostTextProblems } from "@molis-ai/molis-work-app-local-host";
+import { PluginPackageStore, homeAgentDefinitions, hostTextProblems, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
@@ -178,15 +178,12 @@ test("SKC-09 N42–N44: /api/skills/body previews a manual Skill in one body.rea
 });
 
 test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox package scenes flow into skill/kit settings, authoring, replay and install preview, stay scope-isolated, and invalidate immediately on disable and uninstall", { timeout: 180_000 }, async t => {
-  const completeText = async (prompt: unknown) => {
-    const text = String(prompt);
-    if (text.includes("你在对照技能回放的结果")) {
-      const count = [...text.matchAll(/\{"index":(\d+),/gu)].length;
-      return JSON.stringify({ results: Array.from({ length: count }, (_, index) => ({ index, verdict: "match", differences: [] })) });
-    }
+  const completeText = async (_prompt: string, options?: HostTextRequestOptions) => {
+    if (options?.structured?.name === "skill_draft") return JSON.stringify({ name: "田野笔记整理", applies_to: "field-notes" });
+    if (options?.structured?.name === "skill_trial_judge") return JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] });
     return "回放输出：整理完毕。";
   };
-  const f = await serveHomeRuntime(t, { completeText: completeText as never });
+  const f = await serveHomeRuntime(t, { completeText });
   const projectA = await f.project("Scene Project A"), projectB = await f.project("Scene Project B");
   const post = async <T>(path: string, body: object = {}) => {
     const response = await f.request(path, { method: "POST", body });
@@ -237,6 +234,10 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   // 2. Bind a new Skill to `"field-notes"`, try it (with consumer `"field-notes"`), and save it in Project A.
   const save = (body: object) => post<{ skill_id: string; code?: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/authored/save`, body);
   const fieldNotes = { name: "田野笔记整理", description: "整理田野笔记时用。", applies_to: "field-notes", body: "# 田野笔记\n\n按主题汇总。" };
+  for (const [project, audience] of [[projectA, "field-notes"], [projectB, "assistant"]] as const) {
+    const draft = await post<{ applies_to: string }>(`/projects/${project.project_id}/api/plugin-trust/skills/authored/draft`, { intent: "整理田野笔记" });
+    assert.equal(draft.body.applies_to, audience);
+  }
   const trialA = await post<SkillTrial>(`/projects/${projectA.project_id}/api/skills/trial`, {
     scope: "project", fields: fieldNotes, case: { title: "一条笔记", task: "整理现场记录", expected: "回放输出：整理完毕。" },
   });

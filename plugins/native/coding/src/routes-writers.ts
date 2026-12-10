@@ -92,7 +92,7 @@ const ROUTES: RouteMaker[] = [
           child_run, request_id, ...(body.action === "stop" ? { kind: "stop" as const }
             : body.action === "extend-budget" ? { kind: "extend-budget" as const, attempts: typeof body.extend_attempts === "number" ? body.extend_attempts : 3 }
               : { kind: "retry" as const, source: body.source === "check-failed" || body.source === "model-error" ? body.source : "user-requested",
-                ...(typeof body.reason === "string" ? { reason: body.reason.slice(0, 2000) } : {}) }),
+                ...(typeof body.reason === "string" ? { reason: body.reason } : {}) }),
         }]);
         if (result.state === "unknown") throw codingFailure("coding.subtask.unknown");
         if (result.state === "not-applied") throw codingFailure("coding.subtask.unavailable");
@@ -101,7 +101,6 @@ const ROUTES: RouteMaker[] = [
       } else {
         if (!["accepted", "needs-work"].includes(String(body.action)) || child.state !== "completed") throw codingFailure("coding.server.rate-ended-only");
         const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-        if (notes.length > 4000) throw codingFailure("coding.server.rework-reason");
         await beforeWrite(); beforeWrite.assert_current();
         const key = `subagent-verdict:${record.session_id}:${run.run_id}:${child.subagent_id}`;
         const priorRaw = context.services!.storage!.get(key);

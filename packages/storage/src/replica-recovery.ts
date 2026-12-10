@@ -18,7 +18,7 @@ export function replicaRecovery(db:ReplicaDatabase,owner:ReplicaScopeOwner&{read
       return {key,revision:event.revision,state:comparison(key,event,local),reason:String(row.reason),local,remote:event?.value??null};
     },
     recoveries(){
-      owner.authorize();return db.prepare('SELECT id,key,choice,local_json,remote_json FROM replica_resolutions ORDER BY id DESC LIMIT 50').all().filter(row=>{
+      owner.authorize();return db.prepare('SELECT id,key,choice,local_json,remote_json FROM replica_resolutions ORDER BY id DESC').all().filter(row=>{
         const key=String(row.key);if(!replicaKeyVisible(owner,key))return false;
         if(!replicaKeyVisible(owner,key,serial.read(row.local_json,key,'recovery_local')))return false;
         const event=serial.read(row.remote_json,key,'recovery_remote') as SyncEvent|null;

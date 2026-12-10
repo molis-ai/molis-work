@@ -248,7 +248,7 @@ test("44C P-13: Home and project retain the prior package across restart until t
         assert.ok(entry?.availability.available, scope);
         const client = host.actionClient(project), reader = { ...person, permissions: SKILLS_PERMISSIONS };
         if (entry.state !== "auto") await client.invoke(reader, skillCatalogActions.setState, {
-          install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, expected_revision: entry.settings_revision, scope: "project", state: "auto",
+          install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, scope: "project", state: "auto",
         });
         const { results } = await client.invoke(reader, skillCatalogActions.readBodies, { refs: [entry.ref] }) as { results: SkillBodyReadResult[] };
         assert.ok(results[0]?.ok, JSON.stringify(results[0]));

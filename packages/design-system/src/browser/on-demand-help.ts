@@ -427,11 +427,11 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
           title: topic.title,
           context: topic.context || word("common.help.looking-at", "Looking at: ") + topic.title,
           focusId: focusId || null,
-          sections: (topic.sections || []).slice(0, 12).map((section) => ({
+          sections: (topic.sections || []).map((section) => ({
             id: String(section.id || ""),
             heading: String(section.heading || ""),
             body: section.body ? String(section.body) : "",
-            items: Array.isArray(section.items) ? section.items.slice(0, 12).map(String) : [],
+            items: Array.isArray(section.items) ? section.items.map(String) : [],
             collapsible: Boolean(section.collapsible),
             summary: section.summary ? String(section.summary) : "",
           })),

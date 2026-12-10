@@ -1290,6 +1290,19 @@
     "goals.actions.items-create.description": "指定した名前でメインライン用の新しい目標を作成します。同じリクエストでは 1 件だけ作成します。",
     "goals.actions.items-next.title": "目標の次のステップを読み取る",
     "goals.actions.items-next.description": "複数の目標それぞれの次のステップ（確認待ちや最新の次の予定）をまとめて読み取ります。完了・キャンセル済みの目標にはありません。",
-    "goals.project-deletion.data": "プロジェクト内の目標、関係、進捗とガバナンス記録"
+    "goals.project-deletion.data": "プロジェクト内の目標、関係、進捗とガバナンス記録",
+    "goals.unmet.missing-agreement": "具体的な成果の合意がありません：{parts}",
+    "goals.unmet.blocking-concern": "未解決の Concern「{title}」が完了を妨げています",
+    "goals.unmet.denied-action": "現在有効な決定がこの完了を却下しています",
+    "goals.unmet.human-decision-required": "要件「{statement}」は要件欄であなたの承認が必要です",
+    "goals.unmet.human-approval-required": "このプロジェクトでは完了にあなたの承認が必要です。要件の承認は完了の承認ではないため、今回のラウンドで完了を別途承認してください",
+    "goals.unmet.missing-result": "完了にはこの Goal の明確な結果が必要です。結果が空の場合は、反映されない完了報告として保存されます",
+    "goals.unmet.open-dependency": "前提の Goal「{title}」がまだ完了していないため、この Goal は完了できません",
+    "goals.unmet.other": "まだ満たされていない完了条件があります",
+    "goals.unmet.part.outcome": "具体的な成果の合意",
+    "goals.unmet.part.requirement": "有効な成果要件が少なくとも 1 件",
+    "goals.unmet.pending-decision": "完了についての未決定の事項があります：「{question}」",
+    "goals.unmet.requirement-rejected": "要件「{statement}」を承認していません",
+    "goals.unmet.requirement-unsupported": "要件「{statement}」はまだ検証に通っておらず、あなたの承認もありません"
   }
 }

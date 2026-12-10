@@ -78,7 +78,8 @@ export class GoalEventConfiguration {
         type: "goal.event_config.updated",
         objectType: "goal_event_config",
         objectId: goal.goal_id,
-        reason: "登记 Goal 局部事件配置",
+        // A journal reason is someone's own words; Goals' own records leave it empty and are named by their type when read (plugins-10).
+        reason: "",
         payload,
         at,
       });

@@ -501,6 +501,7 @@ export type {
   GoalEventTypeSource,
   GoalEventTypeSourceKind,
   GoalEventUnmetReason,
+  GoalAgreementMissingPart,
   GoalEventWorkStateView,
   GoalEventWorkStatus,
   GoalReportWorkEventRecord,
@@ -521,6 +522,7 @@ export type {
   SubmitGoalEventClosureInput,
 } from "./goal-events.js";
 export {
+  goalAgreementMissingParts,
   goalEventAcknowledgementCategories,
   goalEventAcknowledgementTreatments,
   goalEventClosureKinds,

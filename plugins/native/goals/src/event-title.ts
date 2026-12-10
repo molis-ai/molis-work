@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
-  GoalEventAcknowledgementReference, GoalEventConfigurationPayload, GoalEventHeading, GoalEventSystemPayload, GoalWorkEventRecord,
+  GoalEventAcknowledgementReference, GoalEventConfigurationPayload, GoalEventHeading, GoalEventSystemPayload, GoalEventUnmetReason, GoalWorkEventRecord,
 } from "./contract/goals.js";
 
 /**
@@ -93,4 +93,24 @@ export function acknowledgementReferenceTitle(reference: GoalEventAcknowledgemen
   if (reference.operation === "user_decision") return headingText({ code: "user_decision" });
   if (reference.operation === "agreement_set") return headingText({ code: "agreement_set" });
   return "";
+}
+
+/** Why a completion did not take effect, in the reader's language: each code's sentence around the author words it quotes (plugins-10). */
+export function unmetReasonText(reason: GoalEventUnmetReason): string {
+  const words = reason.words ?? "";
+  switch (reason.code) {
+    case "goals.event_closure.missing_agreement":
+      return uiText.text("goals.unmet.missing-agreement", { parts: (reason.missing ?? []).map((part) => part === "outcome"
+        ? uiText.text("goals.unmet.part.outcome") : uiText.text("goals.unmet.part.requirement")).join(uiText.text("common.list.separator")) });
+    case "goals.event_closure.missing_result": return uiText.text("goals.unmet.missing-result");
+    case "goals.event_closure.requirement_rejected": return uiText.text("goals.unmet.requirement-rejected", { statement: words });
+    case "goals.event_closure.human_decision_required": return uiText.text("goals.unmet.human-decision-required", { statement: words });
+    case "goals.event_closure.requirement_unsupported": return uiText.text("goals.unmet.requirement-unsupported", { statement: words });
+    case "goals.event_closure.blocking_concern": return uiText.text("goals.unmet.blocking-concern", { title: words });
+    case "goals.event_closure.open_dependency": return uiText.text("goals.unmet.open-dependency", { title: words });
+    case "goals.event_closure.human_approval_required": return uiText.text("goals.unmet.human-approval-required");
+    case "goals.event_closure.pending_decision": return uiText.text("goals.unmet.pending-decision", { question: words });
+    case "goals.event_closure.denied_action": return uiText.text("goals.unmet.denied-action");
+    default: return uiText.text("goals.unmet.other");
+  }
 }

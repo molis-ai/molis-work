@@ -1230,6 +1230,19 @@
     "goals.actions.items-create.description": "按给出的名称新建一个目标供主线使用；同一请求编号只创建一条。",
     "goals.actions.items-next.title": "读取目标下一步",
     "goals.actions.items-next.description": "一次读出多条目标各自的下一步（等待你决定的事项或最近进展里的下一步）；已完成或已取消的目标没有下一步，只读。",
-    "goals.project-deletion.data": "项目里的目标、关系、进展与治理记录"
+    "goals.project-deletion.data": "项目里的目标、关系、进展与治理记录",
+    "goals.unmet.missing-agreement": "没有具体结果约定：{parts}",
+    "goals.unmet.blocking-concern": "未解决的 Concern「{title}」阻塞收尾",
+    "goals.unmet.denied-action": "当前有效决定拒绝这次完成",
+    "goals.unmet.human-decision-required": "要求「{statement}」要你在要求栏认可",
+    "goals.unmet.human-approval-required": "项目规定完成要你批准：认可要求不算批准，请在这一轮单独批准完成",
+    "goals.unmet.missing-result": "完成需要本 Goal 的明确结果，空结果只能保存未成立的收尾报告",
+    "goals.unmet.open-dependency": "前置 Goal「{title}」还没完成，不能完成当前 Goal",
+    "goals.unmet.other": "还有未满足的收尾条件",
+    "goals.unmet.part.outcome": "具体结果约定",
+    "goals.unmet.part.requirement": "至少一项有效结果要求",
+    "goals.unmet.pending-decision": "还有针对完成动作的待决定：「{question}」",
+    "goals.unmet.requirement-rejected": "你没有认可要求「{statement}」",
+    "goals.unmet.requirement-unsupported": "要求「{statement}」还没有核验通过，也没有你的认可"
   }
 }

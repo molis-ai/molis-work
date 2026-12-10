@@ -1715,7 +1715,7 @@ test("under the project human-approval rule an accepted requirement conclusion n
     assert.equal(requirementState(data.app, rejected, "rejected-req")?.person, "returned");
     const heldRejected = tryComplete(data.app, rejected, "close-rejected", runtime);
     assert.deepEqual(reasonCodes(heldRejected), [REJECTED, APPROVAL_REQUIRED]);
-    assert.equal(heldRejected.unmet_reasons[0]?.message, "你没有认可要求「结果可以检查」");
+    assert.equal(heldRejected.unmet_reasons[0]?.words, "结果可以检查", "the reason quotes the requirement; its sentence is worded when shown");
     // The worker reporting support again does not undo the person's rejection; only the person accepting it again does.
     reportSupport(data.app, rejected, "rep-rejected-again", "rejected-req");
     assert.deepEqual(reasonCodes(tryComplete(data.app, rejected, "close-rejected-again", runtime)), [REJECTED, APPROVAL_REQUIRED]);

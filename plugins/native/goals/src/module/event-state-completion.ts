@@ -38,13 +38,12 @@ export function completionUnmetReasons(input: {
   if (!input.agreement.has_minimum_result_agreement) {
     reasons.push({
       code: "goals.event_closure.missing_agreement",
-      message: `没有具体结果约定：${input.agreement.missing.join("、")}`,
+      missing: [...input.agreement.missing],
     });
   }
   if (!input.result) {
     reasons.push({
       code: "goals.event_closure.missing_result",
-      message: "完成需要本 Goal 的明确结果，空结果只能保存未成立的收尾报告",
     });
   }
   // Whether each requirement is met is the platform's acceptance (contract-design §10.3): checked by the platform, or accepted by the person.
@@ -53,7 +52,7 @@ export function completionUnmetReasons(input: {
     if (requirement.returned) {
       reasons.push({
         code: "goals.event_closure.requirement_rejected",
-        message: `你没有认可要求「${requirement.statement}」`,
+        words: requirement.statement,
         requirement_id: requirement.requirement_id,
       });
       continue;
@@ -61,28 +60,28 @@ export function completionUnmetReasons(input: {
     if (requirement.human_decision_required) {
       reasons.push({
         code: "goals.event_closure.human_decision_required",
-        message: `要求「${requirement.statement}」要你在要求栏认可`,
+        words: requirement.statement,
         requirement_id: requirement.requirement_id,
       });
       continue;
     }
     reasons.push({
       code: "goals.event_closure.requirement_unsupported",
-      message: `要求「${requirement.statement}」还没有核验通过，也没有你的认可`,
+      words: requirement.statement,
       requirement_id: requirement.requirement_id,
     });
   }
   for (const concern of input.blockingConcerns) {
     reasons.push({
       code: "goals.event_closure.blocking_concern",
-      message: `未解决的 Concern「${concern.title}」阻塞收尾`,
+      words: concern.title,
       concern_id: concern.concern_id,
     });
   }
   for (const dependency of input.context.open_dependencies) {
     reasons.push({
       code: "goals.event_closure.open_dependency",
-      message: `前置 Goal「${dependency.title}」尚未完成，不能完成当前 Goal`,
+      words: dependency.title,
       goal_id: dependency.goal_id,
     });
   }
@@ -92,14 +91,13 @@ export function completionUnmetReasons(input: {
   ) {
     reasons.push({
       code: "goals.event_closure.human_approval_required",
-      message: "项目规定完成要你批准：认可要求不算批准，请在这一轮单独批准完成",
     });
   }
   for (const pending of input.pendingDecisions) {
     if (!pendingBlocksCompletion(pending)) continue;
     reasons.push({
       code: "goals.event_closure.pending_decision",
-      message: `还有针对完成动作的待决定：「${pending.question}」`,
+      words: pending.question,
       request_id: pending.request_id,
     });
   }
@@ -107,7 +105,6 @@ export function completionUnmetReasons(input: {
   if (currentComplete && decisionHasEffect(currentComplete, "deny_action", "complete")) {
     reasons.push({
       code: "goals.event_closure.denied_action",
-      message: "当前有效决定拒绝这次完成",
     });
   }
   return reasons;

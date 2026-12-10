@@ -1,6 +1,6 @@
 import { nullableSchema as nullable, arraySchema as array, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernStatuses, GOAL_CONCERN_CITED_SUBJECT_LIMIT, goalEventDecisionEffectKinds, goalEventDecisionPurposes,
+import { goalAgreementMissingParts, goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernStatuses, GOAL_CONCERN_CITED_SUBJECT_LIMIT, goalEventDecisionEffectKinds, goalEventDecisionPurposes,
   goalEventDecisionRequestStatuses, goalEventFieldFormats, goalEventHeadingCodes, goalEventReopenCauses, goalEventSemanticFamilies,
   goalEventTrustedAuthoritySources, goalEventTypeSourceKinds, goalEventWorkStatuses,
   goalIntentSourceKinds, goalDecisionMethods, goalDecompositionReviewStatuses } from "./goals.js";
@@ -48,7 +48,9 @@ const decisionFields = { decision_id: text, governance_decision_id: text, reques
   accepts_requirements: boolean, effects: array(effect), scope, authorized_change: nullable(change) };
 export const decision = object({ ...decisionFields, commitment, config_version: maybeCount, agreement_version: maybeCount, actor_id: text,
   authority_source: enumeration(goalEventTrustedAuthoritySources), recorded_at: text });
-export const reason = object({ code: text, message: text, requirement_id: text, concern_id: text, goal_id: text, request_id: text }, ["code", "message"]);
+// Why a completion did not take effect: a code, the author words it quotes and what the agreement lacks; worded when shown (plugins-10).
+export const reason = object({ code: text, words: text, missing: array(enumeration(goalAgreementMissingParts)), requirement_id: text, concern_id: text,
+  goal_id: text, request_id: text }, ["code"]);
 const closureFields = { kind: enumeration(goalEventClosureKinds), result: maybeText, reason: text, completion_applied: boolean,
   expected_config_version: count, expected_agreement_version: count, unmet_reasons: array(reason) };
 export const closure = object({ ...closureFields, closure_id: text, event_id: text, recorded: { const: true }, config_version: maybeCount, agreement_version: maybeCount,
@@ -60,7 +62,7 @@ const requirement = object({ requirement_id: text,
   bound_type_ids: strings, created_in_config_version: count, created_at: text });
 const acceptanceSubject = object({ provider_id: text, subject: object({ kind: text, id: text }) });
 
-export const agreement = object({ version: count, outcome: text, has_minimum_result_agreement: boolean, missing: strings, updated_at: maybeText, updated_by: maybeText });
+export const agreement = object({ version: count, outcome: text, has_minimum_result_agreement: boolean, missing: array(enumeration(goalAgreementMissingParts)), updated_at: maybeText, updated_by: maybeText });
 
 export const goalStateSchema = object({ project_id: text, goal_id: text,
   intent: object({ title: text, why: text, business_logic: text, source_kind: enumeration([...goalIntentSourceKinds, null]) }),

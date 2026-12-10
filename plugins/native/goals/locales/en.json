@@ -1302,6 +1302,19 @@
     "goals.actions.items-create.description": "Creates a goal from the given title for use as a mainline item. Retrying the same request won’t create duplicates.",
     "goals.actions.items-next.title": "Read goal next steps",
     "goals.actions.items-next.description": "Reads the next step for multiple goals at once (pending decisions or latest next step); completed and canceled goals have none. Read-only.",
-    "goals.project-deletion.data": "Goals, relations, progress and governance records"
+    "goals.project-deletion.data": "Goals, relations, progress and governance records",
+    "goals.unmet.missing-agreement": "No concrete outcome agreement: {parts}",
+    "goals.unmet.blocking-concern": "The open concern “{title}” blocks the wrap-up",
+    "goals.unmet.denied-action": "The current decision rejects this completion",
+    "goals.unmet.human-decision-required": "The requirement “{statement}” needs your acceptance in the requirements column",
+    "goals.unmet.human-approval-required": "This project requires your approval to complete: accepting requirements is not approval, so approve the completion separately this time",
+    "goals.unmet.missing-result": "Completing needs this Goal’s concrete result; with no result only a wrap-up report that did not take effect is saved",
+    "goals.unmet.open-dependency": "The prerequisite Goal “{title}” is not finished, so this Goal cannot be completed",
+    "goals.unmet.other": "A wrap-up condition is still unmet",
+    "goals.unmet.part.outcome": "a concrete outcome",
+    "goals.unmet.part.requirement": "at least one standing requirement",
+    "goals.unmet.pending-decision": "A decision about completing is still pending: “{question}”",
+    "goals.unmet.requirement-rejected": "You did not accept the requirement “{statement}”",
+    "goals.unmet.requirement-unsupported": "The requirement “{statement}” has not passed a check and has no acceptance from you"
   }
 }

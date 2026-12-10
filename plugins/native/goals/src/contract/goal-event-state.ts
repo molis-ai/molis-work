@@ -230,14 +230,25 @@ export interface GoalEventAgreementView {
   version: number;
   outcome: string;
   has_minimum_result_agreement: boolean;
-  missing: string[];
+  /** What the agreement still lacks, by code; the page names each in the reader's language (plugins-10). */
+  missing: GoalAgreementMissingPart[];
   updated_at: string | null;
   updated_by: string | null;
 }
 
+/** What a result agreement can lack: its outcome, or at least one standing requirement. */
+export const goalAgreementMissingParts = ["outcome", "requirement"] as const;
+export type GoalAgreementMissingPart = (typeof goalAgreementMissingParts)[number];
+
+/**
+ * Why a completion did not take effect, by code (`goals.event_closure.*`). `words` is the one piece of author words the reason quotes (a
+ * requirement's statement, an issue's title, a prerequisite Goal's title, a pending question); `missing` names what the agreement lacks.
+ * The sentence is put around them when shown, in the reader's language (plugins-10).
+ */
 export interface GoalEventUnmetReason {
   code: string;
-  message: string;
+  words?: string;
+  missing?: GoalAgreementMissingPart[];
   requirement_id?: string;
   concern_id?: string;
   goal_id?: string;

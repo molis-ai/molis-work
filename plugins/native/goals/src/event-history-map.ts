@@ -1,7 +1,9 @@
 import type { GoalEventTimelineItem, GoalEventTimelinePage, GoalHistoryLane } from "./contract/goals.js";
 import type { GoalsDecisionEvent } from "./decision-view.js";
 import type { BoardSnapshot } from "./goal-entry-contract.js";
-import { GOALS_RELATION_LABELS } from "./relation-presentation.js";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { goalRelationLabel } from "./relation-presentation.js";
+import { HISTORY_TYPE_KEYS } from "./event-history-body.js";
 import { shownTitle } from "./event-title.js";
 
 const NEW_WORK_JOURNAL_PREFIXES = ["goal.event_config.", "goal.work_event.", "goal.event_state."] as const;
@@ -71,7 +73,7 @@ function workTypeKey(item: GoalEventTimelineItem): string | undefined {
   if (item.kind === "report") return item.type_name ? undefined : "report";
   if (item.kind === "configuration") return "configuration";
   const op = item.system_operation ?? "";
-  return Object.hasOwn(SYSTEM_TYPE_LABELS, op) ? op : "system";
+  return op.includes(".") || !Object.hasOwn(HISTORY_TYPE_KEYS, op) ? "system" : op;
 }
 
 function workLane(item: Pick<GoalEventTimelineItem, "kind" | "semantic_family" | "system_operation">): GoalHistoryLane {
@@ -85,37 +87,20 @@ function workLane(item: Pick<GoalEventTimelineItem, "kind" | "semantic_family" |
   return "other";
 }
 
+/** What sort of record it is, in the reader's language: a report by its type's own name, every other by Goals' words (plugins-10). */
 function workTypeLabel(item: GoalEventTimelineItem): string {
-  if (item.kind === "report") return item.type_name || "工作记录";
-  if (item.kind === "configuration") return "配置";
-  return SYSTEM_TYPE_LABELS[item.system_operation ?? ""] ?? "系统记录";
+  if (item.kind === "report") return item.type_name || uiText.text("goals.history.type.report");
+  if (item.kind === "configuration") return uiText.text("goals.history.type.configuration");
+  const operation = item.system_operation ?? "";
+  return Object.hasOwn(HISTORY_TYPE_KEYS, operation) ? uiText.text(HISTORY_TYPE_KEYS[operation]!) : uiText.text("goals.history.type.system");
 }
 
-const SYSTEM_TYPE_LABELS: Record<string, string> = {
-  progress_summary: "当前进展",
-  observation_note: "补充说明",
-  concern_opened: "问题待处理",
-  concern_resolved: "问题已解决",
-  concern_accepted: "风险已接受",
-  concern_overturned: "问题判断已撤销",
-  decision_requested: "请求决定",
-  user_decision: "用户决定",
-  decision_cited: "引用决定",
-  agreement_set: "约定",
-  closure_submitted: "收尾",
-  completion_reopened: "继续此目标",
-  work_resumed: "显式继续",
-  event_owner_continued: "转交事件记录",
-  input_acknowledged: "处理说明",
-};
+/** A journal record's sort in the reader's language: its type's words, or the general one. */
+function journalTypeLabel(type: string): string {
+  return isJournalTypeKey(type) ? uiText.text(HISTORY_TYPE_KEYS[type]!) : uiText.text("goals.history.type.record");
+}
 
-const JOURNAL_TYPE_LABELS: Record<string, string> = {
-  "goal.created": "建立目标",
-  "goal.updated": "更新目标",
-  "goal.accepted": "确认目标",
-  "relation.added": "增加关系",
-  "relation.deactivated": "停用关系",
-};
+const isJournalTypeKey = (type: string): boolean => type.includes(".") && Object.hasOwn(HISTORY_TYPE_KEYS, type);
 
 export function mapJournalHistoryItems(
   events: readonly GoalsDecisionEvent[],
@@ -130,7 +115,7 @@ export function mapJournalHistoryItems(
     const to = record?.to_goal_id ?? (typeof payload?.to_goal_id === "string" ? payload.to_goal_id : "");
     const type = record?.type ?? (typeof payload?.type === "string" ? payload.type : "");
     const relation = event.type.startsWith("relation.") && from && to ? {
-      type, label: GOALS_RELATION_LABELS[type]?.out ?? "关联",
+      type, label: goalRelationLabel(type, "out") ?? type,
       from_id: from, from_title: snapshot?.goals.find(goal => goal.goal_id === from)?.title ?? from,
       to_id: to, to_title: snapshot?.goals.find(goal => goal.goal_id === to)?.title ?? to,
       removed: event.type === "relation.deactivated",
@@ -142,13 +127,14 @@ export function mapJournalHistoryItems(
       event_id: null,
       journal_seq: event.seq,
       received_at: event.at,
-      title: relation ? `${relation.from_title} → ${relation.label} → ${relation.to_title}` : event.reason?.trim() || JOURNAL_TYPE_LABELS[event.type] || "记录",
-      type_label: JOURNAL_TYPE_LABELS[event.type] ?? "记录",
-      type_key: Object.hasOwn(JOURNAL_TYPE_LABELS, event.type) ? event.type : "record",
+      // A reason is someone's own words; a journal record Goals wrote has none and is named by its type (plugins-10).
+      title: relation ? `${relation.from_title} → ${relation.label} → ${relation.to_title}` : event.reason?.trim() || journalTypeLabel(event.type),
+      type_label: journalTypeLabel(event.type),
+      type_key: isJournalTypeKey(event.type) ? event.type : "record",
       lane: "other" as const,
       actor_id: event.actor_id,
       actor_kind: null,
-      status_label: relation ? relation.removed ? "已解除" : "已建立" : null,
+      status_label: relation ? uiText.text(relation.removed ? "goals.history.status.removed" : "goals.history.status.created") : null,
       status_key: relation ? (relation.removed ? "removed" : "created") : null,
       ...(relation ? { relation } : {}),
     }];
@@ -206,8 +192,6 @@ export function compareHistoryItems(left: GoalHistoryIndexItem, right: GoalHisto
   if (right.journal_seq !== left.journal_seq) return right.journal_seq - left.journal_seq;
   return right.item_id.localeCompare(left.item_id);
 }
-
-export { SYSTEM_TYPE_LABELS, JOURNAL_TYPE_LABELS };
 
 export function mixedPageIsStable(
   pageLast: GoalHistoryIndexItem | undefined,

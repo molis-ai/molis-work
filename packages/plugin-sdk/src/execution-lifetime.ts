@@ -7,8 +7,13 @@
 export interface ExecutionLifetimeOptions {
   signal?: AbortSignal;
   timeout?: { milliseconds: number; reason: Error };
-  /** Synchronous ownership/lease check. Throw to stop the current execution. */
+  /** Synchronous ownership/lease check on a fixed interval, for a caller with no change event to follow. Throw to stop the current execution. */
   monitor?: { intervalMs: number; check(): void };
+  /**
+   * Synchronous ownership/authority check run whenever `subscribe` reports a change (a revocation, a stop, a disable): event-driven,
+   * no timer. Throw to stop the current execution. `subscribe` returns its own unsubscribe, called when the lifetime ends.
+   */
+  watch?: { check(): void; subscribe(changed: () => void): () => void };
 }
 
 export interface ExecutionLifetime {
@@ -31,10 +36,12 @@ export function createExecutionLifetime(options: ExecutionLifetimeOptions = {}):
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let monitor: ReturnType<typeof setInterval> | undefined;
+  let unwatch: (() => void) | undefined;
   const forwardAbort = () => controller.abort(options.signal!.reason);
   const cleanup = () => {
     clearTimeout(timeout);
     clearInterval(monitor);
+    const stop = unwatch; unwatch = undefined; stop?.();
     options.signal?.removeEventListener("abort", forwardAbort);
   };
   controller.signal.addEventListener("abort", cleanup, { once: true });
@@ -52,6 +59,17 @@ export function createExecutionLifetime(options: ExecutionLifetimeOptions = {}):
         catch (error) { controller.abort(error); }
       }, timerDelay(options.monitor.intervalMs));
       monitor?.unref?.();
+    }
+    if (options.watch) {
+      const watch = options.watch;
+      const changed = () => {
+        if (controller.signal.aborted) return;
+        try { watch.check(); }
+        catch (error) { controller.abort(error); }
+      };
+      const stop = watch.subscribe(changed);
+      // A change reported while subscribing may already have ended the lifetime.
+      if (controller.signal.aborted) stop(); else unwatch = stop;
     }
   }
   return {

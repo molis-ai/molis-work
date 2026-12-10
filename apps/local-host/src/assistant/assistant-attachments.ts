@@ -273,8 +273,8 @@ export class AssistantMaterialAccess {
     const read = found.file_attachment ? await this.attachments?.read(found.file_attachment, { as: "text" }) : undefined;
     const text = read ? read.text ?? "" : typeof found.text === "string" ? found.text
       : isExternalSessionMaterial(found) ? "（外部会话内容仅在发送当轮提供给模型，不在助理记录中留存原文）" : undefined;
-    // A page brought from the browser says where it came from on its first line.
-    const url = text?.match(/^来源：\s*(https?:\/\/\S+)/u)?.[1];
+    // Where a web page came from is the material's own field, stored when it was brought; its text is never read back for it.
+    const url = found.url;
     if (read && text !== undefined) {
       const partMatch = /#part-(\d+)$/u.exec(found.material_id);
       const chunks = splitAttachmentChunks(text, options.chunkSize);

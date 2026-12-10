@@ -11,6 +11,13 @@ export interface PluginActiveInstance {
   install_id: string;
   /** False once the Host revoked or stopped this instance mid-flight. */
   active(): boolean;
+  /**
+   * Tell `stopped` once, when this instance is no longer active: the plugin was disabled, revoked, stopped, quarantined, failed, or
+   * replaced by an upgrade, a reinstall or a rollback. Event-driven (the Supervisor's changes and the activation's end), no timer. It only
+   * ends the caller's wait in time: what the call may still write is refused where it writes. The returned function ends the watch;
+   * calling it again does nothing.
+   */
+  watch(stopped: () => void): () => void;
   contribution: PluginAppContribution;
   /** The exact redeemed definition and activation, available only while this offer is current. */
   source?(): PluginContributionSource | undefined;

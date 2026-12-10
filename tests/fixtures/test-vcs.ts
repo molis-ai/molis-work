@@ -31,6 +31,7 @@ export interface TestVcsOptions {
 
 /** One execution's binding (`VcsReviewBinding`): the review's folder, the paths it may write and its card. */
 export interface TestReview {
+  remove_derived?: { name: string; discard_changes: boolean };
   workspace_id?: string;
   document?: PluginReviewDocument;
   paths?: readonly string[];
@@ -54,7 +55,7 @@ export interface TestVcs extends PluginVcsClient {
 export function testWorktreePort(directory: string, options: { install_key?: string } = {}) {
   const vcs = testVcs({ folders: { out: directory }, ...options }), port = createGitWorktreePort(vcs, "out");
   return { ...port, vcs, create: (slot: string, base?: string, writer: PluginVcsWriteClient = vcs.writer({ workspace_id: "out" })) => port.create(writer, slot, base),
-    remove: (tree: WriterWorktree, writer: PluginVcsWriteClient = vcs.writer({ workspace_id: "out" })) => port.remove(writer, tree) };
+    remove: (tree: WriterWorktree, writer: PluginVcsWriteClient = vcs.writer({ workspace_id: "out", remove_derived: { name: tree.worktree_id, discard_changes: false } }), force = false) => port.remove(writer, tree, force) };
 }
 
 /**
@@ -153,7 +154,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
     writer(review = {}, writerOptions = {}) {
       const writing = createVcsWriteClient({ install, signal: writerOptions.signal ?? new AbortController().signal, beforeEffect: async () => {}, calling,
         ...(writerOptions.check ? { check: writerOptions.check } : {}),
-        review: { workspace_id: review.workspace_id ?? firstFolder(), paths: [...(review.paths ?? [])], document: review.document ?? operationCard } });
+        review: { remove_derived: review.remove_derived, workspace_id: review.workspace_id ?? firstFolder(), paths: [...(review.paths ?? [])], document: review.document ?? operationCard } });
       return { ...writing, available, run: input => { runs.push(input); return writing.run(input); } };
     },
   };

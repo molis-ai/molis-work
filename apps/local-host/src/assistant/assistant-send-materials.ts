@@ -52,7 +52,8 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
   return value.map((raw, index) => {
     const item = raw as AssistantMaterial;
     if (!item || typeof item !== "object" || !["selection", "object", "text", "file", "image", "capability", "method"].includes(item.kind)
-      || typeof item.title !== "string" || typeof item.explicit !== "boolean" || item.text !== undefined && typeof item.text !== "string") {
+      || typeof item.title !== "string" || typeof item.explicit !== "boolean" || item.text !== undefined && typeof item.text !== "string"
+      || item.url !== undefined && !isWebAddress(item.url)) {
       throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
     }
     // A capability picked with “/”: its exact identity; the words the model reads are the Host's, not the page's.
@@ -103,8 +104,14 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
     return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: item.kind, title: item.title, explicit: item.explicit,
       ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: String(item.source.plugin_id) } : {}), ...(item.source.title ? { title: String(item.source.title) } : {}) } } : {}),
       ...(item.object ? { object: { kind: String(item.object.kind).slice(0, 80), id: cutHead(String(item.object.id), 200), ...(item.object.version !== undefined ? { version: item.object.version } : {}), ...(item.object.title ? { title: String(item.object.title) } : {}) } } : {}),
-      ...(item.text !== undefined ? { text: item.text } : {}), ...(item.draft ? { draft: true } : {}) };
+      ...(item.text !== undefined ? { text: item.text } : {}), ...(item.url !== undefined ? { url: item.url } : {}), ...(item.draft ? { draft: true } : {}) };
   });
+}
+
+/** A web page's address as a material carries it: an http or https URL, nothing else (it is offered to the person to open again). */
+function isWebAddress(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }
 }
 
 /** Each image is one the Assistant attached and the platform still keeps; another caller's, or one removed, is refused by name. */

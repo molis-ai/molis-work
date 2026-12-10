@@ -56,6 +56,28 @@ test("execution lifetime does not start monitoring for an already aborted caller
   assert.throws(() => completed.assertActive(), { name: "AbortError" });
 });
 
+test("execution lifetime's watch re-checks on each reported change, with no timer, and lets go of its subscription when it ends", () => {
+  const listeners = new Set<() => void>(), revoked = new Error("grant revoked");
+  let allowed = true, checks = 0;
+  const subscribe = (changed: () => void) => { listeners.add(changed); return () => { listeners.delete(changed); }; };
+  const execution = createExecutionLifetime({ watch: { check: () => { checks++; if (!allowed) throw revoked; }, subscribe } });
+  assert.equal(listeners.size, 1);
+  for (const changed of [...listeners]) changed();
+  execution.assertActive();
+  allowed = false;
+  for (const changed of [...listeners]) changed();
+  assert.throws(() => execution.assertActive(), error => error === revoked);
+  assert.equal(checks, 2);
+  assert.equal(listeners.size, 0, "a stopped lifetime no longer listens");
+  const finished = createExecutionLifetime({ watch: { check: () => { checks++; }, subscribe } });
+  finished.dispose();
+  assert.equal(listeners.size, 0, "a finished lifetime no longer listens");
+  const stop = new AbortController(); stop.abort(new Error("already stopped"));
+  createExecutionLifetime({ signal: stop.signal, watch: { check: () => { checks++; }, subscribe } });
+  assert.equal(listeners.size, 0, "an already stopped caller is never subscribed");
+  assert.equal(checks, 2);
+});
+
 test("cancellable waiting observes late rejections and removes listeners for an already stopped owner", async () => {
   const stop = new AbortController(), reason = new Error("cancelled");
   const execution = createExecutionLifetime({ signal: stop.signal });

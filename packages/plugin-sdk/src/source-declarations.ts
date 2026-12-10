@@ -68,6 +68,8 @@ export function composerSourceDeclarationProblems(key: string, action: Record<st
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   if (!shaped || operation !== "query" || action.kind !== "query" || action.effect !== "read" || !["home", "project"].includes(String(action.scope)) || !openToUser
     || action.input_type !== COMPOSER_PICK_INPUT_TYPE || action.output_type !== COMPOSER_PICK_OUTPUT_TYPE
+    // Exact, not read for meaning (S-composer-source-call ①): a source schema one character away from the platform's (a draft field,
+    // a longer query, more items) would let a source receive or return more than the composer hands over, so it is refused.
     || canonical(action.input_schema) !== canonical(COMPOSER_PICK_INPUT_SCHEMA) || canonical(action.output_schema) !== canonical(COMPOSER_PICK_OUTPUT_SCHEMA)) {
     return [`能力 ${key} 没有兑现输入框来源协议 v1：需要平台给的输入输出、对本机用户开放的只读查询，动作自己的对象种类，以及名称和所在的层（ai、plain）`];
   }

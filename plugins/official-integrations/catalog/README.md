@@ -19,7 +19,7 @@ HTTP 200 的业务失败只映射封闭错误类型与固定恢复说明；远�
 
 ## 三个服务
 
-文案：本包自己的话在 `locales/`（`src/fallback-text.ts` 的 `CATALOG_TEXT` 声明）；每个服务与目录里的连接器各自在 `providers/<id>/locales/`，由各自 Manifest 的 `ui.locales.text_prefix` 声明。
+文案：本包自己的话在 `locales/`（`src/fallback-text.ts` 的 `CATALOG_TEXT` 声明）；每个服务与目录里的连接器各自在 `providers/<id>/locales/`，由各自 Manifest 的 `ui.locales.text_prefix` 声明。服务在运行时说的话（Gmail 最近邮件、读邮件范围名称，RSS 分类名称与各源说明）经 `src/provider-words.ts` 按读者语言取出：有页面语言时取已装好的文字，否则读该服务 Manifest 声明的各语言文件；打包进宿主驱动与扩展运行时时，构建脚本只把 `providers/*/locales/*.json` 作为数据嵌入 `provider-locale.js`，运行时不读文件。
 
 - **GitHub**（[src/services/github](src/services/github/index.ts)）：设备授权由平台的通用 OAuth 流程做，声明在 Manifest。通知按官方 API 的 next 页逐页读取，每次最多 20 页；只读取页号并重建固定 `https://api.github.com/notifications` 请求，不带凭据跟随任意 Link 或重定向。整批读完才提交 Last-Modified、更新时间与下一轮时间；次页失败、限流或仍有第 21 页都返回失败并保留旧游标。条件请求只用于第一页，304 不重复建条目。
 - **Gmail**（[src/services/gmail](src/services/gmail/index.ts)）：授权方式（授权与令牌地址、scope、身份请求）写成 Manifest 数据，授权、回调与令牌刷新由平台的通用 OAuth 流程做；本服务不拿密钥库，看不到授权码、verifier、client secret 和 refresh token（RAC-2482）。读邮件的范围预设在 `scope.ts`，纯来源展示把 `GMAIL_SCOPE_PRESETS` 投影成 `scope_options`。首次接入只取最新 25 封快照；增量每批最多 25 封详情、20 页历史，游标（`history-cursor.ts`，包内私有）只越过本批已成功处理的完整记录，不把短期 page token 写进游标；读取失败保留旧进度。游标失效与授权过期是不同恢复路径。
@@ -35,6 +35,7 @@ HTTP 200 的业务失败只映射封闭错误类型与固定恢复说明；远�
 | [src/services/](src/services/) | RSS、GitHub、Gmail 三个服务：Manifest、Provider、账户展示、连接引导 |
 | [src/rss-transport.ts](src/rss-transport.ts) | Host 的公开订阅拉取用的 RSS 读取适配 |
 | [src/provider-locale.ts](src/provider-locale.ts) | 服务文案的读取 |
+| [src/provider-words.ts](src/provider-words.ts) | 服务文案按读者语言取词 |
 | [src/catalog.ts](src/catalog.ts) | 各家官方 API 目录 |
 | [src/provider.ts](src/provider.ts) | health / poll |
 | [src/http.ts](src/http.ts) | 请求与失败分类 |

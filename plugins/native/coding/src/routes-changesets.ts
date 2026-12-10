@@ -16,7 +16,7 @@ import { text } from "./run-inputs.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingFailure } from "./words.js";
+import { codingFailure, codingText } from "./words.js";
 import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./git-actions.js";
 
 /** The integrations Coding asked Git for, as Git records them now; none without Git (a round then wrote in the main workspace alone). */
@@ -48,7 +48,7 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
     } catch { return { call_id: command.call_id, output: null }; }
   }));
   // The round number keeps two fixed reports of one session apart wherever they are listed.
-  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${record.title} · 第 ${snapshot.runs.indexOf(ref) + 1} 轮`, run, commands, steps: codingReportSteps(context, record.session_id, run), ...runGoalContext(context, run) });
+  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${record.title} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, steps: codingReportSteps(context, record.session_id, run), ...runGoalContext(context, run) });
   if (!save) return { report, reference: null, saved_at: null };
   // No asynchronous gap between recheck and publish: concurrent clicks share
   // the existing fixed version, even if their evidence reads finished later.
@@ -174,7 +174,7 @@ const ROUTES: RouteMaker[] = [
       if (!rounds.length) throw codingFailure("coding.server.no-saved-edits");
       const plan = execution.sessions.plan(projectId, record.session_id);
       const selection = typeof body.provider_id === "string" && typeof body.model_id === "string" ? { provider_id: body.provider_id, model_id: body.model_id } : undefined;
-      const draft = await codingDraft(a.context, { purpose: "起草 git 提交说明", prompt: CODING_COMMIT_DRAFT.prompt_id,
+      const draft = await codingDraft(a.context, { purpose: "Draft a git commit message", prompt: CODING_COMMIT_DRAFT.prompt_id,
         material: commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds }), ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
       return { message: commitMessageFrom(draft.text), usage: draft.usage, rounds: rounds.map(round => round.number) };
     });

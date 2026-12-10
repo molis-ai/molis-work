@@ -92,7 +92,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (!ops.moveToMain(state, tabId)) return;
     column = "main"; sidePane?.restore(); apply(); persist(); focusActiveTab();
   };
-  const openSettingsPage = (plugin) => document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin } }));
+  const openSettingsPage = (plugin, scope = "global") => document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin, scope } }));
   const openPlugin = (plugin, view, panel, file) => {
     if (embedded) { notifyParent("workbench-pane-open", { plugin, ...(typeof view === "string" ? { view, panel, viewIntent: "open" } : {}) }); return; }
     if (openInSide(plugin)) return;
@@ -148,9 +148,12 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     const pane = ops.focused(state);
     const current = () => !state.exclusive && ops.focused(state) === pane && pane.viewPlugin === plugin && !pane.activeTabId;
     let done = false;
+    // Withdraws the ask from the plugin's page as well: a quiet reopen still waiting there must not undo the person's choice.
+    const asking = new AbortController();
     const finish = () => {
       done = true;
       if (cancelRecordJump === finish) cancelRecordJump = null;
+      asking.abort();
     };
     cancelRecordJump = finish;
     const reply = (shown) => {
@@ -162,7 +165,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       else if (stillCurrent) showToast?.(globalThis.t.text("workbench.tab-workspace-plugins.could-not-open-item-try-again-select-list"), true);
     };
     const request = { id: itemId, reason: quiet ? "restore" : "link" };
-    if (!document.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: plugin, request, reply } }))) return;
+    if (!document.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: plugin, request, reply, signal: asking.signal } }))) return;
     finish();
     paneSurface(pane, plugin)?.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
   };
@@ -290,6 +293,14 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (!result || !pane || state.exclusive || pane !== ops.focused(state) || home && ops.shownPlugin(pane) !== "home") return false;
     if (embedded) return false;
     if (home && result.kind === "settings" && result.section === "plugins") { openSettingsPage(result.section); return true; }
+    if (home && result.kind === "work_event") {
+      const target = result.target;
+      if (!target || typeof target.id !== "string") return false;
+      if (target.surface === "settings") { openSettingsPage(target.id); return true; }
+      if (target.surface === "project-settings") { openSettingsPage(target.id, "project"); return true; }
+      if (target.surface === "assistant") { openItem(target.surface, target.id, target.title); return true; }
+      return false;
+    }
     if (result.kind !== "stage" || !result.selection || !result.installation || typeof result.shell_key !== "string"
       || typeof result.owner_plugin_id !== "string") return false;
     const plugin = result.shell_key, mount = findTopLevelSurface(plugin), selection = result.selection;

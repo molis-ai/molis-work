@@ -23,7 +23,6 @@ export const materialSourceErrors = defineErrorCodes("material.source", {
   redirect_limit: "invalid",
   redirect_mismatch: "invalid",
   restricted: "invalid",
-  timeout: "invalid",
   too_large: "too_large",
   unavailable: "invalid",
   unsupported: "invalid",

@@ -7,6 +7,7 @@ import type { AddFeedAccountSourceInput, FeedSourcePorts, RegisterFeedSourceInpu
 import { normalizeRegistration } from "./source-request.js";
 import { stableId, sha256, sameHttpsUrl } from "./source-input.js";
 import { PublicSourceSync } from "./source-sync.js";
+import { journalReason } from "./journal-reason.js";
 export class FeedSourceService {
   readonly feed: FeedApplication;
   private readonly publicSync: PublicSourceSync;
@@ -71,7 +72,7 @@ export class FeedSourceService {
       imported_at: now,
       updated_at: now,
     });
-    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", "已注册 Feed 来源；尚未联网读取");
+    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason("feed.journal.source-registered"));
     return { source, registered: true };
   }
 
@@ -100,7 +101,7 @@ export class FeedSourceService {
       name, description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work", config: {}, schedule: { mode: "manual" },
       cursor: {}, credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
     });
-    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", "已添加账号来源；选好账号后才能拉取");
+    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason("feed.journal.account-source-registered"));
     return { source, registered: true };
   }
 
@@ -111,7 +112,7 @@ export class FeedSourceService {
       this.projectId,
       sourceId,
       enabled ? "feed_source.resumed" : "feed_source.paused",
-      enabled ? "已恢复 Feed 来源" : "已暂停 Feed 来源",
+      journalReason(enabled ? "feed.journal.source-resumed" : "feed.journal.source-paused"),
     );
     return source;
   }
@@ -169,7 +170,7 @@ export class FeedSourceService {
       ...(input.feed_url == null ? {} : { status: source.enabled ? "active" : "paused", last_error_code: null }),
       updated_at: now,
     });
-    this.ports.appendEvent(this.projectId, updated.source_id, "feed_source.configuration_updated", "来源配置已更新");
+    this.ports.appendEvent(this.projectId, updated.source_id, "feed_source.configuration_updated", journalReason("feed.journal.configuration-updated"));
     return updated;
   }
 
@@ -200,7 +201,7 @@ export class FeedSourceService {
       schedule,
       updated_at: now.toISOString(),
     });
-    this.ports.appendEvent(this.projectId, sourceId, "feed_source.schedule_updated", "来源拉取计划已更新", {
+    this.ports.appendEvent(this.projectId, sourceId, "feed_source.schedule_updated", journalReason("feed.journal.schedule-updated"), {
       mode: schedule.mode,
       ...(schedule.mode === "interval" ? {
         enabled: schedule.enabled,
@@ -251,7 +252,7 @@ export class FeedSourceService {
       last_error_code: null,
       updated_at: now,
     });
-    this.ports.appendEvent(this.projectId, sourceId, "feed_source.disconnected", "来源已断开并停止拉取");
+    this.ports.appendEvent(this.projectId, sourceId, "feed_source.disconnected", journalReason("feed.journal.disconnected"));
     return disconnected;
   }
 
@@ -271,7 +272,7 @@ export class FeedSourceService {
     const fresh = (deleted as { history_decision?: unknown } | undefined)?.history_decision === "delete_local_history";
     const source = this.feed.sources.upsert({ ...stored, config, status: "active", enabled: true, updated_at: this.now().toISOString(),
       ...(fresh ? { cursor: {}, last_sync_at: null, last_outcome: null } : {}) });
-    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", fresh ? "已重新添加删除过的来源，从头拉取" : "已重新添加删除过的来源，保留的历史接着用");
+    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason(fresh ? "feed.journal.re-added-fresh" : "feed.journal.re-added-kept"));
     return { source, registered: true };
   }
 

@@ -132,7 +132,8 @@ export function makeEntry(input: {
   truncated?: boolean;
   step?: ExternalSessionEntry["step"];
 }): ExternalSessionEntry {
-  // What the person said is theirs and is read whole (decision 91); the tool's and model's text keeps the per-entry byte bound.
+  // What the person said is theirs and kept whole (decision 91): the person reads it whole, anyone else in parts (`pageItems`).
+  // The tool's and model's text keeps the per-entry byte bound.
   const cut = input.role === "you" ? { text: input.text, truncated: false } : truncateEntryText(input.text);
   return {
     position: input.position,
@@ -165,6 +166,64 @@ export interface ParsedTranscriptResult {
   entry_source_bytes?: number[];
 }
 
+/**
+ * Splits `text` into consecutive parts of at most `maxBytes` UTF-8 bytes each, on code-point boundaries. Nothing is left out: the parts
+ * joined are `text` exactly, so this splits a long entry for reading in turns and never shortens it.
+ */
+export function splitByBytes(text: string, maxBytes: number): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let bytes = 0;
+  for (let index = 0; index < text.length;) {
+    const code = text.codePointAt(index)!;
+    // A lone surrogate is written as U+FFFD, three bytes, as `Buffer.byteLength` counts it.
+    const size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    if (index > start && bytes + size > maxBytes) {
+      parts.push(text.slice(start, index));
+      start = index;
+      bytes = 0;
+    }
+    bytes += size;
+    index += code > 0xffff ? 2 : 1;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/** One entry as a page holds it: `source` is its whole entry's index, `start` where its text begins in that entry's text. */
+interface PageItem {
+  entry: ExternalSessionEntry;
+  source: number;
+  start: number;
+}
+
+/**
+ * The person reads every entry whole. Anyone else reads an entry over `EXTERNAL_SESSION_ENTRY_MAX_BYTES` in parts, each its own
+ * position and marked with `part`, so no single block they are handed is over that bound and the page cursors read on through it
+ * (S-sessions-untrusted-text, the person's ruling of 2026-12-10).
+ */
+function pageItems(entries: readonly ExternalSessionEntry[], whole: boolean): PageItem[] {
+  if (whole) return entries.map((entry, source) => ({ entry, source, start: 0 }));
+  const items: PageItem[] = [];
+  entries.forEach((entry, source) => {
+    if (Buffer.byteLength(entry.text, "utf8") <= EXTERNAL_SESSION_ENTRY_MAX_BYTES) {
+      items.push({ entry, source, start: 0 });
+      return;
+    }
+    const parts = splitByBytes(entry.text, EXTERNAL_SESSION_ENTRY_MAX_BYTES);
+    let start = 0;
+    parts.forEach((text, index) => {
+      items.push({
+        entry: { ...entry, position: `${entry.position}#${index}`, text, part: { of: entry.position, index, count: parts.length } },
+        source,
+        start,
+      });
+      start += text.length;
+    });
+  });
+  return items;
+}
+
 export function paginateAndSearchTranscript(
   parsed: ParsedTranscriptResult,
   input: AdapterHistoryInput,
@@ -174,11 +233,13 @@ export function paginateAndSearchTranscript(
   if (input.opening && parsed.source_byte_limit_reached && baseEntries.length < limit) {
     throw sessionsErrors.material_too_large("会话超过了来源读取缓冲区，未能读取完整开场");
   }
-  // Never mutate `parsed.entries` in place: `withFileTranscriptCache` caches unredacted entries for person reads.
-  const allEntries = input.redact
+  const forOthers = input.reader === "other";
+  // Never mutate `parsed.entries` in place: `withFileTranscriptCache` caches unredacted entries for person reads. Secrets are redacted
+  // on the whole entry before it is split, so none straddles two parts.
+  const wholeEntries = forOthers
     ? baseEntries.map(entry => ({ ...entry, text: redactSecrets(entry.text) }))
     : baseEntries;
-  if (allEntries.length === 0) {
+  if (wholeEntries.length === 0) {
     if (parsed.partial_stop) {
       if (parsed.partial_stop.code === "sessions.version_unreadable") {
         throw sessionsErrors.version_unreadable("当前版本的会话记录格式无法解析");
@@ -188,13 +249,29 @@ export function paginateAndSearchTranscript(
     throw sessionsErrors.read_failed("外部会话暂无可读记录");
   }
 
+  const items = pageItems(wholeEntries, !forOthers);
+  const allEntries = items.map(item => item.entry);
   const indexByPosition = new Map<string, number>();
   allEntries.forEach((item, idx) => indexByPosition.set(item.position, idx));
+  /** Each whole entry's first and last item; a split entry's own position still names it, as `stopped.at` and a search hit do. */
+  const itemsOf = wholeEntries.map(() => ({ first: -1, last: -1 }));
+  items.forEach((item, idx) => {
+    const span = itemsOf[item.source]!;
+    if (span.first < 0) span.first = idx;
+    span.last = idx;
+  });
+  const splitByPosition = new Map<string, { first: number; last: number }>();
+  wholeEntries.forEach((entry, source) => {
+    const span = itemsOf[source]!;
+    if (span.first !== span.last) splitByPosition.set(entry.position, span);
+  });
 
-  const resolveIndex = (pos: string): number => {
+  const resolveIndex = (pos: string, edge: "first" | "last" = "first"): number => {
     const idx = indexByPosition.get(pos);
-    if (idx === undefined) throw sessionsErrors.cursor_invalid("会话位置无效或已不在记录中");
-    return idx;
+    if (idx !== undefined) return idx;
+    const span = splitByPosition.get(pos);
+    if (span) return span[edge];
+    throw sessionsErrors.cursor_invalid("会话位置无效或已不在记录中");
   };
 
   let startIndex = 0;
@@ -216,7 +293,7 @@ export function paginateAndSearchTranscript(
     startIndex = idx + 1;
     endIndexExclusive = allEntries.length;
   } else if ("before" in input.from) {
-    const target = resolveIndex(input.from.before);
+    const target = resolveIndex(input.from.before, "first");
     endIndexExclusive = target;
     let bytes = 0;
     let count = 0;
@@ -230,7 +307,7 @@ export function paginateAndSearchTranscript(
     }
     startIndex = Math.max(0, idx + 1);
   } else if ("after" in input.from) {
-    const target = resolveIndex(input.from.after);
+    const target = resolveIndex(input.from.after, "last");
     startIndex = target + 1;
     let bytes = 0;
     let count = 0;
@@ -244,7 +321,7 @@ export function paginateAndSearchTranscript(
     }
     endIndexExclusive = idx;
   } else if ("around" in input.from) {
-    const center = resolveIndex(input.from.around);
+    const center = resolveIndex(input.from.around, "first");
     const halfBefore = Math.floor((limit - 1) / 2);
     startIndex = Math.max(0, center - halfBefore);
     endIndexExclusive = Math.min(allEntries.length, startIndex + limit);
@@ -275,25 +352,46 @@ export function paginateAndSearchTranscript(
   let search: { scanned_all: boolean; next_cursor: string | null } | null = null;
 
   if (input.query !== undefined) {
+    // The search reads whole entries, so a hit across two parts is still found; each hit is then given in the parts it falls in.
     let scanStart = 0;
+    let readUpTo = 0;
     if (input.from && "after" in input.from) {
-      scanStart = resolveIndex(input.from.after) + 1;
+      const afterIdx = resolveIndex(input.from.after, "last");
+      const after = items[afterIdx]!;
+      const next = items[afterIdx + 1];
+      if (next && next.source === after.source) {
+        scanStart = after.source;
+        readUpTo = next.start;
+      } else {
+        scanStart = after.source + 1;
+      }
     }
     let scannedBytes = 0;
     let scannedAll = true;
     let nextSearchCursor: string | null = null;
-    for (let i = scanStart; i < allEntries.length; i++) {
-      const item = allEntries[i]!;
+    for (let i = scanStart; i < wholeEntries.length; i++) {
+      const item = wholeEntries[i]!;
       const rawBytes = parsed.entry_source_bytes?.[i] ?? Buffer.byteLength(item.text, "utf8");
       if (i > scanStart && scannedBytes + rawBytes > EXTERNAL_SESSION_SCAN_MAX_BYTES) {
         scannedAll = false;
-        nextSearchCursor = allEntries[i - 1]!.position;
+        nextSearchCursor = allEntries[itemsOf[i - 1]!.last]!.position;
         break;
       }
       scannedBytes += rawBytes;
-      const found = literalRanges(item.text, input.query);
-      if (found.length > 0) {
+      const found = literalRanges(item.text, input.query).filter(([from]) => i !== scanStart || from >= readUpTo);
+      if (found.length === 0) continue;
+      const span = itemsOf[i]!;
+      if (span.first === span.last) {
         matches.push({ position: item.position, ranges: found });
+        continue;
+      }
+      for (let idx = span.first; idx <= span.last; idx++) {
+        const part = items[idx]!;
+        const end = part.start + part.entry.text.length;
+        const ranges = found
+          .filter(([from, to]) => from < end && to > part.start)
+          .map(([from, to]): [number, number] => [Math.max(from, part.start) - part.start, Math.min(to, end) - part.start]);
+        if (ranges.length > 0) matches.push({ position: part.entry.position, ranges });
       }
     }
     search = { scanned_all: scannedAll, next_cursor: nextSearchCursor };

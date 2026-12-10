@@ -17,6 +17,8 @@ export interface WorkEventWindow { from: string; to: string; now: string }
 export interface OpenTarget { kind: "item" | "group" | "surface"; surface: string; id: string | null; title: string; label: string }
 export interface WorkEvent {
   event_id: string; subject: ActionSubject;
+  /** Source-owned event type, matched exactly against its Manifest action's `recent_event_kinds`. */
+  event_kind?: string;
   /** The name on the line, as the registrant gives it this time. Readers do not keep it as a fact. */
   title: string;
   /** The state word or one phrase beside the name ("due today"). */
@@ -49,16 +51,17 @@ export const OPEN_TARGET_SCHEMA = { type: "object", properties: { kind: { enum: 
   id: { type: ["string", "null"], minLength: 1 }, title: id, label: id }, required: ["kind", "surface", "id", "title", "label"],
   anyOf: [{ properties: { kind: { const: "surface" }, id: { type: "null" } } }, { properties: { kind: { enum: ["item", "group"] }, id } }] } as const;
 const WORK_EVENT_STATES: readonly StateRingState[] = STATE_RING_FAMILIES.flatMap(family => [...family.states]);
-export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: id, subject: ACTION_SUBJECT_SCHEMA, occurred_at: instant, scheduled_at: instant, state: { enum: WORK_EVENT_STATES },
+export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: id, event_kind: id, subject: ACTION_SUBJECT_SCHEMA, occurred_at: instant, scheduled_at: instant, state: { enum: WORK_EVENT_STATES },
   placement: { enum: ["occurred", "active", "today"] }, category: { enum: ["personal", "organization"] }, title: id, summary: text, content: text,
   facts: { type: "array", items: { type: "array", items: text, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
   required: ["event_id", "subject", "occurred_at", "placement", "category", "title", "summary", "content", "facts", "needs_attention", "open"] };
 export const WORK_EVENT_SOURCE_SCHEMA = { type: "object", properties: { surface: token, title: id, icon: token }, required: ["surface", "title", "icon"] };
 export const WORK_EVENT_COLLECTION_SCHEMA = { type: "object", properties: { revision: { type: "string" }, source: WORK_EVENT_SOURCE_SCHEMA, events: { type: "array", items: WORK_EVENT_SCHEMA } }, required: ["source", "events"] };
-export function defineWorkEventsAction(capabilityId: string, kinds: string[], title: string, permissions: string[]): ActionDefinition<WorkEventWindow, WorkEventCollection> {
+export function defineWorkEventsAction(capabilityId: string, kinds: string[], title: string, permissions: string[], recentEventKinds?: readonly string[]): ActionDefinition<WorkEventWindow, WorkEventCollection> {
   return { capability_id: capabilityId, operation: "query", action: { title, description: "从原数据提供当前窗口里值得人看到的事件及每件的打开位置，供事项线、首页与简报读取；不会执行事件上的动作。", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
     audiences: ["user", "agent", "workflow", "mcp", "plugin"], permissions, subject_kinds: kinds,
+    ...(recentEventKinds ? { recent_event_kinds: recentEventKinds } : {}),
     input_type: WORK_EVENTS_INPUT_TYPE, output_type: WORK_EVENTS_OUTPUT_TYPE, input_schema: inputSchemaFor<WorkEventWindow>()(WORK_EVENT_WINDOW_SCHEMA), output_schema: WORK_EVENT_COLLECTION_SCHEMA } };
 }
 /** Providers filter ordinary events by instant; active/today placement can retain unresolved older items. */

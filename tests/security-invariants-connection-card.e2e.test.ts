@@ -11,7 +11,9 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
+import { holdImageCardStill, httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-work-app-workbench";
 import { BODY_LEAST, pressWhileSettling, STEADY_MS } from "./fixtures/steady-press.js";
 
 const CARD = "[data-connection-need-area]", WIDE = 344, LINE = 48;
@@ -514,6 +516,76 @@ test("ASC-71 at the Desktop's smallest window (460×560) the connection card is 
   assert.equal(origin.inside, true, `scrolled to the end, it still shows whole (${origin.sizes})`);
   assert.match(origin.text, /https:\/\/images\.fixture\.example:\d+/u, "it names where the key goes: " + origin.text);
   await pickImageAccountOnCard(card.browser, card.images, card.account);
+});
+
+// BL-connection-card-key-origin-fixed-head: the key and other-account steps carry the account step's line in the fixed header too. A taller
+// header raises the card's floor (`framed-area.ts`), so each step is measured at this window's card, and the image key step, reached as a
+// person reaches it, is scrolled to the bottom with that line still whole and its buttons still pressed.
+test("ASC-71 at the smallest window every step that hands over a key or an account still fits with where it goes in the fixed header, and the key step scrolled to its end shows that line whole with its buttons working", { timeout: 120_000 }, async t => {
+  const card = await smallestWindowCard(t);
+  if (!card) return;
+  const { browser, images } = card;
+  const AREA = "[data-connection-need-area]";
+  const place = await card.settled();
+  const width = await browser.evaluate<number>(`document.querySelector(${JSON.stringify(AREA)}).getBoundingClientRect().width`);
+  // Each step's markup at this card's width and height, beside the live card: its floor is the fixed parts and the least of the middle.
+  const say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  const image = { kind: "image", slot_id: "openai", base_url: "https://images.fixture.example:8443/v1" } as const;
+  const slot = { kind: "slot", slot_id: "github", record_key: "source-1" } as const;
+  const accounts = [{ connection_id: "a", account_label: "图片测试账号", display_name: "图像模型" }];
+  const read = { service_title: "图像模型", origin: "https://images.fixture.example:8443", connection: { label: "图片测试账号" } };
+  const steps: Array<[string, ConnectionNeedView]> = [
+    ["choose", { stage: "choose", target: image, accounts }],
+    ["other", { stage: "other", target: image, accounts, other: { label: "另一个账号" } }],
+    ["paste", { stage: "paste", target: image, accounts: [] }],
+    ["refused", { stage: "refused", target: image, accounts, danger: true, note: say("common.connection-need.not-connected-nothing-changed-here") }],
+    ["key", { stage: "key", target: slot, accounts: [], read: { ...read, service_title: "Linear" } }],
+  ].map(([name, more]) => [name as string, { note: "", danger: false, busy: false, answered: false, read, ...(more as Partial<ConnectionNeedView>) } as ConnectionNeedView]);
+  const markups = Object.fromEntries(steps.map(([name, view]) => [name, connectionNeedHtml(say, "图片", view as ConnectionNeedView & { read: NonNullable<ConnectionNeedView["read"]> })]));
+  const floors = await browser.evaluate<Record<string, { fixed: number; least: number; head: number }>>(`(() => {
+    const live = document.querySelector(${JSON.stringify(AREA)}), out = {};
+    for (const [name, html] of Object.entries(${JSON.stringify(markups)})) {
+      const area = document.createElement("div");
+      area.className = live.className;
+      area.style.cssText = "position:fixed;left:-10000px;top:0;width:${width}px;height:${place}px";
+      area.innerHTML = html; document.body.append(area);
+      const body = area.querySelector("[data-framed-scroll]");
+      out[name] = { fixed: area.getBoundingClientRect().height - body.clientHeight, least: Math.min(${BODY_LEAST}, body.scrollHeight), head: area.querySelector("[data-framed-area-head]").getBoundingClientRect().height };
+      area.remove();
+    }
+    return out;
+  })()`);
+  for (const [name, { fixed, least, head }] of Object.entries(floors)) {
+    t.diagnostic(`${name}: header ${Math.round(head)}, floor ${Math.round(fixed + least)} of ${place}`);
+    assert.ok(fixed + least <= place, `the ${name} step fits the smallest window's card (header ${head}, fixed ${fixed}, least middle ${least}, card ${place})`);
+  }
+  const line = async () => browser.evaluate<{ fixed: boolean; inside: boolean; text: string; sizes: string }>(`(() => {
+    const area = document.querySelector(${JSON.stringify(AREA)}), line = area.querySelector('.connection-need-area__scope'), body = area.querySelector('[data-framed-scroll]');
+    body.scrollTop = body.scrollHeight;
+    const own = area.getBoundingClientRect(), box = line.getBoundingClientRect();
+    const sizes = [area, area.querySelector('[data-framed-area-head]'), body, area.querySelector('[data-framed-area-foot]')].map(part => Math.round(part.getBoundingClientRect().height) + (part === body ? "/" + body.scrollHeight : "")).join(" ");
+    return { fixed: Boolean(line.closest('[data-framed-area-head]')) && !line.closest('[data-framed-scroll]'), inside: box.top >= own.top - .5 && box.bottom <= own.bottom + .5 && box.height > 0, text: line.textContent, sizes };
+  })()`);
+  const chosen = await line();
+  // As a person would: the card held still in view before each press (a press while it still moves is refused, framed-area §3.3).
+  await holdImageCardStill(browser, images);
+  await browser.click(`${AREA} [data-framed-control="fill"]`);
+  await browser.waitFor(`document.querySelector(${JSON.stringify(AREA)})?.dataset.stage === "paste"`);
+  const pasted = await card.settled();
+  assert.ok(pasted <= card.frame, `the key step fits in the frame (card ${pasted}, frame ${card.frame})`);
+  const key = await line();
+  assert.equal(key.fixed, true, "where the key goes is in the key step's fixed header");
+  assert.equal(key.inside, true, `scrolled to the end, it still shows whole (${key.sizes})`);
+  assert.equal(key.text, chosen.text, "the same sentence as the account step");
+  // Its buttons still work: an empty key puts the person in the field; cancel folds the card and changes nothing.
+  await holdImageCardStill(browser, images);
+  await browser.click(`${AREA} [data-framed-area-foot] [data-framed-control="save"]`);
+  await browser.waitFor("document.activeElement?.matches('[data-connection-need-key]') === true");
+  assert.equal(await browser.evaluate<boolean>(`(() => { const area = document.querySelector(${JSON.stringify(AREA)}), line = area.querySelector('.connection-need-area__scope'), own = area.getBoundingClientRect(), box = line.getBoundingClientRect();
+    return box.top >= own.top - .5 && box.bottom <= own.bottom + .5; })()`), true, "the field in focus does not push the line out of sight");
+  await holdImageCardStill(browser, images);
+  await browser.click(`${AREA} [data-framed-area-foot] [data-framed-control="cancel"]`);
+  await browser.waitFor(`document.querySelector(${JSON.stringify(AREA)})?.dataset.stage === "line"`);
 });
 
 test("ASC-71 the room a page reports only lowers its connection card: more, zero, nonsense and a flapping room do not let a press through, and under the floor the card says the window is too small", { timeout: 120_000 }, async t => {

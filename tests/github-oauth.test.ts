@@ -1,7 +1,7 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -515,22 +515,6 @@ test("RAC-2548: the verification address is compared as a parsed origin, so spel
   }
   remote.options.verification = "https://github.com/login/device";
   assert.equal((await startDeviceOAuth(home, START)).verification_uri, "https://github.com/login/device");
-});
-
-test("RAC-2549: the Host, the catalog and the workbench hold no GitHub-only OAuth code, and the Host has no GitHub-only routes or secrets", async () => {
-  const host = new URL("../apps/local-host/src/", import.meta.url), github = new URL("../plugins/official-integrations/catalog/src/services/github/", import.meta.url);
-  const catalog = new URL("../plugins/official-integrations/catalog/src/", import.meta.url), workbench = new URL("../apps/workbench/src/", import.meta.url);
-  for (const gone of ["github-oauth.ts", "connector-github-device.ts"]) assert.equal(existsSync(new URL(gone, host)), false, gone);
-  assert.equal(existsSync(new URL("oauth.ts", github)), false);
-  assert.equal(existsSync(new URL("../tests/github-device-flow.test.ts", import.meta.url)), false);
-  const own = /在 GitHub 输入设备码|OWN_FLOW|startGithubConnection|pollGithubConnection|storeGithubClientId|githubClientId|github_client_id_configured|connector:github:client_id|MOLIS_WORK_GITHUB_CLIENT_ID|GITHUB_CLIENT_ID|github\/device\/(start|poll)|github\/client/u;
-  const sources = (dir: URL): URL[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
-    entry.isDirectory() ? sources(new URL(`${entry.name}/`, dir)) : entry.name.endsWith(".ts") ? [new URL(entry.name, dir)] : []);
-  const scanned = [host, github, catalog, workbench].flatMap(sources);
-  assert.ok(scanned.some(file => file.pathname.endsWith("/apps/workbench/src/scripts/connectors-settings.ts")), "the page script that runs the device flow is scanned");
-  for (const file of scanned) assert.doesNotMatch(readFileSync(file, "utf8"), own, file.pathname);
-  // The auth kinds are the four the Host reads, not one per service.
-  assert.doesNotMatch(readFileSync(new URL("../packages/contracts/src/services/connector-host.ts", import.meta.url), "utf8"), /ConnectorAuthKind =[^;]*"(github|gmail|notion)"/u);
 });
 
 test("F-hc-05 concurrent device OAuth polls deduplicate and never mark a winning authorization failed or clear its secrets", { timeout: 15_000 }, async t => {

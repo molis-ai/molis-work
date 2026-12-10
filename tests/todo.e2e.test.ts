@@ -210,7 +210,7 @@ test("113-B2 Todo continues the list and history, and an Assistant edit reaches 
   assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), true);
 });
 
-test("Todo reminders and the project home: a due reminder shows once, later and got-it act on it, the project home shows Todo's undeclared card", { timeout: 120_000 }, async t => {
+test("Todo reminders and the project home: a due reminder shows once, later and got-it act on it, Recent shows Todo's declared events without an overview card", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
@@ -237,13 +237,15 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
 
-  // The project home is composed from each plugin's presentation (batch 15). Todo declares none yet, so its items are not listed
-  // there (BL-todo-home-presentation) and it is not a source of the page: it is among the ones with nothing new. Its reminders
-  // below stay in Todo itself.
+  // Todo declares reminder events for Recent. Its overview card still requires a presentation declaration.
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await browser.waitFor("!!document.querySelector('[data-work-surface=home] [data-home-sources]')?.checkVisibility()");
   assert.equal(await browser.evaluate("document.querySelector('[data-home-card=\"e09bb1cc-e709-492a-a1f8-b27ed89514c8\"]')"), null);
-  assert.doesNotMatch(String(await browser.evaluate("document.querySelector('[data-work-surface=home]').textContent")), /交报销单|逾期的方案/);
+  const recent = String(await browser.evaluate("[...document.querySelectorAll('[data-home-recent]')].map(row => row.textContent).join(' ')"));
+  assert.match(recent, /交报销单/);
+  assert.match(recent, /逾期的方案/);
+  const otherSections = await browser.evaluate("(() => { const home = document.querySelector('[data-work-surface=home]').cloneNode(true); home.querySelectorAll('[data-home-recent]').forEach(row => row.remove()); return home.textContent; })()");
+  assert.doesNotMatch(String(otherSections), /交报销单|逾期的方案/);
   await screenshot("home");
 
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));

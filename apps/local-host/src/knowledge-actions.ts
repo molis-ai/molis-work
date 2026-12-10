@@ -62,6 +62,11 @@ export interface KnowledgeHost {
   changed(projectId: string | null): void;
   /** Cancel any pending background organize timer when a project closes or sleeps. */
   projectClosed(projectId: string): void;
+  /**
+   * Resolves once nothing waits or runs for the project: no pending organize timer (it fires or is cleared first), no catch-up under
+   * way and no organizing pass. What it settled on is the result to read, not a guess at how long that takes.
+   */
+  settled(projectId: string): Promise<void>;
   projectDeleted(projectId: string): void;
   /** How many pieces a caller whose directory is `views` would see listed in a project, by source (no titles, no text). */
   tally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
@@ -240,7 +245,13 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     cut: projectId => knowledgeCutPieces(ports.index, projectId),
     related: (projectId, query, limit, snippets) => ports.index.related(projectId, query, limit, snippets).map(document => ({ kind: document.kind, id: document.object_id, snippet: document.snippet })) });
   const cards = new KnowledgeCards(store, organizer);
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const timers = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly done: { readonly promise: Promise<void>; resolve(): void } }>();
+  /** Ends a project's pending timer, firing or not: whoever waits in `settled` hears it. */
+  const clearTimer = (projectId: string) => {
+    const pending = timers.get(projectId);
+    if (!pending) return;
+    clearTimeout(pending.timer); timers.delete(projectId); pending.done.resolve();
+  };
   const settling = new Set<Promise<void>>();
   let closed = false;
   // Something in the project changed with nobody searching: its sources are brought current with the owner's authority first, so
@@ -260,16 +271,19 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     if (closed || !projectId) return;
     if (timers.has(projectId)) {
       if (!debounce) return;
-      clearTimeout(timers.get(projectId));
+      clearTimer(projectId);
     }
+    let resolve!: () => void;
+    const done = { promise: new Promise<void>(settle => { resolve = settle; }), resolve: () => resolve() };
     const timer = setTimeout(() => {
       timers.delete(projectId);
       const work = outsidePluginAction(() => outsideWebSessionRequest(() => runBackgroundWorkIn(ports.homeDirectory, () => settle(projectId)))).finally(() => settling.delete(work));
       settling.add(work);
+      done.resolve();
       void work.catch(error => ports.onError?.(error, "knowledge.catch_up"));
     }, KICK_DELAY_MS);
     (timer as { unref?: () => void }).unref?.();
-    timers.set(projectId, timer);
+    timers.set(projectId, { timer, done });
   };
   /**
    * A Plugin holding `knowledge:read` (Coding reading what the person picked for its round) reads the project's knowledge with the
@@ -335,11 +349,17 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       definitions: [...Object.values(knowledgeActions), ...Object.values(knowledgeManageActions)], handlers },
     organizer,
     changed: projectId => changed(projectId, true),
-    projectClosed: projectId => {
-      clearTimeout(timers.get(projectId));
-      timers.delete(projectId);
+    projectClosed: projectId => { clearTimer(projectId); },
+    projectDeleted: projectId => { clearTimer(projectId); organizer.removeProject(projectId); store.removeProject(projectId); },
+    settled: async projectId => {
+      for (;;) {
+        const pending = timers.get(projectId);
+        if (pending) { await pending.done.promise; continue; }
+        if (settling.size) { await Promise.allSettled([...settling]); continue; }
+        await organizer.idle(projectId);
+        if (!timers.has(projectId) && !settling.size) return;
+      }
     },
-    projectDeleted: projectId => { clearTimeout(timers.get(projectId)); timers.delete(projectId); organizer.removeProject(projectId); store.removeProject(projectId); },
     tally: (projectId, views) => service.tally(projectId, views),
     catalog: async (projectId, views, words, access) => {
       if (access.caller.project_id !== projectId) throw new Error("资料目录与调用者项目不一致");
@@ -356,8 +376,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     close: async () => {
       service.close();
       closed = true;
-      for (const timer of timers.values()) clearTimeout(timer);
-      timers.clear();
+      for (const projectId of [...timers.keys()]) clearTimer(projectId);
       await organizer.close();
       await Promise.all([...settling]);
       store.close();

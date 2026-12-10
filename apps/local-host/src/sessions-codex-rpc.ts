@@ -5,12 +5,10 @@ import {
   type ExternalToolEntry,
 } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
-  EXTERNAL_SESSION_ENTRY_MAX_BYTES,
   sessionsErrors,
   type ExternalSessionActivity,
   type ExternalSessionEntry,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import {
   sessionSourceFailure,
   type CodexThreadListResponse,
@@ -44,12 +42,6 @@ function mapCodexStatus(status: unknown): ExternalSessionActivity {
     if (typeof type === "string") return mapCodexStatus(type);
   }
   return "unknown";
-}
-
-function capEntryText(text: string): { text: string; truncated: boolean } {
-  const bytes = Buffer.byteLength(text, "utf8");
-  if (bytes <= EXTERNAL_SESSION_ENTRY_MAX_BYTES) return { text, truncated: false };
-  return { text: cutCharacters(text, Math.floor(EXTERNAL_SESSION_ENTRY_MAX_BYTES / 4)), truncated: true };
 }
 
 async function callCodexAppServer<T>(
@@ -175,6 +167,10 @@ async function callCodexAppServer<T>(
   });
 }
 
+/**
+ * The thread's items as Codex gave them, every text whole (the reply is already bounded by `COMMAND_MAX_BUFFER_BYTES`). The sessions
+ * adapter's `makeEntry` applies the one rule for every tool: the person's words stay whole, the tool's text keeps the per-entry bound.
+ */
 function parseCodexThreadItems(turns: readonly unknown[]): ExternalSessionEntry[] {
   const entries: ExternalSessionEntry[] = [];
   let seq = 0;
@@ -206,12 +202,11 @@ function parseCodexThreadItems(turns: readonly unknown[]): ExternalSessionEntry[
       } else if (type === "agentMessage" || type === "assistant_message") {
         const textVal = typeof rec.text === "string" ? rec.text : "";
         if (!textVal) continue;
-        const capped = capEntryText(textVal);
-        entries.push({ position, role: "tool", at: null, text: capped.text, truncated: capped.truncated });
+        entries.push({ position, role: "tool", at: null, text: textVal, truncated: false });
       } else if (type === "commandExecution" || type === "mcpToolCall" || type === "fileChange") {
         const label = typeof rec.command === "string" ? rec.command : typeof rec.tool === "string" ? rec.tool : type;
         const out = typeof rec.aggregatedOutput === "string" ? rec.aggregatedOutput : typeof rec.output === "string" ? rec.output : "";
-        const capped = capEntryText(out ? `${label}\n${out}` : label);
+        const stepText = out ? `${label}\n${out}` : label;
         const rawStatus = typeof rec.status === "string" ? rec.status.toLowerCase() : "";
         const stepStatus: "ok" | "failed" | "unknown" =
           rawStatus === "completed" || rawStatus === "ok" || rawStatus === "succeeded"
@@ -219,7 +214,7 @@ function parseCodexThreadItems(turns: readonly unknown[]): ExternalSessionEntry[
             : rawStatus === "failed" || rawStatus === "error" || rawStatus === "declined"
               ? "failed"
               : "unknown";
-        entries.push({ position, role: "tool_step", at: null, text: capped.text, truncated: capped.truncated, step: { name: type, status: stepStatus } });
+        entries.push({ position, role: "tool_step", at: null, text: stepText, truncated: false, step: { name: type, status: stepStatus } });
       }
     }
   }

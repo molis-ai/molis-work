@@ -136,11 +136,11 @@ export function deliverScheduleReminder(db: ScheduleTaskDatabase, input: Schedul
   return db.transaction(() => {
     control.beforeEffect();
     const record = getScheduleReminder(db, input.object_ref);
-    if (!record || record.jobId !== input.job_id || record.jobOwner !== input.plugin_id) return { detail: "提醒已取消" };
-    if (!ports.currentInstallation(record)) return { status: "plugin_unavailable" as const, detail: "提醒的所属插件当前未运行，记录已保留" };
+    if (!record || record.jobId !== input.job_id || record.jobOwner !== input.plugin_id) return { detail: "reminder_cancelled" };
+    if (!ports.currentInstallation(record)) return { status: "plugin_unavailable" as const, detail: "plugin_not_running" };
     ports.deliver(record, input.due_at);
     control.beforeEffect();
     if (record.repeat === "none") db.prepare("DELETE FROM schedule_plugin_reminders WHERE id = ?").run(record.id);
-    return { detail: "已放进收件箱" };
+    return { detail: "delivered_to_inbox" };
   }).immediate();
 }

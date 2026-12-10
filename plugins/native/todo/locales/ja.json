@@ -430,6 +430,11 @@
       "forms": {
         "other": "{text}…（残り {count} 文字）"
       }
-    }
+    },
+    "todo.organize.relative-day-no-time": "資料に日時が書かれていないため、「{phrase}」は今日から数えて {date} としています",
+    "todo.organize.dates-differ": "資料によって「{phrase}」の指す日が違います（{dates}）。確認してください",
+    "todo.organize.day-estimated": "「{phrase}」は具体的な日を示していません。{date} は推定にすぎません",
+    "todo.organize.due-guessed": "原文に締め切りは書かれていません。これは推測した日付です",
+    "todo.organize.owner-unstated": "原文に担当者は書かれていません"
   }
 }

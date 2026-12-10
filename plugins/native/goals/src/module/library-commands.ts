@@ -37,7 +37,8 @@ export class MolisWorkCommands {
         type: "board.created",
         objectType: "board",
         objectId: input.project_id,
-        reason: "创建 Molis Work 真相源",
+        // A journal reason is someone's own words; Goals' own records leave it empty and are named by their type when read (plugins-10).
+        reason: "",
         payload: {},
         at,
       });

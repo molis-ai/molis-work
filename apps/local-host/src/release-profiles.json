@@ -13,8 +13,8 @@
       "fallbackMapRef": "OAUTH_APPS"
     },
     "release": {
-      "secretPrefix": null,
-      "fallbackMapRef": null
+      "secretPrefix": "OAUTH_APP_",
+      "fallbackMapRef": "OAUTH_APPS"
     }
   },
   "macOS": {
@@ -36,6 +36,7 @@
   },
   "profiles": {
     "dev": {
+      "defaultProjectPlugins": ["4bf2ba62-9fbf-4992-afb8-a439d8224336"],
       "accountEnvironment": null,
       "desktopApplication": null,
       "signingIdentity": "-",
@@ -51,6 +52,7 @@
       "crashReporting": false
     },
     "test": {
+      "defaultProjectPlugins": ["4bf2ba62-9fbf-4992-afb8-a439d8224336"],
       "accountEnvironment": "test",
       "desktopApplication": {
         "identifier": "com.molis.work.test",
@@ -70,6 +72,7 @@
       "crashReporting": false
     },
     "release": {
+      "defaultProjectPlugins": ["4bf2ba62-9fbf-4992-afb8-a439d8224336"],
       "accountEnvironment": "prod",
       "desktopApplication": null,
       "signingIdentity": null,
@@ -78,7 +81,7 @@
       "connectors": {
         "brokerOrigin": null,
         "applicationRefs": {},
-        "applications": null
+        "applications": "release"
       },
       "updateChannel": null,
       "symbolUploadTarget": null,

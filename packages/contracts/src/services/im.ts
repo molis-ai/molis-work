@@ -114,7 +114,6 @@ export const IM_MESSAGE_SUBJECT_LIMIT = 8;
 export const servicesImContract = {
   contractId: "io.molis.work.service.im.v1",
   kind: "horizontal",
-  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/archive/molis-work-im/spec.md",
 } as const;

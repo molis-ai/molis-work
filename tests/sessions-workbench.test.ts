@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { ProjectDirectories, ProjectDirectoryPage } from "@molis-ai/molis-work-contracts/modules/projects";
+import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type {
   ExternalSessionHistoryOutput,
   ExternalSessionListOutput,
@@ -134,18 +135,23 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
     input: { workspace_path: projDir, expected_revision: initDirs.revision },
   });
 
-  // 1. Initial readiness is `open_scope` and 50 tool_meta entries split cleanly into 10 / 2 / 38.
+  // 1. Initial readiness is `open_scope`, and every registered tool is sorted into exactly one group by its own facts: connected when
+  // Molis reads it, export-only when the tool can only hand its sessions over by a command, unsupported otherwise.
   const ready0 = await home.web.get<SessionsListReadiness>(`/projects/${alpha.project_id}/api/sessions/readiness`);
   assert.deepEqual(ready0, { ready: false, has_allowed_source: false, project_ai_read_allowed: false, next_step: "open_scope" });
 
   const scope0 = await home.web.get<ScopeHttpView>("/api/sessions/scope");
-  assert.equal(scope0.tool_meta.length, 50);
-  assert.equal(scope0.tool_meta.filter((m) => m.group === "connected").length, 10);
-  const exportOnly = scope0.tool_meta.filter((m) => m.group === "export_only");
-  assert.deepEqual(exportOnly.map((m) => m.id).sort(), ["amp", "grok-build"]);
-  assert.ok(exportOnly.every((m) => Boolean(m.export_command)));
+  assert.deepEqual(scope0.tool_meta.map((m) => m.id), EXTERNAL_TOOLS.map((tool) => tool.id), "each registered tool once, in register order");
+  const adapterOf = new Map(scope0.sources.map((source) => [source.entry_id, source.adapter]));
+  for (const meta of scope0.tool_meta) {
+    const exportsByCommand = EXTERNAL_TOOLS.find((tool) => tool.id === meta.id)!.sessions.export.via === "command";
+    const group = adapterOf.get(meta.id as never) === "available" ? "connected" : exportsByCommand ? "export_only" : "unsupported";
+    assert.equal(meta.group, group, meta.id);
+    assert.equal(meta.export_command !== null, exportsByCommand, `${meta.id}: an export command exactly when the tool exports by command`);
+    assert.equal(meta.unsupported_kind !== null, group === "unsupported", `${meta.id}: only unsupported tools say why`);
+  }
+  for (const group of ["connected", "export_only", "unsupported"]) assert.ok(scope0.tool_meta.some((m) => m.group === group), `${group} is not empty`);
   const unsupported = scope0.tool_meta.filter((m) => m.group === "unsupported");
-  assert.equal(unsupported.length, 38);
   assert.ok(unsupported.some((m) => m.unsupported_kind === "not_open"));
   assert.ok(unsupported.some((m) => m.unsupported_kind === "pending"));
   assert.equal(scope0.tool_meta.find((m) => m.id === "droid")?.can_tool_search, true);

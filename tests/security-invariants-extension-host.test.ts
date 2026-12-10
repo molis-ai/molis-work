@@ -437,21 +437,25 @@ test("SEC: a plugin's transaction handle kept past its commit is refused, and a 
 });
 
 test("a plugin that committed its transaction and then waits past the silence bound in the same call is not stopped", async () => {
-  const { client, writer, count } = await database();
-  const { plugin, definition } = await load(`export default {
-    async write(db) {
-      await db.transaction(async () => {}, tx => {
-        tx.run("INSERT INTO notes (body) VALUES ('kept')");
-      });
-      // What a concurrent action does after its commit: wait on a model or an outside service, longer than the silence bound.
-      await new Promise(resolve => setTimeout(resolve, 2_600));
-      return "done";
-    },
-  };`);
-  assert.equal(await definition.write(client), "done");
-  assert.ok(!exits.some(exit => exit.plugin === plugin), "the closed transaction starts no wait on the plugin");
-  assert.equal(writer.isTransaction, false);
-  assert.equal(count(), 1);
+  // A Host of its own with a short silence bound, so the wait past it is a fraction of a second rather than the suite's 2 s.
+  const quiet = new ExtensionHost({ launch, silenceMs: 200, onExit: (plugin, error) => exits.push({ plugin, code: (error as ActionError).code }) });
+  try {
+    const { client, writer, count } = await database();
+    const { plugin, definition } = await load(`export default {
+      async write(db) {
+        await db.transaction(async () => {}, tx => {
+          tx.run("INSERT INTO notes (body) VALUES ('kept')");
+        });
+        // What a concurrent action does after its commit: wait on a model or an outside service, longer than the silence bound.
+        await new Promise(resolve => setTimeout(resolve, 400));
+        return "done";
+      },
+    };`, undefined, quiet);
+    assert.equal(await definition.write(client), "done");
+    assert.ok(!exits.some(exit => exit.plugin === plugin), "the closed transaction starts no wait on the plugin");
+    assert.equal(writer.isTransaction, false);
+    assert.equal(count(), 1);
+  } finally { await quiet.stop(); }
 });
 
 test("SEC: C-09 a plugin whose transaction body never returns is stopped, its transaction rolled back, and the Host and other plugins go on", async () => {

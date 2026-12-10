@@ -248,6 +248,16 @@
     "form.permission.form-submit.reason": "Submit responses or import response files into forms in the current project",
     "form.permission.form-write.reason": "Create, edit, or delete forms, and start or stop collecting responses",
     "form.permission.model-invoke.reason": "Call your configured text model when you explicitly ask AI to draft form questions",
-    "form.permission.storage-private.reason": "Store the current project’s forms and collected responses on this computer"
+    "form.permission.storage-private.reason": "Store the current project’s forms and collected responses on this computer",
+    "form.fillpage.untitled": "(Untitled question)",
+    "form.fillpage.required": "(Required)",
+    "form.fillpage.missing": "A required question is still empty: ",
+    "form.fillpage.file": " · answers · ",
+    "form.fillpage.go": "Save my answers",
+    "form.fillpage.hint": "When you finish, an answer file (.json) is saved. Send it back to whoever asked; this page uploads nothing.",
+    "form.fillpage.ok-title": "Answer file saved",
+    "form.fillpage.ok-text": "Send the file you just downloaded back to whoever asked. To change an answer, fill it in again and save another; each file counts once when it is imported.",
+    "form.fillpage.again": "Fill in again",
+    "form.fillpage.foot": "Molis Work form · filled in your browser, no account needed"
   }
 }

@@ -5,6 +5,9 @@ function localized(key: string, fallback: string): string {
   return tryUiText(key) ?? fallback;
 }
 
+/** One of the fill page's words in the exporter's language; where no language is in scope, the key itself, which names it in every language. */
+const pageWord = (key: string): string => tryUiText(key) ?? key;
+
 /** What an exported fill page writes and `form.answers.import` reads back. */
 export const FORM_ANSWER_FORMAT = "molis.form.answer.v1";
 
@@ -25,6 +28,12 @@ function resolveFillHtmlLang(locale?: string): string {
 export function formFillPageHtml(form: FormRecord, locale?: string): string {
   const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: form.title, description: form.description, questions: form.questions.map(questionContent) };
   const initialLang = resolveFillHtmlLang(locale);
+  // The page speaks the language of the person who exports it, in Form's own words; the page's script reads the same words.
+  const words = {
+    title: pageWord("form.page.title"), untitled: pageWord("form.fillpage.untitled"), required: pageWord("form.fillpage.required"), missing: pageWord("form.fillpage.missing"),
+    file: pageWord("form.fillpage.file"), go: pageWord("form.fillpage.go"), h: pageWord("form.fillpage.hint"), okt: pageWord("form.fillpage.ok-title"),
+    okd: pageWord("form.fillpage.ok-text"), again: pageWord("form.fillpage.again"), foot: pageWord("form.fillpage.foot"),
+  };
   return `<!doctype html>
 <html${initialLang ? ` lang="${esc(initialLang)}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 ${NO_FAVICON_LINK}
@@ -40,38 +49,24 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
 .rating{display:flex;gap:14px}.req{color:#c0392b}button{font:inherit;border:0;border-radius:8px;padding:10px 18px;background:var(--accent);color:#fff;cursor:pointer}
 .error{color:#c0392b;min-height:1.4em}.done{display:none}.done.on{display:block}.foot{margin-top:16px;font-size:12px;color:var(--muted)}
 </style></head>
-<body><main><div class="sheet"><form id="f" novalidate><h1 id="t"></h1><p class="lede" id="d"></p><div id="qs"></div><p class="error" id="e" role="alert"></p><button type="submit" id="go">生成答卷文件</button>
-<p class="hint" id="h">填完后会保存一个答卷文件（.json）。把它发回给发起人即可；这个页面不会上传任何内容。</p></form>
-<div class="done" id="ok"><h1 id="okt">答卷文件已保存</h1><p class="lede" id="okd">请把刚下载的文件发回给发起人。需要改的话，可以重新填写再生成一份；发起人导入时同一份只算一次。</p><button type="button" id="again">重新填写</button></div></div>
-<p class="foot" id="foot">Molis Work 问卷 · 在你的浏览器里填写，不需要账号</p></main>
+<body><main><div class="sheet"><form id="f" novalidate><h1 id="t"></h1><p class="lede" id="d"></p><div id="qs"></div><p class="error" id="e" role="alert"></p><button type="submit" id="go">${esc(words.go)}</button>
+<p class="hint" id="h">${esc(words.h)}</p></form>
+<div class="done" id="ok"><h1 id="okt">${esc(words.okt)}</h1><p class="lede" id="okd">${esc(words.okd)}</p><button type="button" id="again">${esc(words.again)}</button></div></div>
+<p class="foot" id="foot">${esc(words.foot)}</p></main>
 <script id="form-data" type="application/json">${scriptJson(data)}</script>
 <script>
 (function(){
   var data = JSON.parse(document.getElementById("form-data").textContent);
-  // Whoever fills it in may not read the author's language: match browser language across zh/ja/en.
-  var nav = String(navigator.language || "").toLowerCase();
-  var pack = /^zh/.test(nav) ? null : /^ja/.test(nav) ? {
-    lang: "ja", title: "フォーム", untitled: "（無題の質問）", required: "（必須）", missing: "必須の質問が未入力です：", file: " · 回答 · ",
-    go: "回答ファイルを保存", h: "入力が終わると回答ファイル（.json）が保存されます。依頼元へお送りください。このページから内容はアップロードされません。",
-    okt: "回答ファイルを保存しました", okd: "ダウンロードしたファイルを依頼元へお送りください。修正したい場合は入力し直して再保存できます。取り込み時は 1 ファイルにつき 1 回カウントされます。",
-    again: "もう一度入力する", foot: "Molis Work フォーム · ブラウザ上で入力でき、アカウントは不要です"
-  } : {
-    lang: "en", title: "Form", untitled: "(Untitled question)", required: "(Required)", missing: "A required question is still empty: ", file: " · answers · ",
-    go: "Save my answers", h: "When you finish, an answer file (.json) is saved. Send it back to whoever asked; this page uploads nothing.",
-    okt: "Answer file saved", okd: "Send the file you just downloaded back to whoever asked. To change an answer, fill it in again and save another; each file counts once when it is imported.",
-    again: "Fill in again", foot: "Molis Work form · filled in your browser, no account needed"
-  };
-  var say = function(key, zh){ return pack ? pack[key] : zh; };
-  document.documentElement.lang = pack ? pack.lang : "zh-CN";
-  if (pack) { ["go", "h", "okt", "okd", "again", "foot"].forEach(function(id){ document.getElementById(id).textContent = pack[id]; }); }
+  var words = ${scriptJson(words)};
+  var say = function(key){ return words[key]; };
   var form = document.getElementById("f"), qs = document.getElementById("qs"), error = document.getElementById("e");
-  document.getElementById("t").textContent = data.title || say("title", "问卷");
+  document.getElementById("t").textContent = data.title || say("title");
   document.getElementById("d").textContent = data.description || "";
   var el = function(tag, text){ var node = document.createElement(tag); if (text) node.textContent = text; return node; };
   data.questions.forEach(function(q, index){
     var box = el("div"); box.className = "q"; box.dataset.id = q.id; box.dataset.type = q.type; box.dataset.required = q.required ? "1" : "";
-    var label = el(q.type === "singleChoice" || q.type === "multiChoice" || q.type === "rating" ? "span" : "label", q.title || say("untitled", "（未命名题目）")); label.id = "question-" + index; box.setAttribute("role", q.type === "singleChoice" || q.type === "rating" ? "radiogroup" : "group"); box.setAttribute("aria-labelledby", label.id); if (box.getAttribute("role") === "radiogroup") box.setAttribute("aria-required", String(q.required));
-    if (q.required) { var star = el("b", " " + say("required", "（必填）")); star.className = "req"; label.appendChild(star); } box.appendChild(label);
+    var label = el(q.type === "singleChoice" || q.type === "multiChoice" || q.type === "rating" ? "span" : "label", q.title || say("untitled")); label.id = "question-" + index; box.setAttribute("role", q.type === "singleChoice" || q.type === "rating" ? "radiogroup" : "group"); box.setAttribute("aria-labelledby", label.id); if (box.getAttribute("role") === "radiogroup") box.setAttribute("aria-required", String(q.required));
+    if (q.required) { var star = el("b", " " + say("required")); star.className = "req"; label.appendChild(star); } box.appendChild(label);
     if (q.type === "singleChoice" || q.type === "multiChoice") {
       var opts = el("div"); opts.className = "opts";
       (q.options || []).forEach(function(o){ var l = el("label"); var i = el("input"); i.type = q.type === "multiChoice" ? "checkbox" : "radio"; i.name = q.id; i.value = o.label; l.appendChild(i); l.appendChild(document.createTextNode(o.label)); opts.appendChild(l); });
@@ -101,12 +96,12 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
     event.preventDefault();
     var value = answers();
     var missing = data.questions.filter(function(q){ return q.required && !value[q.id]; });
-    if (missing.length) { error.textContent = say("missing", "还有必填题没填：") + missing[0].title; return; }
+    if (missing.length) { error.textContent = say("missing") + missing[0].title; return; }
     error.textContent = "";
     var answer = { format: data.format, form_id: data.form_id, form_version: data.form_version, answer_id: uuid(), submitted_at: new Date().toISOString(), questions: data.questions, answers: value };
     var blob = new Blob([JSON.stringify(answer, null, 2)], { type: "application/json" });
     var link = document.createElement("a"); link.href = URL.createObjectURL(blob);
-    link.download = (data.title || say("title", "问卷")).replace(/[\\\\/:*?"<>|]/g, "_") + say("file", " · 答卷 · ") + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".molis-answer.json";
+    link.download = (data.title || say("title")).replace(/[\\\\/:*?"<>|]/g, "_") + say("file") + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".molis-answer.json";
     document.body.appendChild(link); link.click(); link.remove();
     form.style.display = "none"; document.getElementById("ok").className = "done on";
   });

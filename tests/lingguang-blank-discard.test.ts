@@ -115,6 +115,14 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     options.afterGet?.(store);
     return answer;
   }) as typeof fetch;
+  // The page's own timers (the 400 ms autosave) end with its test: one left running would later save into the next test's
+  // store, which reuses the same spark ids (an earlier test's words landing on its S1).
+  const timers = new Set<ReturnType<typeof setTimeout>>(), realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = ((handler: () => void, ms?: number, ...rest: unknown[]) => {
+    const timer = realSetTimeout(() => { timers.delete(timer); handler(); }, ms, ...rest);
+    timers.add(timer);
+    return timer;
+  }) as typeof setTimeout;
   const restoreText = installPageClientText("zh", chinesePagePacks("lingguang"));
   const factory = Function(`return (${LINGGUANG_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof lingguangHost>) => void;
   const delivery = createRefreshHandlers(new AbortController().signal, () => {}, error => { throw error; });
@@ -149,7 +157,11 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       await part("[data-lingguang-stage-workspace]").listeners.input?.({ target: { closest: () => ({}) } });
     },
     discards: () => calls.filter(call => call.path === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/discard"),
-    restore() { restoreText(); Object.assign(globalThis, { fetch: saved.fetch, document: saved.document, window: saved.window, location: saved.location }); },
+    restore() {
+      for (const timer of timers) clearTimeout(timer);
+      globalThis.setTimeout = realSetTimeout;
+      restoreText(); Object.assign(globalThis, { fetch: saved.fetch, document: saved.document, window: saved.window, location: saved.location });
+    },
   };
 }
 

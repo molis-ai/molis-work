@@ -251,7 +251,11 @@ export interface AdapterReadOutput {
 /** Attribution's opening sample is independent of the UI's newest history page. Never accepted by the public history action. */
 export type AdapterHistoryInput = Omit<ExternalSessionHistoryInput, "session_key"> & {
   readonly opening?: true;
-  readonly redact?: boolean;
+  /**
+   * Who the page is for. `other` (anyone but the person) gets secrets redacted and an entry over `EXTERNAL_SESSION_ENTRY_MAX_BYTES`
+   * in parts; `person` gets the original, every entry whole. The opening sample sets neither: the suggester redacts what it sends.
+   */
+  readonly reader?: "person" | "other";
 };
 
 export interface ExternalSessionSourceAdapter {

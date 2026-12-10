@@ -96,6 +96,7 @@ export type {
   AgentTurnKind,
   AgentTurnView,
   AgentToolActivityState,
+  AgentToolActivityEnd,
   AgentToolActivity,
   AgentRunSkillRead,
   AgentTokenCount,

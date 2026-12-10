@@ -351,8 +351,10 @@ export function targetScope(target: Pick<PluginConnectionTarget, "install_id" | 
 /** Response headers a plugin may see: no cookies, nothing that names the credential. */
 const VISIBLE = new Set(["content-type", "content-language", "etag", "last-modified", "location", "retry-after", "cache-control", "date", "link"]);
 const visibleHeader = (name: string) => VISIBLE.has(name) || name.startsWith("x-ratelimit-");
+/** The refusals this Host made because an address resolved to this computer or a private network; a source pull reads them as setup (BL-1008). */
+const privateAddressRefusals = new WeakSet<Error>();
 const FAILURES: Record<PublicHttpsFailure, (detail: string) => Error> = {
-  private_address: detail => pluginRequestErrors.private_address(detail), timeout: detail => pluginRequestErrors.timeout(detail),
+  private_address: detail => { const error = pluginRequestErrors.private_address(detail); privateAddressRefusals.add(error); return error; }, timeout: detail => pluginRequestErrors.timeout(detail),
   too_large: detail => pluginRequestErrors.too_large(detail), read: detail => pluginRequestErrors.upstream(detail), redirect: detail => pluginRequestErrors.upstream(detail),
   connect: detail => pluginRequestErrors.upstream(detail),
 };
@@ -770,7 +772,20 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
         const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
         if (!scope) throw connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 不可用`);
         const accountClient = sourceAccountClientForScope(home, scope, account.connection_id, call, options.requests);
-        const control = { ...call, account: accountClient };
+        // The Host refusing the declared origin because it resolves to this computer or a private network is the source's setup, not a
+        // passing fault: noted here, on the Host's own side of the account, however the driver then fails (BL-1008).
+        let addressRefusal: Extract<ConnectorPullReceipt["result"], { ok: false }> | undefined;
+        const control = { ...call, account: Object.freeze({ ...accountClient,
+          async request(input: Parameters<SourceAccountClient["request"]>[0]) {
+            try {
+              return await accountClient.request(input);
+            } catch (error) {
+              if (error instanceof Error && privateAddressRefusals.has(error)) {
+                addressRefusal = { ok: false, mode: "live", failure: "configuration", message: "这个来源的地址解析到本机或内网，宿主不会访问", action: "请改用可从公网访问的地址" };
+              }
+              throw error;
+            }
+          } }) };
         const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
         // The integration stopping while the pull is out (switched off, uninstalled, its instance let go) ends the pull as the integration
         // being gone, whichever way its driver then fails or answers: nothing of the answer is kept (RAC-2463).
@@ -781,12 +796,17 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
           if (signal.aborted) throw signal.reason;
           if (error && typeof error === "object" && ours.has(error)) throw error;
           if (!scope.live()) throw stopped();
-          hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
-          throw connectorSourcePullErrors.provider_failed("来源没有取得可信结果，这次拉取没有采用");
+          if (!addressRefusal) {
+            hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
+            throw connectorSourcePullErrors.provider_failed("来源没有取得可信结果，这次拉取没有采用");
+          }
+          result = addressRefusal;
         }
         await run.beforeEffect(); current();
         if (!scope.live()) throw stopped();
         assertProviderEvents(result);
+        // Providers may return a failed result instead of throwing the account error. Keep the Host's reason in either case.
+        if (!result.ok && addressRefusal) result = addressRefusal;
         const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
           result: structuredClone(result) };
         recordPull(home, target, account.connection_id, request.integration_id, source, receipt);

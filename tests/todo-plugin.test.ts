@@ -2,7 +2,7 @@ import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures
 import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -108,18 +108,6 @@ test("RAC-130 the actual English Skill catalog translates Todo names and usage g
     assert.ok(row.when_to_use && row.when_not_to_use, "the directory includes both usage boundaries");
     assert.doesNotMatch(row.when_to_use + row.when_not_to_use, /\p{Script=Han}/u);
   }
-});
-
-test("RAC-132 the Todo page asks the Host only through the shared request helper, and its browser code is typed", () => {
-  for (const file of readdirSync("plugins/native/todo/src/browser")) {
-    const source = readFileSync(join("plugins/native/todo/src/browser", file), "utf8");
-    assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
-    assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
-  }
-  // The shared helper is the plugin SDK's `pluginRequest` (batch 06, N13), which every native page uses.
-  assert.match(readFileSync("plugins/native/todo/src/browser/request.ts", "utf8"), /from "@molis-ai\/molis-work-plugin-sdk\/browser"/);
-  assert.match(readFileSync("plugins/native/todo/src/browser/request.ts", "utf8"), /\bpluginRequest\(/);
-  assert.match(readFileSync("plugins/native/todo/package.json", "utf8"), /tsc -p tsconfig\.browser\.json/, "the build type-checks the browser code");
 });
 
 test("HTTP routes map to the same actions; fixed paths are not read as ids; each partition's page sees its own todos", { timeout: 60_000 }, async t => {

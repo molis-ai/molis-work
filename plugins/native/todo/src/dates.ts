@@ -19,13 +19,5 @@ export function isTodoInstant(value: unknown): value is string {
   return typeof value === "string" && OFFSET.test(value.trim()) && Number.isFinite(Date.parse(value));
 }
 
-export function localDate(at: Date = new Date()): string {
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-}
-
-export function addDays(date: string, days: number): string {
-  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
-  const next = new Date(Date.UTC(year, month - 1, day + days));
-  return next.toISOString().slice(0, 10);
-}
+/** Today's date and whole-day steps are the SDK's shared calendar helpers: `YYYY-MM-DD` in this computer's time zone. */
+export { addLocalDays as addDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";

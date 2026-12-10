@@ -96,16 +96,12 @@ test("S-14 each permission is defined in the shell, allows only commands the she
 test("S-14 the shell's file commands are granted for a page's relative paths, the window sends the route and the page, and the old path-taking command names are gone", () => {
   const main = readFileSync(MAIN_RS, "utf8");
   const permission = readFileSync(join(SHELL, "permissions", "shelf.toml"), "utf8");
-  const client = readFileSync(new URL("../apps/workbench/src/browser/plugin-frame/native-files.ts", import.meta.url), "utf8");
   for (const old of ["shelf_open_path", "shelf_copy_files", "shelf_drag_out", "shelf_admit_paths"]) {
-    for (const [where, text] of [["main.rs", main], ["permissions/shelf.toml", permission], ["native-files.ts", client]] as const) assert.equal(text.includes(old), false, `${where} still names ${old}`);
+    for (const [where, text] of [["main.rs", main], ["permissions/shelf.toml", permission]] as const) assert.equal(text.includes(old), false, `${where} still names ${old}`);
   }
   const allowed = [...(/commands\.allow\s*=\s*\[([^\]]*)\]/.exec(permission)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(match => match[1]!);
   for (const command of ["files_open", "files_copy", "files_drag_out"]) assert.ok(allowed.includes(command), `${command} has no permission`);
-  // The window sends the route and the page's id, and no longer asks the Host itself or passes the answer on.
-  assert.match(client, /invoke\("files_open"/); assert.match(client, /"files_copy"/); assert.match(client, /"files_drag_out"/);
-  assert.match(client, /endpoint: route\("\/api\/host\/plugin-page-files"\)/);
-  assert.doesNotMatch(client, /molisWorkRequest|files\.paths|\.paths\[0\]/, "the window must not hold the absolute paths");
+  // What the window sends is proved by tests/security-invariants-page-files-handoff.test.ts.
 });
 
 test("S-14 the shell's own configuration does not turn on remote IPC for every domain or load anything but the local placeholder first", () => {

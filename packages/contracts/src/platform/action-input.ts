@@ -1,4 +1,5 @@
 import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema } from "./actions.js";
+import type { JsonSchema } from "./json.js";
 
 /**
  * Connect a definition and its handler. The Kernel has checked the input against the definition's schema before `handle` runs, so the
@@ -21,8 +22,11 @@ type Simple<T> = T extends "string" ? string : T extends "integer" | "number" ? 
 type Expand<T> = T extends object ? { [K in keyof T]: T[K] } & {} : T;
 type Prop<P, R extends readonly string[]> = Expand<{ readonly [K in keyof P & R[number]]: InferActionInput<P[K]> }
   & { readonly [K in Exclude<keyof P, R[number]>]?: InferActionInput<P[K]> }>;
+// A schema typed only as the whole `JsonSchema` union (a parameter, not a literal) cannot be read: it stays `unknown` like the cases above,
+// because reading it branch by branch would recurse through `items` and `properties` without end.
 export type InferActionInput<S> =
-  S extends { readonly const: infer C } ? C
+  [JsonSchema] extends [S] ? unknown
+  : S extends { readonly const: infer C } ? C
   : S extends { readonly enum: readonly (infer E)[] } ? E
   : S extends { readonly type: "object"; readonly properties: infer P } ? Prop<P, S extends { readonly required: infer R extends readonly string[] } ? (string extends R[number] ? readonly [] : R) : readonly []>
   : S extends { readonly oneOf: readonly (infer U)[] } ? (U extends unknown ? InferActionInput<U> : never)

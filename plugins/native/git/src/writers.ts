@@ -1,6 +1,6 @@
-import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsClient, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { gitWriterErrors, writerSourceRefusal } from "./errors.js";
+import { gitPlatformRefusal, gitRefusal, gitWriterErrors, writerSourceRefusal } from "./errors.js";
 import { prepareWriterIntegration, readWriterIntegration } from "./integration.js";
 import { gitText } from "./review-text.js";
 import { GIT_OPERATION_META_KEY, proposalFingerprint, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
@@ -18,7 +18,7 @@ import { createGitWorktreePort, writerId } from "./worktrees.js";
 /** The project's default working directory: the only folder a worktree is made beside or a child's result comes back to (SSC-15). */
 async function outputFolder(platform: GitPlatform) {
   const chosen = (await platform.directories()).directories.find(item => item.default);
-  if (!chosen) throw gitWriterErrors.workspace_unavailable("这个项目还没有默认工作目录，请在项目设置的「目录」里指定");
+  if (!chosen) throw gitRefusal("git.error.no-default-folder", undefined, gitWriterErrors.workspace_unavailable);
   return chosen;
 }
 
@@ -32,7 +32,7 @@ async function fromSource<T>(source: WriterIntegrationSource, step: () => Promis
 /** The writers' directories of a folder; a folder that is not made yet or not a repository has none. */
 export async function listWriters(platform: GitPlatform, workspaceId: string): Promise<PreparedWriterDirectory[]> {
   const row = await platform.folderOf(workspaceId);
-  if (!row) throw gitWriterErrors.workspace_unavailable("主工作区已取消授权，不能准备或读取子目录");
+  if (!row) throw gitRefusal("git.error.writer.output-revoked", undefined, gitWriterErrors.workspace_unavailable);
   const vcs = platform.vcs();
   if (row.state !== "ok" || !vcs || !await vcs.available("git")) return [];
   const port = createGitWorktreePort(vcs, workspaceId);
@@ -44,13 +44,13 @@ export async function listWriters(platform: GitPlatform, workspaceId: string): P
 
 /** A writer's worktree: a review of kind `git-worktree`; the derived directory is allocated and the worktree made only in its execution. */
 export async function prepareWriter(platform: GitPlatform, input: { workspace_id: string; operation_id: string }, beforeWrite: () => Promise<void>) {
-  if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw new ActionError("actions.input_invalid", "工作树操作标识无效");
+  if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw gitPlatformRefusal("actions.input_invalid", "git.error.worktree-operation-invalid");
   const { row, client } = await platform.writableFolder(input.workspace_id);
   const port = createGitWorktreePort(client, input.workspace_id), id = writerId(input.operation_id);
   const preview = await port.preview(id);
   const check = async (given?: PluginVcsClient) => {
     const current = await platform.writableFolder(input.workspace_id, given);
-    if (JSON.stringify(await createGitWorktreePort(current.client, input.workspace_id).preview(id)) !== JSON.stringify(preview)) throw gitWriterErrors.changed("主仓库或授权已改变，请重新预览独立目录");
+    if (JSON.stringify(await createGitWorktreePort(current.client, input.workspace_id).preview(id)) !== JSON.stringify(preview)) throw gitRefusal("git.error.worktree-changed", undefined, gitWriterErrors.changed);
   };
   await beforeWrite();
   const ticket = await platform.reviews().prepare({ kind: "git-worktree", operation_id: input.operation_id, workspace_id: input.workspace_id,
@@ -60,7 +60,7 @@ export async function prepareWriter(platform: GitPlatform, input: { workspace_id
         { label_text: gitText("git.review.field.base-commit"), value: preview.base_commit }] } }, {
     check: ({ vcs }) => check(vcs),
     async execute({ vcs }) {
-      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
       await check(vcs);
       await createGitWorktreePort(vcs, input.workspace_id).create(vcs, id, preview.base_commit);
     },
@@ -68,10 +68,41 @@ export async function prepareWriter(platform: GitPlatform, input: { workspace_id
   return { review_id: ticket.review_id, directory: preview };
 }
 
+/** Removing an owned worktree is a separate review. The person sees its path, branch and whether uncommitted files will be lost. */
+export async function prepareWriterRemoval(platform: GitPlatform, input: { workspace_id: string; worktree_id: string; operation_id: string }, beforeWrite: () => Promise<void>, caller: ActionExecutionContext) {
+  const { client } = await platform.writableFolder(input.workspace_id);
+  const port = createGitWorktreePort(client, input.workspace_id);
+  const tree = (await port.list()).find(row => row.worktree_id === input.worktree_id);
+  if (!tree) throw gitRefusal("git.error.worktree-gone", undefined, gitWriterErrors.workspace_unavailable);
+  const status = await port.removalStatus(tree);
+  const check = async (given?: PluginVcsClient) => {
+    const current = await platform.writableFolder(input.workspace_id, given);
+    const now = createGitWorktreePort(current.client, input.workspace_id);
+    if (await now.removalStatus(tree) !== status) throw gitRefusal("git.error.worktree-remove-changed", undefined, gitWriterErrors.changed);
+  };
+  await beforeWrite();
+  const ticket = await platform.reviews().prepare({ kind: "git-worktree-remove", operation_id: input.operation_id, workspace_id: input.workspace_id,
+    quiet_derived: [tree.worktree_id], remove_derived: { name: tree.worktree_id, discard_changes: Boolean(status) }, proposal_fingerprint: proposalFingerprint([input, tree, status]),
+    document: { shape: "operation", action_text: gitText("git.review.remove-worktree.action"),
+      boundary_text: gitText(status ? "git.review.remove-worktree.dirty" : "git.review.remove-worktree.clean"),
+      fields: [{ label_text: gitText("git.review.field.branch"), value: tree.branch },
+        ...(status ? [{ label_text: gitText("git.review.field.uncommitted"), value: status.replaceAll("\0", "\n") }] : [])] } }, {
+    check: ({ vcs }) => check(vcs),
+    async execute({ vcs }) {
+      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
+      await check(vcs);
+      await createGitWorktreePort(vcs, input.workspace_id).remove(vcs, tree, Boolean(status));
+    },
+  });
+  platform.remember(GIT_OPERATION_META_KEY, input.operation_id, { tool: "git-worktree-remove", worktree_id: tree.worktree_id,
+    ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}) } satisfies OperationMeta);
+  return { review_id: ticket.review_id };
+}
+
 /** What a finished run's worktree would bring back to the output, read as it is now. */
 export async function readIntegration(platform: GitPlatform, source: WriterIntegrationSource) {
   const output = await outputFolder(platform), vcs = platform.vcs();
-  if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+  if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
   return fromSource(source, () => readWriterIntegration(platform.readContext(vcs), { workspace_id: output.workspace_id, source_run: sourceRun(source) }));
 }
 
@@ -95,7 +126,7 @@ export async function prepareIntegration(platform: GitPlatform, input: WriterInt
       await prepared.check(client);
     },
     async execute({ vcs }) {
-      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
       await platform.writableFolder(output.workspace_id);
       await prepared.execute(vcs);
     },
@@ -110,4 +141,14 @@ export async function readIntegrationResults(platform: GitPlatform, workspaceId:
     operation_id: record.operation_id, review_id: record.review_id, source: meta[record.operation_id]?.source ?? null, outcome: record.outcome,
     files: record.document.shape === "file-changes" ? record.document.files.map(file => ({ path: file.path, before_text: file.before_text, after_text: file.after_text })) : [],
     ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at }));
+}
+
+/** Only persisted successful review receipts retire bindings; a missing list row proves nothing. */
+export async function removedWriters(platform: GitPlatform, workspaceId: string, caller: ActionExecutionContext): Promise<string[]> {
+  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY);
+  const records = await platform.reviews().list({ kind: "git-worktree-remove", workspace_id: workspaceId });
+  return records.flatMap(record => {
+    const detail = meta[record.operation_id];
+    return record.outcome === "succeeded" && detail?.caller_install_id === caller.calling_install_id && detail.worktree_id ? [detail.worktree_id] : [];
+  });
 }

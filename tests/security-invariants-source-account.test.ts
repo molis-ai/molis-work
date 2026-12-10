@@ -12,6 +12,7 @@ import type { IntegrationBinding, PluginConnectionServiceDeclaration } from "@mo
 import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, sourceAccountRequests, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { definePollingIntegrationPlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -313,6 +314,46 @@ test("S-95 C7: an undeclared origin, a loopback or address literal, and a name t
   const { error } = await p.within(account => account.request({ url: `${ORIGIN}/feed` }));
   assert.ok(code("connector.plugin_requests.private_address")(error), String(error));
   assert.deepEqual(p.seen, []);
+});
+
+test("S-95 C7 BL-1008: a pull whose declared origin resolves to a private address ends as the source's configuration, once, with nothing sent; another driver failure stays the provider's", { timeout: 60_000 }, async t => {
+  const p = await rig(t, { privateAddresses: true });
+  // The driver lets the refusal escape, as a provider that does not catch its request's error does.
+  p.setSync(async control => control.account!.request({ url: `${ORIGIN}/feed` }));
+  for (const pulls of [1, 2]) {
+    const { result } = await p.pull();
+    assert.equal(result.ok, false);
+    assert.equal(result.ok ? undefined : result.failure, "configuration");
+    assert.equal(p.synced(), pulls, "each pull calls the driver once; the Host does not try again by itself");
+  }
+  assert.deepEqual(p.seen, []);
+  const f = await rig(t);
+  f.setSync(async () => { throw new Error("socket closed"); });
+  await assert.rejects(f.pull(), code("connector.source_pull.provider_failed"));
+});
+
+test("BL-1008: a network failure returned by the GitHub provider retains the Host's configuration refusal", async t => {
+  const p = await rig(t, { privateAddresses: true });
+  const github = createGithubProvider({
+    token: "fixture",
+    fetchForCall: control => async url => {
+      const response = await control.account!.request({ url: ORIGIN + new URL(url).pathname });
+      return new Response(response.body, { status: response.status });
+    },
+  });
+  let providerFailure: string | undefined;
+  p.setSync(async control => {
+    const result = await github.sync({ cursor: null, mode: "normal" }, control);
+    providerFailure = result.ok ? undefined : result.failure;
+    return result;
+  });
+  const { result } = await p.pull();
+  assert.equal(providerFailure, "network");
+  assert.equal(result.ok ? undefined : result.failure, "configuration");
+  assert.deepEqual(p.seen, []);
+  p.setSync(async () => ({ ok: false, mode: "live", failure: "network", message: "offline" }));
+  const next = await p.pull();
+  assert.equal(next.result.ok ? undefined : next.result.failure, "network");
 });
 
 test("S-95 C7: a redirect to an origin the request may not reach (another host, another port, plain http) is not followed with the credential", { timeout: 60_000 }, async t => {

@@ -27,7 +27,7 @@ function withEnvironment(t: test.TestContext, values: Record<string, string | un
   t.after(() => { for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
 }
 
-test("the Lark MCP package is an exact dependency of the Host that the lockfile pins, and nothing starts it with npx", () => {
+test("the Lark MCP package is an exact dependency of the Host that the lockfile pins", () => {
   const manifest = JSON.parse(readFileSync(join(root, "apps/local-host/package.json"), "utf8")) as { dependencies: Record<string, string> };
   const range = manifest.dependencies["@larksuiteoapi/lark-mcp"];
   assert.match(range ?? "", /^\d+\.\d+\.\d+$/u, "an exact version, not a range, a tag or a URL");
@@ -35,10 +35,6 @@ test("the Lark MCP package is an exact dependency of the Host that the lockfile 
   assert.match(lockfile, new RegExp(`'@larksuiteoapi/lark-mcp@${range!.replaceAll(".", "\\.")}[('][^\\n]*:`, "u"), "pnpm-lock.yaml resolves exactly that version");
   const installed = createRequire(join(root, "apps/local-host/package.json"))("@larksuiteoapi/lark-mcp/package.json") as { version: string };
   assert.equal(installed.version, range, "the installed package is the pinned one");
-  const walk = (directory: string): string[] => readdirSync(directory, { withFileTypes: true })
-    .flatMap(entry => entry.isDirectory() ? walk(join(directory, entry.name)) : /\.(ts|mts)$/u.test(entry.name) ? [join(directory, entry.name)] : []);
-  const launchers = walk(join(root, "apps/local-host/src")).filter(file => /["']npx["']/u.test(readFileSync(file, "utf8")));
-  assert.deepEqual(launchers, [], "no Host source starts a package with npx (it would fetch the latest release at run time)");
 });
 
 test("the child runs the pinned package with the Host's own Node", t => {

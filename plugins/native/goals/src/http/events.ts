@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { GoalsRouteContext, GoalsRoutePorts } from "./types.js";
 import { goalsActions } from "../actions.js";
 import { eventDecisionVersion } from "../decision-offers.js";
+import { goalErrors } from "../module/errors.js";
 
 /** A Goal's event document: read its state, timeline, one event or one history item (GET), and write to it (`goals.event-*`, POST). */
 export function goalEventRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
@@ -33,7 +34,7 @@ async function writeEvent(action: EventWriteAction, context: GoalsRouteContext):
   const body = context.body;
   const idempotencyKey = String(body.idempotency_key ?? `${action}-${randomUUID()}`);
   if (action === "event-close" && body.kind !== "complete" && body.kind !== "cancel") {
-    return goalsFailure({ code: "goals.event_closure.invalid_kind", message: "收尾类型只能是 complete 或 cancel" });
+    return goalsFailure(goalErrors["goals.event_closure.invalid_kind"]("收尾类型只能是 complete 或 cancel"));
   }
   const result = await EVENT_WRITERS[action](context.actions, { goal_id: context.params.goalId!, idempotency_key: idempotencyKey }, body);
   return { status: 200, body: result };

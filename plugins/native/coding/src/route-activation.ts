@@ -74,7 +74,7 @@ export const selected = (a: CodingActivation, request: PluginRouteRequest, execu
 
 const sideOf = (a: CodingActivation, execution: CodingExecution, id: string | null) => {
   if (!id) return null;
-  try { const record = execution.sessions.get(a.projectId, id); return { session_id: id, title: record.title, state: record.state, updated_at: record.updated_at }; }
+  try { const record = execution.sessions.get(a.projectId, id); return { session_id: id, title: record.title, delegated: record.delegated, state: record.state, updated_at: record.updated_at }; }
   catch { return { session_id: id, title: null, state: null, updated_at: null }; }
 };
 

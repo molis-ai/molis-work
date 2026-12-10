@@ -101,7 +101,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
   const failures: Array<{ kind: string; code: string | null; detail: string | null }> = [];
   const failed = (error: unknown, graph: string, node: string) => {
     failures.push({ kind: "work-graph-step-end-failed", code: typeof codeOf(error) === "string" ? codeOf(error) as string : null,
-      detail: `step "${node}" of work graph ${graph}: ${(error instanceof Error ? error.message : String(error)).slice(0, 300)}` });
+      detail: `step "${node}" of work graph ${graph}: ${(error instanceof Error ? error.message : String(error))}` });
     failures.splice(0, Math.max(0, failures.length - 50));
   };
   /** How a round of `session` ended, read back from its session after a restart; unknown while it has not ended. */
@@ -147,7 +147,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
     if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
     const holder = node.assignee?.kind === "session" ? node.assignee : undefined;
-    await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note.slice(0, 480), atMs: Date.now(), to: "cancelled",
+    await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note, atMs: Date.now(), to: "cancelled",
       ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
   }
 

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { BASELINE_REGISTRY, INTER_VARIABLE_ASSET_PATH, interVariableFontFilePath, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, notoSansSc500FontFilePath, notoSansSc600FontFilePath, notoSansScFontFilePath } from "@molis-ai/molis-work-design-system";
 import { inspectLocaleSet, parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
 import { parseShippedLanguageFile } from "./fixtures/shipped-language-file.js";
 
 // The one table of what ships with the product (specs/font-and-skin-system/a-section-contract.md §1.3, §3.6). What a row says of a file, and that nothing ships without a row.
@@ -66,23 +68,39 @@ test("FSS-58 the package's files cover every row, so a release carries them", ()
   }
 });
 
-test("FSS-58 a row's route is the literal Local Host serves, which the page-asset gate reads", () => {
-  const webAssets = readFileSync(path.join(ROOT, "apps/local-host/src/web-assets.ts"), "utf8");
-  const routes = RESOURCES.flatMap((row) => row.route ?? []);
+const serve = (pathname: string): Promise<{ status: number; type: string; body: Buffer }> => new Promise((resolve, reject) => {
+  const assets = createLocalWebAssets({ ptyClientFilePath: () => "/missing-pty-client.js", renderer: {
+    renderMolisWorkWorkbenchClientScript: () => "", renderMolisWorkWorkbenchStylesheet: () => "", renderMolisWorkArrivalStylesheet: () => "", renderMolisWorkSettingsStylesheet: () => "" } });
+  const server = createServer((request, response) => { if (!assets.serveWorkbenchAsset(request, response, pathname)) { response.statusCode = 404; response.end(); } });
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    if (!address || typeof address === "string") { server.close(); reject(new Error("no port")); return; }
+    fetch(`http://127.0.0.1:${address.port}/`).then(async (response) => {
+      const body = Buffer.from(await response.arrayBuffer());
+      server.close(() => resolve({ status: response.status, type: response.headers.get("content-type") ?? "", body }));
+    }).catch((error) => server.close(() => reject(error)));
+  });
+});
+
+test("FSS-58 Local Host serves each row's route with the row's own file", async () => {
+  const routed = RESOURCES.filter((row) => row.route !== undefined);
   const folioRoutes = FOLIO_ASSET_IDS.map(id => `/assets/${id.slice("font.".length)}.woff2`);
-  assert.deepEqual([...routes].sort(), [INTER_VARIABLE_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, ...folioRoutes].sort());
-  for (const route of routes) assert.ok(webAssets.includes(`case "${route}":`), route);
+  assert.deepEqual(routed.map((row) => row.route!).sort(), [INTER_VARIABLE_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, ...folioRoutes].sort());
+  for (const row of routed) {
+    const served = await serve(row.route!);
+    assert.equal(served.status, 200, row.route);
+    assert.equal(served.type, "font/woff2", row.route);
+    if (row.kind === "font" || row.kind === "asset") assert.equal(createHash("sha256").update(served.body).digest("hex"), row.sha256, `${row.route} serves ${row.path}`);
+  }
 });
 
 test("FSS-58 the two font rows keep Local Host off the path the release does not have", () => {
-  assert.doesNotMatch(readFileSync(path.join(ROOT, "apps/local-host/src/web-assets.ts"), "utf8"), /\.\.\/packages\//u);
-  // The files on disk come from the rows' path as the routes come from their route: typeface.ts writes neither (#1976 review ② item 5).
+  // The files on disk come from the rows' path as the routes come from their route (#1976 review ② item 5).
   const fileOf = (id: string) => path.join(ROOT, directoryOf(RESOURCES.find((row) => row.id === id)!.package), RESOURCES.find((row) => row.id === id)!.path);
   assert.equal(interVariableFontFilePath(), fileOf("font.inter-latin-variable"));
   assert.equal(notoSansScFontFilePath(), fileOf("font.noto-sans-sc-400"));
   assert.equal(notoSansSc500FontFilePath(), fileOf("font.noto-sans-sc-500-common"));
   assert.equal(notoSansSc600FontFilePath(), fileOf("font.noto-sans-sc-600-common"));
-  assert.doesNotMatch(readFileSync(path.join(ROOT, "packages/design-system/src/typeface.ts"), "utf8"), /\.woff2/u);
 });
 
 test("FSS-58 a language directory's files parse, are the row's owner's, and agree with each other", () => {

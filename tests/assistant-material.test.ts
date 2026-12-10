@@ -84,7 +84,7 @@ test("new material that shares a Goal with a live work raises one merged notice;
     feed.push(item("f", "Q4 客户反馈", "2026-09-29T09:21:00.000Z", ["g-q4"]));
     clock = new Date("2026-09-29T09:25:00.000Z");
     await service.notices.scanNewMaterial();
-    assert.equal(service.notices.notices("pages")[0]!.held?.reason, "写文档时不要提醒");
+    assert.equal(service.notices.notices("pages")[0]!.held?.label, "写文档时不要提醒");
 
     // A work idle for more than a week is not watched; the Host being away for long does not replay the backlog.
     clock = new Date("2026-10-07T09:30:00.000Z");

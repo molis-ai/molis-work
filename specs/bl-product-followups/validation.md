@@ -48,3 +48,7 @@ CI 结果以 PR 最终提交的检查为准；本记录不把创建 PR 或 CI �
 原提交 `efbde9c88f` 的 [Security invariants 1/5](https://github.com/molis-ai/molis-work/actions/runs/48509022010/job/149023835148) 有两项失败。回执查询改用私有存储权限，并验证其他安装读不到删除记录。移除预览忽略子模块内部变脏，已批准的强制丢弃在 Host 再检查子模块。真实 Git 回归分别执行普通移除和已批准的强制移除，均拒绝并保留子模块文件，子模块配置的过滤器没有运行。
 
 本次构建通过。两个原失败文件、Coding HTTP、审查类型与 Git 命令作用域共 5 个文件 51 项通过。增加跨安装回执断言后再次运行审查类型文件，20 项全部通过。旧提交的远端 T1 单独运行，第 4 组在 memory-owner-routing 的两项断言失败后停止，未执行完该组。
+
+旧提交的远端 T1 另发现 Coding 动作目录的测试身份缺少工作树移除所需的两项权限。使用真实 Host 验证：获授 workspace:read 和 vcs:run 的本人能看到移除动作，分别缺任一项时均看不到。运行项目测试入口，coding-actions 与早先出现夹具错误的 coding-writer-assignments-http 两个文件共 3 项全部通过。
+
+memory-owner-routing 的两项失败与较早的 [main 夜测](https://github.com/molis-ai/molis-work/actions/runs/48488131411/job/148953164892) 在相同断言得到相同错误值。UPP-34 固定提醒时间到期对应 [#2960](https://github.com/molis-ai/molis-work/pull/2960)，本线复用该修正。远端 950 个 T1 文件的 8 个分组测试产品提交 `b14d61f3ec`，随后改动仅涉及验证文档与上述测试。

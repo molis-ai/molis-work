@@ -21,7 +21,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
   // Coding reads the project's folders through `projects.directories.get`, which the Home catalog answers.
   host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "materials:read"] };
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "materials:read", "workspace:read", "vcs:run"] };
   const client = host.actionClient(ref);
   const find = (id: string) => codingRouteActions[id]!.definition;
   try {
@@ -33,6 +33,12 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     const forPerson = codingManifest.actions!.filter(row => row.action.audiences.includes("user"));
     assert.deepEqual(forPerson.map(row => row.capability_id).sort(), codingManifest.actions!.map(row => row.capability_id).filter(id => !pluginOnly.has(id)).sort());
     assert.deepEqual(directory.map(row => row.capability_id).sort(), forPerson.map(row => row.capability_id).sort());
+
+    const remove = find("coding.remove-writer-directory");
+    for (const missing of ["workspace:read", "vcs:run"]) {
+      const limited = { ...owner, permissions: owner.permissions.filter(permission => permission !== missing) };
+      assert.ok(!(await client.discover(limited)).some(row => row.capability_id === remove.capability_id), `removal hidden without ${missing}`);
+    }
 
     const created = await client.invoke(owner, find("coding.create-session"), { title: "修复登录" }) as { session: { session_id: string; title: string } };
     assert.equal(created.session.title, "修复登录");

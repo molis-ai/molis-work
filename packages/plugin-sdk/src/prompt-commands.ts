@@ -36,8 +36,9 @@ export function readPromptCommand(file: { readonly location: PromptCommandLocati
   }
   const takes = body.includes(ARGUMENTS);
   const first = body.split("\n").map(line => line.replace(/^#+\s*/u, "").trim()).find(Boolean) ?? name;
-  const description = (fields.description || first).slice(0, 120);
-  const hint = fields["argument-hint"] ? fields["argument-hint"].slice(0, 200) : null;
+  // The front matter's words are the author's and are kept whole; a menu that has less room shortens them only where it draws them.
+  const description = fields.description || first;
+  const hint = fields["argument-hint"] || null;
   return { ...place, description, argument_hint: hint, takes_arguments: takes, text: body };
 }
 

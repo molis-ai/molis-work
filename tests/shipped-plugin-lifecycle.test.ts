@@ -13,6 +13,7 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { answer, declared, serve, titlesOf, viewOf, walk, type Shipped } from "./fixtures/shipped-lifecycle.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 const day = new Date().toISOString().slice(0, 10);
 const SHIPPED: Record<string, Shipped> = {
@@ -127,24 +128,22 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
     assert.deepEqual(await pagesAt.callable(), pagesCallable, 'a restart restores the same callable actions, without inventing a model');
     await noModel();
 
-    // POLICY 7.8, install means grant: a Host-build plugin holds every permission its Manifest declares. An installation whose record lost
-    // one (only the Runtime's own grant() can do that now) is refused that read, and the next start of the Host build puts it back. P1-34
-    // (#2836): the start no longer checks every grant up front, so Pages starts; the read it lacks is refused where it is used.
-    const narrowedGrants = pagesInstall.grants.filter(permission => permission !== "pages:read");
-    const reopened = await pagesAt.platform();
-    await reopened.runtime.stop(pagesInstall.install_id);
-    reopened.runtime.grant(pagesInstall.install_id, narrowedGrants);
-    await reopened.runtime.start(pagesInstall.install_id);
-    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "400 plugin.grant_denied", "Pages: the narrowed installation's read is refused where it is used");
+    // POLICY 7.8, install means grant: a Host-build plugin holds every permission its Manifest declares. The person switching one off for it
+    // in the permission service (perm-11b) refuses that read where it is used; P1-34 (#2836): the start does not check every grant up front.
+    const switchRead = (enabled: boolean) => setServiceSwitch(served.host.permissions!.service, pages.plugin_id, project.project_id, "pages:read", enabled);
+    await switchRead(false);
+    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "400 plugin.grant_denied", "Pages: the switched-off read is refused where it is used");
     const person = await served.host.localPersonContext(project.reference);
     const isRead = (view: { provider: { plugin_id?: string }; capability_id: string }) => view.provider.plugin_id === pages.plugin_id && view.capability_id === "pages.list";
     assert.equal((await served.host.actionClient(project.reference).discover(person)).some(isRead), false, "the person's actual directory hides a read that this installation does not hold");
     await served.shut();
     served = await serve(home);
     scheduleAt = viewOf(served, project, schedule); pagesAt = viewOf(served, project, pages);
-    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), 200, "Pages: the next start holds every declared permission again");
+    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "400 plugin.grant_denied", "Pages: the person's switch outlasts a restart");
+    await switchRead(true);
+    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), 200, "Pages: switched back on, it holds every declared permission again");
     assert.deepEqual(await pages.titles(served.web, pagesAt.routes, pagesAt.call), ["kept through restart"], "the original content survives both restarts and the permission's return");
-    assert.deepEqual((await pagesAt.installation())?.grants, pagesInstall.grants, "the start restores the declared grants on the same installation");
+    assert.deepEqual((await pagesAt.installation())?.grants, pagesInstall.grants, "the installation keeps what its Manifest declares throughout");
     assert.equal((await pagesAt.installation())?.install_id, pagesInstall.install_id);
     assert.deepEqual(await pagesAt.callable(), pagesCallable);
 

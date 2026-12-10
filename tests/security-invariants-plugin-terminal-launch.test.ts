@@ -290,12 +290,11 @@ test("RAC-2551 S-103 a plugin that does not declare terminal:run has no terminal
   await projectInstall(f, project, bare);
   assert.ok(bare.services.project, "the project half started");
   assert.equal(bare.services.project.terminal, undefined, "project instance: no terminal service without terminal:run");
-  // Left on the Runtime's own grant (perm-11b): the refusal below is the kernel's on the person's call, which holds what the installation
-  // record holds; the person's switch in the permission service alone answers it later, as `actions.plugin_permission`.
+  // The person did not approve it: off in the permission service (perm-11b). The person's call is offered only what the installation
+  // holds there (the action directory asks the same service), so the kernel refuses the action before the handler runs.
   const { platform, install: before } = await projectInstall(f, project, unapproved);
   await platform.runtime.stop(before.install_id);
-  platform.runtime.grant(before.install_id, [WORKSPACE]);
-  await holdServicesAsGranted(f.host, project.project_id, unapproved.id, [WORKSPACE]);
+  await holdServicesAsGranted(f.host, project.project_id, unapproved.id, [WORKSPACE], before.grants);
   await platform.supervisor.restart(unapproved.id);
   const install = platform.runtime.get(before.install_id);
   const marker = f.marker();

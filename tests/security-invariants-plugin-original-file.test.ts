@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ORIGINAL_FILE_MAX_BYTES, projectDeletedHooksFor, readOriginalFile, registerOriginalFile, releaseOriginalFile } from "@molis-ai/molis-work-app-local-host";
-import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { localOriginalProbe } from "./fixtures/materials-local-original.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -70,14 +70,12 @@ test("S-45 an action that does not name materials:original keeps and reads no fi
   assert.equal((await env.read(probe, "doc")).text, "granted bytes");
   const platform = env.platform, id = env.installId(probe);
   await platform.runtime.stop(id);
-  platform.runtime.grant(id, ["storage:private", "materials:fetch"]);
+  await holdServicesAsGranted(env.host, env.space.project_id, probe.id, ["storage:private", "materials:fetch"], probe.permissions);
   await platform.supervisor.restart(probe.id);
-  // Batch 113 P3: reading a file the person offered through the Host's entry is a read service in the Host's service table, so a declaring
-  // plugin enabled in the partition is answered on the partition's default; narrowing the installation's grant does not take it away (was: refused).
-  assert.equal((await env.read(probe, "doc")).text, "granted bytes", "the file already offered is read back");
-  // Through the plugin's route the caller holds what the installation was granted, and the claim action names the permission: refused there.
+  // Through the plugin's route its own claim action names the permission the person switched off: the installation's call is refused at
+  // admission by the permission service's answer (`requireGrant`, perm-11b), before the claim runs.
   const refused = await importFile(env, probe, "other", file);
-  assert.equal(refused.status, 403, JSON.stringify(refused.body)); assert.equal(refused.body.code, "actions.forbidden");
+  assert.equal(refused.status, 400, JSON.stringify(refused.body)); assert.equal(refused.body.code, "plugin.grant_denied");
   await assert.rejects(env.read(probe, "other"), { code: "material.original.not_registered" }, "the refused import registered nothing");
 });
 

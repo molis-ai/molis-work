@@ -93,8 +93,8 @@ async function cardHome(t: TestContext) {
   await f.host.inspectActions(person([], project.project_id), project.reference);
   const installs = { records: await grant(f.host, project, recordsProbe.id, recordsProbe.permissions), whole: await grant(f.host, project, whole.id, whole.permissions),
     second: await grant(f.host, project, second.id, second.permissions), images: await grant(f.host, project, images.id, images.permissions) };
-  // Install means grant, so every probe starts holding all it declares; the "ungranted" ones are narrowed to their private storage through
-  // the Runtime's own grant() (no person-facing switch exists) to prove the card asks the installation's grant, not only its declaration.
+  // Install means grant, so every probe starts holding all it declares; the "ungranted" ones have everything but their private storage
+  // switched off in the permission service (perm-11b) to prove the card asks what the installation holds, not only its declaration.
   for (const probe of [ungranted, ungrantedRecords, imagesUngranted]) await grant(f.host, project, probe.id, ["storage:private"]);
   const open = async (plugin_id: string) => {
     const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id } });

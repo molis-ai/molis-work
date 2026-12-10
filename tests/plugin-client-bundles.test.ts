@@ -228,7 +228,7 @@ const BUNDLES: readonly BundleSpec[] = [
     owner: "shelf",
     dir: "modules/shelf",
     script: SHELF_CLIENT_FACTORY_SCRIPT,
-    marks: ["data-assistant-context", "application/x-molis-shelf", "data-shelf-act-rule", "molis:shelf-refresh", "molis:placement-request", "shelf.request.shelf-request-failed"],
+    marks: ["data-assistant-context", "application/x-molis-shelf", "data-shelf-act-rule", "molis:shelf-refresh", "shelf.request.shelf-request-failed"],
     forbiddenBundle: /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,

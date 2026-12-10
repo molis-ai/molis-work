@@ -192,7 +192,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
   };
   const ownerOf = (uuid: string) => {
     const owner = byUuid.get(uuid);
-    if (!owner) throw attentionErrors.entry_not_found("Inbox Entry 不存在");
+    if (!owner) throw attentionErrors.entry_not_found("条目不存在", undefined, { key: "common.error.not-found" });
     return owner;
   };
   const records = (owner: AttentionOwnerSource, read: (rows: AttentionOwnerRows) => unknown[]): PluginAttentionEntryRecord[] => {
@@ -244,7 +244,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
     get(reference) {
       const owner = ownerOf(reference.owner_plugin_uuid);
       const [found] = records(owner, rows => [rows.entry(reference.entry_id)].filter(row => row !== undefined));
-      if (!found) throw attentionErrors.entry_not_found("Inbox Entry 不存在");
+      if (!found) throw attentionErrors.entry_not_found("条目不存在", undefined, { key: "common.error.not-found" });
       return found;
     },
     findForSubject(subject) {
@@ -258,7 +258,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
     getWaiting(reference) {
       const owner = ownerOf(reference.owner_plugin_uuid);
       const found = reader.get(reference);
-      if (!waiting(found, owner)) throw attentionErrors.entry_not_found("Inbox Entry 不存在");
+      if (!waiting(found, owner)) throw attentionErrors.entry_not_found("条目不存在", undefined, { key: "common.error.not-found" });
       return found;
     },
   };

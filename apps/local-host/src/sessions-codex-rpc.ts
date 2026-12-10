@@ -113,7 +113,8 @@ async function callCodexAppServer<T>(
       if (settled) return;
       totalBytes += Buffer.byteLength(chunk, "utf8");
       if (totalBytes > COMMAND_MAX_BUFFER_BYTES) {
-        fail(sessionSourceFailure("read_error", "Codex app-server 输出超过上限", false));
+        fail(method === "thread/read" ? sessionsErrors.material_too_large("Codex 会话超过了协议读取缓冲区")
+          : sessionSourceFailure("read_error", "Codex app-server 输出超过上限", false));
         return;
       }
       buffer += chunk;

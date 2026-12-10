@@ -1,8 +1,9 @@
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isModelIdleMinutes } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { assistantErrors } from "./assistant-errors.js";
 
 export const LOOKBACK_KEY = "assistant.lookback";
-export const DAILY_CAP_KEY = "assistant.daily_tokens";
 export const LOOKBACK_DEFAULT = { count: 48, unit: "hours" } as const;
 const unitHours = { hours: 1, days: 24, weeks: 168 } as const;
 
@@ -15,8 +16,7 @@ export function lookbackHours(value: JsonValue): number {
   return hours;
 }
 
-export function dailyTokenLimit(input: unknown): number | null {
-  const value = input === null || input === "" || input === undefined ? null : Number(input);
-  if (value !== null && (!Number.isSafeInteger(value) || value < 1000)) throw assistantErrors.invalid("每日上限至少 1000 tokens，或留空表示不限");
+export function modelIdleMinutes(value: unknown): number {
+  if (!isModelIdleMinutes(value)) throw assistantErrors.setting_invalid(uiText.text("workbench.settings-assistant.model-idle-invalid"));
   return value;
 }

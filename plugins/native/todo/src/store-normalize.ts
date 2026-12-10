@@ -1,4 +1,3 @@
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { TodoEditableField, TodoItem, TodoLinkKind, TodoRelation, TodoSource } from "./contract.js";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
@@ -47,7 +46,6 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
     else {
       const who = String(patch.waiting.who ?? "").trim(), what = String(patch.waiting.what ?? "").trim();
       const follow = patch.waiting.follow_up_on ?? null;
-      if (exceedsCharacters(who, 80)) throw invalid("等待对象最多 80 字");
       if (follow !== null && !isTodoDate(follow)) throw invalid("跟进日期无效");
       out.waiting = { who, what, follow_up_on: follow };
     }

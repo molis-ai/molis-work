@@ -128,7 +128,7 @@ export class FeedSourceScheduler {
         at: at.toISOString(),
       });
       if (stored.entry.status === "done" || stored.entry.status === "dismissed") {
-        feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open", stored.entry.revision);
+        feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open");
       }
     });
     await feed.flushPendingJudgments();

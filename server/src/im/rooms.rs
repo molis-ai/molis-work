@@ -1,4 +1,4 @@
-use super::messages::{MESSAGE, messages, rows};
+use super::messages::{MESSAGE, messages, number, rows};
 use super::*;
 
 pub(super) const ROOM: &str =
@@ -14,6 +14,8 @@ pub(super) async fn bootstrap(db: &D1Database, room: &str, user: &User) -> ApiRe
         json!({"room":rows(&results[0])?.pop(),"threads":rows(&results[1])?,"messages":messages(rows(&results[2])?)?,"reads":rows(&results[3])?}),
     )
 }
+/// Messages whose body or topic title holds `q`, newest first, `limit` at a time (as `messages` pages). A page that stops
+/// short of the end says where the next starts: `nextBeforeSequence`, passed back as `beforeSequence`; null on the last.
 pub(super) async fn search(db: &D1Database, room: &str, url: &Url) -> ApiResult<Value> {
     let query = url
         .query_pairs()
@@ -21,9 +23,20 @@ pub(super) async fn search(db: &D1Database, room: &str, url: &Url) -> ApiResult<
         .map(|(_, v)| v.into_owned())
         .filter(|s| !s.trim().is_empty())
         .ok_or(Failure(400, "INVALID_QUERY"))?;
-    let sets=db.batch(vec![db.prepare(format!("SELECT {MESSAGE} FROM im_messages WHERE room_id=? AND instr(lower(body),lower(?))>0 ORDER BY sequence DESC LIMIT 100")).bind(&[room.into(),(&query).into()])?,
-        db.prepare("SELECT id,title FROM im_threads WHERE room_id=? AND instr(lower(title),lower(?))>0 ORDER BY updated_at DESC,id DESC LIMIT 100").bind(&[room.into(),query.into()])?]).await?;
-    Ok(json!({"messages":messages(rows(&sets[0])?)?,"threads":rows(&sets[1])?}))
+    let before = number(url, "beforeSequence", 9_007_199_254_740_991)?;
+    // A page, not a total: at most 100 rows a page as `messages` reads them; the rest comes by `nextBeforeSequence`.
+    let size = number(url, "limit", 50)?.clamp(1, 100);
+    let found=db.prepare(format!("SELECT {MESSAGE} FROM im_messages WHERE room_id=? AND sequence<? AND (instr(lower(body),lower(?))>0 OR thread_id IN (SELECT id FROM im_threads WHERE room_id=? AND instr(lower(title),lower(?))>0)) ORDER BY sequence DESC LIMIT ?"))
+        .bind(&[room.into(),(before as f64).into(),(&query).into(),room.into(),(&query).into(),((size + 1) as f64).into()])?.all().await?;
+    let mut page = messages(rows(&found)?)?;
+    let more = page.len() as i64 > size;
+    page.truncate(size as usize);
+    let next = if more {
+        page.last().map(|m| m["sequence"].clone())
+    } else {
+        None
+    };
+    Ok(json!({"messages":page,"nextBeforeSequence":next}))
 }
 
 pub(super) async fn authorized(

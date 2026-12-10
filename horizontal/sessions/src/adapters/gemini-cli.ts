@@ -237,6 +237,7 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
         return {
           entries: [],
           activity: "unknown" as const,
+          source_byte_limit_reached: truncated,
           partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false },
         };
       }
@@ -244,6 +245,7 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
         return {
           entries: [],
           activity: "unknown" as const,
+          source_byte_limit_reached: truncated,
           partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false },
         };
       }
@@ -251,6 +253,7 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
       if (truncated && parsed.entries.length > 0) {
         return {
           ...parsed,
+          source_byte_limit_reached: true,
           partial_stop: {
             code: "sessions.read_failed",
             at: parsed.entries[parsed.entries.length - 1]!.position,

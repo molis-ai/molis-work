@@ -15,6 +15,7 @@ import {
   SAMPLE_PDF_TEXT,
   isShelfFailure,
   clipFingerprint,
+  clipLabel,
   createExtractablePdf,
   hashBytes,
   isConcealedClipboard,
@@ -222,6 +223,23 @@ test("决定 91: a long copied text is kept whole in the clipboard history and i
   });
 });
 
+test("decision 91: a long copied text is kept whole with no title cut from it; only its listed label is short", async () => {
+  await withHome(async (home) => {
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    const body = `第一行  说明\n\n${"段落内容。".repeat(40)}\n结尾`;
+    const clip = (await store.addClipboard(body))!;
+    assert.equal(clip.body, body, "the spaces and line breaks inside are kept");
+    assert.equal("title" in clip, false, "no title is stored beside the text");
+    const label = clipLabel(clip);
+    assert.ok(label.length < body.length && label.startsWith("第一行 说明 段落内容。"), `listed on one short line: ${label}`);
+    const material = await store.clipboardToMaterial(clip.clip_id);
+    assert.equal(store.readFile(material.item_id).bytes.toString("utf8"), body, "the material holds the whole text");
+    assert.equal(material.name.includes("段落内容"), false, "the material is not named by a cut of the text");
+    // Looks long but is not: a short line is listed as it is.
+    assert.equal(clipLabel((await store.addClipboard("短的一行"))!), "短的一行");
+  });
+});
+
 test("hide, delete, clipboard, and use-as-material keep copies off the original path", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home, { extract: extractMaterial });
@@ -230,9 +248,10 @@ test("hide, delete, clipboard, and use-as-material keep copies off the original 
     await store.addClipboard("plain clip");
     const snapshot = await store.snapshot();
     assert.equal(snapshot.clipboard[0]?.kind, "text");
-    assert.equal(snapshot.clipboard[0]?.title, "plain clip");
+    assert.equal(clipLabel(snapshot.clipboard[0]!), "plain clip");
     assert.equal(snapshot.clipboard[1]?.kind, "url");
-    assert.equal(snapshot.clipboard[1]?.title, "example.com");
+    assert.equal(clipLabel(snapshot.clipboard[1]!), "example.com", "a link is listed by its site");
+    assert.equal(snapshot.clipboard[1]?.body, "https://example.com/page", "and keeps the whole address");
     assert.equal(snapshot.current_clip_id, snapshot.clipboard[0]?.clip_id);
     const joined = await store.clipboardToMaterial(snapshot.clipboard[0]!.clip_id);
     assert.equal(joined.group, "material");
@@ -282,7 +301,7 @@ test("clipboard history dedupes, caps at 10, skips concealed types, and deletes 
     }
     const snapshot = await store.snapshot();
     assert.equal(snapshot.clipboard.length, CLIPBOARD_LIMIT);
-    assert.equal(snapshot.clipboard[0]?.title, `clip body ${CLIPBOARD_LIMIT - 1}`);
+    assert.equal(snapshot.clipboard[0]?.body, `clip body ${CLIPBOARD_LIMIT - 1}`);
     assert.equal(snapshot.clipboard.some((clip) => clip.kind === "url"), false);
     await store.deleteClipboard(snapshot.clipboard[0]!.clip_id);
     assert.equal((await store.snapshot()).clipboard.length, CLIPBOARD_LIMIT - 1);
@@ -461,14 +480,12 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
       clipboard: [{
         clip_id: "clip_now",
         kind: "text",
-        title: "本周待办",
         body: "本周待办：完善文件预览与结果对照。",
         created_at: "2026-09-17T00:00:00.000Z",
         fingerprint: "t:demo",
       }, {
         clip_id: "clip_url",
         kind: "url",
-        title: "https://cdn.example.com/file.pdf",
         body: "https://cdn.example.com/file.pdf",
         created_at: "2026-09-17T00:00:00.000Z",
         fingerprint: "u:demo",
@@ -479,9 +496,8 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(withClip, /data-shelf-current/);
   assert.match(withClip, /删除记录/);
   assert.match(withClip, /本周待办/);
-  assert.match(withClip, /class="shelf-name">本周待办<\/span>/);
-  assert.match(withClip, /class="shelf-name">https:\/\/cdn\.example\.com\/file\.pdf<\/span>/);
-  assert.doesNotMatch(withClip, /shelf-name__ext/);
+  assert.match(withClip, /class="shelf-name">本周待办：完善文件预览与结果对照。<\/span>/, "a short text is listed as it is");
+  assert.match(withClip, /data-shelf-clip="clip_url"[^>]*data-shelf-name="cdn\.example\.com"/, "a link is listed by its site");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /href="#icon-/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-expanded|dataset\.expanded/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-collapse/);
@@ -684,8 +700,8 @@ test("the Shelf plugin routes admit, extract, and do not expose origin paths", a
     body: JSON.stringify({ text: "本周待办：完善文件预览与结果对照。" }),
   });
   assert.equal(clipResponse.status, 200);
-  const clip = await clipResponse.json() as { clip: { clip_id: string; title: string }; snapshot: { clipboard: Array<{ clip_id: string }>; current_clip_id: string | null } };
-  assert.equal(clip.clip.title, "本周待办：完善文件预览与结果对照。");
+  const clip = await clipResponse.json() as { clip: { clip_id: string; body: string }; snapshot: { clipboard: Array<{ clip_id: string }>; current_clip_id: string | null } };
+  assert.equal(clip.clip.body, "本周待办：完善文件预览与结果对照。");
   assert.equal(clip.snapshot.clipboard.length, 1);
   assert.equal(clip.snapshot.current_clip_id, clip.clip.clip_id);
   const again = await fetch(`${origin}/api/platform/shelf/clipboard`, {

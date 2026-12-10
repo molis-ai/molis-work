@@ -674,7 +674,6 @@
     "coding.feedback.title": "行级意见",
     "coding.feedback.too-long": "意见与现有草稿合计过长，请减少意见或先处理现有草稿；意见仍然保留。",
     "coding.field.acceptance": "完成条件",
-    "coding.field.answer": "回答",
     "coding.field.background-command": "后台命令",
     "coding.field.checkpoint": "检查点引用",
     "coding.field.command": "命令引用",

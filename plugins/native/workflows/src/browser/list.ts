@@ -1,4 +1,5 @@
 import type { WorkflowChain } from "../model.js";
+import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ico, kindName } from "./dom.js";
 import type { WorkflowsPage } from "./page.js";
@@ -32,7 +33,8 @@ export function drawList(page: WorkflowsPage) {
       return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}"${selected ? ' aria-current="page"' : ""}>`
         + `<span class="wf-row__title"><span>${esc(flow.title)}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
     }).join("") + "</nav>" + (ui.listCursor ? moreHtml("more-flows") : "");
-  if (listEl.innerHTML !== html) listEl.innerHTML = html;
+  // A reread with nothing new keeps the very rows on screen, so a press under way when a refresh notice lands still ends on its button.
+  setHtmlIfChanged(listEl, html);
 }
 
 /** The button that reads the next page of a list. */

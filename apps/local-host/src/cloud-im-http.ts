@@ -45,6 +45,14 @@ function text(v: unknown) {
   if (typeof v !== "string" || !v.trim()) throw cloudImFailure(400);
   return v;
 }
+/** Search page size when the caller names none, as on a room on this machine; any caller may ask for another. */
+const SEARCH_PAGE_SIZE = 50;
+function positive(raw: string | null, fallback: number | null): number | null {
+  if (raw === null) return fallback;
+  const n = Number(raw);
+  if (!/^[1-9]\d*$/u.test(raw) || !Number.isSafeInteger(n)) throw cloudImFailure(400);
+  return n;
+}
 const offline = (err: unknown) =>
   err instanceof TypeError || [429, 502, 503, 504].includes(cloudImStatus(err));
 async function roomAction(
@@ -94,9 +102,15 @@ async function roomAction(
     }
     return { positions: client.cache((c) => c.positions(link.room)), unread: {} };
   }
+  // The same page as a room on this machine answers (`ImSearchPage`): the caller picks page_size, next_cursor reads on.
   if (!body && sub === "/search") {
-    const rows = await client.search(link, url.searchParams.get("q") ?? "");
-    return { messages: client.cache((c) => rows.map((row) => message(c, row))) };
+    const found = await client.search(link, url.searchParams.get("q") ?? "", {
+      before: positive(url.searchParams.get("cursor"), null), size: positive(url.searchParams.get("page_size"), SEARCH_PAGE_SIZE)!,
+    });
+    return {
+      items: client.cache((c) => found.messages.map((row) => message(c, row))),
+      next_cursor: found.next === null ? null : String(found.next),
+    };
   }
   const parts = sub.match(/^\/threads\/([^/]+)(\/messages|\/share)?$/);
   const thread = parts?.[1] ?? "";

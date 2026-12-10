@@ -339,9 +339,10 @@ export class ComputerDriver {
     });
     this.ctx.assertCurrent(context);
     this.observedAt = this.now();
-    this.progress.seen(base);
+    // A step's receipt reaches the model only as a picture, so what the last step left is said on this look.
+    const lastStep = this.progress.seen(base);
     this.ctx.recordStep({ kind: "look", app: this.appRef(), summary: `查看「${target.name}」的窗口（${state.window.title || "无标题"}）` }, png);
-    return new TextEncoder().encode(text);
+    return new TextEncoder().encode(text + lastStep);
   }
 
   /** Waits for the person's mouse to settle before the Assistant moves it; refuses when it does not. */
@@ -368,10 +369,6 @@ export class ComputerDriver {
     const at = (x: number, y: number): [number, number] => [ox + x, oy + y];
     const aimed = await this.aim(action, target.pid, state.window.frame);
     const step = this.progress.before(aimed);
-    if (step.stuck) {
-      this.ctx.recordStep({ kind: "failed", app: this.appRef(), summary: `没有执行：${step.stuck}` });
-      throw new Error(step.stuck);
-    }
     try {
       await injectDesktopAction(aimed, target, at, target.pid, {
         helper: this.ctx.helper, ctx: this.ctx, assertCurrent: () => this.ctx.assertReady(context), settled: () => this.settled(), landsOnTarget: point => this.landsOnTarget(point, originalWindow.window_id),

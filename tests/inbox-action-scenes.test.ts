@@ -388,7 +388,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(history().length, count, "revoking the initiating operation while its judgment runs must prevent history consumption");
     // Change the actual entry while the provider is executing, through its business owner.
     const feed = await host.withProject(reference, runtime => createLocalFeedApplication(runtime.store.db));
-    unknownEffect = () => feed.setInboxEntryStatus(reference.project_id, entry.entry_id, "in_progress", entry.revision);
+    unknownEffect = () => feed.setInboxEntryStatus(reference.project_id, entry.entry_id, "in_progress");
     // BP inbox judgment kept: a status change while the model answered saves the paid result normally.
     const meanwhile = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] }).judgments[0]!;
     count += 1; assert.equal(history().length, count);

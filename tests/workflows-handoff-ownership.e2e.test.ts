@@ -341,7 +341,7 @@ test("the open run follows a handoff made elsewhere without a reload, and a noti
   await b.frame.evaluate(`(() => { const el = document.querySelector('[data-wf-manual] textarea'); el.value = ${JSON.stringify(body)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const flow = b.flows[1]!, renamed = "B 在别处改了名";
   const seen = await b.evaluate<number>("window.__wfNotices.length");
-  await b.web.post(`${b.path}/${flow.workflow_id}`, { revision: flow.revision, title: renamed });
+  const saved = (await b.web.post<{ workflow: Workflow }>(`${b.path}/${flow.workflow_id}`, { revision: flow.revision, title: renamed })).workflow;
   await b.waitFor(`window.__wfNotices.length > ${seen}`);
   await b.frame.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await b.frame.evaluate("document.querySelector('[data-wf-manual] textarea')?.value"), body, "the draft survives the notice");
@@ -349,4 +349,23 @@ test("the open run follows a handoff made elsewhere without a reload, and a noti
   await b.frame.waitFor("document.querySelector('.wf-run__status')?.dataset.mwState === 'done'");
   assert.equal(b.current(1).steps[0]!.handoff?.output.body, body);
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${flow.workflow_id}"]')?.textContent.includes(${JSON.stringify(renamed)})`);
+
+  // A notice whose reread finds nothing new keeps the very rows on screen, so a press under way when it lands still ends on the
+  // button it began on (full-suite run 48550984736 lost the press that opens a workflow this way).
+  await b.directory();
+  await b.frame.evaluate(`(() => {
+    window.__wfRows = [...document.querySelectorAll('[data-wf-open]')]; window.__wfListReads = { started: 0, finished: 0 };
+    const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init = {}) => {
+      const list = (init.method ?? 'GET') === 'GET' && new URL(String(url), 'http://plugin.invalid').pathname.endsWith('/workflows');
+      if (list) window.__wfListReads.started++;
+      try { return await original(url, init); } finally { if (list) requestAnimationFrame(() => requestAnimationFrame(() => { window.__wfListReads.finished++; })); }
+    }, original);
+  })()`);
+  const noticed = await b.evaluate<number>("window.__wfNotices.length");
+  // Another window saves B again as it stands.
+  await b.web.post(`${b.path}/${flow.workflow_id}`, { revision: saved.revision, title: renamed });
+  await b.waitFor(`window.__wfNotices.length > ${noticed}`);
+  await b.frame.waitFor("window.__wfListReads.started > 0 && window.__wfListReads.finished === window.__wfListReads.started");
+  assert.equal(await b.frame.evaluate("window.__wfRows.length > 0 && window.__wfRows.every(row => row.isConnected)"), true, "the reread kept the rows a press may be on");
 });

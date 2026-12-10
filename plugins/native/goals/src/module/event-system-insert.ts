@@ -7,6 +7,7 @@ import type {
 import type { GoalsCommandContext } from "./command-support.js";
 import type { StoredWorkEvent } from "./event-facts-work-event-records.js";
 import type { GoalEventFactsRepository } from "./event-facts-repository.js";
+import { systemEventHeading } from "../event-title.js";
 
 /**
  * Writes one `kind: "system"` record on a goal: appends it to the `events` log first, then inserts the
@@ -57,6 +58,7 @@ export function insertGoalSystemEvent(
     project_id: goal.project_id,
     goal_id: goal.goal_id,
     title,
+    heading: systemEventHeading(title, payload),
     actor_id: actorId,
     actor_kind: actorKind,
     received_at: at,

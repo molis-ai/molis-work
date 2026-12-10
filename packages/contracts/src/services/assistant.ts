@@ -321,8 +321,6 @@ export interface AssistantWork {
   character_selection_required?: true;
   /** Set on a work another work delegated: which one, what it was asked to deliver, and (`taken_back_at`) when the person took this part back into it (it stopped; what it made stays). */
   delegated_by?: { work_id: string; title: string; acceptance: string; taken_back_at?: string };
-  /** The person's cap on this work's tokens (input plus output, its sub-tasks included). Absent means no cap of its own. */
-  budget_tokens?: number;
   ask_each_step?: true; // 「每步先问我」 (PWA-156): before each step it would go on to by itself (a part handed back, a wait that ended), it asks the person first.
   /** When this work belongs to a project work item (specs/work-mainline §4.3, MLN-16); immutable once created, omitted for whole-project or personal work. */
   work_item_id?: string;
@@ -489,10 +487,10 @@ export interface AssistantWorkView {
   jobs?: AssistantBackgroundJob[];
   /**
    * What this work used, as the runtime reported its finished rounds (input plus output tokens; its sub-tasks counted
-   * with it, and a sub-task shows its delegating work's total), and the cap that applies. `unreported_rounds` of the
+   * with it, and a sub-task shows its delegating work's total). `unreported_rounds` of the
    * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, so it is a floor.
    */
-  usage?: { tokens: number; rounds: number; unreported_rounds: number; budget_tokens: number | null; budget_of?: { work_id: string; title: string } };
+  usage?: { tokens: number; rounds: number; unreported_rounds: number };
   /** Why the work cannot run now, when it cannot (no model, a busy session…), with one next step. */
   problem?: { message: string; action?: string; action_kind?: AssistantProblemActionKind };
   /**
@@ -510,7 +508,7 @@ export interface AssistantRoundsPage {
 }
 
 /** Structured next-step action attached to an Assistant work or Send failure; replaces locale-fragile string matching on the client. */
-export type AssistantProblemActionKind = "open_model_settings" | "raise_work_budget" | "open_assistant_settings";
+export type AssistantProblemActionKind = "open_model_settings";
 
 export type { AssistantRecovery } from "./assistant-recovery.js";
 
@@ -630,7 +628,7 @@ export interface AssistantBackgroundJob {
   card_id?: string;
 }
 
-/** What the Assistant's own rounds used today (as the runtime reported them), and the person's daily cap. */
+/** What the Assistant's own rounds used today (as the runtime reported them). */
 export interface AssistantUsage {
   /**
    * Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted.
@@ -638,8 +636,6 @@ export interface AssistantUsage {
    * place of an unknown.
    */
   today: { input: number; output: number; cached_input: number; rounds: number; unreported_rounds: number };
-  /** Input plus output tokens per day, or null for no cap. */
-  daily_tokens: number | null;
 }
 
 /**
@@ -835,7 +831,6 @@ export interface AssistantThreadContext {
   revision: string;
   /** The document and its comment thread as the owner reads them, whole: the Host hands them to the round in parts, never cut (decision 91). */
   text: string;
-  truncated: boolean;
   message: { message_id: string; body: string; request_id: string };
 }
 /** Set only by the Host after reading this work's completed run; not an action input. */

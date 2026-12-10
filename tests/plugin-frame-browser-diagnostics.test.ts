@@ -1400,7 +1400,9 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
   };
 
   const requests: Array<{ url: string; body: unknown; headers?: Record<string, string> }> = [];
+  const inputNotice = (key: string, values: { limit: number }) => key + " " + values.limit;
   const parentGlobal: Record<string, unknown> = {
+    t: { text: inputNotice },
     window: { innerWidth: 1280, innerHeight: 800 },
     document: fakeDocument,
     setTimeout, clearTimeout,
@@ -1556,6 +1558,12 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     // Human types into parent search input with NO fresh child credential (solves gesture exhaustion!).
     assert.equal(nextCredential, undefined);
     const queryInput = overlay2.querySelector("[data-composer-picker-query]")!;
+    const overSourceBudget = "📝".repeat(200) + "尾";
+    queryInput.value = overSourceBudget;
+    queryInput.dispatch("input");
+    await tick();
+    assert.equal(overlay2.querySelector("[role='status']")?.textContent, inputNotice("workbench.composer-source-picker.query-too-long", { limit: 200 }));
+    assert.ok(!requests.some(call => call.url.endsWith("/api/composer/pick") && (call.body as { query?: string }).query === overSourceBudget));
     queryInput.value = "alpha";
     queryInput.dispatch("input");
     await tick();
@@ -1581,14 +1589,24 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
 
     // 4. Positive @ mention parity + C-11 zero snippet leak: search hits stay in parent DOM; choosing hit 0 returns MaterialRef without snippet.
     nextCredential = "gesture-3";
-    const mentionPromise = openPicker({ mode: "mention", layer: "ai" });
+    const boundary = "📝".repeat(200);
+    const mentionPromise = openPicker({ mode: "mention", layer: "ai", query: boundary + "尾" });
     await tick();
     const overlay3 = body.querySelector("[data-composer-frame-picker='mention']");
     assert.ok(overlay3);
     const mentionInput = overlay3.querySelector("[data-composer-picker-query]")!;
-    mentionInput.value = "note";
+    assert.equal(mentionInput.value, boundary + "尾");
+    assert.equal(overlay3.querySelector("[role='status']")?.textContent, inputNotice("workbench.composer-source-picker.query-too-long", { limit: 200 }));
+    assert.ok(!requests.some(call => call.url.endsWith("/api/search/query")));
+    mentionInput.value = boundary;
     mentionInput.dispatch("input");
     await tick();
+    assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === boundary));
+    const typedMention = boundary + "本人键入";
+    mentionInput.value = typedMention;
+    mentionInput.dispatch("input");
+    await tick();
+    assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === typedMention));
     assert.equal(overlay3.querySelectorAll("[data-composer-picker-item]").length, 2);
     overlay3.querySelector("[data-composer-picker-item='0']")!.click();
     const mentioned = await mentionPromise;

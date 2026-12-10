@@ -93,7 +93,10 @@ async function open(t: TestContext) {
 test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet lists every permission with no switch, and only the person's own press puts the install off", { timeout: 180_000 }, async t => {
   const p = await open(t); if (!p) return;
   // The Manifest names its author "example" (as before decision 70): the chip must show exactly what the package wrote.
-  const { browser, child } = p, publisher = packageAuthor("example"), bundle = sheetPackage(publisher);
+  const { browser, child } = p, publisher = packageAuthor("example"), bundle = sheetPackage(publisher, "1.0.0", manifest => {
+    manifest.artifacts.consumes = [{ artifact_type_id: "example.report", schema_version: 2 }];
+    manifest.process_items = { produces: [], consumes: [{ artifact_type_id: "example.step", schema_version: 1 }] };
+  });
 
   // Made-up opens from the frame: a target with a name more, a message with a field more, no package, a bad id.
   await child.evaluate(`(() => { const port = window.isPort, bundle = ${JSON.stringify(bundle)};
@@ -115,6 +118,8 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
   await p.staged("review");
   // The review markup arrives before the outer frame applies its new height.
   await p.ready();
+  const bodyReads = await browser.evaluate<string>(`document.querySelector(${JSON.stringify(SHEET)}).textContent`);
+  assert.ok(bodyReads.includes("example.report @2, example.step @1"), "the real verified Manifest reaches the install confirmation");
   const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; switches: number; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");
     return { height: sheet.getBoundingClientRect().height, scrolls: main.scrollHeight - main.clientHeight, tiles: [...sheet.querySelectorAll(".install-tile strong > span")].map(tile => tile.textContent), switches: sheet.querySelectorAll("input[type=checkbox], [role=switch], [data-framed-control^='tile:'], [data-framed-control^='switch:']").length,
       publisher: sheet.querySelector(".install-sheet__author")?.textContent ?? "", name: sheet.querySelector(".install-sheet__name strong").textContent }; })()`);

@@ -8404,6 +8404,7 @@
     "workbench.plugin-frame.retry-copy": "コピーボタンをもう一度押してください。",
     "workbench.plugin-frame.copy-failed": "コピーできませんでした。再度お試しください。",
     "workbench.plugin-frame.storage-write-failed": "このページの内容をこの端末に保存できませんでした（容量不足の可能性があります）。直前の変更は残っていない場合があります。",
+    "workbench.plugin-frame.undo-gone": "このページは再読み込みされたか閉じられたため、直前の変更は取り消せなくなりました。",
     "workbench.plugin-frame.project-jump-held": "たった今プロジェクトを切り替えたので、今回はここに留まります。",
     "workbench.placement.untitled-kind": "無題の{kind}",
     "common.pagination.label": "ページ送り",
@@ -9055,6 +9056,20 @@
     "workbench.native-shelf.need-browser-automation": "アクセシビリティは有効ですが、{browser} を制御する権限も必要です。「権限を許可」から設定してください。",
     "workbench.native-shelf.no-browser-press-shortcut": "現在のページを読み取れませんでした。Safari、Chrome、または Edge を前面にして {shortcut} を押してください。",
     "workbench.native-shelf.shortcut-in-use": "{shortcut} は他のアプリで使用されているため登録できませんでした。",
-    "workbench.native-shelf.web-page-not-file": "ファイルではなく Web ページです。ページを取り込むには {shortcut} を押してください。"
+    "workbench.native-shelf.web-page-not-file": "ファイルではなく Web ページです。ページを取り込むには {shortcut} を押してください。",
+    "workbench.package-install-card.artifact-reads": "次の成果物とプロセス項目の本文を読み取れます：{types}",
+    "workbench.home.recent-empty": "最近の変更はまだありません。",
+    "workbench.memory-events.title": "記憶のイベント",
+    "workbench.memory-events.description": "このスペースで書き込まれた閲覧可能な記憶を表示します。",
+    "workbench.memory-events.written": "記憶を保存しました",
+    "workbench.memory-events.open": "記憶を見る",
+    "workbench.review.remove-directory": "削除するディレクトリ",
+    "workbench.review.discard-worktree": "この作業ツリーと未コミットの内容は完全に削除されます。ブランチは残ります。承認すると内容の破棄を確定します。",
+    "workbench.review.clean-worktree": "変更のない作業ツリーを削除し、ブランチを残します。",
+    "workbench.settings-skills.project-directory": "フォルダーから取り込む",
+    "workbench.settings-skills.directory-prompt": "技能フォルダーを選択（今回の取り込みで一度だけ読み取り、5分間有効）",
+    "workbench.settings-skills.directory-expired": "フォルダーの許可は期限切れか使用済みです。再選択してください。",
+    "workbench.settings-skills.directory-unavailable": "フォルダー選択を開けません。再試行してください。",
+    "workbench.settings-skills.directory-incomplete": "安全に読み取れないファイルやリンクがあります。確認して再試行してください。"
   }
 }

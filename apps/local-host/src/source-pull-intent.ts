@@ -1,30 +1,32 @@
 import { fingerprintSearchIntentExactV1, validateSearchIntentExactV1 } from "@adeptify/intelligence-client";
-import type { SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import type { PublicFeedPullLimits, SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { builtinPublicFeedDriver } from "./builtin-drivers.js";
 import type { PublicFeedDriver } from "./public-feed-driver.js";
 import type { IntelligenceCollectRequest } from "./search-intelligence-client.js";
 
 // The request a plugin's public-feed pull becomes (`services.sourcePull`, S-97 provisional). The plugin names an address, a channel or a
-// catalog entry; the budget and the source policy are made here, and where a public feed may go is the public-feed driver's answer (M10).
+// catalog entry; the source policy is made here, and where a public feed may go is the public-feed driver's answer (M10).
 // A web query does not come here: it goes through the default web search source (`web-query-pull.ts`).
 // The platform owns the plan used by both the pure fingerprint query and the actual pull.
+// The budget is the caller's (R2): the request's own value, else the plugin's Manifest default, else none of the platform's.
 
-const DEFAULT_MAX_MATERIALS = 20;
-const DEFAULT_MAX_BYTES = 1_000_000;
-const DEFAULT_DEADLINE_MS = 15_000;
+/** The search layer's request needs a number for every budget; the largest one sets no limit of ours, and only its own ceilings stay. */
+const NO_LIMIT = Number.MAX_SAFE_INTEGER;
 
 type PublicFeedRequest = Extract<SourcePullRequest, { kind: "public_feed" }>;
 
-export function buildSourcePullIntent(request: PublicFeedRequest, driver: PublicFeedDriver = builtinPublicFeedDriver()): IntelligenceCollectRequest {
+/** `defaults` is the plugin's Manifest `limits.public_feed_pull`, whoever made the plugin. */
+export function buildSourcePullIntent(request: PublicFeedRequest, defaults: PublicFeedPullLimits = {}, driver: PublicFeedDriver = builtinPublicFeedDriver()): IntelligenceCollectRequest {
+  const limit = (field: keyof PublicFeedPullLimits): number => request[field] ?? defaults[field] ?? NO_LIMIT;
   const budget = {
     maxProviderCalls: 1,
     maxFetchExtractCalls: 0,
     maxModelInputTokens: 0,
     maxModelOutputTokens: 0,
-    maxMaterials: DEFAULT_MAX_MATERIALS,
-    maxBytes: DEFAULT_MAX_BYTES,
+    maxMaterials: limit("max_items"),
+    maxBytes: limit("max_bytes"),
     maxConcurrency: 1,
-    deadlineMs: DEFAULT_DEADLINE_MS,
+    deadlineMs: limit("deadline_ms"),
   };
   const { feed_url: feedUrl, definition_id: definitionId, domain } = driver.target(request.definition_id, request.address);
   return validateSearchIntentExactV1({
@@ -51,6 +53,6 @@ export function buildSourcePullIntent(request: PublicFeedRequest, driver: Public
 }
 
 /** The fingerprint of the pull the request would make, with nothing fetched or written. */
-export function sourcePullFingerprint(request: PublicFeedRequest, driver?: PublicFeedDriver): string {
-  return fingerprintSearchIntentExactV1(buildSourcePullIntent(request, driver));
+export function sourcePullFingerprint(request: PublicFeedRequest, defaults?: PublicFeedPullLimits, driver?: PublicFeedDriver): string {
+  return fingerprintSearchIntentExactV1(buildSourcePullIntent(request, defaults, driver));
 }

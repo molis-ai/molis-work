@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -7,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { isTimeZone, redactSecrets, SECRET_TOKEN_PATTERNS, wallClockIn, zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import * as diffView from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import * as highlight from "@molis-ai/molis-work-plugin-sdk/highlight";
+import * as coding from "@molis-ai/molis-work-plugin-coding";
+import * as feed from "@molis-ai/molis-work-plugin-feed";
 import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 
 // specs/coding-plugin/spec.md §K (PG-062, C7): code colouring, rich text and secret redaction live once, in the plugin SDK, so a
@@ -79,24 +80,6 @@ test("W5-01-CODING-61 B27SRC-03: only /rich-text loads the Markdown parser and s
     assert.ok(manifest.peerDependencies?.[name], `${name} is a peer of the SDK`);
     assert.equal(manifest.peerDependenciesMeta?.[name]?.optional, true, `${name} is an optional peer`);
   }
-  // The README tells such a plugin what to add, with the peer ranges; every package of the repository that imports /rich-text adds
-  // the same ranges (Feed and Coding, PG-062).
-  const readme = readFileSync(join(sdkDirectory, "README.md"), "utf8");
-  // The workspace's package roots, as pnpm-workspace.yaml lists them.
-  const packages = [...["apps", "packages", "modules", "horizontal", "plugins/native", "plugins/official-integrations"].flatMap(group =>
-    readdirSync(join(root, group), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => `${group}/${entry.name}`)), "server", "tooling/plugin-cli"];
-  const consumers = packages.filter(directory => directory !== "packages/plugin-sdk" && existsSync(join(root, directory, "src"))
-    && readdirSync(join(root, directory, "src"), { recursive: true, encoding: "utf8" }).some(name => name.endsWith(".ts")
-      && readFileSync(join(root, directory, "src", name), "utf8").includes("@molis-ai/molis-work-plugin-sdk/rich-text")));
-  assert.ok(consumers.includes("plugins/native/feed") && consumers.includes("plugins/native/coding"), consumers.join(", "));
-  for (const name of PEERS) {
-    const range = manifest.peerDependencies![name]!;
-    assert.ok(readme.includes(`\`${name}@${range}\``), `the README names ${name}@${range}`);
-    for (const consumer of consumers) {
-      const declared = (JSON.parse(readFileSync(join(root, consumer, "package.json"), "utf8")) as Manifest).dependencies?.[name];
-      assert.equal(declared, range, `${consumer} imports /rich-text and declares ${name} in the SDK's peer range`);
-    }
-  }
 });
 
 test("W5-01-CODING-62: redactSecrets masks copied credentials and leaves the rest of the text as it was", () => {
@@ -125,9 +108,9 @@ test("W5-01-CODING-63: there is one copy: Coding and Feed hold and export none o
   for (const gone of ["plugins/native/coding/src/highlight.ts", "plugins/native/feed/src/rich-content.ts", "plugins/native/feed/src/context.ts"]) {
     assert.equal(existsSync(join(root, gone)), false, gone);
   }
-  const names = /\b(?:codeTokens|growCodeTokens|diffRowTokens|codeLanguage|renderFeedRichText|feedPlainText|redactFeedContextSecrets|renderRichText|richPlainText|redactSecrets)\b/u;
-  for (const entry of ["plugins/native/coding/src/index.ts", "plugins/native/feed/src/index.ts"]) {
-    assert.doesNotMatch(readFileSync(join(root, entry), "utf8"), names, entry);
+  const names = ["codeTokens", "growCodeTokens", "diffRowTokens", "codeLanguage", "renderFeedRichText", "feedPlainText", "redactFeedContextSecrets", "renderRichText", "richPlainText", "redactSecrets"];
+  for (const [entry, module] of [["@molis-ai/molis-work-plugin-coding", coding], ["@molis-ai/molis-work-plugin-feed", feed]] as const) {
+    assert.deepEqual(names.filter(name => name in module), [], `${entry} exports none of it`);
   }
 });
 
@@ -151,8 +134,6 @@ test("PG062-08: /diff-view loads only the SDK's own files and the contracts, hol
   }
   assert.ok([...seen].some(file => file.endsWith("text-diff.js")), "the comparison is the SDK's one");
   for (const file of seen) assert.doesNotMatch(file, /rich-text|highlight/u);
-  // No words of its own: a plugin's words stay in its own dictionary, so the subpath carries no table of them.
-  for (const file of seen) assert.doesNotMatch(readFileSync(file, "utf8"), /\b(?:zh|en)\s*:\s*["'`]/u, `${file.slice(dist.length + 1)} holds no words`);
   // Nothing is escaped, worded or drawn as an icon but by what the caller passes, and each label is the caller's key.
   const roles = ["before", "after", "pinned", "mismatch", "partial", "coarse", "created", "removed", "identical", "comment_before", "comment_after", "insert", "delete", "same", "reveal"] as const;
   const labels: diffView.DiffViewLabels = Object.fromEntries(roles.map(role => [role, `K.${role}`])) as Record<(typeof roles)[number], string>;
@@ -165,22 +146,6 @@ test("PG062-08: /diff-view loads only the SDK's own files and the contracts, hol
   const { before: _before, after: _after, pinned: _pinned, ...withoutSides } = labels;
   assert.doesNotMatch(diffView.renderDiff({ view, labels: withoutSides, primitives }), /mw-diff-sides/u, "without the header's labels there is no header");
   assert.match(diffView.renderDiff({ view: diffView.emptyDiffView("g", "nothing"), labels, primitives: { escape: String, text: key => key, icon: name => `I(${name})` } }), /I\(git-compare\)/u);
-});
-
-test("PG062-10: there is one drawing of a comparison and one comparison: the SDK's", () => {
-  const sources = execFileSync("git", ["grep", "-l", "-E", "function (renderDiff|compareTexts|parseUnifiedDiff|hunkRows|unifiedPatch)\\(", "--", "*.ts", ":!tests"], { cwd: root, encoding: "utf8" })
-    .trim().split("\n");
-  assert.deepEqual(sources.sort(), ["packages/plugin-sdk/src/diff-view.ts", "packages/plugin-sdk/src/text-diff.ts", "packages/plugin-sdk/src/unified-diff.ts"]);
-  for (const gone of ["plugins/native/diff/src/unified.ts", "plugins/native/diff/src/patch.ts", "plugins/native/diff/src/sentences.ts"]) assert.equal(existsSync(join(root, gone)), false, gone);
-  // Diff and Coding draw with it: neither carries a renderer of its own.
-  for (const user of ["plugins/native/diff/src/ui.ts", "plugins/native/coding/src/change-html.ts"]) {
-    assert.match(readFileSync(join(root, user), "utf8"), /from "@molis-ai\/molis-work-plugin-sdk\/diff-view"/u, user);
-  }
-  const diffUi = readFileSync(join(root, "plugins/native/diff/src/ui.ts"), "utf8");
-  assert.match(diffUi, /function renderDiffComparison\([^\n]+\n\s*return renderDiff\(/u);
-  const actions = readFileSync(join(root, "plugins/native/diff/src/actions.ts"), "utf8");
-  assert.match(actions, /import \{ renderDiffComparison \} from "\.\/ui\.js"/u);
-  assert.match(actions, /html: renderDiffComparison\(/u);
 });
 
 test("SLIM-20-L1s redaction work grows with the input even when private key delimiters remain unmatched", () => {

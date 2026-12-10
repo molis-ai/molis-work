@@ -9327,6 +9327,7 @@
     "workbench.plugin-frame.retry-copy": "Select the copy button again to copy.",
     "workbench.plugin-frame.copy-failed": "Couldn’t copy that. Please try again.",
     "workbench.plugin-frame.storage-write-failed": "This page couldn’t save what it was keeping on this device (storage may be full), so the last change may not be kept.",
+    "workbench.plugin-frame.undo-gone": "This page has been reloaded or closed, so that change can no longer be undone.",
     "workbench.plugin-frame.project-jump-held": "You just switched projects, so this one stays put for now.",
     "workbench.placement.untitled-kind": "Untitled {kind}",
     "common.pagination.label": "Pagination",
@@ -9982,6 +9983,20 @@
     "workbench.native-shelf.need-browser-automation": "Accessibility is on, and permission to control {browser} is also needed. Select “Grant access” to continue.",
     "workbench.native-shelf.no-browser-press-shortcut": "Couldn’t read the current page. Bring Safari, Chrome, or Edge to the front, then press {shortcut}.",
     "workbench.native-shelf.shortcut-in-use": "{shortcut} is already in use by another app and couldn’t be registered.",
-    "workbench.native-shelf.web-page-not-file": "That’s a web page, not a file. Press {shortcut} to capture the page."
+    "workbench.native-shelf.web-page-not-file": "That’s a web page, not a file. Press {shortcut} to capture the page.",
+    "workbench.package-install-card.artifact-reads": "Can read the bodies of these artifacts and process items: {types}",
+    "workbench.home.recent-empty": "No recent changes yet.",
+    "workbench.memory-events.title": "Memory events",
+    "workbench.memory-events.description": "Reports readable memory entries written in this space.",
+    "workbench.memory-events.written": "Memory saved",
+    "workbench.memory-events.open": "View memories",
+    "workbench.review.remove-directory": "Directory to remove",
+    "workbench.review.discard-worktree": "This worktree and its uncommitted contents will be permanently deleted. The branch remains. Approval confirms discarding those contents.",
+    "workbench.review.clean-worktree": "Remove this clean worktree and keep its branch.",
+    "workbench.settings-skills.project-directory": "Import from a folder",
+    "workbench.settings-skills.directory-prompt": "Choose a skills folder (read once for this import, valid for five minutes)",
+    "workbench.settings-skills.directory-expired": "This folder grant expired or was used. Choose the folder again.",
+    "workbench.settings-skills.directory-unavailable": "Could not open the folder picker. Try again.",
+    "workbench.settings-skills.directory-incomplete": "Some files or links could not be read safely. Check the folder and try again."
   }
 }

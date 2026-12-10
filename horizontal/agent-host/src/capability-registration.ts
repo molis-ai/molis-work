@@ -154,6 +154,20 @@ export function registerAgentHostCapabilities<Context>(
       check: async (context: Call) => { await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent(); },
       assertCurrent: (context: Call) => context.invocation.assertAuthorityCurrent(),
     }),
+    register(agentHostCapabilities.readFinishedRuns, async (context, [sessions]) => {
+      const host = ports.agentHost(context), live = new Set(host.descriptors().map(runtime => runtime.runtime_id));
+      const rows = [];
+      for (const session of sessions) {
+        if (!live.has(session.runtime_id)) continue;
+        const view = await readScopedSession(context, session);
+        for (const ref of view.runs) {
+          await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
+          const run = view.latest_run?.ref.run_id === ref.run_id ? view.latest_run : await host.adapter(session.runtime_id).read(ref);
+          if (isTerminalAgentPhase(run.phase) && run.ended_at) rows.push({ ...session, run_id: ref.run_id, phase: run.phase, ended_at: run.ended_at });
+        }
+      }
+      return rows;
+    }),
     register(agentHostCapabilities.readSession, async (context, [session]) =>
       await readScopedSession(context, session)),
 

@@ -26,7 +26,7 @@ import {
 } from "./plugin-vcs-arguments.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 import {
-  allocateDerived, derivedDirectory, derivedNamespace, indexBytes, indexLocked, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
+  allocateDerived, assertNoPopulatedSubmodules, derivedDirectory, derivedNamespace, indexBytes, indexLocked, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
   writeReviewedFiles as writeFiles, type VcsPlace,
 } from "./plugin-vcs-files.js";
 
@@ -208,6 +208,7 @@ const NO_SIGNATURES: ReadonlyArray<readonly [string, string]> = [["gpg.program",
 
 /** The review a write client is bound to: its project directory, and the paths its approved document names. */
 export interface VcsReviewBinding {
+  readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
   readonly workspace_id: string;
   /** Paths the approved review names, beside the document's own files: the only ones `--index-info`, `publishIndex` and `writeReviewedFiles` touch. */
   readonly paths: readonly string[];
@@ -659,6 +660,14 @@ class VcsExecutor {
         await this.gate(call);
         await this.recheck(place);
       }
+      if (plan.subcommand === "worktree remove" && plan.derived && argv.includes("--force")) {
+        const target = argv[plan.derived.index]!;
+        const { gitdir } = await repositoryOf(target, { kind: "derived", output: place.output });
+        const index = await this.probe(call, { root: target }, ["ls-files", "--stage", "-z"]);
+        if (index.exit_code !== 0) throw vcsErrors.directory_denied("无法核对工作树中的子模块");
+        await assertNoPopulatedSubmodules(target, gitdir, index.stdout);
+        await this.gate(call);
+      }
       if (filtersOff) configuration.push(...vetting.filters);
       const env = vcsEnvironment(this.environment(), { ceiling: path.dirname(place.root), configuration, ...(indexFile ? { indexFile } : {}) });
       started = true;
@@ -690,6 +699,11 @@ class VcsExecutor {
 
   /** Replaces what the plan names by the platform's own values, after checking them against the repository and the call. */
   private async substitute(call: VcsCall, plan: VcsPlan, place: VcsPlace, argv: string[], pinned: string | undefined, configuration: Array<readonly [string, string]>) {
+    if (plan.subcommand === "worktree remove") {
+      const removal = call.review?.remove_derived;
+      if (!removal || removal.name !== plan.derived?.name || plan.argv.includes("--force") && !removal.discard_changes)
+        throw vcsErrors.outside_review("移除目标或丢弃修改确认不属于本次审查");
+    }
     if (plan.derived) {
       if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在可读写的目录里加或移除");
       if (plan.derived.allocated) {
@@ -1084,7 +1098,7 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
     },
     beforeEffect: () => input.beforeEffect(),
     open: () => !closed && !input.signal.aborted,
-    review: Object.freeze({ ...review, reviewed }),
+    review: Object.freeze({ ...review, ...(review.remove_derived ? { remove_derived: Object.freeze({ ...review.remove_derived }) } : {}), reviewed }),
     allocated: new Set<string>(),
   });
   return Object.freeze({

@@ -19,8 +19,10 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Environment = Awaited<ReturnType<typeof codingProductHost>>;
+// A named session: these cases count the model requests original inputs cause, so the untitled-session naming a first round starts
+// in the background (decision 91) must not add one of its own.
 async function session(f: Environment): Promise<string> {
-  const result = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", {});
+  const result = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", { title: "Original inputs" });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.session.session_id;
 }
 function start(f: Environment, id: string, task: string, extra: Record<string, unknown> = {}) {

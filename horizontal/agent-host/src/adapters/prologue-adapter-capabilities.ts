@@ -41,6 +41,7 @@ export function prologueDescriptor(options: PrologueAdapterOptions): AgentRuntim
   if (options.runtime.inlineMethods) capabilities.skills = "partial";
   if (options.runtime.subagents) capabilities.subagents = "partial";
   if (options.runtime.sessions.restore) capabilities["session.resume"] = "partial";
+  if (options.runtime.messages?.sendForPeople && options.runtime.messages.act) capabilities["session.message"] = "supported";
   const rank = { unsupported: 0, partial: 1, supported: 2 };
   for (const key of Object.keys(options.capabilities ?? {}) as Array<keyof AgentRuntimeCapabilityMatrix>) {
     const requested = options.capabilities![key];

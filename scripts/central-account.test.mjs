@@ -3,24 +3,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
-import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAccountService, parseAccountEnvironment, validateAccountContract } from '@molis-ai/molis-work-service-account';
 import { accountSessionForHost, createMolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
 import { createDesktopWebCore } from '@molis-ai/molis-work-app-desktop';
+import { reserveLoopbackPort } from './account-test-port.mjs';
 import provenance from '../horizontal/account/src/upstream/provenance.json' with { type: 'json' };
 
 const source = process.env.MOLIS_AUTH_SOURCE;
 assert.ok(source && isAbsolute(source), 'MOLIS_AUTH_SOURCE must name an explicit local Auth checkout');
 for (const [file, hash] of Object.entries(provenance.sha256)) assert.equal(createHash('sha256').update(readFileSync(resolve(source, 'contracts/unified-account', file))).digest('hex'), hash, file);
 const { getRustProxy, initializeLocalRuntime } = await import(pathToFileURL(resolve(source, 'worker/scripts/local-runtime.mjs')).href);
-const probe = net.createServer();
-await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
-const port = probe.address().port;
-await new Promise(resolve => probe.close(resolve));
-const authOrigin = 'http://127.0.0.1:8787', productOrigin = `http://127.0.0.1:${port}`;
+const reserved = await reserveLoopbackPort();
+const authOrigin = 'http://127.0.0.1:8787', productOrigin = reserved.origin;
 const config = parseAccountEnvironment({ environmentId: 'unified-local', environmentKind: 'LOCAL', authOrigin, productOrigin,
   clientId: 'molis-work-unified-local', applicationId: 'molis-work-unified-local-app',
   redirectAllowlist: [productOrigin + '/account/callback'], providerMode: 'MOCK', deliveryMode: 'MOCK' });
@@ -71,7 +68,7 @@ try {
     host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
     server = createDesktopWebCore({ ptyClientFilePath: () => join(home, 'unused-asset.js') })({ homeDirectory: home, localHost: host,
       controlToken, account: { environment: config, fetch: centralFetch } });
-    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
+    await reserved.listen(server);
     return accountSessionForHost(host);
   }
   const read = () => fetch(productOrigin + '/api/account/session', { headers: { Origin: productOrigin, 'x-molis-work-control-token': controlToken, Connection: 'close' } });
@@ -144,6 +141,7 @@ try {
   process.stdout.write('PASS WORK-02 real Auth: mock login, encrypted restart, concurrent refresh, explicit activity, offline refusal, independent/global logout and remote revocation\n');
 
 } finally {
+  await reserved.release();
   server?.closeAllConnections();
   if (server) await new Promise(resolve => server.close(resolve));
   await host?.close();

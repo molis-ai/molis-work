@@ -15,35 +15,53 @@ import { renderedFrameText } from "./document.js";
  * record asked for (`itemId`) was shown: the page names it as its current object, or its declared row was chosen. A page that takes
  * the selection itself (preventDefault) answers once it names the record; a later selection, the page closing or ten seconds without
  * it answer `false`. A selection without a record answers whether the page took it.
+ *
+ * A quiet selection (the shell reopening what was open before a reload) gives way to the person: their own click or key in this
+ * page, another selection of the page, or `signal` (the shell no longer asking) ends it with `false`, before it chooses anything.
  */
 export function pageSelection(root: HTMLElement, scope: FrameScope, row: FramePack["searchRow"]) {
   let stop = () => {};
+  let quietStop: (() => void) | undefined;
   scope.own(() => stop());
-  return (detail: unknown) => new Promise<boolean>(resolve => {
+  const personActed = (event: Event) => { if (event.isTrusted) quietStop?.(); };
+  for (const name of ["pointerdown", "keydown"]) root.ownerDocument.addEventListener(name, personActed, { capture: true, signal: scope.signal });
+  let asking: CustomEvent | undefined;
+  scope.listen(root, "molis-work:select-item", event => { if (event !== asking) quietStop?.(); });
+  return (detail: unknown, signal?: AbortSignal) => new Promise<boolean>(resolve => {
     const selection = detail && typeof detail === "object" ? detail : null;
     const itemId = selection && "itemId" in selection ? selection.itemId : undefined;
+    const quiet = Boolean(selection && "quiet" in selection && selection.quiet === true);
     stop();
-    const request = new CustomEvent("molis-work:select-item", { detail, cancelable: true });
-    root.dispatchEvent(request);
+    if (signal?.aborted) { resolve(false); return; }
+    const request = asking = new CustomEvent("molis-work:select-item", { detail, cancelable: true });
+    try { root.dispatchEvent(request); } finally { asking = undefined; }
     const claimed = request.defaultPrevented;
     if (typeof itemId !== "string" || !itemId) { resolve(claimed); return; }
     if (!claimed && !row) { resolve(false); return; }
-    const observer = new MutationObserver(check), deadline = setTimeout(() => stop(), 10000);
+    const observer = new MutationObserver(check), deadline = setTimeout(() => halt(), 10000);
     let answered = false;
     const answer = (shown: boolean) => { if (!answered) { answered = true; resolve(shown); } };
-    stop = () => { observer.disconnect(); clearTimeout(deadline); answer(false); };
+    const halt = () => {
+      observer.disconnect(); clearTimeout(deadline); signal?.removeEventListener("abort", halt);
+      if (quietStop === halt) quietStop = undefined;
+      if (stop === halt) stop = () => {};
+      answer(false);
+    };
+    stop = halt;
+    if (quiet) quietStop = halt;
+    signal?.addEventListener("abort", halt, { once: true });
     function check() {
       if (answered) return;
-      if (!scope.alive) { stop(); return; }
+      if (!scope.alive) { halt(); return; }
       try {
-        if (JSON.parse(root.getAttribute("data-assistant-context") || "{}").object?.id === itemId) { answer(true); stop(); return; }
+        if (JSON.parse(root.getAttribute("data-assistant-context") || "{}").object?.id === itemId) { answer(true); halt(); return; }
       } catch { /* Only a valid object identity marks the requested record open. */ }
       if (claimed) return;
       let element: HTMLElement | undefined;
       try {
         element = [...root.querySelectorAll<HTMLElement>(row!.selector)].find(candidate => candidate.dataset[row!.idDataset] === itemId);
       } catch { return; }
-      if (element) { answer(true); stop(); element.click(); }
+      if (element) { answer(true); halt(); element.click(); }
     }
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-assistant-context"] });
     queueMicrotask(check);

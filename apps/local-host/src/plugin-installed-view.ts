@@ -1,6 +1,6 @@
 import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
+import { type PluginArtifactReadView, type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/project-materials';
 import { consentSubject, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { hasStoredPackage, isPendingUninstall } from './installed-release.js';
@@ -31,6 +31,12 @@ export const permissionViews = (manifest: PluginManifest, resolve?: ManifestText
   }));
 };
 
+/** No inferred types: the installed Manifest is the authorization and the install sheet's one source. */
+export const artifactReadViews = (manifest: PluginManifest): PluginArtifactReadView[] => [
+  ...manifest.artifacts.consumes.map(type => ({ kind: "artifact" as const, ...type })),
+  ...(manifest.process_items?.consumes ?? []).map(type => ({ kind: "process_item" as const, ...type })),
+];
+
 /** The background jobs a Manifest declares. */
 export const jobViews = (manifest: PluginManifest): PluginJobView[] =>
   (manifest.background?.jobs ?? []).map(job => ({ job_id: job.job_id, reason: job.reason, permissions: [...job.permissions] }));
@@ -59,7 +65,7 @@ export function installedPluginViews(entries: readonly InstalledPluginEntry[], l
     return {
       install_id: record.install_id, plugin_id: record.plugin_id,
       name: manifest ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve) : record.plugin_id, state: record.state,
-      manifest_available: manifest !== undefined, permissions: manifest ? permissionViews(manifest, resolve) : [], jobs: manifest ? jobViews(manifest) : [],
+      manifest_available: manifest !== undefined, permissions: manifest ? permissionViews(manifest, resolve) : [], artifact_reads: manifest ? artifactReadViews(manifest) : [], jobs: manifest ? jobViews(manifest) : [],
       consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error: recoveryCode ? (recoveryCode === "plugin.package_invalid" && record.last_error_code && ACTION_ERROR_CODE.test(record.last_error_code) ? record.last_error_code : recoveryCode) : null,
       ...uninstallFields(record),
     };

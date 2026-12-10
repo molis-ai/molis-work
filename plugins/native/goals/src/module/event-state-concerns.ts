@@ -66,7 +66,7 @@ export class GoalEventConcerns {
     }
     const citedSubjects = citedSubjectsOf(input.cited_subjects);
     const concernId = `gcon-${randomUUID()}`;
-    const event = this.core.insertSystem(goal, input.actor_id, actorKind, `提出 Concern：${title}`, {
+    const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
       operation: "concern_opened",
       concern_id: concernId,
       title,
@@ -114,7 +114,7 @@ export class GoalEventConcerns {
     const supporting = unique(input.supporting_event_ids ?? []);
     this.assertCitedSources(goal, concern, status, supporting, citedDecisionId, input.acceptance, actorKind);
     const operation = status === "resolved" ? "concern_resolved" : status === "accepted" ? "concern_accepted" : "concern_overturned";
-    const event = this.core.insertSystem(goal, input.actor_id, actorKind, `Concern ${status}`, {
+    const event = this.core.insertSystem(goal, input.actor_id, actorKind, {
       operation,
       concern_id: concernId,
       status,

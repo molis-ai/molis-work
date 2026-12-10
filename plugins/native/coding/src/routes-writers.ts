@@ -28,11 +28,18 @@ function needGit<T extends { readonly capability_id: string }>(a: CodingActivati
 }
 
 const ROUTES: RouteMaker[] = [
+  (a) => a.route("coding.remove-writer-directory", async (request, _api, _execution, beforeWrite) =>
+    a.context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.writersRemove), {
+      workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"),
+      worktree_id: text(request.params.worktreeId, "coding.field.worktree"),
+      operation_id: text(bodyOf(request).operation_id, "coding.field.operation", 80),
+    }, codingActionControl(beforeWrite))),
   // The writers' directories and integrating a child's result are Git's actions, offered to plugins only (PG-035, batch 109-2). Without
   // Git there are no directories to list, and a round writes in the main workspace one step after another.
   (a) => {
     const { context, route } = a;
-    return route("coding.writer-directories", async (request, _api, _execution, beforeWrite) => ({ directories: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList)
+    return route("coding.writer-directories", async (request, _api, _execution, beforeWrite) => ({ removed: gitAnswers(context.services?.actions, GIT_ACTIONS.writersRemoved)
+      ? await context.services!.actions!.invoke(GIT_ACTIONS.writersRemoved, { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite)) : [], available: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList), directories: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList)
       ? await context.services!.actions!.invoke(GIT_ACTIONS.writersList, { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite))
       : [] }));
   },
@@ -92,7 +99,7 @@ const ROUTES: RouteMaker[] = [
           child_run, request_id, ...(body.action === "stop" ? { kind: "stop" as const }
             : body.action === "extend-budget" ? { kind: "extend-budget" as const, attempts: typeof body.extend_attempts === "number" ? body.extend_attempts : 3 }
               : { kind: "retry" as const, source: body.source === "check-failed" || body.source === "model-error" ? body.source : "user-requested",
-                ...(typeof body.reason === "string" ? { reason: body.reason.slice(0, 2000) } : {}) }),
+                ...(typeof body.reason === "string" ? { reason: body.reason } : {}) }),
         }]);
         if (result.state === "unknown") throw codingFailure("coding.subtask.unknown");
         if (result.state === "not-applied") throw codingFailure("coding.subtask.unavailable");
@@ -101,7 +108,6 @@ const ROUTES: RouteMaker[] = [
       } else {
         if (!["accepted", "needs-work"].includes(String(body.action)) || child.state !== "completed") throw codingFailure("coding.server.rate-ended-only");
         const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-        if (notes.length > 4000) throw codingFailure("coding.server.rework-reason");
         await beforeWrite(); beforeWrite.assert_current();
         const key = `subagent-verdict:${record.session_id}:${run.run_id}:${child.subagent_id}`;
         const priorRaw = context.services!.storage!.get(key);

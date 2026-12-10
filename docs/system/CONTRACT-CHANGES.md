@@ -59,9 +59,26 @@
 | Goal 事件历史、成果的固定版本 | 现行历史记录和固定版本产品功能，不是历史兼容分支 | Goals 与成果事实 owner |
 | Work Brief 固定版本里的来源名存成文字 | 固定版本是按当下语言定格的只读文档快照；工作简报本体及别的插件仍只存 `TextRef` 键与参数 | Work Brief 与成果库 |
 
+### 阶段一合同改动记录（2026-12-09 起）
+
+更早的记录在第 8 节的归档里。开发前阶段原地改，不留兼容、不写迁移。
+
+- **`JsonSchema` 按 `type` 分支（BL-sandbox-schema-required）**：`platform/json` 的 `JsonSchema` 从「全部关键字可选」改为按 `type` 区分的联合类型，与 `plugin-sdk` 的 `assertJsonSchema` 一致。`object` 必须写 `properties` 与 `required`（没有必填项就写 `required: []`），`array` 必须写 `items`；每个类型只开放检查器认可的关键字。**没有选「缺省当空」**：仓内手写和 Studio 生成的对象 schema 本来都两项齐写；另外 `objectSchema` 把缺省的 `required` 当成全部必填，再加一条「缺省当空」就会出现方向相反的两种约定。调用方：手写 `JsonSchema` 的地方原本就合规，`matchValue` 去掉了非空断言。`TEXT_REF_SCHEMA` 与 `OWNED_TEXT_REF_SCHEMA` 改用 `satisfies JsonSchema`，保留字面类型，读它们的 `properties` 不用再判空。`InferActionInput` 遇到整个 `JsonSchema` 联合类型（参数而不是字面量）时得到 `unknown`，否则会沿着 `items` 与 `properties` 无限展开。
+- **运行时能力矩阵新增 `session.message`（BL-371）**：`services/agent-host-runtime` 的 `AGENT_RUNTIME_CAPABILITIES` 加入 `session.message`，表示运行时能在自己的两个会话之间替人传信。Host 按适配器实际接上的 `messages.sendForPeople` 与 `messages.act` 报告：缺任何一个就报 `unsupported`，只收窄、不放宽。Coding 的委派在建会话之前先查这一项，查不到就回 `coding.runtime_unavailable`，不再先建会话、失败后再归档。
+- **Goals 的 `./contract` 不再转发 SDK 的 `array`/`nullable`（BL-goals-contract-forwards）**：这两个名字只是把 `arraySchema`/`nullableSchema` 换成 Goals 的名字再发布。Goals 内部改为直接从 `@molis-ai/molis-work-plugin-sdk` 引入；仓外没有调用方。`object` 保留：它是 Goals 自己的包装（把 SDK 构造器放宽成 `ActionSchema`，好配 Goals 手写的类型），和 `text`、`identifier`、`enumeration` 同类。
+- **`ContractDescriptor.schemaVersion` 删除（BL-contract-schema-version-readers）**：7 个 `contract.*` 描述符一并去掉这个字段；描述符只剩 `contractId`、`kind`、`maturity`、`ssot`。唯一真读它的是 Evaluation，用它当规则结果的 `rule_version`，现改读 `services/evaluation` 新增的 `EVALUATION_RULES_REVISION`（取值仍是 `1`）。公开 API 快照已在 `113-2` 退役，不需要重新生成。
+
 ### 存储版本变更登记
 
 **开发前阶段已停用（决定 69 / 决定 70）。** 全部持久化 SQLite 库采用 Clean v1 幂等建表（`CREATE TABLE IF NOT EXISTS`），改结构直接原地修改基线，不再维护中央版本表或 `store-versions.mjs` 门禁。现行各库参考清单见 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)。
+
+### C-06 名单变更登记
+
+`@molis-ai/molis-work-contracts/platform/local-process` 的名单（`startupCodeGroup`）是平台的判断，随 C-06 收紧而变，不是给插件的稳定承诺；每次改动在这里记一行（2026-12-06 以前的在[历史归档](../archive/contract-changes-prerelease-log.md)）。
+
+| 日期 | 改动 | 对调用方 |
+| --- | --- | --- |
+| 2026-12-09 | 按 Yarn Berry 与 Bun 的官方文档补名单（BL-startup-names-yarn-bun）。`launch` 加 `YARN_PLUGINS`（启动时加载列出的插件）、`YARN_INJECT_ENVIRONMENT_FILES`（每个脚本都带上的 `.env`，能写 `NODE_OPTIONS`）、`BUN_OPTIONS`（每次启动前置的参数，含 `--preload`）、`BUN_BE_BUN`（让独立可执行文件变成 `bun` 命令行）、`BUN_RUNTIME_TRANSPILER_CACHE_PATH`（从那里加载转译后的模块）；`redirect` 加 `YARN_GLOBAL_FOLDER`、`YARN_CACHE_FOLDER`、`YARN_PNP_UNPLUGGED_FOLDER`、`BUN_INSTALL`、`BUN_INSTALL_CACHE_DIR`、`BUN_INSTALL_GLOBAL_DIR`、`BUN_INSTALL_BIN`。Bun 没有指定 bunfig 的变量（全局 bunfig 跟着已在名单上的 `XDG_CONFIG_HOME`、`HOME`）。函数与类型不变 | 只收紧：调用方（本机 MCP 声明、官方 stdio 驱动、终端调用方）给这些名字一律按名拒；继承来的 `launch` 组去掉、`redirect` 组照传。仓内没有调用方传这些名字 |
 
 ## 4. 阶段二：起点之后，读取兼容
 

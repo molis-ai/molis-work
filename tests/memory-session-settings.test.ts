@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
-import { workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
+import { workbenchClientSource, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
-import { createLocalHostWorkbenchRenderer, installHostUiText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
+import { createLocalHostWorkbenchRenderer, installHostUiText, runWithLocale, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 
@@ -116,4 +116,13 @@ test("A4-M the existing cover filters global and project memory navigation witho
   assert.equal(cover.open("/projects/p1/settings/memory?memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&other=1"), "/projects/p1/settings/memory?memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8", "a plugin-only partial target still reaches the binder's rejection");
   assert.equal(cover.open("/projects/p1/settings/memory?memory_session_kind=unknown&other=1"), "/projects/p1/settings/memory?memory_session_kind=unknown", "an invalid partial target is never turned into a global scope page");
   assert.equal(cover.open("/projects/other/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1"), null, "this project's cover cannot impersonate another project's target");
+});
+
+// D-16 (12 assets): memory saves directly; no 7-dropdown class matrix and no confirm on single delete / batch forget / clear / undo-kept.
+test("D-16 memory settings: direct save, zero redundant confirms, undo hooks, and no 7-dropdown matrix", () => {
+  const memHtml = runWithLocale("zh", () => renderer.renderMolisWorkSettings(settings("memory")));
+  assert.doesNotMatch(memHtml, /data-memory-classes|data-memory-class-form/);
+  const memScript = workbenchClientSource();
+  assert.doesNotMatch(memScript, /confirm-forget-selected|confirm-clear-scope|confirm-clear-session/);
+  assert.match(memScript, /allowUndo = \(\) => Promise\.resolve\(true\)/);
 });

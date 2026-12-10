@@ -20,7 +20,7 @@ function harness() {
     project_ref: { project_id: "p1", storage_key: "memory:p1" }, ...more });
   const delegated = (node: string) => ({ delegated_by: { taskboard_id: "g-chat", node_id: node, title: "起草通知", acceptance: "完成" } });
   const works: Works = [
-    // A question asked and answered: the conversation stays, and is not on the line.
+    // A question asked and answered: the completed conversation is a recent event while it falls within the window.
     { work: base("chat", "今天周几", 50), state: "completed" },
     // A reply into someone's comment thread: never an event or a task.
     { work: base("thread", "评论里的讨论", 51, { reply_target: { provider_id: "docs", subject_kind: "doc", subject_id: "d1", thread_id: "th1", title: "方案文档" } }), state: "running" },
@@ -86,7 +86,7 @@ test("WLN-37 WLN-39: the Assistant's events and task rows are worded in the read
   assert.equal(step(en, "errand").commands[0]!.summary, "Stop “查一下汇率”", "the person's own words stay as written");
   const text = JSON.stringify(en);
   for (const own of ["查一下汇率", "整理访谈", "发布计划", "补发布说明", "先问预算", "把访谈整理成三段", "访谈纪要", "三段", "改 notes.md", "标题", "正文", "严格的编辑", "起草通知", "核对名单"]) assert.ok(text.includes(own) || !own, own);
-  assert.doesNotMatch(text.replace(/查一下汇率|整理访谈|季度报告|发布计划|补发布说明|先问预算|把访谈整理成三段|访谈纪要|三段|改 notes\.md|标题|正文|严格的编辑|查了天气|起草通知|核对名单/g, ""), /[\u4e00-\u9fff]/, "nothing the Host words is left in Chinese");
+  assert.doesNotMatch(text.replace(/今天周几|查一下汇率|整理访谈|季度报告|发布计划|补发布说明|先问预算|把访谈整理成三段|访谈纪要|三段|改 notes\.md|标题|正文|严格的编辑|查了天气|起草通知|核对名单/g, ""), /[\u4e00-\u9fff]/, "nothing the Host words is left in Chinese");
 });
 
 test("WLN-37: the Assistant registers its events and tasks by the same typed actions as any plugin, on its own provider", () => {
@@ -102,13 +102,14 @@ test("WLN-37: the Assistant registers its events and tasks by the same typed act
   assert.equal(harness().registration.definitions.length, Object.keys(A).length + 1, "and the reading copy of the task table for its own Agent");
 });
 
-test("WLN-37 WLN-38: a conversation is on the line while something in it is under way, waits on the person, or a part it handed out goes on; one that only chatted or has ended is not, nor is a passing errand", async () => {
+test("WLN-37 WLN-38: a conversation is on the line while something in it is under way, waits on the person, or a part it handed out goes on; completed conversations in the window are recent events, while passing errands stay off the line", async () => {
   const { invoke } = harness();
   const answer = await invoke<WorkEventCollection>("assistant.events", WINDOW);
   assert.equal(answer.source.surface, "assistant");
   assert.deepEqual(answer.events.map(event => [event.subject.id, event.placement, event.state, event.needs_attention]),
-    [["plan", "active", "answer", false], ["tracked", "active", "approval", false], ["drafting", "active", "done", false]]);
-  // Whatever the window, the same: the line is what goes on now, not what ended in it.
+    [["chat", "occurred", "done", false], ["report", "occurred", "done", false], ["plan", "active", "answer", false], ["tracked", "active", "approval", false], ["drafting", "active", "done", false]]);
+  assert.deepEqual(answer.events.filter(event => event.event_kind === "work-finished").map(event => event.subject.id), ["chat", "report", "drafting"]);
+  // Later windows keep ongoing work, but leave completed conversations behind.
   const later = await invoke<WorkEventCollection>("assistant.events", { from: "2026-11-15T00:00:00.000Z", to: "2026-11-16T00:00:00.000Z", now: "2026-11-15T09:00:00.000Z" });
   assert.deepEqual(later.events.map(event => event.subject.id), ["plan", "tracked", "drafting"]);
 });

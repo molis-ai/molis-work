@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -15,7 +16,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { completeContentPackagePayload, contentPackageDraft, contentPackagePayload, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
-import { openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, SkillImportService, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host";
+import { openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, SkillImportService, SkillImportDirectories, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
@@ -48,7 +49,7 @@ async function writeSkill(skills: string, folder: string, markdown: string, file
 }
 
 /** A person's home with a Claude Code Skills folder, and the install service of a project over a Home of its own. */
-async function harness(hooks: { installed?(): Promise<void>; committing?(): Promise<void> } = {}) {
+async function harness(hooks: { installed?(): Promise<void>; committing?(): Promise<void>; directories?: SkillImportDirectories } = {}) {
   const root = await mkdtemp(join(tmpdir(), "molis-work-skill-import-")), userHome = join(root, "user"), home = join(root, "home");
   const skills = join(userHome, ".claude", "skills");
   await mkdir(skills, { recursive: true }); await mkdir(home);
@@ -74,7 +75,7 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
     },
     installed: async project => { await hooks.committing?.(); return recordsFor(project).map(record => ({ record, manifest: undefined })); }, control: async () => ({ state: "disabled" }) });
   const actions = new ActionService();
-  const importer = new SkillImportService({ install, scan: localSkillScan(userHome, {}),
+  const importer = new SkillImportService({ install, directories: hooks.directories, scan: localSkillScan(userHome, {}),
     preview: (draft, owner, caller) => install.preview({ bundle: { payload: completeContentPackagePayload(draft, { publisher_id: "molis-home" }) } }, owner, caller),
     retainedOf: pluginId => packages.releasesOf(pluginId),
     installed: async (pluginId, scope, project) => {
@@ -86,14 +87,18 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
   actions.registerProvider(pluginInstallProvider(install, importer));
   const control: ActionExecutionContext = { ...who, call_id: "skill-import-test", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
     user_action: { source: "web", conversation_ref: "test", message_ref: "confirm" }, beforeEffect: async () => undefined };
-  const service = { preview: importer.preview.bind(importer), confirm: (input: Parameters<SkillImportService['confirm']>[0], person: typeof who) =>
+  const isolated = createIsolatedPluginHarness({ plugins: [{ id: "plugin-install", actions: [{ ...skillImportActions.preview,
+    provider_id: "plugin-install", provider: { provider_id: "plugin-install", title: "Skill import", kind: "system" }, availability: { available: true } }],
+    invoke: (_reference, input, caller) => importer.preview(input as Parameters<SkillImportService['preview']>[0], { actor_id: caller.actor_id, project_id: caller.project_id! }),
+  }] });
+  const service = { preview: (input: Parameters<SkillImportService['preview']>[0], person: typeof who) => isolated.actions.invoke({ ...control, ...person }, skillImportActions.preview, input) as Promise<SkillImportPreview>, confirm: (input: Parameters<SkillImportService['confirm']>[0], person: typeof who) =>
     importer.confirm(input, person, { ...control, ...person }) };
   const kept = () => records.map(record => packages.load(record.plugin_id, record.package_digest).packaged!);
   const nothingWritten = () => {
     assert.equal(existsSync(join(home, "plugin-packages")), false, "no package was kept");
     assert.deepEqual(records, [], "nothing was installed");
   };
-  return { root, userHome, skills, home, ledger, records, recordsFor, packages, service, actions, kept, nothingWritten,
+  return { root, userHome, skills, home, ledger, importer, records, recordsFor, packages, service, actions, kept, nothingWritten,
     done: () => rm(root, { recursive: true, force: true }) };
 }
 
@@ -480,4 +485,73 @@ test("BL-skill-settings-installed-plugin-scenes S-skill-import: local Skill impo
     if (was === undefined) delete process.env.HOME; else process.env.HOME = was;
     await rm(userHome, { recursive: true, force: true });
   }
+});
+
+test("BL directory import: one read bound to the person and project, expires, and confirmation uses the snapshot", async () => {
+  let now = 1_000, picked = "";
+  const directories = new SkillImportDirectories(async () => ({ status: "picked", path: picked }), () => now);
+  const f = await harness({ directories });
+  try {
+    picked = join(f.root, "project-skills");
+    await writeSkill(picked, "local-skill", good("local-skill"));
+    await mkdir(join(picked, ".git")); await writeFile(join(picked, ".git", "ignored"), "not a skill");
+    const choose = () => f.importer.selectDirectory(who, async () => {});
+    const preview = (directory_id: string, person = who) => f.service.preview({ source: { kind: "project_directory", directory_id } }, person);
+    const first = await choose(); assert.equal(first.status, "picked");
+    await assert.rejects(preview(first.directory_id!, { ...who, project_id: "another-project" }), refused("skills.import_source_unavailable"));
+    await assert.rejects(preview(first.directory_id!, { ...who, actor_id: "another-person" }), refused("skills.import_source_unavailable"));
+    const found = await preview(first.directory_id!);
+    assert.equal(found.candidates[0]?.name, "local-skill"); f.nothingWritten();
+    await assert.rejects(preview(first.directory_id!), refused("skills.import_source_unavailable"));
+    await writeFile(join(picked, "local-skill", "SKILL.md"), good("changed-after-preview"));
+    await f.service.confirm({ preview_id: found.preview_id, skill_ids: ["local-skill"], scope: "project" }, who);
+    assert.equal(f.kept()[0].manifest.methods?.[0].skill_id, "local-skill");
+    const expired = await choose(); now += 5 * 60_000;
+    await assert.rejects(preview(expired.directory_id!), refused("skills.import_source_unavailable"));
+    await assert.rejects(preview(picked), refused("skills.import_source_unavailable"), "a path cannot stand in for a picker grant");
+    const replaced = await choose(); const latest = await choose();
+    await assert.rejects(preview(replaced.directory_id!), refused("skills.import_source_unavailable"));
+    const attempts = await Promise.allSettled([preview(latest.directory_id!), preview(latest.directory_id!)]);
+    assert.equal(attempts.filter(row => row.status === "fulfilled").length, 1);
+  } finally { await f.done(); }
+});
+
+test("BL directory import refuses an outside skill root, outside resource and a replaced selected root", async () => {
+  let picked = "";
+  const directories = new SkillImportDirectories(async () => ({ status: "picked", path: picked }));
+  const f = await harness({ directories });
+  try {
+    picked = join(f.root, "picked"); await mkdir(picked);
+    const outside = join(f.root, "outside"); await writeSkill(outside, "secret-skill", good("secret-skill"));
+    const attempt = async () => {
+      const selected = await f.importer.selectDirectory(who, async () => {});
+      return f.service.preview({ source: { kind: "project_directory", directory_id: selected.directory_id! } }, who);
+    };
+    await symlink(join(outside, "secret-skill"), join(picked, "escape"));
+    await assert.rejects(attempt(), refused("skills.import_source_unavailable")); f.nothingWritten();
+    await rm(join(picked, "escape"));
+    await writeSkill(picked, "local", good("local"));
+    await mkdir(join(picked, "local", "references"));
+    await symlink(join(outside, "secret-skill", "SKILL.md"), join(picked, "local", "references", "escape.md"));
+    await assert.rejects(attempt(), refused("skills.import_source_unavailable")); f.nothingWritten();
+    const selected = await f.importer.selectDirectory(who, async () => {});
+    await rm(picked, { recursive: true }); await symlink(outside, picked);
+    await assert.rejects(f.service.preview({ source: { kind: "project_directory", directory_id: selected.directory_id! } }, who), refused("skills.import_source_unavailable"));
+  } finally { await f.done(); }
+});
+
+test("BL directory import accepts a standalone skill repository and excludes Git metadata and Finder files", async () => {
+  let picked = "";
+  const f = await harness({ directories: new SkillImportDirectories(async () => ({ status: "picked", path: picked })) });
+  try {
+    await writeSkill(f.root, "standalone", good("standalone")); picked = join(f.root, "standalone");
+    await mkdir(join(picked, ".git")); await writeFile(join(picked, ".git", "config"), "private repository metadata");
+    await writeFile(join(picked, ".DS_Store"), Buffer.from([0, 1, 2]));
+    const selected = await f.importer.selectDirectory(who, async () => {});
+    const preview = await f.service.preview({ source: { kind: "project_directory", directory_id: selected.directory_id! } }, who);
+    assert.equal(preview.candidates[0]?.name, "standalone");
+    await f.service.confirm({ preview_id: preview.preview_id, skill_ids: ["standalone"], scope: "project" }, who);
+    assert.equal(f.kept().length, 1);
+    assert.equal(JSON.stringify(f.kept()).includes("private repository metadata"), false);
+  } finally { await f.done(); }
 });

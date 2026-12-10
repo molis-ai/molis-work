@@ -161,7 +161,7 @@ Manifest：`permissions` 含 `actions:delegate`（转调 Schedule、读取器核
 
 1. 关联对象在风险详情里由外壳按主人呈现画（`host.view.surfaceSlot`，槽位 `risk.links`），不是页面自己按呈现取值读名字：读不到、已删除、够不到都由外壳说，页面只拿 kind 与 id，也不用自己批量读。
 2. 复查的读取授权入口：平台的授权区只能放在自己安装的任务上（`taskGrants.place`），复查任务是 Schedule 的，所以复查段在「没开读取授权」时给「去开授权」，用 `openItem("schedule", task_id)` 打开 Schedule 页面的这个任务，人在那里开。Schedule 页面为此加了按任务 id 打开详情（`molis-work:select-item`；不在本页的任务回 `molis-work:item-unreadable`）。
-3. Goals 顾虑的引用对象：Goal 页面由外壳直接画，没有插件框，暂时画成「<主人插件名> · 打开」（IUI-02 的退路少了名字），点开经工作台 `[data-workbench-item-plugin]` 打开，于是风险先在侧栏开；名字片与表单里挑选引用记为 [BL-goals-cited-object-names](../backlog/BL-goals-cited-object-names.md)、[BL-goals-concern-cite-picker](../backlog/BL-goals-concern-cite-picker.md)。引用今天由助理与执行 AI 经 `goals.concern@1` 写入。
+3. Goals 顾虑引用的对象由各自主人插件的通用对象呈现展示名字；问题与风险表单通过 `search.references` 按通用种类搜索并选择引用，保存 kind/id，不硬编码 Risk。实现与验证见 [BL 产品收尾](../bl-product-followups/spec.md)。
 4. 侧栏视图叫 `record`（设计稿写 `detail`）；没打开过东西时说「这里显示一条风险」。
 5. 加关联只找 Goal（`search.references` 的 `kinds: ["goal"]`），与设计的「关联 Goal」入口一致；别的种类由助理按动作加。
 6. 同步 main 时并入 RISK-09（没装 Goals 也完整）：`risk.list@1` 原版本内把 `goal_id` 换成通用的 `linked: { kind, id }`，`unlinked` 改为「true 没关联任何对象、false 有关联」，不再只看 Goal；总览筛选为「关联：不限／有关联／没有关联」，行里写「关联 N 个对象」。按种类筛（只列本项目确有关联的种类）没做：框里没有把种类说成人话的读法，原始种类名不进界面。

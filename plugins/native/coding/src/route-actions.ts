@@ -61,7 +61,7 @@ const fromRequest = (request: PluginRouteRequest, keys: readonly string[] = []) 
     return [[key, NUMERIC_QUERY_KEYS.has(key) && raw !== "" ? Number(raw) : raw]];
   })) });
 
-const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "string" }, state: { type: "string" }, archived: { type: "boolean" },
+const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "string" }, delegated: { type: "boolean" }, state: { type: "string" }, archived: { type: "boolean" },
   goal_id: { type: ["string", "null"] }, runtime_id: id, runtime_session_id: { type: ["string", "null"] }, created_at: { type: "string" }, updated_at: { type: "string" },
   execution_state: { enum: ["active", "archived", null] } });
 const listSessions = define("sessions.list", "浏览编码会话", "本人分页查看活动或已归档会话；不读取执行正文",
@@ -94,6 +94,11 @@ const childInput = (request: PluginRouteRequest, keys: readonly string[] = []) =
 
 /** Coding's business surface: the Runtime instance redeems these, and the matching routes only forward to them. */
 export const codingRouteActions: Readonly<Record<string, { definition: ActionDefinition<Record<string, unknown>, unknown> } & Translate>> = {
+  "coding.remove-writer-directory": { definition: define("writers.remove", "移除独立工作树", "发起工作树移除审查；本人确认后删除，未提交内容会丢失，已提交分支保留",
+      ["coding.action.writers-remove.title", "coding.action.writers-remove.description"], "local_write",
+      closed({ workspace_id: id, worktree_id: id, operation_id: id }), ["workspace:read", "vcs:run"], LOCAL),
+    toInput: request => ({ workspace_id: request.params.workspaceId, worktree_id: request.params.worktreeId, operation_id: body(request).operation_id }),
+    toRequest: input => ({ method: "POST", params: { workspaceId: String(input.workspace_id), worktreeId: String(input.worktree_id) }, query: {}, body: { operation_id: input.operation_id } }) },
   "coding.read-subtask-conversation": { definition: define("subtasks.conversation", "Read child conversation", "Read the original child history and exact execution binding",
       ["coding.action.subtasks-conversation.title", "coding.action.subtasks-conversation.description"], "query", closed(childIdentity), ["artifact:read"], LOCAL),
     toInput: request => childInput(request), toRequest: input => ({ method: "GET", params: childParams(input), query: {}, body: {} }) },

@@ -53,7 +53,7 @@ export async function handleScheduleTaskWakeup(
   onSaved?: (turn: ScheduleConversationTurnRecord) => Promise<void>,
 ): Promise<{ detail?: string }> {
   const task = getScheduleConversationTask(db, objectRef);
-  if (!task || !task.enabled) return { detail: "任务已停" };
+  if (!task || !task.enabled) return { detail: "task_stopped" };
   const history = task.turns.map((turn) => ({ kind: turn.kind, text: turn.text }));
   // Only a pause or a deleted task stops the round's answer from being saved (C-09). An edit made while the round ran (its
   // title, instructions, time, subject) does not: the answer was paid for and is kept, and the edit applies from the next round on
@@ -82,7 +82,8 @@ export async function handleScheduleTaskWakeup(
       subject: task.subject,
     }, control);
     const parsed = parseScheduledAgentReply(raw.text);
-    const text = parsed.text || "这一轮没有写出正文。";
+    // A round that wrote no body is kept as an empty answer; the page says so in the reader's language (plugins-10).
+    const text = parsed.text;
     const important = parsed.marked ? parsed.important : raw.important;
     await writeTurn(() => {
       const current = assertCurrent();
@@ -103,7 +104,8 @@ export async function handleScheduleTaskWakeup(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // A lost lease writes nothing; it is asked inside the write, so it cannot be lost between the check and the write. A pause
-    // or delete writes nothing. A task that is still on keeps the sentence that the round did not finish.
+    // or delete writes nothing. A task that is still on keeps a system turn holding why the round did not finish; the page puts the
+    // sentence around it in the reader's language (plugins-10).
     await writeTurn(() => {
       try { control?.beforeEffect(); } catch { return; }
       const latest = getScheduleConversationTask(db, objectRef);
@@ -111,7 +113,7 @@ export async function handleScheduleTaskWakeup(
       return appendScheduleConversationTurn(db, {
         task_id: task.task_id,
         kind: "system",
-        text: `到点了，但这一轮没跑成：${message}`,
+        text: message,
         error: message,
       }, now);
     });

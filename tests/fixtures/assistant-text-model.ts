@@ -7,6 +7,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { asideReply } from "./ending-review.js";
+import { requestAsWorkTitle } from "./work-title.js";
 
 /**
  * Fixed model output; the Assistant, projection, HTTP, review and business effects remain real. With `pace`, the rest of the
@@ -21,7 +22,8 @@ export async function assistantTextModel(t: TestContext, home: string, text: str
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
     // The ending review (D1②) and knowledge's background cards are answered aside: neither is held as the first reply nor spends a scripted turn.
-    const review = asideReply(raw);
+    // A new work's automatic title (decision 91 ④) is the request itself here, so a test finds each work by what was asked.
+    const review = requestAsWorkTitle(raw) ?? asideReply(raw);
     const pending = review ? null : nextReview; if (!review) nextReview = null;
     const tool = pending ? { name: "change-capability", input: pending } : null;
     response.writeHead(200, { "content-type": "text/event-stream" });

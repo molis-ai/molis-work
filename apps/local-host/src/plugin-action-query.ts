@@ -1,3 +1,5 @@
+import { artifactReadCallers } from "./plugin-callers.js";
+import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
@@ -64,7 +66,7 @@ export function stripPluginDelegatedFields<T extends object>(caller: T): T {
 
 /** Delegate a query under the active caller, with the source installation's additional restrictions. */
 export async function invokePluginQuery<Output>(context: PluginStartContext, manifest: PluginManifest,
-  options: { client: ActionClient; project_id?: string; assertActive(): void }, reference: ActionReference, input: unknown): Promise<Output> {
+  options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }, reference: ActionReference, input: unknown): Promise<Output> {
   const ref = checkedReference(reference);
   const scope = currentPluginAction();
   if (!scope || !inPluginInstance(scope, context) || !scope.caller.retainAuthority) throw new ActionError("actions.forbidden", "查询委托只能由本插件正在执行的动作发起");
@@ -92,7 +94,7 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
     Reflect.deleteProperty(inherited, "host_plugin");
   }
   // The query runs with the delegating call's own signal (its caller's and its activation's, C-09), not the caller's alone.
-  const caller: ActionCallContext = { ...inherited, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid, ...enclosingPluginsOf(original, manifest.plugin_uuid), delegated_audience: original.audience, query_only: true, locale: activeLocale() ?? undefined,
+  const caller: ActionCallContext = { ...inherited, ...artifactReadCallers(original, options.pluginCaller), ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid, ...enclosingPluginsOf(original, manifest.plugin_uuid), delegated_audience: original.audience, query_only: true, locale: activeLocale() ?? undefined,
     permissions: original.permissions.filter(permission => declared.has(permission) && context.grants.includes(permission)),
     validate_authority: async target => { await check(); await original.validate_authority?.(target); source(); },
     validate_permissions: async permissions => { source(permissions); await original.validate_permissions?.(permissions); source(); },

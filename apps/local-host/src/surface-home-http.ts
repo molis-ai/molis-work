@@ -1,4 +1,8 @@
+import { homeEventActions, type HomeEventOpenInput } from "./home-event-actions.js";
+import { readSurfaceRecent } from "./surface-home-recent.js";
+import { HOME_PROVIDER_ID } from "./home-actions.js";
 import { webSurfaceSession } from "./web-sessions.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { randomUUID } from "node:crypto";
 import { ActionError, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -29,7 +33,7 @@ import { positionOfferIntent, takePositionOffer, withPositionOfferWindow, type O
 import { isPlacementKind } from "./surface-placement.js";
 
 type Target = NonNullable<SurfacePluginCard["open" | "enable"]> | NonNullable<SurfacePluginCard["start"]>[number];
-type Intent = { kind: "read"; slice?: string; slice_partition?: string | null; verify?: { plugin: string; partition: string | null }[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
+type Intent = { kind: "read"; recent_reader?: string; slice?: string; slice_partition?: string | null; verify?: { plugin: string; partition: string | null }[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
   | { kind: "correct"; correction: NonNullable<ReturnType<typeof positionCorrection>> }
   | { kind: "layout"; change: "save"; layout: HomeLayout } | { kind: "layout"; change: "undo" | "reset" };
 
@@ -56,14 +60,16 @@ function homeIntent(body: Record<string, unknown>, click: boolean): Intent {
     if ((layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
     throw invalid();
   }
-  if (Object.keys(body).some(key => key !== "correct" && key !== "slice" && key !== "slice_partition" && key !== "verify")) throw invalid();
+  if (Object.keys(body).some(key => key !== "recent_reader" && key !== "correct" && key !== "slice" && key !== "slice_partition" && key !== "verify")) throw invalid();
   if (body.verify !== undefined && (!Array.isArray(body.verify) || !body.verify.every(value => isRecord(value) && typeof value.plugin === "string" && (value.partition === null || typeof value.partition === "string")))) throw invalid();
+  const reader = body.recent_reader;
+  if (reader !== undefined && (typeof reader !== "string" || !isUuid(reader) || body.correct !== undefined)) throw invalid();
   const partition = body.slice_partition;
   if (partition !== undefined && partition !== null && typeof partition !== "string") throw invalid();
   if ((body.slice === undefined) !== (partition === undefined)
     || body.slice !== undefined && (typeof body.slice !== "string" || body.correct !== undefined)) throw invalid();
   const correction = positionCorrection(body.correct);
-  return correction ? { kind: "correct", correction } : { kind: "read", slice: body.slice, slice_partition: partition, verify: body.verify };
+  return correction ? { kind: "correct", correction } : { kind: "read", recent_reader: reader, slice: body.slice, slice_partition: partition, verify: body.verify };
 }
 
 function originalTarget(card: SurfacePluginCard | undefined, target: Record<string, unknown>): Target {
@@ -220,6 +226,23 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
   return (reference: LocalHostProjectReference, intent: Intent, prefix: string, signal: AbortSignal, deliver: (value: unknown) => void, window?: OfferWindow) => {
     return project(reference, signal, undefined, async context => {
       const { runtime, transport, caller, client } = context;
+      const eventsClient = bindActionClient(client, () => caller);
+      if (intent.kind === "click" && intent.target.kind === "recent_event") {
+        const opened = await eventsClient.invoke({ ...homeEventActions.openEvent, provider_id: HOME_PROVIDER_ID }, intent.target.event as HomeEventOpenInput, transport);
+        requireSynchronous(transport.assert_authority_current?.());
+        const target = opened.target;
+        const entry = context.catalog.entries.find(entry => entry.route && (entry.route.shell === target.surface || entry.route.surface === target.surface));
+        if (entry?.route) {
+          assertStageInstallation(entry.installation.scope, entry.record, entry.installation);
+          deliver(stageNavigation(entry, { kind: "stage", view_id: entry.route.view_id, installation: entry.installation }, prefix,
+            target.id ? { id: target.id, title: target.title, surface: entry.route.surface } : undefined));
+        } else {
+          // Only platform surfaces take this path. Plugin pages still require the exact installed stage above.
+          if (!["assistant", "settings", "project-settings"].includes(target.surface)) throw changed();
+          deliver({ kind: "work_event", target });
+        }
+        return true;
+      }
       const layoutCall = <Input>(action: ActionDefinition<Input, HomeLayoutState>, input: Input) => {
         const current = () => requireSynchronous(transport.assert_authority_current?.());
         return bindActionClient(client, () => caller).invoke({ ...action, provider_id: SURFACES_PROVIDER_ID }, input, { signal: transport.signal, locale: transport.locale,
@@ -248,11 +271,20 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
             && (entry.plugin.scope === "home" ? null : reference.project_id) === intent.slice_partition);
           context = { ...context, catalog: { ...context.catalog, entries, plugins: entries.map(entry => entry.plugin) } };
         }
-        const sample = await composeSurface(context, { slot: { kind: "home" } }, deadline);
+        const [sample, recent] = await Promise.all([composeSurface(context, { slot: { kind: "home" } }, deadline),
+          intent.kind === "read" ? readSurfaceRecent(client, caller, context.homeDirectory, runtime, signal, intent) : undefined]);
         requireSynchronous(transport.assert_authority_current?.());
         const deliverCurrent = (result: unknown) => { requireSynchronous(transport.assert_authority_current?.()); deliver(result); };
         if (intent.kind === "read") {
           const display = await projectHomeDisplay(sample, signal, displayValues(sample, client, caller, transport));
+          if (recent) {
+            display.recent = recent.recent;
+            // A declared source may have no overview or card. Its completion still belongs to this page.
+            const partitions = { ...display.slice_partitions };
+            for (const { owner, partition } of recent.owners) if (!partitions[owner]?.includes(partition))
+              partitions[owner] = [...partitions[owner] ?? [], partition];
+            display.slice_partitions = partitions;
+          }
           sample.assertCurrent();
           const words = homeDirectory ? grantSurfaceHomeText(sample, display, { home: homeDirectory, project_id: reference.project_id, actor_id: caller.actor_id,
             record: installation => installation.scope === "home" ? owner.shelf?.installation(installation.install_id)

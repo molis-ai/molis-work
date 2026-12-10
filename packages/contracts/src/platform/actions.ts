@@ -217,6 +217,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly acting_for?: { readonly provider_id: string; readonly kind: string; readonly id: string };
   /** Host-bound installation identity for private Plugin SDK services. */
   readonly plugin_install_id?: string;
+  /** Exact Host-issued installations whose code this read passed through; never supplied by business input. */
+  readonly artifact_read_callers?: readonly import("./app-host.js").HostPluginCaller[];
   /** The Host-issued plugin caller this call is made for. Never accepted from business arguments or persisted. */
   readonly host_plugin?: import("./app-host.js").HostPluginCaller;
   /**
@@ -360,6 +362,8 @@ export interface ActionMetadata {
    */
   readonly explicit_plugin_permissions?: readonly string[];
   readonly subject_kinds: readonly string[];
+  /** Manifest work-event source: event kinds this source contributes to Home's Recent list. No declaration means no Recent events. */
+  readonly recent_event_kinds?: readonly string[];
   /** Finite input targets and operations, or an explicit refusal of reusable automatic delegation. Unset keeps the original policy. */
   readonly delegation?: ActionDelegationDeclaration | "confirmation-only";
   /** This project command can execute only with the platform's proof for one original person decision. */

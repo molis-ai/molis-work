@@ -6,7 +6,7 @@
 
 - 规则见 `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` §6 / §7 与 `AGENTS.md`「Product Rules」。
 - 已登记的不重复列：`BL-decision-91-remaining-input-caps`、`BL-coding-self-text-readback`，以及 vendored SDK 的说明截断。
-- 编码插件与已合入主线的 #2832（`cd1edf5307`）交叉。同步后保留主线的模型起名与步骤编辑表单。本 PR 补齐会话标题、任务、附件名和卡片回答的服务端全文交付。
+- 编码插件与已合入主线的 #2832 和 #2967 交叉。同步后沿用主线的会话标题、模型起名与步骤编辑表单。本 PR 补齐任务、附件名和卡片回答的服务端全文交付。
 
 ## 接手记录（2026-12-10）
 

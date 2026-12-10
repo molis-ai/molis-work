@@ -46,7 +46,7 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke", "cancel", "del
       // Decision 70 (4bdb1e631a, D-30): Cognia imposes no hardcoded 180s wall-clock cap; signal ends the wait ("until-cancelled").
       assert.equal(options?.timeoutMs, "until-cancelled");
       if (++calls === 1) { entered.resolve(); await release.promise; }
-      return "# Knowledge\nFixed evidence [S1]";
+      return JSON.stringify({ title: "Knowledge", body: "Fixed evidence [S1]", cited: ["S1"] });
     } });
     const space = await f.personal(["cognia"]);
     assert.equal((await f.request(`/projects/${space.project_id}${root}`)).status, 200, "the personal space's Cognia is running");
@@ -89,7 +89,7 @@ test("RAC-42: closing a Cognia HTTP generation cancels its model request and kee
       assert.ok(options?.signal); options.signal.addEventListener("abort", cancelled.resolve, { once: true });
       entered.resolve(); await release.promise;
     }
-    return "# Recovered\nThe source remains [S1]";
+    return JSON.stringify({ title: "Recovered", body: "The source remains [S1]", cited: ["S1"] });
   } });
   const space = await f.personal(["cognia"]), path = `/projects/${space.project_id}${root}`;
   assert.equal((await f.request(path)).status, 200, "the personal space's Cognia is running");

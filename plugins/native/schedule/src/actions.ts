@@ -6,6 +6,7 @@ import { scheduleErrors, scheduleFailure } from "./error.js";
 import type { ScheduleConversationTaskView, ScheduleTaskFields, ScheduleTaskRepeat, ScheduleTaskSubject } from "./tasks.js";
 import type { RescheduleScheduleReminderInput, ScheduleJobView } from "./reminder-management.js";
 import type { RecoverScheduledOperationInput, ScheduledOperationView } from "./operation-management.js";
+import { SCHEDULED_OPERATION_NOTES } from "./operation-notes.js";
 import { createScheduleSearchHandlers, scheduleSearchActions } from "./search.js";
 import { compareKeys, cursorKey, finishPage, pageFields, pageSize, type SchedulePageRequest } from "./pagination.js";
 import { taskPageKey } from "./tasks.js";
@@ -27,13 +28,15 @@ const job = { type: "object", properties: { job_id: id, plugin_id: id, capabilit
 // One reminder as another plugin's background task may read it: what it says, whose it is and when; no installation or wakeup target.
 const reminderItem = object({ job_id: id, text, plugin_id: id, plugin_title: text, next_due_at: text, enabled: { type: "boolean" },
   skipped: { type: "boolean" } });
+// A note is a code the page puts into words, with the operation's own answer when it has one (operations.ts).
+const note = { anyOf: [{ type: "null" }, object({ code: { enum: [...SCHEDULED_OPERATION_NOTES] }, result: text }, ["code"])] };
 const occurrence = object({ projectId: id, operationId: id, dueAt: text, state: { enum: ["pending", "running", "succeeded", "failed", "unknown", "skipped"] },
-  detail: nullableText, startedAt: nullableText, finishedAt: nullableText,
-  decisions: { type: "array", items: object({ decision: { enum: ["retry", "skip"] }, at: text, previousDetail: nullableText }) } },
+  detail: note, startedAt: nullableText, finishedAt: nullableText,
+  decisions: { type: "array", items: object({ decision: { enum: ["retry", "skip"] }, at: text, previousDetail: note }) } },
   ["projectId", "operationId", "dueAt", "state", "detail", "startedAt", "finishedAt"]);
 const operationView = object({ id, projectId: id, pluginId: id, installationId: nullableText, pluginTitle: text,
   operationId: id, operationTitle: text, input: {}, inbox: { type: "boolean" }, link: text, jobId: id, jobOwner: id, repeat: { enum: ["none", "daily", "weekly"] }, at: text,
-  state: { enum: ["enabled", "paused", "needs_review", "completed"] }, detail: nullableText,
+  state: { enum: ["enabled", "paused", "needs_review", "completed"] }, detail: note,
   job: { anyOf: [{ type: "null" }, job] }, installation: { anyOf: [{ type: "null" }, object({ installationId: id, title: text, publisher: text,
     operations: { type: "array", items: { type: "object", properties: { id, description: text }, required: ["id"] } } })] },
   occurrences: { type: "array", items: occurrence } });

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ProjectsQueryApi } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { RuntimeWorkContext, NormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext, RuntimeProjectSuggestionClue, MolisWorkRuntimeContextResolution, RejectRuntimeContextSuggestionInput, MolisWorkRuntimeContextSuggestionRejectionResult, BindRuntimeWorkContextInput, UnbindRuntimeWorkContextInput, MolisWorkRuntimeContextUnbindResult, RuntimeContextBindingRecord as MolisWorkRuntimeContextBinding } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import type { RuntimeWorkContext, NormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext, MolisWorkRuntimeContextResolution, RejectRuntimeContextSuggestionInput, MolisWorkRuntimeContextSuggestionRejectionResult, BindRuntimeWorkContextInput, UnbindRuntimeWorkContextInput, MolisWorkRuntimeContextUnbindResult, RuntimeContextBindingRecord as MolisWorkRuntimeContextBinding } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { RuntimeContextBindingRepository } from "./context-bindings.js";
 import type { RuntimeBindingRecords } from "./runtime-binding-records.js";
 import { boundResolution, type RuntimeProjectResolution } from "./project-resolution.js";
@@ -27,8 +27,8 @@ export class RuntimeProjectBindingCommands {
     private readonly transaction: <T>(operation: () => T) => T,
     private readonly records: RuntimeBindingRecords,
   ) {}
-  resolveRuntimeContext(context: RuntimeWorkContext, clues: readonly RuntimeProjectSuggestionClue[] = []): MolisWorkRuntimeContextResolution {
-    return this.contextResolution.resolveRuntimeContext(this.validation.normalizeRuntimeWorkContext(context), clues);
+  resolveRuntimeContext(context: RuntimeWorkContext): MolisWorkRuntimeContextResolution {
+    return this.contextResolution.resolveRuntimeContext(this.validation.normalizeRuntimeWorkContext(context));
   }
   rejectRuntimeContextSuggestion(
     input: RejectRuntimeContextSuggestionInput,
@@ -42,7 +42,7 @@ export class RuntimeProjectBindingCommands {
         throw bindingErrors.suggestion_not_available("当前 Runtime 工作入口已经绑定项目，不能拒绝未绑定 Session 的候选项目",
         );
       }
-      const allSuggestions = this.contextResolution.runtimeContextSuggestions(normalized, input.suggestion_clues, true);
+      const allSuggestions = this.contextResolution.runtimeContextSuggestions(normalized, true);
       const suggestion = allSuggestions.find((candidate) => candidate.project_id === projectId);
       if (!suggestion) {
         throw bindingErrors.suggestion_not_available("这个项目不是当前 Runtime Session 的候选项目，不能把它标记为已拒绝",
@@ -62,7 +62,7 @@ export class RuntimeProjectBindingCommands {
         });
       }
       return {
-        resolution: this.resolveRuntimeContext(input.context, input.suggestion_clues),
+        resolution: this.resolveRuntimeContext(input.context),
         rejected_project: {
           project_id: suggestion.project_id,
           display_name: suggestion.display_name,

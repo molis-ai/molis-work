@@ -30,7 +30,7 @@ const stored = (): Stored[] => {
 };
 // Why naming did not work, as the person reads it on the row; the words and pictures are kept either way. A refusal with
 // its own reason (a picture over the limit, too many unsaved captures, a model reply Issue cannot use) says it in its own
-// words; a failure with no code of ours, an internal one, or a model answer that was not JSON has no wording worth showing.
+// words, including the model's whole reply when naming failed.
 const failureText = (error: unknown) => {
   const code = codeOf(error);
   if (code && MODEL_DOWN.includes(code)) return issueNote("issues.capture.model-down", { models: true });

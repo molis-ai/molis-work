@@ -25,7 +25,7 @@ export function createCogniaPlugin(): PluginDefinition {
     const model = (): CogniaAiPorts => {
       const service = context.services?.model, state = service?.availability();
       return state?.available ? { runtimeLabel: state.runtime_label,
-        completeText: async (prompt, request) => (await service!.complete(prompt, { signal: request?.signal, system: COGNIA_EVIDENCE })).text,
+        complete: (prompt, request) => service!.complete(prompt, { ...request, system: COGNIA_EVIDENCE }),
       } : { unavailableReason: state && !state.available ? state.reason : "请先在「模型设置」里连接文字模型" };
     };
     return { kind: "app", sync: syncBindings(context), views: [cogniaUiContribution], routes: cogniaRoutes(context),

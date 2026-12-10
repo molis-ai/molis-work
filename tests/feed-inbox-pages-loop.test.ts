@@ -11,7 +11,7 @@ import { readResearchLibrary } from "@molis-ai/molis-work-integration-catalog";
 import { generatePagesFromMaterials, ownPagesStores, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID, type FeedInformationPlan } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -304,11 +304,10 @@ test("BL-b44-information-plan-to-feed: an open Inbox entry older than the recent
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_keys: [feedKey("e-old")], title: "t", instructions: "i" } }, context).action?.kind, "draft_pages");
   // What is not this project's (a closed entry, a source that is not here) is not offered to run, and what the model said is still shown.
   for (const action of [{ kind: "draft_pages", entry_keys: [feedKey("e-done")], title: "t", instructions: "i" }, { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" },
-    { kind: "delete_everything" }, { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "", instructions: "i" }]) {
+    { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "", instructions: "i" }] satisfies FeedInformationPlan["action"][]) {
     const plan = checkedFeedInformationPlan({ message: "m", action }, context);
     assert.equal(plan.action, null); assert.match(plan.message, /^m\n\n/);
   }
-  assert.equal(checkedFeedInformationPlan("plain words", context).message.startsWith("plain words"), true, "a reply that is not an object is still shown");
   // No length of the model's fields is capped: a rule name past the old 80 characters is offered as written.
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "名".repeat(81), instructions: "i" } }, context).action?.kind, "configure_filter");
 });
@@ -324,7 +323,7 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     let targetAvailable = true;
     const checked: unknown[] = [];
     const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
-      model: { availability: () => ({ available: true }), complete: async () => ({ value: reply, validateResult: () => {} }) } as never,
+      model: { availability: () => ({ available: true }), choices: () => [], complete: async () => ({ text: "", value: reply, validateResult() {} }) },
       inboxEntries: async () => [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] as never,
       // As the directory's check does: the target's own input schema, nothing run.
       checkTarget: async (reference, input) => {

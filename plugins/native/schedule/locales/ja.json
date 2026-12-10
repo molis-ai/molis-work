@@ -212,6 +212,8 @@
     "schedule.actions.schedules-cancel.title": "定期実行をキャンセル",
     "schedule.actions.schedules-cancel.description": "現在のプラグインが登録した定期操作を取り消します。他のプラグインの予定や完了済みの単発実行には影響しません。",
     "schedule.actions.task-wakeup.title": "定期会話タスクを実行",
+    "schedule.actions.round-report.title": "今回の結果の重要度を報告",
+    "schedule.actions.round-report.description": "今回の結果にすぐ確認が必要かどうかと、その理由を記録します。",
     "schedule.actions.task-wakeup.description": "予定時刻にこのプロジェクトの定期会話タスクを起動して実行します。",
     "schedule.actions.reminder-wakeup.title": "期限の来たリマインダーを配信",
     "schedule.actions.reminder-wakeup.description": "時刻になったリマインダーを受信箱へ届けます。",

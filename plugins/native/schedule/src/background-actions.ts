@@ -7,6 +7,13 @@ export const SCHEDULE_TASK_WAKEUP_CAPABILITY = "schedule.task.wakeup";
 export const SCHEDULE_REMINDER_WAKEUP = "schedule.reminder.wakeup";
 export const SCHEDULE_OPERATION_WAKEUP = "schedule.operation.wakeup";
 export const SCHEDULE_RECONCILE_JOB = "schedule-reconcile";
+export interface ScheduleRoundReport { important: boolean; why?: string }
+const reportSchema = { type: "object", properties: { important: { type: "boolean" }, why: { type: "string" } },
+  required: ["important"], additionalProperties: false };
+export const scheduleRoundReport = createActionDefinition<ScheduleRoundReport, ScheduleRoundReport>("schedule.round.report", "local_write", {
+  title: "报告本轮重要性", description: "记录这轮定时任务的结果是否需要及时关注，以及原因。", audiences: ["agent"], plugin: false,
+  permissions: ["storage:private"], subject_kinds: [], invalidates: [], input_schema: reportSchema, output_schema: reportSchema,
+});
 const text = { type: "string", minLength: 1 };
 /** What a wakeup that succeeded changes: the Host tells these once the scheduler accepted its receipt (a failed one tells them itself, plugin.ts). */
 const wake = (capability_id: string, title: string, permissions: readonly string[], invalidates: readonly InvalidateTopic[]): ActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply> => createActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply>(capability_id, "local_write", { title, description: title, audiences: ["plugin"],

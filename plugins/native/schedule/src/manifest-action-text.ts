@@ -1,4 +1,5 @@
 export const ACTION_TEXT = {
+  "schedule.round.report": ["schedule.actions.round-report.title", "schedule.actions.round-report.description"],
   "schedule.tasks.list": ["schedule.actions.tasks-list.title", "schedule.actions.tasks-list.description"],
   "schedule.reminders.list": ["schedule.actions.reminders-list.title", "schedule.actions.reminders-list.description"],
   "schedule.tasks.readiness": ["schedule.actions.tasks-readiness.title", "schedule.actions.tasks-readiness.description"],

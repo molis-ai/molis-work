@@ -360,7 +360,11 @@ export async function frozenGateway(source: ActionSource, workspace: string): Pr
   const { validateCharacter } = source;
   assertActionsSupported(source);
   const granted = await grantedActions(source);
-  return { operate: workspace === "business" && source.execution === "operate", client: {
+  if (granted.bindRoundReport && (source.execution !== "read-only" || workspace === "none")) {
+    throw agentErrors.role_execution_exceeded("只有可使用工具的只读角色能绑定报告动作");
+  }
+  return { operate: workspace === "business" && source.execution === "operate",
+    ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
     ...frozenActionClient(granted, validateCharacter),
     ...(granted.offer ? { offer: (offer: AgentActionOffer) => { validateCharacter?.(); return granted.offer!(offer); } } : {}),
     ...(granted.delegate ? { delegate: granted.delegate } : {}),

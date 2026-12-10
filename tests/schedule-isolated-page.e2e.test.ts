@@ -277,13 +277,15 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
 
   // ④ A round of Alpha's says something important while its detail is open: Alpha is unread. The page reads again on its own (a
   // change through an action) and shows the round, but the person has not opened it since: it stays unread.
+  const reply = "IMPORTANT: no\n  Something needs a look <today>.  \n";
   const scheduleStorage = openScheduleDatabase(browser.homeDirectory, browser.projectId!);
   try {
     await handleScheduleTaskWakeup(scheduleStorage.db, alpha.task_id,
-      { run: async () => ({ text: "Something needs a look", important: true }) });
+      { run: async () => ({ text: reply, important: true }) });
   } finally { scheduleStorage.close(); }
   await rename(beta, "Beta v2");
   await child.waitFor(`document.querySelector('${detail(alpha.task_id)} .schedule-turn--assistant') && ${titled(beta.task_id, "Beta v2")}`, 20_000);
+  assert.equal(await child.evaluate(`document.querySelector('${detail(alpha.task_id)} .schedule-turn--assistant p').textContent`), reply);
   await child.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.deepEqual(await child.evaluate(`({ open: !document.querySelector('${detail(alpha.task_id)}').hidden,
     detail: document.querySelector('${detail(alpha.task_id)} [data-schedule-detail-status]').dataset.mwState,

@@ -32,6 +32,7 @@ export const SCHEDULE_TASKS_SCHEMA_SQL = `
       kind TEXT NOT NULL CHECK (kind IN ('user', 'assistant', 'system')),
       text TEXT NOT NULL,
       important INTEGER NOT NULL CHECK (important IN (0, 1)),
+      why TEXT,
       created_at TEXT NOT NULL,
       FOREIGN KEY (task_id) REFERENCES schedule_conversation_tasks(task_id)
     );

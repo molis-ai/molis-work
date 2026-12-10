@@ -504,10 +504,18 @@ export interface AgentActionReviewAuthority extends AgentActionReviewControl {
   }>;
 }
 
+/** A single report tool bound to the launching installation and run. Its input cannot name a target. */
+interface AgentRoundReport {
+  view: ActionView;
+  submit(input: unknown, signal: AbortSignal): Promise<unknown>;
+}
+
 export interface AgentActionClient {
   discover(): Promise<readonly ActionView[]>;
   /** Point-lookup of one action without listing the full directory. */
   discoverOne?(reference: ActionReference): Promise<ActionView | undefined>;
+  /** Host-only. Only the launching read-only round binds this tool. Child rounds receive their own ordinary action clients. */
+  bindRoundReport?(): Promise<AgentRoundReport>;
   /** Who reads this round's replies: absent, the person; `work`, the work that handed this one over (a delegated work reports to it). */
   reader?: "work";
   /** Delegate sub-tasks to separate works (see AgentDelegation). Absent: this round cannot delegate. */
@@ -543,7 +551,7 @@ export interface AgentFrozenRole {
   memory?: AgentRecalledMemory;
   workspace?: "required" | "none" | "business";
   /** Trusted Host composition only. `operate` lets the gateway request changes; reads are always allowed. */
-  action_gateway?: { client: AgentActionClient; operate: boolean };
+  action_gateway?: { client: AgentActionClient; operate: boolean; report?: AgentRoundReport };
   /** Trusted Host composition only. Never serialized into run history. */
   actions?: { tools: ActionView[]; client: AgentActionClient };
   character_skill_ids?: string[];

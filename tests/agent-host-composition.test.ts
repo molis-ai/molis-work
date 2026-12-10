@@ -14,11 +14,11 @@ import {
   molisWorkHostProjectReference,
 } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities, agentWriteCheckerActions, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentRunInput, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { JELLY_PLUGIN_ID, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
-import { TODO_ACTION_PERMISSIONS, todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -437,6 +437,7 @@ function roundAction(capability_id: string, fields: Partial<ActionDefinition["ac
 }
 /** `notes` is the plugin's project read; the others are what a read-only round must never reach. */
 const roundNotes = roundAction("roundreader.notes.list");
+const roundReport = roundAction("roundreader.report", { operation: "command", effect: "local_write", scheduling: "concurrent", permissions: ["storage:private"] });
 const roundReach = {
   "an action only the person has": roundAction("roundreader.mine.list", { audiences: ["user"] }),
   "a Home-wide read": roundAction("roundreader.home.list", { scope: "home" }),
@@ -444,44 +445,57 @@ const roundReach = {
   "a write": roundAction("roundreader.change", { operation: "command", effect: "local_write" }),
   "a send out of the Home": roundAction("roundreader.send", { operation: "command", effect: "external_send" }),
   "a deletion": roundAction("roundreader.wipe", { operation: "command", effect: "destructive" }),
+  "an external local_write": roundAction("roundreader.external", { operation: "command", effect: "local_write", external: true }),
+  "a command using a network service": roundAction("roundreader.fetch", { operation: "command", effect: "local_write", permissions: ["materials:fetch"] }),
+  "a change requiring review": roundAction("roundreader.review", { operation: "command", effect: "local_write", agent_scenario: {
+    id: "review", title: "Review change", instructions: "Have the person review this change.",
+    review: { kind: "change", title: "Review this change", fields: [{ field: "note", label: "Note" }] },
+  } }),
+  "a process": roundAction("roundreader.exec", { operation: "command", effect: "exec" }),
 };
 const roundBrief: ActionDefinition = { capability_id: "roundreader.brief", operation: "command", action: { title: "Brief", description: "Runs one of its roles",
   kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["agent:run"], subject_kinds: [], scheduling: "concurrent",
   input_schema: { type: "object" }, output_schema: { type: "object" } } };
 
-type RoundCalls = (gateway: AgentActionClient | undefined) => Promise<void>;
+type BoundReport = Awaited<ReturnType<NonNullable<AgentActionClient["bindRoundReport"]>>>;
+type RoundCalls = (gateway: AgentActionClient | undefined, report?: BoundReport) => Promise<void>;
 
 /**
  * A Home assembled as the product assembles it and served over its web server, with the round reader in every project and a Runtime of
  * our own: each round runs `during` with the action gateway the Host gave it (the calls a model would make), then ends.
  */
-async function roundWorld(t: TestContext) {
+async function roundWorld(t: TestContext, onReport?: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "read-only-round-")));
   const contexts: PluginStartContext[] = [];
   const handled: Array<{ capability_id: string; actor_id: string; audit_actor_id: string | undefined }> = [];
-  const reached = [roundNotes, ...Object.values(roundReach)];
+  const reached = [roundNotes, roundReport, ...Object.values(roundReach)];
   const definition: PluginDefinition = { manifest: { plugin_uuid: ROUND_PLUGIN, name: "Round reader", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "agent:run", reason: "Run its background tasks" }], capabilities: { provides: [] },
+    permissions: [{ permission: "agent:run", reason: "Run its background tasks" }, { permission: "materials:fetch", reason: "Fetch for a separate command" },
+      { permission: "storage:private", reason: "Keep its own report" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...reached, roundBrief],
+    ...(onReport ? { databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
+      schema: "CREATE TABLE round_reports (note TEXT NOT NULL);" } } } : {}),
     agent: { roles: [{ role_id: "brief", name: "Brief", workspace: "business", execution: "read-only", prompts: ["brief"], host_tools: [] },
+      { role_id: "summary", name: "Summary", workspace: "business", prompts: ["brief"], host_tools: [] },
       { role_id: "operator", name: "Operator", workspace: "business", execution: "operate", prompts: ["brief"], host_tools: [] }], prompts: [{ prompt_id: "brief", version: 1 }] } },
     agent_prompts: [{ prompt_id: "brief", version: 1, body: "Read what the project offers.", layer: "role" }],
     async start(context) {
       contexts.push(context);
-      const handlers = reached.map(action => ({ ...action, handle(caller: { actor_id: string; audit_actor_id?: string }) {
-        handled.push({ capability_id: action.capability_id, actor_id: caller.actor_id, audit_actor_id: caller.audit_actor_id }); return {};
+      const handlers = reached.map(action => ({ ...action, handle(caller: ActionExecutionContext) {
+        handled.push({ capability_id: action.capability_id, actor_id: caller.actor_id, audit_actor_id: caller.audit_actor_id });
+        return action === roundReport && onReport ? onReport(context, caller) : {};
       } }));
       return { kind: "app", actions: [...handlers, { ...roundBrief, async handle(_caller, input) {
         assert.ok(context.services?.agents, "the plugin declares agent:run");
         return context.services.agents.run(input as PluginAgentRunInput);
       } }] };
     } };
-  /** Holds the next availability check of `notes` for the round, so a test can turn it off while that call is under way. */
-  const hold: { armed?: boolean; entered?: PromiseWithResolvers<void>; release?: PromiseWithResolvers<void> } = {};
+  /** Holds an availability check so the test can revoke the action while its call is under way. */
+  const hold: { action?: string; armed?: boolean; entered?: PromiseWithResolvers<void>; release?: PromiseWithResolvers<void> } = {};
   const localHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [definition] },
     actionAvailability: async (caller, action) => {
-      if (hold.armed && caller.actor_id === `agent:${PROLOGUE}` && action.capability_id === roundNotes.capability_id && hold.entered && hold.release) {
+      if (hold.armed && caller.actor_id === `agent:${PROLOGUE}` && action.capability_id === (hold.action ?? roundNotes.capability_id) && hold.entered && hold.release) {
         hold.armed = false; hold.entered.resolve(); await hold.release.promise;
       }
       return { available: true };
@@ -521,7 +535,7 @@ async function roundWorld(t: TestContext) {
       assert.ok(frozenRole, "the Host froze the role");
       const gateway = frozenRole.action_gateway?.client;
       rounds.push({ gateway, tools: frozenRole.actions !== undefined });
-      await during?.(gateway);
+      await during?.(gateway, frozenRole.action_gateway?.report);
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
       return { ref, frozen: { role_id: frozenRole.role_id, execution: frozenRole.execution,
         ...(frozenRole.workspace === "none" ? { workspace: "none" as const } : frozenRole.workspace === "business" ? { workspace: "business" as const } : { directory: given.directory! }), model_id: "probe",
@@ -560,6 +574,62 @@ async function roundWorld(t: TestContext) {
 
 const roundRefused = (code: string) => ({ code });
 const roundReference = (provider_id: string, action: Pick<ActionDefinition, "capability_id">): ExactActionReference => ({ capability_id: action.capability_id, provider_id });
+
+test("S-task-grant-subjects a reader can report only to its own installation for this run", { timeout: 120_000 }, async t => {
+  const w = await roundWorld(t, async (context, caller) => {
+    await caller.beforeEffect();
+    await assert.rejects(context.services!.actions!.invoke(roundReach["a write"], {}), { code: "actions.forbidden" });
+    const storage = context.services!.storage!;
+    storage.set("round-result", "reported");
+    const database = context.services!.database!;
+    await database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO round_reports (note) VALUES (?)", ["reported"]); });
+    return { saved: storage.get("round-result"), notes: database.all("SELECT note FROM round_reports").map(row => row.note) };
+  });
+  const a = await w.open("Reported round");
+  await addProjectPlugin(w.served.web, a.project.project_id, "todo");
+  const other = todoActions.create;
+  for (const action of [other, roundNotes, roundReach["a send out of the Home"], roundReach["a deletion"],
+    roundReach["an external local_write"], roundReach["a command using a network service"], roundReach["a change requiring review"], roundReach["a process"]]) {
+    await assert.rejects(a.run({ report_action: action.capability_id }), { code: "actions.forbidden" }, action.capability_id);
+  }
+  await assert.rejects(a.run({ role_id: "operator", report_action: roundReport.capability_id }), { code: "actions.forbidden" });
+  assert.deepEqual(w.rounds, []);
+  let finished: BoundReport | undefined;
+  const result = await a.run({ report_action: roundReport.capability_id }, async (gateway, report) => {
+    assert.ok(gateway && report);
+    assert.equal(report.view.provider.provider_id, a.providerId);
+    assert.equal(report.view.capability_id, roundReport.capability_id);
+    // The gateway still grants only project reads, even to a round that has its own report tool.
+    const foreign = (await gateway.discover()).find(view => view.provider.plugin_id === TODO_PLUGIN_ID);
+    assert.ok(foreign);
+    for (const ref of [w.exact(report.view), roundReference(a.providerId, roundReach["a write"]), roundReference(foreign.provider.provider_id, other)]) {
+      await assert.rejects(gateway.invoke(ref, {}), roundRefused("mcp.action_revoked"));
+    }
+    await report.submit({}, new AbortController().signal);
+    finished = report;
+  }) as { report: unknown };
+  assert.deepEqual(result.report, { saved: "reported", notes: ["reported"] });
+  await assert.rejects(finished!.submit({}, new AbortController().signal), { name: "AbortError" });
+  const unreported = await a.run({}, async (_gateway, report) => { assert.equal(report, undefined); });
+  assert.ok(!Object.hasOwn(unreported as object, "report"));
+  await a.run({ role_id: "summary", report_action: roundReport.capability_id }, async (gateway, report) => {
+    assert.ok(gateway && report);
+    assert.deepEqual(await gateway.discover(), [], "binding a report adds no project reads to an implicitly read-only role");
+  });
+  const revoked = await a.run({ report_action: roundReport.capability_id }, async (_gateway, report) => {
+    assert.ok(report);
+    w.hold.action = roundReport.capability_id;
+    w.hold.entered = Promise.withResolvers(); w.hold.release = Promise.withResolvers(); w.hold.armed = true;
+    const inFlight = assert.rejects(report.submit({}, new AbortController().signal), roundRefused("mcp.action_revoked"));
+    await w.hold.entered.promise;
+    await allowClientActions(w.localHost, `agent:${PROLOGUE}`, a.project.project_id, [roundReport], false);
+    w.hold.release.resolve();
+    await inFlight;
+    await assert.rejects(report.submit({}, new AbortController().signal), roundRefused("mcp.action_revoked"));
+  });
+  assert.ok(!Object.hasOwn(revoked as object, "report"));
+  assert.deepEqual(w.handled.map(call => call.capability_id), [roundReport.capability_id]);
+});
 
 test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this project's enabled read queries: never a write, a send or a deletion, never the person's own actions, never another project, and nothing once its plugin or the action is turned off", { timeout: 120_000 }, async t => {
   const w = await roundWorld(t), a = await w.open("Round"), b = await w.open("Other project");

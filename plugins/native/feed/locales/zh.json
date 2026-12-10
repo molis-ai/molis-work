@@ -518,6 +518,19 @@
     "feed.ui.rechoose-rule-label": "改用哪条判断规则",
     "feed.ui.use-this-rule": "改用这条",
     "feed.ui.no-rule-to-rechoose": "还没有能用的判断规则，可以在下方新建一条。",
-    "feed.rule-authoring.rule-rechosen": "已改用新规则，这条用途恢复运行"
+    "feed.rule-authoring.rule-rechosen": "已改用新规则，这条用途恢复运行",
+    "feed.work-event.source-needs-attention": "{source} 需要处理",
+    "feed.work-event.disconnected-summary": "检查来源连接后继续接收内容",
+    "feed.work-event.sync-failed-summary": "检查来源状态及最近同步结果",
+    "feed.work-event.disconnected-content": "这个来源还没连上。打开来源，检查账号和连接设置。",
+    "feed.work-event.sync-failed-content": "这个来源最近同步出了问题。打开来源查看原因，再决定怎么处理。",
+    "feed.work-event.fact-from": "来自",
+    "feed.work-event.fact-state": "状态",
+    "feed.work-event.fact-attached": "挂在",
+    "feed.work-event.sync-failed": "同步异常",
+    "feed.work-event.feed-sources": "Feed 来源",
+    "feed.work-event.recorded": "记录",
+    "feed.work-event.goal-id": "目标 · {id}",
+    "feed.work-event.open-item": "打开事项"
   }
 }

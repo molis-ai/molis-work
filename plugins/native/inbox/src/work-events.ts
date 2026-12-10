@@ -1,6 +1,8 @@
 import { defineWorkEventsAction, assertWorkEventWindow, type WorkEventWindow, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InboxBriefs, InboxContentPorts } from "./content-actions.js";
+import { inboxStatusLabel } from "./projection.js";
 
 export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"]);
 export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf: (caller: ActionCallContext, entries: readonly ReturnType<InboxContentPorts["entries"]>[number][]) => Promise<InboxBriefs>) {
@@ -14,28 +16,31 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
       try { related = await ports.readSubject?.({ kind: relatedKind, id: entry.subject_id }, caller); } catch { /* Keep the attention reference, without unavailable content. */ }
       // What the related object is attached to, by each owner's own title (any plugin's object, a Goal among them).
       const attached = related?.attached_to ?? [];
-      let goalLabel = attached.length ? attached.map(subject => subject.id).join("、") : "首页";
+      const list = (names: readonly string[]) => names.join(uiText.text("common.list.separator"));
+      let goalLabel = attached.length ? list(attached.map(subject => subject.id)) : uiText.text("inbox.work-event.attached-home");
       if (attached.length && ports.readSubject) {
         const titles = await Promise.all(attached.map(async subject => {
           try { return (await ports.readSubject!(subject, caller)).title; } catch { return subject.id; }
         }));
-        goalLabel = titles.join("、");
+        goalLabel = list(titles);
       }
       const key = attentionEntryKey(entry), current = ports.entry(key);
       if (current.revision !== entry.revision || (current.status !== "open" && current.status !== "in_progress")) return null;
       const item = items.get(entry.subject_id), source = sources.get(entry.subject_id);
       const sourceFault = entry.subject_type === "source_fault";
-      const title = sourceFault && source ? `来源「${source.name}」需要处理` : related?.title || (entry.subject_type === "feed_item" ? item?.title : null) || "待处理事项";
-      const sourceLabel = entry.subject_type === "feed_item" ? item?.source_label || "Feed" : sourceFault ? source?.name || "来源" : "Goals";
-      const target = sourceFault && source ? { kind: "group" as const, surface: "feed", id: source.source_id, title: source.name, label: "查看来源" }
-        : related ? { kind: "item" as const, surface: entry.subject_type === "goal_decision" ? "goals" : "feed", id: entry.subject_id, title: related.title, label: "打开事项" }
-        : { kind: "item" as const, surface: "inbox", id: key, title, label: "查看事项" };
+      const title = sourceFault && source ? uiText.text("inbox.ui.source-source-needs-attention", { source: source.name })
+        : related?.title || (entry.subject_type === "feed_item" ? item?.title : null) || uiText.text("inbox.work-event.untitled");
+      const sourceLabel = entry.subject_type === "feed_item" ? item?.source_label || "Feed" : sourceFault ? source?.name || uiText.text("inbox.work-event.source") : "Goals";
+      const target = sourceFault && source ? { kind: "group" as const, surface: "feed", id: source.source_id, title: source.name, label: uiText.text("inbox.work-event.view-source") }
+        : related ? { kind: "item" as const, surface: entry.subject_type === "goal_decision" ? "goals" : "feed", id: entry.subject_id, title: related.title, label: uiText.text("inbox.work-event.open-item") }
+        : { kind: "item" as const, surface: "inbox", id: key, title, label: uiText.text("inbox.work-event.view-item") };
       return { event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
         category: sourceFault || ["github", "gmail", "youtube_channel"].includes(item?.source_kind || "") ? "organization" : "personal",
-        title, summary: sourceFault ? "来源需要处理" : entry.subject_type === "goal_decision" ? "等待决定" : item?.summary || sourceLabel,
+        title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : entry.subject_type === "goal_decision" ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
         content: sourceFault && typeof entry.detail?.user_action === "string" ? entry.detail.user_action
-          : related?.content || "原事项暂不可读取。注意力记录仍保留，请到原事项检查。",
-        facts: [["来自", sourceLabel], ["状态", entry.status === "in_progress" ? "处理中" : "待处理"], ["挂在", goalLabel]],
+          : related?.content || uiText.text("inbox.work-event.original-unavailable"),
+        facts: [[uiText.text("inbox.work-event.fact-from"), sourceLabel], [uiText.text("inbox.work-event.fact-state"), inboxStatusLabel(entry.status, uiText.text)],
+          [uiText.text("inbox.work-event.fact-attached"), goalLabel]],
         needs_attention: true, open: target };
     }));
     return { source: { surface: "inbox", title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };

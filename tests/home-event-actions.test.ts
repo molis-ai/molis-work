@@ -112,18 +112,21 @@ test("native event providers project original Feed, Inbox and source state", asy
     const find = (kind: string, id: string) => result.events.filter(event => event.subject.kind === kind && event.subject.id === id);
     assert.equal(find("feed_item", ordinary.item_id)[0]?.content, "完整原文 ordinary");
     assert.equal(find("feed_item", materialItem.item_id)[0]?.content, retainedText, "Home reads decrypted retained materials when the item has no inline body");
-    assert.equal(find("feed_item", ordinary.item_id)[0]?.facts.find(fact => fact[0] === "挂在")?.[1], goal.title);
+    assert.ok(find("feed_item", ordinary.item_id)[0]?.facts.some(fact => fact[1] === goal.title), "the item names the Goal it is attached to by the Goal's title");
     assert.equal(find("feed_item", active.item_id).length, 0); assert.equal(find("feed_item", done.item_id).length, 0);
     // The Home names an Inbox entry by its owner's key, not by the entry's id alone.
     const attention = find("inbox_entry", attentionEntryKey(activeEntry)); assert.equal(attention.length, 1); assert.equal(attention[0]?.placement, "active"); assert.match(attention[0]?.content || "", /完整原文 active/);
     assert.equal(find("inbox_entry", attentionEntryKey(doneEntry)).length, 0);
-    const fault = find("source", source.source_id)[0]!; assert.ok(fault); assert.equal(fault.open?.label, "查看来源"); assert.match(fault.content, /同步出现问题/); assert.ok(!fault.content.includes("授权"));
+    const fault = find("source", source.source_id)[0]!; assert.ok(fault); assert.deepEqual([fault.open?.kind, fault.open?.id], ["group", source.source_id]);
     const open = { window: range, source: fault.source, event_id: fault.event_id, target: fault.open };
     assert.deepEqual(await client.invoke(owner, homeEventActions.openEvent, open), { target: fault.open });
     feed.sources.upsert({ ...source, status: "active", last_outcome: "completed", last_error_code: null });
     await assert.rejects(client.invoke(owner, homeEventActions.openEvent, open), { code: "actions.event_changed" });
     // J3D-01/J3D-02: the current source fault keeps the same Home attention and deduplication.
     feed.sources.upsert({ ...source, status: "disconnected", last_outcome: "failed", last_error_code: "feed.auth_required" });
+    // A failed sync reads differently from a lost connection: the words follow the source's state, not one sentence for both.
+    const disconnected = (await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult).events.find(event => event.subject.kind === "source" && event.subject.id === source.source_id)!;
+    assert.notEqual(disconnected.content, fault.content); assert.notEqual(disconnected.summary, fault.summary);
     const sourceEntry = feed.createInboxEntry({ projectId: reference.project_id, subjectType: "source_fault", subjectId: source.source_id, reason: "source_fault", detail: { user_action: "请检查连接设置" } }).entry;
     const withFault = await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult;
     assert.equal(withFault.events.some(event => event.subject.kind === "source" && event.subject.id === source.source_id), false, "one fault has only its original attention row");

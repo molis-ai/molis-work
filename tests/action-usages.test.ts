@@ -53,7 +53,8 @@ test("where a capability is used comes from each owner of saved references: work
     assert.deepEqual(issues, []);
     const byReporter = Object.fromEntries(usages.map(usage => [usage.reporter, usage]));
     assert.equal(byReporter["工作流程"]?.title, `流程「完成事项」第 2 步`);
-    assert.match(byReporter["工作流程"]!.detail!, /entry_key ← 标题，status = done/);
+    // The step names each field it fills and the fixed value it passes (the words around them are the language pack's).
+    for (const part of ["entry_key", "status", "done"]) assert.ok(byReporter["工作流程"]!.detail!.includes(part), byReporter["工作流程"]!.detail);
     assert.equal(byReporter["Characters"]?.title, "角色「收尾员」");
     assert.equal(byReporter["Characters"]?.enabled, true);
     const grant = usages.find(usage => usage.title === "MCP 客户端「client-x」")!;

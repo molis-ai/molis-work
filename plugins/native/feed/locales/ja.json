@@ -558,6 +558,19 @@
     "feed.ui.rechoose-rule-label": "代わりに使う判定ルール",
     "feed.ui.use-this-rule": "このルールを使う",
     "feed.ui.no-rule-to-rechoose": "使える判定ルールがまだありません。下で新しく追加できます。",
-    "feed.rule-authoring.rule-rechosen": "新しいルールに切り替えました。この用途は再び実行されます。"
+    "feed.rule-authoring.rule-rechosen": "新しいルールに切り替えました。この用途は再び実行されます。",
+    "feed.work-event.source-needs-attention": "{source} の確認が必要です",
+    "feed.work-event.disconnected-summary": "ソースの接続を確認すると、引き続き受け取れます",
+    "feed.work-event.sync-failed-summary": "ソースの状態と最近の同期結果を確認してください",
+    "feed.work-event.disconnected-content": "このソースはまだ接続されていません。ソースを開いて、アカウントと接続設定を確認してください。",
+    "feed.work-event.sync-failed-content": "このソースで最近同期に問題がありました。ソースを開いて原因を確認し、対応を決めてください。",
+    "feed.work-event.fact-from": "出典",
+    "feed.work-event.fact-state": "状態",
+    "feed.work-event.fact-attached": "関連先",
+    "feed.work-event.sync-failed": "同期エラー",
+    "feed.work-event.feed-sources": "Feed のソース",
+    "feed.work-event.recorded": "記録済み",
+    "feed.work-event.goal-id": "目標 · {id}",
+    "feed.work-event.open-item": "項目を開く"
   }
 }

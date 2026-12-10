@@ -197,6 +197,8 @@
     "cognia.permission.cognia-write.reason": "Cognia の分野、取り込み元、資料、下書きを取り込み・作成・編集・削除します。",
     "cognia.permission.directory-read.reason": "あなたが明示的に許可したローカルフォルダを読み取り専用でスキャンし、取り込みプレビューを作成します。",
     "cognia.permission.model-invoke.reason": "設定済みのテキストモデルを使って、選んだ資料をまとめたり出典付きで質問に答えたりします。",
-    "cognia.permission.storage-private.reason": "Cognia のナレッジベース、資料の固定バージョン、確認用の下書きをこの端末に保存します。"
+    "cognia.permission.storage-private.reason": "Cognia のナレッジベース、資料の固定バージョン、確認用の下書きをこの端末に保存します。",
+    "cognia.confirm.delete-domain-action": "分野を削除",
+    "cognia.confirm.delete-source-action": "取り込み元を削除"
   }
 }

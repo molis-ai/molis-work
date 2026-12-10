@@ -65,7 +65,7 @@ export function turnNode(page: Page, block: HTMLElement, turn: TurnView, run: Ru
   const renderKey = renderKeyOf(turn, run);
   if (s.renderedText.get(node) !== renderKey) {
     drawText(page, node, run, turn, run === all.at(-1) && ["starting", "running"].includes(run.phase));
-    foldTurn(page, node, turn);
+    foldTurn(page, node, turn, run);
     s.renderedText.set(node, renderKey);
     enrichCode(page, node);
   }

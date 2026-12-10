@@ -1,7 +1,8 @@
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShelfAdmitInput } from "./contract.js";
-import { newId, now, saveCatalog, sha256, type CatalogFile, type StoredItem } from "./catalog.js";
+import { now, saveCatalog, sha256, type CatalogFile, type StoredItem } from "./catalog.js";
+import { newId } from "./ids.js";
 import { readLocalShelfCatalog } from './files-catalog.js';
 import { shelfErrors } from "./errors.js";
 import { classify, diskName, mimeFor, previewFor } from "./item-names.js";

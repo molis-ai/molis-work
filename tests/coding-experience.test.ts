@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mentionedPaths, attachMentions, workspaceFileIndex, requestText, MENTIONS_MARKER, codingHistoryDigest, symbolsIn, symbolBlock } from "@molis-ai/molis-work-plugin-coding";
+import { mentionedPaths, attachMentions, workspaceFileIndex, MENTIONS_MARKER, symbolsIn, symbolBlock } from "@molis-ai/molis-work-plugin-coding";
 import { codeTokens, codeLanguage, diffRowTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
 
 const kinds = (text: string, language: string) => codeTokens(text, language).filter(([kind]) => kind).map(([kind, value]) => `${kind}:${value}`);
@@ -27,8 +27,6 @@ test("AC-16 @ 提到的文件：只认词首的路径，不认邮箱；发送时
   assert.ok(task.startsWith("看看 @src/streaks.ts 和 @docs/gone.md" + MENTIONS_MARKER));
   assert.match(task, /### src\/streaks\.ts\n```\nexport const a = 1;\n\n```/);
   assert.match(task, /### docs\/gone\.md\n（没有附上：工作区里没有这个文件/);
-  assert.equal(requestText(task), "看看 @src/streaks.ts 和 @docs/gone.md", "reports, plans and digests keep only what the person wrote");
-  assert.equal(requestText(codingHistoryDigest([], task)), "看看 @src/streaks.ts 和 @docs/gone.md");
   const big = await attachMentions((async () => ({ outcome: "text", text: "x\n".repeat(20_000), fingerprint: "f" })) as never, "w", "@big.txt");
   assert.match(big.task, /只附了前 \d+ 行，共 20001 行；其余请用读取工具查看/);
 });

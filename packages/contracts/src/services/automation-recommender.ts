@@ -1,5 +1,6 @@
 import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
-import { PLUGIN_UUID_PATTERN, type PluginUuid } from "../platform/plugin-identity.js";
+import type { PluginUuid } from "../platform/plugin-identity.js";
+import { UUID_PATTERN } from "../platform/uuid.js";
 import type { SkillSelection } from "./agent-definitions.js";
 import type { SkillState } from "./skills.js";
 
@@ -68,8 +69,7 @@ export interface AutomationPreferenceInput {
 }
 
 export const AUTOMATION_PROVIDER_ID = "system.automation-recommendations";
-const token = { type: "string", pattern: "^[0-9a-f-]{36}$" } as const;
-const pluginUuid = { type: "string", pattern: PLUGIN_UUID_PATTERN } as const;
+const uuid = { type: "string", pattern: UUID_PATTERN } as const;
 const closed = (properties: Record<string, ActionSchema>): ActionSchema =>
   ({ type: "object", properties, required: Object.keys(properties) });
 
@@ -92,12 +92,12 @@ export const automationRecommendationActions = {
   scan: action<Record<string, never>, AutomationReport>("automation.recommendations.scan",
     "查看项目自动化建议", "query", closed({})),
   preference: action<AutomationPreferenceInput, AutomationPreferences>("automation.recommendations.preferences.set",
-    "保存项目建议偏好", "command", closed({ save_token: token, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    "保存项目建议偏好", "command", closed({ save_token: uuid, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
       choice: { enum: ["ignored", "already-have", "hidden", "show"] } })),
   save: action<{ save_token: string; plugin_uuid?: PluginUuid }, AutomationReportSaveResult>("automation.recommendations.report.save",
-    "将项目建议保存为文稿", "command", { type: "object", properties: { save_token: token, plugin_uuid: pluginUuid }, required: ["save_token"] }, { anyOf: [
+    "将项目建议保存为文稿", "command", { type: "object", properties: { save_token: uuid, plugin_uuid: uuid }, required: ["save_token"] }, { anyOf: [
       closed({ document_id: { type: "string" }, open: closed({ surface: { type: "string" }, id: { type: "string" }, title: { type: "string" } }) }),
-      closed({ status: { const: "selection_required" }, candidates: { type: "array", items: closed({ plugin_uuid: pluginUuid, name: { type: "string" } }) } }),
+      closed({ status: { const: "selection_required" }, candidates: { type: "array", items: closed({ plugin_uuid: uuid, name: { type: "string" } }) } }),
     ] }),
   /**
    * Look at the project for the Assistant (§7): when it finds suggestions it has not said before, it puts a card listing the most worth
@@ -180,7 +180,7 @@ export const automationAdoptionActions = {
         link: { label: "在能力包里看", href_template: "/settings/{/kit_section}?project={project_id}" }, pending_connection: { authorization_pointer: "/authorization_id" } } }) as ActionDefinition<AutomationAdoptInput, AutomationAdoptResult>,
   undo: adoption("automation.adoption.undo", "撤销开启的建议",
     "本人撤销一次开启：把那次开的技能关回原来的状态；之后被别人改过的保持现状并说明。",
-    { type: "object", properties: { adoption_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["adoption_id"] },
+    { type: "object", properties: { adoption_id: uuid }, required: ["adoption_id"] },
     { type: "object", properties: { adoption_id: { type: "string" }, summary: { type: "string" }, restored: { type: "array", items: { type: "string" } },
       kept: { type: "array", items: { type: "object", properties: { title: { type: "string" }, reason: { type: "string" } }, required: ["title", "reason"] } } },
       required: ["adoption_id", "summary", "restored", "kept"] },

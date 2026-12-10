@@ -1,5 +1,6 @@
 import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { ProjectRecord } from '@molis-ai/molis-work-contracts/modules/projects';
+import { isPrefixedUuid } from '@molis-ai/molis-work-contracts/platform/uuid';
 import type { ProjectsModule } from '@molis-ai/molis-work-module-projects';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
 import type { ManagedProjectFiles } from './managed-project-files.js';
@@ -64,7 +65,7 @@ export class PersonalProjectProvisioner {
       throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
     }
     const projectId = input.project_id?.trim();
-    if (!projectId || !/^project-(?:onboarding-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(projectId)) {
+    if (!projectId || !(isPrefixedUuid(projectId, 'project-') || isPrefixedUuid(projectId, 'project-onboarding-'))) {
       throw new Error('无效的恢复项目标识');
     }
     if (this.projects.query.listProjectDeletions().some(row => row.project_id === projectId)) {

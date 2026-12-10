@@ -135,6 +135,32 @@ test('a task preparation handoff and the onboarding base are both required', () 
   }
 });
 
+test('the board renders one vertical stack per dependency level', () => {
+  const batches = [
+    { id: '01', stage: '1', pre: [] },
+    { id: '02', stage: '1', pre: [] },
+    { id: '03', stage: '1', pre: ['01', '02'] },
+    { id: '04', stage: '1', pre: ['03'] },
+    { id: '05', stage: '2', pre: ['04'] },
+    { id: '06', stage: '2', pre: [] },
+  ];
+  const stages = [];
+  const element = () => ({
+    children: [], dataset: {}, setAttribute() {},
+    append(...children) { this.children.push(...children); },
+  });
+  const graph = section(html, 'const up={},down={};', 'const cards={};');
+  const render = section(html, 'STAGES.forEach(([s,name,sub])=>{', "$('foot').textContent");
+  runInNewContext(graph+'\n'+render, {
+    D: { batches, final: '06' }, byId: Object.fromEntries(batches.map(b => [b.id, b])),
+    stateOf: id => id === '01' ? 'done' : 'wait',
+    STAGES: [['1', '阶段 1', ''], ['2', '阶段 2', '']],
+    el: element, buildCard: id => id, $: () => ({ append: stage => stages.push(stage) }),
+  });
+  const stacks = stages.map(stage => stage.children[1].children.map(column => column.children));
+  assert.deepEqual(stacks, [[['02', '01'], ['03'], ['04']], [['05', '06']]]);
+});
+
 test('stage and topic layouts both place every batch once in its assigned stage', () => {
   const all = section(html, 'const up={},down={};', 'const cards={};');
   const result = runInNewContext(statusScript+'\n'+all+'\nSTAGES.flatMap(([stage])=>layout(stage).flat());',

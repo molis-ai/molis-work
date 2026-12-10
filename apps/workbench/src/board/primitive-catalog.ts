@@ -147,6 +147,7 @@ const BAR_SPECIMEN_SCRIPT = `
  * wordmark types again on demand and the caption cycles its words. */
 const SPECIMEN_SCRIPT = `
 (() => {
+  const escapeHtml = ${escapeHtml};
   document.addEventListener("click", (event) => {
     const copy = event.target.closest("[data-catalog-copy]");
     if (copy) window.molisCopy?.(copy, () => copy.dataset.catalogCopy === "ok" ? "Molis Work" : Promise.reject(new Error("refused")));
@@ -169,7 +170,7 @@ const SPECIMEN_SCRIPT = `
     clearInterval(timer); streams.forEach((box) => box.replaceChildren());
     // Pieces are cut by code point, as a model's stream is: an emoji sequence may still arrive in two pieces.
     const parts = sampleLines().map((part) => [...part]), total = parts.flat().length; let at = 0;
-    const html = (upto) => parts.map((part, i) => part.slice(0, Math.max(0, upto - parts.slice(0, i).flat().length)).join("")).filter(Boolean).map((part) => "<p>" + part.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</p>").join("");
+    const html = (upto) => parts.map((part, i) => part.slice(0, Math.max(0, upto - parts.slice(0, i).flat().length)).join("")).filter(Boolean).map((part) => "<p>" + escapeHtml(part) + "</p>").join("");
     timer = setInterval(() => { at = Math.min(total, at + 3 + Math.floor(Math.random() * 4)); streams.forEach((box) => window.molisStreamText?.(box, html(at), { reveal: at < total })); if (at >= total) clearInterval(timer); }, 60);
   };
   replay?.addEventListener("click", play);

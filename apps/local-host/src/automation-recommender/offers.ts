@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AUTOMATION_OFFER_LIMIT } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createAtomicFileDocument, readVersionedFile, type VersionedFile } from "@molis-ai/molis-work-storage";
 
@@ -33,7 +34,7 @@ interface State { schema_version: typeof version; rows: readonly Row[]; quiet: r
 
 const unavailable = () => new ActionError("actions.service_unavailable", "项目建议记录暂时读不到，原记录已保留");
 const same = (a: Subject, b: Subject) => a.actor === b.actor && a.project === b.project && a.incarnation === b.incarnation;
-const ID = /^[a-f0-9]{64}$/, UUID = /^[0-9a-f-]{36}$/, NAME = /^[A-Za-z0-9._:-]{1,200}$/;
+const ID = /^[a-f0-9]{64}$/, NAME = /^[A-Za-z0-9._:-]{1,200}$/;
 const text = (value: unknown, max?: number): value is string => typeof value === "string" && value.length > 0 && (max === undefined || value.length <= max);
 const EMPTY_OFFER_RECORD: OfferRecord = { told: [], offered: [], looked_at: null, adoptions: [] };
 
@@ -46,7 +47,7 @@ function item(value: unknown): OfferedItem {
 }
 
 function adoption(value: unknown): Adoption {
-  if (!isRecord(value) || !text(value.adoption_id, 36) || !UUID.test(value.adoption_id) || !text(value.at, 40) || !Array.isArray(value.skills)
+  if (!isRecord(value) || !text(value.adoption_id, 36) || !isUuid(value.adoption_id) || !text(value.at, 40) || !Array.isArray(value.skills)
     || value.skills.length > AUTOMATION_OFFER_LIMIT || typeof value.undone !== "boolean") throw unavailable();
   const skills = value.skills.map(row => {
     if (!isRecord(row) || !text(row.install_id, 200) || !text(row.skill_id, 200) || !text(row.title) || !Number.isSafeInteger(row.revision)) throw unavailable();

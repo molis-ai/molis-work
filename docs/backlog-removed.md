@@ -13,6 +13,40 @@
 | BL-983 | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：连接器 CLI 与引导说明按自有键查（`Object.hasOwn`），`constructor`、`__proto__` 之类原型上的名字不再查到东西。用例在 `tests/connector-cli.test.ts`。 |
 | BL-1016 | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：`review-show` / `review-shown` 带上本次展示的 nonce，同一个槽位连着两次展示时，前一次的回执只结清前一次。用例在 `tests/plugin-frame-toolbar-actions.test.ts`（只加载工作台源码，避免与 e2e 的构建产物混载）。 |
 | BL-550 | 已完成并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：质感收尾的页面脚本从字符串改为带类型的 `packages/design-system/src/browser/craft-finish.ts`，构建时由 esbuild 打成 `dist/craft-finish-client.js`，经 `page-clients.ts` 读入，`CRAFT_FINISH_CLIENT_SCRIPT` 的出口不变。 |
+| BL-009 | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-111 | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-320 | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-batch20-membership-acceptance | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-165 | 按新批次验收关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：界面与手册已重做，验收随新批次进行，旧验收条目不再保留。 |
+| BL-1009 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-1023 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-1053 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-101 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-110 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-412 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-997 | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-host-log-stray-input-invalid | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-connections-draft-resume-covered | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-assistant-more-menu-shift | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-installed-plugin-mac-fixtures | 未复现观察关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：一次性或偶发的观察，之后未再复现；CI 现在失败会重跑并记为 flaky，再出现时带证据另立新条目。 |
+| BL-032 | 按模型能力不打补丁关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：属模型能力问题，不加禁令、正则或特例补丁。 |
+| BL-089 | 按模型能力不打补丁关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：属模型能力问题，不加禁令、正则或特例补丁。 |
+| BL-104 | 按模型能力不打补丁关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：属模型能力问题，不加禁令、正则或特例补丁。 |
+| BL-037 | 由第 116 批结清并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：由记忆批 [116](../specs/post-anticorruption-roadmap/reference/batches/116.md) 承接，[116-3](../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3) 定自动写入的默认值，并让一次性事项不进长期记忆。 |
+| BL-093 | 由第 116 批结清并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：由记忆批 [116](../specs/post-anticorruption-roadmap/reference/batches/116.md) 承接，[116-3](../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3) 定自动写入的默认值，并让一次性事项不进长期记忆。 |
+| BL-160 | 无使用数据关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：没有使用数据支撑；真觉得烦时再另立新条目。 |
+| BL-mcp-delegation-chain | 接受现行行为关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：接受现行行为：下一次调用会重新核对并拒绝。 |
+| BL-mcp-dependency-caller-revoke | 接受现行行为关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：接受现行行为：下一次调用会重新核对并拒绝。 |
+| BL-1045 | 接受现行行为关闭并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：接受现行行为：下一次调用会重新核对并拒绝。 |
+| BL-167 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-169 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-030 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-034 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-039 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-334 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。 |
+| BL-307 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。采用线 10-20 已停，余项归第 62／65 批。 |
+| BL-308 | 移到路线书远期项并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：移到[暂缓与条件项 · 远期（未排批）](../specs/post-anticorruption-roadmap/reference/deferred.md#far-term-unscheduled)，不排批次。采用线 10-20 已停，余项归第 62／65 批。 |
+| BL-app-account-environment | 并入发行批 REL-2 并删除 | 2026-12-09 用户定（BL 不确定条目裁定）：打包时选账号环境、dev 回调地址由配置生成，记在 [REL-2](../specs/post-anticorruption-roadmap/reference/batches/rel-2.md#review-2026-12-09)。 |
 | BL-969 | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：项目关系缺失（`project_relation_missing`）改为 `internal`（HTTP 500），拒绝后不回写关系。用例在 `tests/runtime-binding-error-codes.test.ts`。 |
 | BL-1019 | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：agent-host 每条起步路径只核一次动作是否受支持（`frozenGateway` 先核再取授权动作）；流事件已按自有键分派，用例补上 `constructor` / `toString` / `__proto__` 帧都算未知帧（`tests/prologue-stream.test.ts`）。 |
 | BL-frame-container-double-read | 已修复并删除 | 2026-12-09，分支 `claude/bl-small-fixes-f6ec3b`：读法成立：画框重画时为展开块新建正文并再读一次。`plugins/native/goals/src/browser/frame-blocks.ts` 现在让同一块正文在读取途中共用这一次读取，读完即释放、下次打开重新读。原 e2e `tests/workbench-frame-container.e2e.test.ts` 已在瘦身中删除，新用例在 `tests/goals-frame-blocks.test.ts`（不加载 Goals 构建产物）。 |
@@ -26,6 +60,11 @@
 | BL-shared-tool-copies | 已完成并删除 | 2026-12-09，bl-cleanup-batch：其余手写 `isRecord`/`isObject` 与 HTML 转义改用 contracts/SDK 的 `isRecord` 与 SDK `/ui` 的 `escapeHtml`。保留：内联客户端脚本的本地副本（不能 import）、`web-service-platform.ts` 的 `escapeXml`（XML 要 `&apos;`）、Feed `runtime-connector.ts` 的 `isPlainObject`（还核原型） |
 | BL-1066 | 已完成并删除 | 2026-12-09，bl-cleanup-batch：`compareCodeUnits` 与 `isRecord` 放进 `packages/contracts/src/platform/json.ts`；SDK `json-value.ts` 仍留自己的一份（`scripts/gates/translations.mjs` 打包 SDK 源码时只给 contracts 的 `platform/ui`、`platform/actions` 配别名，改门禁归统筹）；contracts 与各插件、模块里剩下的手写码元比较器改用它。保留：`question-rules.ts` 的 `momentOrder`（比较 `string|number`）、两分支 `? -1 : 1` 比较器、不能 import 的内联客户端脚本 |
 | BL-d16-keep-edits-catalog-leftovers | 已完成并删除 | 2026-12-09：组件板（现在在 `tooling/design-board/src/catalog-keep-edits.ts`）「提示里的按钮」「你写的」「步骤上的小点」「字段到达光」四节的标本改成编辑一条团队笔记的中性场景，三语词条都在组件板按需词包 `workbench.catalog-keep-edits.*`；只剩组件板在用的 23 个工作台词条（`workbench.client-keep.*` 9 个、`workbench.client-records.publish-first-version`、`workbench.ui.rule-changed-*` 等 13 个）从 `zh`/`en`/`ja` 主词包删除。设置帮助里判断规则的 `how`/`scope` 三语改成「自动保存、保存即生效」与「试一试不执行动作、插件规则另存一份」。 |
+| BL-458 | 已修复并删除 | 2026-12-09：搜索来源（`GET /api/contextual/surfaces`）一页读一次：`apps/workbench/src/scripts/client/contextual-surfaces.ts` 的读取器由上下文工具栏与每个插件页面框共用，插件开关（`molis-work:plugins-changed`）后重读，读失败不留；`mountFrame` 与页面授权并行读，不再串行多等一次。不轮询。 |
+| BL-over-frame-room-content-sized | 已修复并删除 | 2026-12-09：`over-frame.ts` 的 `pageRoom` 只把高度不随内容长的裁剪框（定高、上下都定位、伸展的 flex/grid 子项、带 px 上限的框按上限）算进页面能用的高度；随内容长的裁剪框跳过，被压小的区域能长回来。 |
+| BL-quiet-reopen-overrides-choice | 已修复并删除 | 2026-12-09：静默重开（`reopenRecord`）在本人于页面里点按或按键、页面自己发出选择、或外壳撤回请求（`molis-work:open-record` 的 `signal`，框内收到 `open-record-cancel`）时让位，本人的选择为准。 |
+| BL-host-surface-stage-owner | 已修复并删除 | 2026-12-09：`pluginWorkbenchPacks` 与 `sharedStageModel` 都从 `WORKBENCH_SURFACE_CATALOG`（`HostSurfaceRegistration`）取宿主表面，不再查内置插件目录。 |
+| BL-settings-doors-web-entry | 已修复并删除 | 2026-12-09：三个设置入口改为通用 `webEntryDoor`（`apps/local-host/src/settings-entry-doors.ts`，新增 `enter`），删除 `with*SettingsEntry` 与三组凭据集合；拒绝条件进 S-page-entry-actions 5，项目须等于入口签发时的项目。 |
 | BL-b42-acceptance | 随 Skill 去版本关闭并删除 | 2026-12-09 BL 复查：第 113 批 c24a0e3c0b（#2665）删除 `skills.drafts.*`、`skills.versions.list` 与 `skill_drafts` 表（决定 70 ⑤），草稿、采纳与版本对照都不在了；保存即生效的验收留在 BL-b41-acceptance。 |
 | BL-n14-rule-stale-reload-listen | 随后写者赢关闭并删除 | 2026-12-09 BL 复查：c0aa5f2bf2（#2600）删除判断规则页的「载入最新版／放回」常驻提示，规则改为后写者赢（spec §5.9 口径二十八第 6 项，D6），要听、要走的提示格已不存在。 |
 | BL-647 | 已修复并删除 | 2026-12-09 BL 复查：恢复之后才装上的产出插件，其声明的成果类型照常校验与登记（S-81 不放宽），回归在 `tests/security-invariants-artifact-declarations.test.ts`。 |

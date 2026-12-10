@@ -35,12 +35,12 @@ const PROJECT_RUNTIME_ENTRIES = PLATFORM_PLUGIN_REGISTRATIONS;
 /**
  * The workbench files that read the list of shipped plugins directly. Everything else reads the registration it needs through them
  * (`manifestFor`, `builtinPluginDirectory`, the runtime directory), so what a page knows about plugins is what is installed, shipped or not.
- * `plugin-workbench.ts` and `stage-renderers.ts` are the trust boundary of in-page code (scripts/check-package-boundaries.mjs): only a
- * shipped package's renderer runs in the page itself.
+ * `plugin-workbench.ts` and `stage-renderers.ts` keep the trust boundary of in-page code through the shipped host surfaces that
+ * `host-surfaces.ts` registers (`WORKBENCH_SURFACE_CATALOG`): only a shipped package's renderer runs in the page itself.
  */
-const SHIPPED_LIST_READERS = ["host-surfaces.ts", "plugin-catalog.ts", "plugin-workbench.ts", "stage-renderers.ts"];
+const SHIPPED_LIST_READERS = ["host-surfaces.ts", "plugin-catalog.ts"];
 
-test("PSD-04 the list of shipped plugins is read by four workbench files and no other", async () => {
+test("PSD-04 the list of shipped plugins is read by two workbench files and no other", async () => {
   const root = join(repoRoot, "apps", "workbench", "src"), readers: string[] = [];
   for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith(".ts") || entry.name === "builtin-plugins.ts") continue;

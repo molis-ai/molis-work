@@ -13,9 +13,19 @@ async function openSection(browser: Browser) {
   await waitFor("document.readyState === 'complete' && document.querySelector('#environment')?.dataset.boardEnvShown === 'zh' && document.querySelector('[data-board-env-snapshot]')?.dataset.same === 'true'", 20_000);
 }
 
+// Arm the navigation listener before the click and wait for the new document before polling its DOM.
+async function clickLanguage(browser: Browser, selector: string) {
+  await browser.navigate(() => browser.evaluate(`(() => {
+    const button = document.querySelector(${JSON.stringify(selector)});
+    if (!button) throw new Error("Missing language switch");
+    window.__beforeSwitch = true;
+    setTimeout(() => button.click(), 0);
+  })()`));
+}
+
 /** Clicks a language of the section and waits for the board to load again in it, at the section. */
 async function switchTo(browser: Browser, locale: "zh" | "en" | "ja") {
-  await browser.evaluate(`window.__beforeSwitch = true; document.querySelector('[data-board-env-lang=${locale}]').click()`);
+  await clickLanguage(browser, `[data-board-env-lang=${locale}]`);
   await browser.waitFor(`!window.__beforeSwitch && document.readyState === 'complete' && document.querySelector('#environment')?.dataset.boardEnvShown === '${locale}' && document.querySelector('[data-board-env-snapshot]')?.dataset.same === 'true'`, 20_000);
 }
 
@@ -147,7 +157,7 @@ test("FSS-61 /__ui/catalog switches across zh | en | ja with zero leftover Chine
   ] as const;
 
   const switchTop = async (tag: "zh" | "en" | "ja", htmlLangExpected: string) => {
-    await evaluate(`window.__beforeSwitch = true; document.querySelector('[data-board-lang=${tag}]').click()`);
+    await clickLanguage(browser, `[data-board-lang=${tag}]`);
     await waitFor(`!window.__beforeSwitch && document.readyState === 'complete' && document.documentElement.lang === '${htmlLangExpected}' && document.querySelector('[data-board-lang=${tag}]')?.getAttribute('aria-pressed') === 'true'`, 25_000);
   };
 

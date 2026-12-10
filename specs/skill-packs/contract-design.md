@@ -287,7 +287,7 @@ CREATE TABLE skill_settings (
 );
 ```
 
-**动作**：`skills.settings.set@1`，只给本人。输入 `{ scope, install_id, skill_id, state: "off" | "auto" | "manual", expected_revision }`，冲突时拒绝；改成 `off` 就删行。启用行的修订号由 SQLite 自增键分配，每次写入新号，关掉再开启或重新安装后不复用旧号，旧窗口不能覆盖新设置；这不是公开的连续计数。项目、操作者从上下文来。不可用原因是 `plugin_disabled`、`resource_invalid` 时拒绝改状态（界面三档变灰）；`requires_unmet`、`connection_missing`、`native_only` 时照常可改。
+**动作**：`skills.settings.set@1`，只给本人。输入 `{ scope, install_id, skill_id, state: "off" | "auto" | "manual" }`，后写为准（决定 88 D6，单机保存不比对版本）；改成 `off` 就删行。启用行的修订号（`settings_revision`）由 SQLite 自增键分配，每次写入新号，关掉再开启或重新安装后不复用旧号；这不是公开的连续计数。项目、操作者从上下文来。不可用原因是 `plugin_disabled`、`resource_invalid` 时拒绝改状态（界面三档变灰）；`requires_unmet`、`connection_missing`、`native_only` 时照常可改。
 
 **保留规则（SKP-10）**：
 

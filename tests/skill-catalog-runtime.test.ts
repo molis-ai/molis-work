@@ -25,7 +25,7 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
     // A round's read: the Host writes the round's frozen named list on its own calls to `system.skills` only (`skill_round`, §2.3).
     const roundRead = (named: SkillSelection[], entry: SkillCatalogEntry) => read(entry, { ...person, skill_round: { consumer: "assistant", named } });
     const set = (entry: SkillCatalogEntry, state: "off" | "auto" | "manual") => h.client.invoke(person, ref(skillCatalogActions.setState), {
-      install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, scope: "project", expected_revision: entry.settings_revision, state,
+      install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, scope: "project", state,
     }) as Promise<SkillCatalogEntry>;
     assert.deepEqual(await list(), []);
     await h.install(contentBundle(publisher));
@@ -44,7 +44,7 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
     await assert.rejects(h.client.invoke(person, ref(skillCatalogActions.readResource), { ref: skill.ref, path: "skills/meeting-notes/references/missing.md" }), { code: "skills.resource_undeclared" });
     const old = skill;
     skill = await set(skill, "manual");
-    // Decision 70: no single-user CAS refusal — a stale expected_revision still commits latest-wins.
+    // Decision 70: no single-user version check — a change made from an older read still commits latest-wins.
     skill = await set(old, "off");
     assert.equal(skill.state, "off");
     skill = await set(skill, "manual");
@@ -85,7 +85,7 @@ test("SKC-05 SKC-06 SKC-09: Home Skills have independent project settings and re
     const list = async (scope: "home" | "project") => ((await (scope === "home" ? homeClient : h.client).invoke(scope === "home" ? homeCaller : projectCaller,
       ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     const set = (scope: "home" | "project", skill: SkillCatalogEntry, state: "auto" | "manual") => (scope === "home" ? homeClient : h.client).invoke(scope === "home" ? homeCaller : projectCaller,
-      ref(skillCatalogActions.setState), { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, expected_revision: skill.settings_revision, state });
+      ref(skillCatalogActions.setState), { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state });
     await h.install(contentBundle(publisher, { scope: "home", skills: [MEETING_NOTES, { id: "review" }] }));
     const homeSkill = (await list("home")).find(row => row.ref.skill_id === "meeting-notes")!;
     assert.equal(homeSkill.pack.scope, "home");
@@ -154,7 +154,7 @@ test("SKC-09 N42–N44: /api/skills/body previews a manual Skill in one body.rea
   assert.equal(installed.length, 2);
   for (const skill of installed) {
     assert.equal((await f.request(`/projects/${project.project_id}/api/skills/set`, {
-      method: "POST", body: { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, expected_revision: skill.settings_revision, state: "manual" },
+      method: "POST", body: { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "manual" },
     })).status, 200);
   }
   const originalInvoke = ActionService.prototype.invoke;

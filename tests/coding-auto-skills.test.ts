@@ -132,8 +132,8 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   const listed = await client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
   const refOf = (id: string) => { const found = listed.skills.find(row => row.ref.skill_id === id); assert.ok(found, `${id} is listed`); return found.ref; };
   const codingAuto = refOf("auto-coding"), codingManual = refOf("manual-coding"), bothAuto = refOf("auto-both");
-  const setState = (ref: SkillSelection, state: "auto" | "manual" | "off", expected = 0) => client.invoke(person, action(skillCatalogActions.setState),
-    { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state, expected_revision: expected });
+  const setState = (ref: SkillSelection, state: "auto" | "manual" | "off") => client.invoke(person, action(skillCatalogActions.setState),
+    { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state });
   await setState(codingAuto, "auto"); await setState(bothAuto, "auto");
   await setState(codingManual, "manual"); await setState(refOf("auto-assistant"), "auto"); // off-coding stays off.
 
@@ -205,7 +205,7 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   const revised = (await client.invoke(person, action(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] };
   for (const id of ["auto-coding", "auto-both"]) {
     const found = revised.skills.find(row => row.ref.skill_id === id)!;
-    await setState(found.ref, "off", found.settings_revision);
+    await setState(found.ref, "off");
   }
   const plain = await startRound("普通一轮");
   assert.ok(!plain.frozen.text_materials.some(item => item.material_id === "coding-auto-skills"), "no automatic Skills, no material");
@@ -239,8 +239,8 @@ test("SKP-10: the model reads an automatic Skill through the round's own tool; a
   const listed = await client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
   const refOf = (id: string) => { const found = listed.skills.find(row => row.ref.skill_id === id); assert.ok(found, `${id} is listed`); return found.ref; };
   autoRef = refOf("auto-coding-read"); manualRef = refOf("manual-coding-read");
-  await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: autoRef.install_id, skill_id: autoRef.skill_id, state: "auto", expected_revision: 0 });
-  await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: manualRef.install_id, skill_id: manualRef.skill_id, state: "manual", expected_revision: 0 });
+  await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: autoRef.install_id, skill_id: autoRef.skill_id, state: "auto" });
+  await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: manualRef.install_id, skill_id: manualRef.skill_id, state: "manual" });
   const session = await f.call<{ session: { session_id: string } }>(projectId, `/api/plugins/${CODING}/sessions`, {});
   assert.equal(session.status, 200, JSON.stringify(session.body));
   const started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(projectId,

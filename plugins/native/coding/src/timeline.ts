@@ -31,6 +31,8 @@ export interface TimelineRun {
   activity: TimelineActivity[];
   usage?: { tokens?: { input?: number; output?: number } };
   stop_reason?: string | null;
+  /** The Host's finding that the round only said what it would do and then called nothing (AgentRunView). */
+  ended_without_acting?: boolean;
   step_board?: { terminal: boolean; nodes: Array<{ id?: string; parent_id?: string; state: string; skipped?: boolean; scope_removed?: boolean; unknown_outcome?: boolean }> };
   turns?: Array<{ kind: string; text: string; at?: string | null }>;
   turn_changes?: TimelineTurnChanges[];
@@ -417,11 +419,9 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const boardNodes = run.step_board?.nodes ?? [], parentIds = new Set(boardNodes.flatMap(n => n.parent_id ? [n.parent_id] : [])), activeNodes = boardNodes.filter(node => (!node.id || !parentIds.has(node.id)) && !node.skipped && !node.scope_removed);
     const left = run.step_board && !run.step_board.terminal ? activeNodes.filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state)).length : 0;
     const completedFraction = activeNodes.length ? activeNodes.filter(node => node.state === "succeeded" && !node.unknown_outcome).length / activeNodes.length : undefined;
-    // A round that ended on an announcement ("我先读……") without calling a single tool did nothing; it says so plainly
-    const said = [...(run.turns ?? [])].reverse().find(turn => turn.kind === "assistant")?.text.trim() ?? "";
-    // Thinking is not doing: a round whose only activity is the model's reasoning still did nothing.
-    const acted = run.activity.some(item => item.name !== "reasoning");
-    const stalled = latest && run.phase === "completed" && !acted && said.length < 160 && /^(好的[，,]?\s*)?(我先|我来|我会|让我|现在开始|接下来我|首先我)/.test(said);
+    // A round that only announced what it would do and then called nothing did nothing; it says so plainly. That is the
+    // Host's finding from the round's facts and its ending review, in any language, never a guess from the reply's opening.
+    const stalled = latest && run.phase === "completed" && run.ended_without_acting === true;
     // A round cut off by a restart has no end time. Its last recorded moment is when it stopped; measuring to now
     // would keep the card changing every second, and each redraw replaces its buttons under the pointer. A recovered
     // round may have kept no moment after its start at all, and then it shows no duration rather than "0 s".

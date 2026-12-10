@@ -118,6 +118,23 @@ test('a reviewed external prerequisite only clears its own gate', () => {
   assert.notEqual(project(data).state['02'], 'open');
 });
 
+test('a task preparation handoff and the onboarding base are both required', () => {
+  const data = { state: {}, progress: {}, batches: [
+    batch('118.2'), batch('118.4', ['118.2']), batch('119.2'),
+  ] };
+  for (const b of data.batches) data.progress[b.items[0].anchor] = { s: '待认领' };
+  const receipt = { contract: '任务准备声明', status: '待交接' };
+  data.batches[1].items[0].externalPrereqs = [receipt];
+  for (const base of ['待认领', '已合入']) {
+    data.progress['item-118.2'].s = base;
+    for (const handoff of ['待交接', '已交接']) {
+      receipt.status = handoff;
+      const claimable = base === '已合入' && handoff === '已交接';
+      assert.equal(project(data).state['118.4'], claimable ? 'open' : 'wait');
+    }
+  }
+});
+
 test('stage and topic layouts both place every batch once in its assigned stage', () => {
   const all = section(html, 'const up={},down={};', 'const cards={};');
   const result = runInNewContext(statusScript+'\n'+all+'\nSTAGES.flatMap(([stage])=>layout(stage).flat());',

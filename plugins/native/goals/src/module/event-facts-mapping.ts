@@ -41,6 +41,7 @@ export function mapReportEvent(records: GoalEventFactsRepository, row: StoredWor
   return {
     ...workEventBase(row),
     kind: "report",
+    heading: null,
     type,
     payload: ownStringRecord(row.payload),
   };

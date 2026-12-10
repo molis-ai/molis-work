@@ -10,7 +10,7 @@ import { carriedPermissions } from "./plugin-service-permissions.js";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginHoldsNow, pluginInvocationReadOnly, withPluginPermissionChecks } from "@molis-ai/molis-work-plugin-runtime";
 import { invokePluginQuery } from "./plugin-action-query.js";
 import { pluginActionProvider } from "./plugin-action-provider.js";
-import { routedPluginCaller } from "./plugin-callers.js";
+import { artifactReadCallers, routedPluginCaller } from "./plugin-callers.js";
 import { pluginActionDependencies } from "./plugin-action-dependencies.js";
 import { activeLocale } from "./web-locale.js";
 import { entryUserAction, type EntryMessage } from "./entry-user-action.js";
@@ -232,7 +232,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       actor_id: options.actor_id, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)),
       host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
       ...(pin ? { allowed_actions: [pin] } : {}),
-      ...enclosing,
+      ...enclosing, ...artifactReadCallers(outer?.caller, options.pluginCaller),
       assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
       validate_authority: assertAuthority, assert_authority_current: assertAuthority,
     };
@@ -260,14 +260,14 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
   const ownAudience = (outer: ReturnType<typeof currentPluginInvocation>): ActionAudience =>
     outer ? outer.caller.audience : insideOpenPluginCall() ? "user" : "plugin";
   const ownActions = (scope: { project_id: string | null; client: ActionClient; original_file?: HostOfferedOriginalFile }, outer?: ReturnType<typeof currentPluginInvocation>) =>
-    bindActionClient(scope.client, () => ({ ...actionCaller(scope.project_id, outer), ...offered(scope),
+    bindActionClient(scope.client, () => ({ ...actionCaller(scope.project_id, outer), ...artifactReadCallers(outer?.caller, options.pluginCaller), ...offered(scope),
       ...(outer?.caller.audience === "plugin" && inPluginInstance(outer, context)
         // Carrying this plugin's issued caller, the call is this plugin's: its principal is this plugin (113 W1-e, checked with the caller).
         ? { host_plugin: routedPluginCaller(options.pluginCaller, scope.project_id), plugin_install_id: context.install_id,
           principal: { kind: "plugin" as const, plugin_uuid: options.pluginCaller.plugin_id } } : {}) }));
   const routedActions = (scope: ReturnType<typeof callScope>, definition: ActionDefinition,
     outer: ReturnType<typeof currentPluginInvocation>) => {
-    if (!scope.caller) return bindActionClient(scope.client, () => ({ ...actionCaller(scope.project_id, outer),
+    if (!scope.caller) return bindActionClient(scope.client, () => ({ ...actionCaller(scope.project_id, outer), ...artifactReadCallers(outer?.caller, options.pluginCaller),
       ...offered(scope, { capability_id: definition.capability_id, provider_id: ownProvider }) }));
     const caller = scope.caller;
     // The plugin answers for its own action's permissions. What a nested call adds is the person's to hold, checked by the person's own
@@ -279,7 +279,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       for (const permission of [...definition.action.permissions, ...(delegates ? [] : permissions)]) context.requireGrant(permission);
       assertCapturedPluginActionCurrent(outer, context);
     };
-    return bindActionClient(scope.client, () => ({ ...caller, ...offered(scope, { capability_id: definition.capability_id, provider_id: ownProvider }), query_only: pluginInvocationReadOnly(outer) ?? caller.query_only,
+    return bindActionClient(scope.client, () => ({ ...caller, ...artifactReadCallers(caller, options.pluginCaller), ...offered(scope, { capability_id: definition.capability_id, provider_id: ownProvider }), query_only: pluginInvocationReadOnly(outer) ?? caller.query_only,
       validate_authority: async reference => {
         check();
         if (definition.action.scope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "请选择项目");

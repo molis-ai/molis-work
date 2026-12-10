@@ -18,7 +18,9 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import m_connection_login_url_assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import m_connection_login_url_test from "node:test";
-import { isConnectionLoginUrl } from "@molis-ai/molis-work-app-workbench";
+import { connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedView } from "@molis-ai/molis-work-app-workbench";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED, loginOpens } from "./fixtures/connection-login-urls.js";
 
 // S-plugin-connection-card (docs/system/security-invariants/S-plugin-connection-card.md), the Host's half of the in-place connection card (specs/assistant-service-connections/spec.md
@@ -443,3 +445,38 @@ m_connection_login_url_test("S-plugin-connection-card B1 the shell's card checks
   m_connection_login_url_assert.deepEqual(unchecked, [], "each open comes after isConnectionLoginUrl");
 });
 }
+
+// ASC-71 (BL-connection-card-key-origin-fixed-head): every step that hands over a key or an account says where it goes in the card's fixed
+// header, in the place the account step says it, so it cannot scroll out of sight while the step's button can still be pressed. The
+// small window's half (the line shows whole scrolled to the bottom, and every step still fits) is in the e2e file.
+test("ASC-71 the account, other-account and key steps all say where the key or account goes in the fixed header, never in the scrolling middle, in every language", () => {
+  const SCOPE = 'class="connection-need-area__scope"';
+  let say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  const image = { kind: "image", slot_id: "cover", base_url: "https://images.example.test/v1" } as const;
+  const slot = { kind: "slot", slot_id: "github", record_key: "source-1" } as const;
+  const accounts = [{ connection_id: "a", account_label: "first", display_name: "GitHub" }];
+  const read = { service_title: "GitHub", origin: "https://api.github.example", connection: { label: "first" } };
+  const view = (stage: ConnectionNeedView["stage"], target: ConnectionNeedView["target"]) =>
+    ({ stage, note: "", danger: false, busy: false, answered: false, accounts, target, other: { label: "second" }, read });
+  const said = (stage: ConnectionNeedView["stage"], target: ConnectionNeedView["target"]) => {
+    const html = connectionNeedHtml(say, "Images", view(stage, target)), [head = "", rest = ""] = html.split("</header>");
+    assert.equal(head.split(SCOPE).length - 1, 1, `${stage}: one line in the fixed header`);
+    assert.equal(rest.includes(SCOPE), false, `${stage}: none in the scrolling middle or the foot`);
+    return head.slice(head.indexOf(SCOPE)).replace(/^[^>]*>/u, "").replace(/<\/p>[\s\S]*$/u, "");
+  };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    say = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    // An image key goes to the image service's address: every image step says the account step's sentence.
+    const imageLine = said("choose", image);
+    for (const stage of ["other", "paste", "key", "refused"] as const) assert.equal(said(stage, image), imageLine, `${locale} image ${stage}`);
+    // A service's account is used where the account step says; a service's own key names the address it is sent to.
+    const slotLine = said("choose", slot);
+    assert.equal(said("other", slot), slotLine, `${locale} other`);
+    const keyLine = escapeHtml(say("workbench.connection-need-card.key-goes-only-origin", { origin: read.origin }));
+    for (const stage of ["key", "refused"] as const) assert.equal(said(stage, slot), keyLine, `${locale} ${stage}`);
+    // Steps that hand nothing over yet carry no line in the header.
+    for (const stage of ["ask", "running", "unsupported"] as const) {
+      assert.equal(connectionNeedHtml(say, "Images", view(stage, slot)).includes(SCOPE), false, `${locale} ${stage}`);
+    }
+  }
+});

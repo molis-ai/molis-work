@@ -833,7 +833,9 @@ const TERMINAL_STARTUP_CODE = ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIB
   "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH", "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
   "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY", "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV",
   "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
-  "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
+  "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_STATE_HOME", "XDG_CACHE_HOME", "YARN_PLUGINS", "yarn_inject_environment_files",
+  "YARN_GLOBAL_FOLDER", "YARN_CACHE_FOLDER", "YARN_PNP_UNPLUGGED_FOLDER", "BUN_OPTIONS", "BUN_BE_BUN", "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "BUN_INSTALL",
+  "BUN_INSTALL_CACHE_DIR", "BUN_INSTALL_GLOBAL_DIR", "BUN_INSTALL_BIN"];
 // A terminal's clean table, which keeps what the Host application itself runs in out of terminals, from the login environment and the caller
 // alike: one or more per key and prefix.
 const TERMINAL_EXCLUDED = ["CI", "CONTINUOUS_INTEGRATION", "XPC_SERVICE_NAME", "__CFBundleIdentifier", "VSCODE_GIT_IPC_HANDLE", "VSCODE_INSPECTOR_OPTIONS",
@@ -860,8 +862,8 @@ test("C-06 S-103 a terminal's caller cannot hand it a name on C-06's list or in 
     assert.equal(buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin" })[name], undefined, `${name} does not reach the terminal from its caller`);
     assert.equal(buildPtyEnvironment({}, { PATH: "/usr/bin", [name]: "from-login" })[name], "from-login", `${name} the person's login shell sets is carried`);
   });
-  // Those not also in the clean table's families (`NODE_`, `NPM_`, `ELECTRON_`), which drops them from the login shell too.
-  const loginStartup = Object.fromEntries(TERMINAL_STARTUP_CODE.filter(name => !/^(?:NODE_|NPM_|ELECTRON_)/iu.test(name)).map(name => [name, `login-${name}`]));
+  // Those not also in the clean table's families (`NODE_`, `NPM_`, `BUN_`, `ELECTRON_`), which drops them from the login shell too.
+  const loginStartup = Object.fromEntries(TERMINAL_STARTUP_CODE.filter(name => !/^(?:NODE_|NPM_|BUN_|ELECTRON_)/iu.test(name)).map(name => [name, `login-${name}`]));
   const login = { ...loginStartup, ...Object.fromEntries(TERMINAL_KEPT.map(name => [name, `login-${name}`])), PATH: "/usr/local/bin:./node_modules/.bin", PERSON_SECRET: "theirs" };
   const env = buildPtyEnvironment(Object.fromEntries(TERMINAL_KEPT.map(name => [name, `caller-${name}`])), login);
   for (const name of Object.keys(loginStartup)) assert.equal(env[name], `login-${name}`, `${name} the person's login shell sets is theirs`);

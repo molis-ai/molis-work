@@ -93,7 +93,7 @@ function endOnce(db: ScheduleTaskDatabase, kind: MissedKind, ref: string, dueAt:
   if (kind === "operation") {
     const run = getScheduledOperation(db, ref);
     if (run && still(run) && run.state === "enabled") {
-      saveScheduledOperation(db, { ...run, state: "completed", detail: "错过后跳过" });
+      saveScheduledOperation(db, { ...run, state: "completed", detail: { code: "missed_skipped" } });
       return true;
     }
   }

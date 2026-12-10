@@ -48,6 +48,7 @@ export const gitManifest: PluginManifest = {
     { permission: "review:git-index", reason: "发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区", reason_text: { key: "git.permission.review-git-index.reason" } },
     { permission: "review:git-operation", reason: "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
     // A writer's worktree and bringing a child's result back, for a plugin that runs rounds (Coding), moved here with the Host's service (109-2).
+    { permission: "review:git-worktree-remove", reason: "发起移除独立工作树审查，经你批准后才删除目录", reason_text: { key: "git.permission.review-git-worktree-remove.reason" } },
     { permission: "review:git-worktree", reason: "发起创建独立工作树的审查，经你批准后才创建目录", reason_text: { key: "git.permission.review-git-worktree.reason" } },
     { permission: "review:git-integration", reason: "发起把子任务或在独立工作树里运行的会话的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
     // The platform's restricted executor: Git runs git and gh only through it, never a process of its own (S-git-plugin-command-scope).
@@ -60,6 +61,7 @@ export const gitManifest: PluginManifest = {
       reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id } },
     { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true },
     // A worktree is made beside the output, never in it: other writers of the output are not told the folder is busy.
+    { kind: "git-worktree-remove", document: "operation", title_text: { key: "git.review.git-worktree-remove.title" }, writes_workspace: true },
     { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false },
     { kind: "git-integration", document: "file-changes", title_text: { key: "git.review.git-integration.title" }, writes_workspace: true },
   ] },

@@ -103,7 +103,8 @@ test('an explicit failure is failed, and an unknown outcome stops future cadence
   await h.schedule.tick(); h.clock.now = new Date(Date.parse(at) + 2 * DAY); await h.schedule.tick();
   assert.equal(calls, 2); assert.equal(h.get(uncertain).state, 'needs_review'); assert.equal(h.occurrences(uncertain)[0]?.state, 'unknown');
   assert.equal(h.inbox().length, 1, 'unknown is not fabricated into an ordinary failure');
-  assert.throws(() => setScheduledOperationEnabled(h.store.db, h.schedule, h.get(uncertain).jobId, true), /结果未知/);
+  assert.deepEqual(h.get(uncertain).detail?.code, 'result_unknown', 'the run keeps why it waits as a code, not a sentence');
+  assert.throws(() => setScheduledOperationEnabled(h.store.db, h.schedule, h.get(uncertain).jobId, true), { text_key: 'schedule.error.operation-confirm-first' });
 });
 
 for (const revoke of ['pause', 'cancel', 'disable', 'replace-caller', 'lease-expired'] as const) test(`scheduled ${revoke} refuses a late result and any late Inbox effect`, async t => {
@@ -241,7 +242,7 @@ for (const decision of ['retry', 'skip'] as const) test(`review ${decision} of a
   assert.equal(calls, decision === 'retry' ? 2 : 1);
   assert.equal(h.get(id).state, 'completed');
   assert.equal(h.occurrences(id)[0]?.state, decision === 'retry' ? 'succeeded' : 'skipped');
-  assert.deepEqual(h.occurrences(id)[0]?.decisions, [{ decision, at, previousDetail: 'response lost' }]);
+  assert.deepEqual(h.occurrences(id)[0]?.decisions, [{ decision, at, previousDetail: { code: 'result', result: 'response lost' } }]);
   assert.equal(h.inbox().length, decision === 'retry' ? 1 : 0);
 });
 
@@ -300,6 +301,6 @@ test('a timed operation whose result has no text keeps the first 2000 characters
   t.after(h.bind({ describe: () => descriptor(), async call() { return { state: 'succeeded', value: { names: ['🟢'.repeat(2000)] } }; } }));
   await h.schedule.tick();
   const text = '{"names":["' + '🟢'.repeat(1989);
-  assert.equal(h.occurrences(id)[0]?.detail, text, 'the occurrence keeps the first 2000 characters of the JSON');
+  assert.deepEqual(h.occurrences(id)[0]?.detail, { code: 'result', result: text }, 'the occurrence keeps the first 2000 characters of the JSON');
   assert.deepEqual(h.inbox().map(item => item.summary), [text], 'the delivered text is the same');
 });

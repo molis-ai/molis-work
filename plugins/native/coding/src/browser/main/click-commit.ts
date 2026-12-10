@@ -1,42 +1,24 @@
-import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { CONTINUATION_MARKER, requestText } from "../../continuation.js";
+import { roundTask } from "../../rounds.js";
 import { errorMessage } from "../dom.js";
 import type { Page } from "./page.js";
 import { api, sessionPath, status } from "./request.js";
 import type { RunView } from "./shapes.js";
 import { useProjectWorkspace } from "./workspace.js";
 
-const NUDGE_WRAPPERS: readonly (readonly [prefix: string, head: string])[] = [
-  ["上一轮你说「", "完成原任务：\n"],
-  ["Last turn you stopped after saying “", "complete the original task:\n"],
-  ["前のターンは「", "元のタスクを完了してください：\n"],
-];
+/** The person's own request, which opens the rule draft: the task the round serves, as Coding recorded it (rounds.ts). */
+const requestOf = (run: RunView): string => roundTask(run);
 
-/** The person's own request titles the commit, unwrapped from a "let it continue" or a continuation the product composed. */
-function requestOf(run: RunView): string {
-  let request = requestText(run.turns.find(turn => turn.kind === "user")?.text || "");
-  for (const [prefix, head] of NUDGE_WRAPPERS) {
-    const handed = request.indexOf(head);
-    if (request.startsWith(prefix) && handed >= 0) {
-      request = request.slice(handed + head.length);
-      break;
-    }
-  }
-  if (request.startsWith(CONTINUATION_MARKER)) {
-    const from = request.indexOf("原任务：\n"), to = request.indexOf("\n\n宿主核实的事实");
-    if (from >= 0) request = request.slice(from + "原任务：\n".length, to > from ? to : undefined);
-  }
-  return request;
-}
-
-/** A message drafted by rule from the round: its request as the title, the points of its answer, and the files it wrote. */
+/**
+ * A message drafted by rule from the round, for when the model's draft is not there: the person's request opens it whole (decision 91;
+ * Git takes its first line as the subject, and the person edits the draft before committing), then the points of its answer and the
+ * files it wrote.
+ */
 function ruleDraft(_page: Page, run: RunView): string {
-  const asked = requestOf(run).trim().split("\n")[0]!.replace(/^#+\s*/, ""), answer = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text || "";
+  const asked = requestOf(run).trim(), answer = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text || "";
   const points = answer.split("\n").map(line => line.replace(/^[#>*\-\s\d.、]+/, "").replace(/[*`]/g, "").trim()).filter(line => line.length > 4).slice(0, 5);
   const files = [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target))];
-  const title = cutWithEllipsis(asked, 72, { prefixLength: 70 });
-  return [title, "", ...points.map(point => "- " + point), "", uiText.text("coding.commit.files"), ...files.map(file => "- " + file)].join("\n").trim();
+  return [asked, "", ...points.map(point => "- " + point), "", uiText.text("coding.commit.files"), ...files.map(file => "- " + file)].join("\n").trim();
 }
 
 /** The model drafts from every recent round that changed files (a call that costs a little); the rule draft stays as the fallback. */

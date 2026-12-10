@@ -138,7 +138,7 @@ export class GoalEventState implements GoalEventStateApi {
     actorKind: "user" | "runtime" | null,
     input: { summary: string; based_on_cursor: number; next_step: string | null; next_actor: string | null; source?: GoalProgressArtifactSource },
   ): Omit<GoalEventProgressResult, "replayed"> {
-    const event = this.insertSystem(goal, actorId, actorKind, "记录当前进展和下一步", {
+    const event = this.insertSystem(goal, actorId, actorKind, {
       operation: "progress_summary",
       ...(input.source ? { source: input.source } : {}),
       summary: input.summary,
@@ -266,7 +266,7 @@ export class GoalEventState implements GoalEventStateApi {
     return mutateGoalEventState(this.writes, input, "record_goal_note", hash, (goal, actorKind) => {
       const body = requiredText(input.body, "goals.event_note.body_required", "补充需要原文");
       // The heading is the whole note (decision 91); a list shortens it only in display.
-      const event = this.insertSystem(goal, input.actor_id, actorKind, body, {
+      const event = this.insertSystem(goal, input.actor_id, actorKind, {
         operation: "observation_note",
         body,
       });
@@ -305,9 +305,8 @@ export class GoalEventState implements GoalEventStateApi {
     goal: GoalRecord,
     actorId: string,
     actorKind: "user" | "runtime" | null,
-    title: string,
     payload: GoalEventSystemPayload,
   ): GoalSystemWorkEventRecord {
-    return insertGoalSystemEvent(this.context, this.facts, goal, actorId, actorKind, title, payload);
+    return insertGoalSystemEvent(this.context, this.facts, goal, actorId, actorKind, payload);
   }
 }

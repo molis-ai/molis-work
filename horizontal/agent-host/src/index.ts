@@ -310,6 +310,16 @@ export interface AgentPromptResolver {
  * directory must be one the Host authorized. An adapter reports facts and
  * executes approved work; it never widens its own authority.
  */
+/**
+ * What the Host reports for one registered adapter. Letters between two sessions (`session.message`) are said from the adapter's
+ * own wiring, the two entry points the Host's letter actions refuse without; a matrix that claims more is narrowed, never widened.
+ */
+function reportedDescriptor(adapter: AgentRuntimeAdapter): AgentRuntimeDescriptor {
+  const descriptor = structuredClone(adapter.descriptor);
+  if (!adapter.messages?.sendForPeople || !adapter.messages.act) descriptor.capabilities["session.message"] = "unsupported";
+  return descriptor;
+}
+
 export class AgentHost implements AgentHostApi {
   readonly #adapters = new Map<string, AgentRuntimeAdapter & { readonly delegations?: import("./delegations.js").WorkDelegationStore }>();
   readonly reviews: AgentReviewQueue;
@@ -340,7 +350,7 @@ export class AgentHost implements AgentHostApi {
 
   descriptors(): AgentRuntimeDescriptor[] {
     return [...this.#adapters.values()]
-      .map((adapter) => structuredClone(adapter.descriptor))
+      .map(reportedDescriptor)
       .sort((left, right) => compareCodeUnits(left.runtime_id, right.runtime_id));
   }
 
@@ -361,7 +371,7 @@ export class AgentHost implements AgentHostApi {
   }> {
     return runtimeIds.map((runtimeId) => ({
       runtime_id: runtimeId,
-      capabilities: structuredClone(this.adapter(runtimeId).descriptor.capabilities),
+      capabilities: reportedDescriptor(this.adapter(runtimeId)).capabilities,
     }));
   }
 

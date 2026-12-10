@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { requestText } from "../../continuation.js";
+import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
 import { showRoundDetails } from "../../timeline.js";
 import { directoryStatus, loadArchivedDirectory, renderDirectory } from "./directory.js";
@@ -26,7 +26,7 @@ async function nudge(page: Page, target: HTMLButtonElement) {
   if (s.sending) return;
   const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingNudge);
   if (!run || run.light) return;
-  const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() || "", asked = requestText(run.turns.find(turn => turn.kind === "user")?.text || "");
+  const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() || "", asked = roundTask(run);
   const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent, id = s.current, modelValue = page.refs.composerModels.value();
   s.sending = true;
   controls(page);
@@ -130,9 +130,9 @@ function rename(page: Page) {
   field.select();
   const save = async () => {
     const id = s.current, result = await api<{ session: { title: string } }>(page, sessionPath(id), "PATCH", { title: field.value });
-    title.textContent = sessionTitle(result.session.title);
+    title.textContent = sessionTitle(result.session);
     await refreshState(page);
-    host.openItem("coding", id, sessionTitle(result.session.title));
+    host.openItem("coding", id, sessionTitle(result.session));
     status(page, uiText.text("coding.session.name-saved"));
   };
   lifetime.listen(field, "keydown", event => {
@@ -141,7 +141,7 @@ function rename(page: Page) {
       event.preventDefault();
       void save().catch(error => status(page, errorMessage(error), true));
     }
-    if (key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)?.title) || "";
+    if (key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)) || "";
   });
   status(page, uiText.text("coding.session.rename-hint"));
 }
@@ -163,7 +163,7 @@ export function bindSkillRedo(page: Page) {
     const { s } = page, detail = (event as CustomEvent<{ reply?: string; named?: Array<{ ref: RoundSelection["skills"][number] }> }>).detail;
     const run = s.allRuns.find(item => "coding:" + item.ref.run_id === detail?.reply);
     if (!run || run.light || s.sending) return;
-    const task = requestText(run.turns.find(turn => turn.kind === "user")?.text || ""), id = s.current;
+    const task = roundRequest(run), id = s.current;
     if (!task) return;
     s.sending = true; controls(page);
     void startRound(page, id, task, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),

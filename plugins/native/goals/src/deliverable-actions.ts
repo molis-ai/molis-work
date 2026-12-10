@@ -4,7 +4,8 @@ import { pageByKey, pageFields, pageSchema } from "./pagination.js";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, usingServices } from "./action-contract.js";
-import { text, identifier, boolean, object, nullable } from "./contract/goal-actions.js";
+import { nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, identifier, boolean, object } from "./contract/goal-actions.js";
 import { goalRef, isGoalRef } from "./ledger-refs.js";
 
 /**

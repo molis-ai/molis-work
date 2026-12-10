@@ -266,3 +266,8 @@ test("网页搜索: broken default keeps its fix link ready for switch-away; cli
   assert.equal(said.textContent, "");
   assert.equal(error.hidden, false); assert.equal(btnOther.disabled, false);
 });
+
+// D-16 (12 assets): a prompt saves directly and offers Undo instead of asking first.
+test("D-16 prompt settings: saving offers undo", () => {
+  assert.match(workbenchClientSource(), /promptUndo/);
+});

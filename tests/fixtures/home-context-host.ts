@@ -31,7 +31,7 @@ export async function homeContextHost(t: TestContext) {
 }
 
 /** The shipped launcher, not another test MCP composition. */
-export async function homeContextStdio(t: TestContext, options: { home: string; origin: string; panelId?: string; workContext?: string; omitHome?: boolean; sessionTitle?: string; workspace?: string }) {
+export async function homeContextStdio(t: TestContext, options: { home: string; origin: string; panelId?: string; workContext?: string; omitHome?: boolean; workspace?: string }) {
   const client = new Client({ name: "untrusted-context-name", version: "1" });
   t.after(() => client.close());
   const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx", fileURLToPath(new URL("../../apps/desktop/launchers/mcp/server.ts", import.meta.url))],
@@ -39,7 +39,6 @@ export async function homeContextStdio(t: TestContext, options: { home: string; 
       HOME: options.home, MOLIS_WORK_HOME: options.omitHome ? "" : options.home, MOLIS_WORK_RUNTIME_ID: "codex", MOLIS_WORK_WEB_URL: options.origin,
       MOLIS_WORK_WORK_CONTEXT_ID: options.workContext ?? "context-stdio-session", MOLIS_WORK_WORK_CONTEXT_STABLE: "true",
       MOLIS_WORK_PANEL_ID: options.panelId ?? "", MOLIS_WORK_SESSION_ID: "", CODEX_THREAD_ID: "",
-      CLAUDE_CODE_SESSION_NAME: options.sessionTitle ?? "",
       PWD: options.workspace ?? process.cwd(),
     }, stderr: "pipe" });
   let errors = ""; transport.stderr?.on("data", chunk => { errors = (errors + String(chunk)).slice(-3000); });

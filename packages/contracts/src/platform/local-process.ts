@@ -74,6 +74,11 @@ const LAUNCH_NAMES: ReadonlySet<string> = new Set([
   "PNPM_CONFIG_NODE_OPTIONS", // pnpm hands it to every script as `NODE_OPTIONS`
   "PNPM_CONFIG_PNPMFILE", // a `.pnpmfile.cjs` pnpm loads and runs at every install
   "PNPM_CONFIG_GLOBAL_PNPMFILE",
+  "YARN_PLUGINS", // Yarn Berry requires every plugin it lists (`;`-separated) at every start
+  "YARN_INJECT_ENVIRONMENT_FILES", // `.env` files Yarn loads into every script it runs, so one can set `NODE_OPTIONS` there
+  "BUN_OPTIONS", // arguments Bun puts before its own at every start (`--preload`, `--require`), standalone executables included
+  "BUN_BE_BUN", // turns a Bun standalone executable into the `bun` CLI that runs the given script
+  "BUN_RUNTIME_TRANSPILER_CACHE_PATH", // transpiled modules are loaded from there instead of from their source
 ]);
 
 const REDIRECT_PREFIXES = [
@@ -100,7 +105,15 @@ const REDIRECT_NAMES: ReadonlySet<string> = new Set([
   "COREPACK_HOME", // where corepack keeps and runs the package managers it fetched
   "COREPACK_NPM_REGISTRY", // where corepack fetches them from
   "YARN_YARN_PATH", // the yarn release Yarn Berry hands over to
-  "YARN_RC_FILENAME",
+  "YARN_RC_FILENAME", // the rc file name Yarn Berry looks for in every folder up to the root and in the home
+  "YARN_GLOBAL_FOLDER", // Yarn Berry's global folder (`~/.yarn/berry`): the shared package cache and global metadata
+  "YARN_CACHE_FOLDER", // where Yarn keeps the package archives Plug'n'Play loads code from
+  "YARN_PNP_UNPLUGGED_FOLDER", // where Yarn unpacks the packages that run from disk
+  // Bun has no variable naming a bunfig; its global one follows `XDG_CONFIG_HOME` and `HOME` below.
+  "BUN_INSTALL", // Bun's home (`~/.bun`): the global packages, their bin directory and the install cache
+  "BUN_INSTALL_CACHE_DIR",
+  "BUN_INSTALL_GLOBAL_DIR",
+  "BUN_INSTALL_BIN",
   "GOFLAGS", // flags every `go` command takes (`-mod=vendor`)
   "GOENV", // the go env file (`GOPROXY`, `GOPRIVATE`, `GOTOOLCHAIN`)
   "GOTOOLCHAIN", // which Go toolchain `go` fetches and runs

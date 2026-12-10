@@ -56,6 +56,8 @@
 | **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | `mutationKeys <= 4096` 幂等环表 + `O_NOFOLLOW`/令牌长/DNS 64 KiB | 宿主有界环表与安全解析护栏 |
 | **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts` | 64 MiB 磁盘容量 + 90 天滚动清理（无每日条数顶） | 共享观测库磁盘防爆 |
 | **`L5-16`** | `apps/local-host/src/native-plugin-http.ts` 及同步 JSON 路由 | 本地同步缓冲 JSON 请求体 256 KiB | 宿主派发前整包缓冲内存护栏 |
+| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计 8 MiB | 子进程输出整块缓冲在宿主内存里再交回插件；超出即停进程并抛 `vcs.output_too_large`，从不截断。调用方可按次给更大的 `output_limit`；无墙钟，只随调用方取消停止 |
+| **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |
 
 下列常量不属于 `C-*` / `L5-*`，依据是外部预算或主人自有的有界缓冲，照实登记；它们都以结构化错误明确拒绝，从不静默截断：
 

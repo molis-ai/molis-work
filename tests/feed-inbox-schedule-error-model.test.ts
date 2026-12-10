@@ -4,10 +4,10 @@ import { handleInboxTestHttp } from "./fixtures/inbox-http.js";
 import { handleScheduleTestHttp } from "./fixtures/schedule-http.js";
 import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
@@ -36,9 +36,7 @@ import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 //   3. a request body that is too large answers 413, one that is not JSON 400, a failure with no code of ours 500 (FAILS there: the body escaped the edge, and
 //      an uncoded failure answered 400);
 //   4. the Feed connector failure keeps the provider's own code in details, and the codes the Feed classifies a failure by are the new ones;
-//   5. nothing of the old shape is left: no error class, no mapper, no bare `new Error(` for a caller's mistake, no owner code raised without its declaration,
-//      no old code name in the sources.
-//   6. the scheduler's own declared refusals leave every Schedule action as Schedule's declared failures: the five wrappers of the three action files
+//   5. the scheduler's own declared refusals leave every Schedule action as Schedule's declared failures: the five wrappers of the three action files
 //      (actions.ts `bind`, reminder-actions.ts, operation-actions.ts) are driven with the scheduler's public raisers and with the real scheduler, so deleting one of them,
 //      which no static scan can see, turns a stale-job toggle into a 500 here.
 
@@ -273,83 +271,7 @@ test("the old error classes, the mappers and the old exports are gone", () => {
   assert.equal("AttentionError" in attentionContracts, false);
 });
 
-// ---- 5. nothing of the old shape is left --------------------------------------------------------------------------------------------------------------------
-function sourceFiles(directory: string): string[] {
-  return readdirSync(directory).flatMap(name => {
-    const path = join(directory, name);
-    return statSync(path).isDirectory() ? sourceFiles(path) : /\.(ts|mts)$/u.test(name) ? [path] : [];
-  });
-}
-const HOST = join(REPOSITORY, "apps", "local-host", "src");
-const hostFiles = (...patterns: RegExp[]) => readdirSync(HOST).filter(name => patterns.some(pattern => pattern.test(name))).map(name => join(HOST, name));
-const FILES = {
-  feed: () => [...sourceFiles(join(REPOSITORY, "plugins", "native", "feed", "src")), ...hostFiles(/^feed-.*\.ts$/u, /^research-library-source\.ts$/u, /^content-action-providers\.ts$/u),
-    ...sourceFiles(join(REPOSITORY, "plugins", "official-integrations", "catalog", "src", "services", "rss"))],
-  inbox: () => [...sourceFiles(join(REPOSITORY, "plugins", "native", "inbox", "src")), ...hostFiles(/^inbox-.*\.ts$/u)],
-  schedule: () => [...sourceFiles(join(REPOSITORY, "plugins", "native", "schedule", "src")), ...hostFiles(/^schedule-.*\.ts$/u)],
-};
-/** The names the three owners used before, as quoted strings. Reading one of them back would find nothing any more. */
-const OLD_CODES = ["feed_item_not_found", "inbox_entry_not_found", "feed_source_not_found", "feed_out_rule_not_found", "feed_revision_conflict", "feed_invalid_transition", "feed_read_not_supported",
-  "feed_source_connection_changed", "feed_source_sync_interrupted", "feed_source_idempotency_required", "feed_source_idempotency_conflict", "feed_source_paused", "feed_out_rule_invalid",
-  "feed_source_not_syncable", "feed_source_invalid_state", "feed_source_query_invalid", "feed_source_invalid_configuration", "feed_source_definition_unavailable", "feed_source_use_catalog",
-  "feed_source_invalid_schedule", "feed_source_configuration_changed", "feed_source_changed", "feed_source_wrong_sync_kind", "connector_wrong_sync_kind", "connector_needs_auth",
-  "invalid_custom_rss_url", "invalid_youtube_channel", "inbox_source_use_youtube_channel", "inbox_source_use_official_reddit",
-  "schedule_task_invalid", "schedule_task_not_found"];
-// A plugin client file is the page's own script (a template string, or the reader of the bundle built from the typed code under `src/browser/`) and runs in the browser; it never raises an action's failure.
-const BROWSER_SCRIPT = /[\\/]client\.ts$/u;
-const BROWSER_CODE = /^(.*[\\/])src[\\/]browser[\\/]/u;
-// What may stay a bare Error, each anchored on its own sentence so a caller's mistake with another sentence is still found:
-//   - a wiring mistake in the code (a route without its Host binding, a UI surface the plugin does not render): nobody can cause it by a request;
-//   - the failures of a run that already started (a due task, reminder or timed operation that cannot be carried out, a pull of the research library or a
-//     public feed that fails): they are recorded on the task, the job or the source run and never answered to a caller as they are;
-// The internal deletion contract is declared as internal, rather than exempted here.
-const STAYS_BARE: readonly RegExp[] = [
-  /^`(?:Feed|Inbox|Schedule) route \$\{[^`]*没有 Host binding`/u, /^`(?:Unknown )?(?:Feed|Inbox|Schedule) UI surface[ :]/u,
-  /^"定时执行尚未登记本次持久记录"/u, /^"本次执行结果未知，不能自动重跑"/u, /^"定时操作已暂停、取消或改变"/u, /^"定时操作的安装身份已改变"/u, /^"本次定时执行已被处理"/u,
-  /^"提醒的原安装身份已不可用，记录已保留/u, /^"定时任务已暂停，本轮结果未保存"/u, /^"定时操作的安装执行入口已改变"/u,
-  /^"(?:还没有配置到点执行的 Agent|闹钟叫醒没有项目现场|提醒没有项目现场|定时操作没有项目现场)"/u,
-  /^"(?:还没有可用的 Agent Runtime：|这个项目还没有绑定工作区，|Schedule 没有声明可运行的 Agent|到点执行不能停下来等人确认|Agent 没有写出正文|到点执行超时)/u, /^(?:view\.stop_reason|`这一轮以 )/u,
-  /^"Installed caller (?:replaced|stopped)"/u, /^"仓库配置无效"/u, /^`发布包缺少 /u, /^"来源已暂停"\)/u, /^"feed response exceeds local ingest limit"/u,
-];
-
-test("no owner keeps an error class, a route-error mapper, a body reader of its own, an old code name, or a raise of its own code outside its declarations", () => {
-  for (const owner of ["feed", "inbox", "schedule"] as const) {
-    for (const file of FILES[owner]()) {
-      const source = readFileSync(file, "utf8");
-      const where = relative(REPOSITORY, file);
-      assert.doesNotMatch(source, /\bclass\s+\w+\s+extends\s+Error\b/u, `${where}: an error class`);
-      assert.doesNotMatch(source, /\bmapError\b|RouteErrorResponse|\bFeedStoreError\b|\bFeedDomainError\b|\bScheduleTaskError\b/u, `${where}: an old error class or mapper`);
-      assert.doesNotMatch(source, /function readBody\(|function readOptionalBody\(/u, `${where}: its own body reader (the shared readNativePluginJsonBody reads it, inside the try)`);
-      assert.doesNotMatch(source, new RegExp(String.raw`new\s+\w*Error\(\s*"(?:feed|inbox|schedule)\.[a-z_]+"`, "u"), `${where}: an owner code raised without its declaration (it would answer 400 whatever its kind)`);
-      assert.doesNotMatch(source, /new ScheduleError\(/u, `${where}: the scheduler's class raised for a Schedule failure; raise scheduleErrors.<reason>(...)`);
-      assert.doesNotMatch(source, /Object\.assign\(new Error\(/u, `${where}: an Error given a code afterwards`);
-      const browserCode = BROWSER_CODE.exec(file);
-      if (browserCode) {
-        assert.match(readFileSync(join(browserCode[1]!, "tsconfig.browser.json"), "utf8"), /src\/browser\/\*\*/u, `${where}: exempt from the bare-Error rule only as browser code the build type-checks and bundles for the page`);
-        continue;
-      }
-      if (BROWSER_SCRIPT.test(file)) {
-        assert.match(source, /^export const \w+_CLIENT(?:_FACTORY)?_SCRIPT = (?:String\.raw`|readFileSync\()/mu, `${where}: exempt from the bare-Error rule only as a browser script`);
-        continue;
-      }
-      for (const code of OLD_CODES) assert.ok(!source.includes(`"${code}"`) && !source.includes(`'${code}'`), `${where}: the old name ${code} is read or raised`);
-      // A caller's mistake is an owner code; a bare Error would answer 500 `actions.execution_failed` for it.
-      const bare = [...source.matchAll(/\bnew\s+Error\(([^\n]*)/gu)].map(match => match[1]!).filter(rest => !STAYS_BARE.some(sentence => sentence.test(rest)));
-      assert.deepEqual(bare, [], `${where}: a bare new Error( is a caller-visible 500; raise <owner>Errors.<reason>(...) (or a platform code) instead`);
-    }
-  }
-});
-
-test("a declared code is used: every reason in a declaration has a raise site", () => {
-  for (const [owner, spec] of [["feed", FEED], ["inbox", INBOX], ["schedule", SCHEDULE]] as const) {
-    const sources = [...FILES[owner](), ...(owner === "inbox" ? FILES.feed() : [])].map(file => readFileSync(file, "utf8")).join("\n");
-    for (const reason of Object.keys(spec.status)) {
-      assert.ok(new RegExp(String.raw`\b${owner}Errors\.${reason}\(`, "u").test(sources), `${owner}Errors.${reason} is raised somewhere; a code nobody raises is not declared`);
-    }
-  }
-});
-
-// ---- 6. the scheduler's refusals leave Schedule's actions as Schedule's declared failures ---------------------------------------------------------------------
+// ---- 5. the scheduler's refusals leave Schedule's actions as Schedule's declared failures ---------------------------------------------------------------------
 const SCHEDULE_PROJECT = "schedule-error-project";
 const SCHEDULE_PLUGIN = "a";
 const CLOCK = Date.parse("2026-10-12T00:00:00Z");

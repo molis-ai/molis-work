@@ -314,6 +314,19 @@
     "workflows.actions.search-entries.title": "列出可搜索的工作流程",
     "workflows.actions.search-entries.description": "分批列出工作流程供系统搜索建立和更新索引；只读，不修改数据。",
     "workflows.actions.subject-read.title": "读取工作流程正文与关联",
-    "workflows.actions.subject-read.description": "读取工作流程的当前说明、版本和关联信息，方便在其他地方准确引用。"
+    "workflows.actions.subject-read.description": "读取工作流程的当前说明、版本和关联信息，方便在其他地方准确引用。",
+    "workflows.usage.step": "流程「{workflow}」第 {step} 步",
+    "workflows.usage.station": "流程「{workflow}」第 {station} 站",
+    "workflows.usage.handoff": "流程「{workflow}」第 {from} → {to} 步的交接",
+    "workflows.usage.field-from": "{name} ← {source}",
+    "workflows.usage.field-value": "{name} = {value}",
+    "workflows.usage.runs-with-fields": "执行这个动作；{fields}",
+    "workflows.usage.runs-without-fields": "执行这个动作，不传入字段",
+    "workflows.usage.station-lists": "这一站用它列出内容",
+    "workflows.usage.station-reads": "这一站用它读取内容",
+    "workflows.usage.station-receives": "这一站用它接收内容",
+    "workflows.usage.station-creates": "这一站用它新建空白内容",
+    "workflows.usage.handoff-passes": "判断结果为 {results} 时交给下一站",
+    "workflows.usage.handoff-none": "还没选哪些结果可以交过去"
   }
 }

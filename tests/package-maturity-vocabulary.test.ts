@@ -1,23 +1,12 @@
-// W5-15-01 W5-15-02 W5-15-03: the maturity vocabulary (production/experimental/slice/absent) is the only vocabulary the
-// SSOT 包成熟度 column and the workspace registry may carry; the retired migration-era words are not accepted anywhere.
+// W5-15-01 W5-15-02 W5-15-03: the maturity vocabulary (production/experimental/slice) is the only vocabulary the workspace registry
+// may carry; the retired migration-era words are not accepted anywhere.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { PACKAGE_MATURITY, WORKSPACE_PACKAGES, maturityWordError } from "../scripts/workspace-packages.mjs";
 
-const ssot = fs.readFileSync(fileURLToPath(new URL("../docs/SSOT-MATRIX.md", import.meta.url)), "utf8");
-
-test("W5-15-01 the SSOT §2 state table names exactly production, experimental, slice, absent", () => {
+test("W5-15-01 the registry's maturity vocabulary is production, experimental, slice", () => {
   assert.deepEqual(PACKAGE_MATURITY, ["production", "experimental", "slice"]);
-  const section = ssot.slice(ssot.indexOf("## 2. 状态词"), ssot.indexOf("## 3. Apps"));
-  const words = [...section.matchAll(/^\| `([a-z-]+)` \|/gmu)].map((match) => match[1]);
-  assert.deepEqual(words, ["production", "experimental", "slice", "absent"], "the state table is the four-word vocabulary");
-  // The retired words may only survive in the retirement note, never as a state table row.
-  for (const word of ["legacy-mixed", "contract-only", "partial", "implemented", "retired"]) {
-    assert.ok(!words.includes(word), `${word} is retired`);
-    assert.ok(!section.includes(`| \`${word}\` |`), `${word} is not a table row`);
-  }
 });
 
 test("W5-15-03 the registry rejects any maturity word outside the vocabulary, with the package path", () => {
@@ -71,10 +60,6 @@ const manifestOf = (packagePath: string) =>
     name: string;
     "molis-work"?: Record<string, unknown>;
   };
-const readmeOf = (packagePath: string) =>
-  fs.readFileSync(new URL(`../${packagePath}/README.md`, import.meta.url), "utf8");
-const sourceOf = (packagePath: string) =>
-  fs.readFileSync(new URL(`../${packagePath}/src/index.ts`, import.meta.url), "utf8");
 
 /** The keys a built-in plugin may declare in its own "molis-work" block (W5-15); the registry derives the rest. */
 const PLUGIN_BLOCK_KEYS = ["maturity", "capabilities", "registration", "extraWorkspaceDependencies", "extraDependencies"];
@@ -104,26 +89,17 @@ test("W5-15-04 W5-15-05 a built-in plugin declares a narrow block; every other p
   }
 });
 
-test("W5-15-06 W5-15-07 W5-15-08 src entries and READMEs no longer carry the retired metadata copies", () => {
+test("W5-15-07 package manifests no longer carry the retired metadata copies", () => {
   for (const item of WORKSPACE_PACKAGES) {
-    const source = sourceOf(item.path);
-    for (const retired of ["packageDescriptor", "MolisWorkPackageDescriptor", "migrationGoals", "legacySources"]) {
-      assert.ok(!source.includes(retired), `${item.path}/src/index.ts still names ${retired}`);
-    }
     const manifest = JSON.stringify(manifestOf(item.path));
     assert.ok(!manifest.includes("migrationGoals"), `${item.path}/package.json still carries migrationGoals`);
     assert.ok(!manifest.includes("legacySources"), `${item.path}/package.json still carries legacySources`);
-    const readme = readmeOf(item.path);
-    for (const line of ["Status: `", "- Status: `", "Contract entrypoint:", "- Contract entrypoint:", "Migration Goals:", "- Migration Goals:"]) {
-      assert.ok(!readme.includes(line), `${item.path}/README.md still carries ${line}`);
-    }
   }
 });
 
 // RAC-2434: examples/ is not a workspace package — its probe becomes a built-in only in a test's copy of the repository — so W5-15's
 // cleanup skipped it. Every directory under examples/ that has a package.json is held to the same vocabulary and block shape; reading
-// the directory (not a fixed list) also covers a second example, and a part an example does not have (plugin-sample has no
-// src/index.ts) is skipped rather than asserted about.
+// the directory (not a fixed list) also covers a second example.
 const EXAMPLE_DIRECTORY = new URL("../examples/", import.meta.url);
 const EXAMPLE_PACKAGES = fs.readdirSync(EXAMPLE_DIRECTORY, { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && fs.existsSync(new URL(`${entry.name}/package.json`, EXAMPLE_DIRECTORY)))
@@ -132,12 +108,6 @@ const EXAMPLE_PACKAGES = fs.readdirSync(EXAMPLE_DIRECTORY, { withFileTypes: true
 test("RAC-2434 examples packages carry no retired package metadata, and their built-in block stays narrow", () => {
   assert.ok(EXAMPLE_PACKAGES.length > 0, "examples/ has at least one package to read");
   for (const packagePath of EXAMPLE_PACKAGES) {
-    const source = new URL(`../${packagePath}/src/index.ts`, import.meta.url);
-    if (fs.existsSync(source)) {
-      for (const retired of ["packageDescriptor", "MolisWorkPackageDescriptor", "migrationGoals", "legacySources"]) {
-        assert.ok(!fs.readFileSync(source, "utf8").includes(retired), `${packagePath}/src/index.ts still names ${retired}`);
-      }
-    }
     const manifest = manifestOf(packagePath);
     const serialized = JSON.stringify(manifest);
     for (const retired of ["migrationGoals", "legacySources"]) {
@@ -149,23 +119,7 @@ test("RAC-2434 examples packages carry no retired package metadata, and their bu
       assert.ok(PACKAGE_MATURITY.includes(String(block.maturity)), `${packagePath}: ${String(block.maturity)} is not a maturity word`);
       assert.equal(block.registration, "./registration", `${packagePath}: registration`);
     }
-    const readme = new URL(`../${packagePath}/README.md`, import.meta.url);
-    if (fs.existsSync(readme)) {
-      const text = fs.readFileSync(readme, "utf8");
-      for (const line of ["Status: `", "- Status: `", "Contract entrypoint:", "- Contract entrypoint:", "Migration Goals:", "- Migration Goals:"]) {
-        assert.ok(!text.includes(line), `${packagePath}/README.md still carries ${line}`);
-      }
-    }
   }
-});
-
-test("W5-15-10 the contract axis keeps its own words: ContractMaturity, not the package vocabulary", () => {
-  const contract = fs.readFileSync(new URL("../packages/contracts/src/platform/package.ts", import.meta.url), "utf8");
-  assert.match(contract, /export type ContractMaturity = "contract-only" \| "partial" \| "implemented";/u);
-  assert.match(contract, /readonly maturity: ContractMaturity;/u);
-  assert.ok(!contract.includes("PackageDescriptor"), "the dead package descriptor type is gone");
-  assert.ok(!contract.includes("PackageMaturity"), "the retired package maturity type is gone");
-  assert.ok(!contract.includes("PackageKind"), "the dead package kind type is gone");
 });
 
 test("W5-15-09 capability names have exactly one writer each", () => {

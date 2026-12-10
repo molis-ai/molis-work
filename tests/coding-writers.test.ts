@@ -2,11 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  projectWriterChanges,
-  projectWriters,
+  projectWriterChanges as projectChanges,
+  projectWriters as project,
   type WriterSlot,
 } from "@molis-ai/molis-work-plugin-coding";
 import type { WriterWorktree } from "@molis-ai/molis-work-plugin-git";
+import { withPageText } from "./fixtures/page-text.js";
+
+// The views word their reasons from Coding's keys, in the reader's language (Chinese here).
+const projectWriters: typeof project = (...args) => withPageText("zh", ["coding"], () => project(...args));
+const projectWriterChanges: typeof projectChanges = (...args) => withPageText("zh", ["coding"], () => projectChanges(...args));
 
 /** 并行写入：各占一个工作树，回收哪些文件由用户逐个挑。 */
 

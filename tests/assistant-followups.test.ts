@@ -16,7 +16,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, sameLocalTimeLater } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-rule-actions.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -51,7 +51,7 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
   const schedule = adapter.schedule!;
   try {
     assert.equal(await service.notices.attachSchedule(), true);
@@ -135,7 +135,7 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
     await schedule.enqueue({ key: staleKey, session_id: sent.work.session_id!, kind: "assistant.follow-up", payload: { followup_id: orphan.followup_id }, due_at: new Date(Date.now() - 3 * 3600_000).toISOString(), max_attempts: 1 });
     await until(() => schedule.find(staleKey)?.state === "failed", "the queue gave up");
     unhandled();
-    const service2 = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
+    const service2 = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
     try {
       await service2.notices.attachSchedule();
       assert.equal(service2.followUps.list(sent.work.work_id).find(item => item.followup_id === orphan.followup_id)!.last?.outcome, "missed");
@@ -169,7 +169,7 @@ test("archiving a work puts its timed rounds away: queued times are cancelled, a
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
   const schedule = adapter.schedule!;
   let release: (() => void) | undefined;
   try {
@@ -203,11 +203,13 @@ test("archiving a work puts its timed rounds away: queued times are cancelled, a
     const straggler: AssistantFollowUp = { followup_id: "fu-straggler-1", work_id: workId, label: "漏网的一次", text: "不该运行", repeat: "daily", next_at: new Date(Date.now() + 300).toISOString(),
       time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() };
     store.followUps.save("web-user", straggler);
-    await schedule.enqueue({ key: `fu-${straggler.followup_id}-${Date.parse(straggler.next_at!)}`, session_id: sent.work.session_id ?? store.get("web-user", workId).session_id!, kind: "assistant.follow-up",
+    const stragglerKey = `fu-${straggler.followup_id}-${Date.parse(straggler.next_at!)}`;
+    await schedule.enqueue({ key: stragglerKey, session_id: sent.work.session_id ?? store.get("web-user", workId).session_id!, kind: "assistant.follow-up",
       payload: { followup_id: straggler.followup_id }, due_at: straggler.next_at!, max_attempts: 1 });
     const settled = await until(() => service.followUps.list(workId).find(item => item.followup_id === straggler.followup_id && item.last), "the straggler is decided");
     assert.deepEqual([settled.last!.outcome, settled.enabled, settled.next_at ?? null], ["skipped", false, null]);
-    await new Promise(resolve => setTimeout(resolve, 1800));
+    // The decision is saved last in the run: once the queue holds the task as finished, nothing of it is left to start a round.
+    await until(() => !["queued", "running"].includes(schedule.find(stragglerKey)?.state ?? "queued") || undefined, "the straggler's run has ended");
     assert.equal((await service.read(workId)).rounds.length, 2, "no timed round ran for the archived work");
     assert.equal(requests.length, 2);
   } finally { hold = null; release?.(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }

@@ -216,7 +216,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
             const result = await mutate(encodeURIComponent(provider) + '/test', {
               model_id: button.closest('[data-model-row]').querySelector('[data-model-id]').value,
             });
-            status(result.model_id + '：' + result.message);
+            status(globalThis.t.text("workbench.settings-models.test-result", { model: result.model_id, message: result.message }));
           } else if (button.matches('[data-model-released-keep]')) {
             find('[data-model-released]').hidden = true; status(globalThis.t.text("workbench.settings-models.old-key-kept-can-remove-connectors"));
           } else if (button.matches('[data-model-released-remove]')) {

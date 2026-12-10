@@ -41,7 +41,7 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
     retryWaiting(){for(const id of options.partitions()){options.authorize();options.withPartition(id,p=>p.retryWaiting?.());}},
     resolve(key,choice,revision,state){options.authorize();options.withPartition(options.partition(key),p=>p.resolve(key,choice,revision,state));},
     inspectConflict(key){options.authorize();return options.withPartition(options.partition(key),p=>p.inspectConflict?.(key)??null);},
-    recoveries(){return options.partitions().flatMap(id=>{options.authorize();return options.withPartition(id,p=>(p.recoveries?.()??[]).map(row=>({...row,id:JSON.stringify([id,row.id])})));}).slice(0,100);},
+    recoveries(){return options.partitions().flatMap(id=>{options.authorize();return options.withPartition(id,p=>(p.recoveries?.()??[]).map(row=>({...row,id:JSON.stringify([id,row.id])})));});},
     inspectRecovery(id){options.authorize();const [partition,local]=recoveryId(id);return options.withPartition(partition,p=>{const row=p.inspectRecovery?.(local);return row?{...row,id}:null;});},
     restoreRecovery(id,choice,revision){options.authorize();const [partition,local]=recoveryId(id);options.withPartition(partition,p=>{if(!p.restoreRecovery)throw new Error('SYNC_RECOVERY_UNAVAILABLE');p.restoreRecovery(local,choice,revision);});},
   };

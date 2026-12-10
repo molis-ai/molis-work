@@ -363,8 +363,8 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     assert.ok(/Claude Code session ack-sess read/.test(html), html);
     assert.ok(html.includes("How it will be handled:") && html.includes("Locate the record it answers") && html.includes(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")), html);
     assert.notEqual(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), "AI 自己说的，Molis 没有核对");
-    // The meta line's type word comes from SYSTEM_TYPE_LABELS, which every system record shows in Chinese; this slice keeps that, so it is left out here.
-    const body = html.replace(/<p class="event-meta">.*?<\/p>/, "").replaceAll(reference.title, "").replaceAll(SAID, "");
+    // The meta line's type word is in the reader's language too (plugins-10), so the whole card is checked.
+    const body = html.replaceAll(reference.title, "").replaceAll(SAID, "");
     assert.doesNotMatch(body, /\p{Script=Han}/u, "no Chinese is left around the person's words");
   });
 });
@@ -445,6 +445,7 @@ test("F-goals-09: agent-channel acknowledgement renders localized actor without 
     kind: "system",
     type: null,
     title: "Agent note ack",
+    heading: null,
     actor_id: "agent:codex",
     actor_kind: "runtime",
     received_at: "2026-11-26T00:00:00.000Z",

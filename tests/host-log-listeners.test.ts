@@ -10,7 +10,7 @@ import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/service
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, assistantAuthority, captureHostLog,
+import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, assistantRoundActions, captureHostLog,
   assistantServiceFor, ensureSystemAgentService, eachListener, homeAgentDefinitions, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { withTestPermissions } from "./fixtures/test-permissions.js";
 
@@ -100,7 +100,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   const work = store.create({ actor_id: "web-user", title: "改一处", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
 
   // A command the assistant ran: its relation to the work fails to record, the change is still returned as made.
-  const authority = assistantAuthority(local, work, () => new Set(), undefined, () => { throw failure("fixture.relation_store"); });
+  const authority = assistantRoundActions(local, work, () => new Set(), undefined, () => { throw failure("fixture.relation_store"); });
   const client = await authority.actions!("prologue");
   const ran = await captured(() => client!.invoke({ capability_id: command.capability_id, provider_id: "0c1f8b2c-705b-4a0b-8af6-71cef923d6f0" }, {}));
   assert.deepEqual(ran.value, { changed: 1 });

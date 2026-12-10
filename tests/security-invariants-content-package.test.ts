@@ -305,7 +305,7 @@ test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the proje
     const entry = listed.find(row => row.ref.skill_id === MEETING_NOTES.id);
     assert.ok(entry, "the project's install lists its Skill");
     await h.client.invoke(person, { capability_id: skillCatalogActions.setState.capability_id },
-      { scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state: "manual", expected_revision: entry.settings_revision });
+      { scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state: "manual" });
     const skills = [{ ...MEETING_NOTES, version: 2, body: `# ${MEETING_NOTES.id} v2\n` }];
     const upgrade = contentBundle(publisher, { version: "2.0.0", skills });
     const preview = (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: upgrade })) as

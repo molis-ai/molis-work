@@ -19,6 +19,7 @@ test("history merges event work with the journal's records, keeps original IDs a
       journal_seq: 9,
       received_at: "2026-09-09T12:00:00.000Z",
       title: "新报告",
+      heading: null,
       kind: "report" as const,
       type_id: "delivery",
       type_name: "交付",
@@ -33,7 +34,8 @@ test("history merges event work with the journal's records, keeps original IDs a
     seq: 1, event_id: "j-1", actor_id: "user-1", type: "goal.created",
     object_type: "goal", object_id: "g", reason: "建立目标", payload: {}, at: "2026-09-07T09:00:00.000Z",
   };
-  const journal = mapJournalHistoryItems([
+  // The history's sort and status words are the reader's (plugins-10): it is read inside a page's words.
+  const journal = withPageText("zh", ["goals"], () => mapJournalHistoryItems([
     {
       seq: 3, event_id: "gevt-1", actor_id: "runtime-1", type: "goal.work_event.reported",
       object_type: "goal", object_id: "g", reason: "不应重复", payload: {}, at: "2026-09-09T12:00:00.000Z",
@@ -43,11 +45,11 @@ test("history merges event work with the journal's records, keeps original IDs a
       object_type: "goal", object_id: "g", reason: "补充说明", payload: {}, at: "2026-09-08T11:00:00.000Z",
     },
     created,
-  ], new Set(["gevt-1"]));
+  ], new Set(["gevt-1"])));
   assert.equal(journal.some((item) => item.original_id === "gevt-1"), false);
   assert.deepEqual(journal.map((item) => [item.source, item.original_id]), [["journal", "j-2"], ["journal", "j-1"]]);
   assert.equal(journal.find((item) => item.original_id === "j-1")?.type_label, "建立目标");
-  const merged = mergeGoalHistoryItems({ work, journal });
+  const merged = withPageText("zh", ["goals"], () => mergeGoalHistoryItems({ work, journal }));
   assert.equal(merged[0]?.event_id, "gevt-1");
   assert.equal(merged.filter((item) => item.source === "event_work").length, 1);
   assert.equal(merged.find((item) => item.source === "event_work")?.lane, "result");
@@ -79,6 +81,7 @@ test("mixed document history keeps next_cursor when a work fetch window is full"
       journal_seq: seq,
       received_at: new Date(Date.parse("2026-09-09T00:00:00.000Z") + seq * 1000).toISOString(),
       title: `历史 ${seq}`,
+      heading: null,
       kind: "report",
       type_id: "note",
       type_name: "记录",

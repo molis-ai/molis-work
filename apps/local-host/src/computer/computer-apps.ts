@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { tierOf, type AppIdentity, type AppTier } from "./app-tiers.js";
+import { dateTimeLocale } from "../web-locale.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -135,5 +136,6 @@ export async function listVerifiableComputerApps(
         user_forbidden: userSet.has(app.bundle_id),
       };
     })
-    .sort((a, b) => a.name.localeCompare(b.name, "zh-Hans-CN", { sensitivity: "base" }));
+    // In the order the person's interface language sorts names (CQ §8 R6).
+    .sort((a, b) => a.name.localeCompare(b.name, dateTimeLocale(), { sensitivity: "base" }));
 }

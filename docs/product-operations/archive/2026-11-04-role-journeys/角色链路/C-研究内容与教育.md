@@ -263,7 +263,7 @@
 
 ### ACA-01 把 Obsidian 里两年的文献笔记变成综述章节的骨架，每句都能点回原笔记
 - 触发：开题前两周要交 8000 字的综述初稿，Obsidian 里有 140 篇文献笔记（带 tags 和 aliases）。
-- 链路：在 Cognia 选 Obsidian 库的目录，先预览固定快照再提交；路径、frontmatter、原始字节都保留，源文件不会被改（`cognia.import.directory_preview/commit`）→ 按"方法 / 数据集 / 争议"领域过滤后提问："X 方法在小样本下是否稳健，有哪些相反的结论"。最多取 5 份资料，超出上下文会直接拒绝，不会悄悄截断（`cognia.knowledge.query`）→ 选 5 份做综合，草稿里每个判断都带固定版本引用，满意才"保存到知识库"（`cognia.knowledge.synthesize` → `cognia.draft.save`）→ 综述在 Pages 里写，把综合草稿里的段落经落点放进光标处，再自己改写（`pages.landing.insert`）→ 用"提反例与反驳"查论证漏洞 → 在「设置 › 助理」设每天的 token 上限，月底不超预算。
+- 链路：在 Cognia 选 Obsidian 库的目录，先预览固定快照再提交；路径、frontmatter、原始字节都保留，源文件不会被改（`cognia.import.directory_preview/commit`）→ 按"方法 / 数据集 / 争议"领域过滤后提问："X 方法在小样本下是否稳健，有哪些相反的结论"。最多取 5 份资料，超出上下文会直接拒绝，不会悄悄截断（`cognia.knowledge.query`）→ 选 5 份做综合，草稿里每个判断都带固定版本引用，满意才"保存到知识库"（`cognia.knowledge.synthesize` → `cognia.draft.save`）→ 综述在 Pages 里写，把综合草稿里的段落经落点放进光标处，再自己改写（`pages.landing.insert`）→ 用"提反例与反驳"查论证漏洞 → 在「设置 › 助理」查看今天的 token 用量。
 - 交付物：Cognia 里带固定引用的综合条目、Pages 里的综述初稿。
 - 机制：M4、M3、M7
 - 成熟度：main 可用（需模型）；瓶颈：Cognia 问答和综合要模型；PDF 在 Cognia 里只作附件、不做 OCR，论文原文要先经 Shelf 提取。

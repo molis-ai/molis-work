@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { ProjectDirectories, ProjectDirectoryPage } from "@molis-ai/molis-work-contracts/modules/projects";
+import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type {
   ExternalSessionHistoryOutput,
   ExternalSessionListOutput,
@@ -39,22 +40,18 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
   } } } });
   await home.createProject("Suggestion candidate");
   try {
-    const first = await home.web.get<ScopeHttpView>("/api/sessions/scope");
-    const enabled = await home.web.post<ScopeHttpView>("/api/sessions/scope", { expected_revision: first.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+    await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
     await home.host.sessions!.service.waitForDiscoveryIdle();
     const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
     const pending = home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] });
     const outcome = pending.then(value => ({ value, error: null }), error => ({ value: null, error }));
     await Promise.race([entered.promise, outcome.then(() => { throw new Error("Host preparation was not reached"); })]);
-    const disabled = await home.web.post<ScopeHttpView>("/api/sessions/scope", { expected_revision: enabled.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] });
+    await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] });
     release.resolve();
     const result = await outcome;
     assert.equal(dispatched, 0, "withdrawal wins before the model transport sends");
     assert.equal(result.error?.code, "sessions.scope_changed");
-    await home.web.post("/api/sessions/scope", { expected_revision: disabled.scope_revision,
-      sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+    await home.web.post("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
     await home.host.sessions!.service.waitForDiscoveryIdle();
     const restored = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!;
     assert.equal(restored.attribution.state, "unfiled");
@@ -81,9 +78,7 @@ test("decision 70: a suggestion that came back out of shape, cut off or in prose
       configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
   } } } });
   await home.createProject("Kept candidate");
-  const first = await home.web.get<ScopeHttpView>("/api/sessions/scope");
-  await home.web.post<ScopeHttpView>("/api/sessions/scope", { expected_revision: first.scope_revision,
-    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+  await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
   await home.host.sessions!.service.waitForDiscoveryIdle();
   const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
 
@@ -134,25 +129,29 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
     input: { workspace_path: projDir, expected_revision: initDirs.revision },
   });
 
-  // 1. Initial readiness is `open_scope` and 50 tool_meta entries split cleanly into 10 / 2 / 38.
+  // 1. Initial readiness is `open_scope`, and every registered tool is sorted into exactly one group by its own facts: connected when
+  // Molis reads it, export-only when the tool can only hand its sessions over by a command, unsupported otherwise.
   const ready0 = await home.web.get<SessionsListReadiness>(`/projects/${alpha.project_id}/api/sessions/readiness`);
   assert.deepEqual(ready0, { ready: false, has_allowed_source: false, project_ai_read_allowed: false, next_step: "open_scope" });
 
   const scope0 = await home.web.get<ScopeHttpView>("/api/sessions/scope");
-  assert.equal(scope0.tool_meta.length, 50);
-  assert.equal(scope0.tool_meta.filter((m) => m.group === "connected").length, 10);
-  const exportOnly = scope0.tool_meta.filter((m) => m.group === "export_only");
-  assert.deepEqual(exportOnly.map((m) => m.id).sort(), ["amp", "grok-build"]);
-  assert.ok(exportOnly.every((m) => Boolean(m.export_command)));
+  assert.deepEqual(scope0.tool_meta.map((m) => m.id), EXTERNAL_TOOLS.map((tool) => tool.id), "each registered tool once, in register order");
+  const adapterOf = new Map(scope0.sources.map((source) => [source.entry_id, source.adapter]));
+  for (const meta of scope0.tool_meta) {
+    const exportsByCommand = EXTERNAL_TOOLS.find((tool) => tool.id === meta.id)!.sessions.export.via === "command";
+    const group = adapterOf.get(meta.id as never) === "available" ? "connected" : exportsByCommand ? "export_only" : "unsupported";
+    assert.equal(meta.group, group, meta.id);
+    assert.equal(meta.export_command !== null, exportsByCommand, `${meta.id}: an export command exactly when the tool exports by command`);
+    assert.equal(meta.unsupported_kind !== null, group === "unsupported", `${meta.id}: only unsupported tools say why`);
+  }
+  for (const group of ["connected", "export_only", "unsupported"]) assert.ok(scope0.tool_meta.some((m) => m.group === group), `${group} is not empty`);
   const unsupported = scope0.tool_meta.filter((m) => m.group === "unsupported");
-  assert.equal(unsupported.length, 38);
   assert.ok(unsupported.some((m) => m.unsupported_kind === "not_open"));
   assert.ok(unsupported.some((m) => m.unsupported_kind === "pending"));
   assert.equal(scope0.tool_meta.find((m) => m.id === "droid")?.can_tool_search, true);
 
   // 2. Enable `claude-code` across `all` directories via POST /api/sessions/scope -> readiness moves to `open_project_ai_read`, then `ready` once permitted.
   const scope1 = await home.web.post<ScopeHttpView>("/api/sessions/scope", {
-    expected_revision: scope0.scope_revision,
     sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }],
   });
   assert.ok(scope1.scope_revision > scope0.scope_revision);
@@ -268,9 +267,7 @@ test("SRB-14 S-sessions-person-decides: Project Settings distinguishes tool-brou
   assert.deepEqual(before.page.tool_brought_ids, [toolEntry.workspace_id]);
 
   // Enable claude-code in `linked_projects` mode: tool-brought directory is NOT person-linked yet!
-  const s0 = await home.web.get<ScopeHttpView>("/api/sessions/scope");
   await home.web.post<ScopeHttpView>("/api/sessions/scope", {
-    expected_revision: s0.scope_revision,
     sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
   });
   await home.host.sessions!.service.waitForDiscoveryIdle();
@@ -304,9 +301,7 @@ test("sessions-http localizes external tool names across zh, en, and ja over rea
   );
 
   const home = await openTestHome(t, { host: { sessions: { homeRoot: userHome, env: {} } } });
-  const initialScope = await home.web.get<ScopeHttpView>("/api/sessions/scope");
   await home.web.post<ScopeHttpView>("/api/sessions/scope", {
-    expected_revision: initialScope.scope_revision,
     sources: [{ entry_id: "qoder-cn", allowed: true, directories: { mode: "all" } }],
   });
   await home.host.sessions!.service.waitForDiscoveryIdle();

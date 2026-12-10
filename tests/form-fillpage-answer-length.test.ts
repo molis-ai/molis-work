@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { formFillPageHtml, FORM_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-form";
 import type { FormQuestion, FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { pageText, pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
 
 // B2 F2 (decision 70): neither the exported fill page nor the workbench's answer fields (src/browser/fields.ts) bound an answer's
 // length. The checks below run the handlers of the page that is actually shipped against a minimal DOM, and the workbench client
@@ -151,7 +151,7 @@ const pageDocument = (dataJson: string) => {
 
 /** Run the complete script the exported fill page ships, against the stub document above. */
 const runFillPage = (form: FormRecord) => {
-  const html = formFillPageHtml(form);
+  const html = withPageText("zh", ["form"], () => formFillPageHtml(form));
   const dataJson = /<script id="form-data" type="application\/json">([\s\S]*?)<\/script>/u.exec(html)?.[1];
   const script = /<script>\n([\s\S]*?)\n<\/script>\s*<\/body>/u.exec(html)?.[1];
   assert.ok(dataJson && script, "the page ships its data and its script");

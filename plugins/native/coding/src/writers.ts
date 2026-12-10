@@ -10,7 +10,7 @@
  */
 
 import type { WriterFileTarget, WriterWorktree } from "./git-actions.js";
-import { codingLocalFailure } from "./words.js";
+import { codingLocalFailure, codingText } from "./words.js";
 
 /** How far a slot got toward having somewhere to work. */
 export type WriterAssignment =
@@ -84,13 +84,13 @@ export function projectWriters(input: WritersProjectionInput): CodingWritersView
   if (!input.worktrees_supported) {
     return {
       available: false,
-      unavailable_reason: "这个项目没有可用的 Git 工作树，开不了并行写入",
+      unavailable_reason: codingText("coding.writers.unavailable"),
       // Slots are still listed: the user made them, and hiding them would look
       // like they were lost rather than unusable.
       slots: input.slots.map((slot) => ({
         ...slot,
         assignment: "unavailable",
-        message: "没有可用的工作树",
+        message: codingText("coding.writers.slot-unavailable"),
       })),
       can_add: false,
       can_start: false,
@@ -112,14 +112,14 @@ export function projectWriters(input: WritersProjectionInput): CodingWritersView
     can_start: !input.frozen && everyoneHasSomewhere,
     frozen: input.frozen,
     ...(input.frozen
-      ? { blocked_reason: "这一轮已经开始，写入者集合不再变动" }
+      ? { blocked_reason: codingText("coding.writers.frozen") }
       : blocked !== undefined
-        ? { blocked_reason: blocked.message ?? "有写入者还没有拿到工作树" }
+        ? { blocked_reason: blocked.message ?? codingText("coding.writers.blocked") }
         : slots.length === 0
-          ? { blocked_reason: "还没有添加写入者" }
+          ? { blocked_reason: codingText("coding.writers.empty") }
           : everyoneHasSomewhere
             ? {}
-            : { blocked_reason: "还有写入者在等工作树" }),
+            : { blocked_reason: codingText("coding.writers.waiting") }),
   };
 }
 
@@ -149,7 +149,7 @@ export function projectWriterChanges(input: ChangesProjectionInput): WriterChang
       // dropped from the list: the user needs to see that it is why.
       selectable: !conflicts,
       selected: chosen.has(key) && !conflicts,
-      ...(conflicts ? { reason: "主工作区里这个文件也改了，得先处理冲突" } : {}),
+      ...(conflicts ? { reason: codingText("coding.writers.file-conflict") } : {}),
     };
   });
   const anySelected = files.some((file) => file.selected);
@@ -161,8 +161,8 @@ export function projectWriterChanges(input: ChangesProjectionInput): WriterChang
     complete: input.writer_finished,
     can_prepare: input.writer_finished && anySelected,
     ...(input.writer_finished
-      ? anySelected ? {} : { blocked_reason: "还没有选中任何文件" }
-      : { blocked_reason: "写入者还在跑，改动清单可能还会变" }),
+      ? anySelected ? {} : { blocked_reason: codingText("coding.writers.none-selected") }
+      : { blocked_reason: codingText("coding.writers.running") }),
   };
 }
 
@@ -176,7 +176,7 @@ export function codingWriterAssignments(value: unknown, requireTasks = false): C
   if (!Array.isArray(value) || value.length > 4 || requireTasks && !value.length) throw codingLocalFailure("coding.server.writers-count", "请为 1–4 个独立工作树填写分工");
   const rows = value.map(row => {
     if (!row || typeof row !== "object" || typeof row.worktree_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/.test(row.worktree_id)
-      || typeof row.task !== "string" || row.task.length > 8000 || requireTasks && !row.task.trim()) throw codingLocalFailure("coding.server.writers-task-shape", "分工必须包含独立工作树与任务，任务最多 8000 字符");
+      || typeof row.task !== "string" || requireTasks && !row.task.trim()) throw codingLocalFailure("coding.server.writers-task-shape", "分工必须包含独立工作树与任务");
     return { worktree_id: row.worktree_id, task: row.task };
   });
   if (new Set(rows.map(row => row.worktree_id)).size !== rows.length) throw codingLocalFailure("coding.server.writers-duplicate", "同一个工作树不能重复分配");

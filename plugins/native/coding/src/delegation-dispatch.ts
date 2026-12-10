@@ -6,6 +6,7 @@ import type { CodingSessionRecord } from "./store.js";
 import type { CodingExecution } from "./routes.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { asAttachment, isDelegation } from "./delegation-view.js";
+import { codingText } from "./words.js";
 
 /** A known pre-dispatch failure may put the draft away; an uncertain dispatch keeps its original target and outbox. */
 export async function dispatchCodingDelegation(context: PluginStartContext, execution: CodingExecution,
@@ -16,7 +17,10 @@ export async function dispatchCodingDelegation(context: PluginStartContext, exec
   const projectId = context.project_id!, actions = codingActions(context, beforeWrite);
   await beforeWrite(); beforeWrite.assert_current();
   const at = new Date().toISOString();
-  let target = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(), title: "委派：" + title, runtime_id: record.runtime_id, at });
+  // The work happens in the Runtime of the session that asks (PG-054): the letter goes between two sessions of that one Runtime.
+  // The title stays as given (or the untitled marker, which its first round names like any session's); that it was made for a
+  // delegation is a fact of its own, drawn beside the title where it is shown (`sessionTitleText`, session-title.ts).
+  let target = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(), title, delegated: true, runtime_id: record.runtime_id, at });
   let sent: AgentSessionMessage | undefined, dispatchStarted = false;
   try {
     await execution.sessions.inputs.write(beforeWrite,target.session_id,0,{draft:task});
@@ -50,6 +54,6 @@ export const startDelegation = async (record: CodingSessionRecord, actions: Plug
   const letters = await actions.invoke(agent.readMessages, [record.runtime_id, runtimeSession]);
   const incoming = letters.filter(letter => isDelegation(letter) && letter.to_session === runtimeSession).at(-1);
   if (!incoming || !["delivered", "accepted"].includes(incoming.state) || (incoming.history ?? []).some(entry => entry.event === "started")) return;
-  if (incoming.state === "delivered") await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "accept", { note: "发送第一轮即视为接受" }]);
+  if (incoming.state === "delivered") await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "accept", { note: codingText("coding.delegation.accepted-on-start") }]);
   await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "record", { event: "started" }]);
 };

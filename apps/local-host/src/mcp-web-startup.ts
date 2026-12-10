@@ -28,7 +28,7 @@ export function watchMcpWebStartup(home: string, origin: string, shutdown: () =>
   if (process.env[MCP_WEB_STARTUP_ENV] !== "1") return () => {};
   const controller = new AbortController(), signal = controller.signal;
   let stopped = false;
-  const timeout = setTimeout(() => controller.abort(new ActionError("actions.service_unavailable", "Web 首次就绪超时")), 20_000);
+  const timeout = setTimeout(() => controller.abort(new ActionError("actions.service_unavailable", "The Web did not become ready in time on first start")), 20_000);
   void (async () => {
     while (await probeMcpResident(home, origin, signal) !== "ready") await delay(250, undefined, { signal });
   })().catch(error => {

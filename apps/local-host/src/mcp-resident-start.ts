@@ -20,10 +20,10 @@ export function createMcpResidentStarter(): { ensure: EnsureMcpResidentHost; clo
   return {
     async ensure(home, address, signal) {
       signal.throwIfAborted();
-      if (closed) throw new ActionError("actions.cancelled", "MCP 启动等待已关闭");
+      if (closed) throw new ActionError("actions.cancelled", "The MCP startup wait was closed");
       const origin = residentHostOrigin(address), url = new URL(origin);
-      if (!home || !path.isAbsolute(home)) throw new ActionError("actions.home_required", "MCP 自动启动需要明确的绝对 Home");
-      if (url.port === "0") throw new ActionError("actions.transport_invalid", "MCP 自动启动不允许随机端口 0");
+      if (!home || !path.isAbsolute(home)) throw new ActionError("actions.home_required", "MCP auto-start needs an explicit absolute Home");
+      if (url.port === "0") throw new ActionError("actions.transport_invalid", "MCP auto-start does not allow random port 0");
       const key = `${path.resolve(home)}\n${origin}`;
       let attempt = pending.get(key);
       if (!attempt) {
@@ -37,14 +37,14 @@ export function createMcpResidentStarter(): { ensure: EnsureMcpResidentHost; clo
       try { await waitForAttempt(attempt.promise, signal); }
       finally {
         if (--attempt.waiters === 0) {
-          attempt.controller.abort(new ActionError("actions.cancelled", "此 MCP 已无启动等待者"));
+          attempt.controller.abort(new ActionError("actions.cancelled", "Nobody is waiting for this MCP startup any more"));
           if (pending.get(key) === attempt) pending.delete(key);
         }
       }
     },
     close() {
       closed = true;
-      for (const attempt of pending.values()) attempt.controller.abort(new ActionError("actions.cancelled", "MCP 入口已关闭"));
+      for (const attempt of pending.values()) attempt.controller.abort(new ActionError("actions.cancelled", "The MCP entry has closed"));
       pending.clear();
     },
   };
@@ -64,7 +64,7 @@ async function waitForAttempt(promise: Promise<void>, signal: AbortSignal): Prom
 async function startResident(home: string, origin: string, controller: AbortController): Promise<void> {
   const deadline = performance.now() + 20_000, signal = controller.signal;
   let failure: ActionError | undefined;
-  const timedOut = () => new ActionError("actions.service_unavailable", "常驻宿主未在 20 秒内就绪，请检查安装或原 Home 占用后重试");
+  const timedOut = () => new ActionError("actions.service_unavailable", "The resident host was not ready within 20 seconds; check the installation or whether the Home is in use, then retry");
   const timeout = setTimeout(() => controller.abort(failure ?? timedOut()), 20_000);
   let statusPipe: ReturnType<typeof spawn>["stdio"][number] | undefined;
   try {
@@ -72,18 +72,18 @@ async function startResident(home: string, origin: string, controller: AbortCont
     if (health === "ready") return;
     if (health === "absent") {
       const url = new URL(origin);
-      if (url.hostname !== LOOPBACK_BIND_HOST) throw new ActionError("actions.service_unavailable", "现有 Web 启动器无法提供此回环地址，请先启动配置的宿主");
+      if (url.hostname !== LOOPBACK_BIND_HOST) throw new ActionError("actions.service_unavailable", "The existing Web launcher cannot serve this loopback address; start the configured host first");
       const command = path.join(home, "bin", "molis-work-web");
       try { await access(command, constants.X_OK); }
-      catch { throw errors.startup_entry_missing("当前 Home 缺少可执行的 bin/molis-work-web，请修复现有安装"); }
+      catch { throw errors.startup_entry_missing("This Home has no executable bin/molis-work-web; repair the existing installation"); }
       signal.throwIfAborted();
       const child = spawn(command, ["--home", home, "--port", url.port || "80"], {
         cwd: home, shell: false, detached: true, stdio: ["ignore", "ignore", "ignore", "pipe"],
         env: residentEnvironment(home, origin),
       });
       child.unref();
-      child.once("error", () => { failure = errors.startup_failed("当前 Home 的 Web 启动入口无法执行，请检查安装"); });
-      child.once("exit", () => { failure ??= errors.startup_failed("Web 启动候选已退出，未获得可复用的常驻宿主"); });
+      child.once("error", () => { failure = errors.startup_failed("This Home's Web startup entry cannot run; check the installation"); });
+      child.once("exit", () => { failure ??= errors.startup_failed("The Web startup candidate exited without a reusable resident host"); });
       statusPipe = child.stdio[3];
       let buffered = "";
       statusPipe?.on("data", (chunk: Buffer) => {
@@ -96,9 +96,9 @@ async function startResident(home: string, origin: string, controller: AbortCont
           if (status && typeof status === "object" && "code" in status && typeof status.code === "string"
             && /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/.test(status.code) && "kind" in status) {
             const kind = ACTION_ERROR_KIND_NAMES.find(value => value === status.kind);
-            if (kind) failure = new ActionError(status.code, "Web 启动候选被拒绝；如没有可复用宿主，请先解除原 Home 占用或修复启动原因", { kind });
+            if (kind) failure = new ActionError(status.code, "The Web startup candidate was refused; if no host can be reused, free the Home or fix the startup cause first", { kind });
           }
-        } catch { failure ??= errors.startup_failed("Web 启动候选未返回有效启动状态"); }
+        } catch { failure ??= errors.startup_failed("The Web startup candidate returned no valid startup status"); }
         statusPipe?.destroy();
       });
       statusPipe?.on("error", () => { /* Child status is diagnostic; only authenticated HTTP proves readiness. */ });
@@ -110,7 +110,7 @@ async function startResident(home: string, origin: string, controller: AbortCont
       // A busy candidate can have lost to another MCP; wait for that owner rather than starting again.
       if (failure && failure.code !== "storage.owner.busy" && health === "absent") throw failure;
     }
-    throw failure ?? new ActionError("actions.service_unavailable", "常驻宿主未在 20 秒内就绪");
+    throw failure ?? new ActionError("actions.service_unavailable", "The resident host was not ready within 20 seconds");
   } catch (error) { if (signal.aborted) throw signal.reason; throw error; }
   finally { clearTimeout(timeout); statusPipe?.destroy(); }
 }

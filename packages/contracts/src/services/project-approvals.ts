@@ -50,7 +50,7 @@ const reference = { type: "object", properties: { owner: projectOwner, id: { ...
   required: ["owner", "id", "version"] } as const;
 export const TRUSTED_REVIEW_COMMAND_SCHEMA = { type: "object", properties: {
   reference,
-  choice_id: id, request_key: id, note: { type: "string", maxLength: 2000 },
+  choice_id: id, request_key: id, note: { type: "string" },
 }, required: ["reference", "choice_id", "request_key"] } as const;
 export const TRUSTED_REVIEW_LOOKUP_SCHEMA = { type: "object", properties: {
   action: { type: "object", properties: { capability_id: id, provider_id: id },

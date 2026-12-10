@@ -462,7 +462,7 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     const dismissed = await webFetch(`${origin}/api/onboarding/dismiss`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind: "first_run", user_confirmed: true }),
+      body: JSON.stringify({ kind: "first_run" }),
     });
     assert.equal(dismissed.status, 200);
 
@@ -520,7 +520,7 @@ test("Web update onboarding is shown once per installed version", async () => {
     const acknowledged = await webFetch(`${origin}/api/onboarding/dismiss`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind: "update", user_confirmed: true }),
+      body: JSON.stringify({ kind: "update" }),
     });
     assert.equal(acknowledged.status, 200);
     assert.equal((await webFetch(`${origin}/`, { redirect: "manual" })).status, 200);

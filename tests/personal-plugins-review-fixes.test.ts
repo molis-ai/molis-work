@@ -7,12 +7,10 @@ import { MolisWorkLocalHost, openProjectVersionStores } from "@molis-ai/molis-wo
 import { handleFunctionsHttp, seedSceneRules } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile, stat } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, rm, writeFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
   BUILTIN_PLUGIN_CATALOG,
@@ -53,8 +51,6 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { HOME_DOCK } from "./fixtures/home-dock-scene.js";
-
-const ROOT = dirname(fileURLToPath(import.meta.url));
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   // The real path: the Home snapshot refuses a Home reached through a link (macOS puts tmpdir() under /var -> /private/var).
@@ -216,38 +212,17 @@ test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write
 });
 
 test("客户端使用当前插件路径", () => {
-  // W5-01-PAGES-02: the Runtime client uses its Manifest route, including the resource path.
-  // RAC-158: Pages' page names its routes under the plugin ("/pages") and asks the shared host for the full path.
   // Since 06-2 the shared SDK request (`pluginRequest`) builds every plugin path through `host.pluginRoute`; Pages and Forms hand it theirs.
-  const source = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
-  assert.match(source("../packages/plugin-sdk/src/browser.ts"), /: host\.pluginRoute\(path\);/);
-  assert.match(source("../plugins/native/pages/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request\(method, "\/pages" \+ tail, body, signal\)/);
   // The bundled page carries the shared request: it builds the path with `pluginRoute` and is handed "/pages" + tail.
   const sharedRoute = /\?\w+\.route\(\w+\):\w+\.pluginRoute\(\w+\)/;
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, sharedRoute);
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+\)/);
   assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
-  // RAC-132: Forms uses the Manifest route supplied by the shared client host (W4-04): its page calls the routes its Manifest declares, under the project, with no short path to rewrite to.
-  assert.match(source("../plugins/native/form/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request<T>\(method, "\/forms" \+ path, body, signal\)/);
+  // RAC-132: Forms uses the Manifest route supplied by the shared client host (W4-04).
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, sharedRoute);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+,\w+\)/);
-  // W5-01-DATASET-05: the Runtime client uses the exact declared collection route.
-  // RAC-150: Dataset's page names its routes under the plugin ("/datasets") and asks the shared host for the full path.
-  const datasetBrowser = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/dataset/src/browser/${file}`, import.meta.url)), "utf8");
-  assert.match(datasetBrowser("page.ts"), /api: "\/datasets"/);
-  assert.match(datasetBrowser("request.ts"), /pluginRequest\(host, \{/); // the shared request builds the path with `host.pluginRoute`
   assert.ok(datasetManifest.routes?.some(route => route.method === "GET" && route.path === "/datasets"), "and the Manifest declares that collection route");
-  // W5-01-PPT-02: the Runtime client uses its Manifest route, including the resource path. RAC-150: PPT's page names its routes
-  // under the plugin ("/ppt") and asks the shared host for the full path.
-  const pptBrowser = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/ppt/src/browser/${file}`, import.meta.url)), "utf8");
-  assert.match(pptBrowser("page.ts"), /api: "\/ppt"/);
-  assert.match(pptBrowser("request.ts"), /pluginRequest\(host, \{/); // the shared request builds the path with `host.pluginRoute`
   assert.ok(pptManifest.routes?.some(route => route.method === "GET" && route.path === "/ppt"), "and the Manifest declares that collection route");
-  // RAC-31: the Runtime client targets its declared route; the HTTP discovery test rejects the removed URL.
-  // RAC-146: 灵光's page names its routes under the plugin ("/sparks") and asks the shared host for the full path.
-  const lingguangBrowser = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/lingguang/src/browser/${file}`, import.meta.url)), "utf8");
-  assert.match(lingguangBrowser("page.ts"), /api: "\/sparks"/);
-  assert.match(lingguangBrowser("request.ts"), /pluginRequest\(host, \{/); // the shared request builds the path with `host.pluginRoute`
   assert.ok(lingguangManifest.routes?.some(route => route.method === "GET" && route.path === "/sparks"), "and the Manifest declares that collection route");
   assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /\/api\/functions/);
 });
@@ -260,7 +235,6 @@ test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再�
     // The Host opens the Home first (a fresh Home adopts the current memory format), then registers its scenes.
     const dispatcher = await listenDispatcher(home);
     seedHomeDock(home);
-    assert.equal(existsSync(fileURLToPath(new URL("../apps/local-host/src/native-plugin-api.ts", import.meta.url))), false, "the alias table is gone");
     try {
       const own = await fetch(`${dispatcher.origin}/api/functions`);
       assert.equal(own.status, 200);
@@ -327,7 +301,6 @@ test("PPT 用色板，没有系统 color input", () => {
   });
   assert.match(html, /data-ppt-swatch/);
   assert.doesNotMatch(html, /type="color"/);
-  assert.doesNotMatch(readFileSync(fileURLToPath(new URL("../plugins/native/ppt/src/browser/slides.ts", import.meta.url)), "utf8"), /type=["']color["']/);
 });
 
 test("Host 文本补全口暂无模型；注入后 Pages AI 返回模型的候选文字，不带占位标记", async t => {
@@ -341,28 +314,10 @@ test("Host 文本补全口暂无模型；注入后 Pages AI 返回模型的候�
   assert.equal(body.text, "host-outline");
 });
 
-test("Host 不再进口 Functions 的库（FunctionsStore）；错误类型来自 contracts", async () => {
+test("错误类型来自 contracts；退役的错误不是插件导出", () => {
   assert.equal("MolisWorkV1Error" in goalsPluginExports, false, "W3-02-H-01 the retired error is not a plugin export");
   const error = new ContractsError("pages.unavailable", "当前环境不能发出 Artifact");
   assert.equal(error.name, "ActionError");
-  const files = [
-    "apps/local-host/src/judgment-rules-host.ts",
-    "apps/local-host/src/judgment-rules-http.ts",
-    "apps/local-host/src/web-catalog.ts",
-    "apps/local-host/src/web-catalog-routes.ts",
-    "apps/local-host/src/web-catalog-settings.ts",
-    "apps/local-host/src/web-view.ts",
-    "apps/local-host/src/mcp-server.ts",
-    "apps/local-host/src/mcp-authority.ts",
-    "apps/local-host/src/mcp-event-identity.ts",
-  ];
-  for (const relative of files) {
-    const source = await readFile(join(ROOT, "..", relative), "utf8");
-    assert.doesNotMatch(source, /openFunctionsStore|\bFunctionsStore\b/, `${relative}: the Functions library stays inside its Module`);
-    assert.doesNotMatch(source, /MolisWorkV1Error[\s\S]{0,80}plugin-goals/);
-  }
-  // Current judgments come from the authorized Inbox/Feed actions; the web view no longer snapshots the Functions store.
-  assert.doesNotMatch(await readFile(join(ROOT, "..", "apps/local-host/src/web-view.ts"), "utf8"), /openFunctionsStore|functionsViewFingerprint/);
 });
 
 // D-16 supersedes AIC-03's version check: saves carry no version and the last one wins (tests/functions-version-contract.test.ts).

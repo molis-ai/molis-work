@@ -4,12 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { FEED_PLUGIN_ID, feedItemActions, feedQueryActions, promoteFeedItemToGoal, promoteOffered, type FeedGoalPromotionGoals } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { goalApplicationOf, seedBoard } from "./fixtures/goal-application.js";
-import { PROJECT, fixture } from "./fixtures/feed-goal-promotion.js";
+import { PROJECT, fixture, withFeedText } from "./fixtures/feed-goal-promotion.js";
 
 test("a call withdrawn while Goals worked writes nothing of Feed's: neither the new-Goal path nor the existing-Goal path links or changes the item", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-feed-promotion-withdrawn-"));
@@ -31,14 +32,14 @@ test("a call withdrawn while Goals worked writes nothing of Feed's: neither the 
       beforeEffect: async (): Promise<void> => { calls.push("beforeEffect"); throw withdrawn; }, by_person: true };
 
     const fresh = ingest("withdrawn-new");
-    await assert.rejects(promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: fresh.item_id }), withdrawn);
+    await assert.rejects(withFeedText("zh", () => promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: fresh.item_id })), withdrawn);
     assert.deepEqual(calls, ["create", "confirm", "beforeEffect"], "Goals worked, then the check ran before Feed wrote");
     const shape = (id: string) => { const row = feed.getItem(PROJECT, id); return { linked: row.linked_goal_id, revision: row.revision, disposition: row.disposition }; };
     assert.deepEqual(shape(fresh.item_id), { linked: null, revision: fresh.revision, disposition: fresh.disposition }, "the item is neither linked nor changed");
 
     calls.length = 0;
     const linked = feed.linkGoal(PROJECT, ingest("withdrawn-linked").item_id, "goal-existing", "promoted");
-    const reused = await promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: linked.item_id });
+    const reused = await withFeedText("zh", () => promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: linked.item_id }));
     assert.deepEqual(calls, [], "reusing the Goal writes nothing, so nothing asks for the withdrawal check");
     assert.deepEqual([reused.goal_id, reused.created], ["goal-existing", false]);
     assert.deepEqual(shape(linked.item_id), { linked: "goal-existing", revision: linked.revision, disposition: "promoted" }, "the item stays promoted");
@@ -98,11 +99,12 @@ test("only the person's promotion confirms the input: an assistant, Agent, workf
       const owned = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === promoted.goal_id));
       return owned.map(receipt => [receipt.state, receipt.created_by, receipt.reason]);
     }));
+    const [confirmed, proposed] = withFeedText("zh", () => [uiText.text("feed.promotion.confirmed"), uiText.text("feed.promotion.proposed")]);
     assert.deepEqual(callers.map(([name], index) => [name, receipts[index]]), [
-      ["person", [["confirmed", "web-user", "用户从 Feed Item 创建 Goal 时确认该输入"]]],
-      ["agent", [["proposed", "runtime:promoter:session", "从 Feed Item 创建 Goal 时提议该输入，待用户确认"]]],
-      ["workflow", [["proposed", "runtime:promoter:session", "从 Feed Item 创建 Goal 时提议该输入，待用户确认"]]],
-      ["mcp", [["proposed", "runtime:promoter:session", "从 Feed Item 创建 Goal 时提议该输入，待用户确认"]]],
+      ["person", [["confirmed", "web-user", confirmed]]],
+      ["agent", [["proposed", "runtime:promoter:session", proposed]]],
+      ["workflow", [["proposed", "runtime:promoter:session", proposed]]],
+      ["mcp", [["proposed", "runtime:promoter:session", proposed]]],
     ]);
   } finally { await f.done(); }
 });
@@ -197,7 +199,7 @@ test("an item edited or ignored while Goals worked is still linked to the Goal j
         confirmInput: async () => { calls.push("confirm"); meanwhile(); },
       };
       const ports = { feed, goals, hydrateItem: (row: typeof item) => row, transaction: <T>(operation: () => T) => store.db.transaction(operation).immediate(), beforeEffect: async () => {}, by_person: true };
-      return { calls, result: promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: item.item_id }) };
+      return { calls, result: withFeedText("zh", () => promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: item.item_id })) };
     };
     // On this machine the last action wins (spec slimming §5.8): the promotion lands on the edited item, leaving no Goal that no item points to.
     const saved = ingest("saved");
@@ -212,9 +214,9 @@ test("an item edited or ignored while Goals worked is still linked to the Goal j
     assert.equal((await linked.result).goal_id, "goal-" + ignored.item_id);
     assert.deepEqual([feed.getItem(PROJECT, ignored.item_id).linked_goal_id, feed.getItem(PROJECT, ignored.item_id).disposition], ["goal-" + ignored.item_id, "archived"]);
     feed.restoreToFeed(PROJECT, ignored.item_id);
-    const again = await promoteFeedItemToGoal({ feed, hydrateItem: (row: typeof ignored) => row, transaction: <T>(operation: () => T) => store.db.transaction(operation).immediate(),
+    const again = await withFeedText("zh", () => promoteFeedItemToGoal({ feed, hydrateItem: (row: typeof ignored) => row, transaction: <T>(operation: () => T) => store.db.transaction(operation).immediate(),
       beforeEffect: async () => {}, by_person: true, goals: { active: async goalId => ({ goal_id: goalId }), create: async () => assert.fail("no second Goal"), confirmInput: async () => {} } },
-      { projectId: PROJECT, routePrefix: "", itemId: ignored.item_id });
+      { projectId: PROJECT, routePrefix: "", itemId: ignored.item_id }));
     assert.deepEqual([again.goal_id, again.created], ["goal-" + ignored.item_id, false]);
     // Recording a Goal on an item without promoting it is only for the item ignored meanwhile: one still in the Feed is refused and unchanged.
     const open = ingest("open"), before = feed.getItem(PROJECT, open.item_id);
@@ -224,17 +226,15 @@ test("an item edited or ignored while Goals worked is still linked to the Goal j
 });
 
 test("RAC-2299 Feed promotion names the Goal by the item's whole title, however long", async () => {
-  const prefix = "处理 Feed Item：";
   const long = "x".repeat(5000) + "🙂".repeat(130) + "尾";
-  const f = fixture([long, "a".repeat(200)]);
+  const titles = [long, "a".repeat(200)];
+  const f = fixture(titles);
   try {
-    const titles: string[] = [];
-    for (const item of f.items) {
+    for (const [index, item] of f.items.entries()) {
       const promoted = await f.person.invoke(feedItemActions.promote, { item_id: item.item_id });
-      titles.push((await f.person.invoke(goalsActions.contract, { goal_id: promoted.goal_id })).goal.title);
+      const { goal } = await f.person.invoke(goalsActions.contract, { goal_id: promoted.goal_id });
+      assert.equal(goal.title, withFeedText("zh", () => uiText.text("feed.promotion.title", { title: titles[index]! })));
     }
-    assert.ok(titles[0] === prefix + long, "the whole title, emoji included");
-    assert.equal(titles[1], prefix + "a".repeat(200));
   } finally { await f.done(); }
 });
 

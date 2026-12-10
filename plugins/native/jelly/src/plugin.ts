@@ -1,5 +1,6 @@
 import { syncBindings } from "./sync-binding.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { localDate } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createJellyActionHandlers } from "./actions.js";
 import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -37,7 +38,7 @@ export function createJellyPlugin(): PluginDefinition {
         if (changed) ui.invalidate({ topics: ["overview"] });
       };
       if (
-        jellyWindowNeeded(database, new Date().toISOString().slice(0, 10)) &&
+        jellyWindowNeeded(database, localDate()) &&
         (!due || !jellyWindowPending(due))
       )
         await roll(() => context.requireGrant("storage:private"));

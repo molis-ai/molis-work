@@ -5,10 +5,9 @@ import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/wor
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument, PluginReviewRecord, PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageByKey } from "./pagination.js";
-import { gitErrors } from "./errors.js";
+import { gitErrors, gitPlatformRefusal, gitRefusal } from "./errors.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex } from "./index-review.js";
 import { prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
 import { readStatusOrDiff } from "./repository.js";
@@ -32,7 +31,7 @@ const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSa
 
 /** The private storage keys Git keeps its operations' own words under (moved out of the Home's `git-operation-details.json`, 109-2). */
 const DETAILS = "git-operation-details", META = "git-operation-meta";
-interface OperationMeta { tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: { session_id: string; run_id: string; subagent_id?: string } }
+interface OperationMeta { worktree_id?: string; tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: { session_id: string; run_id: string; subagent_id?: string } }
 
 /**
  * What every Git action reaches the platform through: the project's folders, the restricted executor, the folder reads and the review
@@ -45,7 +44,7 @@ export function gitPlatform(context: PluginStartContext) {
   const vcs = (): PluginVcsClient | undefined => services.vcs;
   const readContext = (client: PluginVcsClient): GitReadContext => ({ vcs: client, files: query => services.actions!.invoke(workspaceReadActions.file, query) });
   const reviews = (): PluginReviewsClient => {
-    if (!services.reviews) throw new ActionError("actions.connection_required", "操作审查服务尚未接通");
+    if (!services.reviews) throw gitPlatformRefusal("actions.connection_required", "git.error.reviews-unconnected");
     return services.reviews;
   };
   /**
@@ -88,7 +87,7 @@ export async function inspectRepository(platform: GitPlatform, query: WorkspaceG
       : await readPullRequestSupport(context, query.workspace_id);
   } catch (error) {
     if (notRepository(error)) return answerNotRepository();
-    return { outcome: "error", message: error instanceof Error ? error.message : "读取 Git 失败" };
+    return { outcome: "error", message: error instanceof Error ? error.message : gitSays("git.error.read-failed") };
   }
 }
 
@@ -105,7 +104,7 @@ export async function prepareIndexReview(platform: GitPlatform, input: { workspa
       await prepared.check(client);
     },
     async execute({ vcs }) {
-      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
       await platform.writableFolder(input.workspace_id);
       await prepared.execute(vcs);
     },
@@ -118,7 +117,7 @@ export async function prepareIndexReview(platform: GitPlatform, input: { workspa
  * resolution writes a file, so its card is a file-changes card of kind `git-index` (listed with the operations by its words).
  */
 export async function prepareOperationReview(platform: GitPlatform, input: { workspace_id: string; revision: string; operation_id: string; operation: GitOperation }, beforeWrite: () => Promise<void>) {
-  if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw new ActionError("actions.input_invalid", "Git 操作标识无效");
+  if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw gitPlatformRefusal("actions.input_invalid", "git.error.operation-id-invalid");
   const { client } = await platform.writableFolder(input.workspace_id);
   const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation);
   await beforeWrite();
@@ -132,7 +131,7 @@ export async function prepareOperationReview(platform: GitPlatform, input: { wor
       await prepared.check(client);
     },
     async execute({ vcs }) {
-      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
       await platform.writableFolder(input.workspace_id);
       const detail = await prepared.execute(vcs);
       try { platform.remember(DETAILS, input.operation_id, detail); } catch { /* the operation happened; only its description is missing */ }
@@ -182,7 +181,7 @@ export async function readIndexResults(platform: GitPlatform, workspaceId: strin
 /** What an uncertain staging review left in the index now: evidence for a person, never proof of who wrote it. */
 export async function reconcileIndex(platform: GitPlatform, reviewId: string) {
   const record = (await platform.reviews().list({ kind: "git-index" })).find(item => item.review_id === reviewId);
-  if (!record || record.document.shape !== "file-changes") throw gitErrors.invalid("这次审查不是本插件的暂存审查");
+  if (!record || record.document.shape !== "file-changes") throw gitRefusal("git.error.not-index-review");
   const client = platform.vcs();
   if (!client) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), { text: "git.error.not-repository" });
   return inspectGitIndex(platform.readContext(client), record.workspace_id, { files: record.document.files });

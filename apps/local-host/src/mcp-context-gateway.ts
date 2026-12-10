@@ -26,23 +26,23 @@ export interface ContextGatewayOwner {
 
 /** The gateway's `context.*`, reached after the existing Home token, Origin and one-time-key gate. No catalog opens during describe or validation. */
 export async function serveRuntimeContext(request: IncomingMessage, response: ServerResponse, rawBody: Record<string, unknown>, owner: ContextGatewayOwner): Promise<void> {
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Runtime 上下文连接已断开"));
+  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "The Runtime context connection was closed"));
   const instance = owner.host.instanceId;
   let cache: ContextCacheUpdate = { kind: "none" };
   const check = () => {
     disconnected.signal.throwIfAborted();
-    if (owner.host.instanceId !== instance || owner.host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "原常驻服务已关闭");
+    if (owner.host.instanceId !== instance || owner.host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "The original resident service has closed");
   };
   try {
     const body = closedRecord(rawBody, ["operation", "home_id", "instance_id", "metadata", "protocol", "tool", "call_id"]);
-    if (body.home_id !== actionGatewayHomeId(owner.home)) throw new ActionError("actions.home_mismatch", "连接的常驻服务属于另一个 Home");
+    if (body.home_id !== actionGatewayHomeId(owner.home)) throw new ActionError("actions.home_mismatch", "The connected resident service belongs to another Home");
     check();
     if (body.operation === "context.describe") {
-      if (Object.keys(body).some(key => !["operation", "home_id"].includes(key))) throw new ActionError("actions.input_invalid", "上下文发现参数无效");
+      if (Object.keys(body).some(key => !["operation", "home_id"].includes(key))) throw new ActionError("actions.input_invalid", "Invalid context discovery arguments");
       sendLocalWebJson(response, 200, { instance_id: instance }); return;
     }
-    if (typeof body.operation !== "string" || !["context.tool", "context.restore", "context.alias"].includes(body.operation) || !isUuid(body.call_id)) throw new ActionError("actions.input_invalid", "上下文操作无效");
-    if (body.instance_id !== instance) throw new ActionError("actions.host_replaced", "常驻服务已重启，请重新解析上下文");
+    if (typeof body.operation !== "string" || !["context.tool", "context.restore", "context.alias"].includes(body.operation) || !isUuid(body.call_id)) throw new ActionError("actions.input_invalid", "Invalid context operation");
+    if (body.instance_id !== instance) throw new ActionError("actions.host_replaced", "The resident service restarted; resolve the context again");
     const host = readContextMetadata(body.metadata, owner.home), protocol = readProtocolContext(body.protocol);
     // Identity is derived before any owner storage is opened, never read from a tool argument.
     runtimeConnectionIdentity(requireMcpRuntimeContextHost({ runtimeContextHost: host }, protocol), protocol);
@@ -72,23 +72,23 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   let linking: Promise<void> | undefined;
   const alias = () => linking ??= link(host, protocol.runtimeSessionId);
   if (body.operation === "context.alias") {
-    if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "面板关联不能携带工具参数");
+    if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "A panel alias cannot carry tool arguments");
     await alias();
     return null;
   }
   const state = new RuntimeProjectConnection(), connection = recordedConnection(state, update);
   const requiredHost = () => requireMcpRuntimeContextHost({ runtimeContextHost: host }, protocol);
   if (body.operation === "context.restore") {
-    if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "恢复连接不能携带工具参数");
+    if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "A connection restore cannot carry tool arguments");
     const effective = requiredHost();
-    const resolution = await withCatalog({ homeDirectory: owner.home }, catalog => catalog.resolveRuntimeContext(effective.runtimeContext, effective.projectSuggestionClues ?? []));
+    const resolution = await withCatalog({ homeDirectory: owner.home }, catalog => catalog.resolveRuntimeContext(effective.runtimeContext));
     if (resolution.status === "bound" && resolution.connection) connection.accept({ projectId: resolution.connection.project_id,
       databasePath: resolution.connection.database_path, webBaseUrl: effective.webBaseUrl ?? homeHostUrl(owner.home) }, effective.runtimeContext);
     return null;
   }
   const tool = closedRecord(body.tool, ["name", "arguments"]);
-  if (typeof tool.name !== "string" || !isRuntimeContextMcpTool(tool.name)) throw new ActionError("actions.input_invalid", "这里只接受现有 Runtime 连接工具");
-  if (!tool.arguments || typeof tool.arguments !== "object" || Array.isArray(tool.arguments)) throw new ActionError("actions.input_invalid", "连接工具参数必须是对象");
+  if (typeof tool.name !== "string" || !isRuntimeContextMcpTool(tool.name)) throw new ActionError("actions.input_invalid", "Only existing Runtime connection tools are accepted here");
+  if (!tool.arguments || typeof tool.arguments !== "object" || Array.isArray(tool.arguments)) throw new ActionError("actions.input_invalid", "Connection tool arguments must be an object");
   const deletion = new ProjectDeletionService(withCatalog, { isPanelAlive: panel => { check(); return owner.deletion.isPanelAlive(panel); },
     releaseProject: async database => { check(); await owner.deletion.releaseProject(database); check(); } });
   const tools = localMcpContextTools({ catalogs: { withCatalog: async (homeDirectory, operation) => {
@@ -110,7 +110,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
     },
   });
   const handler = lookupContextTool(tools, tool.name);
-  if (!handler) throw new ActionError("actions.input_invalid", "连接工具未登记处理器");
+  if (!handler) throw new ActionError("actions.input_invalid", "No handler is registered for this connection tool");
   return handler(tool.arguments as Record<string, unknown>, protocol);
 }
 

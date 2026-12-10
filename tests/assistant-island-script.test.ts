@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
@@ -75,37 +74,6 @@ test("the bottom bar measures no line of its own and gives the bar's height to t
   assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /new ResizeObserver\(\(\) => \{\s*const height = bar\.offsetHeight;\s*if \(height\) document\.body\.style\.setProperty\("--dock-h", height \+ "px"\); else document\.body\.style\.removeProperty\("--dock-h"\);/, "the bar's measured height is --dock-h");
   // BL-102: a bar that is not drawn says so, so the side panel's narrow-window rule does not make room for it.
   assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /bar\.toggleAttribute\("data-dock-hidden", !height\);/, "an undrawn bar is marked for the side panel");
-});
-
-// RAC-2571: the script is cut by job into twelve parts joined in place (W5-10 batch A, T-060), so the main file stays under the
-// giant-unit limit. Each part is one String.raw constant (the main template is raw: a plain template would turn its \n and \d into
-// other characters), and the main file joins each on a line of its own, which keeps the line breaks around it as they were.
-test("RAC-2571: the bottom-bar script is twelve String.raw parts joined in place, and the main file stays under 770 lines", () => {
-  const dir = new URL("../apps/workbench/src/scripts/client/", import.meta.url);
-  const main = readFileSync(new URL("assistant-island.ts", dir), "utf8");
-  assert.ok(main.split("\n").length <= 770, `assistant-island.ts has ${main.split("\n").length} lines`);
-  const parts = {
-    "assistant-choosers.ts": "ASSISTANT_CHOOSERS_PART",
-    "assistant-browser-handback.ts": "ASSISTANT_BROWSER_HANDBACK_PART",
-    "assistant-layout.ts": "ASSISTANT_LAYOUT_PART",
-    "assistant-conversation.ts": "ASSISTANT_CONVERSATION_PART",
-    "assistant-side-kit.ts": "ASSISTANT_SIDE_KIT_PART",
-    "assistant-side-path.ts": "ASSISTANT_SIDE_PATH_PART",
-    "assistant-strip.ts": "ASSISTANT_STRIP_PART",
-    "assistant-head.ts": "ASSISTANT_HEAD_PART",
-    "assistant-notices.ts": "ASSISTANT_NOTICES_PART",
-    "assistant-materials.ts": "ASSISTANT_MATERIALS_PART",
-    "assistant-composer.ts": "ASSISTANT_COMPOSER_PART",
-    "assistant-page-messages.ts": "ASSISTANT_PAGE_MESSAGES_PART",
-    "assistant-permissions.ts": "ASSISTANT_PERMISSIONS_PART",
-  };
-  for (const [file, name] of Object.entries(parts)) {
-    const source = readFileSync(new URL(file, dir), "utf8");
-    assert.deepEqual([...source.matchAll(/^export const (ASSISTANT_[A-Z_]+_PART) = String\.raw`/gm)].map(found => found[1]), [name], `${file} exports ${name} as one String.raw template`);
-    assert.equal(source.match(/^export /gm)?.length, 1, `${file} exports nothing else`);
-    assert.ok(source.split("\n").length < 800, `${file} has ${source.split("\n").length} lines`);
-    assert.equal(main.split("\n").filter(line => line === "${" + name + "}").length, 1, `the main file joins ${name} once, on a line of its own`);
-  }
 });
 
 // S-plugin-connection-card B1: the Assistant's connection card checks the login address with the card's own function, written into
@@ -188,10 +156,7 @@ test("D0007: served Assistant response fixtures compile against the owning publi
 
 test("D0007 D0009: the served usage client reads empty, running and failed responses and never reuses an older round's model or tokens", async () => {
   const { assistantViewFixtures } = await import("./fixtures/assistant-browser-contract.js");
-  const start = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("const usagePane = (") + "const usagePane = (".length;
-  const end = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf(")({ readText, el, progress, api, toast:", start);
-  assert.ok(start > 0 && end > start, "execute the usage factory actually embedded in the served Assistant client");
-  const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = ASSISTANT_ISLAND_FACTORY_SCRIPT.slice(start, end);
+  const { ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
   class Node {
     children: Array<Node | string> = []; hidden = false; dataset: Record<string, string> = {};
     querySelector() { return null; }
@@ -202,13 +167,13 @@ test("D0007 D0009: the served usage client reads empty, running and failed respo
   const create = new Function("globalThis", `return (${ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT});`)({ t: { text: pageText("zh") } });
   for (const [name, view] of Object.entries(assistantViewFixtures)) {
     const box = new Node();
-    const client = create({ readText: pageText("zh"), el: (_tag: string, _class: string, text?: string) => { const node = new Node(); if (text) node.append(text); return node; },
+    const client = create({ el: (_tag: string, _class: string, text?: string) => { const node = new Node(); if (text) node.append(text); return node; },
       progress: () => new Node(), box: () => box, current: () => JSON.parse(JSON.stringify(view)) });
     client.paint(view.work);
     assert.equal(box.hidden, name === "empty");
     assert.doesNotMatch(box.text(), /old-model|777|888/, name);
-    if (name === "running" || name === "latestWithoutUsage") assert.match(box.text(), /进行中/);
-    if (name === "failed") assert.match(box.text(), /暂不可用/);
+    if (name === "running" || name === "latestWithoutUsage") assert.ok(box.text().includes(pageText("zh")("workbench.assistant-side-context.progress")));
+    if (name === "failed") assert.ok(box.text().includes(pageText("zh")("workbench.assistant-side-context.unavailable")));
   }
 });
 
@@ -237,16 +202,13 @@ test("files the side pane takes say why they were not added while a page has the
 // Batch 101-1: Assistant problem action routing and material/group labels must not match Chinese text.
 test("101-1: assistant-island routes problem actions by action_kind and translates material kinds and work groups", () => {
   const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  assert.doesNotMatch(script, /\/模型\/\.test|\/这项工作的上限\/\.test|shown\.action === "打开设置"/, "no Chinese regex or literal action routing");
+  assert.doesNotMatch(script, /\/模型\/\.test|shown\.action === "打开设置"/, "no Chinese regex or literal action routing");
   assert.match(script, /shown\.action_kind === "open_model_settings"/);
-  assert.match(script, /shown\.action_kind === "raise_work_budget"/);
-  assert.match(script, /shown\.action_kind === "open_assistant_settings"/);
   assert.match(script, /problem\.action_kind === "open_model_settings"/);
   assert.match(script, /const problemOf = \(next\) =>/);
   assert.match(script, /workbench\.assistant-island\.material-kind-image/);
   assert.match(script, /workbench\.assistant-island\.group-waiting/);
   assert.equal(pageText("en")("workbench.assistant-island.open-model-settings"), "Open model settings");
-  assert.equal(pageText("en")("workbench.assistant-island.raise-work-budget"), "Raise this work’s cap");
   assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "等你");
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Waiting on you");
 });

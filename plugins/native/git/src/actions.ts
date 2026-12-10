@@ -13,7 +13,7 @@ import { gitSays } from "./review-text.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
 import { gitPlatform, inspectRepository, prepareIndexReview, prepareOperationReview, readIndexResults, readOperations, reconcileIndex } from "./reviewed-actions.js";
 import type { GitOperation, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitSummary } from "./types.js";
-import { listWriters, prepareIntegration, prepareWriter, readIntegration, readIntegrationResults } from "./writers.js";
+import { removedWriters, listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults } from "./writers.js";
 
 /** How a file changed, as Git's status letter names it, in Git's own words (a letter Git adds later reads as an update). */
 const STATUS_KEYS: Readonly<Record<string, string>> = { A: "added", M: "modified", D: "deleted", R: "renamed", C: "copied", T: "type-changed" };
@@ -203,6 +203,8 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (!input || typeof input.workspace_id !== "string" || !input.workspace_id) throw gitRefusal("git.error.request-invalid");
       return listWriters(platform, input.workspace_id);
     }, browsing),
+    bindOwnerPluginAction(context, gitActions.writersRemoved, (input, _beforeWrite, caller) => removedWriters(platform, input.workspace_id, caller)),
+    bindOwnerPluginAction(context, gitActions.writersRemove, (input, beforeWrite, caller) => prepareWriterRemoval(platform, input, beforeWrite, caller), browsing),
     bindOwnerPluginAction(context, gitActions.writersPrepare, async (input, beforeWrite) => {
       if (!input || typeof input.workspace_id !== "string" || typeof input.operation_id !== "string") throw gitRefusal("git.error.request-invalid");
       return prepareWriter(platform, input, beforeWrite);

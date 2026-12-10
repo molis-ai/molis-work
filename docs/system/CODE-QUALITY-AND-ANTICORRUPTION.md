@@ -24,7 +24,7 @@
 | 条目 / 出处 | 现行长期口径或例外 |
 | --- | --- |
 | **`#117` & `A2`（`C-09` 四条封闭例外）** | 取消/撤权/停用后零业务写盘，全仓仅限 `S-35`（跨分区移动被拒回退）、`S-95`（共用 OAuth 刷新写回）、`S-18`（起步被拒回写当次任务板格状态与原因码）、`S-subtask-stop-record`（本人停止的一轮只记「被停止了」状态，用户 2026-12-09 裁定）四条封闭例外；`S-52` 与 `S-account-refresh` 按 `A2` 收紧为严格零写（[口径二十八补充](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。 |
-| **`#90` & `D6`（本机保存不阻断）** | 仅「授予权限」与「验收决定」核精确版本；其余本机并发保存一律成功（可合并则三方合并，不可合并则两版都留 + 一键撤销），等待模型/外部服务后先过 `beforeEffect()` 守 `C-09`（[口径二十八 D6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
+| **`#90` & `D6`（本机保存不阻断）** | 仅「授予权限」（含凭据落在哪条连接上：服务连接的换密钥、OAuth 授权与本机 MCP 接入只在所读连接的 `updated_at` 未变时写入，免得凭据落到已删除、已改指别的站点或已换过密钥的连接上，守 `C-02`/`C-11`）与「验收决定」核精确版本；其余本机并发保存一律成功（可合并则三方合并，不可合并则两版都留 + 一键撤销），等待模型/外部服务后先过 `beforeEffect()` 守 `C-09`（[口径二十八 D6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#38` & `D5`（关联仓库凭据文件）** | 关联项目目录内的真实 `.env`、私钥与 `~/.ssh` 对 AI、工作流、插件与外部 MCP 一律以 `C-03` 拒绝；本人亲手打开照常（[口径二十八 D5](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#122` & `D4`（个人空间未勾选对 AI 例外）** | 个人空间跨空间勾选未开时，助理、工作流与外部 MCP 工具仍可按既有权限读个人空间资产，只拦插件调用方（[口径二十八 D4](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#127` & `D17`（页面插件框区无上限）** | 页面不设插件框区数量上限、只挂可见框区，并移除 `KEPT_PANE_FRAMES` 不回收隐藏插件框（[口径二十八 D17](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
@@ -51,17 +51,21 @@
 | **`L5-09`** | `packages/contracts/src/modules/workspace-artifacts.ts`、`packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.skillIdChars`） | `FILE_PATH_MAX_SEGMENTS = 64`、`FILE_SEGMENT_MAX_LENGTH = 255`、`skillIdChars = 64` | POSIX `NAME_MAX` 与路径深度物理限制 |
 | **`L5-10`** | `packages/contracts/src/modules/projects.ts` | `folderPath maxLength: 4096` | POSIX `PATH_MAX` 内核物理限制 |
 | **`L5-11`** | `apps/local-host/src/plugin-owner-files.ts` | `bufferConstants.MAX_LENGTH` | Node 单块 `Buffer` 物理上限（超出走流式） |
-| **`L5-12`** | `horizontal/scheduler/src/due-registry.ts` | `MAX_TIMER_MS = 2 ** 31 - 1` | JS `setTimeout` 32 位有符号整数防溢出 |
+| **`L5-12`** | `horizontal/scheduler/src/due-registry.ts`、`horizontal/agent-host/src/adapters/prologue-model-idle.ts` | `MAX_TIMER_MS = 2 ** 31 - 1` | JS `setTimeout` 32 位有符号整数防溢出 |
 | **`L5-13`** | `packages/storage/src/sqlite.ts` | `PRAGMA busy_timeout = 5000` | SQLite 并发锁等待窗口 |
 | **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | `mutationKeys <= 4096` 幂等环表 + `O_NOFOLLOW`/令牌长/DNS 64 KiB | 宿主有界环表与安全解析护栏 |
 | **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts` | 64 MiB 磁盘容量 + 90 天滚动清理（无每日条数顶） | 共享观测库磁盘防爆 |
 | **`L5-16`** | `apps/local-host/src/native-plugin-http.ts` 及同步 JSON 路由 | 本地同步缓冲 JSON 请求体 256 KiB | 宿主派发前整包缓冲内存护栏 |
+| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计 8 MiB | 子进程输出整块缓冲在宿主内存里再交回插件；超出即停进程并抛 `vcs.output_too_large`，从不截断。调用方可按次给更大的 `output_limit`；无墙钟，只随调用方取消停止 |
+| **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |
 
 下列常量不属于 `C-*` / `L5-*`，依据是外部预算或主人自有的有界缓冲，照实登记；它们都以结构化错误明确拒绝，从不静默截断：
 
 | 依据 | 精确位置 / 范围 | 常量或硬保护 | 依据说明 |
 | --- | --- | --- | --- |
+| **本人设置：模型流空闲保护（A2#35）** | `packages/contracts/src/modules/model-providers.ts`、`horizontal/agent-host/src/adapters/prologue-run.ts`、`prologue-model-idle.ts` | 个人助理设置 `assistant.model_idle_minutes`，默认 10 分钟 | 无时长预算时，每次模型请求从派出起等待，每个原始流事件（含心跳）重新计时。连续静默到期关闭该请求，结束原因类别为 `model-idle`。显式轮次时限仍由调用方决定。 |
 | **外部预算：模型上下文（平台选定）** | `packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.bodyChars` = `MAX_SKILL_BODY_CHARS`）、`horizontal/agent-host/src/adapters/prologue-node-port.ts` | Skill 正文 20,000 字（UTF-16 单位） | Agent Host 交给 Prologue `config.skill.maxBodyChars` 的单轮整段注入预算；数值由平台选定（Prologue 自身默认 100,000，App 可设），不是 `L5`。保存、导入超出时按字段拒绝 |
+| **外部预算：模型上下文（外部会话归属建议自有）** | `horizontal/sessions/src/suggest.ts`（`OPENING_MAX_MESSAGES`）、`horizontal/sessions/src/suggest-input.ts`（`SUGGEST_INPUT_BUDGET_CHARS`） | 每个目录组代表会话的前 3 条本人消息；单次内联分组和项目资料 160,000 个 UTF-16 单位 | 分组保持完整，超预算的原文作为按需材料。超过运行时单份或整批材料内存上限时，该组返回 `reason_code: material_too_large` |
 | **外部预算：模型上下文（置物架自有）** | `modules/shelf/src/surface/ai.ts` | 组装后的单次输入 180,000 字；材料正文累计 175,000 字 | 单次模型调用的输入容量；超出抛 `shelf.too_large`，请人减少选择或先提取 |
 | **外部预算：模型多模态（置物架自有）** | `modules/shelf/src/surface/ai.ts`（`MAX_IMAGES`） | 单次 50 张图片 | 单次模型请求可附图片数的预算，按主流多模态接口的单请求图片上限选定（平台选值）；超出抛 `shelf.too_large` |
 | **内存缓冲（置物架自有）** | `modules/shelf/src/surface/ai.ts`、`admissions.ts`、`job-steps.ts`、`surface/actions.ts`、`surface/browser/admit.ts` | 单份材料 / 文件夹 32 MB；单次 AI 材料合计 128 MB | 材料整块读入宿主内存再交给提取与模型，缓冲有界；超出抛 `shelf.too_large` |

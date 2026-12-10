@@ -55,7 +55,7 @@ export class ImWrites {
   }
 
   createRoom(memberId: string, value: unknown): { room: ImRoom } {
-    const title = textInput(value, "群名称", 80), id = randomUUID(), now = new Date().toISOString();
+    const title = textInput(value, "群名称"), id = randomUUID(), now = new Date().toISOString();
     this.db.prepare("INSERT INTO im_rooms(id, title, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
       .run(id, title, memberId, now, now);
     this.db.prepare("INSERT INTO im_members(room_id, member_id, joined_at) VALUES (?, ?, ?)").run(id, memberId, now);
@@ -77,7 +77,7 @@ export class ImWrites {
   }
 
   createThread(roomId: string, memberId: string, body: Record<string, unknown>, subjects: readonly ActionSubject[]): ImThreadState {
-    const title = textInput(body.title, "话题标题", 120);
+    const title = textInput(body.title, "话题标题");
     const source = body.source_message_id ? this.reads.message(roomId, textInput(body.source_message_id, "原消息", 100)) : null;
     const firstBody = body.body === undefined && !subjects.length ? null : messageBody(body.body === undefined ? "" : body.body, subjects, "首条消息");
     if (!source && firstBody === null) throw new ImError("im.empty_thread", "写下第一条消息再创建话题");
@@ -105,7 +105,7 @@ export class ImWrites {
     this.reads.thread(roomId, threadId);
     const reply = this.reads.message(roomId, textInput(body.message_id, "回复", 100));
     if (reply.thread_id !== threadId) throw new ImError("im.invalid_reply", "这条回复不属于当前话题");
-    const note = body.body === undefined || body.body === "" ? "" : textInput(body.body, "分享说明", 12_000);
+    const note = body.body === undefined || body.body === "" ? "" : textInput(body.body, "分享说明");
     return this.insertMessage(roomId, null, memberId, note, reply.id, []);
   }
 

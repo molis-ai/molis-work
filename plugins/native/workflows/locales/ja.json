@@ -329,6 +329,19 @@
     "workflows.actions.search-entries.title": "検索対象のワークフローを一覧表示",
     "workflows.actions.search-entries.description": "検索インデックスの作成・更新のためにワークフローを分割して一覧表示します。読み取り専用です。",
     "workflows.actions.subject-read.title": "ワークフローの本文と関連を読み取る",
-    "workflows.actions.subject-read.description": "ワークフローの現在の内容、バージョン、関連情報を読み取り、他の場所から正確に参照できるようにします。"
+    "workflows.actions.subject-read.description": "ワークフローの現在の内容、バージョン、関連情報を読み取り、他の場所から正確に参照できるようにします。",
+    "workflows.usage.step": "ワークフロー「{workflow}」の {step} 番目のステップ",
+    "workflows.usage.station": "ワークフロー「{workflow}」の {station} 番目のステップ",
+    "workflows.usage.handoff": "ワークフロー「{workflow}」の {from} 番目から {to} 番目への引き継ぎ",
+    "workflows.usage.field-from": "{name} ← {source}",
+    "workflows.usage.field-value": "{name} = {value}",
+    "workflows.usage.runs-with-fields": "このアクションを実行します。{fields}",
+    "workflows.usage.runs-without-fields": "このアクションを、項目を渡さずに実行します",
+    "workflows.usage.station-lists": "このステップでコンテンツの一覧に使います",
+    "workflows.usage.station-reads": "このステップでコンテンツの読み込みに使います",
+    "workflows.usage.station-receives": "このステップでコンテンツの受け取りに使います",
+    "workflows.usage.station-creates": "このステップで空のコンテンツの作成に使います",
+    "workflows.usage.handoff-passes": "判断結果が {results} のとき次のステップに引き継ぎます",
+    "workflows.usage.handoff-none": "引き継ぐ結果はまだ選ばれていません"
   }
 }

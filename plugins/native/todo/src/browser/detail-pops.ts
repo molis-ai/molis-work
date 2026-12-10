@@ -85,7 +85,9 @@ export function installPops(page: TodoPage): void {
 
   const paintCalendar = (selected: string) => {
     const today = todayOf(page), first = new Date(month.year, month.month, 1, 12);
-    const offset = (first.getDay() + 6) % 7, days = new Date(month.year, month.month + 1, 0).getDate();
+    // The columns start on the language's first day of the week, as the page drew its heads (1 = Monday … 7 = Sunday; getDay counts Sunday as 0).
+    const firstDay = Number(calendar.dataset.firstDay) || 1;
+    const offset = (first.getDay() - (firstDay % 7) + 7) % 7, days = new Date(month.year, month.month + 1, 0).getDate();
     page.$("[data-calendar-title]").textContent = uiText.text("todo.date.year-month", { y: month.year, m: month.month + 1 });
     const body = calendar.querySelector("tbody")!;
     body.replaceChildren();

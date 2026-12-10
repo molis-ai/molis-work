@@ -106,7 +106,7 @@ test("SRB-06: only the person changes what may be read; the two reads are one re
 test("SRB-06: no input carries a trusted identity, a native id or a path", () => {
   const smuggled = { actor_id: "a", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, native_id: "n", path: "/etc", location_key: "local:default" };
   const inputs: Array<[ActionDefinition, Record<string, unknown>]> = [[sessionsActions.list, { view: "project" }], [sessionsActions.historyRead, { session_key: KEY }], [sessionsActions.scopeRead, {}],
-    [sessionsActions.scopeSet, { sources: [], expected_revision: 0 }], [sessionsActions.projectAiReadSet, { allowed: true, expected_revision: 0 }], [sessionsActions.discoveryRun, {}],
+    [sessionsActions.scopeSet, { sources: [] }], [sessionsActions.projectAiReadSet, { allowed: true, expected_revision: 0 }], [sessionsActions.discoveryRun, {}],
     [sessionsActions.attributionSet, { session_key: KEY, decision: { kind: "clear" }, expected_revision: 0 }], [sessionsActions.attributionSuggest, { session_keys: [KEY] }]];
   // W1-b: none of them is refused any more; each is dropped before the handler, so what the handler gets is exactly the valid input.
   for (const [definition, valid] of inputs) {
@@ -114,8 +114,8 @@ test("SRB-06: no input carries a trusted identity, a native id or a path", () =>
     for (const [name, value] of Object.entries(smuggled)) assert.deepEqual(assertActionInput(definition.action.input_schema, { ...valid, [name]: value }), valid, `${reference(definition)} took ${name}`);
   }
   const source = { entry_id: "codex", allowed: true, directories: { mode: "all" } };
-  assert.deepEqual(assertActionInput(sessionsActions.scopeSet.action.input_schema, { sources: [{ ...source, location_key: "local:default" }], expected_revision: 0 }),
-    { sources: [source], expected_revision: 0 }, "a source carries no location of its own");
+  assert.deepEqual(assertActionInput(sessionsActions.scopeSet.action.input_schema, { sources: [{ ...source, location_key: "local:default" }] }),
+    { sources: [source] }, "a source carries no location of its own");
 });
 
 test("SRB-13: a session key is the fixed form and a read takes nothing else", () => {
@@ -241,7 +241,7 @@ test("SRB-06: a cloud source with no connection chosen has no location, and the 
   const { connect_service_id: _service, ...unnamed } = cloud;
   assert.equal(accepts(schema, { ...scope, sources: [first, unnamed] }), false, "the Host always says, if only with null");
   assert.equal(accepts(schema, { ...scope, sources: [first, { ...cloud, connections: [{ connection_id: "Not An Id", display_name: "x", account_label: null }] }] }), false);
-  assertActionInput(sessionsActions.scopeSet.action.input_schema, { sources: [{ entry_id: "copilot-coding-agent", connection_id: "external-0a1b", allowed: true, directories: { mode: "all" } }], expected_revision: 3 });
+  assertActionInput(sessionsActions.scopeSet.action.input_schema, { sources: [{ entry_id: "copilot-coding-agent", connection_id: "external-0a1b", allowed: true, directories: { mode: "all" } }] });
 });
 
 test("SRB-14: a directory the person linked outranks a tool's binding: the session stays automatic and the other project is only a note", () => {
@@ -335,6 +335,7 @@ test("SRB-13: the refusals are distinct codes of the sessions owner, none of the
     ["version_unreadable", "sessions.version_unreadable", "unavailable"], ["read_failed", "sessions.read_failed", "upstream"], ["source_unsupported", "sessions.source_unsupported", "unavailable"],
     ["project_required", "sessions.project_required", "invalid"], ["project_unavailable", "sessions.project_unavailable", "invalid"],
     ["cursor_invalid", "sessions.cursor_invalid", "invalid"], ["too_many_groups", "sessions.too_many_groups", "too_large"],
+    ["material_too_large", "sessions.material_too_large", "too_large"],
   ]);
   const { details } = sessionsErrors.project_ai_read_off("这个项目的 AI 读取许可关着", { next_step: "open_project_ai_read" });
   assert.deepEqual(details, { next_step: "open_project_ai_read" });

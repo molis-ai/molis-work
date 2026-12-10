@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformSettingsAt } from "@molis-ai/molis-work-app-workbench";
 import { hostCompleteText, installHostUiText, runWithLocale, textModelAvailability, textModelMissing } from "@molis-ai/molis-work-app-local-host";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -46,8 +46,7 @@ test("no text model asks for one; model settings that cannot be read say so with
 test("the reason names the model settings page exactly as the settings navigation shows it", () => {
   // The person looks for this name in 设置; if the page is renamed, the one reason the Host writes must follow.
   // The settings navigation reads its rows from the platform settings registry (44C-1).
-  const sections = readFileSync(new URL("../apps/workbench/src/platform-settings-registry.ts", import.meta.url), "utf8");
-  const labelKey = /\{ id: "models",[^\n]*row: \{ label: "([^"]+)"/u.exec(sections)?.[1];
+  const labelKey = platformSettingsAt("/settings/models")?.section.row?.label;
   assert.ok(labelKey);
   const label = pageText("zh")(labelKey);
   assert.equal(label, "模型设置");

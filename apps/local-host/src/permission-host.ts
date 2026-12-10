@@ -5,7 +5,7 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 import { capability, isDirectHuman, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
+import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { listCatalogWorkspaceRoots } from "@molis-ai/molis-work-module-projects";
@@ -275,6 +275,16 @@ export function onHomePermissionRevoked(home: string, listener: (event: Permissi
   };
 }
 
+/**
+ * What a plugin's long-running platform service (a background execution, an Agent run, an image generation) re-checks its authority on:
+ * every committed revocation in `home` and the end of the plugin's `activation` (stopped, disabled, uninstalled, its Home or project
+ * closing). Event-driven, no timer (C-09); the returned function stops both subscriptions.
+ */
+export function onPluginAuthorityChanged(home: string, activation: PluginInstance | undefined, changed: () => void): () => void {
+  const stopRevocations = onHomePermissionRevoked(home, () => changed()), stopActivation = onPluginActivationRevoked(activation, changed);
+  return () => { stopRevocations(); stopActivation(); };
+}
+
 function homeKey(home: string): string {
   const resolved = resolve(home);
   if (!existsSync(resolved)) return resolved;
@@ -403,9 +413,9 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
     if (!permissions) return false;
     const effect = hostServiceEffect(permission);
     if (effect === undefined) {
-      // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions) still check `record.grants`
-      // (preserving in-place grant narrowing `S-15`) and flow through UPS so disabled/revoked plugins (`C-09`) and explicit denies
-      // are never bypassed.
+      // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions): only what the installation was
+      // installed with (what its Manifest declares; nothing changes it between installs), and then the permission service, so a
+      // disabled or revoked plugin (`C-09`) and the person's switch (an explicit deny) are never bypassed.
       if (!record.grants.includes(permission)) return false;
       const principal = { kind: "plugin", plugin_uuid: record.plugin_id } as const;
       const ask = (scope: PermissionScope) => permissions.check({
@@ -441,6 +451,23 @@ function refusedTo(permissions: UnifiedPermissionService, pluginUuid: string, sp
   const here = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
   if (explicit(here) || (here.verdict === "deny" && here.floorId === "C-09")) return true;
   return space !== null && explicit(ask({ kind: "home" }));
+}
+
+/**
+ * Whether the person turned `permission` off for this plugin: an explicit deny of `service:<permission>` in the space (a partition, or the
+ * Home when `projectId` is null), or in the Home. For a plugin answered while it does not run (a dormant partition member read by passive
+ * sync), whose enablement its membership answers instead (C-09); everything running asks `servicePermission`. A Host without a permission
+ * service answers yes, so nothing passes on its absence.
+ */
+export function serviceSwitchedOff(service: () => UnifiedPermissionService | undefined, pluginUuid: string, projectId: string | null, permission: string): boolean {
+  const permissions = service();
+  if (!permissions) return true;
+  const space = projectId ? spaceOf(projectId) : null, principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
+  const effect = hostServiceEffect(permission);
+  const ask = (scope: PermissionScope) => permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space },
+    capability: capability.service(permission), effect: effect === undefined ? "read" : serviceEffectClass(effect) });
+  const explicit = (decision: ReturnType<UnifiedPermissionService["check"]>) => decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";
+  return explicit(ask(space ? { kind: "partition", partitionId: space } : { kind: "home" })) || (space !== null && explicit(ask({ kind: "home" })));
 }
 
 /** What of an action the question needs: which action, its effect, the space it belongs to, and the permissions it names. */

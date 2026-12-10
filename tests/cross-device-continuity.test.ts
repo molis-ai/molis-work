@@ -126,7 +126,10 @@ test("BLIND-25 Continuity serves artifacts-only projects cleanly and refuses ret
   const directory = await mkdtemp(join(tmpdir(), "molis-continuity-role-"));
   const storage = openServerDatabase(join(directory, "server"));
   const identity = new Identity(storage.db), events = new ServerEvents(storage.db);
-  const owner = identity.createMember("Owner");
+  const longName = "名".repeat(41);
+  const owner = identity.createMember(longName);
+  assert.equal(owner.display_name, longName);
+  assert.throws(() => identity.createMember("   "), { code: "im.invalid_input" });
   const bootstrap = identity.code("bootstrap", owner.id).code;
   const session = identity.connect({ code: bootstrap, display_name: "Owner", device_label: "test" }, { headers: {} } as never, { setHeader() {} } as never, false);
   const invoked: string[] = [];

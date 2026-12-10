@@ -21,7 +21,7 @@ installHostUiText();
 import { judgmentQuestions, judgmentState, planContextualLayout, readContextualJudgment } from "@molis-ai/molis-work-kernel/contextual";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, assistantAuthority, ensureSystemAgentService, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, assistantRoundActions, ensureSystemAgentService, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UNTRUSTED_MATERIALS_NOTICE, defineInstructionPrompt, fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { COGNIA_ACTION_PERMISSIONS, cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
@@ -125,7 +125,7 @@ test("S-13 memory, page context and Feed, Jelly and Cognia materials reach the m
   t.after(() => local.close());
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)), memory: (task: string) => service.memory.memoryForRound(work, task) }),
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)), memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async id => id, timeZone: "Asia/Shanghai", memory: () => memory, learnFromRound: () => undefined }, LOCAL_PERSON_ACTOR_ID);
 
   // The person keeps a memory whose text is an attack; the page, the object and the materials carry attacks as well.

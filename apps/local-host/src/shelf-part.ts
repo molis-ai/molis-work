@@ -2,7 +2,7 @@ import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-
 import type { PluginAppContribution, PluginDefinition, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import {
-  assertContributionMatchesManifest, assertPluginActionCurrent, createActivationContext, currentPluginInvocation, offeredManifest, outsidePluginAction,
+  assertContributionMatchesManifest, assertPluginActionCurrent, createActivationContext, currentPluginInvocation, offeredManifest, onPluginActivationRevoked, outsidePluginAction, pluginActivationOpen,
   pluginActionProvider, pluginLocaleReader, pluginManifestDigest, PluginRouteRouter, resolveActionProviderId, StoppedServiceCalls,
   type PluginActiveInstance, type PluginHostLifecycle, type PluginServicePermits,
 } from "@molis-ai/molis-work-plugin-runtime";
@@ -79,12 +79,14 @@ export class ShelfPart {
       grants: Object.freeze(manifest.permissions.map(item => item.permission)) as string[], execution: "host" as const,
       state: "running" as const, recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true });
     const own = (pluginId: string) => pluginId === manifest.plugin_uuid;
+    // What it holds is the permission service's answer (`servicePermits`), the same its services read; a Host given none, what it declares.
+    const holds = (permission: string) => this.options.servicePermits ? this.options.servicePermits(this.record, permission) : this.record.grants.includes(permission);
     this.lifecycle = {
       manifest: pluginId => own(pluginId) ? manifest : undefined,
       contract: () => undefined,
       generation: pluginId => own(pluginId) && this.live() ? 1 : undefined,
       installation: pluginId => own(pluginId) && this.live()
-        ? { install_id: this.record.install_id, installation_generation: this.record.installation_generation, manifest_digest: this.record.manifest_digest, running: true, grants: this.record.grants }
+        ? { install_id: this.record.install_id, installation_generation: this.record.installation_generation, manifest_digest: this.record.manifest_digest, running: true, holds }
         : undefined,
       enabledPluginIds: () => this.active() ? [manifest.plugin_uuid] : [],
       activeInstance: pluginId => own(pluginId) && this.live() ? this.run?.instance : undefined,
@@ -213,7 +215,17 @@ export class ShelfPart {
       releases.push(this.options.registry.registerProvider(pluginActionProvider(offeredManifest(manifest, contribution), contribution, context, context.provider_id, undefined, {
         record: () => this.installation(record.install_id), live: () => active && this.live(), checkGrant: authorize, ownerActorId: actorId })));
       const source = Object.freeze({ manifest, activation: context });
-      const instance: PluginActiveInstance = { install_id: record.install_id, active: () => active && this.live(), contribution, source: () => active ? source : undefined };
+      const instanceActive = () => active && this.live();
+      // Stopping the Shelf (its own stop, its Home closing) ends this activation first: a watcher hears it then, with no timer.
+      const watch = (stopped: () => void) => {
+        let open = true;
+        const end = onPluginActivationRevoked(context, () => {
+          if (!open || instanceActive() && pluginActivationOpen(context)) return;
+          open = false; end(); stopped();
+        });
+        return () => { if (open) { open = false; end(); } };
+      };
+      const instance: PluginActiveInstance = { install_id: record.install_id, active: instanceActive, watch, contribution, source: () => active ? source : undefined };
       return { context, contribution, instance, release };
     } catch (error) {
       try { release(); } catch (cleanup) { throw new AggregateError([error, cleanup], "置物架启动与服务释放失败"); }

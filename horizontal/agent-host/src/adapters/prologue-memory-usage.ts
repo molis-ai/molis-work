@@ -8,7 +8,7 @@ export class PrologueMemoryUsage {
 
   async record(record: RunRecord, owner: AgentSessionView["owner"]): Promise<void> {
     const fact = record.state.memory_recalled, context = record.memory_context;
-    if (!fact?.contexts || !context || !this.sink || !fact.contexts.some(item => item.status !== "prepared" && item.references.length)) return;
+    if (!fact || !context || !this.sink || !fact.contexts.some(item => item.status !== "prepared" && item.references.length)) return;
     const receipt: AgentMemoryUseReceipt = { run: record.view.ref, owner, started_at: record.view.started_at,
       consumer: context.consumer, ...(context.usage ? { usage: context.usage } : {}), contexts: fact.contexts };
     const copy = structuredClone(receipt), previous = this.#pending.get(copy.run.run_id);

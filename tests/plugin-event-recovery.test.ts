@@ -15,7 +15,7 @@ function confirmation(view: PluginEventRecoveryView, decision: "skip" | "retry" 
   const cursor = view.cursor;
   return { subscriber_plugin_id: cursor.subscriber_plugin_id, source_plugin_id: cursor.source_plugin_id,
     event_type_id: cursor.event_type_id, type_version: cursor.type_version, event_id: view.event!.event_id,
-    expected_revision: cursor.revision, expected_install_id: cursor.subscriber_install_id,
+    expected_install_id: cursor.subscriber_install_id,
     expected_generation: cursor.subscriber_generation, expected_manifest_digest: view.subscriber_manifest_digest!, decision,
     reason: decision === "skip" ? "已核对原业务结果，结束这次通知" : "已核对现场，明确接受重试可能产生重复结果" };
 }

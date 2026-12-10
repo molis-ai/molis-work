@@ -1,6 +1,7 @@
 import { inputSchemaFor } from "./action-input.js";
 import { ACTION_REFERENCE_SCHEMA } from "./action-offers.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
+import { protocolSchemaFits } from "./schema-fit.js";
 import type { ActionDefinition, ExactActionReference } from "./actions.js";
 
 /**
@@ -40,7 +41,7 @@ export const WORK_ITEM_NEXT_OUTPUT_SCHEMA = { type: "object", properties: { item
   properties: { subject: ACTION_SUBJECT_SCHEMA, next: { anyOf: [{ type: "null" }, WORK_ITEM_NEXT_STEP_SCHEMA] } }, required: ["subject", "next"] } } },
   required: ["items"] } as const;
 
-/** The three parts a declaration may name, with the schemas each has to carry exactly. */
+/** The three parts a declaration may name, with the schemas each has to keep (`protocolSchemaFits`). */
 export const WORK_ITEM_PARTS = {
   create: { operation: "command", input_schema: WORK_ITEM_CREATE_INPUT_SCHEMA, output_schema: WORK_ITEM_CREATE_OUTPUT_SCHEMA },
   related: { operation: "query", input_schema: WORK_ITEM_RELATED_INPUT_SCHEMA, output_schema: WORK_ITEM_RELATED_OUTPUT_SCHEMA },
@@ -77,17 +78,14 @@ export function parseItemPartReference(value: unknown): { capability_id: string 
   return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(value) ? { capability_id: value } : null;
 }
 
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
-  : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value;
-const same = (left: unknown, right: unknown) => JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
-
 /**
- * An action is a part of an item source when its operation and schemas are exactly the platform's for that part, for this kind: the
- * one check the SDK runs on a Manifest and the mainline service runs on the directory, so every source is called alike.
+ * An action is a part of an item source when its operation is the platform's for that part and its schemas keep that part's shape
+ * (`protocolSchemaFits`: read for meaning, so key order and added descriptions do not matter), for this kind: the one check the SDK runs
+ * on a Manifest and the mainline service runs on the directory, so every source is called alike.
  */
 export function isItemPartAction(action: { readonly operation?: unknown; readonly action?: { readonly subject_kinds?: readonly string[]; readonly input_schema?: unknown; readonly output_schema?: unknown } },
   part: WorkItemPart, kind: string): boolean {
   const shape = WORK_ITEM_PARTS[part], metadata = action.action;
   return action.operation === shape.operation && !!metadata && Array.isArray(metadata.subject_kinds) && metadata.subject_kinds.includes(kind)
-    && same(metadata.input_schema, shape.input_schema) && same(metadata.output_schema, shape.output_schema);
+    && protocolSchemaFits(metadata.input_schema, shape.input_schema, true) && protocolSchemaFits(metadata.output_schema, shape.output_schema, false);
 }

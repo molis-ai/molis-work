@@ -79,7 +79,7 @@ export { resolveConfiguredHome } from "./product-home.js";
 export { createMcpResidentStarter, type EnsureMcpResidentHost } from "./mcp-resident-start.js";
 export { finishMcpWebStartup, reportMcpWebStartupFailure, watchMcpWebStartup } from "./mcp-web-startup.js";
 export { createMolisWorkRuntimePayload, type MolisWorkRuntimePayloadOptions } from "./installer/runtime-payload.js";
-export { connectorApplicationReferences, releaseApplication, releaseMacOS, releaseProfile, releaseRuntime } from "./release-profile.js";
+export { connectorApplicationReferences, defaultProjectPluginUuids, releaseApplication, releaseMacOS, releaseProfile, releaseRuntime } from "./release-profile.js";
 export { configureLocalAccount } from "./active-release-profile.js";
 export { createMolisWorkNpmPackageDirectory } from "./installer/npm-package.js";
 
@@ -164,6 +164,7 @@ export { bundledPackagesDirectory } from "./bundled-packages.js";
 export { installedPluginViews } from "./plugin-installed-view.js";
 export { runLocalPluginInstall, type LocalPluginInstallInput } from "./plugin-install-client.js";
 export { pluginInstallProvider } from "./plugin-trust-actions.js";
+export { SkillImportDirectories } from "./skill-import-directory.js";
 export { SkillImportService, localSkillScan, suggestedAppliesTo, type SkillImportPorts } from "./skill-import.js";
 export { SkillAuthoringService, type SkillAuthoringPorts } from "./skill-authoring.js";
 export { readKeptPackage } from "./plugin-package.js";
@@ -352,7 +353,7 @@ export { assistantCardHtml } from "./assistant/assistant-card-view.js";
 export { assistantStepRow, drawAssistantReply } from "./assistant/assistant-view-html.js";
 export { assistantOutcomeSteps } from "./assistant/assistant-outcome.js";
 export { deliveryNote, deliveryNoteHtml, deliverySteps, isOpenable, type DeliveryNote } from "./assistant/assistant-delivery.js";
-export { assistantAuthority, assistantRoundActions } from "./assistant/assistant-round-actions.js";
+export { assistantRoundActions } from "./assistant/assistant-round-actions.js";
 // Test fixtures exercising the real attachment owner without an HTTP server.
 export { assistantAttachments, assistantAttachmentImage } from "./assistant/assistant-attachments.js";
 export { attachConversationFile, readConversationAttachment, holdsConversationAttachment, forgetProjectAttachments, forgetInstallationAttachments } from "./material-attachments.js";
@@ -471,7 +472,7 @@ export { createWebCatalogAccess } from "./web-catalog-access.js";
 export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
 
 
-export {connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
+export {cliAccountUncertain,connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 
 export { WebSessions, webPageToken, withWebSessionRequest } from "./web-sessions.js";
 export { handlePageLocales } from "./web-ui-locales.js";

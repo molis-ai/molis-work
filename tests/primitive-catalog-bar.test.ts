@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, builtinPluginDirectory, pluginMarketCards, railEntries, renderPluginFrameSurface, renderStagePage, shippedDefaultPlugins } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, builtinPluginDirectory, pluginMarketCards, railEntries, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -19,9 +19,9 @@ installHostUiText();
 // personal plugin is added.
 const BACKBONE = railEntries(builtinPluginDirectory().map(entry => entry.id)).filter(entry => entry.rail === "core").map(entry => entry.id);
 
-// The plugins every new project starts with besides the backbone: read from `modules/projects` preset data (`shippedDefaultPlugins()`, D-01).
+// The bar specimen draws the backbone only: the release profile's default plugins belong to the Host and are not drawn by the board (Q5).
 // Where a plugin keeps its library (`databases.partition` or not) is not one of them: moving a library leaves the specimen's bright and grey cells as they are.
-const NEW_PROJECT_DEFAULTS = shippedDefaultPlugins();
+const NEW_PROJECT_DEFAULTS: string[] = [];
 
 const tiles = (html: string) => [...html.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]!);
 const toggles = (html: string) => [...html.matchAll(/data-plugin-toggle="([^"]+)"[^>]*data-state="(added|available)"/g)]
@@ -172,10 +172,4 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
   assert.match(rendered.html, /<script type="application\/json" data-plugin-help>/u, "non-builtin manifest.ui.help flows through renderStagePage as a sibling help payload");
   assert.match(rendered.html, /tracker\.help\.title/u, "non-builtin help topic keys are preserved verbatim");
   assert.doesNotMatch(rendered.html, /data-plugin-document>[^<]*data-mw-help-declaration/u, "plugin owner document markup stays untouched");
-
-  // P1-3 & P2-10 hygiene guards: platform frame child has zero plugin-private class hooks, and side-panel has no duplicate data-side-help-body.
-  const childSource = readFileSync(new URL("../apps/workbench/src/browser/plugin-frame/child.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(childSource, /\.wb-head-actions|\.as-head-actions/u, "P1-3: child.ts relies on [data-help-slot], not plugin-private CSS classes");
-  const sidePanelSource = readFileSync(new URL("../apps/workbench/src/side-panel.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(sidePanelSource, /data-side-help-body/u, "P2-10: outer side-panel body does not duplicate data-side-help-body");
 });

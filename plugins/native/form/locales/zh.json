@@ -218,6 +218,16 @@
     "form.permission.form-submit.reason": "向当前项目的问卷提交答卷或导入答卷文件",
     "form.permission.form-write.reason": "新建、编辑、删除问卷，以及开始或停止收集答卷",
     "form.permission.model-invoke.reason": "在你明确触发 AI 生成题目时调用已配置的文字模型",
-    "form.permission.storage-private.reason": "在这台电脑上保存当前项目的问卷与答卷"
+    "form.permission.storage-private.reason": "在这台电脑上保存当前项目的问卷与答卷",
+    "form.fillpage.untitled": "（未命名题目）",
+    "form.fillpage.required": "（必填）",
+    "form.fillpage.missing": "还有必填题没填：",
+    "form.fillpage.file": " · 答卷 · ",
+    "form.fillpage.go": "生成答卷文件",
+    "form.fillpage.hint": "填完后会保存一个答卷文件（.json）。把它发回给发起人即可；这个页面不会上传任何内容。",
+    "form.fillpage.ok-title": "答卷文件已保存",
+    "form.fillpage.ok-text": "请把刚下载的文件发回给发起人。需要改的话，可以重新填写再生成一份；发起人导入时同一份只算一次。",
+    "form.fillpage.again": "重新填写",
+    "form.fillpage.foot": "Molis Work 问卷 · 在你的浏览器里填写，不需要账号"
   }
 }

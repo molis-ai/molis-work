@@ -19,11 +19,11 @@ const PROTOCOL_KNOBS: ReadonlyMap<string, readonly string[]> = new Map(listBuilt
 /** The one tool the model is given on the `tool` route. Model-visible text, English (batch 127). */
 const SUBMIT_ANSWER = { name: "submit_answer", description: "Submit your final answer. Call this tool exactly once; its arguments are the answer." } as const;
 
-export function structuredRoute(protocol: string, request: PrologueStructuredRequest): StructuredRoute {
+export function structuredRoute(protocol: string, request: PrologueStructuredRequest, options: { readonly tool?: boolean } = {}): StructuredRoute {
   const knobs = PROTOCOL_KNOBS.get(protocol) ?? [];
   const { schema } = request, name = request.name ?? "answer";
   if (knobs.includes("structuredOutput")) return { kind: "native", schema, params: { structured: { mode: "native", schema, name } } };
-  if (knobs.includes("toolChoice")) {
+  if (options.tool !== false && knobs.includes("toolChoice")) {
     const isObject = schema.type === "object";
     const parameters: JsonSchema = isObject ? schema : { type: "object", properties: { answer: schema }, required: ["answer"] };
     return { kind: "tool", schema, params: { toolChoice: "required" }, tools: [{ ...SUBMIT_ANSWER, parameters }],

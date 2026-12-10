@@ -542,9 +542,6 @@ importers:
       '@molis-ai/molis-work-module-artifacts':
         specifier: workspace:*
         version: link:../../modules/artifacts
-      '@molis-ai/molis-work-module-projects':
-        specifier: workspace:*
-        version: link:../../modules/projects
       '@molis-ai/molis-work-module-shelf':
         specifier: workspace:*
         version: link:../../modules/shelf

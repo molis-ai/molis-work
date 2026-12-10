@@ -167,6 +167,19 @@ async function walk(root: string, segments: readonly string[], create: boolean):
   return { target, entry };
 }
 
+/** Git's --force skips its populated-submodule check. Keep it for reviewed discards without opening the nested repository. */
+export async function assertNoPopulatedSubmodules(root: string, gitdir: string, staged: string): Promise<void> {
+  const refused = () => vcsErrors.directory_denied("worktrees containing submodules cannot be moved or removed");
+  if ((await walk(gitdir, ["modules"], false)).entry) throw refused();
+  for (const row of staged.split("\0")) {
+    // Git's index format: mode 160000 is a gitlink; the path follows the first tab.
+    if (!row.startsWith("160000 ")) continue;
+    const name = row.slice(row.indexOf("\t") + 1);
+    if (!validRepoPath(name) || name.includes("\uFFFD")) throw refused();
+    if ((await walk(root, [...name.split("/"), ".git"], false)).entry) throw refused();
+  }
+}
+
 /** A text file of a derived directory or a run's frozen place (`readFile`): a regular file, at most 1 MiB, UTF-8 without NUL. */
 export async function readPlaceFile(root: string, file: string): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
   if (!validRepoPath(file)) throw vcsErrors.path_invalid("路径要在仓库里，不能是绝对路径、带 .. 或 .git");

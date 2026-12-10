@@ -70,5 +70,5 @@ function invalid(): never {
 export function assertAttentionEntryShape(entry: AttentionEntryRecord): void {
   if (!isAttentionId(entry.owner_plugin_uuid)) throw attentionErrors.invalid_reference("Attention 对象必须有明确的主人");
   const checked = checkAttentionEntry(entry, selfDeclared(entry));
-  if ("problem" in checked) throw attentionErrors.invalid_reference(`Inbox Entry ${checked.problem}`);
+  if ("problem" in checked) throw attentionErrors.invalid_reference(`条目不合格：${checked.problem}`, undefined, { key: "common.error.invalid" });
 }

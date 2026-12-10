@@ -6,6 +6,10 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-goals-cited-object-names | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
+| BL-goals-concern-cite-picker | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
+| BL-remove-standalone-worktree | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
+| BL-skill-import-project-directory | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
 | BL-566 | 已落实并删除 | [#2950 的消费类型授权裁定](https://github.com/molis-ai/molis-work/pull/2950) 已落实到固定版本正文与安装确认。[授权与拒绝验证](../specs/plugin-recent-and-artifact-read/validation.md) |
 | BL-home-recent-coverage | 已落实并删除 | [#2950 的最近来源裁定](https://github.com/molis-ai/molis-work/pull/2950) 已落实到 Manifest 声明、首页聚合、简报与点击重读。[范围与验证](../specs/plugin-recent-and-artifact-read/validation.md) |
 | BL-rollback-acceptance | 随升级与回滚引擎删除关闭并删除 | 2026-12-06，第 113 批 113-8：「回到上一版」（`home rollback`、设置 › 更新的回退、说明卡的回退按钮）随休眠期 Home 升级、连续性与回滚引擎整体删除（零迁移，决定 70），没有可验收的对象。 |

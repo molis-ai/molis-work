@@ -10,6 +10,7 @@ import { probeMcpResident, probeMcpResidentReport } from "./mcp-resident-health.
 import { resolveConfiguredHome } from "./product-home.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { RESIDENT_HOST_URL_ENV, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
+import { cliText } from "@molis-ai/molis-work-app-cli";
 import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
 
 const ALLOWED_FIELDS = ["operation", "home_id", "destination"];
@@ -129,7 +130,7 @@ export async function requestResidentHomeSnapshot(options: {
     homeId,
     path: ACTION_GATEWAY_PATH,
     body: { operation: "home.snapshot", home_id: homeId, destination: path.resolve(options.destination) },
-    retryHint: "请先确认目标快照目录是否已经生成，再决定是否换新目录重试",
+    uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.home-snapshot-interrupted" : "workbench.cli.home-snapshot-incomplete"),
     signal: options.signal,
   });
   if (!answer) {

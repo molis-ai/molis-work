@@ -1,6 +1,6 @@
 import { constants as bufferLimits } from "node:buffer";
 import { collectRun, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
-import { withInferenceImages } from "./prologue-inference-materials.js";
+import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
@@ -13,8 +13,12 @@ import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type Pr
  * cut off by the clock (decision 70); cancellation and revocation still apply (C-09).
  */
 interface InferenceWait { readonly signal: AbortSignal; readonly closeSignal: AbortSignal; readonly timeoutMs: number; answered(): void; current(): AbortSignal }
-/** The longest delay a 32-bit JS timer holds; passed to Prologue when no wall-clock deadline is set. */
-const TIMER_MAX_MS = 2_147_483_647;
+/**
+ * The longest delay a 32-bit JS timer holds (`L5-12`); passed to Prologue when no wall-clock deadline is set (Decision 88 D8): a model
+ * call then waits until it is cancelled, revoked or its runtime shuts down. A finite whole number, so it survives being written down
+ * with a run where `Infinity` would not.
+ */
+export const TIMER_MAX_MS = 2_147_483_647;
 // Allow long single-token vocabulary entries and fragmentary deltas. Lifecycle and usage events also occur for a one-token reply.
 const TEXT_UNITS_PER_TOKEN = 128;
 const RUN_CONTROL_EVENTS = 16;
@@ -90,15 +94,21 @@ export function createPrologueInference(runtime: Runtime,
     if (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1) {
       throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
     }
-    const route = input.structured && structuredRoute(input.protocol, input.structured);
+    // A run that reads on-demand materials already gives the model the reader tool, so its answer is asked for natively or checked locally.
+    const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !input.text_materials?.length });
     return withInferenceImages(runtime, input.images, check, async attachments => {
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
         wait.signal.throwIfAborted();
-        const run = await session.startRun({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user", text: input.prompt }], timeoutMs: wait.timeoutMs,
+        const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
+          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
           params: { maxOutputTokens: input.max_output_tokens, ...route?.params }, ...(route?.kind === "tool" ? { tools: route.tools } : {}),
-          ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) });
+          ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
+        const reader = input.text_materials?.length ? inferenceMaterialReader(input.text_materials, check, wait.timeoutMs) : undefined;
+        const run = reader ? (await runtime.startAgentRun({
+          session, start, tools: [reader], grants: { toolNames: [reader.registration.name], paths: [] },
+          agent: { mode: "read-only", toolNames: [reader.registration.name], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
+        })).run : await session.startRun(start);
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
         const maxTextChars = Math.min(bufferLimits.MAX_STRING_LENGTH, input.max_output_tokens * TEXT_UNITS_PER_TOKEN);
@@ -110,6 +120,9 @@ export function createPrologueInference(runtime: Runtime,
             if (event.type === "text-delta") {
               streamedText += event.text;
               wait.answered();
+            } else if (reader && event.type === "tool-result") {
+              // The next model turn owns the answer; any prose introducing a material read was an intermediate turn.
+              streamedText = "";
             } else if (event.type === "model-reported") {
               streamedModels.add(event.model);
             } else if (event.type === "usage-recorded") {
@@ -126,6 +139,7 @@ export function createPrologueInference(runtime: Runtime,
           }
           throw error;
         }
+        if (reader && !result.truncated) result = { ...result, text: streamedText };
         wait.answered();
         // Text past what the requested tokens or one string can hold does not end the run: it is stopped here, and what came is kept.
         if (result.truncated) await run.cancel();

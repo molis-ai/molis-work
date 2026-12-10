@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+// R2: a team room's search pages like a room on this machine (ImSearchPage); no fixed count leaves matches out.
+test("cloud-im search reads page after page by cursor, the caller choosing the size, and says when there is no more", async (t) => {
+  const originalLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_LOCAL = "1";
+  t.after(() => {
+    if (originalLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
+    else process.env.MOLIS_WORK_SYNC_LOCAL = originalLocal;
+  });
+  const runtime = await serveHomeRuntime(t, {}, { cloudImLease: {
+    userId: "author", authOrigin: "https://auth.invalid", applicationId: "work",
+    signal: new AbortController().signal,
+    assertCurrent() {},
+    async accessToken() { return "fixture-account"; },
+  } });
+  const project = await runtime.project("Shared");
+  const base = "/projects/" + project.project_id + "/api/cloud-im";
+  const room = { id: "room", projectId: "remote", tenantId: "team", title: "Shared", lastSequence: 0 };
+  // 250 matching messages on the service, sequences 1..250; the service pages them newest first.
+  const all = Array.from({ length: 250 }, (_, index) => ({ sequence: index + 1, id: `m-${index + 1}`, roomId: "room", threadId: null,
+    authorUserId: "author", authorDisplayName: "Author", body: `match ${index + 1}`, quoteId: null, sharedMessageId: null, subjects: [], clientId: `c-${index + 1}`, createdAt: 1_800_000_000 }));
+  const asked: URLSearchParams[] = [];
+  const originalFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+    if (typeof input !== "string" || !input.startsWith("http://127.0.0.1:8788/")) return originalFetch(input, init);
+    const url = new URL(input);
+    switch (url.pathname) {
+      case "/v1/im/shares": return Response.json({ projectId: "remote" });
+      case "/v1/im/rooms/ensure": return Response.json(room);
+      case "/v1/im/rooms/room/bootstrap": return Response.json({ room, threads: [], messages: [], reads: [] });
+      case "/v1/im/rooms/room/changes": return Response.json({ messages: [], threads: [], afterSequence: room.lastSequence, lastSequence: room.lastSequence });
+      case "/v1/im/rooms/room/search": {
+        asked.push(url.searchParams);
+        const before = Number(url.searchParams.get("beforeSequence") ?? Number.MAX_SAFE_INTEGER), size = Number(url.searchParams.get("limit"));
+        const rows = all.filter(row => row.sequence < before).sort((a, b) => b.sequence - a.sequence).slice(0, size + 1);
+        const more = rows.length > size, page = rows.slice(0, size);
+        return Response.json({ messages: page, nextBeforeSequence: more ? page.at(-1)!.sequence : null });
+      }
+      default: throw new Error("Unexpected Worker path " + url.pathname);
+    }
+  });
+  assert.equal((await runtime.request(base + "/publish", { method: "POST", body: { tenantId: "team" } })).status, 200);
+
+  const seen: string[] = [];
+  let cursor: string | null = null, pages = 0;
+  do {
+    const response = await runtime.request(base + "/rooms/room/search?q=match&page_size=80" + (cursor ? "&cursor=" + cursor : ""));
+    assert.equal(response.status, 200);
+    const page = await response.json() as ImSearchPage;
+    seen.push(...page.items.map(item => item.id));
+    cursor = page.next_cursor;
+    pages += 1;
+  } while (cursor);
+  assert.deepEqual(seen, all.map(row => row.id).reverse(), "every match, newest first, none left out");
+  assert.ok(pages > 1);
+  assert.ok(asked.every(params => params.get("limit") === "80"), "the caller's page size goes to the service");
+  assert.equal(asked[0]!.has("beforeSequence"), false);
+
+  // Looks like a cursor but is not one: a cursor that is not a positive whole number is refused before the service is asked.
+  const before = asked.length;
+  for (const bad of ["0", "-3", "1.5", "abc"])
+    assert.equal((await runtime.request(base + "/rooms/room/search?q=match&cursor=" + bad)).status, 400, bad);
+  assert.equal(asked.length, before);
+});

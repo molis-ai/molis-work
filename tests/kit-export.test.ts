@@ -40,7 +40,8 @@ test("CPK-06: prompt edits go out to a file and back row by row; a file on anoth
   assert.equal(stale.rows[0]!.status, "base_mismatch");
   assert.notEqual(stale.rows[0]!.title, "文件里的标题", "the register's title, not the file's");
   await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: stale.preview_id, row_ids: [stale.rows[0]!.row_id] }), rejects("agent_definitions.overrides_row_not_applicable"));
-  const fresh = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(stale.rows[0]!.default_version!, "改过的正文") });
+  const body = "改过的正文\n" + "📗".repeat(20_001) + "末尾";
+  const fresh = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(stale.rows[0]!.default_version!, body) });
   assert.equal(fresh.rows[0]!.status, "applicable");
   assert.ok(fresh.rows[0]!.diff.rows.length > 0);
   // No clock on a preview: the person's newer preview takes the place of the earlier one, so only one is held each.
@@ -48,7 +49,7 @@ test("CPK-06: prompt edits go out to a file and back row by row; a file on anoth
   const done = await h.invoke<{ applied: Array<{ key: string; revision: number }> }>(promptOverrideActions.confirm, { preview_id: fresh.preview_id, row_ids: [fresh.rows[0]!.row_id] });
   assert.deepEqual(done.applied.map(row => row.key), [`${prompt.ref.owner_id}/${prompt.ref.prompt_id}`]);
   const out = await h.invoke<PromptOverridesFile>(promptOverrideActions.export, {});
-  assert.deepEqual(out.overrides.map(row => [row.owner_id, row.prompt_id, row.body]), [[prompt.ref.owner_id, prompt.ref.prompt_id, "改过的正文"]]);
+  assert.deepEqual(out.overrides.map(row => [row.owner_id, row.prompt_id, row.body]), [[prompt.ref.owner_id, prompt.ref.prompt_id, body]]);
   const again = await h.invoke<Preview>(promptOverrideActions.preview, { file: out });
   assert.equal(again.rows[0]!.status, "same");
 });

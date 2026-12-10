@@ -472,7 +472,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         const installationEntry=request.method==='GET'&&!!accountEntry&&account.protocol.entry(url);
         const protocolToken=installationProtocol&&request.headers['x-molis-work-page-session']!==undefined?rootToken:token;
         (installationEntry||installationProtocol?loginSessions:sessions).bind(request,installationEntry?rootToken:protocolToken,response);
-        const accountPath=installationProtocol||url.pathname.startsWith('/api/personal/')||['/account','/welcome'].includes(url.pathname)||(callback&&!unifiedCallback);
+        const accountPath=installationProtocol||url.pathname.startsWith('/api/personal/')||url.pathname==='/account'||(callback&&!unifiedCallback);
         const address=server.address();
         const origin=loopbackOrigin(address&&typeof address==='object'?address.port:DEFAULT_HOST_PORT);
         if(accountEntry?.asset(request,response,url))return;

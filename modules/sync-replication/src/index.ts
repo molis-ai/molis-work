@@ -82,6 +82,14 @@ function inspectWire(replica:SyncReplicaAdapter & Partial<Pick<SqliteReplica,'in
   wire:SyncEvent,retry:boolean,codec?:SyncContentCodec){
   try{return replica.inspectReceive?.(wire,{retry});}
   catch(error){
+    // The JSON codec can wrap the owner's entire value. A replica that validates its business envelope cannot
+    // inspect that wire representation. Check the key before fetching, then inspect and commit the decoded value
+    // through normal receive. Returning "decode" also prevents the attachment-receipt shortcut in this case.
+    if (codec && replica.authorizeKey && wire.value && typeof wire.value === 'object' && 'sync_content' in wire.value
+      && wire.value.sync_content === 1 && error && typeof error === 'object' && 'code' in error && error.code === 'actions.input_invalid') {
+      replica.authorizeKey(wire.key);
+      return 'decode';
+    }
     // After a lost POST receipt the owner compares its frozen value with the event.
     // A codec can change that representation. The decoded receive repeats the exact comparison.
     if(codec && error && typeof error==='object' && 'code' in error

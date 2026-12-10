@@ -215,7 +215,7 @@ Prologue 一刀另外要做到：
 | --- | --- |
 | M1 `publicWork` 改回 `...rest` | VIEW-01 |
 | M2 `shown` 改回 `...rest` | VIEW-01 |
-| M3 视图漏掉 `budget_tokens` | VIEW-01 |
+| M3 工作视图字段遗漏（原用例的额度字段已于 2026-12-10 撤销） | VIEW-01 |
 | M4 `followUps` 改成 3，`parts` 那句话改一个字 | LIMITS-01 的前两处 |
 | M5 `active` 改成 4 | LIMITS-01 的第三处 |
 | M6 合同临时加一个选填字段（和一个必填字段） | 构建失败在 `workView`，不用等用例 |

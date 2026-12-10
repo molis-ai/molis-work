@@ -4,7 +4,7 @@ import { WORKFLOWS_AI_HANDOFF } from "./prompts.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, localDate } from "@molis-ai/molis-work-plugin-sdk";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
  * What a step holds: the station it is at (`plugin`, the station id) and that station's object there. Saved in the run's steps, so it
@@ -61,7 +61,7 @@ export function isActionStation(station: Pick<WorkflowStation, "action">): stati
 
 /** Fills an action's input from the handed-over content. Unmapped fields are left out; the action's own contract checks the rest. */
 export function mapActionInput(step: WorkflowActionStep, payload: WorkflowPayload, now = new Date()): Record<string, unknown> {
-  const fields: Record<WorkflowPayloadField, string> = { title: payload.title, body: payload.body, source: payload.source ?? "", url: payload.url ?? "", date: now.toISOString().slice(0, 10) };
+  const fields: Record<WorkflowPayloadField, string> = { title: payload.title, body: payload.body, source: payload.source ?? "", url: payload.url ?? "", date: localDate(now) };
   return Object.fromEntries(Object.entries(step.mapping).map(([name, source]) => [name, "from" in source ? fields[source.from] : source.value]));
 }
 
@@ -422,7 +422,7 @@ export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, no
     正文: input.body,
     来源: input.source ?? "",
     链接: input.url ?? "",
-    日期: now.toISOString().slice(0, 10),
+    日期: localDate(now),
   };
   const fill = (template: string) => template.replace(/\{([^{}]{1,8})\}/g, (match, name: string) => name in values ? values[name]! : match);
   // A line whose every placeholder came out empty (「链接：{链接}」 for a message without a link) is left out, not handed over half-empty.

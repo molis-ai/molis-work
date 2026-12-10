@@ -42,7 +42,6 @@ export interface AgentQuestion {
   default?: string | number | number[];
   /** Text questions. */
   multiline?: boolean;
-  max_length?: number;
   /** Number questions are numbers; date and datetime questions are ISO 8601 strings. */
   min?: number | string;
   max?: number | string;
@@ -75,7 +74,7 @@ export interface AgentQuestionAnswer {
  */
 export const AGENT_QUESTION_PROBLEM_REASONS = [
   "unknown-question", "answered-twice", "unanswered", "required", "wrong-shape", "unknown-option", "single-select",
-  "duplicate", "other-not-allowed", "too-long", "not-a-number", "not-an-integer", "too-small", "too-large",
+  "duplicate", "other-not-allowed", "not-a-number", "not-an-integer", "too-small", "too-large",
   "bad-date", "too-early", "too-late", "kind-not-allowed", "too-many",
 ] as const;
 /**

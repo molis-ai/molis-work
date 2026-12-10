@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import test, { after } from "node:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { installTextForTest, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, readQuickDates, resolveTodoDate, todoDateActions, todoDateExpression, todoActions as actions, todoDue, todoManifest, todoSearchActions, type TodoListResult, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+
+// Work events are worded from Todo's own pack, as the Host does for each request; here in Chinese for the whole file.
+const todoPack = (locale: string) => JSON.parse(readFileSync(new URL(`../plugins/native/todo/locales/${locale}.json`, import.meta.url), "utf8"));
+after(installTextForTest({ locale: "zh", packs: [todoPack("zh"), todoPack("en")], owners: [pluginTextOwner(todoManifest)] }));
 const TODAY = "2026-09-28";
 
 /**
@@ -533,7 +538,7 @@ test("work events: due reminders and overdue need attention; due, planned and fo
   assert.equal(collection.source.surface, "todo");
   assert.deepEqual(collection.events.map(event => [event.title, event.placement, event.needs_attention, event.summary]), [
     ["提醒到了", "today", true, "提醒 · 10:15"],
-    ["逾期的", "today", true, "已逾期，截止 2026-09-26"],
+    ["逾期的", "today", true, "已逾期，截止 2026年9月26日"],
     ["今天截止", "today", false, "今天截止，还在等 小李"],
     ["计划今天", "today", false, "计划今天做"],
     ["约好今天问", "today", false, "约定今天跟进 王总"],

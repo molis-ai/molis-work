@@ -14,6 +14,7 @@ import {
   MolisWorkLocalHost,
   openProjectVersionStores,
   projectPluginPlatform,
+  projectPluginPlatforms,
   releaseProjectPlugins,
   renderProjectRuntimeStages,
   seedDemoBoard,
@@ -211,7 +212,7 @@ test("B27G-08 a companion reached from any Host subdirectory, by any import form
   assert.deepEqual(caught('const text = "import(\\"@molis-ai/molis-work-plugin-git\\")"; // @molis-ai/molis-work-plugin-diff\n'), [], "a string or a comment is not an import");
 });
 
-test("RAC-438 the Host has no file of its own for Coding: coding-surface.ts is gone, Coding is no hybrid, and only the supervisor starts the companions", () => {
+test("RAC-438 the Host has no file of its own for Coding: coding-surface.ts is gone, Coding is no hybrid, and only the supervisor starts the companions", async () => {
   assert.equal(existsSync(join(repoRoot, "apps/local-host/src/coding-surface.ts")), false);
   const dir = join(repoRoot, "apps/local-host/src");
   // Since PG-067 the supervisor starts a companion from its registration's factory, and the Host reaches that registration
@@ -219,29 +220,21 @@ test("RAC-438 the Host has no file of its own for Coding: coding-surface.ts is g
   // src/, at any depth, read from its syntax tree. Files (BL-616, RAC-2530) retired in batch 06: not even the registry names it.
   const host = hostSources(dir);
   assert.deepEqual(codingPluginEdges(host), [], "the registry's ./registration is the Host's only edge to Coding and its companions");
+  const [, registryText] = host.find(([file]) => file === REGISTRY) ?? assert.fail("the generated registry is among the Host's files");
+  const registryEdges = new Set((parseImports(REGISTRY, registryText, { deep: true }) as Array<{ spec: string }>).map(({ spec }) => spec));
   for (const name of CODING_PACKAGES) {
-    const reached = host.some(([file, text]) => file === REGISTRY && text.includes(`"@molis-ai/molis-work-plugin-${name}/registration"`));
+    const reached = registryEdges.has(`@molis-ai/molis-work-plugin-${name}/registration`);
     assert.equal(reached, name !== "files", name === "files" ? "the registry no longer reaches the retired Files" : `the registry reaches ${name}`);
   }
-  assert.match(readFileSync(join(dir, "project-plugins.ts"), "utf8"), /projectRuntimeDeclarations\(\)[^;]*registeredNativePlugin\(entry,\s*homeDirectory\)/s,
-    "the supervisor starts the companions from their registrations' factories");
-  // The supervisor's definition runs the bundled built-in in the single ExtensionHost, registered as code the Host owns (X-1a, 113-5 ②).
-  assert.match(readFileSync(join(dir, "native-plugin-release-artifact.ts"), "utf8"), /function registeredNativePlugin[\s\S]+const definition = registerHostCode\(builtinCodeDefinition\(/u);
-  // The one stage module draws any plugin's page from its declarations: it names no plugin. The Plugin Runtime and the plugin
-  // SDK are the platform, not plugins, so their package names are not a plugin's name (#1274 reads the supervisor's state type).
-  assert.doesNotMatch(readFileSync(join(dir, "project-plugin-stages.ts"), "utf8"), /molis-work-plugin-(?!runtime"|sdk["/])|["'`](coding|files|git|diff)["'`]/);
-});
-
-test("RAC-439 BL-521 the Host has no route hook that reads Files for a consumer of its outputs: a change of the workspace settings reaches Files as an event", () => {
-  const dir = join(repoRoot, "apps/local-host/src");
-  assert.equal(existsSync(join(dir, "project-plugin-input-refresh.ts")), false, "the file that held the hook is gone");
-  const left = readdirSync(dir).filter(file => file.endsWith(".ts")
-    && /codingRouteHooks|filesOutputsRefresh|readsFilesOutputs|ProjectPluginRouteHooks/.test(readFileSync(join(dir, file), "utf8")));
-  assert.deepEqual(left, [], "no file of the Host names the hook or reads Files' outputs on its own");
-  // The route entry takes no hook before a route; it only lets the input graph settle after the plugin answered.
-  const entry = readFileSync(join(dir, "project-plugin-http.ts"), "utf8");
-  assert.doesNotMatch(entry, /hooks|beforeDispatch/);
-  assert.doesNotMatch(readFileSync(join(dir, "plugin-route-operations.ts"), "utf8"), /beforeDispatch/);
+  // The supervisor starts each shipped built-in from its registration and runs it in the single confined ExtensionHost, as code the
+  // Host owns with no package digest (X-1a, 113-5 ② / C-10).
+  await withProject(async (_store, state) => {
+    const records = projectPluginPlatforms(state).flatMap(platform => platform.runtime.list());
+    for (const id of [codingManifest.plugin_uuid, "920e5488-c8d1-41dc-a336-5bcfd3581a69", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"]) {
+      const record = records.find(row => row.plugin_id === id) ?? assert.fail(`${id} is started by the supervisor`);
+      assert.deepEqual([record.execution, record.package_digest], ["sandbox", undefined], `${id} runs in the ExtensionHost as the Host's own build, never in the Host process`);
+    }
+  });
 });
 
 test("RAC-449 C-10 Coding declares no cross-plugin HTML slots and Git declares no coding-targeted surfaces", async () => {

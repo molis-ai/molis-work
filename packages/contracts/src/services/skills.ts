@@ -250,8 +250,6 @@ export interface SkillSettingsSetRequest {
   install_id: string;
   skill_id: string;
   state: SkillState;
-  /** Optional legacy field; ignored because single-user skill settings always apply the latest write (decision 70). */
-  expected_revision?: number;
 }
 export interface SkillImportConfirmRequest {
   preview_id: string;
@@ -517,7 +515,7 @@ export const skillCatalogActions = {
       sha256: { type: "string", pattern: "^[0-9a-f]{64}$" }, encoding: { enum: ["utf8", "base64"] }, content: text }) } } as ActionDefinition<SkillResourceReadRequest, SkillResourceContent>,
   setState: { capability_id: "skills.settings.set", operation: "command", action: { ...person,
     title: "设置技能的状态", description: "本人把一个技能在这个项目（scope 为 project）或个人空间（home）里设成关、自动或仅手动，一次改一项，保存即生效；改成关就删掉设置。插件停用、正文或附带文件坏了的技能不能改。",
-    input_schema: inputSchemaFor<SkillSettingsSetRequest>()(object({ scope, install_id: id, skill_id: id, state, expected_revision: count }, ["scope", "install_id", "skill_id", "state"])),
+    input_schema: inputSchemaFor<SkillSettingsSetRequest>()(object({ scope, install_id: id, skill_id: id, state })),
     output_schema: SKILL_CATALOG_ENTRY_SCHEMA } } as ActionDefinition<SkillSettingsSetRequest, SkillCatalogEntry>,
 };
 
@@ -527,6 +525,10 @@ export const skillCatalogActions = {
  * enables anything (`skills.settings.set` does), and confirming asks the same protected entry `plugins.install.confirm` asks.
  */
 export const skillImportActions = {
+  selectDirectory: { capability_id: "skills.import.directory.select", operation: "command", action: { ...person,
+    title: "选择技能来源目录", description: "本人通过系统选择器授予本次技能预览一次只读访问；五分钟内有效，预览后失效，不授予插件目录权限。",
+    input_schema: object({}), output_schema: object({ status: { enum: ["picked", "cancelled"] }, directory_id: id }, ["status"]),
+  } } as ActionDefinition<Record<string, never>, { status: "picked" | "cancelled"; directory_id?: string }>,
   preview: { capability_id: "skills.import.preview", operation: "command", action: { ...person,
     title: "预览从本机导入技能", description: "从本机一个 Agent 的技能目录，或这个项目授权的目录里，找出可以导入的技能：名称、什么时候用、文件数与大小、能不能在内置引擎里用、会不会执行脚本、是新的还是会升级已导入的；给出导入后的包。只读来源目录之内，什么也不装。",
     input_schema: inputSchemaFor<SkillImportPreviewRequest>()(object({ source: { oneOf: [object({ kind: { const: "runtime" }, runtime_id: { enum: [...CHARACTER_IMPORT_RUNTIMES] } }),

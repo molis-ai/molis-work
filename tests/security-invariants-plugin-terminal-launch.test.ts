@@ -290,19 +290,18 @@ test("RAC-2551 S-103 a plugin that does not declare terminal:run has no terminal
   await projectInstall(f, project, bare);
   assert.ok(bare.services.project, "the project half started");
   assert.equal(bare.services.project.terminal, undefined, "project instance: no terminal service without terminal:run");
-  // Left on the Runtime's own grant (perm-11b): the refusal below is the kernel's on the person's call, which holds what the installation
-  // record holds; the person's switch in the permission service alone answers it later, as `actions.plugin_permission`.
+  // The person did not approve it: off in the permission service (perm-11b). A platform service is answered at the action's door, so the
+  // person's call is refused there before the handler runs (`actions.plugin_permission`, 统筹 12-05 ruling A; S-103).
   const { platform, install: before } = await projectInstall(f, project, unapproved);
   await platform.runtime.stop(before.install_id);
-  platform.runtime.grant(before.install_id, [WORKSPACE]);
-  await holdServicesAsGranted(f.host, project.project_id, unapproved.id, [WORKSPACE]);
+  await holdServicesAsGranted(f.host, project.project_id, unapproved.id, [WORKSPACE], before.grants);
   await platform.supervisor.restart(unapproved.id);
   const install = platform.runtime.get(before.install_id);
   const marker = f.marker();
-  // The person's call does not hold an ungranted permission, so the kernel refuses the action that declares it before the handler runs;
+  // Refused at the action's door before the handler runs, as S-103 says for a plugin without the agreement (`actions.plugin_permission`);
   // a grant taken away while the call runs is the service's own check (RAC-2556).
   const answer = await run(f, unapproved, "project", "run", own => opened(own, launch(f, "main", marker, { root: "workspace", workspace_id })), { project });
-  await refused(f, answer, "actions.forbidden", marker, panelOf(install.install_id, project.project_id, "main"), "terminal:run declared optional and not approved");
+  await refused(f, answer, "actions.plugin_permission", marker, panelOf(install.install_id, project.project_id, "main"), "terminal:run declared optional and not approved");
 });
 
 test("RAC-2552 S-103 revoking terminal:run, disabling, uninstalling and stopping the project end the terminal; a handle kept from that activation starts nothing", { timeout: 90_000 }, async t => {

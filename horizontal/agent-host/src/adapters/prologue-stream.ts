@@ -65,7 +65,7 @@ export type PrologueEvent =
   | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
-  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string } }
+  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; stop_category?: "model-idle" } }
   | { type: "cancelled" }
   | { type: string; [key: string]: unknown };
 
@@ -280,6 +280,7 @@ function closeAwaitingApproval(state: PrologueStreamState, readCall?: ApprovalCa
     if (activity?.state !== "started") continue;
     activity.state = "failed";
     activity.summary = `${activity.name} · ${AWAITING_APPROVAL_ENDED}`;
+    activity.ended_by = "round-ended";
   }
 }
 
@@ -381,8 +382,10 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   if (event.name === "surface-observe" && prior.target === DESKTOP_STEP) rememberDesktopObservation(state, event.text);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
   if (state.skill_read_calls.delete(event.callId) && event.outcome === "returned") rememberSkillReads(state.skill_reads, event.text);
+  const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
   state.activity[index] = {
     ...prior,
+    ...failure,
     state: event.errorCode === "EFFECT_RECONCILE_REQUIRED"
       ? "unknown"
       : event.outcome === "failed"
@@ -397,6 +400,26 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
     ...(listed ? { target: DESKTOP_STEP } : {}),
   };
   return true;
+}
+
+/** `<owner>.<reason>`, the shape of every platform and owner error code (`ACTION_ERROR_CODE`). */
+const CARRIED_CODE = "[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+";
+// R8 第三方固定格式兜底（决定 90）：Prologue's tool result carries only its own error codes. A refusal the Host raised crosses it in
+// one of two fixed shapes, the platform code first in the message: a gateway throw (`HOST_RESPONSE_INVALID: <code>: …`, written by
+// `guardGatewayTool`) or a Host hook's denial (`EFFECT_NOT_AUTHORIZED: Hook "<id>" blocked "<tool>": <code>: …`, the SDK's wording
+// around `gatewayProblem`'s reason). Only the code at that place is read, never the words; read once here and stored as a field.
+const HOST_CODE = new RegExp(`^(?:HOST_RESPONSE_INVALID: |EFFECT_NOT_AUTHORIZED: (?:Policy|Hook(?: "[^"]*")?) blocked "[^"]*": )(${CARRIED_CODE}): `, "u");
+// R8 第三方固定格式兜底（决定 90）：the SDK gives one code, EFFECT_NOT_AUTHORIZED, both for an effect the person declined and for one
+// policy refused; only its own fixed sentence for an effect in the `denied` state (effect-policy dispatch) tells the person's "no".
+// It only names the step as declined on the page; nothing runs or is allowed on it.
+const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
+
+/** The structured failure of a tool result: its code (the Host's carried one before the runtime's) and, for a declined effect, so. */
+function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
+  const carried = HOST_CODE.exec(event.text)?.[1];
+  const code = carried ?? event.errorCode;
+  const declined = event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
+  return { ...(code ? { error_code: code } : {}), ...(declined ? { ended_by: "person-declined" as const } : {}) };
 }
 
 /** A suggestion the round's own suggest tool recorded: its result carries the offer exactly as checked, once per id. */
@@ -655,6 +678,7 @@ function applyTripped(state: PrologueStreamState, event: PrologueEvent, _at: str
 function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: string | null, readCall?: ApprovalCallReader): boolean {
   const failed = event as Extract<PrologueEvent, { type: "failed"; why?: string }>;
   const code = failed.error?.code;
+  if (failed.error?.stop_category === "model-idle") return endRound(state, "stopped", failed.error.safeMessage, readCall, "model-idle");
   if (code === "RUN_INTERRUPTED") return endRound(state, "failed", "本轮因中断结束。已核实的操作已保留，可输入新要求继续。", readCall, "interrupted");
   if (code?.startsWith("CONTEXT_COMPACTION")) {
     return endRound(state, "failed", "上下文整理失败，原上下文未被替换，而它已放不下模型窗口，这一轮停下了；可以点继续再整理一次。", readCall, "compaction-failed");

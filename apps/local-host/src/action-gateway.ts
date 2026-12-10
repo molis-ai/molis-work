@@ -6,7 +6,7 @@ import { createMcpClientProof } from "./mcp-client-credentials.js";
 import { ActionError, type ActionClient, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, markCallRecorded, newCallId } from "@molis-ai/molis-work-kernel";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { postToResidentHost, residentHostOrigin, type ResidentHostAnswer } from "./resident-host-request.js";
+import { modelUncertainDelivery, postToResidentHost, residentHostOrigin, type ResidentHostAnswer } from "./resident-host-request.js";
 
 /** The resident Host's one internal loopback address; every forwarding process names what it asks for in `operation` (header and body). */
 export const ACTION_GATEWAY_PATH = "/api/internal/action-service";
@@ -79,7 +79,7 @@ export class LocalActionGatewayClient implements ActionClient {
       const boundInstance = invoking ? this.instance ?? null : typeof body.instance_id === "string" ? body.instance_id : null;
       answer = await postToResidentHost({ origin: this.origin, homeDirectory: this.options.homeDirectory, controlToken: token,
         clientProof: createMcpClientProof(this.options.credentialHomeDirectory ?? this.options.homeDirectory, this.options.clientId, this.options.homeDirectory, boundInstance),
-        path: ACTION_GATEWAY_PATH, homeId: actionGatewayHomeId(this.options.homeDirectory), signal: caller.signal, retryHint: "请核对原结果，不会自动重试",
+        path: ACTION_GATEWAY_PATH, homeId: actionGatewayHomeId(this.options.homeDirectory), signal: caller.signal, uncertain: modelUncertainDelivery("Check the original result; it is not retried automatically."),
         body: { ...body, home_id: actionGatewayHomeId(this.options.homeDirectory),
           project_id: this.options.projectId, ...(this.options.runtimeSessionId === undefined ? {} : { runtime_session_id: this.options.runtimeSessionId }) } });
     } catch (error) {

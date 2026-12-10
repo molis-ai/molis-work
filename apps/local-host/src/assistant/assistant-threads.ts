@@ -23,7 +23,10 @@ const identity = (input: StartThreadReply["target"]): string => JSON.stringify([
 
 /** Fixed destinations, retries and delivery. Runtime execution stays in the existing Assistant service. */
 export class AssistantThreads {
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Per work, the end of the watch on its running round (`watch`): an observation of the run, no timer. */
+  private readonly watching = new Map<string, () => void>();
+  /** Per work, the delivery check under way after its run ended (`tick`): a stop waits for it, so nothing is delivered after. */
+  private readonly ticking = new Map<string, Promise<void>>();
   private readonly guards = new Map<string, RetainedActionAuthority>();
   private readonly failures = new Map<string, string>();
   private readonly delivering = new Map<string, AbortController>();
@@ -73,7 +76,7 @@ export class AssistantThreads {
       ? this.guards.has(workId) && !this.failures.has(workId) ? "delivering" : "delivery-pending" : run?.phase ?? "needs-check";
     if (state === "starting") state = "needs-check";
     return { work_id: work.work_id, revision: work.revision, message_id: round.message_id, state,
-      ...(this.failures.has(workId) ? { error: this.failures.get(workId) } : {}), truncated: round.context.truncated };
+      ...(this.failures.has(workId) ? { error: this.failures.get(workId) } : {}) };
   }
 
   async list(target: StartThreadReply["target"], projectId: string): Promise<ThreadReplyStatus | null> {
@@ -111,8 +114,10 @@ export class AssistantThreads {
     if (work.thread_round!.state === "delivered") return this.status(workId, caller.project_id!);
     await caller.beforeEffect();
     this.delivering.get(workId)?.abort();
-    clearTimeout(this.timers.get(workId));this.timers.delete(workId);
+    this.watching.get(workId)?.();
     this.store.update(this.ports.actorId, workId, work.revision, { thread_round: { ...work.thread_round!, state: "stopped" } });
+    // A delivery check already under way reads the round again before it writes: let it finish against the stopped state.
+    await this.ticking.get(workId)?.catch(() => undefined);
     const stopRun = this.stopActiveRun(work);
     this.stopping.set(workId, stopRun);
     try {
@@ -157,8 +162,7 @@ export class AssistantThreads {
     try {
       const result = await this.service.send({ work_id: work.work_id, text: round.context.message.body, request_id: round.attempt_id },
       { project_ref: work.project_ref, thread_request: round.attempt_id, thread_context: { material_id: `thread-${round.attempt_id}`, kind: "text",
-          title: round.context.title + " · " + uiText.text("workbench.assistant-threads.original-comment-context")
-            + (round.context.truncated ? uiText.text("common.punctuation.in-parens", { value: uiText.text("workbench.assistant-threads.partial-content") }) : ""),
+          title: round.context.title + " · " + uiText.text("workbench.assistant-threads.original-comment-context"),
           text: round.context.text, explicit: true }, beforeStart: async () => { await this.authorize(work); await caller.beforeEffect(); },
         assertBeforeStart: () => { this.assertRoundCurrent(work); this.guards.get(work.work_id)?.assertCurrent(); requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成"); } }, "page");
       await this.authorize(work);
@@ -186,14 +190,28 @@ export class AssistantThreads {
     return this.status(work.work_id, caller.project_id!);
   }
 
+  /** Follows the round's run until it ends (the runtime's own `observe`, no polling), then checks once whether to deliver its reply. */
   private watch(workId: string): void {
-    if (this.timers.has(workId)) return;
-    const timer = setTimeout(() => {
-      this.timers.delete(workId);
-      if (!this.ports.alive()) return;
-      void this.tick(workId).catch(error => this.failures.set(workId, error instanceof Error ? error.message : "回复暂未投递"));
-    }, 500);
-    timer.unref();this.timers.set(workId, timer);
+    if (this.watching.has(workId)) return;
+    let ended = false, stop: (() => void) | undefined;
+    const end = () => { if (ended) return; ended = true; if (this.watching.get(workId) === end) this.watching.delete(workId); stop?.(); };
+    this.watching.set(workId, end);
+    const failed = (error: unknown) => { this.failures.set(workId, error instanceof Error ? error.message : "回复暂未投递"); };
+    void (async () => {
+      const work = this.store.get(this.ports.actorId, workId);
+      if (!work.session_id || !work.thread_round?.run_id) { end(); return; }
+      const adapter = (await this.ports.host()).adapter("prologue");
+      if (ended) return;
+      const off = adapter.observe({ session_id: work.session_id, run_id: work.thread_round.run_id }, view => {
+        if (ended || !isTerminalAgentPhase(view.phase)) return;
+        end();
+        if (!this.ports.alive()) return;
+        const check = this.tick(workId).catch(failed).finally(() => { if (this.ticking.get(workId) === check) this.ticking.delete(workId); });
+        this.ticking.set(workId, check);
+      });
+      // The current view may have answered while subscribing.
+      if (ended) off(); else stop = off;
+    })().catch(error => { end(); failed(error); });
   }
   private async tick(workId: string): Promise<void> {
     const work = this.store.get(this.ports.actorId, workId);
@@ -274,7 +292,7 @@ export class AssistantThreads {
   private context(value: unknown): AssistantThreadContext {
     const context = value as Partial<AssistantThreadContext> | null;
     if (!context || typeof context.title !== "string" || typeof context.revision !== "string" || typeof context.text !== "string"
-      || typeof context.truncated !== "boolean" || typeof context.message?.body !== "string" || typeof context.message.message_id !== "string" || typeof context.message.request_id !== "string") throw new ActionError("actions.output_invalid", "评论提供方返回了无效的上下文");
+      || typeof context.message?.body !== "string" || typeof context.message.message_id !== "string" || typeof context.message.request_id !== "string") throw new ActionError("actions.output_invalid", "评论提供方返回了无效的上下文");
     return context as AssistantThreadContext;
   }
 }

@@ -1,3 +1,4 @@
+import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoTime, localDate } from "./dates.js";
 
 /**
@@ -109,6 +110,64 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 export function anchorText(anchor: Date): { now: string; weekday: string } {
   const time = `${String(anchor.getHours()).padStart(2, "0")}:${String(anchor.getMinutes()).padStart(2, "0")}`;
   return { now: `${localDate(anchor)} ${time}`, weekday: WEEKDAYS[anchor.getDay()]! };
+}
+
+/** A date (and time) written in a material: where it starts in the text, and its wall-clock fields as `YYYY-MM-DDTHH:MM` (noon when no time is written). */
+export interface WrittenStamp { readonly index: number; readonly at: string }
+
+/** A time written right after a date: "09:40", " 9:40", "T22:10", "日 09:40", ", 10:05". */
+const CLOCK = String.raw`(?:[^\d\s]?[T\s,]*(\d{1,2})[:：](\d{2}))?`;
+/** Year, month and day as numbers with one mark between each, in any script: 2026-09-28, 2026/9/28, 2026.9.28, 2026年9月28日. */
+type StampShape = { readonly pattern: string; readonly order: readonly ("year" | "month" | "day")[]; readonly months: ReadonlyMap<string, number> | null };
+const NUMERIC_STAMP: StampShape = { pattern: String.raw`(\d{4})[^\d\s](\d{1,2})[^\d\s](\d{1,2})` + CLOCK, order: ["year", "month", "day"], months: null };
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+const shapesByLocale = new Map<string, StampShape[]>();
+
+/**
+ * How a language writes a whole date, learned from `Intl` rather than from a word list (November 23, 2026; 23. November 2026; 23/11/2026):
+ * every language a reader may use reads the same way, with no table of languages here.
+ */
+function localeShapes(locale: string): StampShape[] {
+  const known = shapesByLocale.get(locale);
+  if (known) return known;
+  const shapes: StampShape[] = [];
+  for (const dateStyle of ["medium", "long"] as const) {
+    let format: Intl.DateTimeFormat;
+    try { format = new Intl.DateTimeFormat(locale, { dateStyle }); } catch { break; }
+    const parts = format.formatToParts(new Date(2026, 10, 23));
+    if (parts.some(part => part.type === "year" && part.value.length !== 4) || parts.some(part => !["year", "month", "day", "literal"].includes(part.type))) continue;
+    const order: ("year" | "month" | "day")[] = [];
+    let months: Map<string, number> | null = null;
+    const pattern = parts.map(part => {
+      if (part.type === "literal") return part.value.trim() ? String.raw`\s*` + escapeRegExp(part.value.trim()) + String.raw`\s*` : String.raw`\s+`;
+      order.push(part.type as "year" | "month" | "day");
+      if (part.type === "year") return String.raw`(\d{4})`;
+      if (part.type === "day" || /^\d+$/u.test(part.value)) return String.raw`(\d{1,2})`;
+      months = new Map(Array.from({ length: 12 }, (_, month) => [format.formatToParts(new Date(2026, month, 23)).find(each => each.type === "month")!.value.toLocaleLowerCase(locale), month + 1]));
+      return "(" + [...months.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|") + ")";
+    }).join("") + CLOCK;
+    if (!shapes.some(shape => shape.pattern === pattern)) shapes.push({ pattern, order, months });
+  }
+  shapesByLocale.set(locale, shapes);
+  return shapes;
+}
+
+/**
+ * Every date written in `text`, in order: year-month-day with marks between in any script, and the whole dates of the reader's language
+ * as `Intl` writes them. What the person wrote is only read, never changed.
+ */
+export function writtenStamps(text: string, locale: string | undefined = activeUiIntlLocale()): WrittenStamp[] {
+  const found: WrittenStamp[] = [];
+  for (const shape of [NUMERIC_STAMP, ...(locale ? localeShapes(locale) : [])]) {
+    for (const match of text.matchAll(new RegExp(shape.pattern, "giu"))) {
+      const field = (name: "year" | "month" | "day") => match[shape.order.indexOf(name) + 1]!;
+      const month = shape.months && !/^\d+$/u.test(field("month")) ? shape.months.get(field("month").toLocaleLowerCase(locale)) : Number(field("month"));
+      if (!month) continue;
+      const [hour, minute] = [match[4], match[5]];
+      found.push({ index: match.index, at: `${field("year")}-${String(month).padStart(2, "0")}-${field("day").padStart(2, "0")}T${(hour ?? "12").padStart(2, "0")}:${minute ?? "00"}` });
+    }
+  }
+  return found.sort((a, b) => a.index - b.index);
 }
 
 /** The JSON object in a model reply that may carry a code fence or words around it; null when there is none. */

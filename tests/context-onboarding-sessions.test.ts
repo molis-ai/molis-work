@@ -96,6 +96,20 @@ test("decision 91: what the person said in a session goes into the material whol
   assert.doesNotMatch(mine, /只读到一部分/, "and it does not say it was cut");
 });
 
+test("2026-12-10: a long message the round reads in parts goes into the material whole, once; two different entries are not joined", async () => {
+  const said = Array.from({ length: 3_000 }, (_, index) => `第${index}句🙂\n`).join("");
+  const thirds = [said.slice(0, 10_000), said.slice(10_000, 20_000), said.slice(20_000)];
+  // How Sessions gives a long entry to a reader other than the person: parts with their own positions, spread over pages.
+  const parts = thirds.map((text, index) => ({ ...entry(`1#${index}`, "you", null, text), part: { of: "1", index, count: thirds.length } }));
+  const other = { ...entry("2#0", "you", null, "另一条"), part: { of: "2", index: 0, count: 2 } };
+  const read = await readOnboardingSessions(sessionsClient([{ key: "sess-parts", title: "Parts", entries: [...parts, other, entry("3", "tool", null, "好的")] }]));
+  assert.ok(!("refused" in read));
+  const text = read.files[0]!.bytes!.toString("utf8");
+  assert.equal(text.split(said).length - 1, 1, "the person's words are in the material whole, exactly once");
+  assert.ok(text.includes("另一条"), "the other entry is in the material");
+  assert.equal(text.includes(said + "另一条"), false, "and it is not joined onto the first: it names a different whole entry");
+});
+
 test("SRB-09 with the project's AI read permit off, the sessions are not read, the organizing does not run, and the round says why", async t => {
   const dir = await home(t), id = existingRound(dir);
   let modelCalls = 0;
@@ -281,8 +295,7 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   };
   const dirs = `/projects/${alpha.project_id}/api/project-settings/directories`;
   await api(dirs, { change: "add", input: { workspace_path: repo, expected_revision: (await api(dirs)).revision } });
-  const scope = await api("/api/sessions/scope");
-  await api("/api/sessions/scope", { expected_revision: scope.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+  await api("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
   await env.host.sessions!.service.waitForDiscoveryIdle();
   await api("/api/settings/models/b35", { display_name: "B35 fixture", base_url: model.baseUrl, api_format: "openai-chat-completions", prompt_cache: "off",
     enabled: true, api_key: "fixture-key", models: [{ model_id: "fixture", enabled: true }] });

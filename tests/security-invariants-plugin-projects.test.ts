@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { ActionError, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, servicePermission, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -112,12 +112,13 @@ test("S-96 RAC-1060 the person turning projects:exist off still refuses, and a p
 // Batch 113 P3: `projects:exist` is a read service in the Host's service table, so a declaring plugin enabled in the partition is answered
 // on the partition's default, with no separate grant (was: refused until granted).
 test("S-96 RAC-1061 a plugin that declares projects:exist is answered on its partition's default, without a separate grant", async t => {
+  // No allow for it is stored anywhere (the install consent stores only held services): the partition's default answers.
   const f = await started(t), project = await f.project("S-96 grant");
-  await f.grant(["storage:private"]);
+  const rows = await f.host.permissions!.service.listGrants({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.space.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] },
+    { subjectKey: pluginSubjectKey(f.probe.id), capabilityPrefix: capability.service(PLUGIN_PROJECTS_EXIST_PERMISSION) }, { page_size: 10 });
+  assert.deepEqual(rows.items, [], "no separate grant of projects:exist");
   assert.deepEqual(await f.probe.client().exist([project.project_id]), { [project.project_id]: true });
   assert.deepEqual(await f.exist([project.project_id]), { [project.project_id]: true }, "the plugin's action that names it is admitted on the same answer");
-  await f.grant();
-  assert.deepEqual(await f.exist([project.project_id]), { [project.project_id]: true });
 });
 
 test("S-96 RAC-1062 the answer is one yes or no for each id asked, with nothing else and no id that was not asked", async t => {

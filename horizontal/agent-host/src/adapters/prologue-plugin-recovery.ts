@@ -75,7 +75,7 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoRec
         if (!receipt || !isUncertain(current, dispatch, receipt)) throw new Error("原操作已收口，不能再次改写结论");
         // SUP-04: reason is optional (AGENTS 不强迫填原因), while observation revision remains enforced (C-08).
         const reason = (input.reason ?? "").trim();
-        if (reason.length > 2000 || !input.actor_id.trim()) throw new Error("确认未发生的说明最多 2000 字");
+        if (!input.actor_id.trim()) throw new Error("确认未发生需要操作者");
         const view = await inspect(observe);
         if (!view.can_confirm_not_happened || !input.revision || view.observation?.revision !== input.revision) throw new Error("核对内容已改变或不支持确认未发生，请重新读取");
         const value = { actor_id: input.actor_id, at: new Date().toISOString(), reason };

@@ -119,3 +119,12 @@ test("a natively asked answer with prose around it is not salvaged either: the o
   const kept = await f.ask("openai-compatible", { text: chatty });
   assert.deepEqual([kept.kept, kept.value, "structured" in kept], ["structure_invalid", chatty, false]);
 }));
+
+test("a run that reads on-demand materials keeps only the reader tool, so its answer goes the local check instead of a submit tool", { timeout: 30_000 }, () => fixture(async f => {
+  const result = await f.ask("anthropic-compatible", { text: '{"title":"Weekly plan"}' },
+    { text_materials: [{ material_id: "notes", title: "Notes", text: "the whole note", delivery: "on-demand" }] });
+  assert.deepEqual(result.structured, { title: "Weekly plan" });
+  const body = f.sent.at(-1)!;
+  assert.equal(body.tools?.some(tool => tool.name === "submit_answer"), false, "no submit tool beside the reader");
+  assert.notDeepEqual(body.tool_choice, { type: "any" }, "the model is not forced to call a tool");
+}));

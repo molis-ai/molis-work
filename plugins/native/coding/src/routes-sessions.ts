@@ -9,7 +9,7 @@ import { codingActions, codingActionControl, type CodingBeforeWrite } from "./ro
 import { codingError, codingFailure, codingText } from "./words.js";
 import { bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
-import { roundImages, chosenEffort, nextConfiguration, runControl, text, codingBudgetSelection } from "./run-inputs.js";
+import { roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
@@ -179,7 +179,7 @@ const ROUTES: RouteMaker[] = [
       // The project's picked Runtime, else the first one in the platform's directory that can host a session; with none, the session is refused and nothing is created.
       const runtime = requireProjectRuntime(await runtimeDirectory(codingActions(a.context, beforeWrite), api!));
       const record = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(),
-        title: text(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.session-title"), runtime_id: runtime.runtime_id, at: new Date().toISOString() });
+        title: filled(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.session-title"), runtime_id: runtime.runtime_id, at: new Date().toISOString() });
       return { session: record };
     });
   },
@@ -247,7 +247,7 @@ const ROUTES: RouteMaker[] = [
       const tools = body.mcp_tools === undefined ? undefined : mcpSelection(body.mcp_tools);
       const skills = body.skills === undefined ? undefined : skillSelection(body.skills);
       const budget = body.budget === undefined ? undefined : codingBudgetSelection(body.budget);
-      const title = body.title === undefined ? undefined : text(body.title, "coding.field.session-title");
+      const title = body.title === undefined ? undefined : filled(body.title, "coding.field.session-title");
       const savedInputs=inputPatch?await execution.sessions.inputs.write(beforeWrite,record.session_id,inputPatch.expected,inputPatch.value):null;
       if (actionTools !== undefined) context.services!.storage!.set(`actions:${record.session_id}`, JSON.stringify(actionTools));
       if (sources !== undefined) context.services!.storage!.set(`mcp-sources:${record.session_id}`,JSON.stringify(sources));

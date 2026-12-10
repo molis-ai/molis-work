@@ -354,7 +354,7 @@ const ofItem = { type: "object", properties: { work_id: pageId, item: pageId, bo
 const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run_id: pageId, child_id: pageId, body: agentSubagentCommandSchema }, required: ["work_id", "parent_run_id", "child_id", "body"] } as const;
 const ofSdkReview = { ...ofSdkSubtask, properties: { ...ofSdkSubtask.properties, item: pageId, body }, required: [...ofSdkSubtask.required, "item"] } as const;
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: {
-  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string", maxLength: 2000 }, subtask: body,
+  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, subtask: body,
 }, required: ["decision", "version"] } } } as const;
 const scoped = (entry: AssistantPageEntry) => entry.ports.projectRef ? { project_ref: entry.ports.projectRef } : {};
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {

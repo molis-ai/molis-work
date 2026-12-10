@@ -133,7 +133,9 @@ test("AC-27-2 AC-27-6: the shared card draws words, numbers, dates and a date an
     typed({ index: 3, prompt: "开会时间", type: "datetime", default: "2026-10-23T15:00+08:00" }),
   ] };
   const html = withPagePacks("zh", packs, () => agentQuestionHtml(question, say, { d2: "2026-10-30" }));
-  assert.match(html, /<textarea[^>]*maxlength="80"[^>]*data-ix-value="t0"/);
+  // Decision 91: a question's max_length is checked on send with a stated reason, never by a field that cuts what is pasted.
+  assert.match(html, /<textarea[^>]*data-ix-value="t0"/);
+  assert.doesNotMatch(html, /maxlength/i, "no field cuts what the person types");
   assert.match(html, /value="45"[^>]*inputmode="numeric"[^>]*data-ix-min="15" data-ix-max="120" data-ix-value="n1"/);
   assert.match(html, /aria-label="减少 1"/);
   // AC-27-6: the unit sits beside the stepper and is read with the field.

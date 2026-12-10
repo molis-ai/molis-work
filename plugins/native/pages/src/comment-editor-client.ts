@@ -3,7 +3,7 @@ import type { EditorView } from "prosemirror-view";
 import type { UiSideContext, UiPageMessages } from "@molis-ai/molis-work-contracts/platform/ui";
 import { focusComment, commentBlock } from "./editor-comments.js";
 import { commentErrorMessage } from "./comment-browser-types.js";
-import { cutUnits, firstCharacters } from "./browser/dom.js";
+import { firstCharacters } from "./browser/dom.js";
 interface CommentEditorState {
   messages: UiPageMessages;
   readonly selected: { id: string; version: number }|null;
@@ -40,7 +40,7 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
     const answer: CommentAnswer = { type: 'molis:side-context-result', object_id: state.selected.id, request_id: command.request_id };
     try {
       if (command.kind === 'draft') {
-        answer.text = cutUnits(state.editor.view.state.doc.textBetween(0, state.editor.view.state.doc.content.size, '\n\n'), 100000);
+        answer.text = state.editor.view.state.doc.textBetween(0, state.editor.view.state.doc.content.size, '\n\n');
         answer.version = state.selected.version;
       } else if (command.kind === 'notes') {
         const notes: NonNullable<CommentAnswer["notes"]> = [];

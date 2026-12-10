@@ -146,7 +146,7 @@ export const inboxActions = {
     [DOCUMENT_GENERATION_PROTOCOL["generations.list"]]),
   generatePages: invalidateAfterCommit(action<InboxPagesInput, InboxGeneratedPages>("inbox.pages.generate", "整理成文稿", "根据所选事项生成文稿；重试同一任务时保持 request_id 不变", "local_write", {
     type: "object", properties: { request_id: { type: "string", pattern: "^[a-zA-Z0-9:_-]{8,128}$" }, entry_keys: ids,
-      title: { type: "string", minLength: 1, maxLength: 80 }, instructions: { type: "string", minLength: 1, maxLength: 4000 } },
+      title: { type: "string", minLength: 1 }, instructions: { type: "string", minLength: 1 } },
     required: ["request_id", "entry_keys", "title", "instructions"],
   }, { type: "object", properties: { document: documentSchema, replayed: { type: "boolean" }, request_id: text, entry_keys: strings },
     required: ["document", "replayed", "request_id", "entry_keys"] }, ["inbox:read", "pages:read", "pages:write", "model:invoke"], undefined,

@@ -893,3 +893,42 @@ test("M11-05: the rolling retention sweep takes a long backlog in bounded batche
   const stretches = readCoverageGaps(f.db()).filter(gap => gap.state === "expired" && gap.reason === "retention_expired");
   assert.ok(stretches.length >= 3, `each batch records its own expired stretch (${stretches.length})`);
 });
+
+test("M11-05: changing the period sweeps after the setting commits, one batch at a time, and the preview only reads", async t => {
+  const dayMs = 86_400_000;
+  let nowMs = Date.parse("2026-08-01T12:00:00.000Z");
+  const f = createFixture(t, { now: () => new Date(nowMs) });
+  await f.changePreference("observation.retention", "keep");
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, { facts: [{ fact: "notes.old", outcome: "succeeded" }] });
+  f.layer.flush();
+  const db = f.db();
+  const columns = (db.prepare("PRAGMA table_info(records)").all() as { name: string }[]).map(column => column.name).filter(name => name !== "seq");
+  const copied = columns.map(name => name === "record_id" ? "record_id || '-' || n" : name).join(", ");
+  db.exec(`WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < 1200)
+    INSERT INTO records (${columns.join(", ")}) SELECT ${copied} FROM records, k`);
+  const old = () => (f.db().prepare("SELECT COUNT(*) AS n FROM records WHERE fact = 'notes.old'").get() as { n: number }).n;
+  nowMs += 95 * dayMs;
+  f.layer.flush();
+  assert.equal(old(), 1201, "keep sweeps nothing");
+
+  // Another connection holds the write lock: a preview that only reads still answers at once.
+  db.exec("BEGIN IMMEDIATE");
+  const started = Date.now();
+  const preview = await f.service.invoke(person({ project_id: null }), observationActions.cleanupPreview, { time_range: "before_30d" });
+  db.exec("COMMIT");
+  assert.ok(Date.now() - started < 2_000, "the preview never waits for the write lock");
+  assert.equal(preview.matching_records, 1201);
+  let byKind = 0;
+  for (const kind of ["user", "ai", "content", "flow", "present"] as const) {
+    byKind += (await f.service.invoke(person({ project_id: null }), observationActions.cleanupPreview, { time_range: "before_30d", kinds: [kind] })).matching_records;
+  }
+  assert.equal(byKind, 1201, "a kind subset is classified on the same read-only path, each record in one kind");
+
+  await f.changePreference("observation.retention", "30");
+  const left = old();
+  assert.ok(left > 0 && left < 1201, `the setting takes one batch after it commits, not the whole backlog in its transaction (left ${left})`);
+  for (let flushes = 0; flushes < 5 && old() > 0; flushes += 1) f.layer.flush();
+  assert.equal(old(), 0, "the writer's flushes finish the backlog");
+  const stretches = readCoverageGaps(f.db()).filter(gap => gap.state === "expired" && gap.reason === "retention_expired");
+  assert.ok(stretches.length >= 3, `each batch commits with its own expired stretch (${stretches.length})`);
+});

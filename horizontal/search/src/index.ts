@@ -81,8 +81,9 @@ interface SourceView {
   kinds: Map<string, { title: string; surface: string }>;
   announcesChanges: boolean;
 }
-/** `elsewhere`: the person's other projects too (`everywhere`). */
-type Scoped = { project: boolean; personal: boolean; elsewhere: boolean };
+/** `home`: Home-level content (project_id null: Shelf and the other Home modules), which is in no partition (batch 110).
+ *  `elsewhere`: the person's other projects too (`everywhere`). */
+type Scoped = { project: boolean; personal: boolean; home: boolean; elsewhere: boolean };
 /** Another partition the local person reaches from where they are, read with their own access to it. */
 type Reached = { project_id: string; access: SearchAccess; views: readonly ActionView[]; sources: SourceView[] };
 /** The local person's access to one scope and its directory, read once per round of syncs. */
@@ -706,15 +707,17 @@ function searchScope(caller: ActionCallContext, scope: SearchScope | undefined):
   // background task keeps the scopes it had (C-11).
   if (chosen === "everywhere" && !(caller.audience === "user" && isDirectHuman(caller))) throw new ActionError("actions.forbidden", "只有本人能跨项目搜索");
   // A plugin works in the one space it runs in: it searches that space only, never the person's Home-wide content (batch 113 P3).
-  return { project: chosen !== "personal" && !!caller.project_id, personal: chosen !== "project" && caller.audience !== "plugin", elsewhere: chosen === "everywhere" };
+  const own = chosen !== "project" && caller.audience !== "plugin";
+  return { project: chosen !== "personal" && !!caller.project_id, personal: own, home: own, elsewhere: chosen === "everywhere" };
 }
 
 function inSearchScope(source: SourceView, scoped: Scoped, personalSpace: string | undefined): boolean {
   // The personal space is a project partition, but what is in it is the person's own.
   if (source.project_id && source.project_id === personalSpace) return scoped.personal || scoped.project;
-  // Another project's sources are only listed at all when the person reached it (`everywhere`). Home-level content (null: Shelf and the
-  // other Home modules) is in no partition; it is the person's own, so it is searched with their personal content.
-  return source.project_id !== null ? scoped.project || scoped.elsewhere : scoped.personal;
+  // Home-level content (null) is in no partition: it is searched under its own `home` flag, never read as "personal".
+  if (source.project_id === null) return scoped.home;
+  // Another project's sources are only listed at all when the person reached it (`everywhere`).
+  return scoped.project || scoped.elsewhere;
 }
 
 

@@ -344,6 +344,7 @@ function writeProjectLocation(ports: PlacementPorts, object: PlacedObject, from:
   ports.ledger.commands.remove(ACCESS, key("used_in", object.kind, object.id, to), "placement.moved_into_project");
 }
 
+/** Records where a moved object went; when that is refused, the object is put back where it was (S-35) by `back`. */
 async function settleMove(ports: PlacementPorts, write: () => void, back: () => Promise<void>): Promise<void> {
   let leased = false;
   try {
@@ -358,6 +359,8 @@ async function settleMove(ports: PlacementPorts, write: () => void, back: () => 
       undone = false;
       why = failure;
     }
+    // S-35: the lease and the ledger edge share one fate. Once the lease was taken and the plugin could not put the object back,
+    // the edge is written after all, so the ledger never says the object is where it no longer is.
     if (!undone && leased) { try { write(); } catch { /* the plugin kept the new place */ } }
     // Why it did not come back rides on the refusal, so an object the plugin kept is not left without a trace.
     if (!undone && error instanceof Error && error.cause === undefined) error.cause = why;

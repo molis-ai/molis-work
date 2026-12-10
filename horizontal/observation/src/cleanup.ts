@@ -94,17 +94,49 @@ function resolveCleanupScope(input: ObservationCleanupScopeInput, now: Date): Re
 export const CLEANUP_BATCH_ROWS = 500;
 
 const PICK = "temp.observation_cleanup_pick";
-const HELD_PICK = "temp.observation_cleanup_held";
+const DIGESTS = "temp.observation_cleanup_digests";
 
 /** An active evaluation hold covers the record (`?` = now). The records row is `records`. */
 const ACTIVE_HOLD_SQL = `EXISTS (SELECT 1 FROM evaluation_hold_records hr JOIN evaluation_holds h ON h.hold_id = hr.hold_id
   WHERE hr.seq = records.seq AND hr.record_id = records.record_id AND (h.expires_at IS NULL OR h.expires_at > ?))`;
 
 function resetPick(db: DatabaseSync): void {
-  db.exec(`CREATE TEMP TABLE IF NOT EXISTS observation_cleanup_pick (seq INTEGER PRIMARY KEY);
-    CREATE TEMP TABLE IF NOT EXISTS observation_cleanup_held (seq INTEGER PRIMARY KEY);
-    DELETE FROM ${PICK}; DELETE FROM ${HELD_PICK};`);
+  db.exec(`CREATE TEMP TABLE IF NOT EXISTS observation_cleanup_pick (seq INTEGER PRIMARY KEY); DELETE FROM ${PICK};`);
 }
+
+/** The scope's `WHERE` over `records` and its parameters. */
+function scopeWhere(resolved: ResolvedCleanupScope): { readonly sql: string; readonly params: readonly (string | number)[] } {
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+  if (resolved.resolved_since !== undefined) {
+    where.push("occurred_at >= ?");
+    params.push(resolved.resolved_since);
+  }
+  where.push(resolved.inclusive_until ? "occurred_at <= ?" : "occurred_at < ?");
+  params.push(resolved.resolved_until);
+  if (resolved.scope.project_id !== undefined) {
+    if (resolved.scope.project_id === null) where.push("project_id IS NULL");
+    else { where.push("project_id = ?"); params.push(resolved.scope.project_id); }
+  }
+  return { sql: where.join(" AND "), params };
+}
+
+/** Classify one streamed `records` row into its kind (a kind subset cannot be asked in SQL). */
+function kindOf(row: ClassifiedRow, flowOwners?: ReadonlySet<string>): ObservationRecordKind {
+  return classifyRecordKind({
+    owner_kind: row.owner_kind,
+    owner_id: row.owner_id,
+    fact: row.fact,
+    entry: row.entry,
+    audience: row.audience,
+    source_class: row.source_class,
+    provider_id: row.provider_id,
+    ...(row.operation ? { operation: row.operation } : {}),
+  }, flowOwners);
+}
+
+const CLASSIFIED_COLUMNS = `seq, owner_kind, owner_id, fact, entry, audience, source_class, provider_id,
+  json_extract(detail, '$.operation') AS operation, ${ACTIVE_HOLD_SQL} AS held`;
 
 interface ClassifiedRow {
   readonly seq: number;
@@ -120,38 +152,24 @@ interface ClassifiedRow {
 }
 
 /**
- * Put the records the scope matches into the pick, and those an active hold keeps into the held pick when `withHeld`. With
- * every kind it is one statement; a kind subset is classified row by row while streaming. Stops after `limit` picked records
- * and says whether more match.
+ * Put the records the scope matches and no active hold keeps into the pick (inside the caller's write transaction). With every kind it
+ * is one statement; a kind subset is classified row by row while streaming. Stops after `limit` picked records and says whether more match.
  */
 function pickMatching(
   db: DatabaseSync,
   resolved: ResolvedCleanupScope,
   nowIso: string,
-  options: { readonly flowOwners?: ReadonlySet<string>; readonly withHeld?: boolean; readonly limit?: number } = {},
+  options: { readonly flowOwners?: ReadonlySet<string>; readonly limit?: number } = {},
 ): { readonly more: boolean } {
   resetPick(db);
   if (resolved.kinds.length === 0) return { more: false };
-  const where: string[] = [];
-  const params: (string | number)[] = [];
-  if (resolved.resolved_since !== undefined) {
-    where.push("occurred_at >= ?");
-    params.push(resolved.resolved_since);
-  }
-  where.push(resolved.inclusive_until ? "occurred_at <= ?" : "occurred_at < ?");
-  params.push(resolved.resolved_until);
-  if (resolved.scope.project_id !== undefined) {
-    if (resolved.scope.project_id === null) where.push("project_id IS NULL");
-    else { where.push("project_id = ?"); params.push(resolved.scope.project_id); }
-  }
-  const scope = where.join(" AND ");
+  const scope = scopeWhere(resolved);
   const limit = options.limit ?? Number.POSITIVE_INFINITY;
 
   if (resolved.kinds.length === OBSERVATION_RECORD_KINDS.length) {
-    if (options.withHeld) db.prepare(`INSERT INTO ${HELD_PICK} (seq) SELECT seq FROM records WHERE ${scope} AND ${ACTIVE_HOLD_SQL}`).run(...params, nowIso);
     const bounded = Number.isFinite(limit);
-    const picked = Number(db.prepare(`INSERT INTO ${PICK} (seq) SELECT seq FROM records WHERE ${scope} AND NOT ${ACTIVE_HOLD_SQL} ORDER BY seq LIMIT ?`)
-      .run(...params, nowIso, bounded ? limit + 1 : -1).changes);
+    const picked = Number(db.prepare(`INSERT INTO ${PICK} (seq) SELECT seq FROM records WHERE ${scope.sql} AND NOT ${ACTIVE_HOLD_SQL} ORDER BY seq LIMIT ?`)
+      .run(...scope.params, nowIso, bounded ? limit + 1 : -1).changes);
     if (!bounded || picked <= limit) return { more: false };
     db.prepare(`DELETE FROM ${PICK} WHERE seq = (SELECT MAX(seq) FROM ${PICK})`).run();
     return { more: true };
@@ -159,36 +177,46 @@ function pickMatching(
 
   const kindSet = new Set<ObservationRecordKind>(resolved.kinds);
   const pick = db.prepare(`INSERT INTO ${PICK} (seq) VALUES (?)`);
-  const hold = db.prepare(`INSERT INTO ${HELD_PICK} (seq) VALUES (?)`);
   let picked = 0;
-  for (const raw of db.prepare(`
-    SELECT seq, owner_kind, owner_id, fact, entry, audience, source_class, provider_id,
-           json_extract(detail, '$.operation') AS operation, ${ACTIVE_HOLD_SQL} AS held
-    FROM records
-    WHERE ${scope}
-    ORDER BY seq
-  `).iterate(nowIso, ...params)) {
+  for (const raw of db.prepare(`SELECT ${CLASSIFIED_COLUMNS} FROM records WHERE ${scope.sql} ORDER BY seq`).iterate(nowIso, ...scope.params)) {
     const row = raw as unknown as ClassifiedRow;
-    const kind = classifyRecordKind({
-      owner_kind: row.owner_kind,
-      owner_id: row.owner_id,
-      fact: row.fact,
-      entry: row.entry,
-      audience: row.audience,
-      source_class: row.source_class,
-      provider_id: row.provider_id,
-      ...(row.operation ? { operation: row.operation } : {}),
-    }, options.flowOwners);
-    if (!kindSet.has(kind)) continue;
-    if (row.held) {
-      if (options.withHeld) hold.run(row.seq);
-      continue;
-    }
+    if (row.held || !kindSet.has(kindOf(row, options.flowOwners))) continue;
     if (picked === limit) return { more: true };
     pick.run(row.seq);
     picked += 1;
   }
   return { more: false };
+}
+
+/**
+ * The records a preview matches, as `picked(seq)` (deletable) and `held(seq)` (kept by an active hold) for a `WITH`, read only: the
+ * preview neither opens a write transaction nor fills a temporary table. Every kind is one `SELECT`; a kind subset is classified while
+ * streaming and only the matched `seq`s are kept, passed back as JSON.
+ */
+function previewMatching(db: DatabaseSync, resolved: ResolvedCleanupScope, nowIso: string, flowOwners?: ReadonlySet<string>):
+  { readonly with: string; readonly params: readonly (string | number)[] } {
+  const scope = scopeWhere(resolved);
+  if (resolved.kinds.length === OBSERVATION_RECORD_KINDS.length) {
+    return {
+      with: `WITH scoped AS MATERIALIZED (SELECT seq, ${ACTIVE_HOLD_SQL} AS held FROM records WHERE ${scope.sql}),
+        picked(seq) AS (SELECT seq FROM scoped WHERE NOT held), held(seq) AS (SELECT seq FROM scoped WHERE held)`,
+      params: [nowIso, ...scope.params],
+    };
+  }
+  const kindSet = new Set<ObservationRecordKind>(resolved.kinds);
+  const picked: number[] = [];
+  const held: number[] = [];
+  if (kindSet.size > 0) {
+    for (const raw of db.prepare(`SELECT ${CLASSIFIED_COLUMNS} FROM records WHERE ${scope.sql} ORDER BY seq`).iterate(nowIso, ...scope.params)) {
+      const row = raw as unknown as ClassifiedRow;
+      if (!kindSet.has(kindOf(row, flowOwners))) continue;
+      (row.held ? held : picked).push(row.seq);
+    }
+  }
+  return {
+    with: "WITH picked(seq) AS (SELECT value FROM json_each(?)), held(seq) AS (SELECT value FROM json_each(?))",
+    params: [JSON.stringify(picked), JSON.stringify(held)],
+  };
 }
 
 interface PickMeasure { readonly count: number; readonly bytes: number; readonly earliest: string | null; readonly latest: string | null }
@@ -199,26 +227,19 @@ function measurePick(db: DatabaseSync): PickMeasure {
   return { count: Number(row.count), bytes: Number(row.bytes), earliest: row.earliest, latest: row.latest };
 }
 
-/** Snapshots only the picked records point at: they go with them. */
+/** Snapshots only the records in `picked` point at: they go with them. `picked` is the pick table or a preview's `WITH`. */
+function unreferencedBlobsSql(picked: string): string {
+  return `SELECT COUNT(*) AS count, COALESCE(SUM(${BLOB_STORED_BYTES_SQL}), 0) AS bytes FROM evidence_blobs
+    WHERE digest IN (SELECT re.digest FROM record_evidence re WHERE re.seq IN (SELECT seq FROM ${picked}))
+      AND NOT EXISTS (SELECT 1 FROM record_evidence other WHERE other.digest = evidence_blobs.digest AND other.seq NOT IN (SELECT seq FROM ${picked}))`;
+}
+
 function measureUnreferencedBlobs(db: DatabaseSync): { count: number; bytes: number } {
-  const row = db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(${BLOB_STORED_BYTES_SQL}), 0) AS bytes FROM evidence_blobs
-    WHERE digest IN (SELECT re.digest FROM record_evidence re JOIN ${PICK} p ON p.seq = re.seq)
-      AND NOT EXISTS (SELECT 1 FROM record_evidence other WHERE other.digest = evidence_blobs.digest AND other.seq NOT IN (SELECT seq FROM ${PICK}))`)
-    .get() as { count: number; bytes: number };
+  const row = db.prepare(unreferencedBlobsSql(PICK)).get() as { count: number; bytes: number };
   return { count: Number(row.count), bytes: Number(row.bytes) };
 }
 
-/** Distinct active samples whose held records the scope matched (clean-up preview). */
-function heldSampleCount(db: DatabaseSync, nowIso: string): number {
-  const row = db.prepare(`SELECT COUNT(DISTINCT h.sample_id) AS n
-    FROM evaluation_holds h
-    JOIN evaluation_hold_records hr ON hr.hold_id = h.hold_id
-    JOIN records r ON r.seq = hr.seq AND r.record_id = hr.record_id
-    WHERE (h.expires_at IS NULL OR h.expires_at > ?) AND r.seq IN (SELECT seq FROM ${HELD_PICK})`).get(nowIso) as { n: number };
-  return Number(row.n);
-}
-
-/** Inside the caller's transaction when one is open (a settings change that sweeps), else in one of its own. */
+/** Inside the caller's transaction when one is open, else in one of its own. */
 function inTransaction<T>(db: DatabaseSync, run: () => HomeDatabaseResult<T>): T {
   return db.isTransaction ? run() as T : homeTransaction<T>(db, run, "horizontal/observation");
 }
@@ -226,10 +247,17 @@ function inTransaction<T>(db: DatabaseSync, run: () => HomeDatabaseResult<T>): T
 export function previewCleanup(db: DatabaseSync, input: ObservationCleanupScopeInput, now: Date, flowOwners?: ReadonlySet<string>): ObservationCleanupPreview {
   const resolved = resolveCleanupScope(input, now);
   const nowIso = now.toISOString();
-  const { matching, unref, heldSamples } = inTransaction(db, () => {
-    pickMatching(db, resolved, nowIso, { ...(flowOwners ? { flowOwners } : {}), withHeld: true });
-    return { matching: measurePick(db), unref: measureUnreferencedBlobs(db), heldSamples: heldSampleCount(db, nowIso) };
-  });
+  const query = previewMatching(db, resolved, nowIso, flowOwners);
+  const matchingRow = db.prepare(`${query.with} SELECT COUNT(*) AS count, COALESCE(SUM(${RECORD_ROW_BYTES_SQL}), 0) AS bytes FROM records
+    WHERE seq IN (SELECT seq FROM picked)`).get(...query.params) as { count: number; bytes: number };
+  const matching = { count: Number(matchingRow.count), bytes: Number(matchingRow.bytes) };
+  const unrefRow = db.prepare(`${query.with} ${unreferencedBlobsSql("picked")}`).get(...query.params) as { count: number; bytes: number };
+  const unref = { count: Number(unrefRow.count), bytes: Number(unrefRow.bytes) };
+  const heldSamples = Number((db.prepare(`${query.with} SELECT COUNT(DISTINCT h.sample_id) AS n
+    FROM evaluation_holds h
+    JOIN evaluation_hold_records hr ON hr.hold_id = h.hold_id
+    JOIN records r ON r.seq = hr.seq AND r.record_id = hr.record_id
+    WHERE (h.expires_at IS NULL OR h.expires_at > ?) AND r.seq IN (SELECT seq FROM held)`).get(...query.params, nowIso) as { n: number }).n);
   const stored = readStoredSettings(db);
   const compareCutoffMs = now.getTime() - OBSERVATION_RETENTION_NEEDS.cross_period_compare * DAY_MS;
   const comparisonAffected = matching.count > 0 && Date.parse(resolved.resolved_until) > compareCutoffMs;
@@ -268,14 +296,18 @@ function deletePicked(db: DatabaseSync, options: CleanupOptions): ObservationCle
   if (picked.count === 0) {
     return { deleted_records: 0, deleted_snapshots: 0, freed_bytes: 0, gap_recorded: false, cleaned_at: options.cleaned_at };
   }
-  const blobTotals = () => db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(${BLOB_STORED_BYTES_SQL}), 0) AS bytes FROM evidence_blobs`).get() as { count: number; bytes: number };
-  const beforeBlobs = blobTotals();
+  // Only snapshots the picked records point at can be left unreferenced, so a batch counts and collects those through the digest
+  // index and never scans the whole snapshot store (strays from elsewhere are collected by the disk cap).
+  const unref = measureUnreferencedBlobs(db);
+  db.exec(`CREATE TEMP TABLE IF NOT EXISTS observation_cleanup_digests (digest TEXT PRIMARY KEY); DELETE FROM ${DIGESTS};`);
+  db.prepare(`INSERT OR IGNORE INTO ${DIGESTS} (digest) SELECT re.digest FROM record_evidence re JOIN ${PICK} p ON p.seq = re.seq`).run();
   db.prepare(`DELETE FROM record_evidence WHERE seq IN (SELECT seq FROM ${PICK})`).run();
   db.prepare(`DELETE FROM records WHERE seq IN (SELECT seq FROM ${PICK})`).run();
-  collectUnreferenced(db);
-  const afterBlobs = blobTotals();
-  const deleted_snapshots = Math.max(0, Number(beforeBlobs.count) - Number(afterBlobs.count));
-  const freed_bytes = picked.bytes + Math.max(0, Number(beforeBlobs.bytes) - Number(afterBlobs.bytes));
+  db.prepare(`DELETE FROM evidence_blobs WHERE digest IN (SELECT digest FROM ${DIGESTS})
+    AND NOT EXISTS (SELECT 1 FROM record_evidence WHERE record_evidence.digest = evidence_blobs.digest)`).run();
+  db.prepare(`DELETE FROM ${DIGESTS}`).run();
+  const deleted_snapshots = unref.count;
+  const freed_bytes = picked.bytes + unref.bytes;
   const stretch = options.stretch(picked);
 
   db.prepare(
@@ -318,7 +350,7 @@ export interface RetentionSweep {
 /**
  * Automatic retention sweep (OCL-12): when `retention_mode` is a day period (`365`, `180`, `90`, `30`), remove expired records
  * not protected by active evaluation holds, collect unreferenced snapshots, and record an `expired` stretch (`retention_expired`)
- * for each batch. A batch is at most `CLEANUP_BATCH_ROWS` records in one transaction (the caller's when one is open); `batches`
+ * for each batch. A batch is at most `CLEANUP_BATCH_ROWS` records in one transaction of its own (the caller's when one is open); `batches`
  * bounds how many run now, and `more` says expired records are left. Never runs for `keep` or `manual`.
  */
 export function sweepExpiredRecords(db: DatabaseSync, now: Date, options: { readonly batches?: number } = {}): RetentionSweep | null {

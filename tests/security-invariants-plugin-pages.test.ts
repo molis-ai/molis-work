@@ -193,13 +193,16 @@ test("SYS-15-U14 S-47 object placement uses the owner's declared scope and rejec
   const local = {kind:"pages_document",id:document.id,project_id:project.project_id};
   const accepted = await describe(pages,local);
   assert.equal(accepted.status,200,await accepted.clone().text());
-  for (const [headers, object] of [[pages,{...local,project_id:"different-project"}], [pages,{kind:"shelf_item",id:item.item_id,project_id:project.project_id}],
+  for (const [headers, object] of [[pages,{kind:"shelf_item",id:item.item_id,project_id:project.project_id}],
     [shelf,local], [shelf,{kind:"shelf_item",id:item.item_id,project_id:project.project_id}]] as const)
     assert.equal((await describe(headers,object)).status,403);
-  for (const headers of [shelf,pages]) {
-    const homeLevel = await describe(headers,{kind:"shelf_item",id:item.item_id,project_id:null});
-    assert.notEqual(homeLevel.status,200,"a Home-level object is never a placed object");
-  }
+  for (const [headers, object] of [[pages,{...local,project_id:"different-project"}], [pages,{...local,project_id:null}],
+    [pages,{kind:"shelf_item",id:item.item_id,project_id:null}]] as const)
+    assert.equal((await describe(headers,object)).status,403);
+  // A Home-level object has no partition to name: the placement contract refuses a null scope before any owner is asked.
+  const homeLevel = await describe(shelf,{kind:"shelf_item",id:item.item_id,project_id:null});
+  assert.equal(homeLevel.status,400,await homeLevel.clone().text());
+  assert.equal((await homeLevel.json()).code,"actions.input_invalid");
 });
 
 test("SYS-15 S-47 an opaque frame cannot navigate into owner HTML to recover a token", async t => {

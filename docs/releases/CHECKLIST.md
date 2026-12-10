@@ -34,7 +34,7 @@
 | --- | --- | --- | --- | --- |
 | **Home 共用块**（权限、主线、引导、创作台、知识、证据、云 IM、外观、上下文账本、插件安装记录、助理、放置、Agent 定义/声明、连接器、出站 MCP、网页搜索、随本人设置、原文件/附件、判断规则、到期登记、角色、蓝图、外部会话、记忆账本等 26 组平台表） | `home/home.db` | SQLite WAL（4 块之一） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES` | 幂等 `CREATE TABLE IF NOT EXISTS` 初始化；插件业务表永不入此库；开发期结构变动直接清空重建本机开发 Home |
 | **观测与评测块**（工作记录与端到端评测） | `observation/observation.db` | SQLite WAL（4 块之一） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES`（`OBSERVATION_HOME_TABLES`、`EVALUATION_HOME_TABLES`） | 与 `home/home.db` 同口径，保留 `L5-15` 64 MiB 磁盘上限 / 90 天滚动清理（无每日条数硬顶） |
-| **搜索与总览索引块**（可重建派生库） | `search/search.db` | SQLite WAL（4 块之一） | `packages/storage/src/adapters/text-search-index.ts`、`overview-index.ts` | 纯派生缓存，不存唯一事实；异常时清空重建 |
+| **搜索与总览索引块**（可重建派生库） | `search/search.db` | SQLite WAL（4 块之一） | `packages/storage/src/search-store.ts`（开库与重建）、`horizontal/search/src/text-index-store.ts`、`horizontal/search/src/overview-index.ts` | 纯派生缓存，不存唯一事实；异常时清空重建 |
 | **个人同步队列块** | `sync/sync.db`（及账号空间 `spaces/<spaceId>/sync/sync.db`） | SQLite WAL（4 块之一） | `modules/sync-replication/src/database.ts`（`SYNC_HOME_TABLES`） | 多端增量复制与真并发冲突出口（`C-12`），遵循 Postel 宽容读与 additive-only |
 | **项目目录库** | `projects/catalog.db` | SQLite WAL | `apps/local-host/src/project-catalog-contract.ts` | 项目身份、Session/workspace 关联与 `workspace_default`、删除收据 |
 | **分区主库**（每个项目 `projects/<project_id>/` 及个人空间 `projects/personal/`） | `<partition>/molis-work.db` | SQLite WAL | `apps/local-host/src/project-database-schema.ts` | 分区平台主库，不再混放插件业务表 |

@@ -154,7 +154,5 @@ export function openSearchStoreDatabase(homeDirectory: string, what: string): Da
   }
 }
 
-/** Open (or create) the Home's search index. A missing, corrupt or outdated index is rebuilt empty. */
-
 /** The search index in the Home's store registry (W4-11): its own `search_meta` version, rebuilt when it does not match. */
 export const TEXT_SEARCH_HOME_STORE: HomeStoreDeclaration = { path: TEXT_SEARCH_STORE };

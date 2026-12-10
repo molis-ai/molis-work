@@ -86,6 +86,13 @@ export class ObservationWriter {
     this.approxStoredBytes = undefined;
   }
 
+  /** A sweep outside the queue left expired records: the next flushes take them, one batch each, without waiting for a report. */
+  continueRetentionSweep(): void {
+    if (this.closed) return;
+    this.sweepPending = true;
+    this.schedule();
+  }
+
   enqueue(record: PendingRecord): void {
     if (this.closed || this.paused === true) return;
     const project = record.row.project_id;

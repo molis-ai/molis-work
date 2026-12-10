@@ -121,6 +121,7 @@ function inTransaction<T>(db: DatabaseSync, run: () => T): T {
   catch (error) { try { db.exec("ROLLBACK"); } catch { /* already rolled back */ } throw error; }
 }
 
+/** Open (or create) the Home's search index. A missing, corrupt or outdated index is rebuilt empty. */
 export function openTextSearchIndex(options: TextSearchIndexOptions): SearchIndexPort {
   const db = openSearchStoreDatabase(options.homeDirectory, "search index");
   // Page positions are bound to this index file, so a token from another Home's index is refused.

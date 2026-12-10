@@ -65,6 +65,8 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const openObject = (open, title) => {
     if (!open) return;
     const byRow = !ITEM_TABS.includes(open.surface) && RECORD_ROWS.includes(open.surface);
+    // Opened in place: an object of this partition, or Home-level content (project_id null: Shelf, the 成果库), which is in no
+    // partition and opens wherever the person is (batch 110).
     if ((open.project_id || null) === here() || open.project_id === null) {
       if (byRow && openPluginRecord) openPluginRecord(open.surface, open.id); else openItem(open.surface, open.id, title || "");
       return;
@@ -229,10 +231,8 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   /* ---- “存到…” labels ---- */
   const paintTargets = (root) => {
     (root || document).querySelectorAll("[data-placement-target]").forEach((target) => {
-      const home = target.dataset.placementTarget === "home";
       target.textContent = "";
       target.classList.add("placement-target");
-      if (home) { target.append(node("span", readText("workbench.placement.put")), node("b", readText("workbench.placement.personal-space")), node("span", " · " + readText("workbench.placement.only"))); return; }
       target.append(node("span", readText("workbench.placement.new-items-saved")), node("b", hereTitle()));
       target.title = target.textContent;
     });

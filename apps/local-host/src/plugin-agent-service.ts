@@ -50,7 +50,9 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       // Cancellation, stopping and revocation end the run and discard its answer (C-09). The plugin's own clock, if it gave one (D-30: no
       // clock of the platform's), ends only the wait for an answer: a run that has answered is the plugin's (decision 70).
       const lifetime = createExecutionLifetime({ signal: scope.signal ? AbortSignal.any([scope.signal, controller.signal]) : controller.signal,
-        watch: { check, subscribe: changed => onPluginAuthorityChanged(home.directory, context, changed) } });
+        watch: { check, subscribe: changed => onPluginAuthorityChanged(home.directory, context, changed) },
+        // Events cover Home revocations and the activation's end; this interval covers the calling action's pull-only authority (`assert_authority_current`, e.g. a delegation), which only asking can notice.
+        monitor: { intervalMs: 100, check } });
       const clock = input.timeout_ms === undefined ? undefined
         : createExecutionLifetime({ timeout: { milliseconds: input.timeout_ms, reason: new ActionError("actions.timeout", "后台 Agent 在插件给的时限内没有答完") } });
       const waiting = clock ? AbortSignal.any([lifetime.signal, clock.signal]) : lifetime.signal;

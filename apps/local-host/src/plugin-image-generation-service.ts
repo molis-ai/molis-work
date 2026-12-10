@@ -108,8 +108,10 @@ async function generate(home: string, namespace: string, request: PluginImageGen
   };
   const run = async (signal: AbortSignal) => {
     // Decision 88 / Ruling 28 D8: no platform wall-clock timeout — image generation waits until cancelled, revoked, or completed. A changed
-    // connection or binding aborts `signal` (`withConnectorRequest`); a revocation or the plugin's stop re-checks at once (C-09, no polling).
-    const lifetime = createExecutionLifetime({ signal, watch: { check: current, subscribe: changed => onPluginAuthorityChanged(home, activation, changed) } });
+    // connection or binding aborts `signal` (`withConnectorRequest`); a revocation or the plugin's stop re-checks at once (C-09).
+    const lifetime = createExecutionLifetime({ signal, watch: { check: current, subscribe: changed => onPluginAuthorityChanged(home, activation, changed) },
+      // Events cover Home revocations and the activation's end; this interval covers the calling action's pull-only authority (`dispatch.assertCurrent`), which only asking can notice.
+      monitor: { intervalMs: 200, check: current } });
     const beforeDispatch = async () => { lifetime.assertActive(); await dispatch.beforeEffect(); lifetime.assertActive(); current(); };
     try {
       const pending = (async () => {

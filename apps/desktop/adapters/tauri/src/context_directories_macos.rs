@@ -1,7 +1,7 @@
 //! AppKit owns consent; persisted, read-only security-scoped bookmarks own access.
 use crate::context_directories::{validate_caller, DirectoryRecord};
 use crate::context_directory_files::open_root;
-use crate::native_language::{choose_folder_message, choose_folder_prompt, tr};
+use crate::native_language::{choose_folder_message, choose_folder_prompt, text, words};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use objc2::{rc::Retained, runtime::Bool};
 use objc2_app_kit::{NSModalResponseOK, NSOpenPanel};
@@ -33,12 +33,7 @@ fn resolve_stale_bookmark(
     recreate: impl FnOnce() -> Result<String, String>,
 ) -> Result<Option<String>, String> {
     if !start_ok {
-        return Err(tr(
-            "没能恢复文件夹访问权限，请重新选择。",
-            "Couldn’t restore folder access. Please select the folder again.",
-            "フォルダーのアクセス権を復元できませんでした。もう一度選択してください。",
-        )
-        .into());
+        return Err(text(words::FOLDERS_COULDNT_RESTORE_FOLDER_ACCESS_PLEASE).into());
     }
     if !stale {
         return Ok(None);
@@ -60,24 +55,14 @@ fn create_bookmark_data(url: &NSURL) -> Result<String, String> {
             None,
             None,
         )
-        .map_err(|_| {
-            tr(
-                "没能保存文件夹授权，请重新选择。",
-                "Couldn’t save folder permission. Please select it again.",
-                "フォルダーの権限を保存できませんでした。もう一度選択してください。",
-            )
-        })?;
+        .map_err(|_| text(words::FOLDERS_COULDNT_SAVE_FOLDER_PERMISSION_PLEASE))?;
     Ok(STANDARD.encode(data.to_vec()))
 }
 
 pub(crate) fn access(record: &DirectoryRecord) -> Result<DirectoryScope, String> {
-    let bytes = STANDARD.decode(&record.bookmark).map_err(|_| {
-        tr(
-            "文件夹授权已失效，请重新选择。",
-            "Folder access isn’t valid anymore. Please select the folder again.",
-            "フォルダーのアクセス許可が無効になりました。もう一度選択してください。",
-        )
-    })?;
+    let bytes = STANDARD
+        .decode(&record.bookmark)
+        .map_err(|_| text(words::FOLDERS_FOLDER_ACCESS_ISNT_VALID_ANYMORE))?;
     let data = NSData::with_bytes(&bytes);
     let mut stale = Bool::NO;
     let url = unsafe {
@@ -90,26 +75,14 @@ pub(crate) fn access(record: &DirectoryRecord) -> Result<DirectoryScope, String>
             &mut stale,
         )
     }
-    .map_err(|_| {
-        tr(
-            "文件夹授权已过期，请重新选择。",
-            "Folder access expired. Please select the folder again.",
-            "フォルダーのアクセス許可が期限切れです。もう一度選択してください。",
-        )
-    })?;
+    .map_err(|_| text(words::FOLDERS_FOLDER_ACCESS_EXPIRED_PLEASE_SELECT))?;
     let start_ok = unsafe { url.startAccessingSecurityScopedResource() };
     let refreshed_bookmark =
         resolve_stale_bookmark(stale.as_bool(), start_ok, || create_bookmark_data(&url))?;
     let result = (|| {
         let path = url
             .path()
-            .ok_or_else(|| {
-                tr(
-                    "文件夹路径无效，请重新选择。",
-                    "This folder path isn’t valid. Please select it again.",
-                    "フォルダーパスが無効です。もう一度選択してください。",
-                )
-            })?
+            .ok_or_else(|| text(words::FOLDERS_FOLDER_PATH_ISNT_VALID_PLEASE))?
             .to_string();
         let directory = open_root(Path::new(&path))?;
         Ok((path, directory))
@@ -140,13 +113,7 @@ fn bookmark(url: &NSURL) -> Result<DirectoryRecord, String> {
     let encoded = create_bookmark_data(url)?;
     let path = url
         .path()
-        .ok_or_else(|| {
-            tr(
-                "系统没有返回所选文件夹路径。",
-                "macOS didn’t return a folder path.",
-                "選択したフォルダーのパスを取得できませんでした。",
-            )
-        })?
+        .ok_or_else(|| text(words::FOLDERS_MACOS_DIDNT_RETURN_FOLDER_PATH))?
         .to_string();
     let record = DirectoryRecord {
         path,
@@ -168,13 +135,8 @@ pub(crate) fn choose(
     app.run_on_main_thread(move || {
         let result = (|| {
             validate_caller(&window)?;
-            let marker = MainThreadMarker::new().ok_or_else(|| {
-                tr(
-                    "系统文件夹选择器需要在主线程打开。",
-                    "The folder picker must open on the main thread.",
-                    "フォルダー選択ダイアログはメインスレッドで開く必要があります。",
-                )
-            })?;
+            let marker = MainThreadMarker::new()
+                .ok_or_else(|| text(words::FOLDERS_FOLDER_PICKER_MUST_OPEN_ON))?;
             let panel = NSOpenPanel::openPanel(marker);
             panel.setCanChooseFiles(false);
             panel.setCanChooseDirectories(true);
@@ -206,32 +168,17 @@ pub(crate) fn choose(
                 return Ok(None);
             }
             validate_caller(&window)?;
-            let url = panel.URL().ok_or_else(|| {
-                tr(
-                    "系统没有返回所选文件夹。",
-                    "No folder was returned by the system picker.",
-                    "選択したフォルダーを取得できませんでした。",
-                )
-            })?;
+            let url = panel
+                .URL()
+                .ok_or_else(|| text(words::FOLDERS_NO_FOLDER_WAS_RETURNED_BY))?;
             bookmark(&url).map(Some)
         })();
         let _ = sender.send(result);
     })
-    .map_err(|_| {
-        tr(
-            "暂时打不开系统文件夹选择器，请再试一次。",
-            "Couldn’t open the folder picker right now. Please try again.",
-            "フォルダー選択ダイアログを開けませんでした。もう一度お試しください。",
-        )
-    })?;
-    receiver.recv().map_err(|_| {
-        tr(
-            "文件夹选择器已关闭。",
-            "The folder picker was closed.",
-            "フォルダー選択ダイアログが閉じられました。",
-        )
-        .to_string()
-    })?
+    .map_err(|_| text(words::FOLDERS_COULDNT_OPEN_FOLDER_PICKER_RIGHT))?;
+    receiver
+        .recv()
+        .map_err(|_| text(words::FOLDERS_FOLDER_PICKER_WAS_CLOSED).to_string())?
 }
 
 #[cfg(test)]

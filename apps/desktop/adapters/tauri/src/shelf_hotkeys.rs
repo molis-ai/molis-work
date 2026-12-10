@@ -1,7 +1,7 @@
 //! DropAgent global hotkey chords, toggle, front-file routing, capture recovery,
 //! and HTML→Markdown. Carbon registration lives in `shelf_hotkeys_macos`.
 
-use crate::native_language::{active_builtin, tr, BuiltinLocale, ShelfNoticeCode};
+use crate::native_language::{text, text_with, words, ShelfNoticeCode};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -23,67 +23,35 @@ pub const HOTKEY_CAPTURE: u32 = 2;
 pub const HOTKEY_FILES: u32 = 3;
 
 pub(crate) fn no_browser_message() -> &'static str {
-    tr(
-        "没读到当前网页。把 Safari、Chrome 或 Edge 放到最前面再试一次。",
-        "Couldn’t read the current page. Bring Safari, Chrome, or Edge to the front and try again.",
-        "現在のページを読み取れませんでした。Safari、Chrome、または Edge を前面にしてもう一度お試しください。",
-    )
+    text(words::SHELF_COULDNT_READ_CURRENT_PAGE_BRING)
 }
 
 pub(crate) fn need_accessibility_message() -> &'static str {
-    tr(
-        "第一次抓取网页需要授权。点「去授权」，允许辅助功能后再点「再试」。",
-        "First-time page capture needs permission. Select “Grant access”, allow Accessibility, then try again.",
-        "初めてページを取り込むには権限が必要です。「権限を許可」からアクセシビリティを許可し、もう一度お試しください。",
-    )
+    text(words::SHELF_FIRST_TIME_PAGE_CAPTURE_NEEDS)
 }
 
 pub(crate) fn need_accessibility_retry_message() -> &'static str {
-    tr(
-        "需要辅助功能权限才能读取当前网页地址。点「去授权」，允许后再点「再试」。",
-        "Accessibility permission is needed to read the current page address. Select “Grant access”, allow it, then try again.",
-        "現在のページ URL を読み取るにはアクセシビリティ権限が必要です。「権限を許可」から許可し、もう一度お試しください。",
-    )
+    text(words::SHELF_ACCESSIBILITY_PERMISSION_NEEDED_READ_CURRENT)
 }
 
 pub(crate) fn files_self_message() -> &'static str {
-    tr(
-        "先在 Finder 或编辑器里选中文件，再按快捷键。",
-        "Select a file in Finder or your editor first, then press the shortcut.",
-        "先に Finder またはエディターでファイルを選択してからショートカットを押してください。",
-    )
+    text(words::SHELF_SELECT_FILE_IN_FINDER_OR)
 }
 
 pub(crate) fn files_need_ax_message() -> &'static str {
-    tr(
-        "加入选中文件需要开启辅助功能权限。",
-        "Accessibility permission is needed to add selected files.",
-        "選択中のファイルを追加するにはアクセシビリティ権限が必要です。",
-    )
+    text(words::SHELF_ACCESSIBILITY_PERMISSION_NEEDED_ADD_SELECTED)
 }
 
 pub(crate) fn files_need_finder_message() -> &'static str {
-    tr(
-        "加入 Finder 中选中的文件，需要先允许控制 Finder。",
-        "Permission to control Finder is needed to add selected files from Finder.",
-        "Finder で選択中のファイルを追加するには、Finder の制御権限が必要です。",
-    )
+    text(words::SHELF_PERMISSION_CONTROL_FINDER_NEEDED_ADD)
 }
 
 pub(crate) fn files_empty_finder_message() -> &'static str {
-    tr(
-        "请先在 Finder 里选中要添加的文件。",
-        "Select one or more files in Finder first.",
-        "先に Finder でファイルを選択してください。",
-    )
+    text(words::SHELF_SELECT_ONE_OR_MORE_FILES)
 }
 
 pub(crate) fn files_empty_message() -> &'static str {
-    tr(
-        "没读到选中的文件。可以在 Finder 里选中，或先打开一份本地文件。",
-        "No selected files found. Select a file in Finder or open a local file first.",
-        "選択中のファイルが見つかりませんでした。Finder で選択するか、ローカルファイルを開いてからお試しください。",
-    )
+    text(words::SHELF_NO_SELECTED_FILES_FOUND_SELECT)
 }
 
 static TOGGLE_OK: AtomicBool = AtomicBool::new(false);
@@ -215,12 +183,7 @@ impl DeviceHotkeys {
         if chords.iter().any(|chord| {
             chord.key_code > 255 || chord.carbon_modifiers == 0 || chord.carbon_modifiers > 65535
         }) {
-            return Err(tr(
-                "全局快捷键格式无效。",
-                "Invalid global shortcut.",
-                "グローバルショートカットが無効です。",
-            )
-            .into());
+            return Err(text(words::SHELF_INVALID_GLOBAL_SHORTCUT).into());
         }
         Ok((self.toggle.into(), self.capture.into(), self.files.into()))
     }
@@ -283,15 +246,10 @@ impl FrontFileFailure {
     pub fn message(self, capture_label: &str) -> String {
         match self {
             Self::SelfApp => files_self_message().to_string(),
-            Self::Browser => match active_builtin() {
-                BuiltinLocale::Zh => format!("当前窗口不是文件。要保存网页，请按 {capture_label}。"),
-                BuiltinLocale::En => {
-                    format!("That’s a web page, not a file. Press {capture_label} to capture the page.")
-                }
-                BuiltinLocale::Ja => format!(
-                    "ファイルではなく Web ページです。ページを取り込むには {capture_label} を押してください。"
-                ),
-            },
+            Self::Browser => text_with(
+                words::SHELF_WEB_PAGE_NOT_FILE,
+                &[("shortcut", capture_label)],
+            ),
             Self::NeedAccessibility => files_need_ax_message().to_string(),
             Self::NeedFinderAutomation => files_need_finder_message().to_string(),
             Self::EmptyFinder => files_empty_finder_message().to_string(),
@@ -428,17 +386,10 @@ pub(crate) fn capture_decision(
 }
 
 pub fn no_browser_hotkey(label: &str) -> String {
-    match active_builtin() {
-        BuiltinLocale::Zh => {
-            format!("没读到当前网页。把 Safari、Chrome 或 Edge 放到最前面，再按 {label}。")
-        }
-        BuiltinLocale::En => format!(
-            "Couldn’t read the current page. Bring Safari, Chrome, or Edge to the front, then press {label}."
-        ),
-        BuiltinLocale::Ja => format!(
-            "現在のページを読み取れませんでした。Safari、Chrome、または Edge を前面にして {label} を押してください。"
-        ),
-    }
+    text_with(
+        words::SHELF_NO_BROWSER_PRESS_SHORTCUT,
+        &[("shortcut", label)],
+    )
 }
 
 pub(crate) fn no_browser_hotkey_notice(label: &str) -> (String, ShelfNoticeCode) {
@@ -485,17 +436,7 @@ pub(crate) fn capture_failure(
     match kind {
         BrowserKind::Safari | BrowserKind::Chrome | BrowserKind::Edge | BrowserKind::Brave => {
             if !automation_allowed {
-                let message = match active_builtin() {
-                    BuiltinLocale::Zh => {
-                        format!("辅助功能已开启，还需要允许控制 {name}。点「去授权」即可完成。")
-                    }
-                    BuiltinLocale::En => format!(
-                        "Accessibility is on, and permission to control {name} is also needed. Select “Grant access” to continue."
-                    ),
-                    BuiltinLocale::Ja => format!(
-                        "アクセシビリティは有効ですが、{name} を制御する権限も必要です。「権限を許可」から設定してください。"
-                    ),
-                };
+                let message = text_with(words::SHELF_NEED_BROWSER_AUTOMATION, &[("browser", name)]);
                 (
                     message,
                     true,
@@ -505,17 +446,7 @@ pub(crate) fn capture_failure(
                     ),
                 )
             } else {
-                let message = match active_builtin() {
-                    BuiltinLocale::Zh => {
-                        format!("已检测到 {name}，但没拿到网页地址。确认当前标签页是网页后再试一次。")
-                    }
-                    BuiltinLocale::En => format!(
-                        "Found {name}, but couldn’t read a web address. Make sure a web page is open and try again."
-                    ),
-                    BuiltinLocale::Ja => format!(
-                        "{name} を検出しましたが、URL を取得できませんでした。Web ページが開いていることを確認してもう一度お試しください。"
-                    ),
-                };
+                let message = text_with(words::SHELF_BROWSER_NO_URL, &[("browser", name)]);
                 (
                     message,
                     false,
@@ -527,17 +458,7 @@ pub(crate) fn capture_failure(
             }
         }
         BrowserKind::Arc | BrowserKind::Firefox => {
-            let message = match active_builtin() {
-                BuiltinLocale::Zh => {
-                    format!("已检测到 {name}，但没拿到网页地址。请显示地址栏后再试一次。")
-                }
-                BuiltinLocale::En => format!(
-                    "Found {name}, but couldn’t read the address. Show the address bar and try again."
-                ),
-                BuiltinLocale::Ja => format!(
-                    "{name} を検出しましたが、URL を取得できませんでした。アドレスバーを表示してからもう一度お試しください。"
-                ),
-            };
+            let message = text_with(words::SHELF_BROWSER_SHOW_ADDRESS_BAR, &[("browser", name)]);
             (
                 message,
                 false,
@@ -552,15 +473,7 @@ pub(crate) fn capture_failure(
 
 #[cfg(test)]
 pub fn occupied_message(label: &str) -> String {
-    match active_builtin() {
-        BuiltinLocale::Zh => format!("{label} 已被其他程序占用，这次没能注册。"),
-        BuiltinLocale::En => {
-            format!("{label} is already in use by another app and couldn’t be registered.")
-        }
-        BuiltinLocale::Ja => {
-            format!("{label} は他のアプリで使用されているため登録できませんでした。")
-        }
-    }
+    text_with(words::SHELF_SHORTCUT_IN_USE, &[("shortcut", label)])
 }
 
 pub fn document_title(html: &str) -> Option<String> {

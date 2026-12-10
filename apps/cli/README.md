@@ -28,6 +28,8 @@
 
 ## 接入与边界
 
+命令行的句子只按稳定键（`workbench.cli.*`）取，由调用方经 `withCliText` 装上语言目录：Local Host 用工作台已登记的语言（`MOLIS_WORK_LOCALE`/`LC_ALL`/`LANG`，再是 Home 保存的界面语言），本包不带自己的词，也不写死语种；没装目录时（如测试直接调 `dispatchCli`）只输出键和参数。
+
 这个包不是数据库入口。新增命令应调用所有者的动作（经 Host 造的管理调用者），避免在命令处理器直接打开 Store、自带 Host 客户端或自己构造身份。
 
 工作区依赖：`@molis-ai/molis-work-contracts`。其他运行依赖见 [package.json](package.json)。

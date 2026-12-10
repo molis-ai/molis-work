@@ -140,9 +140,11 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
   materials: Pick<GoalsInputPorts, "readMaterial" | "pinned">;
   batchReader?: GoalsPresentationBatchReader;
 }): ActionHandlerBinding[] {
-  const goalExists = (goalId: string) => Boolean(readGoal(goalId) && events.readDirectoryItem(projectId, goalId));
-  const currentGoal = (goalId: string) => {
-    try { return goalExists(goalId) ? readGoal(goalId) : null; } catch (error) {
+  // One read of the Goal per question: the same record answers "is it current" and, for a name, what it is called (BL-986).
+  const currentGoal = (goalId: string) => { const goal = readGoal(goalId); return goal && events.readDirectoryItem(projectId, goalId) ? goal : null; };
+  const goalExists = (goalId: string) => currentGoal(goalId) !== null;
+  const namedGoal = (goalId: string) => {
+    try { return currentGoal(goalId); } catch (error) {
       if (error instanceof ActionError && error.code === "goals.not_found") return null;
       throw error;
     }
@@ -150,7 +152,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
   const handlers: ActionHandlerBinding[] = [
     ...createGoalsDeliverableActionHandlers({ ...deliverables, projectId, goalExists, boundObjects: (request, kinds, signal) =>
       boundGoalObjects(request, kinds, (after, limit) => deliverables.read(() => collection.inputs.list({ goal_id: request.goal_id, after, limit })), signal) }),
-    ...createGoalsInputActionHandlers(projectId, collection.inputs, goalId => Boolean(readGoal(goalId) && events.readDirectoryItem(projectId, goalId)),
+    ...createGoalsInputActionHandlers(projectId, collection.inputs, goalExists,
       { read: deliverables.read, write: deliverables.write, ...materials }),
     bindActionHandler(goalsActions.subject, (input, caller) => {
       const id = input.subject_id;
@@ -162,11 +164,11 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     }),
     // An id that is no current Goal (gone, archived, never one) is left out; the 成果库 shows it by id. One such id never fails the rest.
     { ...goalsActions.linkSubjects, handle: (_caller, input) => ({ objects: (input as ArtifactLinkSubjectsInput).ids.flatMap(id => {
-      const goal = currentGoal(id);
+      const goal = namedGoal(id);
       return goal ? [{ id, title: goal.title, open: { surface: "goals", id } }] : [];
     }) }) },
     { ...goalsActions.fragmentOffers, handle: (_caller, input) => ({ offers: prepareGoalsFragmentOffers(input as FragmentOffersInput, { cursor: goalId => {
-      try { return readGoal(goalId) && events.readDirectoryItem(projectId, goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
+      try { return goalExists(goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
     } }) }) },
     bindActionHandler(goalsActions.resumeSummary, (input, caller) => goalsResumeSummary(
       events.directoryItems(projectId),

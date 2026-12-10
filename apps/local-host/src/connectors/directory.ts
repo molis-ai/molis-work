@@ -11,7 +11,7 @@ import { runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import { activeLocale } from "../web-locale.js";
 import { listConnectorConnectionViews } from "./access.js";
-import { CONNECTOR_CLIS } from "./cli.js";
+import { connectorCli } from "./cli.js";
 import type { StoredMcpConfiguration } from "./mcp-transport.js";
 import { connectorAuthorizationInitiator, connectorAuthorizationStatus } from "./oauth.js";
 import { connectorMcpProviderId } from "./outbound-mcp.js";
@@ -25,12 +25,12 @@ export const CONNECTOR_RECORDS_READ_CAPABILITY_ID = "connectors.records.read";
 
 /** Capability projection and execution use the same existing read adapter declaration. */
 export const supportsConnectorRecords = (connection: Pick<ConnectorConnectionRecord, "auth_method" | "service_id">): boolean =>
-  connection.auth_method === "cli" ? Boolean(Object.hasOwn(CONNECTOR_CLIS, connection.service_id) ? CONNECTOR_CLIS[connection.service_id]?.read : undefined)
+  connection.auth_method === "cli" ? Boolean(connectorCli(connection.service_id)?.read)
     : ["token", "oauth"].includes(connection.auth_method) && accountDriver(connection.service_id)?.source !== undefined;
 
 /** Whether some account of the service can be read by `connectors.records.read@1`: the same readers `supportsConnectorRecords` takes. */
 export const serviceHasRecordReader = (serviceId: string): boolean =>
-  Boolean(Object.hasOwn(CONNECTOR_CLIS, serviceId) && CONNECTOR_CLIS[serviceId]?.read)
+  Boolean(connectorCli(serviceId)?.read)
     || supportsConnectorRecords({ auth_method: "token", service_id: serviceId }) || supportsConnectorRecords({ auth_method: "oauth", service_id: serviceId });
 
 /** Where a card comes from: the plugin that declared the service and the name its Manifest gives it; null for the platform's own. */

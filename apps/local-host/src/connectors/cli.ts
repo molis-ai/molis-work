@@ -30,8 +30,12 @@ const execute = promisify(execFile);
 export const CONNECTOR_CLIS: Readonly<Record<string, CliDriver>> = builtinCliDrivers();
 interface CliConfiguration extends ConnectorProtocolConfiguration { protocol: "cli"; fingerprint: string; binary: string }
 export class ConnectorCliError extends Error {}
+/** The driver registered for a service, by its own key only: an inherited name (`toString`, `__proto__`) is no service (BL-983). */
+export function connectorCli(service: string): CliDriver | undefined {
+  return Object.hasOwn(CONNECTOR_CLIS, service) ? CONNECTOR_CLIS[service] : undefined;
+}
 function definition(service: string): CliDriver {
-  const value = Object.hasOwn(CONNECTOR_CLIS, service) ? CONNECTOR_CLIS[service] : undefined;
+  const value = connectorCli(service);
   if (!value) throw new ConnectorCliError("此服务没有已配置的官方 CLI");
   return value;
 }
@@ -333,7 +337,7 @@ interface CliControl { signal?: AbortSignal; beforeEffect(): void | Promise<void
 export interface CliSetupInput { service_id: string; display_name: string }
 /** A request to connect through the client already on this machine: the person installs it themselves; the Host never does. */
 export function cliSetupPlan(input: CliSetupInput): ConnectorSetupPlan {
-  if (!Object.hasOwn(CONNECTOR_CLIS, input.service_id)) throw connectorErrors["connector.connection.invalid"]("此服务没有已配置的官方 CLI");
+  if (!connectorCli(input.service_id)) throw connectorErrors["connector.connection.invalid"]("此服务没有已配置的官方 CLI");
   if (!input.display_name.trim() || input.display_name.length > 100) throw connectorErrors["connector.connection.invalid"]("请填写连接名称");
   return { service_id: input.service_id, display_name: input.display_name.trim(), method: "cli" };
 }

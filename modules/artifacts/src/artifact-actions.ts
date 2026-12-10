@@ -130,7 +130,8 @@ export interface ArtifactActionPorts {
   openProjectReference(input: { reference: string }, caller?: ActionExecutionContext): Promise<{ filename: string; content_base64: string }>;
   /**
    * What the declaring Plugin calls its linking objects and where they open, asked as the caller (「被谁引用」, BL-646); an id it does
-   * not name is absent from the answer.
+   * not name is absent from the answer. It resolves even when the Plugin refuses or fails (the port reports a failure itself and
+   * answers with no names); a rejection is the port's own fault and fails the list.
    */
   linkSubjects?(pluginId: string, ids: readonly string[], caller: ActionExecutionContext): Promise<ReadonlyMap<string, ArtifactLinkSubjectView>>;
   /** A 成果 type's display name as its owner declares it (the side panel groups by it); null when undeclared. */
@@ -163,8 +164,9 @@ function requireUsable(ports: ArtifactActionPorts, reference: ArtifactReference)
  * 「被谁引用」 by the Plugin that declares each link kind (BL-646). Each Plugin is asked about its own objects only, in batches of
  * the contract's limit; an object it does not name shows its id and opens on the surface its edges were written as. Not being named
  * is an answer, not an error: the caller may not read that Plugin's objects (the same as before, when a Goal it could not read showed
- * its id), or the object is gone. The Host's port reports any other failure of the Plugin before it answers with no names, so the
- * guard here only keeps one Plugin's port from failing the whole list. A Plugin's `open` counts only on its own surface.
+ * its id), or the object is gone. The Host's port reports any other failure of the Plugin before it answers with no names, so a port
+ * that rejects broke that contract: the list fails with `artifacts.link_subjects_failed` (the rejection as its cause) instead of
+ * showing ids as if the Plugin had answered (BL-986). A Plugin's `open` counts only on its own surface.
  */
 async function referringPlugins(ports: ArtifactActionPorts, references: ReadonlyArray<{ edge: { source: { id: string } }; kind: ArtifactLinkKind }>,
   caller: ActionExecutionContext): Promise<ArtifactReferences["plugins"]> {
@@ -178,7 +180,9 @@ async function referringPlugins(ports: ArtifactActionPorts, references: Readonly
     const batchSize = 200;
     for (let start = 0; start < ids.length; start += batchSize) {
       const batch = ids.slice(start, start + batchSize);
-      const answer = await ports.linkSubjects?.(pluginId, batch, caller).catch(() => null);
+      const answer = await ports.linkSubjects?.(pluginId, batch, caller).catch((error: unknown) => {
+        throw new ActionError("artifacts.link_subjects_failed", "成果引用方的名称读取失败", { kind: "internal", details: { plugin_id: pluginId }, cause: error });
+      });
       for (const id of batch) { const subject = answer?.get(id); if (subject) named.set(id, subject); }
     }
     const objects = group.rows.map(({ edge, kind }) => {

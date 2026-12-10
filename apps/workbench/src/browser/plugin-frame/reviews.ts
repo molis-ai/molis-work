@@ -25,7 +25,8 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
     show: ReturnType<typeof molisFrameReviews>; reportSize(): void };
   const slots = new Map<number, Slot>();
   const boxes = new Map<number, FrameBox | null>();
-  const queries = new Map<number, UiPageReviewQuery>();
+  /** Each slot's latest query and the nonce of the show that asked for it. */
+  const queries = new Map<number, { query: UiPageReviewQuery; nonce: number }>();
   const waiting = new Map<number, (shown: boolean) => void>();
   const dialogs = pageDialogs(scope, uiText.text, true);
   let wasShown = visible();
@@ -42,7 +43,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
     entry.holder.style.removeProperty("visibility");
     overFrame(root, frame.getBoundingClientRect(), entry.holder, entry.content, box, false);
   };
-  const showEntry = async (id: number, entry: Slot, query: UiPageReviewQuery) => {
+  const showEntry = async (id: number, entry: Slot, { query }: { query: UiPageReviewQuery }) => {
     const { lifetime, signal } = entry;
     await entry.show(entry.content, query.runIds.map(run_id => ({ run_id })), query.sessionId ?? null, query.workspaceId ?? null,
       { runSession: query.runSession, limit: query.limit }, { lifetime, signal });
@@ -68,19 +69,20 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
       layout(id);
       const latest = queries.get(id);
       if (latest) void showEntry(id, entry, latest).then(() => {
-        if (scope.alive && queries.has(id)) port.postMessage({ type: "review-shown", id } satisfies FrameDown);
+        if (scope.alive && queries.has(id)) port.postMessage({ type: "review-shown", id, nonce: latest.nonce } satisfies FrameDown);
       }, () => {});
     }
   };
   const receive = async (message: ReviewMessage) => {
     if (!Number.isSafeInteger(message.id) || message.id < 1) return;
+    if (message.type === "review-show" && (!Number.isSafeInteger(message.nonce) || message.nonce < 1)) return;
     const id = message.id;
     if (message.type === "review-close") { close(id); return; }
     if (message.type === "review-layout") { boxes.set(id, message.box); layout(id); return; }
     try {
       scope.assertCurrent();
       if (!validQuery(message.query) || (!queries.has(id) && queries.size >= 8)) throw new Error("Review view unavailable");
-      queries.set(id, message.query);
+      queries.set(id, { query: message.query, nonce: message.nonce });
       if (waiting.has(id)) return;
       if (!visible() && (!(await wait(id)) || !queries.has(id))) return;
       await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, headers: { "x-molis-plugin-page": pageId } });
@@ -122,9 +124,9 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
       const latest = queries.get(id);
       if (!latest) return;
       await showEntry(id, entry, latest);
-      if (scope.alive) port.postMessage({ type: "review-shown", id } satisfies FrameDown);
+      if (scope.alive) port.postMessage({ type: "review-shown", id, nonce: latest.nonce } satisfies FrameDown);
     } catch (error) {
-      if (scope.alive) port.postMessage({ type: "review-shown", id, error: error instanceof Error ? error.message : "Review view unavailable" } satisfies FrameDown);
+      if (scope.alive) port.postMessage({ type: "review-shown", id, nonce: message.nonce, error: error instanceof Error ? error.message : "Review view unavailable" } satisfies FrameDown);
     }
   };
   return Object.assign(receive, { sync });

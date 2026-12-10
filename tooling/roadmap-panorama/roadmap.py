@@ -34,7 +34,8 @@ def external_receipts(reference, sha):
         mark = re.match(r'^<a id="([a-z0-9-]+)"></a>', delivery)
         target = LINK.fullmatch(delivery[mark.end():] if mark else delivery)
         anchor = re.fullmatch(r'batches/[^/#]+\.md#([a-z0-9-]+-item-[a-z0-9-]+)', target[2]) if target else None
-        if not anchor or not contract or status not in {'已合入', '待合入', '待核实'} or not summary or not LINK.search(sources):
+        statuses = {'待交接', '已交接', '待核实'} if contract == '任务准备声明' else {'待合入', '已合入', '待核实'}
+        if not anchor or not contract or status not in statuses or not summary or not LINK.search(sources):
             raise ValueError(f'{path}:{line_no} 请核对交付锚点、前置、状态、结论和来源')
         key = (anchor[1], contract)
         if key in receipts:

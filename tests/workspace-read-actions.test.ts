@@ -53,7 +53,7 @@ test("project folders are readable through one action id by the person and by ex
   assert.notEqual(other.outcome, "text", "a folder of another project is never read");
   const summary = await client.invoke(user, git, { workspace_id: workspace.workspace_id, kind: "summary" }) as { outcome: string; branch: string | null };
   assert.equal(summary.outcome, "summary"); assert.equal(summary.branch, "main");
-  await assert.rejects(client.invoke({ ...user, permissions: [] }, file, { workspace_id: workspace.workspace_id, path: ["docs", "plan.md"], kind: "text" }));
+  await assert.rejects(client.invoke({ ...user, permissions: [] }, file, { workspace_id: workspace.workspace_id, path: ["docs", "plan.md"], kind: "text" }), { code: "actions.forbidden" });
 
   // An external client reads nothing until it is granted exactly this read.
   const reader = await home.mcp("client-reader", project.project_id);

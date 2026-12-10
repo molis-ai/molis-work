@@ -1,5 +1,5 @@
 export const V1_COMMON = {
-  database_path: { type: "string", description: "管理入口使用的共享 SQLite 文件路径" },
+  database_path: { type: "string", description: "Path of the shared SQLite file the management entry uses" },
   project_id: { type: "string" },
 };
 

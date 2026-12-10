@@ -5,6 +5,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { collectPagesSync, finishCursorPage, pageSize, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PresentationOverview, PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { compareCodeUnits } from "./json-value.js";
 
 /** Stop waiting even when a provider has not settled its current request. Remove each subscription on settlement. */
 function readPage<T>(read: (request: PageRequest) => Promise<Page<T>>, request: PageRequest, signal: AbortSignal): Promise<Page<T>> {
@@ -70,14 +71,14 @@ export function pageByKey<T>(rows: readonly T[], request: PageRequest, defaultSi
   const cursor = pageCursor(["text"], reader, ["collection", ...resource]);
   const after = cursor.decode(request.cursor)?.[0];
   const remaining = rows.map(row => ({ row, key: key(row) })).filter(entry => after === undefined || entry.key > after);
-  remaining.sort((left, right) => left.key < right.key ? -1 : left.key > right.key ? 1 : 0);
+  remaining.sort((left, right) => compareCodeUnits(left.key, right.key));
   const page = remaining.slice(0, size);
   return { items: page.map(entry => entry.row), next_cursor: remaining.length > size ? cursor.encode(page[page.length - 1]!.key) : null };
 }
 
 function subjectCompare(a: { readonly kind: string; readonly id: string }, b: { readonly kind: string; readonly id: string }): number {
   if (a.kind !== b.kind) return a.kind < b.kind ? -1 : 1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  return compareCodeUnits(a.id, b.id);
 }
 
 function isKeySorted(subjects: readonly { readonly kind: string; readonly id: string }[]): boolean {
@@ -129,7 +130,7 @@ export function workflowStartPage(items: readonly WorkflowStartItem[], request: 
   const compare = (a: WorkflowStartPosition, b: WorkflowStartPosition) => {
     const first = a.at ?? "", second = b.at ?? "";
     if (first !== second) return first > second ? -1 : 1;
-    return a.item_id < b.item_id ? -1 : a.item_id > b.item_id ? 1 : 0;
+    return compareCodeUnits(a.item_id, b.item_id);
   };
   const after = cursor.decode(request.cursor);
   const ordered = items.filter(item => !after || compare(item, { at: after[0], item_id: after[1] }) > 0).sort(compare);

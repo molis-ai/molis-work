@@ -1,4 +1,5 @@
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 
 /**
@@ -18,7 +19,6 @@ interface Overview { updating?: boolean; state: "running"; waiting: { network: b
 
 const page = globalThis as typeof globalThis & { molisWorkRequest?: UiRequest };
 const text = (key: string, values?: Record<string, string | number>) => globalThis.t.text(`workbench.runtime-panel.${key}`, values);
-const escape = (value: string) => value.replace(/[&<>"']/gu, character => `&#${character.charCodeAt(0)};`);
 
 const language = () => document.documentElement.lang || undefined;
 function when(value: string): string {
@@ -43,21 +43,21 @@ const decideAttrs = (run: Run, decision: "run_now" | "skip") => ({ "data-runtime
   "data-scope": run.source.scope_project_id ?? "" });
 
 // ---- the Home: the notice above the brief, in the catalog's parts ----
-const attributes = (attrs: Record<string, string>) => Object.entries(attrs).map(([key, value]) => ` ${key}="${escape(value)}"`).join("");
+const attributes = (attrs: Record<string, string>) => Object.entries(attrs).map(([key, value]) => ` ${key}="${escapeHtml(value)}"`).join("");
 const mwButton = (label: string, attrs: Record<string, string>, primary = false) =>
-  `<button type="button" class="mw-btn mw-btn--${primary ? "primary" : "secondary"} mw-btn--sm" data-slot="button"${attributes(attrs)}><span data-slot="button-label">${escape(label)}</span></button>`;
+  `<button type="button" class="mw-btn mw-btn--${primary ? "primary" : "secondary"} mw-btn--sm" data-slot="button"${attributes(attrs)}><span data-slot="button-label">${escapeHtml(label)}</span></button>`;
 
 function renderHomeExpired(expired: Expired, updated = false): string {
   if (!expired.count) return "";
-  const notice = updated ? `<p role="status" data-runtime-expired-notice>${escape(text("expired-updated"))}</p>` : "";
-  return `<div class="mw-alert" data-slot="alert" role="status" data-runtime-expired><strong>${escape(text("expired", { count: expired.count }))}</strong><div class="runtime-rows"><div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="expired"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline">${escape(expiredSources(expired))}</span></span><span class="runtime-row__actions">${mwButton(text("expired-seen"), seenAttrs(expired))}</span></div></div>${notice}</div>`;
+  const notice = updated ? `<p role="status" data-runtime-expired-notice>${escapeHtml(text("expired-updated"))}</p>` : "";
+  return `<div class="mw-alert" data-slot="alert" role="status" data-runtime-expired><strong>${escapeHtml(text("expired", { count: expired.count }))}</strong><div class="runtime-rows"><div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="expired"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline">${escapeHtml(expiredSources(expired))}</span></span><span class="runtime-row__actions">${mwButton(text("expired-seen"), seenAttrs(expired))}</span></div></div>${notice}</div>`;
 }
 
 function renderHome(view: Overview, handled: boolean, expiredUpdated: boolean): string {
   const expired = renderHomeExpired(view.expired, expiredUpdated);
-  if (!view.missed.length) return (handled ? `<div class="mw-alert mw-alert--success" data-slot="alert" role="status"><strong>${escape(text("all-handled"))}</strong></div>` : "") + expired;
-  const rows = view.missed.map(run => `<div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="${escape(run.run_id)}"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline"><strong>${escape(run.title)}</strong></span><small>${escape(run.source.title)} · ${escape(when(run.due_at))}</small></span><span class="runtime-row__actions">${mwButton(text("run-now"), decideAttrs(run, "run_now"), true)}${mwButton(text("skip"), decideAttrs(run, "skip"))}</span></div>`).join("");
-  return `<div class="mw-alert mw-alert--warning" data-slot="alert"><strong>${escape(missedTitle(view))}</strong><div class="runtime-rows">${rows}</div></div>${expired}`;
+  if (!view.missed.length) return (handled ? `<div class="mw-alert mw-alert--success" data-slot="alert" role="status"><strong>${escapeHtml(text("all-handled"))}</strong></div>` : "") + expired;
+  const rows = view.missed.map(run => `<div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="${escapeHtml(run.run_id)}"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline"><strong>${escapeHtml(run.title)}</strong></span><small>${escapeHtml(run.source.title)} · ${escapeHtml(when(run.due_at))}</small></span><span class="runtime-row__actions">${mwButton(text("run-now"), decideAttrs(run, "run_now"), true)}${mwButton(text("skip"), decideAttrs(run, "skip"))}</span></div>`).join("");
+  return `<div class="mw-alert mw-alert--warning" data-slot="alert"><strong>${escapeHtml(missedTitle(view))}</strong><div class="runtime-rows">${rows}</div></div>${expired}`;
 }
 
 const root = document.querySelector<HTMLElement>("[data-runtime-panel]"), request = page.molisWorkRequest;
@@ -110,7 +110,7 @@ if (root && request) {
         }
       } catch {
         controls.forEach(control => { control.disabled = false; });
-        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escape(text("decide-failed"))}</small>`);
+        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(text("decide-failed"))}</small>`);
       }
       return;
     }
@@ -128,7 +128,7 @@ if (root && request) {
         if (result?.applied === false) {
           if (!(await load(true))) {
             seen.disabled = false;
-            line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escape(text("decide-failed"))}</small>`);
+            line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(text("decide-failed"))}</small>`);
           }
           return;
         }
@@ -142,7 +142,7 @@ if (root && request) {
           if (await load(true)) return;
         }
         seen.disabled = false;
-        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escape(text("decide-failed"))}</small>`);
+        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(text("decide-failed"))}</small>`);
       }
     }
   });

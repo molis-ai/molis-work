@@ -206,7 +206,7 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   // Only the person runs it: no Agent can reach the adoption, and the card ran nothing yet.
   const agent = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
   await assert.rejects(fixture.host.actionClient(project.reference).invoke(agent, { ...automationAdoptionActions.adopt, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID },
-    { adopt: [], never: [], skill_state: "auto" }));
+    { adopt: [], never: [], skill_state: "auto" }), { code: "actions.forbidden" });
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...SKILLS_PERMISSIONS] };
   const skills = async () => (await fixture.host.actionClient(project.reference).invoke(person, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills
     .filter(row => ["review-tests", "coverage-tests"].includes(row.ref.skill_id));

@@ -49,7 +49,7 @@ test("W5-01-STREAM-02 SYS-15 manifest accepts only POST ndjson and a bounded exp
   for (const route of [
     { stream: "sse" }, { stream: true }, { stream: "ndjson", method: "GET" },
     { max_body_bytes: 96 * 1024 * 1024 + 1 }, { max_body_bytes: 0 }, { max_body_bytes: 1.5 },
-  ]) assert.throws(() => parsePluginManifest({ ...manifest, routes: [{ route_id: "bad", method: "POST", path: "/bad", ...route }] }));
+  ]) assert.throws(() => parsePluginManifest({ ...manifest, routes: [{ route_id: "bad", method: "POST", path: "/bad", ...route }] }), { code: "plugin.declaration_invalid" });
 });
 
 test("S-03 W5-01-STREAM-02 oversized body is refused before streaming or running the handler", { timeout: 60_000 }, async t => {

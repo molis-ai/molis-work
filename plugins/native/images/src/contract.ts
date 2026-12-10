@@ -34,6 +34,16 @@ export interface ImageGenerateInput {
   aspect_ratio?: string;
 }
 export type ImageJobStatus = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+/**
+ * Why a generation ended without images, as a reason code and never words: the page and the task row put it into the reader's language
+ * (`images.failure.<reason>`), so a stored record carries no localized text.
+ */
+export const IMAGE_JOB_FAILURES = ["interrupted", "timeout", "no_image", "invalid_image", "invalid_url", "connection_changed", "provider_failed", "runtime_unavailable", "failed"] as const;
+export type ImageJobFailure = (typeof IMAGE_JOB_FAILURES)[number];
+/** The stored reason when it is one of ours; anything else (an empty field, a peer's unknown value) is no reason. */
+export function imageJobFailure(value: unknown): ImageJobFailure | "" {
+  return (IMAGE_JOB_FAILURES as readonly unknown[]).includes(value) ? value as ImageJobFailure : "";
+}
 export interface GeneratedImage {
   id: string;
   mime_type: "image/png" | "image/jpeg" | "image/webp";
@@ -54,7 +64,8 @@ export interface ImageJob {
   aspect_ratio: string;
   status: ImageJobStatus;
   images: GeneratedImage[];
-  error: string;
+  /** The reason code of a failed or interrupted run; empty otherwise. */
+  error: ImageJobFailure | "";
   created_at: string;
   finished_at: string | null;
 }

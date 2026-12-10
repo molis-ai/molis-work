@@ -76,6 +76,10 @@ export function runQueue(queue, { jobs, browserJobs, runFile, onStart, onDone, h
 const seconds = (value) => `${value.toFixed(1)}s`;
 const minutes = (milliseconds) => `${(milliseconds / 60_000).toFixed(1)} min`;
 
+/** Decision 88 / D15 ③: security-invariant files fail immediately and never auto-retry. */
+export const isSecurityInvariantTestFile = (file) =>
+  path.posix.basename(String(file).split(path.sep).join("/")).startsWith("security-invariants-");
+
 /** The whole parallel run with the terminal: progress, failing output, summary. Resolves to the exit code. */
 export async function runParallel(root, targets, { jobs, browserJobs, timeoutSeconds, testArgs, verbose, retries = 0, bail = false, inOrder = false, failOnAllSkipped = false }) {
   const started = Date.now();
@@ -112,9 +116,11 @@ export async function runParallel(root, targets, { jobs, browserJobs, timeoutSec
     const report = (entry, result) => `${result.output.trimEnd()}\n${result.timedOut ? `(killed after ${timeoutFor(entry)} s)\n` : ""}`;
     const failure = (entry, result, round) => `[attempt ${round} failed] ${statusOf(result).status.toUpperCase().padEnd(4)}  ${entry.file}  ${seconds(result.seconds)}\n${report(entry, result)}\n`;
     // A retry keeps its file's worker and browser slot. Other files keep running without a retry phase after the shard.
+    // Decision 88 / D15 ③: `security-invariants-*` files never auto-retry (a single failure fails immediately).
     const runFile = async (entry) => {
       let result = await attempt(entry);
-      for (let round = 1; round <= retries && !culprit && !ok(result) && statusOf(result).status !== "skipped"; round++) {
+      const allowedRetries = isSecurityInvariantTestFile(entry.file) ? 0 : retries;
+      for (let round = 1; round <= allowedRetries && !culprit && !ok(result) && statusOf(result).status !== "skipped"; round++) {
         const attemptResult = await attempt(entry);
         // A retry in which every case skipped cannot clear the preceding failure.
         const again = statusOf(attemptResult).status === "skipped"

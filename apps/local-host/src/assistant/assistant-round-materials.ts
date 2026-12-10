@@ -1,5 +1,5 @@
 import { choosableRoles, roleKey } from "./assistant-characters.js";
-import { format, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -24,7 +24,7 @@ import { belongsElsewhere, whereNow, type AssistantServicePorts, type RoundMater
 import { RELATION_WORDS, describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
-import { MATERIAL_PART_UNITS, materialParts } from "./assistant-material-parts.js";
+import { MATERIAL_PART_UNITS, chunked } from "./assistant-material-parts.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /** One chosen or listed method, whatever else the page sent with it: a Skill by its exact reference, a role by its Plugin id and role id. */
@@ -32,13 +32,6 @@ function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
   if (method.kind === "role") return `role\0${method.plugin_id}\0${method.role_id}`;
   // The shared comparison key (`/skill-ref`): the same Skill can be selected from different installations or revisions.
   return `skill\0${skillSelectionKey("skill" in method ? method.skill.ref : method.ref)}`;
-}
-
-/** Split a long text into materials the runtime accepts (each at most 20,000 UTF-16 units with its header), whole characters per part. */
-function chunked(base: Pick<AgentTextMaterial, "title">, id: string, text: string): AgentTextMaterial[] {
-  const parts = materialParts(text);
-  return parts.map((part, index) => ({ material_id: parts.length === 1 ? id : `${id}.${index + 1}`,
-    title: parts.length === 1 ? base.title : `${base.title}（${index + 1}/${parts.length}）`, text: part }));
 }
 
 /** The person's materials in send order. Long text is split across parts, and plugin roles travel separately. */
@@ -75,8 +68,8 @@ function rolePart(material: AssistantMaterial): AgentTextMaterial {
 async function readWorkItemContextMaterial(
   work: StoredWork,
   scopeActions: NonNullable<AssistantServicePorts["scopeActions"]>,
-): Promise<AgentTextMaterial | null> {
-  if (!work.work_item_id) return null;
+): Promise<AgentTextMaterial[]> {
+  if (!work.work_item_id) return [];
   try {
     const actions = await scopeActions(work);
     const read = await actions.invoke(
@@ -84,13 +77,13 @@ async function readWorkItemContextMaterial(
       {},
     ) as MainlineReadResult;
     const item = read.mainline.items.find(candidate => candidate.item_id === work.work_item_id);
-    if (!item) return null;
+    if (!item) return [];
     const contents = await actions.invoke(
       { capability_id: mainlineItemActions.contents.capability_id, provider_id: MAINLINE_PROVIDER_ID },
       { item_id: item.item_id, page_size: 20 },
     ).catch(() => null) as MainlineContentsResult | null;
     const lines = [
-      `本轮对话所属事项：${item.name ? `「${cutHead(item.name, 120)}」` : `${item.source?.kind ?? "work_item"}:${item.source?.id ?? item.item_id}`}（id: ${item.item_id}）。`,
+      `本轮对话所属事项：${item.name ? `「${item.name}」` : `${item.source?.kind ?? "work_item"}:${item.source?.id ?? item.item_id}`}（id: ${item.item_id}）。`,
     ];
     if (contents) {
       const held = contents.held.map(ref => `- ${ref.kind}:${ref.id}`);
@@ -98,9 +91,9 @@ async function readWorkItemContextMaterial(
       if (held.length) lines.push("事项内已放进的对象：", ...held);
       if (related.length) lines.push("来源关联的对象：", ...related);
     }
-    return { material_id: `work-item:${item.item_id}`, title: "当前事项上下文", text: lines.join("\n") };
+    return chunked({ title: "当前事项上下文" }, `work-item:${item.item_id}`, lines.join("\n"));
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -171,7 +164,7 @@ export class AssistantRoundMaterials {
     if (setup) dynamic.push(setup);
     if (work.work_item_id && work.scope.kind === "project" && this.ports.scopeActions) {
       const workItemBlock = await readWorkItemContextMaterial(work, this.ports.scopeActions);
-      if (workItemBlock) dynamic.push(workItemBlock);
+      dynamic.push(...workItemBlock);
     }
     // What this round tells that is told only once: marked after the round has started, not before (a start that fails tells nothing).
     const told = { undos: [] as string[], unsettled: [] as string[] };
@@ -208,7 +201,7 @@ export class AssistantRoundMaterials {
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length).slice(-2);
     if (selected.length) dynamic.push(...chunked({ title: "用户在页面上选中的内容" }, "page-selection", selected.map(card =>
       [`「${card.from!.title ?? card.from!.surface}」页面为操作卡「${card.title}」带来的选中内容：`,
-        ...card.materials!.map(item => `《${item.title}》\n${cutHead(item.text, 4000)}`)].join("\n")).join("\n\n")));
+        ...card.materials!.map(item => `《${item.title}》\n${item.text}`)].join("\n")).join("\n\n")));
     // What the person asked to be remembered reaches the round as Prologue memory-recall data (memoryForRound), not here;
     // only what did not come along is said, so the round can tell the person honestly.
     const left = this.chosenMemory.get(work.work_id)?.omitted ?? [];
@@ -224,7 +217,7 @@ export class AssistantRoundMaterials {
         en: { title: "Memory setting", text: "The user turned off memory formation, so this round cannot save long-term memories or leave suggestions." },
         ja: { title: "メモリ設定", text: "ユーザーが記憶の保存をオフにしているため、このターンでは長期メモリを保存したり提案を残したりできません。" },
       };
-      const notice = MEMORY_OFF_NOTICE[(locale ?? "zh").split("-")[0]!] ?? MEMORY_OFF_NOTICE.zh!;
+      const notice = MEMORY_OFF_NOTICE[matchLocale(locale, Object.keys(MEMORY_OFF_NOTICE), "zh")]!;
       dynamic.push(...chunked({ title: notice.title }, "memory-off", notice.text));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
@@ -359,7 +352,7 @@ export class AssistantRoundMaterials {
     return [`${context.title}（${object.kind}，标识 ${object.id}），当前版本 ${context.revision}${claimed && claimed !== context.revision ? `（页面显示的是版本 ${claimed}）` : ""}。`,
       attached.length ? `挂在：${attached.join("、")}` : "",
       others.length ? `与它相关的其他工作：${others.map(row => `「${row.title}」（${RELATION_WORDS[row.relation]}，${row.state}）`).join("；")}` : "",
-      `正文${context.truncated ? "（节选，完整内容可用读取能力获取）" : ""}：\n${cutHead(context.content, 6000)}`].filter(Boolean).join("\n");
+      `正文${context.truncated ? "（节选，完整内容可用读取能力获取）" : ""}：\n${context.content}`].filter(Boolean).join("\n");
   }
 
   /**
@@ -392,7 +385,7 @@ export class AssistantRoundMaterials {
       const context: ActionSubjectContext | null = readOutcome === "missing" ? null : readOutcome;
       const where = material.source?.title ?? material.source?.plugin_id ?? "搜索";
       const text = isExternalSessionObject(subject) ? formatExternalSessionReferenceText(context, material.text)
-        : context ? `用户用“@”引用的对象，已向${where}重新读取（版本 ${context.revision}${context.truncated ? "，正文为节选" : ""}）。\n${cutHead(context.content, 12_000)}`
+        : context ? `用户用“@”引用的对象，已向${where}重新读取（版本 ${context.revision}${context.truncated ? "，正文为节选" : ""}）。\n${context.content}`
         : `用户用“@”引用的对象。${where}没有提供正文读取，下面只是搜索结果里的摘要，不是全文：\n${material.text ?? "（没有摘要）"}`;
       out.push({ ...material, title: opened.title || material.title, object: { kind: subject.kind, id: subject.id, version: context?.revision ?? opened.revision, title: opened.title || material.title }, text });
     }

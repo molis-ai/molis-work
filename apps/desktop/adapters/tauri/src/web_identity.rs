@@ -1,6 +1,6 @@
 //! A loopback port is an address, not an identity. The server proves knowledge of this Home's
 //! control key without receiving it. A native HTTP client keeps this socket for its actual request.
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
@@ -15,12 +15,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 fn refused_message() -> String {
-    tr(
-        "本地服务身份校验未通过，请稍后重试。",
-        "Couldn’t verify the local service. Please try again.",
-        "ローカルサービスを確認できませんでした。もう一度お試しください。",
-    )
-    .to_string()
+    text(words::APP_COULDNT_VERIFY_LOCAL_SERVICE_PLEASE).to_string()
 }
 const MAX_HEAD: usize = 8192;
 const MAX_BODY: usize = 4096;

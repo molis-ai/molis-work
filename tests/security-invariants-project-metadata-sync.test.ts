@@ -123,7 +123,7 @@ test('PCSYNC-20 rejects foreign scope, extra path or grant fields, unknown forma
   const f=moduleFixture(t),p=f.create('project-a',true),before=f.owner.read(p.project_id);
   for(const invalid of [null,{...value(p.project_id),spaceId:'personal:bob'},{...value(p.project_id),format:2},{...value(p.project_id),database_path:'/etc'},
     {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},value(p.project_id,['pages','goals']),value(p.project_id,['goals','goals']),value('another-project')]){
-    assert.throws(()=>f.owner.apply(p.project_id,invalid));assert.deepEqual(f.owner.read(p.project_id),before);
+    assert.throws(()=>f.owner.apply(p.project_id,invalid),{code:invalid===null?'catalog.sync_project_lifecycle':'catalog.sync_project_invalid'});assert.deepEqual(f.owner.read(p.project_id),before);
   }
   assert.throws(()=>validatePortableProject('personal-root',value('personal-root'),f.options),{code:'catalog.sync_project_scope'});
 });
@@ -236,7 +236,7 @@ test('PCSYNC-20 SQLD-04 a busy catalog is a retry, not an unavailable one, by th
 test('PCSYNC-20 stale project events cannot provision ghosts before receive; explicit deferred retry can prepare a missing project',async t=>{
   const f=homes(t),home=f.make('stale-prepare');
   const registration=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);await registration.refresh();
-  const event={key:'project-11111111-1111-1111-1111-111111111111',operationId:'remote:old',base:0,revision:1,value:{...value('project-11111111-1111-1111-1111-111111111111'),spaceId:f.space.spaceId}};
+  const event={key:'project-11111111-1111-4111-8111-111111111111',operationId:'remote:old',base:0,revision:1,value:{...value('project-11111111-1111-4111-8111-111111111111'),spaceId:f.space.spaceId}};
   // A later unrelated event has already advanced this collection. Its owner rejection is retained as a conflict.
   registration.withReplica(r=>r.receive({key:'later-project',operationId:'remote:new',base:0,revision:2,value:null}));
   const before=await withMolisWorkProjectCatalog({homeDirectory:home},c=>c.listProjects());

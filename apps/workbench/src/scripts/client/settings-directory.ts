@@ -29,15 +29,13 @@
  * - `leave`: A section whose row went with its plugin (Coding's): its cached page is dropped, and a list that was showing it goes back to its first.
  */
 import {
-  GLOBAL_SETTINGS_QUERY_EXTRAS,
   PROJECT_ID_HASH_SECTION,
   PROJECT_SETTINGS_QUERY_EXTRAS,
   SETTINGS_ADDRESS_DEFAULTS,
-  SETTINGS_ADDRESS_HASHES,
 } from "../../settings-address-params.js";
 
 import { settingsContentOf } from "../../settings-content.js";
-import { KIT_SETTINGS_SECTIONS, MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, UNLISTED_SETTINGS_ROWS } from "../../platform-settings-registry.js";
+import { KIT_SETTINGS_SECTIONS, MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, PLATFORM_SETTINGS_HASHES, PLATFORM_SETTINGS_QUERY, UNLISTED_SETTINGS_ROWS } from "../../platform-settings-registry.js";
 
 export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, setDirectory, setExclusive, hideDirectory } = host;
@@ -47,9 +45,9 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   // page being opened reads. A page adds its own variables to the defaults of its kind; a plugin page has the defaults only.
   const GLOBAL_DEFAULTS = ${JSON.stringify(SETTINGS_ADDRESS_DEFAULTS.global)};
   const PROJECT_DEFAULTS = ${JSON.stringify(SETTINGS_ADDRESS_DEFAULTS.project)};
-  const GLOBAL_QUERY_EXTRAS = ${JSON.stringify(GLOBAL_SETTINGS_QUERY_EXTRAS)};
+  const GLOBAL_QUERY_EXTRAS = ${JSON.stringify(PLATFORM_SETTINGS_QUERY)};
   const PROJECT_QUERY_EXTRAS = ${JSON.stringify(PROJECT_SETTINGS_QUERY_EXTRAS)};
-  const ADDRESS_HASHES = ${JSON.stringify(SETTINGS_ADDRESS_HASHES)};
+  const ADDRESS_HASHES = ${JSON.stringify(PLATFORM_SETTINGS_HASHES)};
   const PROJECT_ID_HASH_SECTION = ${JSON.stringify(PROJECT_ID_HASH_SECTION)};
   const declared = (table, key) => Object.prototype.hasOwnProperty.call(table, key) ? table[key] : "";
   // A plugin settings page's own address parameters (BL-543) come from its directory row: the Manifest declares them, the server

@@ -48,13 +48,13 @@ test("images: only HTTPS endpoints are accepted, with no credentials or secret-b
   const { connection } = await save("https://example.com/v1/");
   assert.equal(connection.base_url, "https://example.com/v1");
   const before = await client.invoke(actions.connections, {});
-  for (const url of ["http://localhost:8787/v1", "http://127.0.0.1:8787/v1", "http://[::1]:8787/v1", "http://example.com/v1", "https://user:pass@example.com/v1", "https://example.com?key=secret", "https://example.com/#fragment", "file:///tmp/image.png"]) {
-    await assert.rejects(save(url));
+  for (const [url, code] of [["http://localhost:8787/v1", "images.invalid_url"], ["http://127.0.0.1:8787/v1", "images.invalid_url"], ["http://[::1]:8787/v1", "images.invalid_url"], ["http://example.com/v1", "images.invalid_url"], ["https://user:pass@example.com/v1", "images.invalid_url"], ["https://example.com?key=secret", "images.invalid"], ["https://example.com/#fragment", "images.invalid"], ["file:///tmp/image.png", "images.invalid_url"]]) {
+    await assert.rejects(save(url), { code });
   }
   assert.deepEqual(await client.invoke(actions.connections, {}), before);
 });
 
-// The public job stores the provider failure's message. Observe the real error factory as well to retain the exact code check.
+// The public job stores the provider failure's reason code, never its words. Observe the real error factory as well to retain the exact code check.
 async function expectProviderFailure(t: TestContext, f: Awaited<ReturnType<typeof providerFixture>>, reason: "no_image" | "invalid_image") {
   const before = f.files.list("assets");
   const raise = t.mock.method(imagesErrors, reason);
@@ -64,7 +64,7 @@ async function expectProviderFailure(t: TestContext, f: Awaited<ReturnType<typeo
     const error = raise.mock.calls[0]?.result;
     assert.ok(error);
     assert.equal(error.code, `images.${reason}`);
-    assert.equal(failed.error, error.message);
+    assert.equal(failed.error, reason);
     assert.deepEqual(failed.images, []);
     assert.deepEqual(f.files.list("assets"), before);
   } finally { raise.mock.restore(); }

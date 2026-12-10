@@ -70,7 +70,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 
 ## 开发要求
 
-总览读取与到期登记列表共用 `platform/refresh` 的 `PageRequest`、`Page<T>`。调用方传每页条数，末页返回 `next_cursor: null`。
+总览读取与到期登记列表共用 `platform/refresh` 的 `PageRequest`、`Page<T>`。调用方传每页条数，末页返回 `next_cursor: null`。 列表停在中途必须说出来：`next_cursor` 接着读；主人省掉、哪一页也读不到的条数记在 `omitted`。对象正文 `ActionSubjectContext` 同样用 `truncated` 加可选 `omitted`（按码点）。
 
 对象状态协议使用现 `molis.subject-reference.v1` 输入及独立 `molis.subject-state.v1` 输出，严格单条 `{subject_id}` 返回 `{subject,state}`。`deleted` 仅指当前已获授权主人确认无此记录，不是永久墓碑；状态协议不回正文、不授读取权限，也不证明历史安装代。正文协议原 strict shape 保持。
 

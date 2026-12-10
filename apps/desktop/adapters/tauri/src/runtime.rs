@@ -5,7 +5,7 @@
 //! with the capsule (batch 44, PEQ-13); it comes back with the capsule's redo (BL-capsule-redo).
 use crate::desktop_config::keep_running;
 use crate::host_port;
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use tauri::Url;
@@ -58,12 +58,7 @@ fn from_running_settings<T>(
     act: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     if !running_settings_source(label, url) {
-        return Err(tr(
-            "当前页面没有权限修改这项设置。",
-            "This page isn’t allowed to change this setting.",
-            "このページではこの設定を変更できません。",
-        )
-        .into());
+        return Err(text(words::SERVICE_PAGE_ISNT_ALLOWED_CHANGE_SETTING).into());
     }
     act()
 }
@@ -105,12 +100,7 @@ fn change_running_setting(
             }
             .map_err(|error| {
                 eprintln!("autolaunch toggle error: {error}");
-                tr(
-                    "系统没能更新登录启动设置，请稍后再试。",
-                    "The system couldn’t update launch-at-login. Please try again.",
-                    "ログイン時の起動設定を変更できませんでした。もう一度お試しください。",
-                )
-                .to_string()
+                text(words::SERVICE_SYSTEM_COULDNT_UPDATE_LAUNCH_AT).to_string()
             })?;
         }
         "keep_running" => crate::desktop_config::write_key(
@@ -118,14 +108,7 @@ fn change_running_setting(
             "keep_running",
             value.into(),
         )?,
-        _ => {
-            return Err(tr(
-                "没有这项设置。",
-                "Unknown setting.",
-                "その設定は見つかりません。",
-            )
-            .into())
-        }
+        _ => return Err(text(words::SERVICE_UNKNOWN_SETTING).into()),
     }
     Ok(running_settings(app))
 }

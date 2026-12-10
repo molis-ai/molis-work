@@ -56,6 +56,15 @@ test("Feed web search reaches AnySearch on an ordinary network and never asks pu
   assert.equal(seen.recordQueries, 0);
 });
 
+test("decision 91: a plugin's web query is searched as written, its own spacing kept", { timeout: 15_000 }, async t => {
+  const f = fixture(t);
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
+  const query = "interview  evidence\tfor 🙂 onboarding";
+  await port(f).pull({ ...webQuery(), query: `  ${query} ` }, run());
+  assert.equal(seen.calls[0], "search");
+  assert.ok(JSON.stringify(seen.arguments[0]).includes(JSON.stringify(query).slice(1, -1)), "only the spaces around it are trimmed");
+});
+
 test("Feed web search works behind a fake-IP proxy: the AnySearch host name is checked with the system DNS records", { timeout: 15_000 }, async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: true });
@@ -245,7 +254,7 @@ test("the AnySearch transport refuses an oversized request or a wrong binding be
   try {
     await assert.rejects(transport.execute({ ...call, request: { ...call.request, body: { query: "x".repeat(65_536) } } }), error =>
       (error as { code?: string }).code === "content_too_large");
-    await assert.rejects(transport.execute({ ...call, binding: { ...call.binding, providerId: "other" } }));
+    await assert.rejects(transport.execute({ ...call, binding: { ...call.binding, providerId: "other" } }), { code: "provider_unavailable" });
     assert.equal(requests, 0, "invalid binding and oversized request must fail before network I/O");
     const result = transport.execute(call);
     const failed = assert.rejects(result, /用户取消搜索/);
@@ -258,7 +267,7 @@ test("the AnySearch transport refuses an oversized request or a wrong binding be
     socket.emit("secureConnect"); assert.equal(sent, 0, "late TLS completion cannot dispatch after cancellation");
     releaseClose.resolve(); await closing;
     assert.equal(closed, true);
-    await assert.rejects(transport.execute({ ...call, signal: new AbortController().signal }));
+    await assert.rejects(transport.execute({ ...call, signal: new AbortController().signal }), { name: "AbortError" });
     assert.equal(requests, 1);
   } finally {
     releaseClose.resolve(); await transport.shutdown!(); t.mock.restoreAll(); syncBuiltinESMExports();

@@ -1,4 +1,4 @@
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use crate::runtime_env::{service_environment, set_service_environment};
 use crate::web_identity::Health;
 use semver::Version;
@@ -95,22 +95,12 @@ fn wait_for_owned_web(service_state: &WebServiceState, expected_port: u16) -> Re
         Wait::Ready => Ok(()),
         Wait::Stopped => {
             stop_owned_web_service(service_state);
-            Err(tr(
-                "Molis Work 正在退出，已停止等待启动。",
-                "Molis Work is quitting and stopped waiting for startup.",
-                "Molis Work を終了しているため、起動の待機を中止しました。",
-            )
-            .into())
+            Err(text(words::SERVICE_MOLIS_WORK_QUITTING_STOPPED_WAITING).into())
         }
         Wait::TimedOut => {
             stop_owned_web_service(service_state);
             eprintln!("Molis Work local service timed out on 127.0.0.1:{expected_port}");
-            Err(tr(
-                "Molis Work 启动超时，本地服务暂时没有响应。请稍后再打开一次。",
-                "Molis Work took too long to start because the local service isn’t responding yet. Try opening the app again.",
-                "Molis Work の起動がタイムアウトしました。ローカルサービスが応答していないため、少し待ってからもう一度開いてください。",
-            )
-            .into())
+            Err(text(words::SERVICE_MOLIS_WORK_TOOK_TOO_LONG).into())
         }
     }
 }
@@ -345,14 +335,8 @@ fn embedded_runtime_upgrade_available(resource_dir: &Path, home: &Path) -> bool 
 }
 
 fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), String> {
-    let (source, node) = embedded_molis_work_source(resource_dir).ok_or_else(|| {
-        tr(
-            "Molis Work 的安装文件不完整，重新下载安装一次即可。",
-            "Some Molis Work files are missing. Download and reinstall the app to fix this.",
-            "Molis Work のインストールファイルが不足しています。アプリを再ダウンロードしてインストールしてください。",
-        )
-        .to_string()
-    })?;
+    let (source, node) = embedded_molis_work_source(resource_dir)
+        .ok_or_else(|| text(words::SERVICE_SOME_MOLIS_WORK_FILES_ARE).to_string())?;
     let installer = source.join("dist").join("cli").join("main.js");
     let output = Command::new(&node)
         .arg(&installer)
@@ -366,12 +350,7 @@ fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), S
         .output()
         .map_err(|error| {
             eprintln!("Embedded installer launch failed: {error}");
-            tr(
-                "Molis Work 没能完成启动准备，已有数据都保留着。请重新打开一次，或重新下载安装。",
-                "Molis Work couldn’t finish preparing startup. Your data is safe — try reopening or reinstalling the app.",
-                "Molis Work の起動準備を完了できませんでした。データはそのまま残っていますので、開き直すか再インストールしてください。",
-            )
-            .to_string()
+            text(words::SERVICE_MOLIS_WORK_COULDNT_FINISH_PREPARING).to_string()
         })?;
     if output.status.success() {
         return Ok(());
@@ -380,12 +359,7 @@ fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), S
     if !detail.is_empty() {
         eprintln!("Embedded installer failed: {detail}");
     }
-    Err(tr(
-        "Molis Work 没能完成内置组件准备，已有数据都保留着。请稍后重新打开一次，或重新下载安装。",
-        "Molis Work couldn’t finish setting up its built-in components. Your data is safe — reopen or reinstall the app.",
-        "Molis Work の組み込みコンポーネントを準備できませんでした。データはそのまま残っていますので、開き直すか再インストールしてください。",
-    )
-    .to_string())
+    Err(text(words::SERVICE_MOLIS_WORK_COULDNT_FINISH_SETTING).to_string())
 }
 
 #[derive(Deserialize)]
@@ -549,12 +523,7 @@ fn replace_owned_web_child(
     if state.shutting_down.load(Ordering::Acquire) {
         drop(owned_child);
         terminate_owned_web_child(&mut child);
-        return Err(tr(
-            "Molis Work 正在退出，已取消启动。",
-            "Molis Work is quitting, so startup was canceled.",
-            "Molis Work を終了しているため、起動をキャンセルしました。",
-        )
-        .into());
+        return Err(text(words::SERVICE_MOLIS_WORK_QUITTING_SO_STARTUP).into());
     }
     let previous = owned_child.replace(child);
     drop(owned_child);
@@ -640,14 +609,9 @@ fn start_port(occupied: impl Fn(u16) -> bool) -> Result<Option<u16>, String> {
     if !occupied(crate::host_port::DEFAULT_PORT) {
         return Ok(None);
     }
-    crate::host_port::spare_port().map(Some).ok_or_else(|| {
-        tr(
-            "本地可用端口都被其他程序占用了，Molis Work 暂时无法启动。关闭占用端口的程序后再打开即可。",
-            "All local ports for Molis Work are in use by other apps. Close the conflicting app and reopen Molis Work.",
-            "Molis Work が使用するローカルポートがすべて他のアプリに使われているため起動できません。競合しているアプリを終了してからもう一度開いてください。",
-        )
-        .to_string()
-    })
+    crate::host_port::spare_port()
+        .map(Some)
+        .ok_or_else(|| text(words::SERVICE_ALL_LOCAL_PORTS_MOLIS_WORK).to_string())
 }
 
 /// Brings the service on 4173 up and waits until it answers ready, at most 8 seconds after it is
@@ -701,12 +665,7 @@ pub(crate) fn start_molis_work_web(
     }
     if !bin.is_file() {
         eprintln!("Molis Work launcher binary missing at {}", bin.display());
-        return Err(tr(
-            "Molis Work 还没完成本地安装，重新下载并安装应用即可继续。",
-            "Molis Work isn’t fully installed yet. Download and reinstall the app to continue.",
-            "Molis Work のインストールが完了していません。アプリを再ダウンロードしてインストールしてください。",
-        )
-        .into());
+        return Err(text(words::SERVICE_MOLIS_WORK_ISNT_FULLY_INSTALLED).into());
     }
     // Stop any existing hung desktop-owned child before probing ports or spawning a replacement,
     // so it releases both its loopback port and its `storage-owner` lock cleanly.
@@ -740,12 +699,7 @@ pub(crate) fn start_molis_work_web(
         .spawn()
         .map_err(|error| {
             eprintln!("Failed to spawn local service: {error}");
-            tr(
-                "Molis Work 没能启动本地服务，已有数据都保留着。请稍后重新打开一次。",
-                "Molis Work couldn’t start its local service. Your data is safe — try reopening the app.",
-                "Molis Work のローカルサービスを起動できませんでした。データはそのまま残っていますので、少し待ってからもう一度開いてください。",
-            )
-            .to_string()
+            text(words::SERVICE_MOLIS_WORK_COULDNT_START_LOCAL).to_string()
         })?;
     replace_owned_web_child(service_state, child)?;
     wait_for_owned_web(service_state, expected_port)

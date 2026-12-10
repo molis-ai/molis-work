@@ -31,7 +31,7 @@ const SECTIONS = [
   // 本机: the look, the program (运行 and 更新 in one page; its two desktop switches show only in the desktop app) and what went wrong.
   { id: "appearance", title: "workbench.settings-renderer.interface-language", row: { label: "workbench.settings-sections.appearance-and-language", icon: "sun", group: "workbench.settings-sections.this-device", order: 10 } },
   { id: "update", title: "workbench.settings-sections.running-and-updates", row: { label: "workbench.settings-sections.running-and-updates", icon: "refresh", group: "workbench.settings-sections.this-device", order: 11 } },
-  // diagnostics: web-call-diagnostics.ts:20 reads call.
+  // diagnostics: the Host's web-call-diagnostics.ts reads call.
   { id: "diagnostics", title: "workbench.settings-renderer.diagnostics", query: "call", hash: "#agent-diagnostics", row: { label: "workbench.settings-sections.diagnostics", icon: "bug", group: "workbench.settings-sections.this-device", order: 12 } },
   // 调用记录 has no row: diagnostics links to it. web-capabilities.ts reads project/q/kind for it.
   { id: "history", title: "workbench.settings-sections.call-history", help: "call-history", query: "q kind", under: "diagnostics" },
@@ -51,7 +51,7 @@ const SECTIONS = [
   { id: "library", title: "workbench.kit.all-capabilities", help: "capabilities", query: "q kind action version", under: "kit" },
   // judgment-rules: the rules editor (apps/workbench/src/judgment-rules/client-events.ts) reads rule/key.
   { id: "judgment-rules", title: "workbench.ui.judgment-rule", query: "rule key", under: "kit" },
-  // connections (with 网页搜索 in it): web-connector-settings.ts:14 reads setup; scripts/connectors-settings.ts reads connector.
+  // connections (with 网页搜索 in it): the Host's web-connector-settings.ts reads setup; scripts/connectors-settings.ts reads connector.
   { id: "connections", page: "connectors", title: "workbench.settings-sections.service-connections", query: "setup connector",
     moved: { connectors: {}, functions: { connector: "model-api" } }, row: { label: "workbench.settings-sections.service-connections", icon: "link", group: "workbench.settings-sections.tools-and-access", order: 50 } },
   // runtimes: the tools on this machine, then what they may use here (mcp-action-access.ts reads client/client_custom, project and q/filter).

@@ -6,6 +6,7 @@
  */
 import type { GitOperationResult, GitResultOutcome } from "./types.js";
 import { gitErrors } from "./errors.js";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 
 export type { GitOperationResult, GitResultOutcome };
 
@@ -13,7 +14,6 @@ export const GIT_RESULT_TYPE = "git.result.v1";
 export const GIT_RESULT_SCHEMA_VERSION = 1;
 
 const GIT_RESULT_OUTCOMES: readonly GitResultOutcome[] = ["succeeded", "failed", "denied", "cancelled", "reconcile", "conflict"];
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 function requiredText(value: unknown, field: string, maxLength: number): string {
   if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) throw gitErrors.invalid(`${field} 无效`);
   return value.trim();

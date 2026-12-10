@@ -1,13 +1,11 @@
 import path from "node:path";
-import { MATERIAL_EXTENSIONS, supportsMaterialExtension } from "@molis-ai/molis-work-plugin-sdk";
 import { runMaterialWorker } from "./material-worker.js";
-import type { MaterialExtraction, MaterialExtractionOptions, MaterialExtractor, MaterialLimits, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
+import { materialTypeOf, type MaterialExtraction, type MaterialExtractionOptions, type MaterialExtractor, type MaterialLimits, type MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import { extractNativeMaterial, type NativeMaterialOptions } from "./material-native.js";
 import { extractMaterialText, materialErrors } from "./material-text.js";
 
 const defaults: MaterialLimits = { maxBytes: 25 * 1024 * 1024, maxCharacters: 2_000_000, maxTextBytes: 8_000_000, maxPages: 200 };
 const ceilings: MaterialLimits = { ...defaults, maxBytes: 32 * 1024 * 1024 };
-const materialTextExtensions = new Set<string>(MATERIAL_EXTENSIONS.text);
 /** The recognition languages the macOS helper takes (`native/materials/MolisMaterial.swift` keeps the same list). */
 const OCR_LANGUAGES: readonly string[] = ["zh-Hans", "zh-Hant", "en-US", "ja-JP"];
 function checkedLimits(options: MaterialExtractionOptions): MaterialLimits {
@@ -33,16 +31,16 @@ export function readMaterialHtml(html: string, options: Pick<MaterialExtractionO
 export function createMaterialExtractor(native: NativeMaterialOptions = {}): MaterialExtractor {
   return async (source, options = {}) => {
     options.signal?.throwIfAborted();
-    const limits = checkedLimits(options), extension = path.extname(source.file_name).toLowerCase();
+    const limits = checkedLimits(options), extension = path.extname(source.file_name).toLowerCase(), type = materialTypeOf(source.file_name);
     if (!source.bytes.length || source.bytes.length > limits.maxBytes) throw materialErrors.invalid_data("文件为空或超过提取容量上限");
-    if (!supportsMaterialExtension(extension)) throw materialErrors.unsupported("不支持该材料格式");
+    if (type === null) throw materialErrors.unsupported("不支持该材料格式");
     const normalizedOptions = options.ocrLanguages !== undefined
       ? { ...options, ocrLanguages: [...new Set(options.ocrLanguages)] }
       : options;
-    const result = extension === ".html" || extension === ".htm" ? await runMaterialWorker<MaterialExtraction>("material-html-worker.js",
+    const result = type === "html" ? await runMaterialWorker<MaterialExtraction>("material-html-worker.js",
       { kind: "extraction", bytes: new Uint8Array(source.bytes), extension, markdown: options.textFormat === "markdown", limits }, options, "HTML")
-      : materialTextExtensions.has(extension) ? extractMaterialText(source.bytes, extension, options.textFormat === "markdown", limits)
-      : extension === ".pdf" && options.pdfMode !== "ocr" ? await extractPdf(source, options, limits)
+      : type === "text" || type === "data" ? extractMaterialText(source.bytes, extension, options.textFormat === "markdown", limits)
+      : type === "pdf" && options.pdfMode !== "ocr" ? await extractPdf(source, options, limits)
       : await extractNativeMaterial(source, normalizedOptions, limits, native);
     options.signal?.throwIfAborted();
     return result;
@@ -52,6 +50,17 @@ export const extractMaterial: MaterialExtractor = createMaterialExtractor();
 
 /** No cap of its own: the whole text, as far as the reader's worker can hold it (its memory cap still stops a file it cannot). */
 const WHOLE: MaterialLimits = { maxBytes: Number.MAX_SAFE_INTEGER, maxCharacters: Number.MAX_SAFE_INTEGER, maxTextBytes: Number.MAX_SAFE_INTEGER, maxPages: Number.MAX_SAFE_INTEGER };
+/** The one kind `readWholeMaterial` reads beyond the extractor's (`extractableMaterialTypes`): a Word file, as Markdown. */
+const WORD = ".docx";
+
+/**
+ * Whether `readWholeMaterial` reads a file by its kind (one the extractor reads for its words, or a Word file) rather than for
+ * whatever text it holds (ONB-37: a stranger suffix, or none, is read by content).
+ */
+export function readsWholeByKind(fileName: string): boolean {
+  const type = materialTypeOf(fileName);
+  return (type !== null && type !== "image") || path.extname(fileName).toLowerCase() === WORD;
+}
 
 /**
  * The whole text of a person's material, for the Host's own reading in onboarding (no limits, user 2026-10-22; no wall-clock timeout, Decision 88 / D8): text files decoded
@@ -59,12 +68,12 @@ const WHOLE: MaterialLimits = { maxBytes: Number.MAX_SAFE_INTEGER, maxCharacters
  * no limits from its caller; a file its worker cannot hold fails with the worker's reason, by itself.
  */
 export async function readWholeMaterial(source: MaterialSource, signal?: AbortSignal): Promise<MaterialExtraction> {
-  const extension = path.extname(source.file_name).toLowerCase(), options = signal ? { signal } : {};
+  const extension = path.extname(source.file_name).toLowerCase(), type = materialTypeOf(source.file_name), options = signal ? { signal } : {};
   if (!source.bytes.length) throw materialErrors.invalid_data("文件为空");
-  if (extension === ".html" || extension === ".htm") return runMaterialWorker<MaterialExtraction>("material-html-worker.js",
+  if (type === "html") return runMaterialWorker<MaterialExtraction>("material-html-worker.js",
     { kind: "extraction", bytes: new Uint8Array(source.bytes), extension, markdown: true, limits: WHOLE }, options, "HTML");
-  if (extension === ".pdf") return runMaterialWorker<MaterialExtraction>("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits: WHOLE }, options, "PDF");
-  if (extension === ".docx") {
+  if (type === "pdf") return runMaterialWorker<MaterialExtraction>("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits: WHOLE }, options, "PDF");
+  if (extension === WORD) {
     const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type: "docx" }, options, "文档");
     return { text: read.text, extractor: "office-markdown", pages: [{ number: 1, text: read.text, method: "office-markdown", confidence: null }],
       coverage: { status: read.text ? "sufficient" : "insufficient", truncated: false, processed_pages: 1, total_pages: 1, issues: [] } };

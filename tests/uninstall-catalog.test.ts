@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { assertCurrentCatalog, initializeCatalog, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
 
@@ -121,7 +121,7 @@ test("AC-T5-01 and AC-T5-02: the current catalog requires its tables and the che
     await mkdir(projects);
     const catalog = new LocalSqliteStorage(path);
     try {
-      createContextLedger(catalog.db, { initializeSchema: true, authorize: () => false });
+      createContextLedgerSchema(catalog.db);
       initializeCatalog(catalog);
       assert.doesNotThrow(() => assertCurrentCatalog(catalog, path));
       catalog.db.exec("DROP TABLE projects");

@@ -284,7 +284,7 @@ test("MCP Bearer credentials are independent, remain private, and cannot move en
     assert.equal(JSON.stringify(publicView).includes("mcp-bearer-secret"), false);
     await assert.rejects(host.startMcpConnection(temp, { serviceId: "github", displayName: "Other", endpoint: "https://attacker.example/mcp", token: "mcp-bearer-secret", origin: callbackOrigin }), { code: "connector.mcp.configuration", message: /官方地址/ });
     const anotherHome = home();
-    try { await assert.rejects(host.inspectMcpConnection(anotherHome, result.connectionId)); } finally { rmSync(anotherHome, { recursive: true, force: true }); }
+    try { await assert.rejects(host.inspectMcpConnection(anotherHome, result.connectionId), { code: "connector.mcp.provider" }); } finally { rmSync(anotherHome, { recursive: true, force: true }); }
   } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -445,7 +445,7 @@ test("S-37 ASC-19 ASC-35: MCP token resolution refuses a refresh completed after
     const before = [secrets.get("access"), secrets.get("oauth"), secrets.get("expires")];
     hold = true; clock += 3_600_000;
     const refreshing = host.resolveMcpConnectionToken(temp, first.connectionId, remote.endpoint);
-    const rejected = assert.rejects(refreshing);
+    const rejected = assert.rejects(refreshing, { code: "connector.mcp.configuration" });
     await reached;
     withConnectorConnections(temp, store => { store.setEnabled(first.connectionId, false); store.setEnabled(first.connectionId, true); });
     release(); await rejected;
@@ -742,7 +742,7 @@ test("BL-mcp-event-stream-request-timeout: each MCP message over HTTP is held to
   const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   try {
     const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Large", origin: callbackOrigin });
-    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "x".repeat(MCP_MESSAGE_MAX_BYTES) }, { readOnly: true }));
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "x".repeat(MCP_MESSAGE_MAX_BYTES) }, { readOnly: true }), { code: "actions.outcome_unknown" });
     assert.match(JSON.stringify(await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "small" })), /small/u);
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
@@ -788,12 +788,12 @@ test("D5-01: a new bearer token opens a new connection, and a connection that fa
     assert.equal(remote.stats().authorizationHeaders.at(-1), "Bearer server-invalidated-token", "the open connection is not reused with the old token");
     await host.closeMcpConnections(temp);
     failInitialize = true;
-    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "server down" }));
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "server down" }), { code: "connector.mcp.provider" });
     let result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "server back" });
     assert.match(JSON.stringify(result), /server back/u, "the failed opening is not kept");
     // Nor is one refused by the Host itself while it opened (an authority that ended): the next caller opens it afresh.
     await host.closeMcpConnections(temp);
-    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }));
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }), { code: "actions.forbidden" });
     result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "next caller" });
     assert.match(JSON.stringify(result), /next caller/u);
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
@@ -1053,17 +1053,17 @@ else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
   await call("kept listing");
   assert.equal(checkedAt(), before);
   // Each operation is checked as itself on the shared program: another caller whose authority has ended sends nothing.
-  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }));
+  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }), { code: "actions.forbidden" });
   assert.equal(lines("pids.log").length, 2);
   const pid = Number(lines("pids.log")[1]);
   withConnectorConnections(dir, store => store.setEnabled(result.connectionId, false));
   await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
-  await assert.rejects(call("late"));
+  await assert.rejects(call("late"), { code: "actions.connection_unavailable" });
   assert.deepEqual(lines("calls.log"), ["one", "two", "grow", "three", "race", "listed while a change arrives", "after it", "kept listing"], "nothing is sent after the connection is disabled, nor for a caller whose authority ended");
   assert.equal(lines("pids.log").length, 2, "and the program is not started again");
   // A caller whose authority has already ended does not get the program started at all.
   withConnectorConnections(dir, store => store.setEnabled(result.connectionId, true));
-  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "never started" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }));
+  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "never started" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }), { code: "actions.forbidden" });
   assert.equal(lines("pids.log").length, 2, "checked before the program is started");
 });
 
@@ -1207,7 +1207,7 @@ test("tools of a connection in 服务连接 are Home actions: listed once, then 
     assert.equal(resource.contents[0]?.text, "Actual MCP resource");
     const logged = localHost.callLog!.list(null).find(row => row.capability_id === id)!;
     assert.equal(logged.ok, true); assert.equal(logged.provider_title, "Desktop Figma");
-    await assert.rejects(actions.invoke({ ...user, permissions: [] }, ref, { message: "无权限" }));
+    await assert.rejects(actions.invoke({ ...user, permissions: [] }, ref, { message: "无权限" }), { code: "actions.forbidden" });
     assert.equal(remote.stats().callCount, 1, "a caller without the permission never reaches the server");
     // A restart brings the entry back from what was listed; nothing is called.
     const again = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
@@ -1282,7 +1282,7 @@ for (const scenario of ["HTTP tool", "SSE tool", "HTTP resource"] as const) test
     await allow(true);
     const authorized = await authorizeMcpActions(localHost, caller, space);
     revoke = () => allow(false);
-    await assert.rejects(authorized.service.invoke(authorized.context, ref, resource ? { uri: "fixture://readme" } : { message: "revoked" }));
+    await assert.rejects(authorized.service.invoke(authorized.context, ref, resource ? { uri: "fixture://readme" } : { message: "revoked" }), { code: "mcp.action_revoked" });
     assert.equal(remote.stats().callCount, 0, "no tools/call reached the real server");
     assert.equal(remote.stats().readCount, 0, "no resources/read reached the real server");
     revoke = undefined;
@@ -1615,7 +1615,7 @@ test("ASC-10 ASC-17: a real MCP error reply is a failed business call while a de
     const failed = (await status()).last_call;
     assert.equal(failed?.outcome, "failed"); assert.equal((await status()).connectivity.state, "connected"); assert.equal(remote.stats().callCount, 1);
     present = false;
-    await assert.rejects(local.host.homeActionClient().invoke(caller, ref, { message: "Never sent" }));
+    await assert.rejects(local.host.homeActionClient().invoke(caller, ref, { message: "Never sent" }), { code: "actions.provider_changed" });
     assert.equal(remote.stats().callCount, 1); assert.deepEqual((await status()).last_call, failed);
   } finally { await remote.close(); }
 });
@@ -1698,7 +1698,7 @@ for (const sse of [false, true]) test(`ASC-05 ASC-09 ASC-12: prepared anonymous 
   try {
     assert.deepEqual(await restarted.homeActionClient().invoke(caller, reference, { message: "Restored connection" }), { content: [{ type: "text", text: "Restored connection" }] });
     await restarted.homeActionClient().invoke(caller, connectorManagementActions.control, { connection_id: connected.connection_id, action: "disable" });
-    await assert.rejects(restarted.homeActionClient().invoke(caller, reference, { message: "Must not be sent" }));
+    await assert.rejects(restarted.homeActionClient().invoke(caller, reference, { message: "Must not be sent" }), { code: "actions.connection_unavailable" });
     assert.equal(remote.stats().callCount, 2);
   } finally { await restarted.close(); }
   assert.equal((await fetch(remote.localOrigin)).status, 405, "the external service remains available after Host shutdown and disable");
@@ -2142,7 +2142,7 @@ test("RAC2885 fresh operations reject changed persistent source pins and never g
         let inspections = 0, business = 0;
         await assert.rejects(host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "refused" },
           { onInspection: () => { inspections++; }, onBusinessDispatch: () => { business++; } }), { code: "connector.mcp.configuration" });
-        await assert.rejects(createAgentConnectorPorts(temp).resolveMcpConnection(connected.connectionId, remote.endpoint));
+        await assert.rejects(createAgentConnectorPorts(temp).resolveMcpConnection(connected.connectionId, remote.endpoint), change === "missing" ? { message: /原生传输/ } : { code: "connector.mcp.configuration" });
         assert.equal(destinations.length, beforeRequests);
         assert.equal(inspections, 0); assert.equal(business, 0);
         assert.equal(remote.stats().callCount, 0);
@@ -2301,7 +2301,7 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
             label: "9.0.0" }));
         },
         onBusinessDispatch: () => { business++; },
-      }));
+      }), { code: "connector.mcp.configuration" });
       assert.equal(withdrawn, true, "the real source changes in the awaited hook after production validation");
       assert.equal(business, 0);
       assert.equal(remote.stats().callCount, 0, "the cached credential must not send a business request after withdrawal");
@@ -2351,7 +2351,7 @@ test("RAC2885 Agent source withdrawal during an actual in-flight tool never deli
     const result = library.call!(owner, tool, { message: "late source content must not be delivered" }, {
       onBusinessDispatch: () => { business++; }, onBusinessResult: outcome => { outcomes.push(outcome); },
     });
-    const refused = assert.rejects(result);
+    const refused = assert.rejects(result, { code: "EFFECT_RECONCILE_REQUIRED" });
     await Promise.race([remote.called, result.then(() => { throw new Error("the tool finished without reaching the controlled server"); })]);
     assert.equal(business, 1);
     assert.equal(remote.stats().callCount, 1, "withdrawal happens after the request actually reached the server");

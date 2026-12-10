@@ -2,7 +2,7 @@ import { type ActionCallContext, type ActionClient, type ActionDefinition, Actio
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_CONNECTIONS_OBSERVE_PERMISSION, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_CONNECTION_RECORD_KEY_MAX } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { PLUGIN_UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { CONNECTOR_USAGES_INPUT_SCHEMA, CONNECTOR_USAGES_INPUT_TYPE, CONNECTOR_USAGES_OUTPUT_TYPE, CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, type ConnectorCallControl, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorUsage, type ConnectorUsagesInput, type ConnectorUsagesSwitchResult, defineConnectorUsagesAction, defineConnectorUsagesSwitchAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { accountDriver } from "../builtin-drivers.js";
@@ -435,7 +435,7 @@ export function connectorRecordHandlers(home: string, permissions?: Pick<Unified
 
 const slot = {
   install_id: { type: "string", minLength: 1, maxLength: 160 },
-  plugin_id: { type: "string", pattern: PLUGIN_UUID_PATTERN },
+  plugin_id: { type: "string", pattern: UUID_PATTERN },
   slot_id: { type: "string", pattern: "^[a-z][a-z0-9-]{0,63}$" },
 };
 const pluginSlotActionMetadata = { scope: "home", audiences: ["user"], subject_kinds: ["connector"] } as const;
@@ -652,7 +652,7 @@ interface ConnectorAccount { connection_id: string; service_id: string; login: s
 const text = { type: "string" };
 export const connectorAccountActions = {
   read: { capability_id: "connectors.account.read", operation: "query", action: {
-    title: "查看连接账号", description: "读取一条服务连接当前授权的账号身份（与 GitHub 的授权范围）；不返回凭据", kind: "query", effect: "read", scope: "home",
+    title: "查看连接账号", description: "读取一条服务连接当前授权的账号身份及授权范围；不返回凭据", kind: "query", effect: "read", scope: "home",
     scheduling: "concurrent", audiences: ["user", "agent", "mcp"], space: "home", permissions: ["connectors:account:read"], subject_kinds: ["connector"],
     input_schema: { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,80}$" } }, required: ["connection_id"] },
     output_schema: { type: "object", properties: { connection_id: text, service_id: text, login: text, scopes: { type: "array", items: text }, account_id: text },

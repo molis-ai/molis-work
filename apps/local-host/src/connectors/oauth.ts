@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { publicAddress } from "../public-https.js";
 import type { ConnectorRequestCredential, ConnectorRequestTenant } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -40,7 +41,7 @@ import { type ConnectorAuthorizationSession, type ConnectorProtocolConfiguration
 interface ConnectorAuthorizationPresentation { authorization_url?: string; user_code?: string; device_state?: string; origin?: string; cli_job?: string }
 interface StoredPresentation extends ConnectorAuthorizationPresentation { protocol?: { state: string; service: string } }
 const reference = (id: string) => {
-  if (!/^[0-9a-f-]{36}$/u.test(id)) throw new Error("接入请求标识无效");
+  if (!isUuid(id)) throw new Error("接入请求标识无效");
   return `connector-authorization:${id}:presentation`;
 };
 export function saveConnectorAuthorizationPresentation(home: string, id: string, value: ConnectorAuthorizationPresentation): void {
@@ -479,8 +480,8 @@ export function oauthMethodOption(method: PluginOAuthMethodDeclaration, word = l
 }
 
 /**
- * A tenant's origin, as the platform's request table bounds it (the rule `salesforceOrigin` had): `https://`, no credentials, port,
- * path, query or fragment, a public name equal to or under the table's `tenant.domain`.
+ * A tenant's origin, as the platform's request table bounds it: `https://`, no credentials, port, path, query or fragment, a public
+ * name equal to or under the table's `tenant.domain`.
  */
 export function oauthTenantOrigin(serviceId: string, raw: string): string {
   const domain = service(serviceId)?.tenant?.domain;

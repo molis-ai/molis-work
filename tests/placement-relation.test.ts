@@ -8,7 +8,7 @@ import {
   ActionError, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, definePlacementRelationAction, subjectContext,
   type ActionAvailability, type ActionCallContext, type ActionClient, type ActionMetadata, type ActionReference, type ActionSubject, type ActionView, type PlacementRelationRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { PLACEMENT_LEDGER_ACCESS, PlacementService, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -75,6 +75,7 @@ function ledgerDatabase(db: DatabaseSync): ContextLedgerDatabase {
 
 function serviceOver(t: { after(fn: () => void): void }, client: ActionClient): PlacementService {
   const db = new DatabaseSync(":memory:");
+  createContextLedgerSchema(ledgerDatabase(db));
   t.after(() => db.close());
   const titles = new Map<string, string>();
   const ports: PlacementPorts = {

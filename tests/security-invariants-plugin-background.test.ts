@@ -34,12 +34,12 @@ test("S-18 RAC-51 project HTTP finishes while accepted work continues, but old h
     const response = await f.request(path, { method: "POST", body: { id: "first" } });
     assert.equal(response.status, 200, await response.clone().text()); assert.deepEqual(await response.json(), { id: "first", state: "running" });
     await entered.promise;
-    await assert.rejects(probe.callers[0]!.beforeEffect());
-    await assert.rejects(probe.requests[0]!.execution!.beforeEffect());
+    await assert.rejects(probe.callers[0]!.beforeEffect(), { code: "actions.cancelled" });
+    await assert.rejects(probe.requests[0]!.execution!.beforeEffect(), { code: "actions.cancelled" });
     assert.equal(probe.controls[0]!.signal!.aborted, false); assert.equal(probe.controls[0]!.project_id, project.project_id);
     release.resolve(); assert.equal(await probe.handles[0]!.result, "after HTTP response");
     assert.equal(probe.stored("result.first"), "after HTTP response");
-    await assert.rejects(probe.controls[0]!.beforeEffect());
+    await assert.rejects(probe.controls[0]!.beforeEffect(), { name: "AbortError" });
     await assert.rejects(probe.contexts.at(-1)!.services!.background!.start(async () => "outside"), { code: "plugin.background_action_required" });
   } finally { release.resolve(); }
 });
@@ -57,6 +57,9 @@ test("S-18 RAC-50 only a declared concurrent command in this installation may ac
   assert.equal(probe.handles.length, 0); assert.equal(other.handles.length, 0);
 });
 
+// What the wait and the provider's later beforeEffect are refused with, by what ended the wait.
+const waitRefusal = { "caller-cancel": { name: "AbortError" }, "caller-revoke": { code: "actions.forbidden" }, "handle-cancel": { code: "actions.cancelled" }, "request-cancel": { name: "AbortError" },
+  stop: { code: "actions.plugin_unavailable" }, revoke: { code: "actions.plugin_unavailable" }, restart: { code: "actions.plugin_unavailable" }, close: { code: "actions.host_closed" } } as const;
 for (const mode of ["caller-cancel", "caller-revoke", "handle-cancel", "request-cancel", "stop", "revoke", "restart", "close"] as const) {
   test(`S-18 RAC-52 RAC-54 ${mode} stops waiting before a non-cooperative provider returns and refuses both late result and failure`, { timeout: 30_000 }, async t => {
     const probe = backgroundProbe("backgroundprobe", "project"), entered = deferred(), release = deferred(), finished = deferred(), controller = new AbortController();
@@ -68,7 +71,7 @@ for (const mode of ["caller-cancel", "caller-revoke", "handle-cancel", "request-
     await host.actionClient(project.reference).invoke({ ...person(probe.permissions, project.project_id), ...(mode === "caller-cancel" ? { signal: controller.signal } : {}),
       assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.start, { id: mode });
     await entered.promise;
-    const rejected = assert.rejects(probe.handles[0]!.result);
+    const rejected = assert.rejects(probe.handles[0]!.result, waitRefusal[mode]);
     try {
       if (mode === "caller-cancel" || mode === "request-cancel") controller.abort();
       else if (mode === "caller-revoke") permitted = false;
@@ -79,7 +82,7 @@ for (const mode of ["caller-cancel", "caller-revoke", "handle-cancel", "request-
       await rejected;
       assert.equal(probe.controls[0]!.signal!.aborted, true, "waiting ended while provider is still held");
       release.resolve(); await finished.promise;
-      await assert.rejects(probe.controls[0]!.beforeEffect());
+      await assert.rejects(probe.controls[0]!.beforeEffect(), waitRefusal[mode]);
       if (mode === "stop") await platform.supervisor.restart(probe.id);
       if (mode === "revoke") await platform.supervisor.enable(probe.id);
       if (mode !== "close") { assert.equal(probe.stored(`result.${mode}`), null); assert.equal(probe.stored(`failure.${mode}`), null); }
@@ -113,7 +116,7 @@ for (const revoke of [false, true]) {
         assert.equal(probe.controls[0]!.signal!.aborted, true);
       }
       release.resolve();
-      if (revoke) { await assert.rejects(probe.controls[0]!.beforeEffect()); assert.equal(probe.stored("result.mcp"), null); assert.equal(probe.stored("failure.mcp"), null); }
+      if (revoke) { await assert.rejects(probe.controls[0]!.beforeEffect(), { code: "mcp.action_revoked" }); assert.equal(probe.stored("result.mcp"), null); assert.equal(probe.stored("failure.mcp"), null); }
       else { assert.equal(await probe.handles[0]!.result, "MCP result"); assert.equal(probe.stored("result.mcp"), "MCP result"); }
     } finally { release.resolve(); }
   });
@@ -143,8 +146,8 @@ test("S-18 RAC-53 background model work retains its caller and ends progress/con
     assert.equal(seenActor, "original-user"); assert.ok(nested instanceof Error && "code" in nested && nested.code === "plugin.background_action_required");
     await dispatch.beforeDispatch?.(); release.resolve(); assert.equal(await probe.handles[0]!.result, "model result");
     assert.equal(probe.stored("result.model"), "model result");
-    assert.throws(() => dispatch.onProgress?.({ type: "text-delta", text: "late" }));
-    await assert.rejects(probe.controls[0]!.beforeEffect());
+    assert.throws(() => dispatch.onProgress?.({ type: "text-delta", text: "late" }), { code: "actions.expired" });
+    await assert.rejects(probe.controls[0]!.beforeEffect(), { name: "AbortError" });
   } finally { release.resolve(); await probe.handles[0]?.result; }
 });
 
@@ -205,7 +208,7 @@ for (const cancelled of [false, true]) {
       const response = await f.request(`/projects/${project.project_id}/api/plugins/${probe.id}/background`, { method: "POST", body: { id: "file" } });
       assert.equal(response.status, 200, await response.clone().text()); await response.json(); await entered.promise;
       if (cancelled) {
-        const rejected = assert.rejects(probe.handles[0]!.result);
+        const rejected = assert.rejects(probe.handles[0]!.result, { code: "actions.cancelled" });
         probe.handles[0]!.cancel(); await rejected;
       }
       release.resolve(); await finished.promise;

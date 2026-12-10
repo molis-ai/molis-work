@@ -3,6 +3,7 @@ import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-ide
 import { capability, isDirectHuman, permissionSubjectOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MemoryService, memoryErrors, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 
@@ -74,7 +75,7 @@ export function memoryCaller(context: ActionCallContext, work?: { work_id: strin
 export function memoryCommandBody(input: Record<string, unknown>): { body: Record<string, unknown>; operation_id?: string } {
   const { operation_id, ...body } = input;
   if (operation_id === undefined) return { body };
-  if (typeof operation_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(operation_id)) {
+  if (!isUuid(operation_id)) {
     throw new ActionError("memory.invalid", "记忆操作号无效，请重新发起操作");
   }
   return { body, operation_id };

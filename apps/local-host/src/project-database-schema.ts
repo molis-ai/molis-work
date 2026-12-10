@@ -19,8 +19,9 @@ import {
 /**
  * A project's database (`projects/<id>/molis-work.db`) as one current schema (repository-anti-corruption §4.1): every
  * platform and Module owner that keeps tables there hands over its creation statements, and the host creates them all at
- * once with the version. The Host upgrade process runs the declared steps before the normal owner opens the database. Owners still create their own
- * tables when they open (`IF NOT EXISTS`), which is a no-op here; changing any of them means a new version.
+ * once with the version. The Host upgrade process runs the declared steps before the normal owner opens the database. Owners that also create
+ * their tables when they open use `IF NOT EXISTS`, a no-op here; the context ledger only checks that its table is there. Changing any of
+ * them means a new version.
  *
  * No plugin's table is here (113-4): every stateful plugin owns its own isolated WAL library under `<partition>/libraries/<plugin_uuid>.db`
  * (`databases.partition`). The project's root row comes first; every platform project table points its foreign key at it.

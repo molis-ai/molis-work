@@ -39,7 +39,7 @@ test("MEM-40-I2: a failed native close retains the same Node resource and actual
   try {
     const before = stored();
     const closing = adapter.close(); assert.equal(adapter.close(), closing);
-    await assert.rejects(closing);
+    await assert.rejects(closing, { name: "AggregateError" });
     assert.equal(retained.size, 1); const connection = [...retained][0]!; assert.equal(connection.isOpen, true);
     assert.deepEqual(stored(), before, "a failed close leaves records.sqlite and its log byte for byte as they were");
     assert.throws(() => owner.release(), { code: "storage.owner.borrowed" });

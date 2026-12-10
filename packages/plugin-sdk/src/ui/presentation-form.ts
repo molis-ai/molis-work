@@ -13,6 +13,7 @@ import { stateRingFamily, type StateRingState } from "./state-ring-states.js";
 import { ownerFormatLocale, say } from "./text.js";
 import { tryOwnedTextRef } from "./text-ref.js";
 import { sentTextOwner } from "./text-owner.js";
+import { isRecord } from "../json-value.js";
 
 interface PresentationControl {
   /** A key local to this rendering position, carrying no authority to execute. */
@@ -116,7 +117,6 @@ function statusMark(object: OwnedPresentationObject, raw: unknown, text: Display
   return label ? renderStatusMark({ label, state: ring, tone: attention?.tone }) : "";
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 function scalar(value: unknown, locale: string | null): string {
   if (typeof value === "string" || typeof value === "boolean") return String(value);
   return typeof value === "number" && Number.isFinite(value) ? formatNumber(value, locale ?? undefined) : "";

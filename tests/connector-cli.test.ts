@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { checkCli, cliAvailability, ConnectorCliError, connectCli, inspectCliConnection, startCliLogin, cliLoginJob } from "../apps/local-host/dist/connectors/cli.js";
+import { connectorMethodsOf } from "../apps/local-host/dist/host-connector-methods.js";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withConnectorConnections, connectorRecordActions, connectorCliActions, CONNECTOR_RECORDS_READ, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -277,5 +278,15 @@ test("RAC-2730 a service id that names a prototype member is not a configured CL
     assert.ok(error instanceof ConnectorCliError,
       `${service} is refused as a missing CLI, not ${error instanceof Error ? error.constructor.name : String(error)}`);
     assert.equal(error.message, missing.message, `${service} gets the same answer as a service that is not configured`);
+  }
+});
+
+// BL-983: the connection-methods entry asks the CLI table by its own keys too. A plugin service named after a prototype member with a
+// `cli` guide is shown as the guide says, not offered an in-app CLI sign-in whose availability check then throws.
+test("BL-983 a connection service named after a prototype member is offered no in-app CLI sign-in", () => {
+  for (const service_id of ["constructor", "toString", "hasOwnProperty"]) {
+    const methods = connectorMethodsOf({ owner: "0420c694-8c8b-4234-8a69-735df17e0c58", word: () => "Use its CLI", guides: [{ kind: "cli", support: "external", note: "n", links: [] }],
+      declaration: { service_id, auth: { methods: [] } } } as never);
+    assert.deepEqual(methods.map(method => [method.kind, method.support, Object.hasOwn(method, "cli")]), [["cli", "external", false]], service_id);
   }
 });

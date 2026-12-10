@@ -72,11 +72,11 @@ export function testTruncationAudit(width: 1280 | 390) {
             point = current;
           }
           await move(point.x, point.y);
-          await pause(800);
-          ({ stayed, shown } = await evaluate<{ stayed: boolean; shown: string | null }>(`({
-            stayed: document.querySelector(${selector})?.contains(document.elementFromPoint(${point.x}, ${point.y})) === true,
-            shown: ${TIP}
-          })`));
+          // Read once the label under the pointer shows its whole text in the tooltip; otherwise what is there after 2 s is read.
+          ({ stayed, shown } = await evaluate<{ stayed: boolean; shown: string | null }>(`new Promise((resolve) => { const deadline = Date.now() + 2000;
+            const check = () => { const stayed = document.querySelector(${selector})?.contains(document.elementFromPoint(${point.x}, ${point.y})) === true, shown = ${TIP};
+              if (stayed && shown?.replace(/\\s+/g, " ").trim() === ${JSON.stringify(item.text)} || Date.now() >= deadline) resolve({ stayed, shown }); else setTimeout(check, 16); };
+            check(); })`));
           if (stayed) break;
         }
         checked++;

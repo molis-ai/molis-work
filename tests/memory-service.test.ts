@@ -1023,7 +1023,7 @@ test("what the person just asked to remember can be taken back from its receipt:
   // Edited by the person afterwards: the receipt no longer applies.
   const later = await keep(memory, assistant("project-a", { work_id: "said-4", title: "四" }), { scope: "personal", text: "周报先写风险", said: "周报先写风险" });
   await memory.change(person(), { memory_id: later.memory!.memory_id, action: "update", text: "周报先写风险，再写进展", expected_version: later.memory!.version });
-  await assert.rejects(memory.undo(person(), later.change_id!));
+  await assert.rejects(memory.undo(person(), later.change_id!), { code: "memory.invalid" });
   assert.ok((await texts()).includes("周报先写风险，再写进展"), "their edit stays");
 });
 

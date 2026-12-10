@@ -160,7 +160,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
             await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
             await queue.refresh("b");
             assert.equal(calls, count, "restart at pending cannot call the provider");
-            await assert.rejects(queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }));
+            await assert.rejects(queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
             break polling;
           } else if (decision === "stop") { const [child] = await adapter.subagents!.list(handle.ref); await adapter.subagents!.command!(handle.ref, child!.subagent_id, { kind: "stop", request_id: "stop-writer", child_run: child!.child_run! }, { actor_id: "user", execution: {} }); }
           else if (decision === "approve" || decision === "reject") {
@@ -215,7 +215,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     if (writeReview) assert.equal(queue.get(writeReview)?.document.kind, decision === "command" ? "command" : "text-edit");
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
     if (commandResult) assert.deepEqual(await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run!.session_id }, { run_id: before[0]!.child_run!.run_id, call_id: "fixture-run-command" }), commandResult);
-    if (writeReview) await assert.rejects(queue.respond({ review_id: writeReview, version: restoredReviews.find(row => row.request.review_id === writeReview)!.request.reference.version, decision: "approve", actor_id: "user" }));
+    if (writeReview) await assert.rejects(queue.respond({ review_id: writeReview, version: restoredReviews.find(row => row.request.review_id === writeReview)!.request.reference.version, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 

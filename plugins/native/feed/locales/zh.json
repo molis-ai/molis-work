@@ -27,7 +27,7 @@
     "feed.information-plan.connect-text-model": "先在「设置 › 模型」里连上一个文字模型，才能起草方案。",
     "feed.information-plan.no-runnable-action": "方案里没有可以直接执行的操作。可以照上面的说明自己处理，或换个说法再试。",
     "feed.information-plan.prompt-required": "请用一两句话说明要筛选或整理什么。",
-    "feed.information-plan.rule-ready": "规则方案已准备好。点击后才会创建草稿并试跑；试跑后再确认要不要启用。",
+    "feed.information-plan.rule-ready": "规则方案已准备好。确认后保存即生效，只作用于之后新来的消息；可以先拿示例消息试一下，之后随时修改或删除。",
     "feed.information-plan.writing-ready": "写作要求已准备好。核对所选材料后再点「生成」，文稿才会保存。",
     "feed.rule-authoring.collect-source-content-first": "请先拉取来源内容",
     "feed.rule-authoring.describe-messages-want-capture-first": "先描述你想捕捉什么消息。",

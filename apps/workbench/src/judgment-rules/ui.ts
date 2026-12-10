@@ -35,9 +35,9 @@ export function renderFunctionsWorkbench(_model: FunctionsUiModel): string {
       </div>
       <form class="functions-editor" data-functions-editor>
         <nav class="functions-steps" aria-label="${uiText("workbench.ui.function-setup-steps")}">
-          <button type="button" data-functions-step="look" aria-current="step"><span>1</span>${uiText("workbench.ui.choose-use")}</button>
-          <button type="button" data-functions-step="fn"><span>2</span>${uiText("workbench.ui.judgment-rule")}</button>
-          <button type="button" data-functions-step="use"><span>3</span>${uiText("workbench.ui.try-and-use")}</button>
+          <button type="button" data-functions-step="look" aria-current="step"><span class="functions-step-number">1</span><span class="functions-step-label">${uiText("workbench.ui.choose-use")}</span></button>
+          <button type="button" data-functions-step="fn"><span class="functions-step-number">2</span><span class="functions-step-label">${uiText("workbench.ui.judgment-rule")}</span></button>
+          <button type="button" data-functions-step="use"><span class="functions-step-number">3</span><span class="functions-step-label">${uiText("workbench.ui.try-and-use")}</span></button>
         </nav>
         <div class="functions-columns" data-functions-columns>
           <section class="functions-col" data-functions-col="look" aria-label="${uiText("workbench.ui.choose-use")}">

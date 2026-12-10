@@ -1,7 +1,7 @@
 import type { PrologueCredentialInput } from "../inference.js";
 import { createHash } from "node:crypto";
 import type { ExactRef } from "@prologue/sdk";
-import type { PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
+import type { CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 
 /** Prologue's own credential store, as much of it as this bridge needs. */
 export interface PrologueCredentialHost {
@@ -15,7 +15,8 @@ export interface PrologueCredentialHost {
  * Hands a key across from Molis Work's secret store to Prologue's.
  *
  * Each Run resolves the current secret so rotation and removal take effect.
- * Equal secrets share one in-flight exchange; only a digest is kept in memory.
+ * Within one channel and Work reference, equal secrets share one in-flight exchange.
+ * The bridge caches the handle and a digest of the secret.
  * The plaintext bytes are zeroed right after the handover — the string itself
  * cannot be scrubbed in JavaScript, but the buffer that reached Prologue can.
  */
@@ -40,7 +41,18 @@ export class PrologueCredentialBridge {
     return credentialRef === "" ? undefined : this.prologueRefFor(credentialRef, resolve, signal);
   }
 
-  async prologueRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential">> {
+  /** Exchange a model credential when the caller requires a key. */
+  prologueRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential">> {
+    return this.#exchange("model", credentialRef, resolve, signal);
+  }
+
+  mcpRefFor(credentialRef: string): Promise<ExactRef<"credential">> {
+    return this.#exchange("mcp", credentialRef);
+  }
+
+  async #exchange(
+    channel: CredentialChannel, credentialRef: string, resolve = this.#resolve, signal?: AbortSignal,
+  ): Promise<ExactRef<"credential">> {
     if (resolve === undefined) {
       throw new Error(
         `没有配置凭据解析，${credentialRef} 在 Prologue 那边解析不了：`
@@ -48,33 +60,34 @@ export class PrologueCredentialBridge {
       );
     }
     signal?.throwIfAborted();
-    const plaintext = await resolve(credentialRef);
+    const plaintext = await resolve(credentialRef, channel);
     signal?.throwIfAborted();
-    if (plaintext === null || plaintext.trim() === "") {
+    if (credentialRef === "" || plaintext === null || plaintext.trim() === "") {
       throw new Error(`密钥库里没有 ${credentialRef} 对应的密钥`);
     }
     const digest = createHash("sha256").update(plaintext).digest("hex");
-    const cached = this.#exchanged.get(credentialRef);
+    const label = `${channel}:${credentialRef}`;
+    const cached = this.#exchanged.get(label);
     if (cached?.digest === digest) {
       const ref = await cached.result;
       signal?.throwIfAborted();
-      if (await resolve(credentialRef) !== plaintext) throw new Error("模型凭据在交接期间已改变");
+      if (await resolve(credentialRef, channel) !== plaintext) throw new Error("凭据在交接期间已改变");
       signal?.throwIfAborted();
       return ref;
     }
     const bytes = new TextEncoder().encode(plaintext);
-    const result = this.#host.writeCredential({ label: credentialRef, secret: { plaintext: bytes } })
+    const result = this.#host.writeCredential({ label, secret: { plaintext: bytes } })
       .then((snapshot) => snapshot.ref)
       .finally(() => bytes.fill(0));
-    this.#exchanged.set(credentialRef, { digest, result });
+    this.#exchanged.set(label, { digest, result });
     try {
       const ref = await result;
       signal?.throwIfAborted();
-      if (await resolve(credentialRef) !== plaintext) throw new Error("模型凭据在交接期间已改变");
+      if (await resolve(credentialRef, channel) !== plaintext) throw new Error("凭据在交接期间已改变");
       signal?.throwIfAborted();
       return ref;
     } catch (error) {
-      if (this.#exchanged.get(credentialRef)?.result === result) this.#exchanged.delete(credentialRef);
+      if (this.#exchanged.get(label)?.result === result) this.#exchanged.delete(label);
       throw error;
     }
   }

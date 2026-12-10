@@ -71,7 +71,7 @@ export class AssistantRelations {
   /** `changed` hears each work whose links changed, so the work's objects hear of it too (`host.assistant.work.changed`). */
   constructor(db: DatabaseSync, now?: () => Date, private readonly changed?: (workId: string) => void) {
     // Its tables are part of the Assistant store's baseline (ASSISTANT_STORE_BASELINE).
-    this.ledger = createContextLedger(ledgerDatabase(db), { initializeSchema: false,
+    this.ledger = createContextLedger(ledgerDatabase(db), {
       authorize: access => access.actor_id === ACCESS.actor_id && access.scope.kind === ACCESS.scope.kind && access.scope.id === ACCESS.scope.id,
       ...(now ? { now } : {}),
     });

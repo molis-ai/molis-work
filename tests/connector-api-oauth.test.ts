@@ -355,7 +355,7 @@ test("S-97 FI-C-02 RAC-1085: a cancelled refresh keeps only the rotated credenti
       entered(); await wait;
       return priorRefusal ? json({ access_token: "late-access", refresh_token: "late-refresh", expires_in: 3600 }) : json({ error: "invalid_grant" }, 400);
     });
-    if (priorRefusal) await assert.rejects(resolveApiConnection(directory, id, connectorControl(), "asana", true));
+    if (priorRefusal) await assert.rejects(resolveApiConnection(directory, id, connectorControl(), "asana", true), { status: 400 });
     assert.equal(state(), priorRefusal ? "reauth_required" : "connected");
     const before = Object.fromEntries(["access", "oauth", "expires", "client"].map(key => [key, secrets.get(key)]));
     const protocol = withConnectorProtocols(directory, store => store.get(id));

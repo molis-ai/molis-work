@@ -207,14 +207,14 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraOptionalDependencies: { "node-pty": "1.1.0" },
     extraDependencies: {
-      "@modelcontextprotocol/sdk": "^1.31.0",
+      "@modelcontextprotocol/sdk": "^1.32.2",
       typescript: "^5.8.0",
       "pdfjs-dist": "6.3.289",
-      fflate: "0.8.2",
+      fflate: "0.8.3",
       mammoth: "1.11.0",
       officeparser: "8.1.1",
       esbuild: "^0.28.2",
-      ws: "^8.21.3",
+      ws: "^8.23.1",
       "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
       "@adeptify/intelligence-client": "file:../../vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",
       // Implicitly resolved via createRequire in stdio-mcp-launch.ts for the Feishu/Lark catalog MCP connector (mcp-methods.ts).

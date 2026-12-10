@@ -1,4 +1,4 @@
-import { escapeAttribute, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   Activity,
   AlertTriangle,
@@ -315,7 +315,7 @@ export const ICON_LIBRARY: ReadonlyArray<{ id: string; label: string; icons: rea
 function renderNode([tag, attributes]: IconNode[number]): string {
   const attrs = Object.entries(attributes)
     .filter(([, value]) => value !== undefined)
-    .map(([name, value]) => `${name}="${escapeAttribute(value)}"`)
+    .map(([name, value]) => `${name}="${escapeHtml(value)}"`)
     .join(" ");
   return `<${tag}${attrs ? ` ${attrs}` : ""}></${tag}>`;
 }

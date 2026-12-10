@@ -1,6 +1,6 @@
 import { format, t as uiText, renderBadge, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { credentialInputs, PLATFORM_CONNECTION_SERVICE_IDS, recommendedMethod, type ConnectorPrimitives } from "./settings-connector-guide.js";
+import { connectorCardText, CONNECTOR_SOURCE_MAX_CHARS, credentialInputs, PLATFORM_CONNECTION_SERVICE_IDS, recommendedMethod, type ConnectorPrimitives } from "./settings-connector-guide.js";
 import { renderConnectionStatus } from "./settings-connection-status.js";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection } from "./settings-view.js";
 
@@ -97,7 +97,7 @@ export function renderConnectionAccount(connection: ConnectorSettingsConnection,
   const key = connection.auth_method === "token" && !connection.account_label;
   const say = (words: string) => uiText.text(words);
   // One sentence under each name, as every setting row has: who made the connection closes the account's sentence.
-  const declared = connection.declared_by ? ` · ${say("workbench.settings-connector-account.made")} · ${connection.declared_by.title}` : "";
+  const declared = connection.declared_by ? ` · ${say("workbench.settings-connector-account.made")} · ${connectorCardText(connection.declared_by.title, CONNECTOR_SOURCE_MAX_CHARS)}` : "";
   const named = connection.account_label && connection.account_label !== connection.display_name ? connection.display_name : say(key ? "workbench.settings-connector-account.kept-machine-neither-page-nor-assistant-sees" : "workbench.settings-connector-account.account-signed");
   const where = connection.target_origin ? ` · ${connection.target_origin}` : "";
   const facts = renderCard({ className: "connection-facts", body: [

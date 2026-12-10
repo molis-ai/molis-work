@@ -19,7 +19,7 @@ test("CCR-08 independent safety records merge without a shared edit; duplicates 
     for (const name of ["alpha", "beta"]) {
       git("checkout", "-qb", name, "main");
       put(`docs/system/security-invariants/S-${name}.md`, `| S-${name} | rejects unauthorized | code | \`tests/security-invariants-${name}.test.ts\`「rejects」 | |\n`);
-      put(`tests/security-invariants-${name}.test.ts`, "// rejects\n");
+      put(`tests/security-invariants-${name}.test.ts`, 'import test from "node:test";\ntest("rejects", () => {});\n');
       git("add", "."); git("commit", "-qm", name);
     }
     git("merge", "--no-edit", "alpha");

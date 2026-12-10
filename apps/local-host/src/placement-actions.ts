@@ -48,7 +48,7 @@ export { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES };
 export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
   registerHomeTables(CONTEXT_LEDGER_HOME_TABLES);
   const db = openHomeBlockDatabase(ports.homeDirectory, PLACEMENT_HOME_TABLES);
-  const ledger = createContextLedger(ledgerDatabase(db), { initializeSchema: false,
+  const ledger = createContextLedger(ledgerDatabase(db), {
     authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id && access.scope.kind === "personal" && access.scope.id === PLACEMENT_LEDGER_ACCESS.scope.id,
   });
   let closed = false;

@@ -6,11 +6,11 @@ import type { MemoryCaller } from "./service.js";
 import { MemoryOperations } from "./operations.js";
 import { MemoryPromotion } from "./promotion.js";
 import { memoryErrors } from "./errors.js";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 type Place = { scope: MemoryScope; owner: string };
 type Selection = readonly { memory_id: string; version: number }[];
 type Fixed = Pick<MemoryForgettingDecision, "selection_mode" | "memories" | "candidates" | "source_event_ids">;
-const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 
 /**
  * One synchronous read of the forgetting facts for one memory operation's decision, however many entries it names.
@@ -83,7 +83,7 @@ export class MemoryForgetting {
       selected.push({ candidate_id, version: entry?.version ?? note!.version });
       associated.push(...refs.map(one => one.event_id));
     }
-    return { selection_mode: "related", memories, candidates: selected.sort((a, b) => compare(a.candidate_id, b.candidate_id)),
+    return { selection_mode: "related", memories, candidates: selected.sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)),
       source_event_ids: [...new Set([...sources, ...associated])].sort() };
   }
 
@@ -103,7 +103,7 @@ export class MemoryForgetting {
         found.set(memory_id, accepted);
       } else found.set(memory_id, { memory_id, version: Math.max(...versions) });
     }
-    return [...found.values()].sort((a, b) => compare(a.memory_id, b.memory_id));
+    return [...found.values()].sort((a, b) => compareCodeUnits(a.memory_id, b.memory_id));
   }
 
   /** Read failure means acceptance is unknown, never proof of a rollback. */
@@ -135,7 +135,7 @@ export class MemoryForgetting {
   acceptExact(caller: MemoryCaller, where: Place, selected: Pick<Fixed, "memories" | "candidates">): Promise<MemoryForgettingDecision | undefined> {
     return this.prepareSelection(caller, where, selected.memories, false, undefined, false, {
       selection_mode: "exact-identities", memories: selected.memories, candidates: [...selected.candidates]
-        .sort((a, b) => compare(a.candidate_id, b.candidate_id)), source_event_ids: [],
+        .sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)), source_event_ids: [],
     });
   }
 
@@ -147,7 +147,7 @@ export class MemoryForgetting {
 
   private async prepareSelection(caller: MemoryCaller, where: Place, memories: Selection, entireScope: boolean,
     expectedCandidates?: readonly { candidate_id: string; version: number }[], cleanup = true, exact?: Fixed): Promise<MemoryForgettingDecision | undefined> {
-    memories = memories.map(one => ({ memory_id: one.memory_id, version: one.version })).sort((a, b) => compare(a.memory_id, b.memory_id));
+    memories = memories.map(one => ({ memory_id: one.memory_id, version: one.version })).sort((a, b) => compareCodeUnits(a.memory_id, b.memory_id));
     const backend = this.ports.backend?.withCaller(caller), previous = this.accepted(caller);
     const selection = (candidates: readonly MemoryBackendCandidate[]): Fixed => exact ? { ...exact, memories } : this.related(caller, where,
       entireScope ? this.projectMemories(caller, where, memories) : memories, candidates, entireScope);
@@ -186,8 +186,8 @@ export class MemoryForgetting {
         throw memoryErrors.conflict("项目记忆在固定预览后已变化，没有接受新的删除选择");
       if (exact && exact.candidates.some(one => !currentCandidates.some(item => item.candidate_id === one.candidate_id && item.version === one.version)))
         throw memoryErrors.conflict("遗忘决定接受前所选候选已变化，没有接受这次删除");
-      if (expectedCandidates && !isDeepStrictEqual([...expectedCandidates].sort((a, b) => compare(a.candidate_id, b.candidate_id)),
-        currentCandidates.map(one => ({ candidate_id: one.candidate_id, version: one.version })).sort((a, b) => compare(a.candidate_id, b.candidate_id))))
+      if (expectedCandidates && !isDeepStrictEqual([...expectedCandidates].sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)),
+        currentCandidates.map(one => ({ candidate_id: one.candidate_id, version: one.version })).sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id))))
         throw memoryErrors.conflict("项目候选在固定预览后已变化，没有接受新的删除选择");
       if (!isDeepStrictEqual(selection(currentCandidates), fixed))
         throw memoryErrors.conflict("遗忘决定接受前关联候选或来源已变化，请用新操作确认当前选择");

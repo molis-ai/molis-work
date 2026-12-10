@@ -1,8 +1,10 @@
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { validateIssueImages, type IssueImage } from "./images.js";
 import { nameIssue } from "./naming.js";
 import type { CreatedIssue, Issue, IssueStore, IssueType } from "./store.js";
+import { issueError } from "./errors.js";
 
 /** Where the person was when they wrote it, as their page reported it (never proof of what was on screen). */
 interface IssuePage { url: string | null; title: string | null }
@@ -13,7 +15,7 @@ export type IssueNamed = { status: "saved"; issue: CreatedIssue } | { status: "n
 interface HeldDraft { input: IssueDraft; expires: number; saved?: string; pending?: Promise<CreatedIssue>; naming?: Promise<IssueNamed> }
 // Long enough to come back to a capture that could not be named while the person was elsewhere.
 const lifetime = 2 * 60 * 60_000;
-const missing = () => new ActionError("actions.conflict", "这份录入草稿已失效，请在 Issue 里重新记录");
+const missing = () => issueError("actions.conflict", "issues.error.capture-expired");
 const text = (value: unknown, max: number) => value === null || typeof value === "string" && [...value].length <= max;
 
 /**
@@ -25,16 +27,16 @@ export class IssueCaptures {
   private readonly drafts = new Map<string, HeldDraft>();
   constructor(private readonly store: IssueStore) {}
   async prepare(input: IssueDraft, caller: ActionExecutionContext): Promise<{ draft_id: string }> {
-    if (!/^[0-9a-f-]{36}$/.test(input.draft_id) || typeof input.description !== "string"
-      || !input.description.trim() && !input.images?.length) throw new ActionError("actions.input_invalid", "请描述问题或添加图片");
-    if (input.page !== undefined && !(input.page && text(input.page.url, 500) && text(input.page.title, 200))) throw new ActionError("actions.input_invalid", "记录页面格式不正确");
+    if (!isUuid(input.draft_id) || typeof input.description !== "string"
+      || !input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
+    if (input.page !== undefined && !(input.page && text(input.page.url, 500) && text(input.page.title, 200))) throw issueError("actions.input_invalid", "issues.error.page-invalid");
     validateIssueImages(input.images ?? []);
     await caller.beforeEffect();
     for (const [id, draft] of this.drafts) if (draft.expires < Date.now() && !draft.pending && !draft.naming) this.drafts.delete(id);
     const held = this.drafts.get(input.draft_id);
     if (held) {
       if (held.saved) return { draft_id: input.draft_id };
-      if (JSON.stringify(held.input) !== JSON.stringify(input)) throw new ActionError("actions.conflict", "这份草稿已经变化，请重新记录");
+      if (JSON.stringify(held.input) !== JSON.stringify(input)) throw issueError("actions.conflict", "issues.error.capture-changed");
       held.expires = Date.now() + lifetime;
       return { draft_id: input.draft_id };
     }
@@ -43,7 +45,7 @@ export class IssueCaptures {
     const open = [...this.drafts].filter(([, draft]) => !draft.saved);
     if (open.length >= 8) {
       const oldest = open.filter(([, draft]) => !draft.pending && !draft.naming).sort(([, a], [, b]) => a.expires - b.expires)[0];
-      if (!oldest) throw new ActionError("actions.input_invalid", "还有 8 条记录正在保存，请稍候再记");
+      if (!oldest) throw issueError("actions.input_invalid", "issues.error.capture-busy");
       this.drafts.delete(oldest[0]);
     }
     this.drafts.set(input.draft_id, { input: structuredClone(input), expires: Date.now() + lifetime });

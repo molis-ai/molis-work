@@ -1,5 +1,4 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { WRITER_SPLIT_HEAD } from "../writer-split.js";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
@@ -37,6 +36,8 @@ export interface WriterPorts extends Pick<PagePorts, "lifetime" | "translate" | 
 /** A user turn of a parallel-writers round, and the frozen directories its run was given (read by path alone: a round of any version has it). */
 export interface WriterTurnRun {
   readonly frozen: { readonly role_id: string; readonly subagent_workspaces?: readonly { readonly directory: { readonly canonical_path: string } }[] };
+  /** Coding's record of the round (rounds.ts): the person's request and the split they confirmed, stored when the round started. */
+  readonly round?: { readonly request: string; readonly writers?: readonly SplitRow[] };
 }
 export interface WriterTurn { readonly kind: string; readonly steer?: unknown; readonly text: string }
 
@@ -270,30 +271,24 @@ async function createDirectory(state: Dialog, create: HTMLButtonElement) {
   }
 }
 
-/** The split the round's task ends with, when it is a well-formed one that matches the directories the run was granted, by path. */
-function splitOf(run: WriterTurnRun, turn: WriterTurn): { rows: SplitRow[]; at: number } | null {
-  const at = turn.text.lastIndexOf(WRITER_SPLIT_HEAD);
-  if (at < 0) return null;
-  let rows: unknown;
-  try { rows = JSON.parse(turn.text.slice(at + WRITER_SPLIT_HEAD.length)); } catch { return null; }
-  const grants = run.frozen.subagent_workspaces || [];
-  if (!Array.isArray(rows) || rows.length !== grants.length) return null;
-  const whole = rows.every((row: Partial<SplitRow> | null, index) => row && typeof row.task === "string" && typeof row.branch === "string" && typeof row.base_commit === "string"
-    && row.directory === grants[index]?.directory.canonical_path);
-  return whole ? { rows, at } : null;
+/** The split the person confirmed for this round, as Coding recorded it, when it matches the directories the run was granted, by path. */
+function splitOf(run: WriterTurnRun): readonly SplitRow[] | null {
+  const rows = run.round?.writers, grants = run.frozen.subagent_workspaces || [];
+  if (!rows || rows.length !== grants.length) return null;
+  return rows.every((row, index) => row.directory === grants[index]?.directory.canonical_path) ? rows : null;
 }
 
 const renderTurn = (_L: WriterPorts["translate"], target: Element, run: WriterTurnRun, turn: WriterTurn) => {
   if (run.frozen.role_id !== "writers" || turn.kind !== "user" || turn.steer) return false;
-  const split = splitOf(run, turn);
+  const split = splitOf(run);
   if (!split) return false;
   target.replaceChildren();
-  const task = el("p", turn.text.slice(0, split.at));
+  const task = el("p", run.round!.request);
   task.style.whiteSpace = "pre-wrap";
   target.append(task);
   const details = el("details");
-  details.append(el("summary", uiText.text("coding.writers.turn", { count: split.rows.length })));
-  for (const row of split.rows) {
+  details.append(el("summary", uiText.text("coding.writers.turn", { count: split.length })));
+  for (const row of split) {
     const section = el("section", "", "coding-material"), body = el("p", row.task);
     body.style.whiteSpace = "pre-wrap";
     section.append(el("p", row.directory), body, el("p", uiText.text("coding.writers.branch-base", { branch: row.branch, commit: row.base_commit })));

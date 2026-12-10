@@ -117,6 +117,25 @@ class RoadmapSync(unittest.TestCase):
         self.assertIn('dependencyReview', self.build()['201.2'])
         self.assertFalse(any(i.get('externalPrereqs') for i in json.loads(self.out.read_text())['batches']['201']['items']))
 
+    def test_task_declaration_follows_its_consumer_and_can_be_handed_over_separately(self):
+        self.batch('201', [('1', '无'), ('2', '201-1、任务准备声明'), ('3', '无')])
+        node = self.build()['201.2']
+        self.assertIn('dependencyReview', node)
+        record = '| [201-2](batches/201.md#batch-201-item-2) | 任务准备声明 | 待交接 | 确认必填信息等五项 | [声明](dependencies.md) |'
+        audit = self.source/'external-prerequisites.md'
+        for state in ('待交接', '已交接'):
+            audit.write_text(record.replace('待交接', state))
+            node = self.build()['201.2']
+            self.assertNotIn('dependencyReview', node)
+            self.assertEqual(node['deps'], [['201.1', 'h', 0]])
+            items = json.loads(self.out.read_text())['batches']['201']['items']
+            self.assertEqual(items[1]['externalPrereqs'][0]['status'], state)
+            self.assertNotIn('externalPrereqs', items[2])
+        # Copying a handoff status onto a merge-only contract cannot clear that gate.
+        audit.write_text(record.replace('任务准备声明', 'W0-P').replace('待交接', '已交接'))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.build()
+
     def test_cross_batch_prose_change_is_scoped_across_old_new_targets_and_formatting(self):
         original='<a id="sequence"></a>\n\n| **201** | 等 202-1 |\n'
         (self.source/'dependencies.md').write_text(original)

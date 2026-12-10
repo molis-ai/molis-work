@@ -199,7 +199,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       assert.equal(resolved.receipt.reconciliation?.reason, input.reason); assert.match(resolved.receipt.effect_error!, /未发生/);
       assert.deepEqual(await readFile(path.join(root, '.git/index')), before);
       await assert.rejects(queue.recover(input, observe, control), /已经收口|已收口/);
-      await assert.rejects(queue.respond({ review_id: id, version: request.reference.version, decision: 'approve', actor_id: 'tester' }));
+      await assert.rejects(queue.respond({ review_id: id, version: request.reference.version, decision: 'approve', actor_id: 'tester' }), { code: "agent.review_already_decided" });
       await adapter.close(); await start(); await queue.refresh('board');
       assert.deepEqual(queue.receipt(id), resolved.receipt, 'SDK outcome and Host provenance survive restart');
       assert.equal((await adapter.pluginOperations!.prepare(intent, { authority: held, check: prepared.check, execute: () => prepared.execute() })).review_id, id);

@@ -1,12 +1,13 @@
 import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
 import { selectedTypeSafeConnection, typeSafeCredential, typeSafeConfiguration, typeSafeEndpoint } from "./typesafe-connection.js";
 import { configuredTypeSafeProvider } from "./configured-models.js";
-import { shippedParts } from "./plugin-registry.js";
 import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { JudgmentRuleSceneMap, JudgmentRuleSettingsStatus } from "@molis-ai/molis-work-contracts/modules/functions";
-import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionProvider, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
   admitDeclaredRulesIn,
+  completeDeclaredRuleTargetsIn,
   createFunctionsService,
   type DeclaredRuleSubject,
   type DeclaredSceneRule,
@@ -14,23 +15,32 @@ import {
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 
+/** One registered action that offers behaviors on a subject (`molis.subject-offers`): where a subject-offers rule's targets come from. */
+export interface SubjectOfferSource {
+  readonly provider_id: string;
+  readonly capability_id: string;
+  readonly action: ActionMetadata;
+}
+
+/** The offers actions registered on the Host now, of every provider, built in or installed alike. */
+export function registeredSubjectOffers(descriptors: readonly HostCapabilityDescriptor[]): SubjectOfferSource[] {
+  return descriptors.flatMap(descriptor => descriptor.action && descriptor.action_provider && descriptor.action.input_type === SUBJECT_OFFERS_INPUT_TYPE
+    && descriptor.action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE
+    ? [{ provider_id: descriptor.action_provider.provider_id, capability_id: descriptor.capability_id, action: descriptor.action }] : []);
+}
+
 /**
  * A rule whose scene recommends the offers plugins declare (`recommendation_source: "subject-offers"`) has an offer id for each of its
- * options, and its target is the key of the declaration that answers to that id, which names the declaring plugin as the key's owner.
- * An id that two declarations answer to is left unmapped rather than guessed. Any other rule keeps its option keys as they are.
+ * options, and its target is the key of the registered declaration that answers to that id, which names the declaring provider as the
+ * key's owner. An id that two declarations answer to is left unmapped rather than guessed. Any other rule keeps its option keys as they are.
  */
-function declaredRuleTargets(rule: DeclaredRuleSubject): JudgmentRuleSceneMap {
+function declaredRuleTargets(rule: DeclaredRuleSubject, offers: readonly SubjectOfferSource[]): JudgmentRuleSceneMap {
   if (rule.recommendation_source !== "subject-offers") return {};
   const targets = new Map<string, Set<string>>();
-  for (const { manifest } of shippedParts()) {
-    for (const definition of manifest.actions ?? []) {
-      const { action } = definition;
-      if (action.input_type !== SUBJECT_OFFERS_INPUT_TYPE || action.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE) continue;
-      const source = { capability_id: definition.capability_id, provider_id: manifest.plugin_uuid };
-      for (const choice of action.subject_offer_choices ?? []) {
-        if (!rule.option_keys.includes(choice.offer_id) || !(choice.subject_kinds ?? action.subject_kinds).some(kind => rule.subject_kinds.includes(kind))) continue;
-        targets.set(choice.offer_id, (targets.get(choice.offer_id) ?? new Set()).add(subjectOfferChoiceKey(source, choice)));
-      }
+  for (const { action, capability_id, provider_id } of offers) {
+    for (const choice of action.subject_offer_choices ?? []) {
+      if (!rule.option_keys.includes(choice.offer_id) || !(choice.subject_kinds ?? action.subject_kinds).some(kind => rule.subject_kinds.includes(kind))) continue;
+      targets.set(choice.offer_id, (targets.get(choice.offer_id) ?? new Set()).add(subjectOfferChoiceKey({ capability_id, provider_id }, choice)));
     }
   }
   return Object.fromEntries([...targets].flatMap(([offerId, keys]) => keys.size === 1 ? [[offerId, [...keys][0]!]] : []));
@@ -55,9 +65,22 @@ export function admitSceneRules(homeDirectory: string, provider: ActionProvider,
  * Writes the rules the scenes just registered declare for themselves, built in or installed alike, each once into the Home's library.
  * Scenes without a rule do not open the library.
  */
-export function seedSceneRules(homeDirectory: string, provider: ActionProvider, scenes: readonly ActionSceneDefinition[], options: FunctionsHostOptions = {}): void {
+export function seedSceneRules(homeDirectory: string, provider: ActionProvider, scenes: readonly ActionSceneDefinition[], options: FunctionsHostOptions = {},
+  offers: readonly SubjectOfferSource[] = []): void {
   const rules = declaredRules(provider, scenes);
-  if (rules.length) withFunctionsService(homeDirectory, service => service.seedDeclaredRules(rules, declaredRuleTargets), options);
+  if (rules.length) withFunctionsService(homeDirectory, service => service.seedDeclaredRules(rules, rule => declaredRuleTargets(rule, offers)), options);
+}
+
+/** The declared rules of these scenes whose targets are other plugins' offers: the ones `completeSceneRuleTargets` fills in later. */
+export const subjectOfferRules = (provider: ActionProvider, scenes: readonly ActionSceneDefinition[]): DeclaredSceneRule[] =>
+  declaredRules(provider, scenes).filter(rule => rule.recommendation_source === "subject-offers");
+
+/**
+ * Adds to subject-offers rules the targets that `offers` (the Host's registered offers now) name and the rules still lack: the providers
+ * that offer them may register after the scene's rule was written. Returns the keys of the rules that changed; none when there is no library.
+ */
+export function completeSceneRuleTargets(homeDirectory: string, rules: readonly DeclaredSceneRule[], offers: readonly SubjectOfferSource[]): string[] {
+  return rules.length ? completeDeclaredRuleTargetsIn(homeDirectory, rules, rule => declaredRuleTargets(rule, offers)) : [];
 }
 
 export interface FunctionsHostOptions {

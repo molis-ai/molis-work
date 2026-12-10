@@ -139,6 +139,7 @@ async function readPlanUnknownStepIds(
       ...(attempt.timing ? { timing: attempt.timing } : {}),
       ...(attempt.stop_intent ? { stop_intent: attempt.stop_intent } : {}),
       ...(attempt.stop_reason ? { stop_reason: attempt.stop_reason } : {}),
+      ...(attempt.stop_category ? { stop_category: attempt.stop_category } : {}),
     }, waiting => unexecutedApprovalCallOf(runtime, runRef, waiting));
     const receipts = new Map<string, CommandEvent>();
     for (const ev of events) if (ev.type === "command-receipt") receipts.set(ev.callId, ev);

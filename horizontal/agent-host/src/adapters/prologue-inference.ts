@@ -1,6 +1,6 @@
 import { constants as bufferLimits } from "node:buffer";
-import { collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
-import { withInferenceImages } from "./prologue-inference-materials.js";
+import { checkLocalStructure, collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
+import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
@@ -97,10 +97,15 @@ export function createPrologueInference(runtime: Runtime,
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
         wait.signal.throwIfAborted();
-        const run = await session.startRun({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user", text: input.prompt }], timeoutMs: wait.timeoutMs,
+        const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
+          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
           params: { maxOutputTokens: input.max_output_tokens, ...(input.structured ? { structured: input.structured } : {}) },
-          ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) });
+          ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
+        const reader = input.text_materials?.length ? inferenceMaterialReader(input.text_materials, check, wait.timeoutMs) : undefined;
+        const run = reader ? (await runtime.startAgentRun({
+          session, start, tools: [reader], grants: { toolNames: [reader.registration.name], paths: [] },
+          agent: { mode: "read-only", toolNames: [reader.registration.name], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
+        })).run : await session.startRun(start);
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
         const maxTextChars = Math.min(bufferLimits.MAX_STRING_LENGTH, input.max_output_tokens * TEXT_UNITS_PER_TOKEN);
@@ -112,6 +117,9 @@ export function createPrologueInference(runtime: Runtime,
             if (event.type === "text-delta") {
               streamedText += event.text;
               wait.answered();
+            } else if (reader && event.type === "tool-result") {
+              // The next model turn owns the answer; any prose introducing a material read was an intermediate turn.
+              streamedText = "";
             } else if (event.type === "model-reported") {
               streamedModels.add(event.model);
             } else if (event.type === "usage-recorded") {
@@ -128,6 +136,7 @@ export function createPrologueInference(runtime: Runtime,
           }
           throw error;
         }
+        if (reader && !result.truncated) result = { ...result, text: streamedText };
         wait.answered();
         // Text past what the requested tokens or one string can hold does not end the run: it is stopped here, and what came is kept.
         if (result.truncated) await run.cancel();
@@ -153,6 +162,11 @@ export function createPrologueInference(runtime: Runtime,
         wait.current().throwIfAborted();
         if (!result.text.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
         if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value: result.text };
+        if (reader && input.structured.schema) {
+          try {
+            return { ...execution, state: "completed", value: result.text, structured: checkLocalStructure(result.text, input.structured.schema).value };
+          } catch { return kept("structure_invalid"); }
+        }
         // Decoded the way Prologue checked it (a code fence around the JSON is allowed).
         const decoded = decodeJsonOutput(result.text, { allowCodeFence: true });
         return decoded.ok ? { ...execution, state: "completed", value: result.text, structured: decoded.value } : kept("structure_invalid");

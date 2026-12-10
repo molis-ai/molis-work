@@ -17,7 +17,7 @@ export interface FeedAttentionPort {
   };
   readonly commands: {
     create(input: Omit<CreateAttentionEntryInput, "owner_plugin_uuid">): { entry: AttentionEntryRecord; created: boolean };
-    setStatus(projectId: string, entryId: string, status: AttentionStatus, expectedRevision?: number): AttentionEntryRecord;
+    setStatus(projectId: string, entryId: string, status: AttentionStatus): AttentionEntryRecord;
     deleteSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string): number;
     /** An entry about one of Feed's own items, for one of the reasons Feed declares for items it puts in the Inbox itself. */
     ensureFeedItem(projectId: string, itemId: string, reason: FeedAttentionReason, detail?: Record<string, unknown>): { entry: AttentionEntryRecord; created: boolean };

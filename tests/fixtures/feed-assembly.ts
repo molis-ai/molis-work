@@ -169,8 +169,8 @@ export function ownedFeedPartitionAttention(
       }),
       ensureFeedItem: (projectId, itemId, reason, detail) =>
         create(projectId, { subject_type: "feed_item", subject_id: itemId, reason, ...(detail === undefined ? {} : { detail }) }),
-      setStatus: (projectId, entryId, status, expectedRevision) =>
-        toRecord(projectId, entries.setStatus(entryId, status, expectedRevision)),
+      setStatus: (projectId, entryId, status) =>
+        toRecord(projectId, entries.setStatus(entryId, status)),
       deleteSubject: (_projectId, subjectType, subjectId) => entries.deleteSubject(subjectType, subjectId),
     },
   };

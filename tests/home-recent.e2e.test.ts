@@ -52,7 +52,7 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   assert.equal(await b.evaluate("document.querySelector('[data-work-surface=\"coding\"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame=\"coding\"]')?.getClientRects().length)"), true);
 });
 
-test("a slow project memory read reaches the same open Home and opens project memory settings", { timeout: 120_000 }, async t => {
+test("two Home pages sharing a browser session each receive their own late project memory and open its settings", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null);
   if (!b) return;
   const project = b.projectId!;
@@ -61,12 +61,14 @@ test("a slow project memory read reaches the same open Home and opens project me
   const client = b.localHost.actionClient({ project_id: project, storage_key: b.databasePath });
   const saved = await client.invoke(caller, memoryActions.write, { scope: "project", text: "项目总结先列结论" });
   assert.ok(saved.memory);
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>(), first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+  let gate = first;
   const list = MemoryService.prototype.list;
   const bus = pluginPagesFor(b.homeDirectory).events, late = bus.lateSystemRecent.bind(bus);
+  const readers = new Set<string>(), sessions = new Set<AbortSignal>();
   let reads = 0, readsAtFirstPaint = 0, completions = 0, otherSessionFrames = 0;
   t.mock.method(bus, "lateSystemRecent", (...args: Parameters<typeof late>) => {
-    if (args[0] === MEMORY_PROVIDER_ID && args[1] === project) completions++;
+    if (args[0] === MEMORY_PROVIDER_ID && args[1] === project) { completions++; sessions.add(args[2]); readers.add(args[3]); }
     late(...args);
   });
   t.after(bus.subscribe(bus.cursor, frame => {
@@ -74,21 +76,46 @@ test("a slow project memory read reaches the same open Home and opens project me
   }, new AbortController().signal));
   t.mock.method(MemoryService.prototype, "list", async function (this: MemoryService, ...args: Parameters<typeof list>) {
     if (args[0].project_id === project && args[1]?.scope === "project" && args[1].states?.includes("active")) {
-      reads++; entered.resolve(); await release.promise;
+      reads++; entered.resolve(); await gate.promise;
     }
     return list.apply(this, args);
   });
+  // Two tabs in separate Chrome windows keep both real Home documents visible, with one cookie jar and shell event channel.
+  const { targetId } = await b.command<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
+  t.after(() => b.command("Target.closeTarget", { targetId }).catch(() => undefined));
+  const other = await b.openPage(targetId);
+  const url = b.origin + "/projects/" + project;
+  const firstPaint = "!!document.querySelector('[data-home-group=start], [data-home-group=since]')?.checkVisibility()";
+  const hasMemory = "[...document.querySelectorAll('[data-home-recent]')].some(row => row.textContent.includes('项目总结先列结论'))";
+  const countPickups = `(() => {
+    window.memoryPickups = 0;
+    const fetch = window.fetch;
+    window.fetch = (input, init) => {
+      if (typeof init?.body === "string" && String(input).endsWith("/api/host/surface-home") && JSON.parse(init.body).slice === "system.memory") window.memoryPickups++;
+      return fetch(input, init);
+    };
+  })()`;
   try {
-    await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project }, b.sessionId));
+    await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
     await entered.promise;
-    await b.waitFor("!!document.querySelector('[data-home-group=start], [data-home-group=since]')?.checkVisibility()", 20_000);
-    assert.equal(await b.evaluate("[...document.querySelectorAll('[data-home-recent]')].some(row => row.textContent.includes('项目总结先列结论'))"), false);
+    await b.waitFor(firstPaint, 20_000);
+    gate = second;
+    await other.command("Page.navigate", { url });
+    await other.wait(firstPaint, { timeoutMs: 20_000 });
+    assert.equal(await b.evaluate(hasMemory), false);
+    assert.equal(await other.evaluate(hasMemory), false);
     readsAtFirstPaint = reads;
-  } finally { release.resolve(); }
-  const row = '[data-home-recent]';
-  await b.waitFor(`[...document.querySelectorAll('${row}')].some(el => el.textContent.includes('项目总结先列结论'))`, 25_000);
-  assert.equal(completions, 1); assert.equal(otherSessionFrames, 0);
-  assert.equal(reads, readsAtFirstPaint, "the original answer reaches the visible page without another memory list call");
+    await Promise.all([b.evaluate(countPickups), other.evaluate(countPickups)]);
+    first.resolve();
+    await b.waitFor(hasMemory, 25_000);
+    assert.equal(await other.evaluate(hasMemory), false, "the second page still awaits its own result");
+    second.resolve();
+    await other.wait(hasMemory, { timeoutMs: 25_000 });
+  } finally { first.resolve(); second.resolve(); }
+  assert.deepEqual(await Promise.all([b.evaluate("window.memoryPickups"), other.evaluate("window.memoryPickups")]), [1, 1]);
+  assert.equal(completions, 2); assert.equal(sessions.size, 1); assert.equal(readers.size, 2);
+  assert.equal(otherSessionFrames, 0);
+  assert.equal(reads, readsAtFirstPaint, "both tabs picked up their answer without starting a new memory query");
   await b.click('[data-home-recent*="' + saved.memory.memory_id + '"] [data-home-control]');
   await b.waitFor("Boolean(document.querySelector('[data-work-surface=project-settings] [data-settings-panel=memory]')?.getClientRects().length)", 20_000);
 });

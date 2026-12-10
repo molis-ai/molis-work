@@ -23,7 +23,7 @@ export type ShellEventFrame =
       readonly origin_page?: string;
     }
   /** A system provider finished a Recent read after the page budget. Delivered to its requesting session only. */
-  | { readonly seq: number; readonly kind: "home_recent"; readonly partition_id: string; readonly provider_id: string }
+  | { readonly seq: number; readonly kind: "home_recent"; readonly recent_reader: string; readonly partition_id: string; readonly provider_id: string }
   | { readonly seq: number; readonly kind: "attention"; readonly partition_id: string | null }
   /** Update the directory in place when a plugin is enabled or disabled in this partition. */
   | { readonly seq: number; readonly kind: "directory"; readonly partition_id: string | null }

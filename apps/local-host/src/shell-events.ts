@@ -194,8 +194,8 @@ export class ShellEvents {
       reader_partition_id: partition, ...invalidationTarget({ topics: [topic], revision }) }, owner, reader);
   }
 
-  lateSystemRecent(provider: string, partition: string, session: AbortSignal): void {
-    this.publish({ kind: "home_recent", provider_id: provider, partition_id: partition }, undefined, session);
+  lateSystemRecent(provider: string, partition: string, session: AbortSignal, reader: string): void {
+    this.publish({ kind: "home_recent", recent_reader: reader, provider_id: provider, partition_id: partition }, undefined, session);
   }
 
   private raise(owner: RefreshOwner, topics: readonly InvalidateTopic[], revision?: string): void {

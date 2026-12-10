@@ -363,6 +363,7 @@ export function mountHome(host: HomeHost) {
     if (version) version.innerHTML = page.version;
   }
 
+  let recentReader: string | undefined;
   const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" | "home_recent" }>>();
   const dirtySlices = new Map<string, { plugin: string; partition: string | null }>();
   let applying = false, sliceRead: AbortController | undefined, sliceKey: string | undefined;
@@ -373,13 +374,14 @@ export function mountHome(host: HomeHost) {
       while (!reading && display && visible() && pendingSlices.size) {
         const [key, frame] = pendingSlices.entries().next().value!;
         pendingSlices.delete(key);
+        if (frame.kind === "home_recent" && frame.recent_reader !== recentReader) continue;
         const owner = frame.kind === "home_recent" ? frame.provider_id : frame.plugin_uuid;
         if (!display.slice_partitions?.[owner]?.includes(frame.partition_id)) continue;
         const revision = display.groups.find(group => group.owner_plugin_id === owner && group.plugin_card)?.plugin_card?.revision;
         if (frame.kind === "invalidate" && frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
         const request = sliceRead = new AbortController();
         sliceKey = key;
-        const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id }, request.signal);
+        const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id, recent_reader: recentReader }, request.signal);
         // A superseded read stops waiting at once; if its answer still comes, its words are let go.
         const slice = await new Promise<SurfaceHomeDisplay>((resolve, reject) => {
           request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
@@ -438,6 +440,7 @@ export function mountHome(host: HomeHost) {
       }
       return;
     }
+    if (frame.kind === "home_recent" && frame.recent_reader !== recentReader) return;
     if (frame.kind !== "home_recent" && (frame.kind !== "invalidate" || !frame.topics.includes("home"))) return;
     if (frame.partition_id !== null && frame.partition_id !== host.projectKey) return;
     if (frame.kind === "invalidate" && frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
@@ -459,7 +462,8 @@ export function mountHome(host: HomeHost) {
     if (!display) caption("loading");
     try {
       const verify = [...dirtySlices.values()];
-      const result = await host.read<SurfaceHomeDisplay>("", verify.length ? { verify } : {}, request.signal);
+      recentReader = crypto.randomUUID();
+      const result = await host.read<SurfaceHomeDisplay>("", { recent_reader: recentReader, ...(verify.length ? { verify } : {}) }, request.signal);
       if (request.signal.aborted || reading !== request || !visible()) { releaseText(result); return; }
       // Without the owners' words the drawing falls back to the unavailable mark; the response itself stays good.
       if (result.surface_text?.length) await host.words(result.surface_text, request.signal).catch(() => undefined);

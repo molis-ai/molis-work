@@ -15,7 +15,7 @@ const sourceKey = (provider: string | undefined, action: string) => JSON.stringi
 
 /** Read only the requested installation or system provider on refresh. A page's late answers survive its first display budget. */
 export async function readSurfaceRecent(client: ActionClient, caller: ActionCallContext, home: string, runtime: MolisWorkProjectRuntime, signal: AbortSignal,
-  selection: { slice?: string; slice_partition?: string | null }): Promise<{ recent: Recent; owners: Iterable<ReturnType<typeof ownerOf>> }> {
+  selection: { recent_reader?: string; slice?: string; slice_partition?: string | null }): Promise<{ recent: Recent; owners: Iterable<ReturnType<typeof ownerOf>> }> {
   const session = webSurfaceSession(), window = homeEventWindow(new Date());
   const budget = startSurfaceRead(signal, session ? "home" : "bounded");
   const systemOwner = systemOwners.get(runtime) ?? { current: () => runtime.store.db.open };
@@ -35,9 +35,9 @@ export async function readSurfaceRecent(client: ActionClient, caller: ActionCall
         const owner = ownerOf(view, runtime.project_id);
         const plugin = view.provider.plugin_id;
         const live = plugin ? pages.refreshOwner(plugin, owner.partition) : undefined;
-        const platform = !plugin && view.provider.kind === "system";
-        if (!session || !live && !platform) return budget.wait(read(budget.signal));
-        const source = JSON.stringify([caller.actor_id, caller.project_id, caller.locale, view.provider.provider_id, view.capability_id]);
+        const reader = !plugin && view.provider.kind === "system" ? selection.recent_reader : undefined;
+        if (!session || !live && !reader) return budget.wait(read(budget.signal));
+        const source = JSON.stringify([caller.actor_id, caller.project_id, caller.locale, view.provider.provider_id, view.capability_id, reader]);
         const check = () => {
           signal.throwIfAborted();
           requireSynchronous(caller.assert_authority_current?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, view.action.permissions));
@@ -45,7 +45,7 @@ export async function readSurfaceRecent(client: ActionClient, caller: ActionCall
         const result = pages.events.slices.read(live?.owner ?? systemOwner, "home", session, source, JSON.stringify(input), check,
           () => read(AbortSignal.any(live ? [signal, session, live.owner.lifetime.signal] : [signal, session])), () => !budget.active,
           () => live ? pages.events.late(live.owner, "home", session, caller.project_id)
-            : pages.events.lateSystemRecent(view.provider.provider_id, runtime.project_id, session), !!selection.slice);
+            : pages.events.lateSystemRecent(view.provider.provider_id, runtime.project_id, session, reader!), !!selection.slice);
         return budget.wait(result);
       },
     });

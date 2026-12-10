@@ -120,7 +120,7 @@ test("all SDK candidates can be purged before final ledger cleanup fails, then t
     return prepare.call(this, sql);
   });
   const receipt = "project-deletion-final-ledger";
-  await assert.rejects(purge("project-gone", receipt));
+  await assert.rejects(purge("project-gone", receipt), { message: "final project ledger transaction interrupted" });
   assert.equal(interrupted, true);
   assert.deepEqual([...new Set(purgedCandidates)].sort(), originals, "every original SDK purge returned before the final transaction failed");
   assert.deepEqual(ledger.candidates(LOCAL_PERSON_ACTOR_ID).map(one => one.candidate_id).sort(), originals, "the whole final ledger transaction rolled back");
@@ -140,12 +140,12 @@ test("a new Character scope appearing after SDK previews is refused before accep
   });
   await service.offer(work("project-gone", writer), { scope: "character", text: "原有角色候选", kind: "preference", basis: "inferred", why: "原观察", from: "extraction" });
   waitingOwner = ledger.candidateOwners("project-gone")[0]!.owner;
-  const pending = purge("project-gone", "project-deletion-new-character"), rejected = assert.rejects(pending);
+  const pending = purge("project-gone", "project-deletion-new-character"), rejected = assert.rejects(pending, { code: "memory.conflict" });
   await entered;
   await service.offer(work("project-gone", { id: "new-reviewer", title: "新角色" }), { scope: "character", text: "后来角色候选不得被旧操作选入", kind: "preference", basis: "inferred", why: "后来观察", from: "extraction" });
   release(); await rejected;
   assert.deepEqual(ledger.forgetting.read().decisions, []);
-  await assert.rejects(purge("project-gone", "project-deletion-new-character"));
+  await assert.rejects(purge("project-gone", "project-deletion-new-character"), { code: "memory.conflict" });
   assert.equal(ledger.candidateOwners("project-gone").length, 2);
   assert.equal(ledger.candidates(LOCAL_PERSON_ACTOR_ID).length, 2);
 });

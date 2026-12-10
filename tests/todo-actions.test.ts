@@ -580,7 +580,7 @@ test("placement carries a todo between partitions: a move keeps its id, dates an
   await assert.rejects(f.me.invoke(actions.placementPut, { kind: "todo_item", record: { title: "缺字段" }, request_id: "bad" }), { code: "todo.invalid" });
   await assert.rejects(f.me.invoke(actions.placementPut, { kind: "page", record: exported.record, request_id: "bad-kind" }), { code: "todo.invalid" });
   // Placement is the person's: an Agent does not carry todos.
-  await assert.rejects(f.agent.invoke(actions.placementExport, { subject }));
+  await assert.rejects(f.agent.invoke(actions.placementExport, { subject }), { code: "actions.forbidden" });
 });
 
 test("every change the Assistant may make without asking says how it is undone, from its own output; delete stays confirmed each time", () => {

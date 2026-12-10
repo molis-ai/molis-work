@@ -99,7 +99,7 @@ test("PW-6 PW-4 a Runtime plugin reaches another provider's action as the Host's
     assert.deepEqual(call.permissions, ["workspace:read"]);
     assert.equal(call.allowed_actions, undefined, "the call names no list: each call, nested ones included, is the permission service's to decide");
     // The input schema is the action's own: a mode it does not have is refused before the handler runs.
-    await assert.rejects(client.invoke(readFile, { ...query, kind: "everything" as never }));
+    await assert.rejects(client.invoke(readFile, { ...query, kind: "everything" as never }), { code: "actions.input_invalid" });
     // W1-b: a field it does not declare is dropped before the handler, so the call is the plain one and reaches the read once more.
     assert.deepEqual(await client.invoke(readFile, { ...query, extra: true } as never), { outcome: "directory", entries: [], truncated: false });
     assert.equal(seen.at(-1)!.plugin_install_id, reader.install_id);

@@ -310,7 +310,7 @@ test("PG110-07 S-15 S-35 a call whose plugin loses its grant while the call runs
   const install = installation(writer.id).install_id, reached = deferred(), release = deferred();
   probe.state.hold = { reached: reached.resolve, release: release.promise };
   const pending = writer.actions(space.project_id).invoke(probe.note, { text: "late" });
-  const refused = assert.rejects(pending);
+  const refused = assert.rejects(pending, { code: "actions.forbidden" });
   try {
     await Promise.race([reached.promise, pending]);
     await platform.runtime.stop(install);
@@ -411,7 +411,7 @@ test("PG110-13 S-15 S-35 a caller captured while its call waits is refused once 
   const install = installation(writer.id).install_id, reached = deferred(), release = deferred();
   probe.state.hold = { reached: reached.resolve, release: release.promise };
   const pending = writer.actions(space.project_id).invoke(probe.note, { text: "held" });
-  const refused = assert.rejects(pending);
+  const refused = assert.rejects(pending, { code: "actions.forbidden" });
   try {
     await Promise.race([reached.promise, pending]);
     probe.state.hold = undefined;

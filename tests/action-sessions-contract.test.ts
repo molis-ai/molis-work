@@ -205,12 +205,12 @@ test("SRB-02, SRB-10: a history page keeps its positions and says when it stoppe
 test("SRB-02: a read asks for one direction at a time, and a search for real words", () => {
   const input = sessionsActions.historyRead.action.input_schema;
   for (const from of [{ before: "p:1" }, { after: "p:1" }, { around: "p:1" }]) assertActionInput(input, { session_key: KEY, from });
-  assert.throws(() => assertActionInput(input, { session_key: KEY, from: { before: "p:1", after: "p:2" } }));
-  assert.throws(() => assertActionInput(input, { session_key: KEY, query: "   " }));
-  assert.throws(() => assertActionInput(input, { session_key: KEY, query: "词".repeat(201) }));
-  assert.throws(() => assertActionInput(input, { session_key: KEY, limit: 201 }));
-  assert.throws(() => assertActionInput(sessionsActions.list.action.input_schema, { view: "project", limit: 101 }));
-  assert.throws(() => assertActionInput(sessionsActions.list.action.input_schema, { view: "everything" }));
+  assert.throws(() => assertActionInput(input, { session_key: KEY, from: { before: "p:1", after: "p:2" } }), { code: "actions.input_invalid" });
+  assert.throws(() => assertActionInput(input, { session_key: KEY, query: "   " }), { code: "actions.input_invalid" });
+  assert.throws(() => assertActionInput(input, { session_key: KEY, query: "词".repeat(201) }), { code: "actions.input_invalid" });
+  assert.throws(() => assertActionInput(input, { session_key: KEY, limit: 201 }), { code: "actions.input_invalid" });
+  assert.throws(() => assertActionInput(sessionsActions.list.action.input_schema, { view: "project", limit: 101 }), { code: "actions.input_invalid" });
+  assert.throws(() => assertActionInput(sessionsActions.list.action.input_schema, { view: "everything" }), { code: "actions.input_invalid" });
 });
 
 test("SRB-16: the permit is off until the person changes it, and the counts stay out unless asked for", () => {
@@ -278,9 +278,9 @@ test("SRB-14, SRB-15: a decision is one session's, made by the person, on a revi
 test("SRB-15: suggestions are asked for in bounded batches and answer per session, failed ones included", () => {
   const input = sessionsActions.attributionSuggest.action.input_schema, key = (index: number) => `xs_${index.toString(16).padStart(32, "0")}`;
   assertActionInput(input, { session_keys: Array.from({ length: EXTERNAL_SESSION_SUGGEST_MAX_SESSIONS }, (_, index) => key(index)), retry: true });
-  assert.throws(() => assertActionInput(input, { session_keys: Array.from({ length: EXTERNAL_SESSION_SUGGEST_MAX_SESSIONS + 1 }, (_, index) => key(index)) }));
-  assert.throws(() => assertActionInput(input, { session_keys: [] }));
-  assert.throws(() => assertActionInput(input, { session_keys: [KEY, KEY] }));
+  assert.throws(() => assertActionInput(input, { session_keys: Array.from({ length: EXTERNAL_SESSION_SUGGEST_MAX_SESSIONS + 1 }, (_, index) => key(index)) }), { code: "actions.input_invalid" });
+  assert.throws(() => assertActionInput(input, { session_keys: [] }), { code: "actions.input_invalid" });
+  assert.throws(() => assertActionInput(input, { session_keys: [KEY, KEY] }), { code: "actions.input_invalid" });
   const failed = { status: "failed", project: null, alternatives: [], reason: "", evidence: [], created_at: "2026-11-07T00:00:00Z" };
   assert.ok(accepts(output(sessionsActions.attributionSuggest), { suggestions: [{ session_key: KEY, suggestion: failed }] }));
   assert.equal(accepts(output(sessionsActions.attributionSuggest), { suggestions: [{ session_key: KEY, suggestion: { ...failed, status: "filed" } }] }), false);
@@ -317,7 +317,7 @@ test("SRB-02, SRB-06: a tool's own search names a source, not a path, and only t
   const input = sessionsActions.toolSearch.action.input_schema, base = { entry_id: "droid", location_key: "local:default" };
   for (const query of ["登录页", "a-b", "  词"]) assertActionInput(input, { ...base, query });
   for (const query of ["-rf", "--dangerously-skip", "  -x", "   ", "词".repeat(201)]) assert.throws(() => assertActionInput(input, { ...base, query }), Error, query);
-  assert.throws(() => assertActionInput(input, { ...base, location_key: "/Users/me/.codex", query: "词" }));
+  assert.throws(() => assertActionInput(input, { ...base, location_key: "/Users/me/.codex", query: "词" }), { code: "actions.input_invalid" });
   assert.deepEqual(assertActionInput(input, { ...base, native_id: "0190-abc", query: "词" }), { ...base, query: "词" }, "a native id is dropped (W1-b)");
   const schema = output(sessionsActions.toolSearch), found = row({ state: "unfiled", reason: "no_relation", candidates: [], suggestion: null });
   assert.ok(accepts(schema, { sessions: [found], skipped_count: 3, trust: "untrusted" }));

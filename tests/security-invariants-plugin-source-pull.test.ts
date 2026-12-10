@@ -140,12 +140,12 @@ test("S-97 RAC-1016: a plugin that cannot hold a body stops the pull before the 
   const controller = new AbortController(), cancelled: string[] = [];
   await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", operation_id: "pull-hold-cancel", source_name: entry.name, definition_id: entry.id }, {
     signal: controller.signal, async hold(refs) { cancelled.push(...refs); controller.abort(); },
-  })));
+  })), { name: "AbortError" });
   assert.equal(cancelled.length, 1, "the pull stopped after the first body");
   for (const ref of cancelled) assert.equal(evidence().has(ref), false);
   // A call that is already cancelled never reaches the transport.
   const before = f.fetched.length, aborted = AbortSignal.abort();
-  await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", operation_id: "pull-hold-2", source_name: entry.name, definition_id: entry.id }, { hold: async () => {}, signal: aborted })));
+  await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", operation_id: "pull-hold-2", source_name: entry.name, definition_id: entry.id }, { hold: async () => {}, signal: aborted })), { name: "AbortError" });
   assert.equal(f.fetched.length, before);
 });
 
@@ -207,7 +207,7 @@ test("S-97 RAC-1017: the service exists only for what the Manifest declares, and
   // A pull kept past the end of its action is refused.
   let late: Promise<unknown> | undefined;
   await feedOnly.in(async services => { late = Promise.resolve().then(() => new Promise(resolve => setTimeout(resolve, 20))).then(() => services.sourcePull!.pull!(request, options)); return "finished"; });
-  await assert.rejects(late!);
+  await assert.rejects(late!, { code: "actions.expired" });
   assert.deepEqual(f.fetched, [], "none of these reached the transport");
 });
 
@@ -289,7 +289,7 @@ test("S-97 RAC-1017: a request is the kind's own fields and nothing else, and a 
   for (const feed_url of ["https://127.0.0.1/feed.xml", "http://example.com/feed.xml", "https://10.0.0.5/feed.xml", "https://user:pw@example.com/feed.xml"]) {
     await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", ...base, definition_id: "custom-rss", address: feed_url }, options)), code("rss.custom_url_invalid"), feed_url);
   }
-  await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", ...base, definition_id: "no-such-source" }, options)));
+  await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", ...base, definition_id: "no-such-source" }, options)), { code: "actions.input_invalid" });
   assert.deepEqual(f.fetched, [], "no refused request reached the transport");
 });
 
@@ -421,10 +421,10 @@ test("S-97 RAC-1019: repository.read refuses what is not a repository and a sour
   publishLibrary(f.library);
   const controller = new AbortController();
   f.gitHooks.onShow = () => controller.abort();
-  await assert.rejects(probe.in(services => services.sourcePull!.repository!.read(LIBRARY, { signal: controller.signal })));
+  await assert.rejects(probe.in(services => services.sourcePull!.repository!.read(LIBRARY, { signal: controller.signal })), { name: "AbortError" });
   f.gitHooks.onShow = undefined;
   const before = f.gitCalls.length, aborted = AbortSignal.abort();
-  await assert.rejects(probe.in(services => services.sourcePull!.repository!.read(LIBRARY, { signal: aborted })));
+  await assert.rejects(probe.in(services => services.sourcePull!.repository!.read(LIBRARY, { signal: aborted })), { name: "AbortError" });
   assert.equal(f.gitCalls.length, before, "a call that is already cancelled never reaches Git");
 });
 

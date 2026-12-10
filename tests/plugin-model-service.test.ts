@@ -352,7 +352,7 @@ test("a call is the call's: cancelled while the model answers, the answer is not
         controller.abort(new Error("取消了"));
         release.resolve();
         await seen.over.promise;
-        await assert.rejects(cancelled);
+        await assert.rejects(cancelled, { message: "取消了" });
         assert.deepEqual(seen.handed, [], `checksDispatch=${checksDispatch}: the answer arrived and was not handed over`);
         assert.equal(seen.refused.length, 1);
         assert.equal(refusedAtDispatch !== undefined, checksDispatch, "the check made just before sending is the one that stopped a model that makes it");
@@ -379,7 +379,7 @@ test("a call is the plugin's while it runs: stopped while the model answers, the
       release.resolve();
       await seen.over.promise;
       await stopping;
-      await assert.rejects(pending);
+      await assert.rejects(pending, { code: "actions.plugin_unavailable" });
       assert.deepEqual(seen.handed, [], "the plugin was stopped; its call gets no answer");
       assert.equal(seen.refused.length, 1);
 

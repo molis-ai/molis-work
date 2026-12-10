@@ -61,7 +61,7 @@ test("four memory recipes preserve finer choices and persist the effective switc
   const prior = ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal");
   const reopened = await env.reopen();
   assert.deepEqual(reopened.ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"), prior);
-  await assert.rejects(reopened.actions.invoke(memoryActions.savePrefs, { preset: "manual", prefs: {} } as never));
+  await assert.rejects(reopened.actions.invoke(memoryActions.savePrefs, { preset: "manual", prefs: {} } as never), { code: "actions.input_invalid" });
 });
 
 // MEM-24: all old write branches remain under off, while the person can still inspect and clear data.

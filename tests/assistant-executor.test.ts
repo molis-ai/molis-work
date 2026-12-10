@@ -403,7 +403,7 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
     assert.equal(exec.controls().at(-1)!.input.original, undefined);
     const before = exec.controls().length;
     const record = runtime.get(installed.install_id); repository.save({ ...record, grants: [] });
-    await assert.rejects(send("撤权后不转交").result);
+    await assert.rejects(send("撤权后不转交").result, { code: "assistant.executor_unavailable" });
     assert.equal(exec.controls().length, before, "revocation never reaches the executor handler or records another supplement");
     repository.save(record); await runtime.stop(installed.install_id);
     // A provider can publish the same role and plugin id, but it cannot invent an installation owner.
@@ -411,7 +411,7 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
       kind: "plugin", title: "未安装的声明", project_id: project.project_id }, definitions: definitions.map(definition => ({ ...definition,
         action: { ...definition.action, permissions: [] } })), handlers });
     try {
-      await assert.rejects(send("声明角色不等于原件授权").result);
+      await assert.rejects(send("声明角色不等于原件授权").result, { code: "assistant.pending_request" });
       assert.equal(exec.controls().length, before, "an uninstalled declaration gets no personal original or supplement");
       assert.equal(originals.length, 1);
     } finally { withdraw(); }

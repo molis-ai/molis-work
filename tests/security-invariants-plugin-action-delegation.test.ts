@@ -400,7 +400,8 @@ test("W5-01-DELEGATE-03 S-43 a plugin calling its own action through services.ac
   assert.deepEqual(s.ran, []); assert.equal(selfcall.delivered(), null);
 });
 
-for (const mutation of ["source-stop", "source-revoke", "target-replace", "parent-revoke", "cancel"] as const) {
+for (const [mutation, expected] of [["source-stop", { code: "actions.forbidden" }], ["source-revoke", { code: "actions.forbidden" }],
+  ["target-replace", { code: "actions.provider_changed" }], ["parent-revoke", { code: "actions.forbidden" }], ["cancel", { name: "AbortError" }]] as const) {
   test(`W5-01-DELEGATE-06 S-43 ${mutation} while the delegated call waits prevents result delivery`, async t => {
     const s = await setup(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     s.hold.wait = async () => { entered.resolve(); await release.promise; };
@@ -408,7 +409,7 @@ for (const mutation of ["source-stop", "source-revoke", "target-replace", "paren
     const abort = new AbortController();
     const pending = s.run({ op: "invoke", reference: ref(OPEN) }, { ...s.caller, signal: abort.signal,
       assert_authority_current: () => { if (!active) throw new ActionError("actions.forbidden", "Origin revoked"); } });
-    const rejected = assert.rejects(pending);
+    const rejected = assert.rejects(pending, expected);
     try {
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed delegated wait"); })]);
       const install = s.installation(s.probe);

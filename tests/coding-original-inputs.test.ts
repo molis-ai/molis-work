@@ -216,7 +216,7 @@ test("the shipped Coding input sender retains a failed command's identity and ex
     sent.push(structuredClone(body)); if (fail) { fail = false; throw new Error("lost response"); } return {};
   } });
   const command = { task: "原始任务", intent: "discuss" };
-  await assert.rejects(client.start("session", command)); await client.start("session", command);
+  await assert.rejects(client.start("session", command), { message: "lost response" }); await client.start("session", command);
   assert.deepEqual(sent[0]!.original_input, sent[1]!.original_input);
   await client.start("session", { ...command, task: "新任务" });
   assert.notEqual(sent[2]!.original_input!.input_id, sent[1]!.original_input!.input_id);

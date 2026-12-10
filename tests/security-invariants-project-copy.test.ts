@@ -45,7 +45,7 @@ for(const [name,open] of [['form',openFormStore],['dataset',openDatasetStore],['
  const exported=a.snapshot('original');assert.equal(exported.length,1);assert.throws(()=>a.snapshot('unselected'),/FOREIGN_PROJECT/);const copied=a.fork(exported[0]!,f.identity),again=a.fork(exported[0]!,f.identity);assert.deepEqual(copied,again);const wire=copied.value as Wire;
  assert.notEqual(wire.record.id,original.id);assert.equal('project_id' in wire.record,false,'a partition library row names no project');assert.equal(wire.project.id,'copied');assert.equal(wire.spaceId,f.identity.targetSpaceId);assert.equal(wire.record.title,'Keep literal source ID '+original.id,'text is not searched/replaced for IDs');
  b.apply(copied);b.apply(copied);assert.equal(target.list().length,1);assert.equal(target.get(String(wire.record.id)).title,wire.record.title);assert.deepEqual(readFileSync(partitionLibraryFile(f.source,'original',PLUGIN_UUIDS[name])),before,'source database bytes do not change');
- assert.throws(()=>a.apply(copied));assert.throws(()=>b.apply(exported[0]!));target.update(String(wire.record.id),{title:'Independent later edit'});assert.throws(()=>b.apply(copied),/目标副本已经变化/);assert.equal(target.get(String(wire.record.id)).title,'Independent later edit');
+ assert.throws(()=>a.apply(copied), { code: "storage.sync_scope" });assert.throws(()=>b.apply(exported[0]!), { code: "storage.sync_scope" });target.update(String(wire.record.id),{title:'Independent later edit'});assert.throws(()=>b.apply(copied),/目标副本已经变化/);assert.equal(target.get(String(wire.record.id)).title,'Independent later edit');
  f.revoke();assert.throws(()=>a.snapshot('original'),/REVOKED/);assert.throws(()=>b.apply(copied),/REVOKED/);
 });
 
@@ -57,7 +57,7 @@ test('project copy preserves captured form answers and all Dataset saved version
  const table=dataset.create({title:'Saved table'});dataset.saveVersion(table.id,'First complete snapshot');dataset.update(table.id,{title:'Later table'});dataset.saveVersion(table.id,'Second complete snapshot');
  const d=dataset.copy(f.context('source')),copy=d.fork(d.snapshot('original')[0]!,f.identity),result=copy.value as Wire;assert.equal(result.children.dataset_versions!.length,2);for(const version of result.children.dataset_versions!){const snapshot=JSON.parse(String(version.snapshot_json));assert.equal(snapshot.id,result.record.id);assert.equal(snapshot.project_id,'copied');assert.equal(version.dataset_id,result.record.id);}
  targetDataset.copy(f.context('target')).apply(copy);assert.equal(targetDataset.versionPage(String(result.record.id), {}).items.length,2);assert.equal(dataset.versionPage(table.id, {}).items.length,2);
- const malformed=structuredClone(copy) as ProjectCopyAsset;const bad=malformed.value as Wire;bad.children.dataset_versions![0]!.dataset_id='foreign';assert.throws(()=>targetDataset.copy(f.context('target')).apply(malformed));
+ const malformed=structuredClone(copy) as ProjectCopyAsset;const bad=malformed.value as Wire;bad.children.dataset_versions![0]!.dataset_id='foreign';assert.throws(()=>targetDataset.copy(f.context('target')).apply(malformed), { code: "storage.sync_invalid" });
 });
 
 test('project copy keeps completed Lingguang conversations and explicitly remaps every spark and message reference',t=>{
@@ -139,14 +139,14 @@ m_images_copy_test('S-123 image copy preserves full saved bytes with independent
  const asset=a.owner.fork(preview.confirm(preview.view.fingerprint)[0]!.asset,f.identity);await b.owner.prepare!(asset);b.owner.apply(asset);b.owner.apply(asset);
  const received=b.owner.snapshot(f.maps.project('original'));m_images_copy_assert.equal(received.length,1);const wire=received[0]!.value as {record:{id:string;project_id:string;prompt:string};images:{id:string;data_base64:string}[]};m_images_copy_assert.notEqual(wire.record.id,f.saved.id);m_images_copy_assert.notEqual(wire.images[0]!.id,f.saved.images[0]!.id);m_images_copy_assert.equal(wire.record.prompt,'Keep literal original source ID');m_images_copy_assert.deepEqual(Buffer.from(wire.images[0]!.data_base64,'base64'),png);m_images_copy_assert.equal(f.calls(),1,'only the explicitly started source fixture generation ran');
  m_images_copy_assert.doesNotMatch(JSON.stringify(received),/source-auth|only-in-source-secret-store|connection_id|runner_id|base_url/);m_images_copy_assert.equal(m_images_copy_readdirSync(f.targetRuntime.assetsDirectory(f.maps.project('original'))).length,1);m_images_copy_assert.deepEqual(m_images_copy_readFileSync(f.runtime.library('original')),before);
- m_images_copy_assert.throws(()=>a.owner.apply(asset));m_images_copy_assert.throws(()=>b.owner.apply(a.owner.snapshot('original')[0]!));const sync=await imageSyncFixture(f.runtime,'original');try{m_images_copy_assert.throws(()=>sync.replica(f.context('source')),/空间不匹配/);}finally{sync.close();}
+ m_images_copy_assert.throws(()=>a.owner.apply(asset), { code: "storage.sync_scope" });m_images_copy_assert.throws(()=>b.owner.apply(a.owner.snapshot('original')[0]!), { code: "ERR_ASSERTION" });const sync=await imageSyncFixture(f.runtime,'original');try{m_images_copy_assert.throws(()=>sync.replica(f.context('source')),/空间不匹配/);}finally{sync.close();}
  f.revoke();m_images_copy_assert.throws(()=>b.owner.apply(asset),/ACCOUNT_CHANGED/);
 });
 
 m_images_copy_test('AC-19 S-123 image copy rejects corrupted bytes before writing files and rejects closed source handles',async t=>{
  const f=await fixture(t),a=await imageCopyFixture(f.runtime,f.context('source'),'original'),b=await imageCopyFixture(f.targetRuntime,f.context('target'),f.maps.project('original'));t.after(()=>{a.close();b.close();});
  const asset=a.owner.snapshot('original')[0]!,bad=structuredClone(asset);(bad.value as {images:{data_base64:string;byte_length:number}[]}).images[0]!.data_base64='eA==';(bad.value as {images:{byte_length:number}[]}).images[0]!.byte_length=1;
- m_images_copy_assert.throws(()=>a.owner.fork(bad,f.identity));m_images_copy_assert.equal(b.owner.snapshot(f.maps.project('original')).length,0);a.close();m_images_copy_assert.throws(()=>a.owner.snapshot('original'),/已关闭/);
+ m_images_copy_assert.throws(()=>a.owner.fork(bad,f.identity), { code: "images.invalid" });m_images_copy_assert.equal(b.owner.snapshot(f.maps.project('original')).length,0);a.close();m_images_copy_assert.throws(()=>a.owner.snapshot('original'),/已关闭/);
 });
 
 m_images_copy_test('S-123 image copy final authority refusal rolls back both the saved record and normal sync queue',async t=>{

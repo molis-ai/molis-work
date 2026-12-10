@@ -89,8 +89,8 @@ test("S-observation-records 4: a call refused before its handler, or failing onc
     { capability_id: "test.person_only", handle: () => ({}) },
   ] });
   const agent = person({ audience: "agent", principal: { kind: "assistant" }, actor_id: "agent-1" });
-  await assert.rejects(service.invoke(agent, personOnly, { secret: "the-first-secret" }));
-  await assert.rejects(service.invoke(agent, failing, { secret: "the-second-secret" }));
+  await assert.rejects(service.invoke(agent, personOnly, { secret: "the-first-secret" }), { code: "actions.forbidden" });
+  await assert.rejects(service.invoke(agent, failing, { secret: "the-second-secret" }), { code: "actions.forbidden" });
   const calls = records().filter(record => record.fact === "action.call");
   assert.deepEqual(calls.map(record => record.outcome), ["refused", "failed"]);
   assert.ok(calls.every(record => record.evidence.every(item => item.ref.kind === "missing" && item.ref.reason === "by_rule")));

@@ -108,7 +108,7 @@ test("expiry while current authority waits produces no new formal write", async 
   f.beforeProject(async () => { enter(); await gate; });
   const accept = f.service.accept(caller("accept"), pending.candidate_id, { expected_version: pending.version });
   await entered; t.mock.timers.setTime(START + 15 * DAY); release();
-  await assert.rejects(accept); f.beforeProject();
+  await assert.rejects(accept, { code: "MEMORY_CANDIDATE_EXPIRED" }); f.beforeProject();
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
 });
 
@@ -205,7 +205,7 @@ test("QEA-52 · a new upkeep pass closes the suggestion after an interrupted SDK
       && ++recordWrites === 1) throw new Error("fixture SDK write interrupted");
     return run.apply(this, values);
   });
-  await assert.rejects(f.service.upkeep(caller("first-upkeep"), { projects: ["project-a"] }));
+  await assert.rejects(f.service.upkeep(caller("first-upkeep"), { projects: ["project-a"] }), { code: "STORAGE_UNAVAILABLE" });
   broken.mock.restore();
   assert.equal(recordWrites, 1);
   const stillPending = await f.raw().candidates.list("project", "project-a");
@@ -321,7 +321,7 @@ test("a session-bound v2 entry retains its original Session and requires that tr
   const pack = await f.service.exportScope(who, "personal");
   assert.deepEqual(pack.entries[0]!.session_ref, session_ref);
   await f.reopen();
-  await assert.rejects(f.service.importScope(caller("wrong-session"), "project", pack));
+  await assert.rejects(f.service.importScope(caller("wrong-session"), "project", pack), { code: "memory.conflict" });
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
   assert.deepEqual(await f.service.importScope({ ...who, operation_id: "right-session" }, "project", pack), { written: 1, skipped: 0, refused: 0 });
   await f.reopen();

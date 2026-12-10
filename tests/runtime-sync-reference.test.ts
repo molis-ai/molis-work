@@ -30,7 +30,7 @@ test('passive owner reference checks see current facts and lose access with the 
  const binding=await bindRuntimeSyncCollection(supervisor,definition.manifest.plugin_uuid,'items',{authorize(){if(!account)throw new Error('ACCOUNT_CHANGED');},record:id=>({...runtime.get(id),package_digest:approvedDigest})});assert.ok(binding?.hasReference,JSON.stringify(supervisor.states()));
  assert.equal(binding.hasReference(project,'original'),true);assert.equal(binding.hasReference('foreign','original'),false);
  assert.equal(binding.hasReference(project,'new'),false);ids.add('new');assert.equal(binding.hasReference(project,'new'),true,'same-round restored facts are visible without a stale snapshot');
- assert.throws(()=>binding.hasReference!(project,'original',-1));
+ assert.throws(()=>binding.hasReference!(project,'original',-1), { code: "actions.input_invalid" });
  account=false;assert.throws(()=>binding.hasReference!(project,'original'),/ACCOUNT_CHANGED/);account=true;
  // UUID-03. Replacing only the entry bytes invalidates the old handle even if the Manifest and display version are unchanged.
  approvedDigest='b'.repeat(64);

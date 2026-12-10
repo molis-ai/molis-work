@@ -380,7 +380,7 @@ test("问卷、数据表、演示稿按项目隔离", async () => {
     assert.deepEqual(otherForms.list().map((item) => item.title), ["项目乙问卷"]);
     assert.deepEqual(datasets.list().map((item) => item.title), ["项目甲表"]);
     assert.deepEqual(otherPpts.list().map((item) => item.title), ["项目乙演示"]);
-    assert.throws(() => otherForms.get(formA.id));
+    assert.throws(() => otherForms.get(formA.id), { code: "form.not_found" });
     // A page asking Forms in one project for another project's forms is refused by the route: tests/form-runtime-routes.test.ts.
     for (const store of [forms, otherForms, datasets, otherDatasets, ppts, otherPpts]) store.close();
   });

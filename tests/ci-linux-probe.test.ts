@@ -440,7 +440,7 @@ test("a report is written under a temporary name and renamed: a write that fails
   writeReport(dir, { results: one, meta });
   const previous = readFileSync(path.join(dir, "report.json"), "utf8");
   mkdirSync(path.join(dir, "report.json.tmp")); // the temporary name cannot be written, as if the disk or the process failed there
-  assert.throws(() => writeReport(dir, { results: two, meta }));
+  assert.throws(() => writeReport(dir, { results: two, meta }), { code: "EISDIR" });
   assert.equal(readFileSync(path.join(dir, "report.json"), "utf8"), previous, "the previous report is untouched");
   rmSync(path.join(dir, "report.json.tmp"), { recursive: true });
   writeReport(dir, { results: two, meta });

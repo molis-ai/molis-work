@@ -678,9 +678,9 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   assert.equal(counts.write, 0); assert.equal(counts.metered, 0);
   // The original person's snapshot still decides which precise child references may enter it.
   const inspect = host.inspectPreparedActionMetadata.bind(host), mock = t.mock.method(host, "inspectPreparedActionMetadata", async (...args: Parameters<typeof inspect>) => (await inspect(...args)).filter(view => view.capability_id !== source.capability_id));
-  try { await assert.rejects(bind().invoke(entry, {})); assert.equal(counts.source, 1); } finally { mock.mock.restore(); }
+  try { await assert.rejects(bind().invoke(entry, {}), { code: "actions.forbidden" }); assert.equal(counts.source, 1); } finally { mock.mock.restore(); }
   hold = { entered: deferred(), release: deferred() }; const wait = hold;
-  const pending = bound.invoke(entry, {}), refused = assert.rejects(pending);
+  const pending = bound.invoke(entry, {}), refused = assert.rejects(pending, { code: "actions.provider_changed" });
   await wait.entered.promise; const { platform: sourcePlatform, install: sourceInstall } = await partitionInstallation(host, one, sourceId);
   await sourcePlatform.runtime.stop(sourceInstall.install_id); await sourcePlatform.supervisor.restart(sourceId); wait.release.resolve(); await refused;
   assert.equal(counts.source, 2, "the original in-flight source ran once and its replacement did not run");

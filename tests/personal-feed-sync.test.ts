@@ -47,7 +47,7 @@ test('PERSAF-05 incoming Feed content cannot re-enable an explicitly removed plu
     assert.equal(availableProjectPluginIds(catalog.listProjectPlugins(project.project_id)).has('feed'),false);
   });
   const disabled=new LocalProjectDatabase(target.database_path);
-  try{assert.throws(()=>new FeedOutRuleStore(fromProjectConnection(feedDatabaseOf(disabled.db, project.project_id))).get(project.project_id,ruleId));}finally{disabled.close();}
+  try{assert.throws(()=>new FeedOutRuleStore(fromProjectConnection(feedDatabaseOf(disabled.db, project.project_id))).get(project.project_id,ruleId), { code: "feed.out_rule_not_found" });}finally{disabled.close();}
   await b.withCatalog({homeDirectory:f.homes[1]},catalog=>catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'feed',actor_id:'alice'}));
   await b.host.closeProject(molisWorkHostProjectReference({databasePath:target.database_path,projectId:project.project_id}));
   await b.openProjects();await b.sync.run();assert.equal(b.sync.status().error,null);

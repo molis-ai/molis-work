@@ -63,7 +63,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.equal(document.description.outcome, "分页能读到全部原文");
     assert.equal(document.timeline.items[0]?.event_id, noteIds.at(-1));
     assert.deepEqual(document.transfer, { available: false, kind: null });
-    await assert.rejects(actions.invoke(goalsActions.document, { goal_id: "MISSING" }));
+    await assert.rejects(actions.invoke(goalsActions.document, { goal_id: "MISSING" }), { code: "goals.not_found" });
     // A project named in the input is dropped before the read: the document is the one of the caller's own project.
     assert.deepEqual(await actions.invoke(goalsActions.document, { goal_id, project_id: "foreign" } as never), document);
     await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "mcp", principal: { kind: "mcp_client", client_id: "query-reader" }, project_id: "foreign", permissions: ["goals:read"] },
@@ -112,7 +112,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.doesNotMatch(body!.html, /<script>/);
     assert.equal(await actions.invoke(goalsActions.historyItem, { goal_id, item_id: "MISSING" }), null);
     await actions.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "other" });
-    await assert.rejects(actions.invoke(goalsActions.event, { goal_id: "OTHER-GOAL", event_id }));
+    await assert.rejects(actions.invoke(goalsActions.event, { goal_id: "OTHER-GOAL", event_id }), { code: "goals.event.not_found" });
     await assert.rejects(actions.invoke(goalsActions.events, { goal_id, limit: 101 }), { code: "actions.input_invalid" });
     // A project named in the input is dropped before the read: the state is the one of the caller's own project.
     assert.deepEqual(await actions.invoke(goalsActions.state, { goal_id, project_id: "foreign" } as never), await actions.invoke(goalsActions.state, { goal_id }));

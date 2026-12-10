@@ -229,9 +229,9 @@ test("atomic private storage rejects stale writers across connections without ov
     assert.equal(second.get("state"), "revision-two");
     assert.equal(other.compareAndSet!("state", null, "another-install"), true);
     assert.equal(first.get("state"), "revision-two");
-    assert.throws(() => first.compareAndSet!("", null, "invalid"));
-    assert.throws(() => first.compareAndSet!("state", undefined as unknown as string, "invalid"));
-    assert.throws(() => first.compareAndSet!("state", "revision-two", null as unknown as string));
+    assert.throws(() => first.compareAndSet!("", null, "invalid"), { code: "plugin.storage_input_invalid" });
+    assert.throws(() => first.compareAndSet!("state", undefined as unknown as string, "invalid"), { code: "plugin.storage_input_invalid" });
+    assert.throws(() => first.compareAndSet!("state", "revision-two", null as unknown as string), { code: "plugin.storage_input_invalid" });
     permitted = false;
     assert.throws(() => first.compareAndSet!("state", "revision-two", "revoked-write"), /revoked/);
     permitted = true;

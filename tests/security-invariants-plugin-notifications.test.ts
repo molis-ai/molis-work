@@ -133,7 +133,7 @@ test("SYS-15-N1: rollback, async writes and cancellation leave neither notificat
       tx.run("INSERT INTO notifier_notes VALUES ('cancelled')"); controller.abort();
     });
     await a.notifications!.send(notice);
-  }, { signal: controller.signal }));
+  }, { signal: controller.signal }), { name: "AbortError" });
   assert.equal(a.count(), 0); assert.deepEqual(f.queued(), []);
 });
 
@@ -158,11 +158,11 @@ test("SYS-15-N2: turned off by the person, unauthorized, query and serial notifi
   // permission service. The person turns notifications:write off for this plugin: its delivery is refused and nothing is queued.
   assert.ok(undeclared.notifications, "handed to an enabled plugin whether it declares it or not");
   await f.turnOff(undeclared.id, "notifications:write");
-  await assert.rejects(undeclared.invoke(async () => { await undeclared.notifications!.send(notice); }));
+  await assert.rejects(undeclared.invoke(async () => { await undeclared.notifications!.send(notice); }), { code: "plugin.grant_denied" });
   assert.deepEqual(f.queued(), [], "turned off: nothing queued");
   const send = async () => { await a.notifications!.send(notice); };
-  await assert.rejects(a.invoke(send, { permissions: [] }));
-  await assert.rejects(a.invoke(send, {}, "query"));
+  await assert.rejects(a.invoke(send, { permissions: [] }), { code: "actions.forbidden" });
+  await assert.rejects(a.invoke(send, {}, "query"), { code: "actions.forbidden" });
   await assert.rejects(a.invoke(send, {}, "serial"), { code: "actions.forbidden" });
   assert.deepEqual(f.queued(), []);
 });

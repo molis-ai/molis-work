@@ -102,7 +102,7 @@ test("plugin creation remains undoable by the person, but an old undo cannot rep
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
   const next = await f.service.write(plugin("next"), input("Use short release summaries"));
   await f.service.change(person("person-edit"), { memory_id: next.memory!.memory_id, action: "update", text: "Person chooses detailed release summaries", expected_version: next.memory!.version });
-  await assert.rejects(f.service.undo(person("old-undo"), next.change_id!)); await f.reopen();
+  await assert.rejects(f.service.undo(person("old-undo"), next.change_id!), { code: "memory.invalid" }); await f.reopen();
   const retained = (await f.raw().list("project", "project-a"))[0]!;
   assert.equal(retained.version, 2); assert.equal(retained.text, "Person chooses detailed release summaries");
 });
@@ -130,12 +130,12 @@ test("missing plugin identity, current denial and foreign namespaces never acqui
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
   f.service.savePrefs(person("allow"), "project", { plugins: { [PLUGIN]: { allowed: true, kinds: ["convention"] } } });
   const original = await f.service.write(plugin("own"), input("Keep project notes short"));
-  await assert.rejects(f.service.write(plugin("foreign", OTHER), { ...input("Other plugin replacement"), replaces: original.memory!.memory_id }));
+  await assert.rejects(f.service.write(plugin("foreign", OTHER), { ...input("Other plugin replacement"), replaces: original.memory!.memory_id }), { code: "memory.not_found" });
   const canonical = (await f.raw().list("project", "project-a"))[0]!;
   await assert.rejects(f.raw(plugin("wrong-namespace")).write({ scope: "project", owner: "project-a", text: "Foreign namespace", origin: "plugin",
-    operation_id: "wrong-namespace", meta: { ...canonical.meta, namespace: OTHER } }));
+    operation_id: "wrong-namespace", meta: { ...canonical.meta, namespace: OTHER } }), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.raw(plugin("escape-namespace")).update({ scope: "project", owner: "project-a", memory_id: canonical.memory_id,
-    expected_version: canonical.version, operation_id: "escape-namespace", change: { text: canonical.text, meta: { ...canonical.meta, namespace: OTHER } } }));
+    expected_version: canonical.version, operation_id: "escape-namespace", change: { text: canonical.text, meta: { ...canonical.meta, namespace: OTHER } } }), { code: "MEMORY_SCOPE_DENIED" });
   await f.reopen(); assert.deepEqual((await f.raw().list("project", "project-a")).map(row => [row.memory_id, row.version, row.text]), [[canonical.memory_id, 1, canonical.text]]);
   const personal = (await f.service.write(person("user-original"), input("Share my notes on Monday"))).memory!;
   const before = await f.service.history(person("before"), personal.memory_id);
@@ -143,7 +143,7 @@ test("missing plugin identity, current denial and foreign namespaces never acqui
   const entries = await f.raw().list("project", "project-a");
   const shared = entries.find(entry => entry.memory_id === personal.memory_id)!;
   await assert.rejects(f.raw(plugin("shared-save")).write({ scope: "project", owner: "project-a", text: "Shared entry", origin: "plugin",
-    operation_id: "shared-save", meta: shared.meta }));
+    operation_id: "shared-save", meta: shared.meta }), { code: "MEMORY_SCOPE_DENIED" });
   assert.deepEqual(await f.raw().list("project", "project-a"), entries);
   assert.deepEqual(await f.service.history(person("after"), personal.memory_id), before);
   assert.equal(memoryActions.write.action.plugin, false, "this Service seam does not open the public Action to plugins");
@@ -151,12 +151,12 @@ test("missing plugin identity, current denial and foreign namespaces never acqui
 
 test("plugin kind, formation and expiry restrictions remain effective without promotion", async t => {
   const f = await fixture(t);
-  await assert.rejects(f.service.write(plugin("kind"), { ...input("This project ships on Friday"), kind: "fact" }));
+  await assert.rejects(f.service.write(plugin("kind"), { ...input("This project ships on Friday"), kind: "fact" }), { code: "MEMORY_SCOPE_DENIED" });
   f.service.savePrefs(person("form-off"), "project", { form: false });
   assert.equal((await f.service.write(plugin("form"), input("Use one-page summaries"))).outcome, "refused");
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
   assert.deepEqual(await f.raw().candidates.list("project", "project-a"), []);
   f.service.savePrefs(person("form-on"), "project", { form: true });
-  await assert.rejects(f.service.write(plugin("expired"), { ...input("Temporary convention"), expires_at: new Date(START - 1).toISOString() }));
+  await assert.rejects(f.service.write(plugin("expired"), { ...input("Temporary convention"), expires_at: new Date(START - 1).toISOString() }), { code: "MEMORY_SCOPE_DENIED" });
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
 });

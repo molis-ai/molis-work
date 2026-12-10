@@ -272,9 +272,9 @@ test("APR-07/08: a review pins the original registration, provider and scope wit
   control.assertCurrent();
   unrelated();
   control.assertCurrent();
-  assert.throws(() => service.prepareReview(reviewCaller, { ...offered, provider: { ...offered.provider, provider_id: "forged" } }, { text: "fixed" }));
-  assert.throws(() => service.prepareReview({ ...reviewCaller, project_id: "other" }, offered, { text: "fixed" }));
-  assert.throws(() => service.prepareReview(reviewCaller, offered, { text: 12 }));
+  assert.throws(() => service.prepareReview(reviewCaller, { ...offered, provider: { ...offered.provider, provider_id: "forged" } }, { text: "fixed" }), { code: "actions.forbidden" });
+  assert.throws(() => service.prepareReview({ ...reviewCaller, project_id: "other" }, offered, { text: "fixed" }), { code: "actions.forbidden" });
+  assert.throws(() => service.prepareReview(reviewCaller, offered, { text: 12 }), { code: "actions.input_invalid" });
   remove();
   const removeReplacement = register();
   assert.throws(control.assertCurrent, { code: "actions.provider_changed" });

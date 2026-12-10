@@ -198,7 +198,7 @@ test("ASC-80 S-connector-candidate-key a page that goes away while its key is ch
   await asked;
   const left = Date.now();
   page.abort();
-  await assert.rejects(sent);
+  await assert.rejects(sent, { name: "AbortError" });
   await aborted;
   assert.ok(Date.now() - left < 10_000, "the request to the service was cancelled with the page, not by its own time limit");
   await new Promise(resolve => setTimeout(resolve, 200));

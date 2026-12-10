@@ -208,7 +208,7 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     assert.deepEqual(first.next_steps.web_command, [first.launchers.web, "--home", home]);
     assert.equal((await lstat(join(first.release_directory, "node_modules"))).isSymbolicLink(), false);
     assert.deepEqual(first.removed_paths, [join(home, "config", "postinstall-project-selections")]);
-    await assert.rejects(stat(join(home, "config", "postinstall-project-selections")));
+    await assert.rejects(stat(join(home, "config", "postinstall-project-selections")), { code: "ENOENT" });
     assert.equal(await readFile(projectFile, "utf8"), "do-not-touch");
     assert.equal(await readFile(runtimeConfig, "utf8"), "{\"runtime\":\"unchanged\"}");
     assert.equal(await readFile(join(home, "notes.txt"), "utf8"), "user-owned");
@@ -227,9 +227,9 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     assert.equal(installation.version, release.version);
     assert.equal(installation.release_path, "releases/molis-work-1.0.0");
     assert.ok(Number.isFinite(Date.parse(installation.updated_at))); assert.ok(Number.isFinite(Date.parse(release.created_at)));
-    await assert.rejects(stat(join(home, "bin", "goalboard")));
-    await assert.rejects(stat(join(home, "bin", "goalboard-mcp")));
-    await assert.rejects(stat(join(home, "bin", "goalboard-web")));
+    await assert.rejects(stat(join(home, "bin", "goalboard")), { code: "ENOENT" });
+    await assert.rejects(stat(join(home, "bin", "goalboard-mcp")), { code: "ENOENT" });
+    await assert.rejects(stat(join(home, "bin", "goalboard-web")), { code: "ENOENT" });
 
     const second = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(second.status, "unchanged");
@@ -433,7 +433,7 @@ test("IMETA-02 IMETA-03 product-version upgrade and rollback preserve the existi
     const current = JSON.parse(await readFile(join(home, "config", "installation.json"), "utf8")) as { version: string };
     assert.equal(current.version, "1.0.0");
     assert.equal(await readFile(database, "utf8"), "existing-project-data");
-    await assert.rejects(stat(join(home, "releases", "molis-work-2.0.0")));
+    await assert.rejects(stat(join(home, "releases", "molis-work-2.0.0")), { code: "ENOENT" });
 
     const upgraded = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: sourceTwo });
     assert.equal(upgraded.status, "upgraded");
@@ -520,7 +520,7 @@ test("IMETA-02 rejects same-number linked metadata, wrong schemas and incomplete
     const bare = join(directory, "unsupported-home"); await mkdir(join(bare, "config"), { recursive: true });
     await writeFile(join(bare, "config", "installation.json"), JSON.stringify({ ...installation, schema_version: 4 }));
     const entries = await readdir(bare);
-    await assert.rejects(installMolisWorkHome({ homeDirectory: bare, sourceDirectory: source }));
+    await assert.rejects(installMolisWorkHome({ homeDirectory: bare, sourceDirectory: source }), { code: "installer.home.unknown_file" });
     assert.deepEqual(await readdir(bare), entries, "unsupported metadata does not initialize Home directories");
     await assert.rejects(stat(homeSqlitePath(bare, MEMORY_LEDGER_STORE)), { code: "ENOENT" });
   });
@@ -619,7 +619,7 @@ test("home install flattens transitive workspace dependencies without copying pa
       homeDirectory: join(directory, "home", ".molis-work"),
       sourceDirectory: source,
     });
-    await assert.rejects(stat(join(installed.release_directory, "node_modules", "fixture-dependency", "node_modules")));
+    await assert.rejects(stat(join(installed.release_directory, "node_modules", "fixture-dependency", "node_modules")), { code: "ENOENT" });
     assert.ok((await stat(join(installed.release_directory, "node_modules", "fixture-transitive", "index.js"))).isFile());
     const output = await execFileAsync(process.execPath, [installed.launchers.cli], { cwd: directory });
     assert.equal(output.stdout.trim(), "cli:embedded-transitive");
@@ -902,8 +902,8 @@ test("home install copies declared workspace assets and native files, not exclud
     assert.equal(await readFile(join(installedDesktop, "methods", "industry-developer-tools.md"), "utf8"), "# shipped method\n");
     assert.equal(await readFile(join(installedNative, "build", "Release", "addon.node"), "utf8"), "native-binary");
     assert.equal(await readFile(join(installedNative, "lib", "index.js"), "utf8"), "export const nativeMarker = 'native';\n");
-    await assert.rejects(stat(join(installedDesktop, "src-tauri", "target", "cache.sentinel")));
-    await assert.rejects(stat(join(installedDesktop, "resources", "molis-work-runtime", "old-payload.sentinel")));
+    await assert.rejects(stat(join(installedDesktop, "src-tauri", "target", "cache.sentinel")), { code: "ENOENT" });
+    await assert.rejects(stat(join(installedDesktop, "resources", "molis-work-runtime", "old-payload.sentinel")), { code: "ENOENT" });
     const output = await execFileAsync(process.execPath, [first.launchers.cli], { cwd: directory });
     assert.equal(output.stdout.trim(), "cli:embedded:workspace-dist:native");
 

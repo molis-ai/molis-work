@@ -81,7 +81,7 @@ for(const change of ["source","target","grant","branch"] as const) test(`a ${cha
     if(change==="target")await writeFile(path.join(f.root,"modify.txt"),"user edit\n");
     if(change==="grant")f.revoke();
     if(change==="branch")await f.git(["checkout","-b","other"]);
-    await assert.rejects(prepared.execute(f.vcs.writer({ workspace_id: "parent", document: prepared.document })));
+    await assert.rejects(prepared.execute(f.vcs.writer({ workspace_id: "parent", document: prepared.document })),{code:change==="grant"?"vcs.directory_denied":"git.changed"});
     assert.equal(await readFile(path.join(f.root,"modify.txt"),"utf8"),change==="target"?"user edit\n":"original\n");
   }finally{await f.close();}
 });
@@ -93,7 +93,7 @@ test("conflicted, staged, binary and symlink entries remain visible but cannot b
   const view=await f.read();assert.equal(view.files.length,3);assert.ok(view.files.every(file=>!file.selectable&&file.reason));
   assert.match(view.files.find(file=>file.path[0]==="modify.txt")!.reason!,/暂存区/);
   await assert.rejects(f.prepare(["modify.txt"]),/冲突/);
-  await assert.rejects(prepareWriterIntegration(f.context,{...f.selection,files:[{path:["..","outside"],revision:"fake"}]}));
+  await assert.rejects(prepareWriterIntegration(f.context,{...f.selection,files:[{path:["..","outside"],revision:"fake"}]}), { code: "work.workspace.invalid_path" });
  }finally{await f.close();}
 });
 

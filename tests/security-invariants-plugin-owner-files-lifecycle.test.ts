@@ -96,7 +96,7 @@ for (const ending of ["cancel", "caller-revoke", "stop", "revoke", "uninstall"] 
       try { writer.writeFile("catalog.json", Buffer.from("after the ending"), "replace"); } catch (error) { late = error; throw error; }
     });
     const refused = assert.rejects(f.host.actionClient(space.reference).invoke({ ...probe.caller(space.project_id), signal: abort.signal,
-      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.writeAction, {}));
+      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.writeAction, {}), ending === "cancel" ? { name: "AbortError" } : { code: "actions.forbidden" });
     try {
       await paused.promise;
       if (ending === "cancel") abort.abort();
@@ -158,7 +158,7 @@ test("SHF-IO-S04 every writer primitive rechecks the original signal inside a sy
     writer.writeFile("catalog.json", Buffer.from("legal prefix"), "create");
     abort.abort();
     for (const operation of [() => writer.read("catalog.json"), () => writer.writeFile("documents/late", Buffer.from("bad"), "create"),
-      () => writer.setAccess("catalog.json", "readonly"), () => writer.removeTree("catalog.json")]) assert.throws(operation);
+      () => writer.setAccess("catalog.json", "readonly"), () => writer.removeTree("catalog.json")]) assert.throws(operation, { name: "AbortError" });
     checked = true;
   });
   // The gateway may also reject the now-cancelled command; its callback's own assertions must still have run.
@@ -186,7 +186,7 @@ for (const invalidation of ["cancel", "caller-revoke", "stop", "revoke", "reinst
       validate_authority: async () => { if (started && !paused) { paused = true; entered.resolve(); await release.promise; } },
       assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); },
     }, probe.writeAction, {});
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, invalidation === "cancel" ? { name: "AbortError" } : { code: invalidation === "caller-revoke" ? "actions.forbidden" : "actions.provider_changed" });
     try {
       await entered.promise;
       if (invalidation === "cancel") abort.abort();
@@ -209,7 +209,7 @@ for (const invalidation of ["cancel", "caller-revoke", "stop", "revoke", "reinst
     if (["stop", "revoke"].includes(invalidation)) await platform.supervisor.restart(probe.id);
     if (!["cancel", "caller-revoke"].includes(invalidation)) {
       probe.behavior.write = () => old.write(writer => writer.removeTree("catalog.json"));
-      await assert.rejects(actions.invoke(probe.caller(space.project_id), probe.writeAction, {}));
+      await assert.rejects(actions.invoke(probe.caller(space.project_id), probe.writeAction, {}), { code: "actions.forbidden" });
     }
     await run.write(writer => writer.writeFile("catalog.json", Buffer.from("new action"), "replace"));
     assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "new action");
@@ -223,7 +223,7 @@ test("SHF-IO-S02 SHF-IO-S07 RAC-307 stop callback loses file authority and upgra
   await run.write(writer => writer.writeFile("catalog.json", Buffer.from("keep"), "create"));
   let stopChecked = false;
   probe.behavior.stop = async context => {
-    await assert.rejects(context.services!.ownerFiles!.write(writer => writer.removeTree("catalog.json")));
+    await assert.rejects(context.services!.ownerFiles!.write(writer => writer.removeTree("catalog.json")), { code: "actions.forbidden" });
     stopChecked = true;
   };
   // A per-partition instance is given files by its own Manifest, under its installation in its partition (batch 108 §4.2③): the Home's

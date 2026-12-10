@@ -390,7 +390,7 @@ test('committed changes to a port\'s process item refresh existing inputs across
     await platform.wiring.drain(); assert.equal(contexts.length, 3);
     await platform.supervisor.restart(CONSUMER); await platform.wiring.drain();
     assert.equal(contexts.length, 4, 'a new activation receives the existing fixed input');
-    assert.throws(() => contexts[2]!.beforeEffect()); contexts[3]!.beforeEffect();
+    assert.throws(() => contexts[2]!.beforeEffect(), { code: "plugin.port_binding_invalid" }); contexts[3]!.beforeEffect();
     await platform.closeCoordination(); assert.equal(contexts[3]!.signal.aborted, true);
     outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'after close' } });
     await delay(1100); assert.equal(contexts.length, 4); assert.equal(unavailable, 2);

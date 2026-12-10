@@ -111,7 +111,7 @@ test("Git reads support unborn/detached heads and report merge conflicts without
     await git("commit", "-m", "base"); await git("checkout", "-b", "other");
     await writeFile(path.join(root, "note"), "other\n"); await git("commit", "-am", "other"); await git("checkout", "main");
     await writeFile(path.join(root, "note"), "main\n"); await git("commit", "-am", "main");
-    await assert.rejects(git("merge", "other")); assert.equal((await read("worktree")).outcome, "conflict");
+    await assert.rejects(git("merge", "other"), { code: 1 }); assert.equal((await read("worktree")).outcome, "conflict");
     await git("merge", "--abort"); await git("checkout", "--detach");
     const detached = await readWorkspaceGit({ workspace_id: "w", kind: "status" }, workspaces);
     assert.equal(detached.outcome, "status"); if (detached.outcome === "status") { assert.match(detached.porcelain, /HEAD \(no branch\)/); assert.ok(detached.head_commit); }

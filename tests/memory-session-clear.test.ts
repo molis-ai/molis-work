@@ -192,7 +192,8 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
     const address = server.address(); assert.ok(address && typeof address !== "string"); const web = new LocalHostHttpClient({ origin: `http://127.0.0.1:${address.port}`, controlToken: token }), prefix = `/projects/${project}`;
     const system = ensureSystemAgentService(host, f.home); await system.ready;
     const adapter = system.agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle!, ref = { runtime_id: "prologue", session_id: started.body.run.ref.session_id };
-    await assert.rejects(lifecycle.read(ref));
+    const unreadable = ownerFault === "corrupt" ? SyntaxError : { code: "agent.session_unknown" };
+    await assert.rejects(lifecycle.read(ref), unreadable);
     if (ownerFault === "original") assert.ok(await lifecycle.readOwner!(ref));
     let creates = 0, restores = 0;
     const create = adapter.createSession.bind(adapter), restore = lifecycle.unarchive.bind(lifecycle);
@@ -203,7 +204,7 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
     const overviewBody = await overview.text();
     assert.equal(overview.status, 409, overviewBody);
     assert.deepEqual(JSON.parse(overviewBody), { error: "原执行会话不可核验，请核对原清理操作", code: "memory.conflict", details: { cleanup: "needs-reconcile" } });
-    await assert.rejects(web.post(prefix + base + "/items", { scope: "project", text: "Must not revive a purged Session", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() }));
+    await assert.rejects(web.post(prefix + base + "/items", { scope: "project", text: "Must not revive a purged Session", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() }), { code: "memory.conflict" });
     if (ownerFault === "original") {
       const done = await web.post<{ complete: boolean; items: Array<{ outcome: string; cleanup: string }> }>(prefix + base + "/clear", { operation_id: clearOperation });
       assert.equal(done.complete, true); assert.deepEqual(done.items.map(one => [one.outcome, one.cleanup]), [["completed", "complete"]]);
@@ -214,7 +215,7 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
       assert.notEqual(refusal.status, 200); assert.equal(error.details?.cleanup, "needs-reconcile", JSON.stringify(error));
       if (ownerFault === "wrong-owner") assert.equal(error.code, "memory.forbidden");
     }
-    assert.equal(creates, 0); assert.equal(restores, 0); await assert.rejects(lifecycle.read(ref));
+    assert.equal(creates, 0); assert.equal(restores, 0); await assert.rejects(lifecycle.read(ref), unreadable);
   } finally {
     await close();
     if (ownerFault !== "original") {

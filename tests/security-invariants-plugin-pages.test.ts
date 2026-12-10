@@ -1104,7 +1104,7 @@ test("X1-04 a page grant identifies its mounted view when several views share th
   assert.deepEqual(stage.refresh.view, { view_id: "items", refresh: { revalidate_on_visible: true } });
   const side = pages.open(probe.id, "p", "reader", undefined, undefined, "capture");
   assert.equal(side.refresh.view?.view_id, "capture");
-  assert.throws(() => pages.open(probe.id, "p", "reader", undefined, undefined, "missing"));
+  assert.throws(() => pages.open(probe.id, "p", "reader", undefined, undefined, "missing"), { code: "actions.forbidden" });
 });
 
 test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late output, fallback delivery and queued calls", async t => {

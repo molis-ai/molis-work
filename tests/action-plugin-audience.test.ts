@@ -37,7 +37,7 @@ test("generated plugins reach what agents reach, except what cannot be undone or
   // W1-f: a grant without a provider admits only platform providers, so it names the plugin that provides it.
   const granted = { ...plugin, allowed_actions: [{ capability_id: "goals.list", provider_id: "goals" }] };
   assert.deepEqual(service.discover(granted).map(view => view.capability_id), ["goals.list"]);
-  await assert.rejects(service.invoke(granted, { capability_id: "goals.note" }, {}));
+  await assert.rejects(service.invoke(granted, { capability_id: "goals.note" }, {}), { code: "actions.forbidden" });
 });
 
 test("W1-d an action's effect is what its definition says: nothing is read from its id", () => {

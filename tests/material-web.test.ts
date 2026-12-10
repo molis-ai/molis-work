@@ -136,10 +136,12 @@ test('a bounded text extraction keeps its partial-content notice in the saved Sh
   assert.match(saved, /仅保存了部分内容/);
 });
 
-test('Host enforces the real 12-second deadline and cancels the unfinished response', { timeout: 20_000 }, async t => {
-  const f = await fixture(t), start = performance.now();
-  await assert.rejects(readMaterialLocalPage(f.origin + '/hold'), { code: 'material.timeout' });
-  await f.closed; assert.ok(performance.now() - start < 16_000);
+test('no wall clock: an unfinished response waits for the caller, whose cancel stops it and closes the response', async t => {
+  const f = await fixture(t), controller = new AbortController();
+  const pending = assert.rejects(readMaterialLocalPage(f.origin + '/hold', { signal: controller.signal }), { name: 'AbortError' });
+  await f.arrived;
+  controller.abort();
+  await pending; await f.closed;
 });
 
 test('a redirect repeats the current dispatch guard before sending another request', async t => {

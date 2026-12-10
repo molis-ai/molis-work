@@ -7,6 +7,7 @@
  */
 
 import { listEnabledFeedSources } from "@adeptify/search-evidence-layer/feeds";
+import { rssSays } from "./words.js";
 
 /** Closed product categories for Sources UI grouping/filter. */
 export type FeedCategory =
@@ -20,17 +21,21 @@ export type FeedCategory =
   | "policy"
   | "general_news";
 
-export const FEED_CATEGORY_LABEL: Record<FeedCategory, string> = {
-  finance: "金融 / 财经",
-  tech_cn: "中文科技",
-  tech_global: "国际科技",
-  science: "科学 / 健康",
-  security: "安全",
-  ai_research: "AI / 研究",
-  dev: "工程 / 开发",
-  policy: "央行 / 政策",
-  general_news: "综合新闻",
+/** Each category's name, a key of the RSS integration's own words. */
+const FEED_CATEGORY_TEXT: Record<FeedCategory, string> = {
+  finance: "rss.category.finance",
+  tech_cn: "rss.category.tech-cn",
+  tech_global: "rss.category.tech-global",
+  science: "rss.category.science",
+  security: "rss.category.security",
+  ai_research: "rss.category.ai-research",
+  dev: "rss.category.dev",
+  policy: "rss.category.policy",
+  general_news: "rss.category.general-news",
 };
+
+/** A category's name in the reader's language. */
+export const feedCategoryLabel = (category: FeedCategory): string => rssSays(FEED_CATEGORY_TEXT[category]);
 
 export interface FeedSourceCatalogEntry {
   sourceId: string;
@@ -43,11 +48,7 @@ export interface FeedSourceCatalogEntry {
   limitations?: readonly string[];
 }
 
-const KR36_LIMITATIONS = Object.freeze([
-  "许多网络环境下 https://36kr.com/feed 会返回 HTML 风控页（火山引擎等），不是 RSS 空流",
-  "若同步失败并提示 feed_blocked_html / feed_not_rss，请改用其他可公开订阅的源",
-  "Molis Work 不会绕过验证码或把 HTML 伪造成文章列表",
-]);
+const KR36_LIMITATIONS = Object.freeze(["rss.limitation.kr36-1", "rss.limitation.kr36-2", "rss.limitation.kr36-3"]);
 
 /** SDK sourceId → category when merging base registry. */
 const SDK_CATEGORY: Record<string, FeedCategory> = {
@@ -72,14 +73,14 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     name: "Solidot",
     feedUrl: "https://www.solidot.org/index.rss",
     category: "tech_cn",
-    limitations: ["中文科技资讯公开 RSS"],
+    limitations: ["rss.limitation.solidot"],
   }),
   feed({
     sourceId: "ithome",
     name: "IT之家",
     feedUrl: "https://www.ithome.com/rss/",
     category: "tech_cn",
-    limitations: ["中文科技资讯公开 RSS"],
+    limitations: ["rss.limitation.ithome"],
   }),
   // —— 金融 / 财经 ——
   feed({
@@ -87,14 +88,14 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     name: "CNBC Finance",
     feedUrl: "https://www.cnbc.com/id/10000664/device/rss/rss.html",
     category: "finance",
-    limitations: ["CNBC 财经频道公开 RSS 摘要"],
+    limitations: ["rss.limitation.cnbc-finance"],
   }),
   feed({
     sourceId: "marketwatch-top",
     name: "MarketWatch Top Stories",
     feedUrl: "https://feeds.marketwatch.com/marketwatch/topstories/",
     category: "finance",
-    limitations: ["MarketWatch 头条公开 RSS"],
+    limitations: ["rss.limitation.marketwatch-top"],
   }),
   feed({
     sourceId: "yahoo-finance",
@@ -102,14 +103,14 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     feedUrl: "https://finance.yahoo.com/news/rssindex",
     category: "finance",
     paywall: "partial",
-    limitations: ["Yahoo Finance 新闻索引 RSS；条目量与字段因地区而异"],
+    limitations: ["rss.limitation.yahoo-finance"],
   }),
   feed({
     sourceId: "investing-news",
     name: "Investing.com News",
     feedUrl: "https://www.investing.com/rss/news.rss",
     category: "finance",
-    limitations: ["Investing.com 公开新闻 RSS"],
+    limitations: ["rss.limitation.investing-news"],
   }),
   feed({
     sourceId: "ft-home",
@@ -117,7 +118,7 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     feedUrl: "https://www.ft.com/rss/home",
     category: "finance",
     paywall: "full",
-    limitations: ["FT 首页 RSS；全文多需订阅，仅作标题/链接参考"],
+    limitations: ["rss.limitation.ft-home"],
   }),
   feed({
     sourceId: "economist-finance",
@@ -125,7 +126,7 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     feedUrl: "https://www.economist.com/finance-and-economics/rss.xml",
     category: "finance",
     paywall: "full",
-    limitations: ["经济学人财经栏目 RSS；全文多需订阅，仅作标题/链接参考"],
+    limitations: ["rss.limitation.economist-finance"],
   }),
   feed({
     sourceId: "seeking-alpha",
@@ -133,42 +134,42 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     feedUrl: "https://seekingalpha.com/market_currents.xml",
     category: "finance",
     paywall: "partial",
-    limitations: ["Seeking Alpha 快讯 RSS；个人非商业用途条款见源站"],
+    limitations: ["rss.limitation.seeking-alpha"],
   }),
   feed({
     sourceId: "nber-papers",
     name: "NBER Working Papers",
     feedUrl: "https://www.nber.org/rss/new.xml",
     category: "finance",
-    limitations: ["美国国家经济研究局最新工作论文公开 RSS"],
+    limitations: ["rss.limitation.nber-papers"],
   }),
   feed({
     sourceId: "npr-business",
     name: "NPR Business",
     feedUrl: "https://feeds.npr.org/1006/rss.xml",
     category: "finance",
-    limitations: ["NPR 商业新闻公开 RSS"],
+    limitations: ["rss.limitation.npr-business"],
   }),
   feed({
     sourceId: "guardian-business",
     name: "The Guardian Business",
     feedUrl: "https://www.theguardian.com/uk/business/rss",
     category: "finance",
-    limitations: ["卫报商业版块公开 RSS"],
+    limitations: ["rss.limitation.guardian-business"],
   }),
   feed({
     sourceId: "mckinsey-insights",
     name: "McKinsey Insights",
     feedUrl: "https://www.mckinsey.com/insights/rss",
     category: "finance",
-    limitations: ["麦肯锡 Insights 公开 RSS（管理/经济洞察，非行情）"],
+    limitations: ["rss.limitation.mckinsey-insights"],
   }),
   feed({
     sourceId: "coindesk",
     name: "CoinDesk",
     feedUrl: "https://www.coindesk.com/arc/outboundfeeds/rss/",
     category: "finance",
-    limitations: ["加密市场新闻公开 RSS；波动大，仅作信息源"],
+    limitations: ["rss.limitation.coindesk"],
   }),
   // —— 央行 / 政策 / 监管 ——
   feed({
@@ -176,77 +177,77 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     name: "Federal Reserve Press",
     feedUrl: "https://www.federalreserve.gov/feeds/press_all.xml",
     category: "policy",
-    limitations: ["美联储新闻稿公开 XML"],
+    limitations: ["rss.limitation.fed-press"],
   }),
   feed({
     sourceId: "fed-monetary",
     name: "Federal Reserve · Monetary Policy",
     feedUrl: "https://www.federalreserve.gov/feeds/press_monetary.xml",
     category: "policy",
-    limitations: ["美联储货币政策相关新闻稿公开 XML"],
+    limitations: ["rss.limitation.fed-monetary"],
   }),
   feed({
     sourceId: "ecb-press",
     name: "ECB Press",
     feedUrl: "https://www.ecb.europa.eu/rss/press.html",
     category: "policy",
-    limitations: ["欧洲央行新闻公开 RSS"],
+    limitations: ["rss.limitation.ecb-press"],
   }),
   feed({
     sourceId: "ecb-stats",
     name: "ECB Statistical Press",
     feedUrl: "https://www.ecb.europa.eu/rss/statpress.html",
     category: "policy",
-    limitations: ["欧洲央行统计新闻公开 RSS"],
+    limitations: ["rss.limitation.ecb-stats"],
   }),
   feed({
     sourceId: "bis-press",
     name: "BIS Press Releases",
     feedUrl: "https://www.bis.org/doclist/all_pressrels.rss",
     category: "policy",
-    limitations: ["国际清算银行新闻稿公开 RSS"],
+    limitations: ["rss.limitation.bis-press"],
   }),
   feed({
     sourceId: "fsb-press",
     name: "Financial Stability Board",
     feedUrl: "https://www.fsb.org/feed/",
     category: "policy",
-    limitations: ["金融稳定理事会（FSB）公开 RSS"],
+    limitations: ["rss.limitation.fsb-press"],
   }),
   feed({
     sourceId: "sec-press",
     name: "SEC Press Releases",
     feedUrl: "https://www.sec.gov/news/pressreleases.rss",
     category: "policy",
-    limitations: ["美国证监会新闻稿公开 RSS"],
+    limitations: ["rss.limitation.sec-press"],
   }),
   feed({
     sourceId: "cftc-press",
     name: "CFTC Press",
     feedUrl: "https://www.cftc.gov/RSS/RSSGP/rssgp.xml",
     category: "policy",
-    limitations: ["美国商品期货交易委员会新闻公开 RSS"],
+    limitations: ["rss.limitation.cftc-press"],
   }),
   feed({
     sourceId: "bankofengland",
     name: "Bank of England News",
     feedUrl: "https://www.bankofengland.co.uk/rss/news",
     category: "policy",
-    limitations: ["英格兰银行新闻公开 RSS"],
+    limitations: ["rss.limitation.bankofengland"],
   }),
   feed({
     sourceId: "boj-en",
     name: "Bank of Japan (EN)",
     feedUrl: "https://www.boj.or.jp/en/rss/whatsnew.xml",
     category: "policy",
-    limitations: ["日本银行英文更新公开 RSS"],
+    limitations: ["rss.limitation.boj-en"],
   }),
   feed({
     sourceId: "bls-latest",
     name: "BLS Latest",
     feedUrl: "https://www.bls.gov/feed/bls_latest.rss",
     category: "policy",
-    limitations: ["美国劳工统计局最新发布公开 RSS"],
+    limitations: ["rss.limitation.bls-latest"],
   }),
   // —— 综合 / 国际 ——
   feed({
@@ -254,7 +255,7 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     name: "BBC World",
     feedUrl: "https://feeds.bbci.co.uk/news/world/rss.xml",
     category: "general_news",
-    limitations: ["国际新闻公开摘要 RSS"],
+    limitations: ["rss.limitation.bbc-world"],
   }),
   feed({
     sourceId: "nytimes-tech",
@@ -262,7 +263,7 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     feedUrl: "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml",
     category: "tech_global",
     paywall: "partial",
-    limitations: ["标题与摘要公开；全文可能需订阅"],
+    limitations: ["rss.limitation.nytimes-tech"],
   }),
   // —— 科学 / 健康 ——
   feed({
@@ -271,7 +272,7 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     feedUrl: "https://www.nature.com/nature.rss",
     category: "science",
     paywall: "partial",
-    limitations: ["Nature 公开 RSS；全文访问依机构/订阅而定"],
+    limitations: ["rss.limitation.nature-news"],
   }),
   feed({
     sourceId: "science-news",
@@ -279,35 +280,35 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     feedUrl: "https://www.science.org/rss/news_current.xml",
     category: "science",
     paywall: "partial",
-    limitations: ["Science 新闻公开 RSS 摘要"],
+    limitations: ["rss.limitation.science-news"],
   }),
   feed({
     sourceId: "who-news",
     name: "WHO News",
     feedUrl: "https://www.who.int/rss-feeds/news-english.xml",
     category: "science",
-    limitations: ["世界卫生组织英文新闻公开 RSS"],
+    limitations: ["rss.limitation.who-news"],
   }),
   feed({
     sourceId: "mit-news",
     name: "MIT News",
     feedUrl: "https://news.mit.edu/rss/feed",
     category: "science",
-    limitations: ["MIT 新闻公开 RSS"],
+    limitations: ["rss.limitation.mit-news"],
   }),
   feed({
     sourceId: "nasa-breaking",
     name: "NASA Breaking News",
     feedUrl: "https://www.nasa.gov/rss/dyn/breaking_news.rss",
     category: "science",
-    limitations: ["NASA 突发/要闻公开 RSS"],
+    limitations: ["rss.limitation.nasa-breaking"],
   }),
   feed({
     sourceId: "esa-space-science",
     name: "ESA Space Science",
     feedUrl: "https://www.esa.int/rssfeed/Our_Activities/Space_Science",
     category: "science",
-    limitations: ["欧空局空间科学公开 RSS"],
+    limitations: ["rss.limitation.esa-space-science"],
   }),
   feed({
     sourceId: "plos-one",
@@ -315,7 +316,7 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     feedUrl: "https://journals.plos.org/plosone/feed/atom",
     format: "atom",
     category: "science",
-    limitations: ["PLOS ONE 最新论文 Atom；条目量中等，同步按 SDK 上限截断"],
+    limitations: ["rss.limitation.plos-one"],
   }),
   // —— 安全 ——
   feed({
@@ -323,14 +324,14 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     name: "Krebs on Security",
     feedUrl: "https://krebsonsecurity.com/feed/",
     category: "security",
-    limitations: ["安全新闻博客公开 RSS"],
+    limitations: ["rss.limitation.krebs-security"],
   }),
   feed({
     sourceId: "aws-security",
     name: "AWS Security Blog",
     feedUrl: "https://aws.amazon.com/blogs/security/feed/",
     category: "security",
-    limitations: ["AWS 安全博客公开 RSS"],
+    limitations: ["rss.limitation.aws-security"],
   }),
   feed({
     sourceId: "schneier",
@@ -338,14 +339,14 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     feedUrl: "https://www.schneier.com/feed/atom/",
     format: "atom",
     category: "security",
-    limitations: ["Bruce Schneier 安全博客公开 Atom"],
+    limitations: ["rss.limitation.schneier"],
   }),
   feed({
     sourceId: "eff-updates",
     name: "EFF Updates",
     feedUrl: "https://www.eff.org/rss/updates.xml",
     category: "security",
-    limitations: ["电子前沿基金会更新公开 RSS（隐私/数字权利）"],
+    limitations: ["rss.limitation.eff-updates"],
   }),
   // —— AI / 研究 ——
   feed({
@@ -353,23 +354,21 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     name: "OpenAI Blog",
     feedUrl: "https://openai.com/blog/rss.xml",
     category: "ai_research",
-    limitations: ["OpenAI 博客公开 RSS"],
+    limitations: ["rss.limitation.openai-blog"],
   }),
   feed({
     sourceId: "deepmind-blog",
     name: "Google DeepMind Blog",
     feedUrl: "https://deepmind.google/blog/rss.xml",
     category: "ai_research",
-    limitations: ["DeepMind 博客公开 RSS"],
+    limitations: ["rss.limitation.deepmind-blog"],
   }),
   feed({
     sourceId: "arxiv-cs",
     name: "arXiv cs (recent)",
     feedUrl: "https://rss.arxiv.org/rss/cs",
     category: "ai_research",
-    limitations: [
-      "计算机科学 arXiv 最近论文 RSS；条目量大，同步时会按 SDK 上限截断",
-    ],
+    limitations: ["rss.limitation.arxiv-cs"],
   }),
   // —— 工程 / 开发 ——
   feed({
@@ -377,70 +376,70 @@ const MOLIS_WORK_EXTRA_FEEDS: readonly FeedSourceCatalogEntry[] = Object.freeze(
     name: "GitHub Blog",
     feedUrl: "https://github.blog/feed/",
     category: "dev",
-    limitations: ["GitHub 官方博客公开 RSS"],
+    limitations: ["rss.limitation.github-blog"],
   }),
   feed({
     sourceId: "hnrss-frontpage",
     name: "Hacker News",
     feedUrl: "https://hnrss.org/frontpage",
     category: "dev",
-    limitations: ["HN 前页聚合 RSS（第三方 hnrss.org）"],
+    limitations: ["rss.limitation.hnrss-frontpage"],
   }),
   feed({
     sourceId: "cloudflare-blog",
     name: "Cloudflare Blog",
     feedUrl: "https://blog.cloudflare.com/rss/",
     category: "dev",
-    limitations: ["Cloudflare 工程博客公开 RSS"],
+    limitations: ["rss.limitation.cloudflare-blog"],
   }),
   feed({
     sourceId: "stripe-blog",
     name: "Stripe Blog",
     feedUrl: "https://stripe.com/blog/feed.rss",
     category: "dev",
-    limitations: ["Stripe 博客公开 RSS"],
+    limitations: ["rss.limitation.stripe-blog"],
   }),
   feed({
     sourceId: "lwn",
     name: "LWN.net",
     feedUrl: "https://lwn.net/headlines/rss",
     category: "dev",
-    limitations: ["Linux/开源新闻公开 RSS"],
+    limitations: ["rss.limitation.lwn"],
   }),
   feed({
     sourceId: "ieee-spectrum",
     name: "IEEE Spectrum",
     feedUrl: "https://spectrum.ieee.org/feeds/feed.rss",
     category: "dev",
-    limitations: ["IEEE Spectrum 工程/科技公开 RSS"],
+    limitations: ["rss.limitation.ieee-spectrum"],
   }),
   feed({
     sourceId: "acm-queue",
     name: "ACM Queue",
     feedUrl: "https://queue.acm.org/rss/feeds/queuecontent.xml",
     category: "dev",
-    limitations: ["ACM Queue 工程文章公开 RSS"],
+    limitations: ["rss.limitation.acm-queue"],
   }),
   feed({
     sourceId: "rust-blog",
     name: "Rust Blog",
     feedUrl: "https://blog.rust-lang.org/feed.xml",
     category: "dev",
-    limitations: ["Rust 语言官方博客公开 RSS"],
+    limitations: ["rss.limitation.rust-blog"],
   }),
   feed({
     sourceId: "kubernetes-blog",
     name: "Kubernetes Blog",
     feedUrl: "https://kubernetes.io/feed.xml",
     category: "dev",
-    limitations: ["Kubernetes 官方博客公开 RSS"],
+    limitations: ["rss.limitation.kubernetes-blog"],
   }),
   feed({
     sourceId: "scotusblog",
     name: "SCOTUSblog",
     feedUrl: "https://www.scotusblog.com/feed/",
     category: "general_news",
-    limitations: ["美国最高法院报道博客公开 RSS（法律专业）"],
+    limitations: ["rss.limitation.scotusblog"],
   }),
 ]);
 
@@ -502,7 +501,9 @@ export function listRegisterableFeeds(): readonly FeedSourceCatalogEntry[] {
   const extras = MOLIS_WORK_EXTRA_FEEDS.filter(
     (s) => s.enabled && !seen.has(s.sourceId),
   );
-  return Object.freeze([...sdk, ...extras]);
+  // The table keeps each limitation as a key of the RSS integration's words; the list says them in the reader's language.
+  return Object.freeze([...sdk, ...extras].map(source => source.limitations
+    ? Object.freeze({ ...source, limitations: Object.freeze(source.limitations.map(key => rssSays(key))) }) : source));
 }
 
 export function listFeedUrls(): readonly string[] {

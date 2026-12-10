@@ -42,7 +42,7 @@
 | 17 | `artifact-type-registry.ts:162-171`、`onboarding-takers.ts:37-42` 等 | 「自带 + 外装」合并逻辑各写一份 | 缺统一目录口 | A1（P1） | 待做；类型作用域部分已合 #2809 |
 | 18 | `horizontal/agent-host/src/adapters/prologue-surfaces.ts:286,293`、`apps/local-host/src/agent-definitions/system-prompts.ts:34`、`horizontal/agent-host/src/taskboard-prompt.ts:17`、`apps/local-host/src/assistant/assistant-review-words.ts:26` | 提示词和文案里写「Coding」 | 停用或替换 Coding 后引导错误 | A1 | 待做（提示词正文随 127 搬迁时改为按能力描述） |
 | 19 | `apps/workbench/src/browser/knowledge/common.ts:57` | `if (/coding/u.test(name)) return "Coding";` | 名字带 coding 的读者都被标成 Coding | A1 | 待做 |
-| 20 | `modules/projects/presets/default-project-plugins.json:3` | 平台模块里写 Schedule 的 UUID | 门禁只扫 TS，漏掉了 | A1 | 待做（Q5 已定：挪到 `release-profiles.json`；等 #2896 合入，撞 `apps/workbench/src/index.ts`） |
+| 20 | `modules/projects/presets/default-project-plugins.json:3` | 平台模块里写 Schedule 的 UUID | 门禁只扫 TS，漏掉了 | A1 | 已做（Q5：预设挪到 `release-profiles.json` 的 `defaultProjectPlugins`，旧预设文件与读取函数一并删除） |
 | 21 | `packages/contracts/src/platform/ui.ts:38-39`、`apps/workbench/src/plugin-workbench.ts:103-104`、`page-assets.ts:144` | 合同枚举 `coding-basics` / `coding-companions`；Coding 样式注入外壳 | 新样式特性要改合同 | A4 | 待做 |
 | 22 | `horizontal/agent-host/src/adapters/prologue-action-gateway.ts:58,468` | `official` 进入给模型的能力发现结果 | `official` 只准显示，不准影响选择 | A1 | 待做 |
 | 23 | `apps/local-host/src/plugin-artifact-refresh.ts:6,33` | 30 秒 `setInterval` 兜底刷新 | 固定轮询 | A1 | 待做 |

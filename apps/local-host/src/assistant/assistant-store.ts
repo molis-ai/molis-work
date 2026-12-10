@@ -347,8 +347,9 @@ export class AssistantStore {
     return changed ? stored : null;
   }
 
+  /** Every open notice, newest first: the set stays small because notices that waited too long are settled when read. */
   openNotices(actorId: string): StoredNotice[] {
-    return this.db.prepare("SELECT body, state FROM assistant_notices WHERE actor_id=? AND state='new' ORDER BY created_at DESC LIMIT 50").all(actorId)
+    return this.db.prepare("SELECT body, state FROM assistant_notices WHERE actor_id=? AND state='new' ORDER BY created_at DESC").all(actorId)
       .map(row => ({ ...JSON.parse(String(row.body)) as StoredNotice, state: String(row.state) as StoredNotice["state"] }));
   }
 
@@ -448,7 +449,7 @@ export class AssistantStore {
     if (gone) attentionChanged(null);
   }
 
-  /** Every round of this person's works started since then (ISO time), most recent first, with the work it belongs to. */
+  /** Every round of this person's works started since then, newest first, with the work it belongs to. */
   roundsSince(actorId: string, since: string): Array<{ work_id: string; round: StoredRound }> {
     return this.db.prepare("SELECT r.work_id, r.body FROM assistant_rounds r JOIN assistant_works w ON w.work_id=r.work_id WHERE w.actor_id=? AND json_extract(r.body,'$.started_at')>=? ORDER BY r.rowid DESC").all(actorId, since)
       .map(row => ({ work_id: String(row.work_id), round: JSON.parse(String(row.body)) as StoredRound }));
@@ -464,7 +465,7 @@ export class AssistantStore {
 
   /** The works a work delegated (each a step on its graph), oldest first; those put away only when asked for ("any"): they still count toward its budget, limit and stop. */
   delegatedBy(actorId: string, parent: Pick<StoredWork, "taskboard_id">, archived: boolean | "any" = false): StoredWork[] {
-    return this.list(actorId, { archived, limit: 500 }).filter(work => parent.taskboard_id !== undefined && work.delegated_by?.taskboard_id === parent.taskboard_id).sort((a, b) => a.created_at.localeCompare(b.created_at));
+    return this.list(actorId, { archived, limit: -1 }).filter(work => parent.taskboard_id !== undefined && work.delegated_by?.taskboard_id === parent.taskboard_id).sort((a, b) => a.created_at.localeCompare(b.created_at));
   }
 
   /** Whether any stored work or round currently references this conversation attachment subject id. */

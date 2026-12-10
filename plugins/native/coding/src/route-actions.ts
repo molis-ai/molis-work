@@ -70,7 +70,7 @@ const listSessions = define("sessions.list", "浏览编码会话", "本人分页
 
 const createSession = define("sessions.create", "新建编码会话",
   "新建一个编码会话；第一轮任务开始前不会调用模型", ["coding.action.sessions-create.title", "coding.action.sessions-create.description"],
-  "local_write", closed({ title: { type: "string", maxLength: 200 } }, []), ["storage:private"], READS);
+  "local_write", closed({ title: { type: "string" } }, []), ["storage:private"], READS);
 export const codingCreateSessionAction = { ...createSession, action: { ...createSession.action,
   output_schema: closed({ session: open({
     project_id: id, session_id: id, title: { type: "string" }, state: { const: "idle" }, archived: { const: false },

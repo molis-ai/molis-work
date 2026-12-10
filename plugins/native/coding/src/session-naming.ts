@@ -8,14 +8,12 @@ import type { CodingExecution } from "./routes.js";
 import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 
-/** The longest title the session's title field takes by hand (renaming, delegating): a longer one the model writes is no title. */
-const TITLE_FIELD_CHARS = 200;
-
 /**
  * The title the model wrote, read from the structured answer its instruction asks for: one JSON object, `{"title": "..."}`
  * (`prompts/coding.session-title.en.md`). The draft action returns text only, so the object is the reply's own outermost braces;
- * an answer that is not such an object, or whose title is empty or does not fit the title field, names nothing. Nothing is cut out
- * of free prose: what the model said is used as its `title` field, or not at all.
+ * an answer that is not such an object, or whose title is empty, names nothing. A title has no length of its own (decision 91), so
+ * the model's is taken whole, like one the person types. Nothing is cut out of free prose: what the model said is used as its
+ * `title` field, or not at all.
  */
 export function draftedSessionTitle(reply: string): string | null {
   const from = reply.indexOf("{"), to = reply.lastIndexOf("}");
@@ -25,7 +23,7 @@ export function draftedSessionTitle(reply: string): string | null {
   const title = value && typeof value === "object" && !Array.isArray(value) ? (value as { title?: unknown }).title : undefined;
   if (typeof title !== "string") return null;
   const trimmed = title.trim();
-  return trimmed && trimmed.length <= TITLE_FIELD_CHARS ? trimmed : null;
+  return trimmed || null;
 }
 
 /**

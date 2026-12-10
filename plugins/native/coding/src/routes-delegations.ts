@@ -10,7 +10,7 @@ import { type Capabilities, type CodingActivation, selected, delegationView } fr
 import { bodyOf } from "./route-selections.js";
 import { roundReport } from "./routes-changesets.js";
 import type { CodingExecution } from "./routes.js";
-import { text } from "./run-inputs.js";
+import { filled, text } from "./run-inputs.js";
 import { requireSessionLetters } from "./runtime-choice.js";
 import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
@@ -103,8 +103,8 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), body = bodyOf(request);
       // The task becomes the new session's draft and its first round's request: it takes the room both have (a round's task, the
       // session's draft: 100 000 characters), no less. The title is a session title like any other (created, renamed or delegated),
-      // so it meets the one rule they share.
-      const task = text(body.task, "coding.field.delegation-task", 100_000), title = text(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.delegation-title");
+      // so it meets the one rule they share: present, kept whole with only its ends trimmed, no length of its own (decision 91).
+      const task = text(body.task, "coding.field.delegation-task", 100_000), title = filled(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.delegation-title");
       const materials = materialSelection(body.materials ?? []);
       await resolveMaterials(context, materials, codingActionControl(beforeWrite));
       await requireSessionLetters(actions, record.runtime_id);

@@ -44,7 +44,10 @@ type SettingRecovery<T> = { previous: SettingLayerChange<T> } | { undo_of: strin
  *
  * Decision 88 / Ruling 28 D6 closed allowlist (review rule — no new gate):
  * Local `expected_revision` / `expected_version` conflict rejection is permitted ONLY for:
- * 1. `grant` (permission grants),
+ * 1. `grant` (permission grants), including where a credential is bound: a key, OAuth grant or local MCP setup prepared against a
+ *    connection is written only while that connection's revision (`updated_at`) is the one read, so a credential never lands on a
+ *    connection since removed, re-pointed to another tenant site or given another key (`C-02`, `C-11`; `apps/local-host/src/connectors/`
+ *    `oauth.ts` `activateConnectorConnection`, `access.ts` `checkCandidateKey`, `mcp-transport.ts` `connectLocalMcp`),
  * 2. `acceptance` (human acceptance decisions, `S-acceptance-person-decides`), and
  * 3. `C-12` multi-device cloud sync conflicts.
  *

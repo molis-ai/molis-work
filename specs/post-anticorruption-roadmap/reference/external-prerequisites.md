@@ -2,7 +2,7 @@
 
 这份记录对应路线书中没有独立交付行的开工或验收条件。2026-12-10 按 [main `75d0818bb7`](https://github.com/molis-ai/molis-work/commit/75d0818bb75da4a1df4372a013729e3036e9cc35)、实际公开接口与合入 PR 核对。每行列出在这一步能用的部分、尚缺的证据与来源。前置的结论只影响该步开工或最终验收，交付本身的进展另记在批次页。
 
-复核这四项时，基线更新到 [main `5dfaa6a1e1`](https://github.com/molis-ai/molis-work/commit/5dfaa6a1e1966189bac66598bc42ad3c04c4c3de)。决定 86 列出了 W0-P 的公共合同。随后 #2777 将 117-5、118-4、119-4 对兄弟专项的等待改写为 W0-P，逐项表没有点名对应子合同。三项现按 [2026-12-10 补充决定](decisions.md#decision-86-task-prerequisites) 执行。120-3 按路线书已排在首位的共享槽位记录为待合入。[冻结合同清单](https://github.com/molis-ai/molis-work/blob/5dfaa6a1e1966189bac66598bc42ad3c04c4c3de/specs/post-anticorruption-roadmap/reference/dependencies.md#L1096-L1102) · [#2710](https://github.com/molis-ai/molis-work/pull/2710) · [#2777](https://github.com/molis-ai/molis-work/pull/2777)
+复核这四项时，基线更新到 [main `5dfaa6a1e1`](https://github.com/molis-ai/molis-work/commit/5dfaa6a1e1966189bac66598bc42ad3c04c4c3de)。决定 86 列出了 W0-P 的公共合同。随后 #2777 将 117-5、118-4、119-4 对兄弟专项的等待改写为 W0-P，逐项表没有点名对应子合同。2026-12-10 的开工安排分别记在[117-5](batches/117.md#batch-117-item-5)、[118-4](batches/118.md#batch-118-item-4)、[119-4](batches/119.md#batch-119-item-4)。120-3 按路线书已排在首位的共享槽位记录为待合入。[冻结合同清单](https://github.com/molis-ai/molis-work/blob/5dfaa6a1e1966189bac66598bc42ad3c04c4c3de/specs/post-anticorruption-roadmap/reference/dependencies.md#L1096-L1102) · [#2710](https://github.com/molis-ai/molis-work/pull/2710) · [#2777](https://github.com/molis-ai/molis-work/pull/2777)
 
 决定 86 的 W0-P 分两部分。P0-A 约定记忆清单、材料提取、动作卡、材料变更与晋升、通知与角标五份合同，以及助理抽屉和回执槽位。P0-B 约定词典拆域、提示词按包登记、共用星形派发和归档保护。规划 PR 已合入，相关产品实现由各专项接续。[决定 86](decisions.md#decision-86) · [Wave 0 交付物](dependencies.md#deps-2026-12-06-decision-86-small-prs) · [规划 PR #2710](https://github.com/molis-ai/molis-work/pull/2710)
 

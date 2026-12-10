@@ -448,6 +448,13 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     .some((row) => row.dataset.settingsSection === section);
   document.addEventListener("molis-work:open-settings-section", (event) => {
     const section = event.detail?.section;
+    if (event.detail?.scope === "project") {
+      if (projectId && PROJECT_SECTIONS.includes(section)) {
+        event.preventDefault?.();
+        openProjectSettings(section);
+      }
+      return;
+    }
     if (typeof section === "string" && knownGlobalSection(section)) {
       event.preventDefault?.();
       openShell("settings", section);

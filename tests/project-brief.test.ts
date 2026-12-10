@@ -21,7 +21,7 @@ const hours = (n: number) => new Date(Date.parse(NOW) - n * 3_600_000).toISOStri
 const goal = (id: string, status: BriefProgressItem["work_status"], hoursAgo: number, extra: Partial<BriefProgressItem> = {}): BriefProgressItem =>
   ({ item_id: id, title: `目标 ${id}`, work_status: status, next_hint: "", pending_decision_count: 0, updated_at: hours(hoursAgo), ...extra });
 const event = (id: string, placement: BriefEvent["placement"], hoursAgo: number, extra: Partial<BriefEvent> = {}): BriefEvent =>
-  ({ event_id: id, title: `事项 ${id}`, summary: "", occurred_at: hours(hoursAgo), placement, needs_attention: false, open: null, source_title: "来源", ...extra });
+  ({ event_id: id, recent: placement == "occurred", title: `事项 ${id}`, summary: "", occurred_at: hours(hoursAgo), placement, needs_attention: false, open: null, source_title: "来源", ...extra });
 const input = (extra: Partial<ProjectBriefInput> = {}): ProjectBriefInput =>
   ({ project_id: "p1", name: "项目一", personal: false, demo: false, opened_at: null, description: null, progress: [], events: [], workspace_path: null, now: NOW, ...extra });
 

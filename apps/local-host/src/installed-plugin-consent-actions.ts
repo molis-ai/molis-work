@@ -6,7 +6,7 @@ import { consentSubject, pluginManifestDigest, type PluginConsentLedger } from "
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { consentsChanged } from "./consent-revision.js";
-import { assertPluginConsentSettingsEntry } from "./plugin-consent-settings-entry.js";
+import { pluginConsentSettingsDoor } from "./settings-entry-doors.js";
 
 // Taking an agreement back (ac-trust T5, specs/archive/repository-anti-corruption/slices/ac-trust-install.md §3.3, S-77). The Home's consent ledger
 // holds one row for each declaration of a plugin that changes what it does elsewhere (常开, a default wiring, a default input group). Only
@@ -56,11 +56,11 @@ export const pluginConsentActions = {
 export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => string = () => new Date().toISOString()): ActionHandlerBinding[] {
   return [
     { capability_id: pluginConsentActions.list.capability_id, handle: (caller, input) => {
-      assertPluginConsentSettingsEntry(caller);
+      pluginConsentSettingsDoor.entryOf(caller);
       return { consents: ledger.consents((input as { plugin_id: string }).plugin_id) };
     } },
     { capability_id: pluginConsentActions.revoke.capability_id, handle: async (caller, input) => {
-      assertPluginConsentSettingsEntry(caller);
+      pluginConsentSettingsDoor.entryOf(caller);
       await caller.beforeEffect();
       const consent = ledger.revoke((input as { consent_id: string }).consent_id, now());
       if (!consent) throw pluginErrors.consent_unknown("没有这条同意记录");
@@ -68,14 +68,14 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
       return { consent };
     } },
     bindActionHandler(pluginConsentActions.grantDefaultSource, async (input, caller) => {
-      assertPluginConsentSettingsEntry(caller);
+      pluginConsentSettingsDoor.entryOf(caller);
       const manifest = builtinPluginByManifestId(input.plugin_id)?.manifest;
       const source = manifest?.ports?.inputs?.find(port => port.port === input.port)?.default_source;
       const system = source ? systemOutputSource(source.plugin_id) : undefined;
       if (!manifest || !source || !system) throw new ActionError("actions.target_invalid", "只能同意宿主随带的插件声明、从平台资料服务读取的默认来源");
       const subject = consentSubject.defaultWiring(input.port, source);
       await caller.beforeEffect();
-      assertPluginConsentSettingsEntry(caller);
+      pluginConsentSettingsDoor.entryOf(caller);
       ledger.record({ plugin_id: manifest.plugin_uuid, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
         grants: [{ kind: "default_wiring", subject }], at: now() });
       const consent = ledger.consents(manifest.plugin_uuid).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null
@@ -90,7 +90,7 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
 /** Refuse plugin resolution before directory filtering can turn this entry restriction into a missing-dependency error. */
 export function assertPluginConsentActionEntry(caller: ActionCallContext, reference: ActionReference): void {
   const named = (action: { capability_id: string }) => action.capability_id === reference.capability_id;
-  if (Object.values(pluginConsentActions).some(named)) assertPluginConsentSettingsEntry(caller);
+  if (Object.values(pluginConsentActions).some(named)) pluginConsentSettingsDoor.entryOf(caller);
 }
 
 /** The Host's own provider of the person's agreements; it grants nothing to a plugin. */

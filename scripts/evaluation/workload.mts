@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { PAGES_SUBJECT_KIND, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
-import { servicesEvaluationContract } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { EVALUATION_RULES_REVISION } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
   STAND_IN_DUMMY_TOKEN,
   configureIsolatedModelProvider,
@@ -29,7 +29,7 @@ import {
 } from "./stand-in-server.mjs";
 import type { SuiteContextIds } from "./suite.mjs";
 
-const REV = servicesEvaluationContract.schemaVersion;
+const REV = EVALUATION_RULES_REVISION;
 
 export interface WorkloadModelConfig {
   readonly mode: "stand-in" | "live";

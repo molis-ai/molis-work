@@ -120,7 +120,7 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [off] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.ok(off);
-    await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", expected_revision: 0, state: "auto" });
+    await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "auto" });
     const [skill] = await offered();
     assert.ok(skill, "a content-only package's Skill is offered to the Assistant");
     assert.deepEqual(skill.ref, off.ref, "the same SkillSelection as the catalog's, no second reference");
@@ -208,9 +208,9 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [offer] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.ok(offer, "the content package's Skill is in the catalog");
-    const setState = (state: "auto" | "manual", expected_revision: number) => h.client.invoke(person, ref(skillCatalogActions.setState),
-      { install_id: offer.ref.install_id, skill_id: offer.ref.skill_id, scope: "project", expected_revision, state });
-    await setState("auto", 0);
+    const setState = (state: "auto" | "manual") => h.client.invoke(person, ref(skillCatalogActions.setState),
+      { install_id: offer.ref.install_id, skill_id: offer.ref.skill_id, scope: "project", state });
+    await setState("auto");
     const work = { work_id: "work-b1", session_id: null, project_ref: h.reference } as never;
     const readBody = async (named: readonly typeof offer.ref[], budgeted = true) => {
       const ports = await assistantRoundActions(h.host, work, () => new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, named).actions?.("prologue");
@@ -231,7 +231,7 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
     const cut = await budgeted.invoke({ capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID },
       { refs: [offer.ref] }) as { results: Array<{ ok: boolean; reason?: string }>; cut?: number };
     assert.deepEqual([cut.results[0]?.reason, cut.cut], ["over_limit", 1]);
-    await setState("manual", 1);
+    await setState("manual");
     assert.equal((await readBody([])).reason, "not_named", "a manual Skill nobody named is not readable");
     assert.equal((await readBody([offer.ref])).ok, true, "the person's named list makes it readable");
   } finally { await h.close(); }
@@ -388,7 +388,7 @@ test("M3: end-to-end Assistant round reads an auto Skill via compact handle and 
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [off] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.ok(off);
-    await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", expected_revision: 0, state: "auto" });
+    await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "auto" });
     const sent = await service.send({ text: "帮我整理会议纪要", request_id: "handle-e2e-1" }, { project_ref: h.reference });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "handle round");
     assert.equal(toolStep, 1, "model read the Skill via compact handle s1");

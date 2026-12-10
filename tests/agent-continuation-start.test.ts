@@ -33,10 +33,10 @@ test("S-continuation-start the runtime's start ask names the owner the session i
     request_key: "k1", wait_id: "w1", taskboard_id: "g1", node_id: "n1" }], "the owner comes from the session index");
   assert.equal(during, true, "while the Host starts it, the next round of that session binds to the continuation");
   assert.equal(starts.starting.has("k1"), false, "and once answered it is no longer marked");
-  // A starter's answer is recorded bounded.
+  // A starter's answer is recorded with its code cut to the runtime's 64 characters and its note whole (the runtime shortens notes itself).
   starts.serve(async () => ({ refused: { code: "x".repeat(100), note: "y".repeat(300) } }));
   const refused = await host.startContinuation!(asked()) as { refused: { code: string; note: string } };
-  assert.deepEqual([refused.refused.code.length, refused.refused.note.length], [64, 200]);
+  assert.deepEqual([refused.refused.code.length, refused.refused.note.length], [64, 300]);
   withdraw();
 });
 

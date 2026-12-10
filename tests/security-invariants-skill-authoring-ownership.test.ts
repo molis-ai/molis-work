@@ -149,7 +149,7 @@ test("UPP-31 R22 personal space refuses scope: project known answers/settings an
     );
     await assert.rejects(
       client.invoke(personalCaller, { ...skillCatalogActions.setState, provider_id: SKILLS_PROVIDER_ID },
-        { scope: "project", install_id: "install-own-home", skill_id: "weekly", state: "auto", expected_revision: 0 }),
+        { scope: "project", install_id: "install-own-home", skill_id: "weekly", state: "auto" }),
       { code: "skills.scope_mismatch" },
       "Host skills.settings.set@1 refuses scope: project in personal space",
     );
@@ -174,11 +174,11 @@ test("UPP-31 R22 personal space refuses scope: project known answers/settings an
     });
     const execPersonal: ActionExecutionContext = { ...personalCaller, beforeEffect: async () => {} };
     await assert.rejects(
-      catalog.setState(execPersonal, { scope: "project", install_id: sampleSkill.ref.install_id, skill_id: "weekly", state: "auto", expected_revision: 0 }),
+      catalog.setState(execPersonal, { scope: "project", install_id: sampleSkill.ref.install_id, skill_id: "weekly", state: "auto" }),
       { code: "skills.scope_mismatch" },
       "personal space refuses setting project-scoped skill state",
     );
-    const updated: SkillCatalogEntry = await catalog.setState(execPersonal, { scope: "home", install_id: sampleSkill.ref.install_id, skill_id: "weekly", state: "auto", expected_revision: 0 });
+    const updated: SkillCatalogEntry = await catalog.setState(execPersonal, { scope: "home", install_id: sampleSkill.ref.install_id, skill_id: "weekly", state: "auto" });
     assert.equal(updated.state, "auto");
     assert.equal(updated.enabled?.scope, "home");
     assert.deepEqual(definitions.skills.scopes(sampleSkill.ref.install_id), ["home"], "stored solely under global home layer, never split into personal");

@@ -328,11 +328,15 @@ export interface EvaluationRunListInput {
   readonly purpose?: EvaluationSamplePurpose;
   readonly execution_kind?: EvaluationExecutionKind;
   readonly verdict?: EvaluationVerdict;
-  readonly limit?: number;
+  /** Newest first; an absent or null cursor starts at the newest run. */
+  readonly cursor?: string | null;
+  readonly page_size?: number;
 }
 
 export interface EvaluationRunListOutput {
   readonly runs: readonly EvaluationRunView[];
+  /** Null on the last page. */
+  readonly next_cursor: string | null;
 }
 
 export interface EvaluationRunCompareInput {

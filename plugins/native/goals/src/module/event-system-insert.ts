@@ -11,6 +11,8 @@ import type { GoalEventFactsRepository } from "./event-facts-repository.js";
 /**
  * Writes one `kind: "system"` record on a goal: appends it to the `events` log first, then inserts the
  * `goal_work_events` row with the log's cursor. The caller owns the transaction and the idempotency receipt.
+ * The stored `title` is only the author's own heading (a note's body, an acknowledgement's sentence, decision 91); every other
+ * record is named from its operation when it is read, in the reader's language (`event-title.ts`, plugins-10).
  */
 export function insertGoalSystemEvent(
   context: GoalsCommandContext,
@@ -18,9 +20,9 @@ export function insertGoalSystemEvent(
   goal: GoalRecord,
   actorId: string,
   actorKind: "user" | "runtime" | null,
-  title: string,
   payload: GoalEventSystemPayload,
 ): GoalSystemWorkEventRecord {
+  const title = authoredSystemHeading(payload);
   const eventId = `gevt-${randomUUID()}`;
   const at = context.now().toISOString();
   const cursor = context.repository.appendEvent({
@@ -64,4 +66,11 @@ export function insertGoalSystemEvent(
     type: null,
     payload,
   };
+}
+
+/** The heading a system record keeps as written: the person's or session's own words, never Goals' sentence about the operation. */
+function authoredSystemHeading(payload: GoalEventSystemPayload): string {
+  if (payload.operation === "observation_note") return payload.body;
+  if (payload.operation === "input_acknowledged") return payload.note;
+  return "";
 }

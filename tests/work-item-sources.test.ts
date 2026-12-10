@@ -49,6 +49,9 @@ test("MLC-09 the service's check is the SDK's: the same parts pass and fail", ()
   assert.equal(isItemPartAction(create, "create", "memo"), false);
   assert.equal(isItemPartAction(next, "related", "note"), false);
   assert.equal(isItemPartAction({ ...next, action: { ...next.action, output_schema: { type: "object" } } }, "next", "note"), false);
+  // Read for meaning, not bytes: the same schema with its keys in another order and a description added is still the part.
+  const reworded = { required: ["name", "request_id"], properties: { request_id: { minLength: 1, type: "string" }, name: { type: "string", minLength: 1, description: "名称" } }, type: "object" };
+  assert.equal(isItemPartAction({ ...create, action: { ...create.action, input_schema: reworded } }, "create", "note"), true);
 });
 
 test("MLC-09 Goals is one source among others: its Manifest declares create and next for goal through the same rule", () => {

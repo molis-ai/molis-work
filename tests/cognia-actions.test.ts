@@ -219,7 +219,12 @@ test("domain deleted during generation cannot reappear as a dangling draft class
 
 test("query filters evidence by domain; failure and cancellation never persist a draft, while an answer citing nothing valid is kept (BP cognia AI draft kept)", async t => {
   let output = "# Good\nEvidence [S1]", calls = 0;
-  const f = fixture(t, async prompt => { calls++; assert.doesNotMatch(prompt, /OTHER_DOMAIN/); return output; });
+  // The model first picks the question's materials from the domain's catalog (cognia.pick), then answers: "calls" counts answers.
+  const f = fixture(t, async prompt => {
+    assert.doesNotMatch(prompt, /OTHER_DOMAIN/);
+    if (/BEGIN_CATALOG_/.test(prompt)) return /火星/.test(prompt) ? '{"labels": []}' : '{"labels": ["M1"]}';
+    calls++; return output;
+  });
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "selected" });
   await f.bound.invoke(actions.createMaterial, { title: "知识导入", body: "保留原文和来源", domain_id: domain.id });
   await f.bound.invoke(actions.createMaterial, { title: "知识导入", body: "OTHER_DOMAIN" });

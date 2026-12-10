@@ -44,20 +44,23 @@ export class CharacterScan {
   readonly rules: CharacterImportRule[] = [];
   readonly skills: CharacterImportSkill[] = [];
   readonly warnings: string[] = [];
+  incomplete = false;
+  /** Structured boundary result for one-shot directory imports; never inferred from warning text. */
+  outsideSelectedRoots = false;
   private readonly allowed = new Set<string>();
   private readonly skillPaths = new Set<string>();
   private totalBytes = 0;
   private fileCount = 0;
 
-  constructor(private readonly runtime: CharacterImportRuntimeId) {}
+  constructor(private readonly runtime: CharacterImportRuntimeId, private readonly options: { followSkillRootLinks?: boolean } = {}) {}
 
-  readonly warn = (message: string) => { if (!this.warnings.includes(message)) this.warnings.push(message); };
+  readonly warn = (message: string) => { this.incomplete = true; if (!this.warnings.includes(message)) this.warnings.push(message); };
 
   allow(path: string) { if (directory(path)) this.allowed.add(realpathSync(path)); }
 
   private safeReal(path: string) {
     const target = realpathSync(path);
-    if (![...this.allowed].some(root => inside(root, target))) throw new Error("符号链接越出已选来源目录");
+    if (![...this.allowed].some(root => inside(root, target))) { this.outsideSelectedRoots = true; throw new Error("符号链接越出已选来源目录"); }
     return target;
   }
 
@@ -128,7 +131,8 @@ export class CharacterScan {
       seen.add(actual);
       for (const name of this.entries(dir)) {
         const child = join(dir, name);
-        if (sensitive(name)) { this.warn(`${child}：排除凭据、历史、依赖或生成产物`); continue; }
+        // Packaging exclusions are intentional; unreadable or escaping resources below still make the scan incomplete.
+        if (sensitive(name)) continue;
         let actualFile: string;
         try { actualFile = this.safeReal(child); } catch (error) { this.warn(`${child}：${(error as Error).message}`); continue; }
         if (!inside(target, actualFile)) { this.warn(`${child}：技能附件符号链接越界，未导入`); continue; }
@@ -160,7 +164,7 @@ export class CharacterScan {
     try {
       // A symlink installed directly in a known Skills tree explicitly identifies one package.
       // Admit that package root only; links from its resources still cannot escape it.
-      if (lstatSync(path).isSymbolicLink()) {
+      if (lstatSync(path).isSymbolicLink() && this.options.followSkillRootLinks !== false) {
         const linked = realpathSync(path), body = join(linked, "SKILL.md");
         if (!linked.split(sep).some(sensitive) && existsSync(body) && lstatSync(body).isFile()) this.allowed.add(linked);
       }
@@ -170,7 +174,7 @@ export class CharacterScan {
     seen.add(target);
     if (existsSync(join(path, "SKILL.md"))) { this.addSkill(path); return; }
     for (const name of this.entries(path)) {
-      if (sensitive(name)) { this.warn(`${join(path, name)}：排除凭据、历史、依赖或生成目录`); continue; }
+      if (sensitive(name)) continue;
       const child = join(path, name); if (directory(child)) this.scanSkills(child, depth + 1, seen);
     }
   }

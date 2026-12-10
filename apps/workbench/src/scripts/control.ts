@@ -28,7 +28,7 @@ export const ONBOARDING_DISMISS_CLIENT_SCRIPT = `
       dismissButtons.forEach((button) => { button.disabled = true; });
       setGlobalError("");
       try {
-        await molisWorkRequest("/api/onboarding/dismiss", {body:{kind,user_confirmed:true},fallback:globalThis.t.text("workbench.control.could-not-save-onboarding-progress")});
+        await molisWorkRequest("/api/onboarding/dismiss", {body:{kind},fallback:globalThis.t.text("workbench.control.could-not-save-onboarding-progress")});
         location.assign("/");
       } catch (error) {
         setGlobalError(error);

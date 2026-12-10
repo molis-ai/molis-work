@@ -350,7 +350,7 @@ export class AssistantWorkReads {
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
     const since = new Date(this.now().getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const recent = this.store.roundsSince(this.actorId, since).filter(({ round }) => round.executor !== "plugin").slice(0, Math.max(1, Math.min(limit, 50)));
+    const recent = this.store.roundsSince(this.actorId, since).filter(({ round }) => round.executor !== "plugin").slice(0, limit);
     const works = new Map<string, StoredWork | null>();
     const workOf = (workId: string) => {
       if (!works.has(workId)) works.set(workId, whenThere(() => this.store.get(this.actorId, workId)));

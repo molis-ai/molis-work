@@ -439,7 +439,7 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
   try{
     const first=await fetch(origin+'/?desktop=1',{redirect:'manual'});
     assert.notEqual(first.headers.get('location'),'/welcome?desktop=1');
-    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.equal(welcome.status,404,'retired /welcome redirect returns 404');
+    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.doesNotMatch(await welcome.text(),/欢迎使用 molis-work/,'the retired /welcome is no page of its own: like any other path, it shows the login entry');
     const html=await(await fetch(origin+'/')).text();assert.match(html,/data-account-entry/);assert.match(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);assert.doesNotMatch(html,/欢迎使用 molis-work/);
     const bad=await fetch(origin+'/api/personal/local',{method:'POST',headers:{Origin:'https://attacker.example'},body:'{}'});
     assert.equal(bad.status,403);
@@ -614,7 +614,6 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
       nativeRuntimeSessionId: null,
       hostWorkContextId: 'notify-session',
       panelId: null,
-      projectSuggestionClues: [],
     }, undefined, origin);
     const created = await mcpServer.callTool('molis_work_v1_context_create_and_bind', {
       display_name: 'MCP转发触发同步项目',

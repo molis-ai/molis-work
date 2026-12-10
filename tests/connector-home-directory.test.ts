@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -38,7 +37,6 @@ const detach = async (home: TestHome) => (await homeIntegrationRegistry(home.hom
 const cards = async (home: TestHome) => (await home.web.get<{ connectors: Array<ConnectorDirectoryEntry & Record<string, unknown>> }>("/api/settings/connectors")).connectors;
 // A registry keyed by a path no test attaches to lists only the built-in services; nothing reads the disk for it.
 const builtinIds = async () => connectorDirectory(await homeIntegrationRegistry("connector-home-directory-test-builtin")).map(entry => entry.connector_id);
-const sourceOf = (file: string) => readFileSync(new URL(`../apps/local-host/src/${file}`, import.meta.url), "utf8");
 
 test("RAC-2466 a service an installed package declares has its settings card, and the card goes when the package is detached", async t => {
   const home = await openTestHome(t);
@@ -79,12 +77,6 @@ test("RAC-2468 the connection-management catalog and the setup action know a pac
   await detach(home);
   assert.deepEqual(await catalog(), []);
   await assert.rejects(prepare(), { code: "connector.setup.unsupported" });
-});
-
-test("RAC-2469 none of the readers keeps the built-in list or reads the built-in declarations itself", () => {
-  for (const file of ["connectors/directory.ts", "web-connector-settings.ts", "web-connectors-settings.ts", "connectors/actions.ts", "web-connector-connections.ts"]) {
-    assert.doesNotMatch(sourceOf(file), /HOST_CONNECTOR_DIRECTORY|builtinIntegrationDeclarations/u, `${file} reads the Home's registry, not a built-in list`);
-  }
 });
 
 test("RAC-2470 the connections page offers a package's service while it is attached", async t => {

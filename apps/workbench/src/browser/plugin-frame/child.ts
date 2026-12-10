@@ -232,6 +232,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), { body: { reference, input }, scope }),
     actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, scope }),
     surfaceFor: (kind: string) => config.subjectSurfaces[kind] ?? null,
+    subjectKinds: () => Object.keys(config.subjectSurfaces),
     pluginTitle: (surface: string) => config.pluginTitles?.[surface],
     pluginId: config.pluginId, pluginRoute: (path: string) => route(pluginRouteBase(config.pluginId) + path),
     projectId: () => config.projectId, projectTitle: () => config.projectTitle, route, headers: call.headers,
@@ -295,6 +296,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     }
     else if (message.type === "select") { itemTab = message.itemTab; void select(message.detail); }
     else if (message.type === "open-record") records.receive(message);
+    else if (message.type === "open-record-cancel") records.cancel(message);
     else if (message.type === "locate-text") records.locate(message);
     else if (message.type === "collapse") collapsePage(root);
     else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));

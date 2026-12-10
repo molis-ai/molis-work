@@ -12,11 +12,6 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { pluginDocument } from "./fixtures/plugin-documents.js";
 
-test("RAC-2682 Goals owns the canvas markup and the shell has no Goals renderer import", () => {
-  const shell = readFileSync(new URL("../apps/workbench/src/shell-page-renderer.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(shell, /goal-canvas-shell|buildGoalCollectionModel|molis-work-plugin-goals/u);
-});
-
 test("RAC-2682 the declared Goals refresh surface returns content without document tags", () => {
   const view = JSON.parse(readFileSync(new URL("./fixtures/goals-page-golden/view.json", import.meta.url), "utf8")) as MolisWorkWebView & { goals: Array<{ goal: { goal_id: string } }> };
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);

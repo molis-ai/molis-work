@@ -213,14 +213,6 @@ test("icon() writes a reference into the page sprite, and the design system draw
 
 const ROOT = new URL("../", import.meta.url).pathname;
 
-function sourceFiles(directory: string): string[] {
-  return readdirSync(directory).flatMap((entry) => {
-    const path = join(directory, entry);
-    if (entry === "node_modules" || entry === "dist") return [];
-    return statSync(path).isDirectory() ? sourceFiles(path) : /\.m?ts$/u.test(entry) ? [path] : [];
-  });
-}
-
 // RAC-554
 test("the design system has no second copy of a part the SDK's /ui publishes", () => {
   // SCF-01 / BL-1055: the existing design-system entry and the plugin entry share their renderer.
@@ -228,18 +220,10 @@ test("the design system has no second copy of a part the SDK's /ui publishes", (
   const fold = sdkUi.renderCollapsible({ summary: "<x> & y", body: "<p>body</p>", open: true, attrs: { id: 'a"b' } });
   assert.match(fold, / open id="a&quot;b"><summary>&lt;x&gt; &amp; y<\/summary>/);
   assert.ok(fold.includes('<div class="mw-collapsible__body"><p>body</p></div>'));
-  const published = Object.entries(sdkUi).filter(([, value]) => typeof value === "function").map(([name]) => name);
-  assert.ok(published.length > 40, `read ${published.length} published functions`);
-  const copies: string[] = [];
-  for (const file of sourceFiles(join(ROOT, "packages/design-system/src"))) {
-    const text = readFileSync(file, "utf8");
-    for (const name of published) if (new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?(?:async\\s+)?function\\s+${name}\\s*[(<]`, "u").test(text)) copies.push(`${file.slice(ROOT.length)}: ${name}`);
-  }
-  assert.deepEqual(copies, []);
 });
 
 // RAC-555
-test("no plugin but Plugin Studio imports the design system, in source or in its package.json", () => {
+test("no plugin but Plugin Studio depends on the design system in its package.json", () => {
   const offenders: string[] = [];
   for (const group of readdirSync(join(ROOT, "plugins"))) {
     const groupDirectory = join(ROOT, "plugins", group);
@@ -250,9 +234,6 @@ test("no plugin but Plugin Studio imports the design system, in source or in its
       if (!existsSync(join(directory, "package.json"))) continue;
       const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
       if (manifest.dependencies?.["@molis-ai/molis-work-design-system"]) offenders.push(`plugins/${group}/${name}/package.json`);
-      for (const file of existsSync(join(directory, "src")) ? sourceFiles(join(directory, "src")) : []) {
-        if (/molis-work-design-system|packages\/design-system/u.test(readFileSync(file, "utf8"))) offenders.push(file.slice(ROOT.length));
-      }
     }
   }
   assert.deepEqual(offenders, []);

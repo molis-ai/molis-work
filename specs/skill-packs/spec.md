@@ -168,7 +168,7 @@ argument_hint: "<周期，可选>"
   - **代价**：打开草稿时看不到别的技能（顶上留「← 技能」）。
   - **组件板新增**（补标本、D 轨合审后再写产品代码）：采用条、回放结果表、「告诉助理怎么改」、占位符列表。C 的对话草稿卡不做。
 - **2026-11-16 用户定（第 42 批的存储）**：同意 `agent-definitions` 2 → 3 只新建 `skill_drafts`、`skill_cases`、`skill_trials`、`skill_lineage` 四张空表，登记进[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)「当前保留机制」，不动已有数据。否掉的：不存（草稿与回放就做不成）。
-- **2026-11-08 用户定（导入的「给谁用」与项目目录来源）**：① 外部 Skill 没写 `applies_to` 的，导入时由本人选「给谁用」：预览给整次导入一个选择、可逐项改，按来源预选（编程工具的技能目录，即现在 `CHARACTER_IMPORT_RUNTIMES` 的五种，预选 `coding`；别的来源预选 `both`）；只有本人确认里带上的取值才算，预选本身不算；SKILL.md 自己写了 `applies_to` 的照它的，不能改。只缺 `applies_to` 不再让 Skill 不能导入；缺 `description`、多行值等别的原因照旧。宿主仍不替谁编取值：进签名包的，要么是作者写的，要么是本人确认的。C-2 合同原版本改（阶段一）。② 从项目目录导入不在本批：`project_directory` 来源照旧以 `skills.import_source_unavailable` 拒绝；它要先定自己的读取授权（已有的目录授权属于某个插件安装，借来用会改变它的含义），一个办法是系统的目录选择器当一次性授权，记为 [BL-skill-import-project-directory](../backlog/BL-skill-import-project-directory.md)，留给后面的批次。
+- **2026-11-08 用户定（导入的「给谁用」与项目目录来源）**：① 外部 Skill 没写 `applies_to` 的，导入时由本人选「给谁用」：预览给整次导入一个选择、可逐项改，按来源预选（编程工具的技能目录，即现在 `CHARACTER_IMPORT_RUNTIMES` 的五种，预选 `coding`；别的来源预选 `both`）；只有本人确认里带上的取值才算，预选本身不算；SKILL.md 自己写了 `applies_to` 的照它的，不能改。只缺 `applies_to` 不再让 Skill 不能导入；缺 `description`、多行值等别的原因照旧。宿主仍不替谁编取值：进签名包的，要么是作者写的，要么是本人确认的。C-2 合同原版本改（阶段一）。② 从项目目录导入不在本批：`project_directory` 来源照旧以 `skills.import_source_unavailable` 拒绝；它要先定自己的读取授权（已有的目录授权属于某个插件安装，借来用会改变它的含义），一个办法是系统的目录选择器当一次性授权，记为 [BL-skill-import-project-directory](../bl-product-followups/spec.md)，留给后面的批次。
 
 ## 10. 开工前检查（第 08 批主会话，2026-11-06）
 
@@ -244,7 +244,7 @@ argument_hint: "<周期，可选>"
 - 「给谁用」（§9 2026-11-08 用户定 ①）：预览的 `applies_to` 是整次导入按来源的预选（本机 Agent 的技能目录都是编程工具，预选 `coding`）；能导入的候选项给 `applies_to` 和 `applies_to_from`（`file`：SKILL.md 自己写的；`suggested`：预选）。确认的 `applies_to` 是本人的选择，每个选中的 `suggested` 技能正好一项、`file` 技能不许有：缺、多、重复、给没选中的，都以 `skills.import_applies_to_invalid` 拒绝，什么都不写。界面「整次一个选择、可逐项改」，提交时展开成逐项，合同只有一种形状。SDK 的 `skillFromFolder`／`skillDeclarationFromFrontmatter` 收 `applies_to` 选项，只在 SKILL.md 没写时用；CLI `pack-content` 不传它，作者照旧要写。
 - 包的 `plugin_id` 由来源种类与来源根目录算出（`io.molis.work.imported-skills.<runtime>-<12 位摘要>`），再导入就是升级：按 Home 留存、验签通过的同来源发行包最高版本加一个主版本，跨项目与卸载重导不复用旧号；各 Skill 对比同来源留存的最高 Skill 版本，正文、附带文件或「给谁用」变了加一，没变的不动。
 - 一个包至多 128 个 Skill：确认的输入至多 128 项；打包函数对更多的明确拒绝（`plugin.declaration_invalid`，「请分成几个包，或少选几个」），不悄悄丢。
-- `project_directory` 来源不在本批（§9 2026-11-08 用户定 ②）：照旧以 `skills.import_source_unavailable` 拒绝，测试断言这一拒绝；后续见 [BL-skill-import-project-directory](../backlog/BL-skill-import-project-directory.md)。
+- `project_directory` 来源由后续 [BL 产品收尾](../bl-product-followups/spec.md) 接入：系统目录选择器给当前人、当前项目发放单次只读授权，预览读取并消耗，确认安装使用预览快照；不借用插件目录权限。超时、重用、越界和来源替换拒绝。
 
 **08-10 的做法（子分支 `batch/08-content-pack`，2026-11-08）：**
 

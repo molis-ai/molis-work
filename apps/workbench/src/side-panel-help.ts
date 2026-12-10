@@ -3,8 +3,8 @@ import type { SidePanelPrimitives } from "./side-panel.js";
 
 /**
  * Right-side reading view for Scheme A on-demand help ("在右栏继续看", Batch 03 / Batch 40 VUX-55).
- * Hidden until requested via `molis:side-open { tab: "help", target }`. Accepts only bounded plain-text
- * structured sections (zero raw HTML from iframes) and renders exclusively via DOM `textContent`.
+ * Hidden until requested via `molis:side-open { tab: "help", target }`. Accepts only plain-text structured
+ * sections (zero raw HTML from iframes), shown whole, and renders exclusively via DOM `textContent`.
  */
 export function renderSideHelp(primitives: SidePanelPrimitives): string {
   const { icon } = primitives;
@@ -30,7 +30,7 @@ export const SIDE_HELP_SCRIPT = String.raw`(() => {
   let openedSideForHelp = false;
   let previousTab = null;
 
-  const str = (v, max) => typeof v === "string" ? v.slice(0, max) : "";
+  const str = (v) => typeof v === "string" ? v : "";
   const mk = (tag, cls, text) => {
     const el = document.createElement(tag);
     if (cls) el.className = cls;
@@ -41,26 +41,26 @@ export const SIDE_HELP_SCRIPT = String.raw`(() => {
   function paint(target) {
     if (!target || typeof target !== "object") return;
     const baseTitle = globalThis.t?.text("workbench.side-panel-tab.help") || "Help";
-    const topicTitle = str(target.title, 160);
+    const topicTitle = str(target.title);
     if (titleEl) titleEl.textContent = topicTitle ? baseTitle + " · " + topicTitle : baseTitle;
-    const ctx = str(target.context, 240);
+    const ctx = str(target.context);
     if (ctxEl) { ctxEl.textContent = ctx; ctxEl.hidden = !ctx; }
     if (!bodyEl) return;
     bodyEl.replaceChildren();
     const wrap = mk("div", "mw-help-content");
     wrap.dataset.slot = "help-content";
-    const sections = Array.isArray(target.sections) ? target.sections.slice(0, 12) : [];
-    const focusId = str(target.focusId, 64);
+    const sections = Array.isArray(target.sections) ? target.sections : [];
+    const focusId = str(target.focusId);
     for (const raw of sections) {
       if (!raw || typeof raw !== "object") continue;
-      const id = str(raw.id, 64);
+      const id = str(raw.id);
       const sec = mk("section", "mw-help-section" + (focusId && id === focusId ? " is-highlighted" : ""));
       if (id) sec.dataset.helpSection = id;
-      sec.append(mk("h4", "mw-help-section__heading", str(raw.heading, 160)));
+      sec.append(mk("h4", "mw-help-section__heading", str(raw.heading)));
       const fill = (parent) => {
-        const body = str(raw.body, 2000);
+        const body = str(raw.body);
         if (body) parent.append(mk("p", "mw-help-section__body", body));
-        const items = Array.isArray(raw.items) ? raw.items.slice(0, 12).map((item) => str(item, 600)).filter(Boolean) : [];
+        const items = Array.isArray(raw.items) ? raw.items.map((item) => str(item)).filter(Boolean) : [];
         if (items.length) {
           const ul = mk("ul", "mw-help-section__list");
           for (const item of items) ul.append(mk("li", "", item));
@@ -69,7 +69,7 @@ export const SIDE_HELP_SCRIPT = String.raw`(() => {
       };
       if (raw.collapsible === true) {
         const det = mk("details", "mw-collapsible"); det.dataset.slot = "collapsible";
-        det.append(mk("summary", "", str(raw.summary, 160) || str(raw.heading, 160)));
+        det.append(mk("summary", "", str(raw.summary) || str(raw.heading)));
         const box = mk("div", "mw-collapsible__body");
         fill(box);
         det.append(box);

@@ -1,6 +1,6 @@
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, instructed, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { TODO_ORGANIZE_MATERIAL_CHARS, type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
+import { type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
 import { resolveTodoDate, todoDateExpression, wallClock, type TodoDateExpression } from "./date-reading.js";
 
@@ -25,7 +25,7 @@ export interface TodoOrganizeParse {
   readonly reference_only: { summary: string; material: number }[];
 }
 
-/** One model call reads at most this many characters of material; longer sets are read in parts (one material longer than this has a part of its own). */
+/** One model call reads at most this many characters of material; longer sets are read in parts, and a longer material in pieces. */
 const TODO_ORGANIZE_PART_CHARS = 40_000;
 
 /** Todo chooses the material budget for its own organizing batches. */
@@ -82,37 +82,52 @@ export function phraseWrittenAt(material: Pick<TodoOrganizeMaterial, "text" | "r
   return top ? stamp(top) : null;
 }
 
-/** What organizing reads of a material: its first TODO_ORGANIZE_MATERIAL_CHARS characters, cut between whole characters (a 🟢 is one character but two UTF-16 units). */
-export function materialReadText(text: string): string {
-  if (text.length <= TODO_ORGANIZE_MATERIAL_CHARS) return text;
-  let end = 0, count = 0;
-  for (const character of text) {
-    if (count === TODO_ORGANIZE_MATERIAL_CHARS) return text.slice(0, end);
-    end += character.length;
-    count += 1;
-  }
-  return text;
+/** One model call's share of a material: the whole material, or one piece of a long one. */
+export interface TodoOrganizePiece {
+  /** The material's index in the batch. */
+  readonly index: number;
+  readonly text: string;
+  /** Which piece of how many, when the material was too long for one call; absent when it goes whole. */
+  readonly piece?: { readonly at: number; readonly of: number };
 }
 
-/** How many characters organizing reads of a material, counted as `materialReadText` cuts it: whole characters, at most TODO_ORGANIZE_MATERIAL_CHARS (a 🟢 is one character but two UTF-16 units). */
-function materialReadChars(text: string): number {
-  let count = 0;
-  for (const _ of text) {
-    if (count === TODO_ORGANIZE_MATERIAL_CHARS) break;
-    count += 1;
+/**
+ * A long material in pieces of at most `size` whole characters (a 🟢 is one character but two UTF-16 units), breaking after the last line
+ * break in a piece's second half when there is one. Nothing is left out: the pieces joined are the material.
+ */
+function splitMaterial(text: string, size: number): string[] {
+  const characters = [...text];
+  const pieces: string[] = [];
+  for (let start = 0; start < characters.length;) {
+    let end = Math.min(start + size, characters.length);
+    if (end < characters.length) {
+      const breakAt = characters.lastIndexOf("\n", end - 1);
+      if (breakAt >= start + size / 2) end = breakAt + 1;
+    }
+    pieces.push(characters.slice(start, end).join(""));
+    start = end;
   }
-  return count;
+  return pieces;
 }
 
-/** Group materials so each model call stays within the part size, each counted as organizing reads it (`materialReadChars`); a long material gets a part of its own. */
-export function organizeParts(materials: readonly TodoOrganizeMaterial[]): number[][] {
-  const parts: number[][] = [];
-  let current: number[] = [], size = 0;
+/**
+ * Group materials so each model call carries at most TODO_ORGANIZE_PART_CHARS characters; a material longer than that is read in
+ * pieces, one call each, so every character is read. A failed or blank material is left out.
+ */
+export function organizeParts(materials: readonly TodoOrganizeMaterial[]): TodoOrganizePiece[][] {
+  const parts: TodoOrganizePiece[][] = [];
+  let current: TodoOrganizePiece[] = [], size = 0;
   materials.forEach((material, index) => {
     if (material.read === "failed" || !material.text.trim()) return;
-    const length = materialReadChars(material.text);
+    const length = [...material.text].length;
+    if (length > TODO_ORGANIZE_PART_CHARS) {
+      if (current.length) { parts.push(current); current = []; size = 0; }
+      const pieces = splitMaterial(material.text, TODO_ORGANIZE_PART_CHARS);
+      pieces.forEach((text, at) => parts.push([{ index, text, piece: { at: at + 1, of: pieces.length } }]));
+      return;
+    }
     if (current.length && size + length > TODO_ORGANIZE_PART_CHARS) { parts.push(current); current = []; size = 0; }
-    current.push(index);
+    current.push({ index, text: material.text });
     size += length;
   });
   if (current.length) parts.push(current);
@@ -120,14 +135,14 @@ export function organizeParts(materials: readonly TodoOrganizeMaterial[]): numbe
 }
 
 export function organizePrompt(instruction: InstructionPrompt, input: {
-  materials: readonly TodoOrganizeMaterial[]; indexes: readonly number[]; existing: readonly TodoItem[]; today: string; request?: string; me?: readonly string[];
+  materials: readonly TodoOrganizeMaterial[]; pieces: readonly TodoOrganizePiece[]; existing: readonly TodoItem[]; today: string; request?: string; me?: readonly string[];
 }): InstructedPrompt {
   const data = {
     today: input.today,
     me: ["你", ...(input.me ?? [])],
-    materials: input.indexes.map(index => {
+    materials: input.pieces.map(({ index, text, piece }) => {
       const material = input.materials[index]!;
-      return { material: index + 1, title: material.title, received_at: material.received_at ?? null, text: materialReadText(material.text) };
+      return { material: index + 1, title: material.title, received_at: material.received_at ?? null, ...(piece ? { piece: `${piece.at}/${piece.of}` } : {}), text };
     }),
     existing: input.existing.map(item => ({ id: item.id, title: item.title, status: item.status, due_date: item.due_date, planned_date: item.planned_date,
       waiting: item.waiting, edited_by_you: item.edited_fields })),

@@ -16,6 +16,8 @@ export interface ReviewPresentation {
   readonly concurrent?: ReviewWords;
 }
 export interface ToolReviewField {
+  /** What the field is, for code that reads it (the grant target, the page's grouping); the label is only for reading. */
+  readonly key: string;
   readonly label: string;
   readonly value: string;
   readonly presentation?: ReviewFieldPresentation;
@@ -41,10 +43,10 @@ export function reviewText(key: string, args?: TextArgs): OwnedTextRef {
 }
 
 export function reviewField(label: string, value: string, key: string, options: Omit<ReviewFieldPresentation, "label"> = {}): ToolReviewField {
-  return { label, value, presentation: { label: [reviewText("field." + key)], ...options } };
+  return { key, label, value, presentation: { label: [reviewText("field." + key)], ...options } };
 }
 
 export function presentToolReview(operation: Omit<AgentToolOperationReviewDocument, "fields">, fields: readonly ToolReviewField[], summary?: ReviewWords): AgentToolOperationReviewDocument {
-  return presentReview({ ...operation, fields: fields.map(({ label, value }) => ({ label, value })) },
+  return presentReview({ ...operation, fields: fields.map(({ key, label, value }) => ({ key, label, value })) },
     { summary, fields: fields.map(field => field.presentation ?? {}) });
 }

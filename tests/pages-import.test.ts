@@ -136,9 +136,9 @@ test("Pages 整批创建失败会回滚，失败请求可用相同标识重试",
       const existing = store.create({ title: "原有文档", body: bodyOf("不应改动") });
       const batch = {
         request_id: randomUUID(), request_hash: "a".repeat(64),
-        documents: [{ title: "第一篇", body: bodyOf("第一篇") }, { title: "长".repeat(81), body: bodyOf("第二篇") }],
+        documents: [{ title: "第一篇", body: bodyOf("第一篇") }, { title: "第二篇", goal_id: "g".repeat(81), body: bodyOf("第二篇") }],
       };
-      assert.throws(() => store.importDocuments(batch), /标题须为/u);
+      assert.throws(() => store.importDocuments(batch), /Goal 标识过长/u);
       assert.deepEqual(store.list(), [existing]);
       const retried = store.importDocuments({ ...batch, documents: [{ title: "第一篇", body: bodyOf("第一篇") }] });
       assert.equal(retried.length, 1);

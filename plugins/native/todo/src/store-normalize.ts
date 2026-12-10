@@ -15,14 +15,12 @@ type NormalizedFields = Partial<TodoItem>;
 export function normalizeFields(patch: TodoFields, current: TodoItem | null, access: TodoAccess): NormalizedFields {
   const out: { -readonly [K in keyof NormalizedFields]: NormalizedFields[K] } = {};
   if (patch.title !== undefined) {
-    const title = String(patch.title).replace(/\s+/gu, " ").trim();
+    const title = String(patch.title).trim();
     if (!title) throw invalid("请写下要做什么");
     out.title = title;
   }
   if (patch.notes !== undefined) {
-    const notes = String(patch.notes);
-    if (exceedsCharacters(notes, 10_000)) throw invalid("说明最多 10000 字");
-    out.notes = notes;
+    out.notes = String(patch.notes);
   }
   for (const field of ["due_date", "planned_date"] as const) {
     const value = patch[field];
@@ -65,9 +63,8 @@ export function normalizeSources(input: TodoCreateInput["sources"], access: Todo
   return input.map(source => {
     if (!SOURCE_KINDS.includes(source.kind)) throw invalid("来源种类无效");
     const title = String(source.title ?? "").trim();
-    if (!title || exceedsCharacters(title, 200)) throw invalid("来源要有 1 到 200 字的名称");
+    if (!title) throw invalid("来源要有名称");
     const excerpt = String(source.excerpt ?? ""), reason = String(source.reason ?? "");
-    if (exceedsCharacters(excerpt, 2000) || exceedsCharacters(reason, 500)) throw invalid("依据最多 2000 字，形成原因最多 500 字");
     const subject = source.subject ? { kind: String(source.subject.kind), id: String(source.subject.id) } : null;
     if (subject && (!text(subject.kind, 80) || !text(subject.id, 200))) throw invalid("来源对象无效");
     return { source_id: crypto.randomUUID(), kind: source.kind, title, excerpt, reason, subject, open: normalizeOpen(source.open), added_at: at };

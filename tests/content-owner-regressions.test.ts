@@ -160,26 +160,27 @@ test("W2-18-PAGES-EXPORT-01: the public content consumer receives every cell par
   assert.match(result.body, /First cell paragraph<br>Second cell paragraph/);
 });
 
-test("W2-18-PAGES-SOURCES-01: prepared clipped snapshots generate once, disclose their boundary and link real Pages", async t => {
+test("W2-18-PAGES-SOURCES-01: selected Pages documents are handed over whole, generate once and link real Pages", async t => {
   let prompt = "", calls = 0;
   const f = await owners(t, async (input, control) => { await control.beforeDispatch?.(); prompt = JSON.stringify(input); calls++; return "# Combined\nOnly adopted evidence."; });
-  const a = f.pages.create({ title: "A".repeat(80), body: paragraph("Prefix A " + "a".repeat(1700) + " OMITTED_A") });
-  const b = f.pages.create({ title: "B".repeat(80), body: paragraph("Prefix B " + "b".repeat(1700) + " OMITTED_B") });
+  const a = f.pages.create({ title: "A".repeat(300), body: paragraph("Prefix A " + "a".repeat(1700) + " END_A") });
+  const b = f.pages.create({ title: "B".repeat(300), body: paragraph("Prefix B " + "b".repeat(1700) + " END_B") });
   const snapshots = [a, b];
   const prepared = await f.bound.invoke(pagesActions.fragmentOffers, { request_id: "confirmed-sources", fragment: {
     object: { kind: "pages_document", id: a.id, version: a.version, title: a.title }, granularity: "objects",
     targets: snapshots.map((record, index) => ({ kind: "object" as const, role: "object" as const, ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title },
-      text: (index ? "Prefix B " + "b".repeat(1700) : "Prefix A " + "a".repeat(1700)).slice(0, 1500), truncated: true })),
+      text: record.title + "\n" + (index ? "Prefix B " + "b".repeat(1700) + " END_B" : "Prefix A " + "a".repeat(1700) + " END_A") })),
   } });
   const offer = prepared.offers.find(item => item.offer_id === "synthesize")!;
   assert.ok(offer);
   await f.service.invoke(f.caller, offer.action, offer.input);
   await f.service.invoke(f.caller, offer.action, offer.input);
   assert.equal(calls, 1);
-  assert.match(JSON.parse(prompt).data, /"truncated":true/); assert.doesNotMatch(prompt, /OMITTED_A|OMITTED_B/);
+  assert.match(prompt, /END_A/); assert.match(prompt, /END_B/); assert.doesNotMatch(JSON.parse(prompt).data, /"truncated"/);
   const generated = f.pages.list().find(record => record.id !== a.id && record.id !== b.id)!;
   const text = (await f.bound.invoke(pagesContentActions.read, { item_id: generated.id })).body;
-  assert.match(text, /已截断的节选，并非完整原文/);
+  assert.doesNotMatch(text, /已截断的节选/);
+  assert.ok(text.includes("a".repeat(1700) + " END_A") && text.includes("b".repeat(1700) + " END_B"), "the document keeps both sources whole");
   for (const source of snapshots) assert.ok(text.includes(`openPlugin=pages&openItem=${source.id}`));
   assert.doesNotMatch(text, /openPlugin=inbox&openItem=pages/);
   assert.deepEqual(f.pages.get(a.id), a); assert.deepEqual(f.pages.get(b.id), b);

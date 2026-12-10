@@ -1,4 +1,3 @@
-import { wholeEnds } from "../whole-characters.js";
 import { docText } from "./dom.js";
 import { fillGoalSelect } from "./menus.js";
 import { showNote } from "./notes.js";
@@ -79,11 +78,8 @@ function objectsFocus(page: PagesPage): SurfaceDetail | null {
   return { context_id: "pages-objects:" + picked.map((record) => record.id + "@" + record.version).sort().join(","),
     plugin_id: page.host.pluginId, activity: "selecting", granularity: "objects", ...(rect ? { screen: { rect, placement: "below" } } : {}),
     object: { kind: "pages_document", id: picked[0]!.id, version: picked[0]!.version, title: picked[0]!.title },
-    targets: picked.slice(0, 8).map((record) => {
-      const text = record.title + "\n" + docText(record.body);
-      return { kind: "object", role: "object", text: wholeEnds(text.slice(0, 1500)), ...(text.length > 1500 ? { truncated: true } : {}),
-        ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title } };
-    }) };
+    targets: picked.map((record) => ({ kind: "object", role: "object", text: record.title + "\n" + docText(record.body),
+      ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title } })) };
 }
 
 export function paintPicked(page: PagesPage) {

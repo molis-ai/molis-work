@@ -24,7 +24,6 @@ export const pagesOnboardingDocuments = createActionDefinition<InferActionInput<
 });
 
 const PART_UNITS = 400_000;
-const TITLE_MAX = 80;
 
 /** Where the part that starts at `offset` ends: at a line break in its second half, else at `size` units without splitting a character. */
 function partEnd(text: string, offset: number, size: number): number {
@@ -58,11 +57,9 @@ function bodies(convert: (markdown: string) => PagesBody, text: string): PagesBo
   return out;
 }
 
-/** A part's title: the name cut to fit, then which part it is, so the cut never takes the part number; counted in whole characters. */
+/** A part's title: the whole name, then which part it is. */
 function partTitle(title: string, part: number, parts: number): string {
-  const suffix = parts > 1 ? t.text("pages.onboarding.part-k-n", { k: part, n: parts }) : "";
-  const characters = [...title], room = TITLE_MAX - [...suffix].length;
-  return (characters.length <= room ? title : characters.slice(0, room - 1).join("") + "…") + suffix;
+  return title + (parts > 1 ? t.text("pages.onboarding.part-k-n", { k: part, n: parts }) : "");
 }
 
 /** What one call writes: the bodies of the text (an empty one is one blank paragraph) and the import of each as its own request. */

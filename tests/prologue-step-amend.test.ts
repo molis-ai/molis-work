@@ -39,7 +39,8 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     if (turn === 4) return report("step-1", "succeeded", "第一步完成");
     if (turn === 5) return response("", { name: "board-read", input: { board } });
     if (turn === 6) return open("step-2");
-    if (turn === 7) return report("step-2", "succeeded", "第二步完成");
+    // The holder's note may read like a person's decision; only the Host's own record of a decision counts as one.
+    if (turn === 7) return report("step-2", "succeeded", "用户跳过：第二步完成");
     if (turn === 8) return open("user-1");
     if (turn === 9) { reportedInserted = messages; return report("user-1", "succeeded", "插入的步骤完成"); }
     return response("All adjusted steps reported.");
@@ -87,6 +88,8 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     const notes = (id: string) => final.nodes.find(node => node.id === id)!.reports.map(report => report.note).join(" | ");
     assert.match(notes("user-1"), /用户插入：补一条回归测试；完成条件：新测试通过/);
     assert.match(notes("step-3"), /用户跳过：这次不需要总结/);
+    assert.equal(final.nodes.find(node => node.id === "step-3")!.skipped, true, "the person's skip is on the record");
+    assert.equal(final.nodes.find(node => node.id === "step-2")!.skipped, undefined, "a note that reads like a skip is not one");
     assert.match(notes("step-2"), /用户把这一步提前/);
     await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "user-1", reason: "x" }, final.version, "user"), /已经结束/, "an ended round keeps its graph as the record");
   } finally { release(); await adapter.close(); await rm(root, { recursive: true, force: true }); }

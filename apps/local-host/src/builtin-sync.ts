@@ -1,11 +1,13 @@
-import {PLATFORM_PLUGIN_REGISTRATIONS} from './plugin-registry.js';
-import type {HostSurfaceRegistration as BuiltinPluginEntry} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
+import type {HostSurfaceRegistration} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import {HOST_SURFACE_REGISTRATIONS} from './host-surfaces.js';
 import type {PluginSyncCollection} from '@molis-ai/molis-work-contracts/platform/plugin';
 
-/** Bind by declared collection identity, never by its position in a manifest. No declaration grants consent. */
-/** The built-in plugins' collections and the platform's own surfaces' (the studio's drafts, 47-1 C), under the identity each always had. */
-export function builtinSyncBindings(catalog:readonly BuiltinPluginEntry[]=[...PLATFORM_PLUGIN_REGISTRATIONS,...HOST_SURFACE_REGISTRATIONS]){
+/**
+ * The owner bindings the platform's own surfaces give for the collections their Manifests declare (Shelf's copies, 44B), under the
+ * identity each always had. Bound by declared collection identity, never by its position in a manifest; no declaration grants consent.
+ * A plugin's collections are served by its running instance (`PluginAppContribution.sync`), never bound here (host-08 / 2c-5).
+ */
+export function builtinSyncBindings(catalog:readonly HostSurfaceRegistration[]=HOST_SURFACE_REGISTRATIONS){
  return catalog.flatMap(entry=>(entry.manifest.sync?.collections??[]).flatMap(collection=>{
   const binding=Object.hasOwn(entry.sync??{},collection.id)?entry.sync![collection.id]:undefined;
   if(!binding)return [];
@@ -15,4 +17,4 @@ export function builtinSyncBindings(catalog:readonly BuiltinPluginEntry[]=[...PL
   return [{entry,collection,binding,selection,dependencies}];
  }));
 }
-function identity(entry:BuiltinPluginEntry,collection:PluginSyncCollection){return {plugin_uuid:entry.manifest.plugin_uuid,collection_id:collection.id};}
+function identity(entry:HostSurfaceRegistration,collection:PluginSyncCollection){return {plugin_uuid:entry.manifest.plugin_uuid,collection_id:collection.id};}

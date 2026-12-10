@@ -63,7 +63,7 @@
 这三个解析与消毒依赖声明为 SDK 的**可选 `peerDependencies`**，避免普通插件离线安装时拉取额外第三方包。使用 `/rich-text` 的插件需在自己的 `package.json` 中显式添加对应范围依赖：
 - `micromark@^4.0.2`
 - `micromark-extension-gfm@^3.0.0`
-- `sanitize-html@^2.17.7`（TypeScript 项目可加 `@types/sanitize-html`）
+- `sanitize-html@^2.18.2`（TypeScript 项目可加 `@types/sanitize-html`）
 
 根入口、`/highlight` 及其他子路径不加载上述三个包。
 

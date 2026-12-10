@@ -8,7 +8,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations, isProjectReadQuery, overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { openOverviewIndex } from "@molis-ai/molis-work-storage";
+import { openOverviewIndex } from "@molis-ai/molis-work-service-search";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /*

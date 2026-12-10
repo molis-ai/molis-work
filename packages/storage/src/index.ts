@@ -79,7 +79,6 @@ export { type SecretStore, type SecretStoreAccess, type SecretStoreBackendKind, 
   assertSecretStoreWritable, createLazyFileSecretStore, resetSecretStoreCache, peekSealedEntry, deleteSecretEntriesWithPrefix, readSecretsFileMeta } from "./adapters/file-secret-store.js";
 export { inspectSealedSecretsSnapshot, readSealedSecretSnapshotEntry, readExistingSecret, type SealedSecretsSnapshotInspection } from "./adapters/file-secret-store.js";
 
-export * from "./adapters/search-storage.js";
 
 export { createEvidenceContentStore, evidenceContentRef, type EvidenceContentKeyStatus, type EvidenceContentStore } from "./adapters/evidence-content.js";
 export { EVIDENCE_COLLECT_PERMISSION, EVIDENCE_HOME_TABLES, EvidenceLedger, openEvidenceLedger, type EvidenceHolder, type EvidenceHoldRecord } from "./adapters/evidence-ledger.js";
@@ -89,9 +88,12 @@ export { installReplicaTrigger, replicaTriggerDefinitions, shareReplicaTriggerDe
 export {borrowedReplicaDatabase,hasReplicaBodies} from './borrowed-replica.js';
 export { forwardConflictPages, stableScopeConflictPages, registerPartitionConflictPages, readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from './replica-conflict-page.js';
 export { openMemoryLedger, inspectMemoryLedger, hasMemoryLedger, type MemoryLedgerInspection, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE, MEMORY_LEDGER_HOME_STORE, MEMORY_LEDGER_HOME_TABLES } from "./adapters/memory-ledger.js";
-export { openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "./adapters/knowledge-cards.js";
-export { openOverviewIndex, type PartitionRootOf } from "./adapters/overview-index.js";
-export { openTextSearchIndex, normalizeSearchText, searchTokens, searchQueryPlan, TEXT_SEARCH_STORE, TEXT_SEARCH_HOME_STORE, type TextSearchIndexOptions } from "./adapters/text-search-index.js";
+export {
+  foldSearchText, isRebuildableSearchDbError, normalizeSearchText, openSearchStoreDatabase, relatedQueryPlan, relatedTerms,
+  searchIndexIntegrityError, searchQueryPlan, searchTokens, TEXT_SEARCH_HOME_STORE, TEXT_SEARCH_STORE, type Normalized, type QueryPlan, type Run,
+} from "./search-store.js";
+export { prepareFtsStatement } from "./fts-statement.js";
+export { openLocalAead, sealLocalAead } from "./adapters/local-aead.js";
 export { hasReplicaHistory,replicaSchemaSql, initializeReplica, replicaMarkSql, replicaMarkRowsSql, queueReplicaChange, readReplicaExtras, writeReplicaExtras, replicaTransaction, createSqliteReplica, namespacedReplicaDatabase, type ReplicaInputValue,type ReplicaOutputValue,type ReplicaDatabase, type SqliteReplica, type ReplicaReceiveDisposition } from './replica.js';
 export { initializeAggregateReplication, createAggregateReplica, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
 export { createProjectReplicaSection, installProjectReplicaJournal, receiveProjectReplicaRows, validateProjectReplicaRows, withProjectReplicaExtras, type ProjectReplicaExtras } from './project-replica.js';

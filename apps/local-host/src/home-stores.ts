@@ -4,6 +4,7 @@ import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
+import { KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
 import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
@@ -12,8 +13,8 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { FUNCTIONS_HOME_TABLES } from "@molis-ai/molis-work-module-judgment-rules";
 import {
-  EVIDENCE_HOME_TABLES, HOME_BLOCKS, KNOWLEDGE_HOME_TABLES, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE,
-  MEMORY_LEDGER_HOME_TABLES, homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables,
+  EVIDENCE_HOME_TABLES, HOME_BLOCKS, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_TABLES, homeStoreRegistry,
+  registerHomeTables, type HomeStoreDeclaration, type HomeTables,
 } from "@molis-ai/molis-work-storage";
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/agent-declarations.js";
 import { RUN_HOME_STORE } from "./host-presence.js";

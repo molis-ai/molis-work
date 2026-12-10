@@ -5,8 +5,8 @@ import test from "node:test";
 import { ActionError, defineSearchEntriesAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, cardFor, cardSeen, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece } from "@molis-ai/molis-work-service-knowledge";
-import { KNOWLEDGE_HOME_TABLES, forgetHomeProject, homeSqlitePath, openKnowledgeCards, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, cardFor, cardSeen, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
+import { forgetHomeProject, homeSqlitePath, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { knowledgeModelWriter } from "../apps/local-host/dist/knowledge-actions.js";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 

@@ -16,7 +16,8 @@ import { createHomeLayouts, createSurfaceCorrections } from '@molis-ai/molis-wor
 import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprints';
 import { ASSISTANT_PLUGIN_ID } from '@molis-ai/molis-work-contracts/services/assistant';
 import { syncNamespace, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
-import { ensureStorageSpace, openOverviewIndex, openSqliteConnection } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, openSqliteConnection } from '@molis-ai/molis-work-storage';
+import { openOverviewIndex } from '@molis-ai/molis-work-service-search';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

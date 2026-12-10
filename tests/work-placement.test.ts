@@ -36,8 +36,7 @@ const goalsAttachActions = [goalsActions.attachList, goalsActions.attachBind, go
 function goalsAttachHandlers(inputs: ReturnType<typeof createGoalsInputActionHandlers>) {
   return [...inputs, ...createGoalsAttachActionHandlers(inputs, () => [])];
 }
-import { SearchService } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { withPageText } from "./fixtures/page-text.js";

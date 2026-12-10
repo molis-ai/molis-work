@@ -829,3 +829,6 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
 }
 
 export { OverviewService, overviewReach, overviewReaderKind, type OverviewGrant, type OverviewLibrary, type OverviewReach, type OverviewServiceOptions } from "./overview.js";
+export { openTextSearchIndex, type TextSearchIndexOptions } from "./text-index-store.js";
+export { openOverviewIndex, type PartitionRootOf } from "./overview-index.js";
+export { createSearchAead, createSearchOpaqueBlobStore, createSearchSecretStore, type SearchOpaqueBlobStore } from "./sel-storage.js";

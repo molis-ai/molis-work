@@ -8,7 +8,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { formActions, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pagesActions, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const plugins = [PAGES_PLUGIN_ID, FORM_PLUGIN_ID, GOALS_PLUGIN_ID];

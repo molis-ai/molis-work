@@ -18,8 +18,8 @@ import {
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { openPersonSettings } from "@molis-ai/molis-work-app-local-host";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
-import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, openOverviewIndex, registerHomeTables, runLibraryTransaction, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { overviewReaderKind, openOverviewIndex } from "@molis-ai/molis-work-service-search";
+import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, registerHomeTables, runLibraryTransaction, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
 import {

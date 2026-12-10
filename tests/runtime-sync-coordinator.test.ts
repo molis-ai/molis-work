@@ -4,7 +4,7 @@ import { ActionService } from '@molis-ai/molis-work-kernel';
 import { PluginRuntime, PluginSupervisor, bindRuntimeSyncCollection, installIdentity } from '@molis-ai/molis-work-plugin-runtime';
 import { pluginPagesFor, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
-import { openOverviewIndex } from '@molis-ai/molis-work-storage';
+import { openOverviewIndex } from '@molis-ai/molis-work-service-search';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import type { PluginDefinition } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';

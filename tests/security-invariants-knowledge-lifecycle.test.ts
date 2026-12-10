@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { homeSqlitePath, openKnowledgeCards } from "@molis-ai/molis-work-storage";
-import { knowledgeLocateData } from "@molis-ai/molis-work-service-knowledge";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { knowledgeLocateData, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 
 import { knowledgeActions, type KnowledgeCardsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";

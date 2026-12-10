@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import {openLocalAead,sealLocalAead} from "./local-aead.js";
-import type { SqliteDatabase } from "../sqlite.js";
+import { openLocalAead, sealLocalAead, type SecretStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
 import type {
   SearchAeadPort,
@@ -8,7 +7,6 @@ import type {
   SearchSecretStorePort,
 } from "@adeptify/search-evidence-layer/host/node";
 
-import type { SecretStore } from "./file-secret-store.js";
 
 const AEAD_PREFIX = "molis-work-opaque-aead-v1";
 const SQLITE_NOW_MS = "CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)";

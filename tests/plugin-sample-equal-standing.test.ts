@@ -45,10 +45,10 @@ function settingsInstallation(html: string) {
   return { manifest_digest: read("data-manifest-digest"), plugin_install_id: read("data-plugin-install-id"), installation_generation: read("data-installation-generation"), scope: read("data-plugin-scope") };
 }
 
-test("PEQ-05: the sample imports only contracts and the plugin SDK, and its Manifest passes the SDK's checks with every declaration", () => {
-  const source = readFileSync(new URL("index.mjs", SAMPLE), "utf8");
-  const imports = [...source.matchAll(/from\s+"([^"]+)"/gu)].map(match => match[1]!);
-  assert.deepEqual(imports.filter(name => !name.startsWith("@molis-ai/molis-work-plugin-sdk") && name !== "./manifest.json"), []);
+test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes the SDK's checks with every declaration", () => {
+  const pkg = JSON.parse(readFileSync(new URL("package.json", SAMPLE), "utf8")) as Record<string, Record<string, string> | undefined>;
+  assert.deepEqual(Object.keys(pkg.dependencies ?? {}), ["@molis-ai/molis-work-plugin-sdk"], "what an outside author installs: the SDK, which brings the contracts");
+  for (const field of ["devDependencies", "peerDependencies", "optionalDependencies"]) assert.equal(pkg[field], undefined, field);
   const manifest = parsePluginManifest(JSON.parse(readFileSync(new URL("manifest.json", SAMPLE), "utf8")));
   const action = (name: string) => manifest.actions!.find(item => item.capability_id === id(name))!.action;
   assert.ok(manifest.settings_entries?.entries.some(entry => entry.key === "greeting"), "a settings section");

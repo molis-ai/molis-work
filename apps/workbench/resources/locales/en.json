@@ -9988,6 +9988,14 @@
     "workbench.memory-events.title": "Memory events",
     "workbench.memory-events.description": "Reports readable memory entries written in this space.",
     "workbench.memory-events.written": "Memory saved",
-    "workbench.memory-events.open": "View memories"
+    "workbench.memory-events.open": "View memories",
+    "workbench.review.remove-directory": "Directory to remove",
+    "workbench.review.discard-worktree": "This worktree and its uncommitted contents will be permanently deleted. The branch remains. Approval confirms discarding those contents.",
+    "workbench.review.clean-worktree": "Remove this clean worktree and keep its branch.",
+    "workbench.settings-skills.project-directory": "Import from a folder",
+    "workbench.settings-skills.directory-prompt": "Choose a skills folder (read once for this import, valid for five minutes)",
+    "workbench.settings-skills.directory-expired": "This folder grant expired or was used. Choose the folder again.",
+    "workbench.settings-skills.directory-unavailable": "Could not open the folder picker. Try again.",
+    "workbench.settings-skills.directory-incomplete": "Some files or links could not be read safely. Check the folder and try again."
   }
 }

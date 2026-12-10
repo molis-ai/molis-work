@@ -114,6 +114,7 @@ export function parseGoalEventSystemPayload(raw: Record<string, unknown>): GoalE
     case "completion_reopened":
       return {
         operation,
+        cause: raw.cause === "decision_rejected" ? "decision_rejected" : "resumed",
         requirement_ids: asStringArray(raw.requirement_ids),
         reason: text(raw.reason),
         previous_work_status: asWorkStatus(raw.previous_work_status, "completed"),

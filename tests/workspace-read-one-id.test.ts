@@ -194,7 +194,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     // plugin itself, through the platform's executor (`services.vcs`), so its reading actions name no other action as their dependency.
     const reading = [gitActions.state, gitActions.selectDiff, gitActions.summary, gitActions.prSupport, gitActions.conflict];
     // Its own read (`git.inspect`), the index reconciliation and the writer actions (moved in from the Host) read the folder too.
-    const alsoReading = [gitActions.inspect, gitActions.reconcileIndex, gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead,
+    const alsoReading = [gitActions.inspect, gitActions.reconcileIndex, gitActions.writersList, gitActions.writersRemove, gitActions.writersPrepare, gitActions.integrationRead,
       gitActions.integrationPrepare, gitActions.integrationResults];
     const others = GIT_ACTIONS.filter(definition => ![...reading, ...alsoReading].includes(definition as never));
     for (const definition of [...reading, ...alsoReading]) {

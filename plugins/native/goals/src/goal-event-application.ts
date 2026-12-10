@@ -99,7 +99,6 @@ export class GoalEventApplication {
         actor_id: input.actor_id,
         actor_kind: input.actor_kind,
         idempotency_key: `${input.idempotency_key}::identity`,
-        reason: "保存原始意图",
       });
       const hung = this.ports.events.intent.recordArtifacts({
         project_id: result.goal.project_id,
@@ -118,7 +117,6 @@ export class GoalEventApplication {
           to_goal_id: parentGoalId,
           type: "part_of",
           state: "active",
-          reason: "创建 Goal 时指定上级 Goal",
         }, {
           actor_id: input.actor_id,
           idempotency_key: `${input.idempotency_key}::parent`,
@@ -130,7 +128,6 @@ export class GoalEventApplication {
           to_goal_id: dependencyGoalId,
           type: "depends_on",
           state: "active",
-          reason: "创建 Goal 时指定上游依赖",
         }, {
           actor_id: input.actor_id,
           idempotency_key: `${input.idempotency_key}::dep::${dependencyGoalId}`,

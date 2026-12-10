@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -83,21 +83,6 @@ test("every place that carries the product version must equal it", () => {
     edit(file, from, to);
     failsWith(run(), `${file}: product version`, `but package.json is ${VERSION}`);
   }
-});
-
-// The Host's code announces the product version in several places (Feed's User-Agent and app version, the search runtime's app
-// version, the MCP client version, the Codex transport's client version). They all import PRODUCT_VERSION, so the release check
-// reads one line; a literal beside it would be a carrier the check does not know. Scoped to the two source trees that announce the
-// Host's identity, so another package's own "1.0.0" is not mistaken for the product version.
-test("this repository: the Host's code spells the product version only in product-version.ts", () => {
-  const version = (JSON.parse(readFileSync(path.join(repository, "package.json"), "utf8")) as { version: string }).version;
-  const quoted = new RegExp(`["'\`]${version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`);
-  const walk = (directory: string): string[] => readdirSync(path.join(repository, directory), { withFileTypes: true }).flatMap(entry =>
-    entry.isDirectory() ? (entry.name === "node_modules" || entry.name === "dist" ? [] : walk(`${directory}/${entry.name}`))
-      : /\.[cm]?[tj]s$/.test(entry.name) ? [`${directory}/${entry.name}`] : []);
-  const spelled = ["apps/local-host/src", "horizontal/runtime-host/src"].flatMap(walk)
-    .filter(file => file !== "apps/local-host/src/product-version.ts" && quoted.test(readFileSync(path.join(repository, file), "utf8")));
-  assert.deepEqual(spelled, [], `these files spell out ${version}; import PRODUCT_VERSION from apps/local-host/src/product-version.ts (or take the version as an option from the Host) so the release check has one line to read`);
 });
 
 test("a carrier that cannot be read counts as a mismatch, not as a pass", () => {

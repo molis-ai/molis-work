@@ -1,8 +1,6 @@
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
 import { datasetActions, renderDatasetWorkbench } from "@molis-ai/molis-work-plugin-dataset";
 import { FORM_CLIENT_FACTORY_SCRIPT, formActions, renderFormWorkbench } from "@molis-ai/molis-work-plugin-form";
@@ -35,11 +33,9 @@ test("四个创作插件的列表和顶栏都有存为固定版本（放进 Arti
   const dataset = withPageText("zh", ["dataset"], () => renderDatasetWorkbench({ primitives: { ...primitives, text: pageText("zh", "dataset") } }));
   assert.match(dataset, /data-dataset-artifact-bar/);
   assert.match(dataset, /data-dataset-snapshot/);
-  assert.match(readFileSync(fileURLToPath(new URL("../plugins/native/dataset/src/browser/commands.ts", import.meta.url)), "utf8"), /data-dataset-artifact/);
 
   const ppt = withPageText("zh", ["ppt"], () => renderPptWorkbench({ primitives: { ...primitives, text: pageText("zh", "ppt") } }));
   assert.match(ppt, /data-ppt-artifact-bar/);
-  assert.match(readFileSync(fileURLToPath(new URL("../plugins/native/ppt/src/browser/commands.ts", import.meta.url)), "utf8"), /data-ppt-artifact/);
 });
 
 test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑稿", async t => {

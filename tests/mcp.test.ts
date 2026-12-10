@@ -474,7 +474,7 @@ it("SRB-16 context_unbind reports a directory relation the person made as kept a
 });
 
 describe("mcp confirmed Session bindings", () => {
-it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps confirmed Session bindings local", async () => {
+it("W1-18-SESSION-CONFIRM-01 connects through the one linked workspace project and keeps confirmed Session bindings local", async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "molis-work-mcp-workspace-routing-"));
     const home = path.join(directory, "home", ".molis-work");
     const workspace = path.join(directory, "ordinary-workspace");
@@ -518,9 +518,9 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
         connection: { project_id: string } | null;
         suggested_projects: Array<{ project_id: string }>;
       };
-      assert.equal(candidatePayload.status, "suggested");
-      assert.equal(candidatePayload.connection, null);
-      assert.deepEqual(candidatePayload.suggested_projects.map(project => project.project_id), [first.project_id]);
+      // The bind linked the folder to the first project, its only one: a later Session there connects to it (user decision 2026-12-10).
+      assert.equal(candidatePayload.status, "bound");
+      assert.equal(candidatePayload.connection?.project_id, first.project_id);
 
       // BLIND-14: workspace_default stores a directory-level default project for this cwd, persisted across restarts and new sessions;
       // an explicit session binding overrides it for that session alone.

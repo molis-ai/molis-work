@@ -1,4 +1,5 @@
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { normalizeConnectorTokenInput } from "./connectors/store.js";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
@@ -43,8 +44,8 @@ export async function handleConnectorConnectionsHttp(
 ): Promise<boolean> {
   if (!homeDirectory) return false;
   if (actions && await handleConnectionActionsHttp(request, response, url, actions)) return true;
-  const authorization = /^\/api\/settings\/connectors\/authorizations\/([0-9a-f-]{36})$/u.exec(url.pathname);
-  if (authorization && ["GET", "DELETE"].includes(request.method ?? "")) {
+  const authorization = /^\/api\/settings\/connectors\/authorizations\/([^/]+)$/u.exec(url.pathname);
+  if (authorization && isUuid(authorization[1]) && ["GET", "DELETE"].includes(request.method ?? "")) {
     const result = request.method === "DELETE" ? cancelConnectorAuthorization(homeDirectory, authorization[1]!) : connectorAuthorizationStatus(homeDirectory, authorization[1]!);
     sendJson(response, result ? 200 : 404, result ?? { error: "授权记录已失效，请重新登录" });
     return true;

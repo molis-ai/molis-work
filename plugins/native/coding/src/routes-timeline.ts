@@ -1,4 +1,5 @@
 import { sessionState } from "./projection.js";
+import { withRound } from "./rounds.js";
 import {codingSavedHistoryPage} from './saved-history-view.js';
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runsWithCards } from "./action-cards.js";
@@ -159,7 +160,7 @@ const ROUTES: RouteMaker[] = [
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
       const ref = snapshot.runs.find(run => run.run_id === request.params.runId);
       if (!ref || snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-original-first");
-      const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+      const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       if (!isTerminalAgentPhase(run.phase)) throw codingFailure("coding.server.rate-after-turn");
       const entry = codingTaskBoardPlans(context, record.session_id, [run]).find(entry => entry.board);
       const board = entry?.board, node = board?.nodes.find(node => node.id === request.params.stepId);
@@ -167,7 +168,6 @@ const ROUTES: RouteMaker[] = [
       if (body.taskboard_id !== board.taskboard_id || body.board_version !== board.version) throw codingFailure("coding.server.step-report-changed");
       if (!["accepted", "needs-work"].includes(String(body.action)) || body.action === "accepted" && (node.state !== "succeeded" || Boolean(node.unknown_outcome))) throw codingFailure("coding.server.accept-succeeded-only");
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-      if (notes.length > 4000) throw codingFailure("coding.server.rework-reason");
       await beforeWrite(); beforeWrite.assert_current();
       const key = stepVerdictKey(record.session_id, ref.run_id, node.id), saved = context.services!.storage!.get(key);
       const revision = typeof saved === "string" ? JSON.parse(saved).revision : 0;
@@ -207,11 +207,11 @@ const ROUTES: RouteMaker[] = [
         const size = request.query?.window === undefined ? undefined : Number(request.query.window);
         if (size !== undefined && (!Number.isSafeInteger(size) || size < 1 || size > 50)) throw codingFailure("coding.server.page-size");
         const offset = size === undefined ? 0 : Math.max(0, snapshot.runs.length - size);
-        const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
+        const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
         // A round the page already holds unchanged travels as its fingerprint alone.
         const known = new Set(String(request.query?.known ?? "").split(",").filter(Boolean));
         const shown = size === undefined ? runs : runs.map(run => { const display = codingRunForDisplay(run); return known.has(display.fingerprint) ? { ref: display.ref, fingerprint: display.fingerprint, unchanged: true } : display; });
-        const earlier = offset ? await summaries.read(session.session_id, snapshot.runs.slice(0, offset), ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])) : [];
+        const earlier = offset ? await summaries.read(session.session_id, snapshot.runs.slice(0, offset), ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))) : [];
         const earlierFingerprint = summariesFingerprint(earlier);
         const last = runs.at(-1);
         const state = snapshot.recovery ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
@@ -270,7 +270,7 @@ const ROUTES: RouteMaker[] = [
       const before = Number(request.query?.before ?? snapshot.runs.length), limit = Number(request.query?.limit ?? SESSION_PAGE);
       if (!Number.isSafeInteger(before) || before < 0 || before > snapshot.runs.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingFailure("coding.server.read-range");
       const offset = Math.max(0, before - limit);
-      const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
+      const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
       return { runs: runs.map(codingRunForDisplay), runs_offset: offset, run_count: snapshot.runs.length, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, runs) };
     });
   },
@@ -283,11 +283,11 @@ const ROUTES: RouteMaker[] = [
       if (!record.runtime_session_id) return { runs: [], subagents: [], taskboard_plans: [] };
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
-      const light = await summaries.read(session.session_id, snapshot.runs, ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]));
+      const light = await summaries.read(session.session_id, snapshot.runs, ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)));
       const prefix = `coding-plan:${record.session_id}:`;
       const tasked = snapshot.runs.filter((_, index) => light[index]!.frozen.text_materials.some(material => material.source_artifact_id?.startsWith(prefix))
         || ["coordinator", "writers"].includes(light[index]!.frozen.role_id));
-      const full = await Promise.all(tasked.map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])));
+      const full = await Promise.all(tasked.map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
       return { runs: light, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, full, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, full) };
     });
   },
@@ -333,11 +333,11 @@ const ROUTES: RouteMaker[] = [
       if (snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-before-continue");
       const index = snapshot.runs.findIndex(ref => ref.run_id === request.params.runId);
       if (index < 0) throw codingFailure("coding.server.run-elsewhere");
-      const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
+      const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       // Only the newest round picks up again, with one exception: the latest plan round's unfinished graph, when the
       // rounds after it were only conversation (a question, say) and have ended. Nothing else is continued out of order.
       if (index !== snapshot.runs.length - 1) {
-        const later = await Promise.all(snapshot.runs.slice(index + 1).map(entry => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, entry])));
+        const later = await Promise.all(snapshot.runs.slice(index + 1).map(entry => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, entry]).then(view => withRound(a.context, view))));
         if (!planContinuesAfterTalk(run, later)) throw codingFailure("coding.server.continue-latest");
       }
       const reviews = await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]);
@@ -350,7 +350,7 @@ const ROUTES: RouteMaker[] = [
       // A round that dispatched subtasks hands them on as facts; unreadable is said, never read as "none". A plan's
       // subtasks count from every round of that plan, newest first: one finished two rounds ago must not be sent again.
       const planRuns = plan && run.step_board
-        ? (await Promise.all(snapshot.runs.map(each => each.run_id === ref.run_id ? run : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, each]))))
+        ? (await Promise.all(snapshot.runs.map(each => each.run_id === ref.run_id ? run : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, each]).then(view => withRound(a.context, view)))))
           .filter(each => each.step_board?.taskboard_id === run.step_board!.taskboard_id && each.step_board.plan === run.step_board!.plan).reverse()
         : [run];
       const withChildren = planRuns.filter(each => ["coordinator", "writers"].includes(each.frozen.role_id));

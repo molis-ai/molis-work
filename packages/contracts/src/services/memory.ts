@@ -1,5 +1,6 @@
 import type { CallPrincipal } from "../platform/permissions.js";
-import { isPluginUuid, PLUGIN_UUID_PATTERN } from "../platform/plugin-identity.js";
+import { isPluginUuid } from "../platform/plugin-identity.js";
+import { UUID_PATTERN } from "../platform/uuid.js";
 import type { MemoryPrefs, MemoryPrefsView, MemoryPrefsWriteRequest } from "./memory-preferences.js";
 export { memoryPreferenceMarkerPrefix, type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-preferences.js";
 export { memoryLearningActions } from "./memory-learning.js";
@@ -18,7 +19,6 @@ export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, Memo
 export const servicesMemoryContract = {
   contractId: "io.molis.work.service.memory.v1",
   kind: "service",
-  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/prologue-memory-strategy/spec.md",
 } as const satisfies ContractDescriptor;
@@ -522,7 +522,7 @@ const candidateSchema = { type: "object", properties: {
   };
 const actorSchema = { anyOf: [
   { enum: [...memoryActorKinds] },
-  { type: "object", properties: { kind: { const: "plugin" }, plugin_uuid: { type: "string", pattern: PLUGIN_UUID_PATTERN } }, required: ["kind", "plugin_uuid"] },
+  { type: "object", properties: { kind: { const: "plugin" }, plugin_uuid: { type: "string", pattern: UUID_PATTERN } }, required: ["kind", "plugin_uuid"] },
   { type: "object", properties: { kind: { const: "mcp_client" }, client_id: text }, required: ["kind", "client_id"] },
   { type: "object", properties: { kind: { const: "workflow" }, workflow_id: text }, required: ["kind", "workflow_id"] },
   { type: "object", properties: { kind: { const: "scheduled_task" }, task_id: text }, required: ["kind", "task_id"] },

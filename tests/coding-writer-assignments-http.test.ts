@@ -54,13 +54,14 @@ test("parallel assignment routes retain drafts, freeze trusted roots and task bo
       method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     }); return { status: result.status, body: await result.json() };
   };
-  const assignments = [{ worktree_id: "writer-a", task: "  修复税率\n保留零值  " }, { worktree_id: "writer-b", task: "补运输边界与测试" }];
+  // Decision 91: a writer's task is the person's words, kept whole however long (the second is longer than any per-writer cap would allow).
+  const assignments = [{ worktree_id: "writer-a", task: "  修复税率\n保留零值  " }, { worktree_id: "writer-b", task: "补运输边界与测试，逐个列出。".repeat(700) }];
   const start = (writer_assignments: unknown, extra = {}) => request("/runs", "POST", { task: "按分工修改并报告，不整合。", intent: "parallel", workspace_id: "main", provider_id: "p", model_id: "m", writer_assignments, ...extra });
   const configuration = { intent: "parallel", workspace_id: "main", provider_id: "p", model_id: "m", writer_assignments: assignments };
   try {
     // A folder of the project (an input, or the output itself) is not a worktree the Host made; an old split naming `workspace_id` is not read.
     for (const invalid of [[], undefined, [{ worktree_id: "writer-a", task: " " }], [...assignments, assignments[0]], [{ worktree_id: "foreign", task: "越界" }], [{ worktree_id: "main", task: "父目录" }],
-      [{ worktree_id: "../../escape", task: "逃逸" }], [{ worktree_id: "writer-a", task: "长".repeat(8001) }], [{ workspace_id: "writer-a", task: "旧版本的分工" }]]) {
+      [{ worktree_id: "../../escape", task: "逃逸" }], [{ workspace_id: "writer-a", task: "旧版本的分工" }]]) {
       assert.equal((await start(invalid)).status, 400, JSON.stringify(invalid));
     }
     assert.equal(created, 0); assert.equal(starts.length, 0);

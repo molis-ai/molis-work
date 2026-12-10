@@ -1,5 +1,5 @@
 import { choosableRoles, roleKey } from "./assistant-characters.js";
-import { format, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -217,7 +217,7 @@ export class AssistantRoundMaterials {
         en: { title: "Memory setting", text: "The user turned off memory formation, so this round cannot save long-term memories or leave suggestions." },
         ja: { title: "メモリ設定", text: "ユーザーが記憶の保存をオフにしているため、このターンでは長期メモリを保存したり提案を残したりできません。" },
       };
-      const notice = MEMORY_OFF_NOTICE[(locale ?? "zh").split("-")[0]!] ?? MEMORY_OFF_NOTICE.zh!;
+      const notice = MEMORY_OFF_NOTICE[matchLocale(locale, Object.keys(MEMORY_OFF_NOTICE), "zh")]!;
       dynamic.push(...chunked({ title: notice.title }, "memory-off", notice.text));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).

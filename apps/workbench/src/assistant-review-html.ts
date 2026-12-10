@@ -1,7 +1,8 @@
 import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords, FormattedReviewField } from "@molis-ai/molis-work-ui-host";
-import { assistantCodeHtml, assistantEscape, type AssistantTextPorts } from "./assistant-text-parts.js";
+import { assistantCodeHtml, type AssistantTextPorts } from "./assistant-text-parts.js";
 
 const REVIEW_KIND: ReadonlyArray<readonly [RegExp, string, string]> = [
   [/command|shell|exec|terminal/i, "workbench.assistant-review.run-command", "terminal"],
@@ -10,7 +11,7 @@ const REVIEW_KIND: ReadonlyArray<readonly [RegExp, string, string]> = [
   [/./, "workbench.assistant-review.change-data", "edit"],
 ];
 
-const escaped = (original: string) => assistantEscape(original).replaceAll("\r", "&#13;");
+const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#13;");
 const fixedWord = (ref: OwnedTextRef, words: string) => '<span data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '" translate="no">' + escaped(words) + '</span>';
 
 export function readAssistantReviewWords(words: AssistantReviewWords, read: UiSayTool["text"]): string {

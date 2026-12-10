@@ -241,7 +241,8 @@ export function appendScheduleConversationTurn(
   const task = mustGet(db, input.task_id);
   const clock = now().toISOString();
   const text = input.text.trim();
-  if (!text) throw scheduleErrors.task_invalid("对话内容不能为空", undefined, { key: "schedule.error.conversation-empty" });
+  // Only the person's own turn needs words: an empty answer or a failure with nothing to say is a round the page still names (plugins-10).
+  if (!text && input.kind === "user") throw scheduleErrors.task_invalid("对话内容不能为空", undefined, { key: "schedule.error.conversation-empty" });
   const turnId = `scturn_${randomUUID()}`;
   const important = input.important === true ? 1 : 0;
   const unread = input.mark_unread === true ? 1 : 0;

@@ -1,8 +1,9 @@
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 export const HOME_OFFERS_FACTORY_SCRIPT = `(host) => {
   const { root, current, projectKey, api, refresh, translate: readText, confirm } = host;
   const states = new Map();
   const rendered = new WeakMap();
-  const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const esc = ${escapeHtml};
   const keyOf = subject => JSON.stringify([projectKey, subject.kind, subject.id]);
   const ordered = value => Array.isArray(value) ? value.map(ordered) : value && typeof value === 'object'
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, ordered(value[key])])) : value;

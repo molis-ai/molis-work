@@ -3,10 +3,12 @@ import type { GoalProgressArtifactSource, GoalEventScope, GoalEventSystemPayload
 import type { GoalsDecisionEvent } from "./decision-view.js";
 import type { GoalsDocumentUiPrimitives } from "./document-ui-model.js";
 import { renderAcknowledgementBody, type AcknowledgementContext } from "./event-acknowledgement-body.js";
+import { reopenReasonText, shownTitle, unmetReasonText, workEventHeading } from "./event-title.js";
 import type { GoalHistoryIndexItem } from "./event-history-map.js";
 import { goalRelationLabel } from "./relation-presentation.js";
 
-const HISTORY_TYPE_KEYS: Record<string, string> = {
+/** Each record sort's words, by system operation, record kind or journal type. */
+export const HISTORY_TYPE_KEYS: Record<string, string> = {
   progress_summary: "goals.history.type.progress-summary",
   observation_note: "goals.history.type.observation-note",
   concern_opened: "goals.history.type.concern-opened",
@@ -81,12 +83,12 @@ export function renderWorkEventBody(
   }
   if (event.kind === "configuration") {
     const types = event.payload.types.map((type) => `<li>${escapeHtml(type.name)} v${type.version}<small> · ${escapeHtml(type.type_id)}</small></li>`).join("");
-    return `<article class="event"><h2>${escapeHtml(event.title)}</h2><p class="event-meta">${escapeHtml(meta)}</p>
+    return `<article class="event"><h2>${escapeHtml(shownTitle(event.title, workEventHeading(event)))}</h2><p class="event-meta">${escapeHtml(meta)}</p>
       <p>${uiText("goals.event-history-body.configuration-version")} ${event.payload.config_version}</p>
       ${types ? `<h3>${uiText("goals.event-history-body.register-type")}</h3><ul>${types}</ul>` : ""}
     </article>`;
   }
-  return renderSystemPayload(event.title, meta, event.payload, readText, escapeHtml, requirementNames, { actorId: event.actor_id, acknowledgedActorKind });
+  return renderSystemPayload(shownTitle(event.title, workEventHeading(event)), meta, event.payload, readText, escapeHtml, requirementNames, { actorId: event.actor_id, acknowledgedActorKind });
 }
 
 function renderSystemPayload(
@@ -120,10 +122,13 @@ function renderSystemPayload(
     case "agreement_set":
       return `${heading}<p>${escapeHtml(payload.outcome)}</p><p>${uiText("goals.event-history-body.agreement-version")} ${payload.version} · ${uiText("goals.event-history-body.configuration-version")} ${payload.config_version}</p></article>`;
     case "closure_submitted": {
-      const unmet = payload.unmet_reasons.map((item) => `<li>${escapeHtml(item.message)}</li>`).join("");
+      const unmet = payload.unmet_reasons.map((item) => `<li>${escapeHtml(unmetReasonText(item))}</li>`).join("");
       return `${heading}<p>${escapeHtml(payload.kind === "cancel" ? uiText.text("goals.event-history-body.cancel") : uiText.text("goals.event-history-body.done"))}${payload.result ? ` · ${escapeHtml(payload.result)}` : ""}</p>${payload.reason ? `<p>${escapeHtml(payload.reason)}</p>` : ""}${payload.completion_applied ? `<p>${uiText("goals.event-history-body.completion-effect")}</p>${unmet ? `<p>${uiText("goals.event-history-body.completed-with-open-items")}</p><ul>${unmet}</ul>` : ""}` : unmet ? `<p>${uiText("goals.event-history-body.close-out-did-not-take-effect")}</p><ul>${unmet}</ul>` : ""}</article>`;
     }
-    case "completion_reopened":
+    case "completion_reopened": {
+      const reason = reopenReasonText(payload);
+      return `${heading}${reason ? `<p>${escapeHtml(reason)}</p>` : ""}</article>`;
+    }
     case "work_resumed":
       return `${heading}${payload.reason ? `<p>${escapeHtml(payload.reason)}</p>` : ""}</article>`;
     case "event_owner_continued":

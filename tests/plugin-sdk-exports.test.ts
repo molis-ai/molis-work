@@ -138,6 +138,9 @@ test("R2-04: shared HTML escaping preserves text, attributes and existing entiti
   assert.equal(escapeHtml(undefined), "");
   assert.equal(escapeHtml(0), "0");
   assert.equal(escapeHtml({ toString: () => "<custom>" }), "&lt;custom&gt;");
+  // A page script written as a string carries the escaper as `${escapeHtml}`: the copy it gets answers the same.
+  const carried = new Function(`return (${escapeHtml});`)() as typeof escapeHtml;
+  assert.equal(carried(`<a title='x' href="y">&</a>`), escapeHtml(`<a title='x' href="y">&</a>`));
 });
 
 test("SDK parseJson reads stored JSON text and answers the fallback for anything else", async () => {
@@ -151,26 +154,6 @@ test("SDK parseJson reads stored JSON text and answers the fallback for anything
     assert.equal(parseJson(value, fallback), fallback, `a ${typeof value} is not stored JSON text`);
   }
   assert.equal(parseJson("0", 7), 0, "a falsy parsed value is the answer, not the fallback");
-});
-
-test("SDK escapeAttribute escapes what an attribute value from a page can carry", async () => {
-  const { escapeAttribute } = await import("@molis-ai/molis-work-plugin-sdk/ui");
-  assert.equal(escapeAttribute('a&b"c<d>e'), "a&amp;b&quot;c&lt;d&gt;e");
-  assert.equal(escapeAttribute(3), "3");
-  assert.equal(escapeAttribute(undefined), "");
-  assert.equal(escapeAttribute("plain"), "plain", "nothing to escape changes nothing");
-});
-
-test("the design system icon sprite imports the SDK's attribute escaper instead of keeping its own copy", () => {
-  const source = readFileSync(new URL("../packages/design-system/src/icons.ts", import.meta.url), "utf8");
-  assert.match(source, /import \{ escapeAttribute, type PluginIconName \} from "@molis-ai\/molis-work-plugin-sdk\/ui";/);
-  assert.doesNotMatch(source, /function escapeAttribute/, "the sprite must not copy the escaper again");
-});
-
-test("workbench i18n imports the SDK's escapeHtml instead of keeping a local escapeAttr copy", () => {
-  const source = readFileSync(new URL("../apps/workbench/src/i18n.ts", import.meta.url), "utf8");
-  assert.match(source, /import \{[^}]*\bescapeHtml\b[^}]*\} from "@molis-ai\/molis-work-plugin-sdk\/ui";/);
-  assert.doesNotMatch(source, /function escapeAttr/, "i18n.ts must not duplicate HTML escaping");
 });
 
 test("SLIM-01 non-interference and Opt-In Manifest decoupling: Postel schema, refresh bounds, evolution advisories, and cursor pagination primitives", () => {

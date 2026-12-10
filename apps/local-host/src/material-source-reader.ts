@@ -3,7 +3,7 @@ import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
 import { materialSourceErrors } from "./material-source-errors.js";
-import { isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
 import { isHostEndpointPort } from "./host-endpoints.js";
 import { pinnedHttpOptions } from "./pinned-http.js";
@@ -27,7 +27,9 @@ export function validateMaterialPublicURL(value: string, pasted = false): URL {
   let url: URL; try { url = new URL(value); } catch { throw materialSourceErrors.invalid_url("来源网址无效"); }
   if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (!pasted && url.port && !["80", "443"].includes(url.port))) throw materialSourceErrors.invalid_url("只支持没有登录凭证的公开网页来源");
   const host = url.hostname.replace(/^\[|\]$/gu, "");
-  if (host.endsWith(".localhost") || (!pasted && (isLoopbackHostname(host) || host.endsWith(".local"))) || (isIP(host) && !isMaterialPublicAddress(host) && !(pasted && isPersonalNetworkAddress(host)))) throw materialSourceErrors.private_address("不能读取本机或内网地址");
+  // A pasted link may name the person's network (`nas.local`) or this machine by its exact loopback name; never another name for this machine.
+  const localName = pasted ? isLocalOnlyHostname(host, { machineOnly: true }) && !isLoopbackHostname(host) : isLocalOnlyHostname(host);
+  if (localName || (isIP(host) && !isMaterialPublicAddress(host) && !(pasted && isPersonalNetworkAddress(host)))) throw materialSourceErrors.private_address("不能读取本机或内网地址");
   return url;
 }
 /** Refuses a host outside the list the caller allowed, before anything is looked up or sent. */

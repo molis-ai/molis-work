@@ -3,6 +3,7 @@ import { pageFields } from "./pagination.js";
 import { randomUUID } from "node:crypto";
 import { workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DATASET_NAME_COLUMN } from "./prompts.js";
 import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput, type DatasetEditedCell, datasetContent, type DatasetColumn, type DatasetRow } from "./contract.js";
@@ -27,6 +28,8 @@ const changed = object({ dataset: record });
 const identity = { id };
 const read = ["dataset:read"], write = ["dataset:read", "dataset:write"];
 type Identity = { id: string };
+/** The model hands the column name over in this structure (Q7), never as a line of free text for code to cut out. */
+const COLUMN_NAME_OUTPUT: PluginModelSchemaOutput = { schema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, name: "column_name" };
 type Edit = Identity & { read_version?: number; edited?: readonly string[]; edited_cells?: readonly DatasetEditedCell[]; title?: string; description?: string; columns?: readonly DatasetColumnInput[]; rows?: readonly DatasetRowInput[] };
 const tableTopics = ["view:directory", "search"] as const;
 function tableChange<I, O>(definition: ActionDefinition<I, O>, resultId?: string): ActionDefinition<I, O> {
@@ -81,7 +84,8 @@ export const datasetContentActions = { ...contentActions, create: tableChange(co
 export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActions).flatMap(d => d.action.permissions))];
 export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;
-  completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<string>;
+  /** The Host's text model, asked for one structured answer; absent when this Home has no model service. */
+  complete?(prompt: InstructedPrompt, request: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; output: PluginModelSchemaOutput }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
   promote?(id: string, caller: ActionExecutionContext): ReturnType<typeof promoteDataset>;
 }
 export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHandlerBinding[] {
@@ -111,11 +115,12 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bind(datasetActions.generateAi, async (input, caller) => {
       read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
-      if (!ports.completeText) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
-      const reply = (await ports.completeText(instructed(DATASET_NAME_COLUMN, fencedMaterials({ request: input.prompt }, "DATASET_" + randomUUID().replaceAll("-", ""))), { signal: caller.signal, beforeDispatch: caller.beforeEffect })).trim();
-      // The reply is paid for: its first line is the name, so a model that adds an explanation below it still gives its column.
-      const name = reply.split(/\r?\n/u).map(part => part.trim()).find(Boolean) ?? "";
+      if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
+      const reply = await ports.complete(instructed(DATASET_NAME_COLUMN, fencedMaterials({ request: input.prompt }, "DATASET_" + randomUUID().replaceAll("-", ""))), { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
+      // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
+      if (reply.json_invalid) throw datasetErrors.invalid(`模型没有按约定交回列名，未加列。模型的原话：${reply.text}`);
+      const name = (reply.value as { name: string }).name.trim();
       if (!name) throw datasetErrors.invalid("模型没有返回有效列名，请调整提示后重试");
       await caller.beforeEffect();
       // The name is paid for: a table edited while the model answered still gets the column, added to its latest version.

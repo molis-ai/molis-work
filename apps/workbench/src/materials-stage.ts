@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderMaterialsTools } from "./materials-reader-client.js";
 
 /**
@@ -27,7 +27,7 @@ export const MATERIALS_STAGE_STYLES = String.raw`
 // Shipped without its full-line comments and indentation (they stay in this source).
 export const MATERIALS_STAGE_FACTORY_SCRIPT = String.raw`(host) => {
   const readText=globalThis.t.text;
-  const esc=(value)=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const esc=${escapeHtml};
   const post=(path,body)=>molisWorkRequest(host.route(path),{body,fallback:readText("workbench.settings-page.that-did-not-finish")});
   const {renderFilePreview,materialsReader}=host.kit;
   const mountMaterials=(root)=>{

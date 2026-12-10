@@ -1,4 +1,5 @@
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { validateIssueImages, type IssueImage } from "./images.js";
 import { nameIssue } from "./naming.js";
@@ -26,7 +27,7 @@ export class IssueCaptures {
   private readonly drafts = new Map<string, HeldDraft>();
   constructor(private readonly store: IssueStore) {}
   async prepare(input: IssueDraft, caller: ActionExecutionContext): Promise<{ draft_id: string }> {
-    if (!/^[0-9a-f-]{36}$/.test(input.draft_id) || typeof input.description !== "string"
+    if (!isUuid(input.draft_id) || typeof input.description !== "string"
       || !input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
     if (input.page !== undefined && !(input.page && text(input.page.url, 500) && text(input.page.title, 200))) throw issueError("actions.input_invalid", "issues.error.page-invalid");
     validateIssueImages(input.images ?? []);

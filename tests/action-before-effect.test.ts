@@ -38,7 +38,11 @@ test("same public provider replacement during Form model wait cannot commit to t
   let models = 0;
   const register = () => service.registerProvider({ provider: { provider_id: "same-install", title: "Form", kind: "plugin", project_id: "a" },
     definitions: Object.values(formActions), handlers: createFormActionHandlers({ ...ownFormStores(run => run(store)), modelAvailability: () => ({ available: true }),
-      completeText: async () => { models++; if (models === 1) { entered.resolve(); await release.promise; } return JSON.stringify({ status: "done", questions: [{ title: "Only the current registration may save", type: "text" }] }); } }) });
+      complete: async () => {
+        models++; if (models === 1) { entered.resolve(); await release.promise; }
+        const value = { status: "done", questions: [{ title: "Only the current registration may save", type: "text" }] };
+        return { text: JSON.stringify(value), value };
+      } }) });
   let dispose = register();
   try {
     const pending = service.invoke(caller, formActions.draft, { id: original.id, prompt: "Question" });
@@ -95,7 +99,7 @@ test("typed Action handlers retain the Host Runtime and share the same live effe
 
 type Kind = "form" | "dataset" | "lingguang" | "pages" | "cognia" | "ppt";
 const actions = { form: formActions.draft, dataset: datasetActions.generateAi, lingguang: lingguangActions.message, pages: pagesActions.generate, cognia: cogniaActions.synthesize, ppt: pptActions.outlineAi };
-const output = { form: JSON.stringify({ status: "done", questions: [{ title: "A generated question", type: "text" }] }), dataset: "Generated column", lingguang: "A considered reply", pages: "A research draft with source boundaries.", cognia: "# Evidence\nA finding [S1]", ppt: "# Deck\n## A generated slide\n- A point" };
+const output = { form: JSON.stringify({ status: "done", questions: [{ title: "A generated question", type: "text" }] }), dataset: JSON.stringify({ name: "Generated column" }), lingguang: "A considered reply", pages: "A research draft with source boundaries.", cognia: "# Evidence\nA finding [S1]", ppt: "# Deck\n## A generated slide\n- A point" };
 
 async function prepare(kind: Kind, client: ReturnType<typeof bindActionClient>): Promise<Record<string, unknown>> {
   if (kind === "form") return { id: (await client.invoke(formActions.create, { title: "Original" })).form.id, prompt: "A question" };

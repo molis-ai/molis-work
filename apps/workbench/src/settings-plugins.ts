@@ -92,20 +92,7 @@ const toast = (text, onUndo) => {
 };
 const api = (path, payload) => molisWorkRequest(base + path, { body: payload });
 const homeApi = (name, payload = {}) => molisWorkRequest("/api/settings/plugin-permissions/" + name, { body: payload });
-const ask = (title, description, yesLabel) => new Promise((resolve) => {
-const dialog = el("dialog", "mw-dialog mw-dialog--alert"); dialog.dataset.slot = "alert-dialog";
-const form = el("form", "mw-form mw-dialog__shell"); form.method = "dialog";
-const header = el("header", "mw-form__header"), heading = el("div"), h2 = el("h2", "", title);
-heading.append(h2, el("p", "", description)); header.append(heading);
-const footer = el("footer", "mw-form__footer"), cancel = el("button", "mw-btn mw-btn--secondary mw-btn--md", readText("common.control.cancel")), yes = el("button", "mw-btn mw-btn--danger mw-btn--md", yesLabel);
-cancel.type = "button"; yes.type = "button";
-footer.append(cancel, yes); form.append(header, footer); dialog.append(form);
-let answer = false;
-cancel.addEventListener("click", () => dialog.close());
-yes.addEventListener("click", () => { answer = true; dialog.close(); });
-dialog.addEventListener("close", () => { dialog.remove(); resolve(answer); });
-root.append(dialog); dialog.showModal(); cancel.focus();
-});
+const ask = (title, body, confirmLabel) => globalThis.molisWorkPageConfirm({ title, body, confirmLabel, tone: "danger" });
 const group = (title, empty, rows) => {
 const box = el("div", "plugin-trust-group"); box.append(el("strong", "", title));
 if (!rows.length) box.append(el("span", "settings-muted", empty)); else { const list = el("ul", "plugin-trust-rows"); list.append(...rows); box.append(list); }
@@ -196,6 +183,9 @@ step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost"
 step(readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--ghost", "uninstall", { keep_data: false, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone", { plugin: name }));
 return box;
 };
+const artifactReads = (types) => types?.length ? el("p", "settings-muted", readText("workbench.package-install-card.artifact-reads", {
+  types: types.map(type => type.artifact_type_id + " @" + type.schema_version).join(", "),
+})) : document.createDocumentFragment();
 const installed = (plugin, act) => {
 const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
 const status = el("span");
@@ -213,7 +203,7 @@ body.append(el("span", "settings-muted", plugin.plugin_id));
 const pending = plugin.pending_keep_data !== undefined;
 if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
 else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));
-if (plugin.manifest_available) body.append(permissions(plugin.permissions), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
+if (plugin.manifest_available) body.append(permissions(plugin.permissions), artifactReads(plugin.artifact_reads), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
 body.append(consents(plugin, plugin.consents));
 // A sandboxed package is switched off, on and taken off in the partition it is installed in (batch 109-3); the Home's own plugins have no such step.
 if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin, act)); box.append(summary, body);
@@ -294,7 +284,7 @@ else if (shown.takes_over_uninstalled) {
 if (shown.takes_over_uninstalled.data_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-kept-data")));
 if (shown.takes_over_uninstalled.agreements_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-agreements")));
 }
-panel.append(permissions(view.permissions), jobs(view.jobs));
+panel.append(permissions(view.permissions), artifactReads(view.artifact_reads), jobs(view.jobs));
 // The package's own code reads and writes this computer's files or goes online by itself (Manifest local_access, spec §3.4): agreed with the rest, each kept as lasting.
 if (shown.local_access) { const local = shown.local_access; panel.append(group(readText("workbench.settings-plugins.uses-this-computer"), "", [...(local.files ? [row(readText("workbench.settings-plugins.local-files"), local.reason)] : []), ...(local.network ? [row(readText("workbench.settings-plugins.local-network"), local.reason)] : [])])); }
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);

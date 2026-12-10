@@ -393,7 +393,7 @@
 - 需求映射与依赖图随本 PR 同步更新：做完的需求在[需求映射](requirements.md#section-3-9)改状态或删行；改变了后续前置或顺序的，同一个改动里更新[依赖图](dependencies.md)、[执行目录](../spec.md#execution-batches)和受影响的未开工批次文件。
 - 做完的条目从 BACKLOG 删掉，在提交说明里写编号。
 - 按 [specs/README.md](../../README.md) 归档 spec；只差用户验收的，列进 BACKLOG 的「待你验收」。
-- 在[执行目录](../spec.md#execution-batches)链接的批次详情记录日期、PR、验证与剩余项，随 PR 一次落盘；整段完成后更新阶段总览，原需求完成后才从[需求映射](requirements.md#section-3-9)删行。
+- 在[执行目录](../spec.md#execution-batches)链接的批次详情记录日期、PR、验证与剩余项，并在[交付状态表](delivery-status.json)给本次合入或部分合入的每项交付记一行（状态与 PR 编号），随 PR 一次落盘；整段完成后更新阶段总览，原需求完成后才从[需求映射](requirements.md#section-3-9)删行。
 - 合入后立刻删掉用完的工作树与临时分支，写手会话随即关闭（并行开发第 10 节）；若为波次统筹会话，在波次边界执行 `/compact`。
 
 <a id="batch-closing-check"></a>

@@ -47,6 +47,7 @@ export class LocalHost<Runtime> {
     if (this.state !== "running" || this.line.scopeClosing()) throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
   }, beforeEffect: (caller, reference) => this.availability.check(caller, reference),
     admit: (caller, reference) => this.availability.check(caller, reference),
+    inputAuthority: (caller, definition, provider, input) => this.options.inputAuthority?.(caller, definition, provider, input),
     pluginPermits: (caller, definition, provider) => this.options.pluginPermits?.(caller, definition, provider) === true, ...this.reports });
   private readonly line: ProjectLine<Runtime>;
   private readonly availability: HostAvailability;
@@ -377,6 +378,11 @@ export class LocalHost<Runtime> {
 
   isProjectBusy(storageKey: string): boolean {
     return this.line.isBusy(storageKey);
+  }
+
+  /** Settled once no call is under way in the project or waiting for it (`ProjectLine.unused`). */
+  projectUnused(storageKey: string): Promise<void> {
+    return this.line.unused(storageKey.trim());
   }
 
   /** Synchronously lists currently opened project runtimes without opening asleep or closed projects. */

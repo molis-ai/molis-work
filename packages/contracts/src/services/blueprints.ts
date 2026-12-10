@@ -19,7 +19,6 @@ import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, 
 export const servicesBlueprintsContract = {
   contractId: "io.molis.work.service.blueprints.v1",
   kind: "service",
-  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/scene-and-page-contract/spec.md",
 } as const satisfies ContractDescriptor;

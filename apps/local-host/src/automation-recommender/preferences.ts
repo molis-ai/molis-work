@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -22,7 +23,7 @@ function parse(value: unknown): State {
   const rows: Row[] = [];
   for (const row of value.rows) {
     if (!isRecord(row) || !Array.isArray(row.choices) || typeof row.actor !== "string" || typeof row.project !== "string"
-      || typeof row.incarnation !== "string" || typeof row.revision !== "string" || !/^[0-9a-f-]{36}$/.test(row.revision)) throw unavailable();
+      || typeof row.incarnation !== "string" || !isUuid(row.revision)) throw unavailable();
     const preferences: AutomationPreference[] = [];
     const seen = new Set<string>();
     for (const choice of row.choices) {

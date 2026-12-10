@@ -1,3 +1,4 @@
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codeRootFile, contextFileSkip, contextSkipRuleName } from "@molis-ai/molis-work-contracts/services/materials"; import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { accountCachePrefix, pageSessionScope } from "../account-cache-key.js";
 import { CONTEXT_ONBOARDING_BLANK_NAME_PART } from "./context-onboarding-blank-name.js"; import { CONTEXT_ONBOARDING_RECOVERY_PART } from "./context-onboarding-recovery.js"; import { CONTEXT_ONBOARDING_TAKE_PART } from "./context-onboarding-take.js"; import { CONTEXT_ONBOARDING_SESSIONS_PART } from "./context-onboarding-sessions.js"; import { CONTEXT_ONBOARDING_WELCOME_PART } from "./context-onboarding-welcome.js";
@@ -9,7 +10,7 @@ export const CONTEXT_ONBOARDING_CLIENT = String.raw`
   const arrival = window.molisArrival;
   const frame = document.querySelector('.arrival'), app = document.getElementById('cx-app'), dialog = document.getElementById('cx-dialog'), bar = document.querySelector('.arrival-bar');
   if (!frame || !app || !dialog || !bar || !arrival) return;
-  const readText = globalThis.t.text, esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const readText = globalThis.t.text, esc = ${escapeHtml};
   const glyph = name => '<svg aria-hidden="true"><use href="#icon-' + name + '"></use></svg>';
   const desktop = document.documentElement.dataset.nativeDesktop === 'true';
   const native = Boolean(globalThis.__TAURI__?.core?.invoke);

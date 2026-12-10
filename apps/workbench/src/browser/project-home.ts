@@ -1,5 +1,5 @@
 import { subscribeShellEvents } from "./shell-event-stream.js";
-import { replaceHomeSlice } from "./home-slice.js";
+import { replaceHomeRecent, replaceHomeSlice } from "./home-slice.js";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reconcileSurfaceRows } from "./project-home-rows.js";
@@ -50,7 +50,7 @@ interface HomeHost {
   /** Optional trusted action bridge for a mounted custom-page block; fails closed if absent. */
   invokeCustomAction?(reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown>;
 }
-type ClickResult = { kind: "stage" | "settings" } | { kind: "peek"; row: SurfaceHomeRowDisplay }
+type ClickResult = { kind: "stage" | "settings" | "work_event" } | { kind: "peek"; row: SurfaceHomeRowDisplay }
   | { kind: "invoked"; stage?: unknown; retry_open?: HomeControl["target"] } | { kind: "enabled" };
 type PeekOpener = { element: HTMLElement; row?: string; group?: string };
 const peekTitle = '.mw-presentation__row-title[aria-haspopup="dialog"]';
@@ -363,7 +363,8 @@ export function mountHome(host: HomeHost) {
     if (version) version.innerHTML = page.version;
   }
 
-  const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" }>>();
+  let recentReader: string | undefined;
+  const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" | "home_recent" }>>();
   const dirtySlices = new Map<string, { plugin: string; partition: string | null }>();
   let applying = false, sliceRead: AbortController | undefined, sliceKey: string | undefined;
   const applySlices = async () => {
@@ -373,13 +374,14 @@ export function mountHome(host: HomeHost) {
       while (!reading && display && visible() && pendingSlices.size) {
         const [key, frame] = pendingSlices.entries().next().value!;
         pendingSlices.delete(key);
-        const owner = frame.plugin_uuid;
+        if (frame.kind === "home_recent" && frame.recent_reader !== recentReader) continue;
+        const owner = frame.kind === "home_recent" ? frame.provider_id : frame.plugin_uuid;
         if (!display.slice_partitions?.[owner]?.includes(frame.partition_id)) continue;
         const revision = display.groups.find(group => group.owner_plugin_id === owner && group.plugin_card)?.plugin_card?.revision;
-        if (frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
+        if (frame.kind === "invalidate" && frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
         const request = sliceRead = new AbortController();
         sliceKey = key;
-        const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id }, request.signal);
+        const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id, recent_reader: recentReader }, request.signal);
         // A superseded read stops waiting at once; if its answer still comes, its words are let go.
         const slice = await new Promise<SurfaceHomeDisplay>((resolve, reject) => {
           request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
@@ -387,6 +389,12 @@ export function mountHome(host: HomeHost) {
         });
         if (!visible() || !display || request.signal.aborted) { releaseText(slice); continue; }
         const previous: SurfaceHomeDisplay = display;
+        if (frame.kind === "home_recent") {
+          display = { ...previous, recent: replaceHomeRecent(previous, slice, owner, frame.partition_id) };
+          releaseText(slice);
+          paint(display);
+          continue;
+        }
         const merged = replaceHomeSlice(previous, slice, owner, frame.partition_id);
         if (merged.surface_text?.length) await host.words(merged.surface_text, request.signal).catch(() => undefined);
         if (!visible() || display !== previous || request.signal.aborted) { releaseText(slice); continue; }
@@ -432,10 +440,13 @@ export function mountHome(host: HomeHost) {
       }
       return;
     }
-    if (frame.kind !== "invalidate" || !frame.topics.includes("home") || (frame.partition_id !== null && frame.partition_id !== host.projectKey)) return;
-    if (frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
-    if (display && !display.slice_partitions?.[frame.plugin_uuid]?.includes(frame.partition_id)) return;
-    const key = JSON.stringify([frame.plugin_uuid, frame.partition_id]);
+    if (frame.kind === "home_recent" && frame.recent_reader !== recentReader) return;
+    if (frame.kind !== "home_recent" && (frame.kind !== "invalidate" || !frame.topics.includes("home"))) return;
+    if (frame.partition_id !== null && frame.partition_id !== host.projectKey) return;
+    if (frame.kind === "invalidate" && frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
+    const owner = frame.kind === "home_recent" ? frame.provider_id : frame.plugin_uuid;
+    if (display && !display.slice_partitions?.[owner]?.includes(frame.partition_id)) return;
+    const key = JSON.stringify([owner, frame.partition_id]);
     pendingSlices.set(key, frame);
     // Newer values win: a read of the same slice still on its way is superseded rather than waited for.
     if (sliceKey === key) sliceRead?.abort();
@@ -451,7 +462,8 @@ export function mountHome(host: HomeHost) {
     if (!display) caption("loading");
     try {
       const verify = [...dirtySlices.values()];
-      const result = await host.read<SurfaceHomeDisplay>("", verify.length ? { verify } : {}, request.signal);
+      recentReader = crypto.randomUUID();
+      const result = await host.read<SurfaceHomeDisplay>("", { recent_reader: recentReader, ...(verify.length ? { verify } : {}) }, request.signal);
       if (request.signal.aborted || reading !== request || !visible()) { releaseText(result); return; }
       // Without the owners' words the drawing falls back to the unavailable mark; the response itself stays good.
       if (result.surface_text?.length) await host.words(result.surface_text, request.signal).catch(() => undefined);
@@ -614,7 +626,7 @@ export function mountHome(host: HomeHost) {
         if (!peek.open) peek.showModal();
         peek.querySelector<HTMLElement>("[data-home-close]")?.focus();
         if (result.row.read.state === "ok") offers.refresh();
-      } else if (result.kind === "stage" || result.kind === "settings") {
+      } else if (result.kind === "stage" || result.kind === "settings" || result.kind === "work_event") {
         if (!navigate(result)) { caption("navigation-failed", "refresh"); return; }
         if (key === "open-result") receipt = null;
       } else if (result.kind === "enabled") {

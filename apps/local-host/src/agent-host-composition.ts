@@ -167,8 +167,11 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });
   const unregister = registerAgentHostCapabilities<MolisWorkProjectRuntime>(
     {
-      register: (definition, handler) => { // Every Agent Host entry is an action (R8); the runtime starts on the first call.
-        const started: typeof handler = async (project, input, invocation) => { await initialize(); return handler(project, input, invocation); };
+      register: (definition, handler) => { // Every Agent Host entry is an action (R8); passive round facts only read an already-started runtime.
+        const started: typeof handler = async (project, input, invocation) => {
+          if (definition.capability_id !== agentHostCapabilities.readFinishedRuns.capability_id) await initialize();
+          return handler(project, input, invocation);
+        };
         return options.localHost.registerAction(definition, started);
       },
     },

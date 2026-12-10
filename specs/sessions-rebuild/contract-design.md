@@ -490,14 +490,16 @@ export interface ExternalSessionEntry {
   position: string;              // 不透明、稳定；日志追加后旧位置不变
   role: "you" | "tool" | "tool_step" | "note";
   at: string | null;
-  text: string;                  // 单条最多 64 KB
+  text: string;                  // 工具和模型的话单条最多 64 KB；本人说的话不截，见下
   truncated: boolean;
   step?: { name: string; status: "ok" | "failed" | "unknown" };
+  part?: { of: string; index: number; count: number }; // 只给本人以外的读取方：超过 64 KB 的一条分段返回
 }
 ```
 
 - 四种 `role` 对应定样 A 的「你／工具／工具步骤／说明」。工具的隐藏推理不输出。附件不读，写一条 `note`。
 - 一页文字合计不超过 256 KB，到了就提前结束，用 `older_cursor` 接着读。
+- **本人说的话（`you`）不截（决定 91），人看全文、AI 分段读（用户 2026-12-10 裁定）**：本人读取时整条原样返回，超过 256 KB 的一条独占一页。本人以外的读取方（`agent`、`workflow`、`mcp`、`plugin`、经委托的 `user`）拿到超过 64 KB 的一条时，按 UTF-8 字符边界分成不超过 64 KB 的段，每段有自己的 `position`（不透明）并带 `part`：`of` 是整条的位置，`index` 从 0 数，`count` 是段数。段照常进页，一页仍不超过 256 KB；用 `newer_cursor`（或 `from: { after }`）读下一段，`older_cursor` 读前一段。各段拼起来就是整条，不删不改。`of` 也能当游标：`before`、`around` 落在第一段，`after` 落在最后一段。密钥先在整条上脱敏再分段；会话内搜索在整条上找，命中按所在的段给出位置和范围。
 - **读到一半断了**：已读的照常返回，`read_state: "partial"`，`stopped` 写码和位置。**一条都没读到**：抛错，码见第 9.3 节，不返回空页。
 - `session_key` 不在索引里、已在目录范围外、或不归调用者当前项目：一律 `sessions.not_found`，不透露它存在。来源整个没允许，本人调用时才报 `sessions.not_allowed`，别的受众还是 `sessions.not_found`。
 - **会话内搜索**：原文不落盘，所以每次在来源上流式扫。一次最多扫 32 MB，超了 `scanned_all: false`，用 `search.next_cursor` 接着扫。同一会话的解析结果可放进程内短缓存，键含文件大小与修改时间，不写库。

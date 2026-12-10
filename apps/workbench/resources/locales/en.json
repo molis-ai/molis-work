@@ -41,6 +41,9 @@
     "workbench.settings-assistant.report-month-day": "Day of the month",
     "workbench.settings-assistant.report-time": "Preparation time",
     "workbench.settings-assistant.report-timezone": "Time zone",
+    "workbench.settings-assistant.model-idle": "Model response",
+    "workbench.settings-assistant.model-idle-invalid": "Enter a positive whole number of minutes within the supported range.",
+    "workbench.settings-assistant.model-idle-minutes": "Stop after this many minutes without model activity",
     "workbench.settings-assistant.lookback": "Lookback window",
     "workbench.settings-assistant.lookback-window": "Look back over the last",
     "workbench.settings-assistant.lookback-unit": "Time unit",
@@ -2126,6 +2129,7 @@
     "workbench.assistant-stop.memory-permission": "This turn stopped because it has no permission to read memory. Completed changes are kept. Check the permission in Memory settings, then continue.",
     "workbench.assistant-stop.network": "Could not reach the model service; completed changes are kept. Check your network and Settings › Models, then say “Continue”.",
     "workbench.assistant-stop.rate-limit": "The model service is busy or rate-limited. Wait a moment, then say “Continue”.",
+    "workbench.assistant-stop.model-idle": "The model stopped sending data. You can continue this turn or change the idle time in Assistant settings.",
     "workbench.assistant-stop.time-limit": "This turn reached its time limit; completed changes are kept. Say “Continue” to resume.",
     "workbench.assistant-stop.turn-budget": "This turn reached its usage limit; completed changes are kept. Say “Continue” to resume.",
     "workbench.assistant-stop.turn-limit": {

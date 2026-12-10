@@ -13,7 +13,7 @@ import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.j
  * no reader has to parse the reason's words to tell a guardrail from a timeout.
  */
 export const AGENT_STOP_CATEGORIES = [
-  "memory-permission", "turn-limit", "budget", "time-limit", "auth", "rate-limit", "service-unavailable", "network", "context-overflow",
+  "memory-permission", "turn-limit", "budget", "time-limit", "model-idle", "auth", "rate-limit", "service-unavailable", "network", "context-overflow",
   "refused", "output-truncated", "interrupted", "compaction-failed", "compaction-cancelled", "guardrail", "guardrail-error", "cancelled",
   "stopped", "outcome-unknown", "path-protected", "storage-unavailable", "room-full", "model-error",
 ] as const;

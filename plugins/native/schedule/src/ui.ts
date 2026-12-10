@@ -148,6 +148,16 @@ function renderTaskRow(task: ScheduleConversationTaskView, p: ScheduleUiPrimitiv
   </article>`;
 }
 
+/**
+ * What a turn says. A system turn holds only why the round did not run, and the sentence around it is the page's, in the reader's
+ * language; an assistant turn with no body is a round that wrote nothing (plugins-10).
+ */
+function turnText(turn: ScheduleConversationTaskView["turns"][number]): string {
+  if (turn.kind === "system") return turn.text ? uiText.text("schedule.turn.round-failed", { reason: turn.text }) : uiText.text("schedule.turn.round-failed-no-reason");
+  if (turn.kind === "assistant" && !turn.text) return uiText.text("schedule.turn.empty-reply");
+  return turn.text;
+}
+
 function renderTaskDetail(task: ScheduleConversationTaskView, p: ScheduleUiPrimitives): string {
   const enabled = task.enabled;
   const status = task.unread ? uiText.text("schedule.status.updated") : enabled ? uiText.text("schedule.status.enabled") : uiText.text("schedule.status.paused");
@@ -159,7 +169,7 @@ function renderTaskDetail(task: ScheduleConversationTaskView, p: ScheduleUiPrimi
   const turns = task.turns.map((turn) => {
     const who = turn.kind === "assistant" ? uiText.text("schedule.turn.assistant") : turn.kind === "system" ? uiText.text("schedule.turn.system") : uiText.text("schedule.turn.instructions");
     const important = turn.important ? `<span class="mw-status mw-status--attention mw-status--plain">${uiText("schedule.turn.important")}</span>` : "";
-    return `<article class="schedule-turn schedule-turn--${p.escape(turn.kind)}"><header><small>${p.escape(who)}</small>${important}<time>${p.escape(p.formatDate(turn.created_at))}</time></header><p>${p.escape(turn.text)}</p></article>`;
+    return `<article class="schedule-turn schedule-turn--${p.escape(turn.kind)}"><header><small>${p.escape(who)}</small>${important}<time>${p.escape(p.formatDate(turn.created_at))}</time></header><p>${p.escape(turnText(turn))}</p></article>`;
   }).join("");
   return `<article class="mw-detail mw-reference-detail schedule-task-detail" data-schedule-detail="${p.escape(task.task_id)}" hidden>
     <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${p.icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${(task.repeat === "none" ? uiText("schedule.label.once") : uiText("schedule.label.daily-at", { time: task.clock_label }))}</span><span class="mw-status mw-status--${task.unread ? "attention" : enabled ? "progress" : "quiet"}" data-mw-state="${task.unread ? "unread" : enabled ? "ready" : "paused"}" data-schedule-detail-status>${p.escape(status)}</span></div><button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-edit="${p.escape(task.task_id)}">${uiText("schedule.action.edit")}</button>${toggle}<button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-delete="${p.escape(task.task_id)}" data-stage-danger>${uiText("schedule.action.delete")}</button></header>

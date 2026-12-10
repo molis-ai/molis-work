@@ -67,7 +67,7 @@ for (const failure of [false, true]) test(`paused conversation ignores the late 
   } finally { gate.resolve(); await running; db.close(); }
 });
 
-test("LOGIC-04 a failed round still leaves 这一轮没跑成 when the task text changed while it ran", async () => {
+test("LOGIC-04 a failed round still leaves its system turn when the task text changed while it ran", async () => {
   const db = scheduleDatabase(), clock = { now: new Date(2026, 8, 20, 8, 50) };
   const gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
@@ -85,7 +85,7 @@ test("LOGIC-04 a failed round still leaves 这一轮没跑成 when the task text
     gate.resolve();
     await running;
     const stored = getScheduleConversationTask(db, task.task_id)!;
-    assert.match(stored.turns.at(-1)?.text ?? "", /到点了，但这一轮没跑成：模型没接上/);
+    assert.deepEqual([stored.turns.at(-1)?.kind, stored.turns.at(-1)?.text], ["system", "模型没接上"], "the stored turn holds only why; the page words the rest");
     assert.equal(stored.enabled, true);
   } finally { gate.resolve(); await running; db.close(); }
 });
@@ -136,7 +136,8 @@ test("LOGIC-04 the lease that guards the failure sentence is asked inside its wr
     async run() { throw new Error("模型没接上"); },
   }, () => new Date("2026-09-20T01:05:00.000Z"), { signal: new AbortController().signal, beforeEffect() { asked.push(db.inTransaction); } }), { message: "模型没接上" });
   assert.equal(asked.at(-1), true, "the last check before the sentence runs inside the transaction that writes it");
-  assert.match(getScheduleConversationTask(db, task.task_id)!.turns.at(-1)?.text ?? "", /到点了，但这一轮没跑成：模型没接上/);
+  const last = getScheduleConversationTask(db, task.task_id)!.turns.at(-1);
+  assert.deepEqual([last?.kind, last?.text], ["system", "模型没接上"]);
   db.close();
 });
 

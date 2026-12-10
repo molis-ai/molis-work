@@ -80,21 +80,55 @@ export interface MaterialSourceContent {
 }
 
 /**
+ * The kinds of file the Host's material extractor reads, by lowercase suffix with its dot: the one list (hardcoding-remediation P7).
+ * Every reader and picker asks here (`materialTypeOf`) rather than keeping its own, so a kind the extractor learns is taken
+ * everywhere at once. `text` is words as written (plain text, Markdown); `data` is text kept as written (a table, JSON, a log);
+ * `html` is a web page read for its visible text; `pdf` is read by its text layer, recognized on this Mac when it has none;
+ * `image` is recognized for its words on this Mac. Audio, video and anything else are kept as originals with no text read out.
+ */
+export function extractableMaterialTypes() {
+  return {
+    text: [".txt", ".md", ".markdown"],
+    data: [".csv", ".json", ".log"],
+    html: [".html", ".htm"],
+    pdf: [".pdf"],
+    image: [".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tif", ".tiff", ".bmp", ".gif"],
+  } as const;
+}
+export type MaterialType = keyof ReturnType<typeof extractableMaterialTypes>;
+
+/** The kind of material a file is by its name's suffix (`extractableMaterialTypes`); null when the extractor does not read it. */
+export function materialTypeOf(fileName: string): MaterialType | null {
+  const suffix = /(?<=[^/\\])\.[^./\\]+$/u.exec(fileName)?.[0]?.toLowerCase() ?? "";
+  const types: Readonly<Record<MaterialType, readonly string[]>> = extractableMaterialTypes();
+  return (Object.keys(types) as MaterialType[]).find(type => types[type].includes(suffix)) ?? null;
+}
+
+/**
+ * A folder that is never walked for material, wherever a folder is walked (onboarding, a knowledge import): any hidden folder, and
+ * dependencies, build output and caches by these names, in any case. The one list (hardcoding-remediation P7). Self-contained for
+ * the same reason as `contextFileSkip`: the onboarding page runs it as its source text.
+ */
+export function isSkippedFolder(name: string): boolean {
+  const skipped = ["node_modules", "vendor", "dist", "build", "target", "out", "coverage", "__pycache__", "venv", "pods", "carthage"];
+  return name.startsWith(".") || skipped.includes(name.toLowerCase());
+}
+
+/**
  * Which files of a folder the person chose onboarding takes in (specs/onboarding-coverage §3.14, ONB-37). Not a list of the kinds it
  * may read: a file is taken unless it is under a folder that is never material (dependencies, build output, version control, any
  * hidden folder), it is a secret by its name, or it is a kind whose body cannot be read as text or parsed (images, media, archives,
  * programs, fonts, the office formats without a reader). Everything else, a stranger suffix or none at all, is read for what it holds;
  * the reader says why a file it takes turns out not to be text (`decodeMaterialText`), so nothing readable disappears unseen.
  *
- * Self-contained on purpose: the onboarding page runs this same function as its source text, and the Host checks the selection
- * with it, so the page and the Host never keep two lists (as `platform/loopback` is the one test of a local address). The desktop
+ * Self-contained on purpose, but for `isSkippedFolder`: the onboarding page runs this same function as its source text (beside
+ * `isSkippedFolder`), and the Host checks the selection with it, so the page and the Host never keep two lists (as `platform/loopback` is the one test of a local address). The desktop
  * shell walks a granted folder natively with its own copy (`apps/desktop/adapters/tauri/src/context_directory_files.rs`), held to
  * the same cases by its test `file_rule_matches_the_hosts`.
  */
 export function contextFileSkip(path: string): "ignored" | "secret" | "unreadable" | null {
   const parts = path.split("/"), name = (parts.at(-1) ?? "").toLowerCase(), envTpl = /^\.env\.(example|sample|template)$/u.test(name);
-  const ignored = ["node_modules", "vendor", "dist", "build", "target", "out", "coverage", "__pycache__", "venv", "pods", "carthage"];
-  if (parts.slice(0, -1).some(part => part.startsWith(".") || ignored.includes(part.toLowerCase()))) return "ignored";
+  if (parts.slice(0, -1).some(isSkippedFolder)) return "ignored";
   const hiddenKept = [".gitignore", ".gitattributes", ".editorconfig", ".dockerignore", ".prettierrc", ".eslintrc", ".nvmrc", ".node-version", ".tool-versions"];
   if ((!envTpl && /^\.env(\..+)?$/u.test(name)) || /\.(pem|key|p12|pfx|keystore|jks|tfvars)$/u.test(name) || /\.tfstate(\..+)?$/u.test(name)
     || /^(id_(rsa|ed25519|ecdsa|dsa)(\.pub)?|(credentials|service[-_]account|client_secret).*\.json|auth\.json|\.(npmrc|netrc|pypirc|pgpass)|secrets?\..+)$/u.test(name)) return "secret";
@@ -110,11 +144,8 @@ export function contextFileSkip(path: string): "ignored" | "secret" | "unreadabl
  */
 export function contextSkipRuleName(path: string): string {
   const parts = String(path || "").split("/");
-  const ignoredFolders = ["node_modules", "vendor", "dist", "build", "target", "out", "coverage", "__pycache__", "venv", "pods", "carthage"];
   for (const part of parts.slice(0, -1)) {
-    const low = part.toLowerCase();
-    if (part.startsWith(".")) return part;
-    if (ignoredFolders.includes(low)) return low;
+    if (isSkippedFolder(part)) return part.startsWith(".") ? part : part.toLowerCase();
   }
   const last = parts.at(-1) ?? "";
   return last.startsWith(".") ? last : "";

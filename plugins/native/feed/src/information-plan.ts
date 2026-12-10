@@ -25,6 +25,13 @@ export interface FeedInformationPlan {
   action: FeedInformationPlanAction | null;
   context: { project_id: string; items: number; inbox: number };
 }
+type PlanReply = Pick<FeedInformationPlan, "message" | "action">;
+const replyFields = { message: text, action: { anyOf: [
+  { type: "null" },
+  objectSchema({ kind: { enum: ["configure_filter"] }, source_id: text, sample_item_id: text, name: text, instructions: text }),
+  objectSchema({ kind: { enum: ["draft_pages"] }, entry_keys: { type: "array", items: text }, title: text, instructions: text }),
+] } };
+const FEED_INFORMATION_PLAN_REPLY_SCHEMA = objectSchema(replyFields);
 
 /**
  * One confirmable proposal over this project's Feed and Inbox: a filtering rule for a source, or writing requirements for Inbox
@@ -38,10 +45,7 @@ export const feedInformationPlanAction: ActionDefinition<PlanInput, FeedInformat
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", execution: { cost: "metered" }, audiences: ["user"], permissions: ["feed:read", "inbox:read", "model:invoke"], subject_kinds: [],
     required_actions: [FEED_STAGE_INBOX_READ],
     input_schema: { type: "object", properties: { prompt: { type: "string", minLength: 1 }, selected_item_id: { type: "string", maxLength: 200 } }, required: ["prompt"] },
-    output_schema: objectSchema({ message: text, action: { anyOf: [{ type: "null" },
-      objectSchema({ kind: { const: "configure_filter" }, source_id: text, sample_item_id: text, name: text, instructions: text }),
-      objectSchema({ kind: { const: "draft_pages" }, entry_keys: { type: "array", items: text }, title: text, instructions: text }),
-    ] }, context: objectSchema({ project_id: text, items: { type: "integer", minimum: 0 }, inbox: { type: "integer", minimum: 0 } }) }),
+    output_schema: objectSchema({ ...replyFields, context: objectSchema({ project_id: text, items: { type: "integer", minimum: 0 }, inbox: { type: "integer", minimum: 0 } }) }),
   },
 };
 
@@ -86,37 +90,34 @@ export function feedInformationPlanContext(state: FeedInformationPlanState, proj
 export const feedInformationPlanData = (context: ReturnType<typeof feedInformationPlanContext>, prompt: string): string =>
   [fencedMaterials(context, randomBytes(8).toString("hex")), `用户请求：${redactSecrets(prompt)}`].join("\n\n");
 
+function noRunnableAction(message: string, context: FeedInformationPlan["context"]): FeedInformationPlan {
+  const notice = uiText.text("feed.information-plan.no-runnable-action");
+  return { message: message ? `${message}\n\n${notice}` : notice, action: null, context };
+}
+
 /**
  * The model's answer, held to what this project has. The answer is paid for, so it is never thrown away (spec slimming §5.4): what the
  * model said is shown, and only an action that is complete and names this project's own source, sample and open Inbox entries is offered
  * to run; any other action is dropped, and the person is told there is nothing to run directly.
  */
-export function checkedFeedInformationPlan(reply: unknown, context: ReturnType<typeof feedInformationPlanContext>): FeedInformationPlan {
+export function checkedFeedInformationPlan({ message, action }: PlanReply, context: ReturnType<typeof feedInformationPlanContext>): FeedInformationPlan {
   const summary = { project_id: context.project_id, items: context.items.length, inbox: context.inbox.length };
-  const parsed = reply !== null && typeof reply === "object" && !Array.isArray(reply) ? reply as { message?: unknown; action?: Record<string, unknown> | null } : {};
-  const said = typeof parsed.message === "string" && parsed.message.trim() ? parsed.message : typeof reply === "string" && reply.trim() ? reply : "";
-  const action = parsed.action;
-  if (action == null && said) return { message: said, action: null, context: summary };
-  const field = (key: string) => {
-    const value = action?.[key];
-    return typeof value === "string" && value.trim() ? value.trim() : null;
-  };
+  if (action === null && message.trim()) return { message, action, context: summary };
   if (action?.kind === "configure_filter") {
-    const source_id = field("source_id"), sample_item_id = field("sample_item_id"), name = field("name"), instructions = field("instructions");
+    const source_id = action.source_id.trim(), sample_item_id = action.sample_item_id.trim(), name = action.name.trim(), instructions = action.instructions.trim();
     if (source_id && sample_item_id && name && instructions && context.sources.some(source => source.source_id === source_id)
       && context.items.some(item => item.id === sample_item_id && item.source_id === source_id)) {
       return { message: uiText.text("feed.information-plan.rule-ready"), action: { kind: "configure_filter", source_id, sample_item_id, name, instructions }, context: summary };
     }
   }
   if (action?.kind === "draft_pages") {
-    const entry_keys = Array.isArray(action.entry_keys) ? [...new Set(action.entry_keys)] : [];
-    const title = field("title"), instructions = field("instructions");
-    if (title && instructions && entry_keys.length && entry_keys.every(key => typeof key === "string" && context.inbox.some(entry => entry.entry_key === key))) {
-      return { message: uiText.text("feed.information-plan.writing-ready"), action: { kind: "draft_pages", entry_keys: entry_keys as string[], title, instructions }, context: summary };
+    const entry_keys = [...new Set(action.entry_keys)];
+    const title = action.title.trim(), instructions = action.instructions.trim();
+    if (title && instructions && entry_keys.length && entry_keys.every(key => context.inbox.some(entry => entry.entry_key === key))) {
+      return { message: uiText.text("feed.information-plan.writing-ready"), action: { kind: "draft_pages", entry_keys, title, instructions }, context: summary };
     }
   }
-  const nothing = uiText.text("feed.information-plan.no-runnable-action");
-  return { message: said ? `${said}\n\n${nothing}` : nothing, action: null, context: summary };
+  return noRunnableAction(message, summary);
 }
 
 export function createFeedInformationPlanHandler(feed: FeedApplication, projectId: string, ports: FeedInformationPlanPorts): ActionHandlerBinding {
@@ -129,10 +130,13 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
     const page = (extra: { limit: number; item_id?: string }) => feed.reads.page(projectId, { offset: 0, sort: "newest", status: "all", unread: false, ...extra });
     const context = feedInformationPlanContext({ sources: feed.sources.list(projectId), items: page({ limit: ITEM_LIMIT }), attention_entries,
       titleOf: item_id => page({ limit: 1, item_id })[0]?.title }, projectId, { ...input, prompt });
-    const reply = await model.complete(instructed(FEED_INFORMATION_PLAN, feedInformationPlanData(context, prompt)), { output: "json", signal: caller.signal });
+    const reply = await model.complete(instructed(FEED_INFORMATION_PLAN, feedInformationPlanData(context, prompt)), {
+      output: { schema: FEED_INFORMATION_PLAN_REPLY_SCHEMA, name: "feed_information_plan" }, signal: caller.signal,
+    });
     await caller.beforeEffect();
     reply.validateResult();
-    const plan = checkedFeedInformationPlan(reply.json_invalid ? reply.text : reply.value, context);
+    const answer = reply.json_invalid ? { message: reply.text, action: null } : reply.value as PlanReply;
+    const plan = checkedFeedInformationPlan(answer, context);
     // A writing proposal is offered to run only if Inbox's generation would take it as it is (a title or requirements longer than that
     // action allows, say); otherwise what the model said is still shown, with nothing to run directly. Its limits are Inbox's, not copied.
     if (plan.action?.kind === "draft_pages" && ports.checkTarget) {
@@ -140,7 +144,7 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
       try { await ports.checkTarget(FEED_PLAN_DRAFT_TARGET, { request_id: DRAFT_CHECK_REQUEST_ID, ...draft }); }
       catch (error) {
         if (!(error instanceof ActionError)) throw error;
-        return checkedFeedInformationPlan({ ...(reply.value as object), action: { kind: "not_runnable" } }, context);
+        return noRunnableAction(answer.message, plan.context);
       }
     }
     return plan;

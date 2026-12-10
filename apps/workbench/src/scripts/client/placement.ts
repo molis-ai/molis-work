@@ -178,7 +178,8 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     }
     if (detail.verb === "printed") { card(readText("workbench.placement.print-dialog-opened"), readText("workbench.placement.choose-save-pdf-print-dialog-get-pdf-file"), [], "done"); return; }
     if (detail.verb === "failed") { card(named(readText("workbench.placement.not-finished"), detail.title || ""), detail.note || "", [], "error"); return; }
-    const object = detail.object ? { kind: detail.object.kind, id: detail.object.id, project_id: detail.object.project_id === undefined ? here() : detail.object.project_id } : null;
+    const partition = detail.object ? detail.object.project_id || here() : null;
+    const object = partition ? { kind: detail.object.kind, id: detail.object.id, project_id: partition } : null;
     let view = null;
     try { if (object) view = await describe(object, true); } catch { view = null; }
     const where = view && view.location ? view.location.title : hereTitle();
@@ -199,7 +200,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   window.addEventListener("molis:placement-request", async (event) => {
     const detail = event.detail || {};
     if (!detail.object || !detail.object.id) return;
-    const object = { kind: detail.object.kind, id: detail.object.id, project_id: detail.object.project_id === undefined ? here() : detail.object.project_id };
+    const object = { kind: detail.object.kind, id: detail.object.id, project_id: detail.object.project_id || here() };
     try {
       const view = await describe(object, true);
       if (view.state !== "ok") { card(readText("workbench.placement.can-t-read-right-now"), view.reason || "", [], "error"); return; }
@@ -212,7 +213,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   window.addEventListener("molis:placement-convert", async (event) => {
     const detail = event.detail || {};
     if (!detail.source || !detail.source.id || !(detail.station || detail.attach_kind)) return;
-    const source = { kind: detail.source.kind, id: detail.source.id, project_id: detail.source.project_id === undefined ? here() : detail.source.project_id };
+    const source = { kind: detail.source.kind, id: detail.source.id, project_id: detail.source.project_id || here() };
     const to = detail.to_project_id || source.project_id || here();
     if (!to) { card(readText("workbench.placement.nowhere-save"), readText("workbench.placement.do-personal-space-project"), [], "error"); return; }
     try {
@@ -243,8 +244,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     if (!surface) return null;
     try { return JSON.parse(surface.getAttribute("data-assistant-context") || "null"); } catch { return null; }
   };
-  const objectOf = (slot, context) => context && context.object && context.object.id ? { kind: context.object.kind, id: context.object.id,
-    project_id: slot.dataset.placementScope === "home" ? null : here() } : null;
+  const objectOf = (_slot, context) => context && context.object && context.object.id && here() ? { kind: context.object.kind, id: context.object.id, project_id: here() } : null;
   const paintBar = async (slot) => {
     const context = contextOf(slot), object = objectOf(slot, context);
     const signature = object ? keyOf(object) + ":" + (context.object.version || "") + ":" + (context.unsaved ? 1 : 0) : "";
@@ -306,9 +306,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     const fact = (label, value) => { facts.append(node("dt", label), node("dd", value)); };
     if (view.location) {
       fact(readText("workbench.placement.where-lives-2"), view.location.title);
-      fact(readText("workbench.placement.who-can-see"), view.location.access === "home"
-        ? readText("workbench.placement.only-can-open-change-assistants-workflows-clients-projects")
-        : view.location.kind === "personal"
+      fact(readText("workbench.placement.who-can-see"), view.location.kind === "personal"
           ? readText("workbench.placement.only-assistants-runtimes-workflows-projects-can-t-read")
           : readText("workbench.placement.assistants-runtimes-workflows-authorized-clients-project"));
     }
@@ -351,8 +349,8 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     const action = (name, label, run, enabled, why) => { const button = node("button", label, "mw-btn mw-btn--secondary mw-btn--sm"); button.type = "button"; button.dataset.placementAction = name; button.disabled = !enabled; if (why) button.title = why; button.onclick = () => { closePanel(); run(); }; actions.append(button); };
     if (view.state === "ok") {
       action("use-in-project", readText("workbench.placement.use-project"), () => useInProject(view), view.can.use_in_project, readText("workbench.placement.no-other-projects-yet"));
-      action("move", readText("workbench.placement.move"), () => moveOrCopy(view, "move"), view.can.move, view.object.project_id === null ? readText("workbench.placement.kind-item-only-lives-personal-space") : readText("workbench.placement.items-plugin-can-t-be-moved-yet"));
-      action("copy", readText("workbench.placement.copy"), () => moveOrCopy(view, "copy"), view.can.copy, view.object.project_id === null ? readText("workbench.placement.kind-item-only-lives-personal-space") : readText("workbench.placement.items-plugin-can-t-be-copied-elsewhere-yet"));
+      action("move", readText("workbench.placement.move"), () => moveOrCopy(view, "move"), view.can.move, readText("workbench.placement.items-plugin-can-t-be-moved-yet"));
+      action("copy", readText("workbench.placement.copy"), () => moveOrCopy(view, "copy"), view.can.copy, readText("workbench.placement.items-plugin-can-t-be-copied-elsewhere-yet"));
       action("attach", readText("workbench.placement.attach-to"), () => bindToTarget(view), Boolean(view.object.project_id || here()), readText("workbench.placement.open-project-personal-space-first"));
       if (here() && here() !== "personal") {
         action("put-in-item", readText("workbench.placement.put-in-item"), () => {
@@ -462,9 +460,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     const preferred = projects.find(space => space.project_id === here()) || projects[0];
     const rows = projects.map(space => choice("project", space.project_id, readText("workbench.placement.project-name", { name: space.title }),
       used.has(space.project_id) ? readText("workbench.placement.already-used-project") : (space.project_id === here() ? readText("workbench.placement.re-project") : ""), space.project_id === preferred.project_id));
-    const note = node("p", view.location && view.location.access === "home"
-      ? readText("workbench.placement.using-project-only-adds-link-project-home-lists")
-      : readText("workbench.placement.using-project-only-adds-link-project-home-lists-2"), "placement-dialog-note");
+    const note = node("p", readText("workbench.placement.using-project-only-adds-link-project-home-lists-2"), "placement-dialog-note");
     dialog(readText("workbench.placement.use-title-project", { title: view.title }), readText("workbench.placement.stays-place-project-only-gets-link", { place: view.location ? view.location.title : readText("workbench.placement.its-current-location") }), [...rows, note], readText("workbench.placement.use-project-2"), async (data) => {
       const projectId = String(data.get("project") || "");
       await api("link", { object: view.object, project_id: projectId }).catch((error) => dropGone("project", error));
@@ -477,14 +473,12 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const moveOrCopy = async (view, mode) => {
     let all;
     try { all = await loadSpaces(); } catch (error) { card(readText("workbench.placement.couldn-t-do-that-right-now"), error, [], "error"); return; }
-    const current = view.location ? view.location.project_id || "personal" : view.object.project_id;
-    const kept = view.location && view.location.access === "home";
+    const current = view.location ? view.location.project_id : view.object.project_id;
     const targets = all.filter(space => space.project_id !== current);
     if (!targets.length) { card(readText("workbench.placement.no-other-location"), readText("workbench.placement.create-project-first-then-move-copy"), [], "error"); return; }
     const links = view.associations.length;
     const rows = targets.map((space, index) => choice("to", space.project_id, space.kind === "personal" ? readText("workbench.placement.personal-space") : readText("workbench.placement.project-name", { name: space.title }),
       mode === "copy" ? readText("workbench.placement.new-copy-will-say-copied-place", { place: view.location ? view.location.title : "" })
-        : kept ? (space.kind === "personal" ? readText("workbench.placement.becomes-yours-alone-no-longer-part-project-who") : readText("workbench.placement.becomes-part-project-listed-there-who-can-read"))
         : space.kind === "personal" ? readText("workbench.placement.after-moves-personal-space-assistants-runtimes-workflows-origina") : readText("workbench.placement.after-moves-project-that-project-s-assistants-runtimes"), index === 0));
     const body = [...rows];
     if (mode === "move" && links) body.push(node("p", readText("workbench.placement.has-count-count-they-all-stay-after-move", { count: links }), "placement-dialog-note"));

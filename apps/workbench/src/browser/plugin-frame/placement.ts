@@ -48,7 +48,7 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
     const values = [...slots].map(([id, element]) => {
       if (!element.isConnected) { slots.delete(id); return null; }
       const rect = element.getBoundingClientRect();
-      return { id, target: element.hasAttribute("data-placement-target"), home: element.dataset.placementScope === "home" || element.dataset.placementTarget === "home",
+      return { id, target: element.hasAttribute("data-placement-target"),
         saved: element.dataset.placementSaved !== "off", box: element.checkVisibility() ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null };
     }).filter(value => value !== null);
     const next = JSON.stringify(values);
@@ -399,8 +399,6 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
       let entry = slots.get(value.id);
       if (!entry) {
         const node = document.createElement("span"); node.toggleAttribute(value.target ? "data-placement-target" : "data-placement-slot", true);
-        if (value.target && value.home) node.dataset.placementTarget = "home";
-        if (value.home) node.dataset.placementScope = "home";
         if (!value.saved) node.dataset.placementSaved = "off";
         node.setAttribute("aria-hidden", "true"); node.style.cssText = "position:absolute;opacity:0;pointer-events:none";
         root.append(node); entry = { node, html: "" }; slots.set(value.id, entry);

@@ -4,6 +4,7 @@ import {
   type PlacementExport, type PlacementRelationRole, type PlacementRemoved, type PlacementResult,
   type WorkflowItemRef,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { CONTEXT_RELATION_TYPES, type ContextAccess, type ContextEdge, type ContextLedgerApi, type ContextLedgerRelationReader, type ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type {
@@ -18,7 +19,7 @@ export {projectCopyIdentities,type ProjectCopyIdentityInput} from './project-cop
 export {createProjectCopyJournal,type ProjectCopyJournal,type ProjectCopyPlan,type ProjectCopyReceipt} from './project-copy-journal.js';
 export {executeProjectCopy,type ProjectCopyExecution} from './project-copy-execution.js';
 
-/** The person's own client and context over one partition: a project, the personal space, or (null) the Home. */
+/** The person's own client and context over one partition: a project or the personal space. */
 export interface PlacementScope { client: ActionClient; caller: ActionCallContext }
 
 export interface PlacementPorts {
@@ -27,12 +28,12 @@ export interface PlacementPorts {
   /** The personal space and every project, with the names people read. */
   spaces(): Promise<readonly PlacementSpaceView[]>;
   /** Opens the partition when needed. Throws `placement.project_missing` when the project no longer exists. */
-  scope(projectId: string | null): Promise<PlacementScope>;
+  scope(projectId: string): Promise<PlacementScope>;
   /**
    * Opens a partition to undo a move the plugin already committed. The call being refused does not get another vote:
    * its lease already failed, and checking it again would leave the object where that call put it.
    */
-  revert?(projectId: string | null): Promise<PlacementScope>;
+  revert?(projectId: string): Promise<PlacementScope>;
   /** Original dispatcher control, bound per invocation; never stored as placement data. */
   beforeEffect?(): void | Promise<void>;
   /** Last title seen for an object, so a deleted one is still named where it was used. A cache, never a fact. */
@@ -44,10 +45,8 @@ export interface PlacementPorts {
 }
 
 const ACCESS: ContextAccess = { actor_id: "module:placement", scope: { kind: "personal", id: "placement" } };
-/** Ledger-only marker for Home-level content such as Shelf entries: always personal, never moved. */
-const HOME = "home";
 const TYPES = { location: "placement.location", used: "placement.used_in", derived: CONTEXT_RELATION_TYPES.derived_from, copied: CONTEXT_RELATION_TYPES.copied_from, attached: "placement.attached_in",
-  belonging: "placement.belonged_to", belongs: "placement.belongs_to", carrying: "placement.carrying" } as const;
+  carrying: "placement.carrying" } as const;
 
 const identity = (kind: string, id: string): ObjectRef => ({ module: "plugins", object_type: kind, id, version: null, scope: ACCESS.scope, project_id: null });
 const projectRef = (projectId: string): ObjectRef => ({ module: "projects", id: projectId, version: null, scope: ACCESS.scope, project_id: null });
@@ -59,6 +58,18 @@ const attachedInKey = (pluginId: string, targetKind: string, object: AttachedObj
 const attachedKey = (projectId: string, target: ActionSubject, object: ActionSubject) => key("attached", projectId, target.kind, target.id, object.kind, object.id);
 
 type Read = PlacementRead;
+
+/** How many related objects are read back from their owners at once (M12-07). */
+const RELATED_READS = 4;
+
+/** `map` over `items` with at most `limit` calls in flight; results keep the input order. */
+async function mapBounded<T, R>(items: readonly T[], limit: number, map: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => { while (next < items.length) { const index = next++; results[index] = await map(items[index]!); } };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 /**
  * Where an object lives and what it is linked to (specs/archive/work-placement §7.2). Object facts are always read back from
@@ -74,7 +85,7 @@ export class PlacementService {
   locate(object: PlacedObject): { object: PlacedObject; moved: boolean } {
     const edge = this.ports.ledger.query.get(ACCESS, key("location", object.kind, object.id));
     if (!edge) return { object, moved: false };
-    const partition = edge.target.id === HOME ? null : edge.target.id;
+    const partition = edge.target.id;
     const source = this.ports.surfaceSource;
     if (source && object.kind === source.kind && object.id === source.id && partition !== source.project_id)
       throw new ActionError("actions.provider_changed", "原对象的放置位置已变化");
@@ -83,18 +94,29 @@ export class PlacementService {
 
   describe(input: PlacedObject): Promise<PlacementDescription> { return describePlacement(this.ports, this.access(), input); }
 
-  /** Objects from the personal space or other projects used in this project, each with whether it still opens. */
+  /**
+   * Objects from the personal space or other projects used in this project, each with whether it still opens (M12-07): only
+   * this project's links are read, their objects are read back a few at a time, and the newest comes first.
+   */
   async related(projectId: string): Promise<PlacementRelatedItem[]> {
     const spaces = await this.ports.spaces();
-    const items: PlacementRelatedItem[] = [];
-    for (const edge of this.edges(TYPES.used).filter(edge => edge.target.id === projectId)) {
-      const object = this.locate({ kind: edge.source.object_type ?? "", id: edge.source.id, project_id: null }).object;
+    const links = this.ports.ledger.query.list(ACCESS, { type: TYPES.used, target: projectRef(projectId) }).filter(edge => edge.target.id === projectId);
+    const items = await mapBounded(links, RELATED_READS, async edge => {
+      const object = this.placed(edge.source);
+      if (!object) return null;
       const read = await this.read(object);
-      items.push({ key: edge.key, object, title: read.context?.title || this.ports.titles.get(object.kind, object.id) || placementText(this.ports, "workbench.index.untitled"),
+      return { key: edge.key, object, title: read.context?.title || this.ports.titles.get(object.kind, object.id) || placementText(this.ports, "workbench.index.untitled"),
         state: read.state, reason: read.reason, location: read.state === "ok" ? placementLocation(this.ports, object.project_id, spaces) : null, plugin: read.plugin,
-        since: edge.recorded_at, open: read.context?.open ? { project_id: placementOpenProject(object, read), surface: read.context.open.surface, id: read.context.open.id } : null });
-    }
-    return items.sort((a, b) => b.since.localeCompare(a.since));
+        since: edge.recorded_at, open: read.context?.open ? { project_id: object.project_id, surface: read.context.open.surface, id: read.context.open.id } : null };
+    });
+    return items.filter(item => item !== null).sort((a, b) => compareCodeUnits(b.since, a.since));
+  }
+
+  /** The object a ledger edge names, where the system last recorded it; null when it was never placed. */
+  private placed(ref: ObjectRef): PlacedObject | null {
+    const kind = ref.object_type ?? "";
+    const edge = this.ports.ledger.query.get(ACCESS, key("location", kind, ref.id));
+    return edge ? { kind, id: ref.id, project_id: edge.target.id } : null;
   }
 
   /** “用于项目”: a relation, not a copy; the object stays where it is and keeps its access. */
@@ -106,7 +128,6 @@ export class PlacementService {
     if (object.project_id === projectId) throw new ActionError("placement.already_here", placementText(this.ports, "workbench.index.s-already-stored-project-no-link-needed"));
     const read = await this.read(object);
     if (read.state !== "ok") throw new ActionError(`placement.${read.state}`, read.reason ?? placementText(this.ports, "workbench.index.can-t-read-item-right-now"));
-    if (placementBelongsOf(read) === projectId) throw new ActionError("placement.already_here", placementText(this.ports, "workbench.index.s-already-stored-project-no-link-needed"));
     await this.ports.beforeEffect?.();
     const linkKey = key("used_in", object.kind, object.id, projectId);
     if (this.ports.surfaceSource && this.ports.ledger.query.get(ACCESS, linkKey)?.state === "active")
@@ -210,7 +231,6 @@ export class PlacementService {
     const pending = this.ports.ledger.query.get(ACCESS, carryingKey(input.kind, input.id));
     if (pending && await settleCarry(this.ports, pending) !== "settled") throw carryUnsettled(this.ports);
     const object = this.locate(input).object;
-    if (object.project_id === null) return this.moveHome(object, to, spaces);
     if (!spaces.some(space => space.project_id === to)) throw new ActionError("placement.project_missing", placementText(this.ports, "workbench.index.couldn-t-find-where-move"));
     if (object.project_id === to) throw new ActionError("placement.same_location", placementText(this.ports, "workbench.index.s-already-here"));
     const from = object.project_id;
@@ -270,32 +290,6 @@ export class PlacementService {
     return unsettled;
   }
 
-  /**
-   * A Home-kept object (a todo list) is not moved between partitions: its plugin changes where it belongs, through a
-   * Home-scoped mover, and keeps reading it at Home. Where it belonged before is kept for “从 … 移来”.
-   */
-  private async moveHome(object: PlacedObject, to: string, spaces: readonly PlacementSpaceView[]): Promise<PlacementMoveResponse> {
-    if (!spaces.some(space => space.project_id === to)) throw new ActionError("placement.project_missing", placementText(this.ports, "workbench.index.couldn-t-find-where-move"));
-    const { mover } = await placementTools(this.ports, object, "move");
-    if (!mover) throw new ActionError("placement.not_movable", placementText(this.ports, "workbench.index.kind-item-only-lives-personal-space-can-be"));
-    const read = await this.read(object);
-    if (read.state !== "ok") throw new ActionError(`placement.${read.state}`, read.reason ?? placementText(this.ports, "workbench.index.can-t-read-item-right-now"));
-    const from = placementBelongsOf(read) ?? PERSONAL_SPACE_PROJECT_ID;
-    if (from === to) throw new ActionError("placement.same_location", placementText(this.ports, "workbench.index.s-already-here"));
-    // Called from where it belongs now, so a plugin that scopes its objects by project finds it.
-    const scope = await this.ports.scope(from === PERSONAL_SPACE_PROJECT_ID ? null : from);
-    const result = await scope.client.invoke(scope.caller, mover, { subject: { kind: object.kind, id: object.id }, to_project_id: to }) as PlacementResult;
-    if (result.subject.kind !== object.kind || result.subject.id !== object.id || result.project_id !== to) {
-      throw new ActionError("placement.result_mismatch", placementText(this.ports, "workbench.index.plugin-s-move-result-doesn-t-match-request"));
-    }
-    await settleMove(this.ports, () => {
-      this.remember(object);
-      writeHomeBelonging(this.ports, object, from, to);
-      this.rememberBelonging(object, to === PERSONAL_SPACE_PROJECT_ID ? null : to);
-    }, () => moveBack(this.ports, object, to === PERSONAL_SPACE_PROJECT_ID ? null : to, from, text => placementText(this.ports, text)));
-    return { object, location: homePlacementLocation(this.ports, to, spaces), open: await this.openOf(object) };
-  }
-
   copy(input: PlacedObject, to: string, requestId: string): Promise<PlacementMoveResponse> {
     return copyPlacement(this.ports, this.access(), input, to, requestId);
   }
@@ -306,35 +300,13 @@ export class PlacementService {
   }
 
   /** Read one object from its owner in its own partition. Deleted and unreadable stay distinct. */
-  /**
-   * A Home-kept object is read at Home; a plugin that scopes its readers by project (a todo list) may answer “not found”
-   * there for one that belongs to a project, so it is read again inside the project it was last known to belong to.
-   */
-  private async read(object: PlacedObject): Promise<Read> {
-    const first = await this.readIn(object, object.project_id);
-    if (object.project_id !== null || first.state !== "missing") return first;
-    const known = this.ports.ledger.query.get(ACCESS, key("belongs_to", object.kind, object.id))?.target.id;
-    if (!known || known === PERSONAL_SPACE_PROJECT_ID) return first;
-    const again = await this.readIn(object, known);
-    return again.state === "ok" ? again : first;
-  }
-
-  /** Where a Home-kept object belongs now, remembered so it can be read again there (see read). */
-  private rememberBelonging(object: PlacedObject, belongs: string | null): void {
-    const target = belongs ?? PERSONAL_SPACE_PROJECT_ID;
-    const current = this.ports.ledger.query.get(ACCESS, key("belongs_to", object.kind, object.id));
-    if (current?.target.id === target) return;
-    this.ports.ledger.commands.put(ACCESS, { key: key("belongs_to", object.kind, object.id), type: TYPES.belongs,
-      source: identity(object.kind, object.id), target: projectRef(target), cause: "placement.seen" });
-  }
-
-  private readIn(object: PlacedObject, projectId: string | null): Promise<Read> {
-    return readPlacementIn(this.ports, object, projectId, zh => placementText(this.ports, zh));
+  private read(object: PlacedObject): Promise<Read> {
+    return readPlacementIn(this.ports, object, object.project_id, zh => placementText(this.ports, zh));
   }
 
   private async openOf(object: PlacedObject): Promise<PlacementOpen | null> {
     const read = await this.read(object);
-    return read.context?.open ? { project_id: placementOpenProject(object, read), surface: read.context.open.surface, id: read.context.open.id } : null;
+    return read.context?.open ? { project_id: object.project_id, surface: read.context.open.surface, id: read.context.open.id } : null;
   }
 
   /** The title of what the relation points at, read from its owner like any object (the target kind comes from the relation's declaration). */
@@ -348,7 +320,7 @@ export class PlacementService {
     const locationKey = key("location", object.kind, object.id);
     if (this.ports.ledger.query.get(ACCESS, locationKey)) return;
     this.ports.ledger.commands.put(ACCESS, { key: locationKey, type: TYPES.location, source: identity(object.kind, object.id),
-      target: projectRef(object.project_id ?? HOME), cause: "placement.seen" });
+      target: projectRef(object.project_id), cause: "placement.seen" });
   }
 
   private edges(type: string): ContextEdge[] { return this.ports.ledger.query.list(ACCESS, { type }); }
@@ -359,7 +331,7 @@ export class PlacementService {
       locate: object => this.locate(object), read: object => this.read(object),
       remember: object => this.remember(object), openOf: object => this.openOf(object),
       edges: type => this.edges(type), targetTitle: (projectId, kind, id) => this.targetTitle(projectId, kind, id),
-      rememberBelonging: (object, belongs) => this.rememberBelonging(object, belongs),
+      placed: ref => this.placed(ref),
     };
   }
 }
@@ -372,14 +344,6 @@ function writeProjectLocation(ports: PlacementPorts, object: PlacedObject, from:
   ports.ledger.commands.remove(ACCESS, key("used_in", object.kind, object.id, to), "placement.moved_into_project");
 }
 
-function writeHomeBelonging(ports: PlacementPorts, object: PlacedObject, from: string, to: string): void {
-  ports.ledger.commands.put(ACCESS, { key: key("belonged_to", object.kind, object.id), type: TYPES.belonging,
-    source: identity(object.kind, object.id), target: projectRef(from), cause: `placement.move:${to}` });
-  ports.ledger.commands.remove(ACCESS, key("used_in", object.kind, object.id, to), "placement.moved_into_project");
-}
-
-/** The plugin has already moved the object. The lease and the ledger edge share its fate: a refusal moves it back and writes nothing; if it cannot move back after the edge was attempted, the edge is written again so the place the plugin kept is the place a later lookup finds. */
-/** Records where a moved object went; when that is refused, the object is put back where it was (S-35) by `back`. */
 async function settleMove(ports: PlacementPorts, write: () => void, back: () => Promise<void>): Promise<void> {
   let leased = false;
   try {
@@ -401,10 +365,9 @@ async function settleMove(ports: PlacementPorts, write: () => void, back: () => 
   }
 }
 
-async function moveBack(ports: PlacementPorts, object: PlacedObject, at: string | null, to: string, t: (zh: string) => string): Promise<void> {
-  // A Home-kept object (a todo) is moved by a Home action, which a project catalog does not list. A project object is moved
-  // from the partition it just arrived in, so the caller's project is the place the plugin already wrote.
-  const scope = await (ports.revert ?? ports.scope)(object.project_id === null ? null : at);
+async function moveBack(ports: PlacementPorts, object: PlacedObject, at: string, to: string, t: (zh: string) => string): Promise<void> {
+  // An object is moved back from the partition it just arrived in, so the caller's project is the place the plugin already wrote.
+  const scope = await (ports.revert ?? ports.scope)(at);
   const mover = placementToolOf(ports, await scope.client.discover(scope.caller), object.kind, "move");
   if (!mover) throw new ActionError("placement.not_movable", t("workbench.index.no-move-action-was-found-to-put"));
   const result = await scope.client.invoke(scope.caller, mover, { subject: { kind: object.kind, id: object.id }, to_project_id: to }) as PlacementResult;
@@ -637,9 +600,9 @@ export const PLACEMENT_LEDGER_ACCESS = ACCESS;
 
 /** The caller has already read these candidates from their owners at the supplied locations. */
 export function placementRelationsFor(ledger: ContextLedgerRelationReader, projectId: string, candidates: readonly PlacedObject[]): ContextEdge[] {
-  const objects = candidates.filter(object => object.project_id === projectId || object.project_id === null);
+  const objects = candidates.filter(object => object.project_id === projectId);
   if (objects.length < 2) return [];
-  const locations = new Map(objects.map(object => [key(object.kind, object.id), object.project_id ?? HOME]));
+  const locations = new Map(objects.map(object => [key(object.kind, object.id), object.project_id]));
   const refs = [...objects.map(object => identity(object.kind, object.id)), ...Array.from(new Set(locations.values()), projectRef)];
   const edges = ledger.activeBetween(ACCESS, refs, [TYPES.location, TYPES.copied, TYPES.derived]);
   const found = new Set<string>();
@@ -664,7 +627,7 @@ interface PlacementInstanceAccess {
   openOf(object: PlacedObject): Promise<PlacementOpen | null>;
   edges(type: string): ContextEdge[];
   targetTitle(projectId: string, kind: string, id: string): Promise<string | null>;
-  rememberBelonging(object: PlacedObject, belongs: string | null): void;
+  placed(ref: ObjectRef): PlacedObject | null;
 }
 
 /** What an object is, where it lives and what it is linked to, read through one service instance (`PlacementService.describe`). */
@@ -674,8 +637,7 @@ async function describePlacement(ports: PlacementPorts, self: PlacementInstanceA
   const object = located.object;
   const read = await self.read(object);
   const title = read.context?.title || ports.titles.get(object.kind, object.id) || placementText(ports, "workbench.index.untitled");
-  const location = read.state === "missing" && read.plugin === null ? null
-    : object.project_id === null ? homePlacementLocation(ports, placementBelongsOf(read), spaces) : placementLocation(ports, object.project_id, spaces);
+  const location = read.state === "missing" && read.plugin === null ? null : placementLocation(ports, object.project_id, spaces);
   const associations: PlacementAssociation[] = [];
   for (const edge of self.edges(TYPES.used).filter(edge => sameObject(edge.source, object.kind, object.id))) {
     const project = spaces.find(space => space.project_id === edge.target.id);
@@ -684,13 +646,13 @@ async function describePlacement(ports: PlacementPorts, self: PlacementInstanceA
   }
   // A target's owner keeps the bindings in its own project: the one the object lives in, and every project it was attached in from
   // elsewhere or before a move.
-  const attachedIn = new Set<string>(object.project_id === null ? [] : [object.project_id]);
+  const attachedIn = new Set<string>([object.project_id]);
   for (const edge of self.edges(TYPES.attached)) if (sameObject(edge.source, object.kind, object.id)) attachedIn.add(edge.target.id);
   // The owners are whoever declares a 「挂到…」 relation in that project's directory, so the lookups below name no plugin.
   const relations = new Map<string, Promise<AttachRelations>>();
-  const relationsIn = (projectId: string | null) => {
-    const cached = relations.get(projectId ?? HOME);
-    return cached ?? relations.set(projectId ?? HOME, attachRelations(ports, projectId)).get(projectId ?? HOME)!;
+  const relationsIn = (projectId: string) => {
+    const cached = relations.get(projectId);
+    return cached ?? relations.set(projectId, attachRelations(ports, projectId)).get(projectId)!;
   };
   const bound: { project_id: string; target: ActionSubject; noun: string }[] = [];
   const subject = { kind: object.kind, id: object.id };
@@ -716,13 +678,14 @@ async function describePlacement(ports: PlacementPorts, self: PlacementInstanceA
     if (subject.kind === object.kind && subject.id === object.id) continue;
     if (bound.some(binding => binding.target.kind === subject.kind && binding.target.id === subject.id && binding.project_id === object.project_id)) continue;
     const noun = keptRelations!.noun(subject.kind) ?? placementText(ports, "workbench.index.attached-unknown-noun");
-    const target = object.project_id === null ? null : await self.targetTitle(object.project_id, subject.kind, subject.id);
+    const target = await self.targetTitle(object.project_id, subject.kind, subject.id);
     associations.push({ key: null, type: "attached", label: placementText(ports, "workbench.index.noun-name-linked-plugin", { noun, name: target ?? placementText(ports, "workbench.index.title-unavailable"), plugin: read.plugin?.title ?? "" }),
       target: { kind: "attached", project_id: object.project_id, object: { kind: subject.kind, id: subject.id }, noun, title: target ?? "" }, since: null, removable: false });
   }
   // A conversion names what the other end is (a Goal, or the plugin that keeps it), so a document and a Goal made from one spark read apart.
   const origin = (label: (title: string, noun: string | null) => string, kind: PlacementAssociation["type"]) => async (edge: ContextEdge, other: ObjectRef) => {
-    const found = self.locate({ kind: other.object_type ?? "", id: other.id, project_id: null }).object;
+    const found = self.placed(other);
+    if (!found) return;
     const otherRead = await self.read(found);
     const otherTitle = otherRead.context?.title || ports.titles.get(found.kind, found.id) || placementText(ports, "workbench.index.untitled");
     const where = otherRead.state === "missing" ? placementText(ports, "workbench.index.original-was-deleted") : placementLocation(ports, found.project_id, spaces).title;
@@ -743,17 +706,12 @@ async function describePlacement(ports: PlacementPorts, self: PlacementInstanceA
     await origin(title => placementText(ports, "workbench.index.copied-title-2", { title }), "copied_into")(edge, edge.source);
   }
   const tools = read.state === "ok" ? await placementTools(ports, object) : { mover: null, copier: null, exporter: null };
-  const here = object.project_id ?? placementBelongsOf(read);
-  if (!ports.surfaceSource && object.project_id === null && read.state === "ok") { await ports.beforeEffect?.(); self.rememberBelonging(object, here); }
-  // A Home-kept object that changed where it belongs remembers where it was, as a moved object does.
-  const belonged = object.project_id === null ? ports.ledger.query.get(ACCESS, key("belonged_to", object.kind, object.id)) : null;
-  const before = belonged && belonged.target.id !== (here ?? PERSONAL_SPACE_PROJECT_ID) ? belonged.target.id : null;
   return {
     state: read.state, reason: read.reason, object, title, plugin: read.plugin, location,
-    moved_from: located.moved ? placementLocation(ports, input.project_id, spaces) : before ? homePlacementLocation(ports, before, spaces) : null,
+    moved_from: located.moved ? placementLocation(ports, input.project_id, spaces) : null,
     associations,
-    can: { move: !!(tools.mover ?? tools.exporter), copy: !!(tools.copier ?? tools.exporter), use_in_project: read.state === "ok" && spaces.some(space => space.kind === "project" && space.project_id !== here) },
-    open: read.context?.open ? { project_id: placementOpenProject(object, read), surface: read.context.open.surface, id: read.context.open.id } : null,
+    can: { move: !!(tools.mover ?? tools.exporter), copy: !!(tools.copier ?? tools.exporter), use_in_project: read.state === "ok" && spaces.some(space => space.kind === "project" && space.project_id !== object.project_id) },
+    open: read.context?.open ? { project_id: object.project_id, surface: read.context.open.surface, id: read.context.open.id } : null,
   };
 }
 
@@ -764,21 +722,7 @@ function placementText(ports: PlacementPorts, zh: string, vars: Record<string, s
   return Object.entries(vars).reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), zh);
 }
 
-/** Where a Home-kept object belongs, as its reader says; null for the personal space or when the plugin does not say. */
-function placementBelongsOf(read: Read): string | null {
-  const value = read.context?.project_id ?? null;
-  return value && value !== PERSONAL_SPACE_PROJECT_ID ? value : null;
-}
-
-/** A Home-kept object belonging to a project is shown in it, but still read at Home: its access stays the Home one. */
-function homePlacementLocation(ports: PlacementPorts, belongs: string | null, spaces: readonly PlacementSpaceView[]): PlacementLocation {
-  if (!belongs || belongs === PERSONAL_SPACE_PROJECT_ID) return placementLocation(ports, null, spaces);
-  return { ...placementLocation(ports, belongs, spaces), access: "home", access_label: placementText(ports, "workbench.index.only-assistants-authorize") };
-}
-
-function placementLocation(ports: PlacementPorts, projectId: string | null, spaces: readonly PlacementSpaceView[]): PlacementLocation {
-  // Home-level plugins answer any project that was granted them, so their content is not “only you”.
-  if (projectId === null) return { kind: "personal", project_id: null, title: placementText(ports, "workbench.index.personal-space"), access: "home", access_label: placementText(ports, "workbench.index.only-assistants-authorize") };
+function placementLocation(ports: PlacementPorts, projectId: string, spaces: readonly PlacementSpaceView[]): PlacementLocation {
   if (projectId === PERSONAL_SPACE_PROJECT_ID) return { kind: "personal", project_id: projectId, title: placementText(ports, "workbench.index.personal-space"), access: "private", access_label: placementText(ports, "workbench.index.only") };
   const space = spaces.find(entry => entry.project_id === projectId);
   return { kind: "project", project_id: projectId, title: placementText(ports, "workbench.index.project-name", { name: space?.title ?? placementText(ports, "workbench.index.deleted-project") }), access: "project", access_label: placementText(ports, "workbench.index.visible-project") };
@@ -805,7 +749,7 @@ async function placementTools(ports: PlacementPorts, object: PlacedObject, opera
   return { mover: operation === "copy" ? null : placementToolOf(ports, views, object.kind, "move"),
     copier: operation === "move" ? null : placementToolOf(ports, views, object.kind, "copy"),
     // An object in a partition is carried across by its owner's parts (`carryTools`): the exporter here is what offers it.
-    exporter: operation || object.project_id === null ? null : carryToolOf(ports, views, object.kind, isObjectExporter) };
+    exporter: operation ? null : carryToolOf(ports, views, object.kind, isObjectExporter) };
 }
 
 /**
@@ -884,7 +828,7 @@ async function attachRelationsOf(ports: PlacementPorts, scope: PlacementScope): 
 }
 
 /** Like `attachRelationsOf`, for a partition that may be gone: it has no relations. */
-async function attachRelations(ports: PlacementPorts, projectId: string | null): Promise<AttachRelations> {
+async function attachRelations(ports: PlacementPorts, projectId: string): Promise<AttachRelations> {
   try { return await attachRelationsOf(ports, await ports.scope(projectId)); } catch (error) {
     // A partition that is gone has no relation; a relation with two owners is a refusal, not an absence.
     if (error instanceof ActionError && error.code === "placement.relation_ambiguous") throw error;
@@ -900,11 +844,6 @@ async function attachTargetsOf(ports: PlacementPorts, projectId: string, relatio
     const result = await scope.client.invoke(scope.caller, relation.list, { subject }) as PlacementRelationResult;
     return result.targets.filter(target => target.kind === relation.target_kind);
   } catch { return []; }
-}
-
-/** Opened where it is: its partition, or the project a Home-kept object belongs to (null: wherever the person is). */
-function placementOpenProject(object: PlacedObject, read: Read): string | null {
-  return object.project_id ?? placementBelongsOf(read);
 }
 
 /**
@@ -939,7 +878,6 @@ async function placementAttachTargets(ports: PlacementPorts, access: PlacementIn
 async function copyPlacement(ports: PlacementPorts, access: PlacementInstanceAccess, input: PlacedObject, to: string, requestId: string): Promise<PlacementMoveResponse> {
   const spaces = await ports.spaces();
   const object = access.locate(input).object;
-  if (object.project_id === null) throw new ActionError("placement.not_copyable", placementText(ports, "workbench.index.kind-item-only-lives-personal-space-save-another"));
   if (!spaces.some(space => space.project_id === to)) throw new ActionError("placement.project_missing", placementText(ports, "workbench.index.couldn-t-find-where-copy"));
   const t = (text: string) => placementText(ports, text);
   const carried = await carryTools(ports, object, object.project_id, to);
@@ -1017,6 +955,6 @@ async function convertPlacement(ports: PlacementPorts, access: PlacementInstance
   ports.ledger.commands.put(ACCESS, { key: key("derived_from", created.kind, created.id), type: TYPES.derived,
     source: identity(created.kind, created.id), target: identity(source.kind, source.id), cause: `placement.convert:${"attach_kind" in request.to ? request.to.attach_kind : request.to.station}` });
   const createdRead = actual ?? await access.read(created);
-  const open = actual ? actual.context?.open && { ...actual.context.open, project_id: placementOpenProject(created, actual) } || null : await access.openOf(created);
+  const open = actual ? actual.context?.open && { ...actual.context.open, project_id: created.project_id } || null : await access.openOf(created);
   return { object: created, title: createdRead.context?.title ?? title, location: placementLocation(ports, created.project_id, spaces), open, ...(noun ? { noun } : {}) };
 }

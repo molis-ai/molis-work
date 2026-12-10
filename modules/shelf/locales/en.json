@@ -322,8 +322,6 @@
     "shelf.ui.save-an-unchanging-copy-to": "Save an unchanging copy to project materials for AI reference, unaffected by later Shelf edits",
     "shelf.ui.save-to-project-knowledge": "Save to project knowledge",
     "shelf.ui.search-materials": "Search materials",
-    "shelf.ui.the-project-home-lists-it": "The project home lists it and opens the latest content; it stays only in your Shelf",
-    "shelf.ui.use-in-this-project": "Use in this project",
     "shelf.ui.v-pastes-current": "⌘V pastes current",
     "shelf.ui.view-original-saved-result": "View original saved result",
     "shelf.ui.write": "Write",

@@ -298,8 +298,6 @@
     "shelf.ui.save-an-unchanging-copy-to": "固定コピーをプロジェクト資料へ保存して AI が参照できるようにします。後の Shelf 側の変更は影響しません",
     "shelf.ui.save-to-project-knowledge": "プロジェクト資料に保存",
     "shelf.ui.search-materials": "資料を検索",
-    "shelf.ui.the-project-home-lists-it": "プロジェクトホームに一覧表示され、最新の内容を開けます。ファイル本体は Shelf 内にのみ残ります",
-    "shelf.ui.use-in-this-project": "このプロジェクトで使う",
     "shelf.ui.v-pastes-current": "⌘V で現在の内容を貼り付け",
     "shelf.ui.view-original-saved-result": "元の固定成果物を表示",
     "shelf.ui.write": "書き込み",

@@ -252,7 +252,9 @@ export async function composeObjects(read: ComposeRead, sources: readonly Object
   const readable = rendered.filter(row => row.revision !== undefined);
   current();
   ports.keepCurrentSubjects?.(readable.filter(row => row.item.state === "ok").map(row => row.item.subject));
-  const relations = readable.length > 1 && deadline.active ? ports.relations(readable.map(row => ({ ...row.item.subject, project_id: row.projectId }))) : [];
+  // Placement records relations between objects in partitions only; a Home-level row (system content) has none.
+  const placed = readable.flatMap(row => row.projectId === null ? [] : [{ ...row.item.subject, project_id: row.projectId }]);
+  const relations = placed.length > 1 && deadline.active ? ports.relations(placed) : [];
   const merge = (rows: readonly Projected[]) => {
     const proved = rows.filter(row => row.revision !== undefined);
     const preferred = new Set(proved.filter(row => row.attention).map(row => subjectKey(row.item.subject)));

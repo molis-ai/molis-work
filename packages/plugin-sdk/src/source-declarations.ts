@@ -147,12 +147,12 @@ export function placementDeclarationProblems(key: string, action: Record<string,
   const schema = mover ? PLACEMENT_MOVE_INPUT_SCHEMA : copier ? PLACEMENT_COPY_INPUT_SCHEMA : null;
   const audiences = Array.isArray(action.audiences) ? action.audiences as unknown[] : [];
   const kinds = Array.isArray(action.subject_kinds) ? action.subject_kinds as unknown[] : [];
-  // Only a mover may be Home-scoped (a plugin that keeps its objects at Home and their belonging itself); copies stay in partitions.
-  const scoped = action.scope === "project" || mover && action.scope === "home";
+  // Placed objects live in partitions only (the personal space is the "personal" partition), so both carry parts are project-scoped.
+  const scoped = action.scope === "project";
   if (!schema || operation !== "command" || action.kind !== "operation" || !scoped || kinds.length === 0
     || audiences.length !== 1 || audiences[0] !== "user"
     || !fits(action.input_schema, schema as Record<string, unknown>, true) || !fits(action.output_schema, PLACEMENT_RESULT_SCHEMA as Record<string, unknown>, false)) {
-    return [`能力 ${key} 没有兑现放置协议 v1：需要规范输入输出、项目作用域（移动也可以是 Home 作用域）、只对本机用户开放的操作，以及对象种类`];
+    return [`能力 ${key} 没有兑现放置协议 v1：需要规范输入输出、项目作用域、只对本机用户开放的操作，以及对象种类`];
   }
   return [];
 }

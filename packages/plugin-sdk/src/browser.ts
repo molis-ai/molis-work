@@ -183,7 +183,19 @@ export function textCell(className: string, text: string): HTMLSpanElement {
   return node;
 }
 
-type PluginRequestHost = Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<UiPluginClientHost, "route" | "readRefusal">>;
+/**
+ * Puts `markup` into `target` only when it differs from what is there, and says whether it did. A repaint with nothing new keeps the
+ * very nodes on screen, so a press under way when it lands still ends on the control it began on. The markup is compared as the page
+ * writes it back (`data-x` reads back as `data-x=""`, `&quot;` in text as `"`), or a repaint would never look unchanged.
+ */
+export function setHtmlIfChanged(target: Element, markup: string): boolean {
+  const next = target.ownerDocument.createElement("template"); next.innerHTML = markup;
+  if (target.innerHTML === next.innerHTML) return false;
+  target.replaceChildren(next.content);
+  return true;
+}
+
+type PluginRequestHost =Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<UiPluginClientHost, "route" | "readRefusal">>;
 
 interface PluginRequestOptions {
   fallback(): string;

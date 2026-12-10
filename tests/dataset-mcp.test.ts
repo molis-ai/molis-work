@@ -21,7 +21,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const start = async () => {
     let withCatalog!: Parameters<typeof projectActionAvailability>[0];
     host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home),
-      completeText: async () => "MCP 列名" });
+      completeText: async () => JSON.stringify({ name: "MCP 列名" }) });
     withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
     web = await serveTestHost(null, { home, host });
   };

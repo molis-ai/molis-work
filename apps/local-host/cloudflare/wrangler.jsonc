@@ -7,6 +7,6 @@
   "workers_dev": false,
   "observability": { "enabled": false },
   "ratelimits": [{ "name": "AUTH_RATE_LIMITER", "namespace_id": "2026092701", "simple": { "limit": 60, "period": 60 } }],
-  "vars": { "PUBLIC_ORIGIN": "https://auth.molis.ai" },
+  "vars": { "PUBLIC_ORIGIN": "https://auth.molis.ai", "MOLIS_WORK_RELEASE_PROFILE": "release" },
   "routes": [{ "pattern": "auth.molis.ai", "custom_domain": true }]
 }

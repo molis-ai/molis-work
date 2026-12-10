@@ -45,7 +45,7 @@ export interface ContextReference {
   parts?: ContextDocumentPart[];
   /** True when the file had no standard document suffix and was recognized as readable text by its content (ONB-37). */
   recognized_by_content?: boolean;
-  /** True when the summary cited this material's `[S<n>]` label (ONB-38, C3). */
+  /** True when the proposal included this material’s label in `cited` (ONB-38, C3). */
   used_in_summary?: boolean;
   /** True once adoption imported this material into the project (ONB-38). */
   adopted?: boolean;

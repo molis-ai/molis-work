@@ -340,7 +340,9 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
   if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
-  return { ...result, value: result.value.trim(), prompt_includes_cache };
+  // A structured request that could only keep the model's text returns it verbatim for review (decision 70).
+  const value = request.structured && result.structured === undefined ? result.value : result.value.trim();
+  return { ...result, value, prompt_includes_cache };
 }
 
 function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, protocol: string, prompt_includes_cache: boolean): void {

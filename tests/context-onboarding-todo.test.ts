@@ -1,3 +1,4 @@
+import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import { test as nodeTest, type TestContext } from "node:test";
@@ -7,7 +8,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
-import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
@@ -52,7 +52,7 @@ async function fixture(t: TestContext, todoModel: ((input: ModelPromptInput) => 
   };
   const ports = {
     withCatalog,
-    model: async () => ({ completeText: async () => "# 新版方案\n张总要求周五前发新版方案，预算等小李确认。[S1]" }),
+    model: async () => ({ completeText: async () => onboardingProposal("新版方案", "张总要求周五前发新版方案，预算等小李确认。", ["S1"]) }),
     actions: async (_home: string, projectId: string, original_file?: { path: string; install_id: string }) => {
       const project = await withCatalog({ homeDirectory: dir }, catalog => catalog.getProject(projectId));
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -179,7 +179,8 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
   const files = [await stageContextFile(dir, id, "long.md", Buffer.from("# Long\n" + "预算等小李确认。\n".repeat(15_000)))];
   for (let i = 0; i < 99; i++) files.push(await stageContextFile(dir, id, `m-${i}.md`, Buffer.from(`# 邮件 ${i}\n\n${MAIL}`)));
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: files.map(file => ({ path: file.path, staged: file.staged })) }] });
-  const summarize = async (input: ModelPromptInput) => `# 新版方案\n要点 [${/"labels":\["(S\d+)"/u.exec(modelPromptText(input))?.[1] ?? "S1"}]`;
+  const summarize = async (input: ModelPromptInput) => typeof input !== "string" && input.instruction.prompt_id === "onboarding.notes"
+    ? onboardingText("要点") : onboardingProposal("新版方案", "要点", ["S1"]);
   const signals: AbortSignal[] = [], titles: string[] = [];
   const run = { ...ports, model: async () => ({ completeText: summarize }), take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
     if (definition.capability_id !== "todo.onboarding.draft") return ports.take(home, projectId, definition, signal);
@@ -247,7 +248,8 @@ async function journeyOver(t: TestContext, files: [name: string, text: string][]
   for (const [name, text] of files) { const file = await stageContextFile(dir, id, name, Buffer.from(text)); staged.push({ path: file.path, staged: file.staged }); }
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: staged }] });
   const sent: { title: string; text: string }[] = [];
-  const summarize = async (input: ModelPromptInput) => `# 新版方案\n要点 [${/"labels":\["(S\d+)"/u.exec(modelPromptText(input))?.[1] ?? "S1"}]`;
+  const summarize = async (input: ModelPromptInput) => typeof input !== "string" && input.instruction.prompt_id === "onboarding.notes"
+    ? onboardingText("要点") : onboardingProposal("新版方案", "要点", ["S1"]);
   const run = { ...ports, model: async () => ({ completeText: summarize }), take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
     if (definition.capability_id !== "todo.onboarding.draft") return ports.take(home, projectId, definition, signal);
     const client = await ports.take(home, projectId, definition, signal!);

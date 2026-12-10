@@ -16,7 +16,7 @@ import type {LocalWebCatalogRunner} from './web-project-settings.js';
  */
 export function createPersonalEnablementRegistration(home:string,spaceId:string,userId:string,authorize:()=>void,withCatalog:LocalWebCatalogRunner):SyncRegistration {
   authorize();const space=ensureStorageSpace(home);
-  if(space.kind!=='personal'||space.spaceId!==spaceId||space.ownerUserId!==userId)throw new Error('插件启用清单不属于当前个人空间');
+  if(space.kind!=='personal'||space.spaceId!==spaceId||space.ownerUserId!==userId)throw new ActionError('actions.forbidden','插件启用清单不属于当前个人空间');
   const selection=partitionEnablementSyncSelection,namespace=syncNamespace(selection),options={spaceId,authorize,actorId:userId};let available=true;
   const protection=createLocalPayloadProtection({secrets:createLazyFileSecretStore(home),keyRef:'system:sync:partition-enablement:payload:v1',scope:JSON.stringify([spaceId,namespace]),authorize,
     hasProtectedData:()=>partitionEnablementHasProtectedData(home)||hasProtectedSyncPayloads(home,namespace)});

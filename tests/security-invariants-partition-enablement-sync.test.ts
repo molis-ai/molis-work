@@ -92,9 +92,9 @@ test('S-sync-enablement-own-choice Host: personal space included, other accounts
   assert.equal(registration.available!(),true);
   const keys=registration.withReplica(r=>{const out:string[]=[];for(let n=r.next(),i=1;n;n=r.next(),i++){out.push(n.key);r.acknowledge(n.key,n.operationId,i);}return out;});
   assert.ok(keys.includes(partitionEnablementKey('personal','feed')),'the personal partition\'s choices sync too');
-  assert.throws(()=>createPersonalEnablementRegistration(home,'personal:bob','bob',()=>{},withMolisWorkProjectCatalog));
+  assert.throws(()=>createPersonalEnablementRegistration(home,'personal:bob','bob',()=>{},withMolisWorkProjectCatalog),{code:'actions.forbidden'});
   await withMolisWorkProjectCatalog({homeDirectory:local},()=>{});
-  assert.throws(()=>createPersonalEnablementRegistration(local,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog));
+  assert.throws(()=>createPersonalEnablementRegistration(local,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog),{code:'actions.forbidden'});
   await assert.rejects(async()=>registration.prepare({key:partitionEnablementKey('project-absent','feed'),value:entry('project-absent','feed',true,later,f.space.spaceId)} as never),{code:'catalog.sync_enablement_waiting'});
-  await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.throws(()=>c.getProject('project-absent')));
+  await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.throws(()=>c.getProject('project-absent'),{code:'catalog.project_not_found'}));
 });

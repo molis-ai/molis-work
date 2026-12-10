@@ -111,7 +111,6 @@ export type {
   PrologueApprovalWaiting,
   PrologueControlState,
   PrologueEvent,
-  PrologueStopCategory,
   PrologueStreamState,
   PrologueUsageReceipt,
 } from "./adapters/prologue-stream.js";

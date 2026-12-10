@@ -475,7 +475,7 @@ test("tool correction closes text, preserves completed actions and replays witho
   assert.equal(live.phase, "running");
   assert.equal(live.activity.length, 2);
   assert.equal(live.activity[0]?.output, "original file");
-  assert.equal(live.activity[1]?.name, "工具调用纠正");
+  assert.equal(live.activity[1]?.name, "tool-call-repair");
   assert.match(live.activity[1]?.output ?? "", /均未执行/);
   assert.match(live.activity[1]?.output ?? "", /是否恢复成功以实际执行结果为准/);
   apply(live, { type: "failed", error: { code: "MODEL_TOOL_NOT_DECLARED", safeMessage: "Again unavailable" } });

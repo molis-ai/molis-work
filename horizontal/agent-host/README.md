@@ -31,6 +31,7 @@
 
 ### 外部 MCP 工具按服务标注裁决
 
+- 模型和 MCP 分别从各自的账号解析原始 Work 凭据引用。交给 Prologue 的凭据按用途标为 `model:` 或 `mcp:`，同一通道内才会复用同一引用的交接结果。
 - 透传外部 MCP 服务的 `readOnlyHint` 与 `destructiveHint` 标注：显式 `readOnlyHint: true` 的工具归为只读可直接调用；标为破坏性或未标注的工具调用前先问本人，**严禁按工具名关键词（如 `get_` / `delete_`）猜测风险**。
 - MCP 工具调用在每次网络派发与结果交付前复核当前工作区授权、配置版本与 `assertCurrent` 闭包；目录查询不自动拉起断线连接。
 

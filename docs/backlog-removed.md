@@ -11,6 +11,12 @@
 | BL-onboarding-journey-flaky | 已修复并删除 | 2026-11-30：是页面问题，不是用例点错。页面上还留着一条较早的失败提示时，在网页正文框里打过字、400 毫秒的输入保存已经发出，再按网页那组的移除：按下让正文框失焦，失焦的 change 处理在 `finally` 里因为全局 `error` 非空就同步整页重画，被按住的移除按钮被换掉，松开时不产生 click；重画把还没删的正文写回框里、焦点放回正文框，正好是 CI 的现场。修法是 change 处理只为自己的改动或自己的失败重画（`apps/workbench/src/scripts/context-onboarding.ts`）。[开始引导回归](../tests/onboarding-journey.e2e.test.ts) FSS-37 用可控顺序（让一次选择保存失败、接着打字、等保存发出、再按移除）复现：修前每次在等「只剩一组」处超时，修后通过，并核对进入下一步时保存的选择只有文件夹、没有网页正文。CI 上那条失败提示从哪来，旧日志没有记，未能确认 |
 | BL-b42-acceptance | 随 Skill 去版本关闭并删除 | 2026-12-09 BL 复查：第 113 批 c24a0e3c0b（#2665）删除 `skills.drafts.*`、`skills.versions.list` 与 `skill_drafts` 表（决定 70 ⑤），草稿、采纳与版本对照都不在了；保存即生效的验收留在 BL-b41-acceptance。 |
 | BL-n14-rule-stale-reload-listen | 随后写者赢关闭并删除 | 2026-12-09 BL 复查：c0aa5f2bf2（#2600）删除判断规则页的「载入最新版／放回」常驻提示，规则改为后写者赢（spec §5.9 口径二十八第 6 项，D6），要听、要走的提示格已不存在。 |
+| BL-647 | 已修复并删除 | 2026-12-09 BL 复查：恢复之后才装上的产出插件，其声明的成果类型照常校验与登记（S-81 不放宽），回归在 `tests/security-invariants-artifact-declarations.test.ts`。 |
+| BL-531 | 已修复并删除 | 2026-12-09 BL 复查：主体提议的默认规则按当前目录补齐目标（`modules/judgment-rules` 的 `completeDeclaredRuleTargets`，Host 在 `judgment-rules-host.ts` 传入现行目录），不再用登记时的快照。 |
+| BL-690 | 已修复并删除 | 2026-12-09 BL 复查：集成声明的 `connection_methods` 按服务自己声明的认证方式校验（`packages/plugin-sdk/src/integration-declarations.ts`），未声明的方式报结构化错误。 |
+| BL-938 | 已退场并删除 | 2026-12-09 BL 复查：Goal 页的「最近结果」贡献（Goals `decision-results.ts`、`decision-results-ui.ts` 及其样式与文案）删除。 |
+| BL-evaluation-read-cost | 已修复并删除 | 2026-12-09 BL 复查：观察服务新增公开动作 `observation.evidence.list`（每次最多 100 条，权限与 `evidence.get` 逐条一致），评测按页批量读证据，不再每条一次调用。 |
+| BL-context-ledger-initialize-schema | 已修复并删除 | 2026-12-09 BL 复查：关系账本不再建表，只核对 `context_edges` 存在；建表归库的 owner 显式调 `createContextLedgerSchema`（`CREATE TABLE IF NOT EXISTS`，C-12），`initializeSchema` 选项删除。 |
 | BL-1014 | 随 CAS 退场关闭并删除 | 2026-12-09 BL 复查：针对的 `tests/memory-settings-cas.e2e.test.ts` 与记忆设置 CAS 已由 467af9589f（slim-15）删除；AGENTS「不以单人 CAS 阻断本机保存」。 |
 | BL-174 | 按不干涉原则关闭并删除 | 2026-12-09 BL 复查：无模型时按内容形状猜去处（短句记待办、长段记灵光）即「用脆正则猜意图」，与 AGENTS 不干涉原则及决定 70 ① 相悖。 |
 | BL-962 | 随角色去版本关闭并删除 | 2026-12-09 BL 复查：decb32d4fc（#2645，113 A2）删除 `selectPublication`，`modules/characters` 已无发布版本（决定 70 ④）。 |

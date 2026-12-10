@@ -676,7 +676,7 @@ export class MemoryService {
       if (request.action !== "remove" || !old || (error as { code?: string }).code !== "memory.not_found") throw error;
       if (caller.memory_session && !isDeepStrictEqual(this.operations.find(caller, "change-request")?.session_binding, caller.memory_session)) throw error;
       const target = this.operations.purgeRecovery(caller, request.memory_id, `change:${request.memory_id}`, "remove",
-        this.scopeCommands.scopesFor(caller, undefined, true), request.expected_version);
+        this.scopeCommands.scopesFor(caller, undefined, true));
       await this.purge(caller, target, target.entry.version);
       return undefined;
     });
@@ -688,16 +688,20 @@ export class MemoryService {
     }
     if (request.action === "reclassify" && !caller.memory_session && located.entry.meta.session_ref) throw memoryErrors.invalid("会话记忆需要可信会话管理入口，本次没有修改");
     if (request.action !== "remove") assertManagedMemorySession(caller, located.entry.meta);
-    if (request.expected_version !== undefined && request.expected_version !== located.entry.version && !this.operations.find(caller, `change:${located.entry.memory_id}`)) throw memoryErrors.conflict("记忆已变化，请重新查看后再决定");
     if (request.classification !== undefined && request.action !== "reclassify") throw memoryErrors.invalid("分类变更需要明确的分类纠正操作");
     const { scope, owner, project } = located;
     this.ports.bindChangeTarget?.({ scope, owner, project: project ?? null });
     if (request.action !== "remove") this.preferences.assertEnabled(caller.actor_id, located);
     caller.signal?.throwIfAborted();
     this.operations.changeRequest(caller, request, { scope: located.scope, owner: located.owner, version: located.entry.version });
-    const stamp = this.operations.begin(caller, `change:${request.memory_id}`, { kind: request.action, scope, owner, memory_id: located.entry.memory_id, expected_version: request.expected_version ?? located.entry.version, original_state: located.meta.state,
+    // An assistant, agent or other non-person caller that read an older version does not overwrite what changed since (the person's
+    // newer edit stays); only the person's own local saves go last-write-wins (Decision 88 / D6, user 2026-12-10 for QEA-56).
+    if (!caller.person && request.expected_version !== undefined && request.expected_version !== located.entry.version
+      && !this.operations.find(caller, `change:${located.entry.memory_id}`)) throw memoryErrors.conflict("记忆已变化，请重新查看后再决定");
+    // A single-user local change applies to the live version, last write wins (Decision 88 / D6); `expected_version` is only the observed
+    // version, and an edit's change record keeps the version it replaced for undo. A retry of the same operation keeps its first base.
+    const stamp = this.operations.begin(caller, `change:${request.memory_id}`, { kind: request.action, scope, owner, memory_id: located.entry.memory_id, expected_version: located.entry.version, original_state: located.meta.state,
       ...(request.action === "enable" && located.meta.state_reason ? { original_reason: located.meta.state_reason } : {}) });
-    if (request.expected_version !== undefined && request.expected_version !== stamp.expected_version) throw memoryErrors.conflict("重试不能改变原先确认的记忆版本");
     const at = stamp.at;
     const by = memoryActor(caller);
     switch (request.action) {

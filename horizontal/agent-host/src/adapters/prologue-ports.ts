@@ -187,7 +187,7 @@ export interface PrologueRuntimePort {
   };
   checkpoints?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCheckpointsCapability;
   mcpLibrary?: AgentMcpLibrary;
-  saveRunTiming?(run: AgentRunRef, timing: PrologueRunTiming): Promise<void>;
+  saveRunTiming?(run: AgentRunRef, timing: PrologueRunTiming, stopCategory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory): Promise<void>;
   /** This runtime prepares selected bounded text methods through SDK public APIs. */
   inlineMethods?: boolean;
   /** Node composition actually supplies a cancellable SDK ContextCompactor. */
@@ -247,6 +247,7 @@ export interface PrologueRestoredSession {
     memory_context?: Pick<AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<AgentRecalledMemory, "class_restrictions" | "current_scene">>;
     stop_intent?: "stopped" | "cancelled";
     /** Why the Host stopped this run itself, when it did. */ stop_reason?: string;
+    stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory;
     /** The runtime holds this run as finished (sealed), whatever its saved progress shows. */
     terminal?: boolean;
     /** The original SDK effect still has no verified result. */

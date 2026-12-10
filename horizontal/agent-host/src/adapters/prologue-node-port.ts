@@ -837,11 +837,12 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     inlineMethods: true,
     compaction: true,
     ...(deps.checkpoints ? { checkpoints: deps.checkpoints } : {}),
-    async saveRunTiming(run, timing) {
+    async saveRunTiming(run, timing, stopCategory) {
       await deps.index.update(run.session_id, index => {
         const attempt = index.attempts.find(item => item.run_id === run.run_id);
         if (!attempt) throw new Error("这轮执行不属于宿主会话索引，不能保存显示时间");
         attempt.timing = structuredClone(timing);
+        if (stopCategory === "model-idle") attempt.stop_category = stopCategory;
       });
     },
     actionTools: true,

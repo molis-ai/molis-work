@@ -371,7 +371,7 @@ test("decision 91 a new work starts named by the whole request, an automatic tit
   // The person names a work before the automatic title arrives: theirs stays.
   gate.open = Promise.withResolvers<void>();
   const named = await service.send({ executor: plugin, scope: project, text: "另一件事", request_id: randomUUID() }, caller);
-  await service.rename(named.work.work_id, store.get("web-user", named.work.work_id).revision, "我起的名字");
+  await service.rename(named.work.work_id, "我起的名字");
   gate.open.resolve();
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(store.get("web-user", named.work.work_id).title, "我起的名字");

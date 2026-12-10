@@ -91,7 +91,7 @@
 | 32 | `apps/local-host/src/connectors/store.ts:1266-1267` | 10 分钟内 2 到 3 次失败才提醒 | — | 插件自管 | 待做（低） |
 | 33 | `apps/local-host/src/web-assistant.ts:26`、`assistant/assistant-material-scan.ts:54,91,106,129` | 每 5 分钟轮询各插件的工作事件，只看 12 项工作、每项最近 20 条关系、每个来源前 100 条事件，已看记录只留 2000 条 | 静默漏掉新材料，也可能重扫旧事件；订阅事件或按来源用游标翻页续读 | C2 | 待做 |
 | 34 | `apps/local-host/src/web-assistant.ts:19-23` | 挂接助理提醒每 15 秒重试，40 次后结束 | 最终放弃没有提示，调度稍晚恢复仍收不到提醒；恢复时重试，并显示未挂接状态 | C7 | 待做 |
-| 35 | `horizontal/agent-host/src/adapters/prologue-run.ts:65,476` | 没有轮次时限也给模型调用传 `MODEL_CALL_TIMEOUT_MS = 180_000` | 显式超时，慢推理可能还没返回首段就失败；等用户裁定是登记为空闲超时保护，还是改成可调设置 | C3 | 待做 |
+| 35 | `horizontal/agent-host/src/adapters/prologue-run.ts`、`prologue-model-idle.ts` | 无时长预算的模型流按个人助理设置的空闲分钟数等待，任何流事件都续期 | 静默到期记录 `model-idle`；已登记于防腐规范 §4 第二表（2026-12-10 裁定） | C3 | 已完成 |
 | 36 | `modules/shelf/src/job-registry.ts:20` | 材料关联的作业在跑就一律拒绝隐藏或删除，尚未通过三问准入 | 显式拒绝，连只想把材料收起来也被挡；分别核对隐藏和删除的依据，按结果决定保留、收窄或去掉限制 | 置物架 | 待做 |
 | 37 | `apps/workbench/src/scripts/client/plugin-workbench.ts:51`、`plugins/native/coding/src/home-background.ts:90` | 读插件更新、待审批列表失败都返回空列表 | 静默显示成没有更新或待审批；区分读取失败与确实为空，提示可重试 | 工作台 / 编码插件 | 待做 |
 | 38 | `packages/contracts/src/services/agent-definitions.ts:8`、`apps/local-host/src/agent-definitions/` 下的 `agent-definitions.ts:272`、`prompt-overrides.ts:18`、`prompt-overrides-replica.ts:27` | 本人改写的提示词正文统一限 20,000 字 | 超长正文无法保存或通过副本校验；等用户定保留上限的依据，或改为全文保存、按需读取 | 决定 91 后续 | 待做 |

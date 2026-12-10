@@ -65,7 +65,7 @@ export type PrologueEvent =
   | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
-  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string } }
+  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; stop_category?: "model-idle" } }
   | { type: "cancelled" }
   | { type: string; [key: string]: unknown };
 
@@ -678,6 +678,7 @@ function applyTripped(state: PrologueStreamState, event: PrologueEvent, _at: str
 function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: string | null, readCall?: ApprovalCallReader): boolean {
   const failed = event as Extract<PrologueEvent, { type: "failed"; why?: string }>;
   const code = failed.error?.code;
+  if (failed.error?.stop_category === "model-idle") return endRound(state, "stopped", failed.error.safeMessage, readCall, "model-idle");
   if (code === "RUN_INTERRUPTED") return endRound(state, "failed", "本轮因中断结束。已核实的操作已保留，可输入新要求继续。", readCall, "interrupted");
   if (code?.startsWith("CONTEXT_COMPACTION")) {
     return endRound(state, "failed", "上下文整理失败，原上下文未被替换，而它已放不下模型窗口，这一轮停下了；可以点继续再整理一次。", readCall, "compaction-failed");

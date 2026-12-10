@@ -92,6 +92,7 @@ export function describeObjects(objects: readonly AssistantWorkObject[]): string
 const SIMPLE_STOP_KEYS = {
   "memory-permission": "workbench.assistant-stop.memory-permission",
   "context-overflow": "workbench.assistant-stop.context-overflow",
+  "model-idle": "workbench.assistant-stop.model-idle",
   "time-limit": "workbench.assistant-stop.time-limit",
   auth: "workbench.assistant-stop.auth",
   "rate-limit": "workbench.assistant-stop.rate-limit",

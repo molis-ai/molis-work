@@ -13,6 +13,14 @@ export const COGNIA_ANSWER = defineInstructionPrompt({
   ],
   ...promptBody("cognia.answer"),
 });
+/** A question's materials, chosen by the model from the catalog (decision 90: relevance is the model's judgment, not a word list). */
+export const COGNIA_PICK = defineInstructionPrompt({
+  owner_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", prompt_id: "cognia.pick", version: 1, title: "为问题挑选资料",
+  purpose: "按问题从资料目录里挑出回答要用的资料", used_by: [
+    { key: "cognia.agent-prompt.cognia-pick.used-by-1", fallback: "Cognia 问答" },
+  ],
+  ...promptBody("cognia.pick"),
+});
 /** Cognia's evidence role keeps the same editable identity and text when moving from the Host. */
 export const COGNIA_EVIDENCE = defineInstructionPrompt({
   owner_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", prompt_id: "cognia-evidence", version: 2, title: "知识助手角色",
@@ -22,4 +30,4 @@ export const COGNIA_EVIDENCE = defineInstructionPrompt({
   ],
   ...promptBody("cognia-evidence"),
 });
-export const COGNIA_INSTRUCTIONS: readonly InstructionPrompt[] = [COGNIA_ANSWER, COGNIA_EVIDENCE];
+export const COGNIA_INSTRUCTIONS: readonly InstructionPrompt[] = [COGNIA_ANSWER, COGNIA_PICK, COGNIA_EVIDENCE];

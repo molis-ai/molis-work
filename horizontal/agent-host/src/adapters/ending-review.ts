@@ -45,7 +45,9 @@ export async function reviewEnding(runtime: Runtime, model: ReviewModel, round: 
   const boundary = randomBytes(12).toString("hex");
   const tools = round.facts.calls.map(call => `${call.tool}: ${call.ended}`);
   const earlier = round.facts.said.endsWith(round.reply) ? round.facts.said.slice(0, -round.reply.length) : round.facts.said;
-  const data = { ...(round.request?.trim() ? { request: round.request.slice(-1500) } : {}), reply: round.reply.slice(-3000), ...(earlier.trim() ? { earlier: earlier.slice(-1500) } : {}),
+  // The person's request goes whole (decision 91): it already reached this model as the round's task. The reply and the
+  // earlier words are the model's own, read from their end.
+  const data = { ...(round.request?.trim() ? { request: round.request } : {}), reply: round.reply.slice(-3000), ...(earlier.trim() ? { earlier: earlier.slice(-1500) } : {}),
     facts: { tools, ...(round.memory ? { memory: round.memory } : {}), ...(round.materials.length ? { materials: round.materials } : {}) } };
   try {
     const text = await model.dispatch(async () => {

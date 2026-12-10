@@ -125,37 +125,54 @@ impl TrayStatusKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum BuiltinLocale {
-    #[default]
-    Zh,
-    En,
-    Ja,
+/// A language compiled into the shell: its place among the Workbench catalog's registered languages.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct BuiltinLocale(usize);
+
+/// The compiled language a tag without a compiled match reads, when it is compiled.
+const UNMATCHED_LANGUAGE: &str = "en";
+
+impl Default for BuiltinLocale {
+    /// The catalog's default language.
+    fn default() -> Self {
+        Self::find(&bootstrap().default).unwrap_or(Self(0))
+    }
 }
 
 impl BuiltinLocale {
     pub(crate) fn from_tag(tag: &str) -> Self {
-        let primary = tag
-            .trim()
-            .split(['-', '_'])
-            .next()
+        Self::find(tag)
+            .or_else(|| Self::find(UNMATCHED_LANGUAGE))
             .unwrap_or_default()
-            .to_ascii_lowercase();
-        match primary.as_str() {
-            "zh" => Self::Zh,
-            "ja" => Self::Ja,
-            "en" => Self::En,
-            _ => Self::En,
-        }
     }
 
-    fn tag(self) -> &'static str {
-        match self {
-            Self::Zh => "zh",
-            Self::En => "en",
-            Self::Ja => "ja",
-        }
+    /// The compiled language with this exact tag, else the one with its primary language.
+    fn find(tag: &str) -> Option<Self> {
+        let locales = &bootstrap().locales;
+        let tag = tag.trim();
+        locales
+            .iter()
+            .position(|entry| entry.language.tag.eq_ignore_ascii_case(tag))
+            .or_else(|| {
+                let primary = primary_tag(tag);
+                locales
+                    .iter()
+                    .position(|entry| primary_tag(&entry.language.tag) == primary)
+            })
+            .map(Self)
     }
+}
+
+/// One word of the shell, named by `words::*` and compiled from the Workbench language files.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Word(usize);
+
+fn primary_tag(tag: &str) -> String {
+    tag.trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
 }
 
 /// Structured Shelf notice payload passed alongside localized fallback text so the workbench
@@ -366,19 +383,7 @@ impl Default for NativeLanguage {
 }
 
 fn builtin_for_locale(locale: BuiltinLocale) -> &'static NativeLanguage {
-    let locales = &bootstrap().locales;
-    locales
-        .iter()
-        .find(|entry| entry.language.tag.eq_ignore_ascii_case(locale.tag()))
-        .or_else(|| {
-            locales.iter().find(|entry| {
-                entry
-                    .language
-                    .tag
-                    .eq_ignore_ascii_case(&bootstrap().default)
-            })
-        })
-        .unwrap_or_else(|| &locales[0])
+    &bootstrap().locales[locale.0]
 }
 
 #[derive(Deserialize)]
@@ -405,18 +410,10 @@ struct ActiveLocale {
 }
 
 impl ActiveLocale {
-    fn primary_tag(tag: &str) -> String {
-        tag.trim()
-            .split(['-', '_'])
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase()
-    }
-
     fn projected_matches_surface(&self) -> Option<&NativeLanguage> {
         let projected = self.projected.as_ref()?;
         if let Some(hint) = &self.surface_hint {
-            if Self::primary_tag(&projected.language.tag) != Self::primary_tag(hint) {
+            if primary_tag(&projected.language.tag) != primary_tag(hint) {
                 return None;
             }
         }
@@ -473,7 +470,7 @@ pub(crate) fn init_from_home(home: &Path) {
         active.home_fallback = saved
             .as_deref()
             .map(BuiltinLocale::from_tag)
-            .unwrap_or(BuiltinLocale::Zh);
+            .unwrap_or_default();
         if active.projected.is_none() {
             if let Some(tag) = saved.as_deref() {
                 active.projected = builtin_language(tag);
@@ -495,9 +492,10 @@ pub(crate) fn note_surface_language(tag: &str) {
         return;
     }
     if let Ok(mut active) = active_store().write() {
-        let matches_projected = active.projected.as_ref().is_some_and(|p| {
-            ActiveLocale::primary_tag(&p.language.tag) == ActiveLocale::primary_tag(tag)
-        });
+        let matches_projected = active
+            .projected
+            .as_ref()
+            .is_some_and(|p| primary_tag(&p.language.tag) == primary_tag(tag));
         active.surface_hint = if matches_projected {
             None
         } else {
@@ -510,24 +508,52 @@ pub(crate) fn active_builtin() -> BuiltinLocale {
     active_store()
         .read()
         .map(|active| active.effective_builtin())
-        .unwrap_or(BuiltinLocale::Zh)
+        .unwrap_or_default()
 }
 
-pub(crate) fn tr_for(
-    locale: BuiltinLocale,
-    zh: &'static str,
-    en: &'static str,
-    ja: &'static str,
-) -> &'static str {
-    match locale {
-        BuiltinLocale::Zh => zh,
-        BuiltinLocale::En => en,
-        BuiltinLocale::Ja => ja,
+pub(crate) fn text_for(locale: BuiltinLocale, word: Word) -> &'static str {
+    NATIVE_WORDS[locale.0][word.0]
+}
+
+/// The word in the active language.
+pub(crate) fn text(word: Word) -> &'static str {
+    text_for(active_builtin(), word)
+}
+
+/// The word in the active language with each `{name}` filled by its value; a value is never read for placeholders.
+pub(crate) fn text_with(word: Word, args: &[(&str, &str)]) -> String {
+    fill(text(word), args)
+}
+
+fn fill(template: &str, args: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let tail = &rest[open + 1..];
+        let filled = tail.find('}').and_then(|close| {
+            args.iter()
+                .find(|(name, _)| *name == &tail[..close])
+                .map(|(_, value)| (close, *value))
+        });
+        match filled {
+            Some((close, value)) => {
+                out.push_str(value);
+                rest = &tail[close + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = tail;
+            }
+        }
     }
+    out.push_str(rest);
+    out
 }
 
-pub(crate) fn tr(zh: &'static str, en: &'static str, ja: &'static str) -> &'static str {
-    tr_for(active_builtin(), zh, en, ja)
+/// The word in every compiled language.
+pub(crate) fn texts(word: Word) -> impl Iterator<Item = &'static str> {
+    NATIVE_WORDS.iter().map(move |row| row[word.0])
 }
 
 #[cfg(target_os = "macos")]
@@ -535,14 +561,14 @@ pub(crate) fn wheel_label(action: WheelAction) -> String {
     active_store()
         .read()
         .map(|active| active.wheel_label(action))
-        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::Zh).wheel_label(action))
+        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).wheel_label(action))
 }
 
 pub(crate) fn folder_name(id: &str) -> String {
     active_store()
         .read()
         .map(|active| active.folder_name(id))
-        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::Zh).folder_name(id))
+        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).folder_name(id))
 }
 
 #[cfg(target_os = "macos")]
@@ -550,7 +576,7 @@ pub(crate) fn choose_folder_prompt() -> String {
     active_store()
         .read()
         .map(|active| active.choose_folder_prompt())
-        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::Zh).choose_folder_prompt())
+        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).choose_folder_prompt())
 }
 
 #[cfg(target_os = "macos")]
@@ -558,7 +584,7 @@ pub(crate) fn choose_folder_message(id: &str) -> String {
     active_store()
         .read()
         .map(|active| active.choose_folder_message(id))
-        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::Zh).choose_folder_message(id))
+        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).choose_folder_message(id))
 }
 
 fn valid_tag(value: &str) -> bool {
@@ -666,20 +692,10 @@ impl NativeLanguageState {
         update: impl FnOnce(&NativeLanguage) -> Result<(), String>,
     ) -> Result<(), String> {
         if !self.ready || document != self.document || sequence <= self.sequence {
-            return Err(tr(
-                "界面语言来源已失效，请刷新页面后重试。",
-                "The interface language session expired. Refresh the page and try again.",
-                "表示言語のセッションが期限切れです。ページを再読み込みしてからもう一度お試しください。",
-            )
-            .into());
+            return Err(text(words::LANGUAGE_INTERFACE_LANGUAGE_SESSION_EXPIRED_REFRESH).into());
         }
         if !projected.valid() {
-            return Err(tr(
-                "界面语言数据格式无效。",
-                "The interface language payload isn’t valid.",
-                "表示言語のデータ形式が無効です。",
-            )
-            .into());
+            return Err(text(words::LANGUAGE_INTERFACE_LANGUAGE_PAYLOAD_ISNT_VALID).into());
         }
         if self.displayed != projected {
             update(&projected)?;
@@ -701,6 +717,36 @@ mod tests {
     use crate::drop_wheel::WheelAction;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn native_words_come_from_every_registered_language_and_fill_their_arguments() {
+        // native-08: the shell's words are compiled per registered language, not written as fixed language triples.
+        let locales = &super::bootstrap().locales;
+        assert_eq!(super::NATIVE_WORDS.len(), locales.len());
+        let word = super::words::SHELF_BATCH_PARTIAL_FAILED;
+        for (index, language) in locales.iter().enumerate() {
+            let locale = BuiltinLocale::from_tag(&language.language.tag);
+            assert_eq!(locale, BuiltinLocale(index));
+            let template = super::text_for(locale, word);
+            assert!(template.contains("{count}") && template.contains("{error}"));
+            let filled = super::fill(template, &[("count", "2"), ("error", "{count}")]);
+            assert!(filled.contains('2') && filled.ends_with("{count}"));
+        }
+        assert_eq!(
+            super::texts(word).count(),
+            locales.len(),
+            "a word reads in every compiled language"
+        );
+        assert_eq!(
+            BuiltinLocale::from_tag("fr"),
+            BuiltinLocale::from_tag("en"),
+            "a language without compiled words reads English"
+        );
+        assert_eq!(
+            BuiltinLocale::from_tag("ja-JP"),
+            BuiltinLocale::from_tag("ja")
+        );
+    }
 
     #[test]
     fn pwa137_a_stopped_host_is_never_labelled_as_running_or_recovering() {
@@ -844,7 +890,7 @@ mod tests {
         let switched = ActiveLocale {
             projected: Some(zh.clone()),
             surface_hint: Some("ja".into()),
-            home_fallback: BuiltinLocale::Zh,
+            home_fallback: BuiltinLocale::default(),
         };
         assert_eq!(switched.wheel_label(WheelAction::Shelf), "資料に追加");
         assert_eq!(switched.folder_name("documents"), "書類");
@@ -876,7 +922,7 @@ mod tests {
         let active = ActiveLocale {
             projected: Some(french),
             surface_hint: None,
-            home_fallback: BuiltinLocale::Zh,
+            home_fallback: BuiltinLocale::default(),
         };
         assert_eq!(active.wheel_label(WheelAction::Shelf), "Ajouter");
         assert_eq!(active.wheel_label(WheelAction::ToMarkdown), "En MD");

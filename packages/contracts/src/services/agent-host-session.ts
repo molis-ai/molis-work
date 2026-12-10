@@ -11,7 +11,7 @@ export interface AgentProjectConversation {
   session_id: string;
   /** The session's title. */
   title: string;
-  /** What its latest main round was asked to do, bounded. */
+  /** What its latest main round was asked to do, as the person asked it (whole; a list may show it shortened). */
   doing: string;
   /**
    * `running`: a main round runs now; `waiting-conversation`: its next round waits for another conversation (`waits_for`);

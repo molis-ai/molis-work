@@ -91,16 +91,17 @@ try {
     out.reenable = (await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: KEY, expected_revision: await revision(projectId) })).status;
     out.reenabled = { notes: (await request(`${routes}/notes`)).body.notes?.map(note => note.title), state: (await installation())?.state };
 
-    // Revoke: without the write permission the probe does not start (an installation holds every permission it declares).
+    // Revoke: with the write permission switched off by the person in the permission service (perm-11b), the probe does not start.
     const running = await platform(), { install_id } = await installation();
-    const grants = running.runtime.list().find(item => item.install_id === install_id).grants;
+    const toggle = enabled => host.permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+      { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${PLUGIN_ID}`, capability: "service:probe:write", enabled });
     await running.runtime.stop(install_id);
-    running.runtime.grant(install_id, grants.filter(permission => permission !== "probe:write"));
+    await toggle(false);
     let refused = null;
     try { await running.runtime.start(install_id); } catch (error) { refused = error?.code ?? String(error); }
     out.revoked = { start: refused, route: (await request(`${routes}/notes`)).status, discovered: await discovered() };
-    running.runtime.grant(install_id, grants);
-    // Install means grant (batch 109): no check refuses the narrowed start beforehand; its start fails where it reaches what it lacks,
+    await toggle(true);
+    // No check refuses the start beforehand; its start fails where it reaches what it may not use,
     // which the Runtime records as a crash (the system's stop), so the restored installation is recovered rather than started.
     await running.runtime.recover(install_id);
     out.restored = (await request(`${routes}/notes`)).status;

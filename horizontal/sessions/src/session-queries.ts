@@ -299,7 +299,7 @@ export async function runHistoryRead(
     readOut = await precheck.adapter.readHistory!(
       adapterContext,
       precheck.session.native_id,
-      { from: input.from, limit, query: input.query, redact: !isPerson },
+      { from: input.from, limit, query: input.query, reader: isPerson ? "person" : "other" },
       signal,
     );
   } catch (error) {

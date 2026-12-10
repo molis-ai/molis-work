@@ -32,7 +32,7 @@ export function fragmentOffersInput(focus: SurfaceFocus, requestId: string, whol
   return { request_id: requestId, fragment: { object,
     granularity: whole ? "object" : focus.granularity as FragmentOffersInput["fragment"]["granularity"],
     targets: whole ? [{ kind: "object", role: "object", ref: object, text: (focus.granularity === "object" ? focus.targets[0]?.text : undefined) || object.title || object.id }]
-      : focus.targets.map(({ kind, role, ref, text, truncated }) => ({ kind, ...(role ? { role } : {}), ...(ref ? { ref } : {}), text, ...(truncated ? { truncated } : {}) })),
+      : focus.targets.map(({ kind, role, ref, text }) => ({ kind, ...(role ? { role } : {}), ...(ref ? { ref } : {}), text })),
     ...(focus.surroundings?.heading_path.length ? { heading_path: focus.surroundings.heading_path } : {}),
     ...(focus.belongs_to ? { belongs_to: { plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id, title: focus.belongs_to.title } } : {}) } };
 }

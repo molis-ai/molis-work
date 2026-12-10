@@ -10,7 +10,7 @@ import { agentHostCapabilities, type AgentRunRef, type AgentRuntimeAdapter, type
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "owner" };
-const input = { runtime_id: "fixture", session_id: "own-session", run_id: "own-run", amendment: { kind: "skip", node: "step-2", reason: "这次不做" }, expected_version: 4 };
+const input = { runtime_id: "fixture", session_id: "own-session", run_id: "own-run", amendment: { kind: "skip", node: "step-2", reason: "这次不做📝".repeat(100) + "\n原因的结尾" }, expected_version: 4 };
 
 function registered() {
   const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
@@ -40,7 +40,7 @@ test("revise is a plugin's action, and its schema refuses a change of the wrong 
   assert.deepEqual([action.kind, action.effect, action.audiences], ["operation", "local_write", ["plugin"]]);
   const refused = (value: unknown) => assert.throws(() => assertActionInput(action.input_schema, value), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid", JSON.stringify(value));
   refused({ ...input, amendment: { kind: "skip", node: "../x", reason: "x" } });
-  refused({ ...input, amendment: { kind: "skip", node: "step-2", reason: "x".repeat(301) } });
+  refused({ ...input, amendment: { kind: "skip", node: "step-2", reason: 42 } });
   refused({ ...input, amendment: { kind: "rename", node: "step-2" } });
   refused({ ...input, amendment: { kind: "move", node: "step-2", direction: "left" } });
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", mine: false } });

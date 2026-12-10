@@ -336,9 +336,10 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     const offered = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string } | null };
     assert.equal(offered.action?.kind, "draft_pages");
     // Inbox's generation takes a title of any length (decision 91), so a long one is offered as the model wrote it.
-    reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "长".repeat(81), instructions: "按事实整理" } };
-    const long = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string; title: string } | null };
-    assert.equal(long.action?.kind, "draft_pages"); assert.equal(long.action?.title, "长".repeat(81));
+    const longDraft = { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "长🟢".repeat(100) + "结尾", instructions: "按事实整理" };
+    reply = { message: "可以整理", action: longDraft };
+    const long = await handler.handle(caller, { prompt: "整理" }) as { action: unknown };
+    assert.deepEqual(long.action, longDraft);
     reachable = false;
     const held = await handler.handle(caller, { prompt: "整理" }) as { action: unknown; message: string };
     assert.equal(held.action, null); assert.match(held.message, /^可以整理\n\n/);

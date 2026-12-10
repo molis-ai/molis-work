@@ -1,5 +1,6 @@
 import { constants as bufferLimits } from "node:buffer";
 import { checkLocalStructure, collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
+import { roundTextReader } from "./prologue-text-reader.js";
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
@@ -76,7 +77,7 @@ export function createPrologueInference(runtime: Runtime,
     };
     try {
       await guard();
-      return await withDispatchGuard({ beforeEffect: guard, assertCurrent: () => { wait.current().throwIfAborted(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
+      return await withDispatchGuard({ beforeEffect: guard, assertCurrent: () => { wait.current().throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
         async () => {
           const value = await operation(prepared.ref, guard, checkAuthorityOnly);
           wait.answered();
@@ -97,19 +98,31 @@ export function createPrologueInference(runtime: Runtime,
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
         wait.signal.throwIfAborted();
+        const readers = [];
+        const readText = input.readText;
+        if (readText) {
+          readers.push(roundTextReader(async (id, offset, length) => {
+            await check();
+            const page = await readText(id, offset, length);
+            input.assertDispatchCurrent?.();
+            wait.current().throwIfAborted();
+            return page;
+          }));
+        }
+        if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, check, wait.timeoutMs));
+        const toolNames = readers.map(tool => tool.registration.name);
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
           credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
-          params: { maxOutputTokens: input.max_output_tokens, ...(input.structured ? { structured: input.structured } : {}) },
+          params: { maxOutputTokens: input.max_output_tokens, ...(input.structured && !(readers.length && input.structured.mode === "local") ? { structured: input.structured } : {}) },
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
-        const reader = input.text_materials?.length ? inferenceMaterialReader(input.text_materials, check, wait.timeoutMs) : undefined;
-        const run = reader ? (await runtime.startAgentRun({
-          session, start, tools: [reader], grants: { toolNames: [reader.registration.name], paths: [] },
-          agent: { mode: "read-only", toolNames: [reader.registration.name], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
+        const run = readers.length ? (await runtime.startAgentRun({
+          session, start, tools: readers, grants: { toolNames, paths: [] },
+          agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
         })).run : await session.startRun(start);
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
         const maxTextChars = Math.min(bufferLimits.MAX_STRING_LENGTH, input.max_output_tokens * TEXT_UNITS_PER_TOKEN);
-        let streamedText = "";
+        let streamedText = "", textBeforeLastRead = 0;
         const streamedModels = new Set<string>(), streamedUsage: UsageReceipt[] = [];
         let result: Awaited<ReturnType<typeof collectRun>>;
         try {
@@ -117,8 +130,9 @@ export function createPrologueInference(runtime: Runtime,
             if (event.type === "text-delta") {
               streamedText += event.text;
               wait.answered();
-            } else if (reader && event.type === "tool-result") {
-              // The next model turn owns the answer; any prose introducing a material read was an intermediate turn.
+            } else if (readers.length && event.type === "tool-result") {
+              // Text before a tool request is commentary. The card comes from the answer after the last read.
+              textBeforeLastRead += streamedText.length;
               streamedText = "";
             } else if (event.type === "model-reported") {
               streamedModels.add(event.model);
@@ -136,23 +150,23 @@ export function createPrologueInference(runtime: Runtime,
           }
           throw error;
         }
-        if (reader && !result.truncated) result = { ...result, text: streamedText };
         wait.answered();
         // Text past what the requested tokens or one string can hold does not end the run: it is stopped here, and what came is kept.
         if (result.truncated) await run.cancel();
         const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
         input.onReceipt?.(execution);
-        const kept = (reason: NonNullable<PrologueTextResult["kept"]>): PrologueTextResult => ({ ...execution, state: "completed", value: result.text, kept: reason });
+        const value = readers.length ? result.text.slice(textBeforeLastRead) : result.text;
+        const kept = (reason: NonNullable<PrologueTextResult["kept"]>): PrologueTextResult => ({ ...execution, state: "completed", value, kept: reason });
         if (result.truncated) {
-          if (!result.text.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
+          if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
           return kept("truncated");
         }
         if (result.state !== "completed") {
           const error = result.terminal.type === "failed" ? safeError(result.terminal.error) : undefined;
           // Prologue checked a requested structure after the model finished and found it wanting: the answer is still the model's.
-          if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && result.text.trim()) return kept("structure_invalid");
+          if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && value.trim()) return kept("structure_invalid");
           // A run stopped mid-stream after producing text keeps the paid partial output (Decision 88 / D8).
-          if (result.state === "cancelled" && result.text.trim() && (!input.signal?.aborted || input.keep_partial_on_cancel) && !wait.closeSignal.aborted) {
+          if (result.state === "cancelled" && value.trim() && (!input.signal?.aborted || input.keep_partial_on_cancel) && !wait.closeSignal.aborted) {
             await checkAuthorityOnly();
             return kept("cancelled");
           }
@@ -160,16 +174,15 @@ export function createPrologueInference(runtime: Runtime,
             error instanceof PrologueInferenceError ? error.status : undefined, execution);
         }
         wait.current().throwIfAborted();
-        if (!result.text.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
-        if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value: result.text };
-        if (reader && input.structured.schema) {
-          try {
-            return { ...execution, state: "completed", value: result.text, structured: checkLocalStructure(result.text, input.structured.schema).value };
-          } catch { return kept("structure_invalid"); }
+        if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
+        if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value };
+        if (readers.length && input.structured.schema) {
+          try { return { ...execution, state: "completed", value, structured: checkLocalStructure(value, input.structured.schema).value }; }
+          catch { return kept("structure_invalid"); }
         }
         // Decoded the way Prologue checked it (a code fence around the JSON is allowed).
-        const decoded = decodeJsonOutput(result.text, { allowCodeFence: true });
-        return decoded.ok ? { ...execution, state: "completed", value: result.text, structured: decoded.value } : kept("structure_invalid");
+        const decoded = decodeJsonOutput(value, { allowCodeFence: true });
+        return decoded.ok ? { ...execution, state: "completed", value, structured: decoded.value } : kept("structure_invalid");
       } finally { await session.archive(); }
     });
   }));
@@ -235,12 +248,13 @@ export function createPrologueInference(runtime: Runtime,
         signal.throwIfAborted();
         const outcome = await runtime.probeModel({ ref, ...(credentialRef ? { credentialRef } : {}), signal, timeoutMs });
         // The probe hands back only its reason: a provider's refusal names its status as `(401` / `(429,`, anything else did not get through.
-        // Two reasons the person can act on get their own code: the runtime refusing to send a keyless request past this machine, and a wait
-        // that ran out.
+        // Decision 90: this SDK probe returns third-party diagnostic text only. Classify its transport errors here so the Host uses codes.
         if (!outcome.reachable) {
           const why = outcome.why ?? "模型没有响应", status = Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined;
           const code = status ? "MODEL_HTTP_ERROR" : /needs a credential/u.test(why) ? "MODEL_KEYLESS_REMOTE"
-            : /timed?[ -]?out|aborted due to timeout|UND_ERR_(?:HEADERS|BODY)_TIMEOUT/iu.test(why) ? "MODEL_TIMEOUT" : "MODEL_NETWORK_FAILED";
+            : /timed?[ -]?out|aborted due to timeout|UND_ERR_(?:HEADERS|BODY)_TIMEOUT/iu.test(why) ? "MODEL_TIMEOUT"
+            : /\bECONNREFUSED\b/u.test(why) ? "MODEL_CONNECTION_REFUSED"
+            : /\b(?:ENOTFOUND|EAI_AGAIN)\b|could not be resolved/iu.test(why) ? "MODEL_HOST_NOT_FOUND" : "MODEL_NETWORK_FAILED";
           throw new PrologueInferenceError(code, why, status);
         }
       } finally { if (credentialRef) await runtime.credentials.destroy(credentialRef).catch(() => undefined); }

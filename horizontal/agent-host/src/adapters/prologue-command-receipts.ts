@@ -1,6 +1,6 @@
-import type { ExactRef } from "@prologue/sdk";
-import type { AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { CommandEvent } from "./prologue-node-kit.js";
+import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
+import type { AgentCommandOutput, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readResource, sameRef, type CommandEvent } from "./prologue-node-kit.js";
 import type { RunDeps } from "./prologue-run.js";
 import { readSdkRunEvents } from "./prologue-run-events.js";
 
@@ -26,4 +26,21 @@ export async function matchCommandReceipts({ runtime, index, state }: Pick<RunDe
     found.set(event.callId, found.has(event.callId) ? null : { event, root: attempt.root_ref, check: checks.get(event.callId) });
   }
   return found;
+}
+
+/** A single read and a batch verify exactly the same resource, authorized root, command and effect. */
+export async function readCommandReceipt(runtime: Runtime, runId: string, { event, root, check }: CommandReceiptMatch): Promise<AgentCommandOutput> {
+  const record = await readResource(runtime, event.receiptRef);
+  const receipt = record.receipt;
+  if (record.kind !== WORKSPACE_COMMAND_RECEIPT_KIND || record.version !== 1 || !sameRef(record.rootRef, root)
+    || typeof record.executable !== "string" || !Array.isArray(record.argv) || !record.argv.every((arg: unknown) => typeof arg === "string")
+    || !receipt || receipt.commandId !== event.commandId || !sameRef(receipt.effectRef, event.effectRef)
+    || typeof receipt.stdout !== "string" || typeof receipt.stderr !== "string" || typeof receipt.truncated !== "boolean"
+    || typeof receipt.timedOut !== "boolean" || typeof receipt.cancelled !== "boolean"
+    || receipt.exitCode !== undefined && !Number.isInteger(receipt.exitCode)
+    || receipt.stopReason !== undefined && !["cancelled", "timed-out"].includes(receipt.stopReason)) throw new Error("命令回执与这轮执行不一致，不能展示为已确认结果");
+  return { ref: { run_id: runId, call_id: event.callId }, command: [record.executable, ...record.argv.map((arg: string) => JSON.stringify(arg))].join(" "),
+    exit_code: receipt.exitCode ?? null, stdout: receipt.stdout, stderr: receipt.stderr, truncated: receipt.truncated,
+    timed_out: receipt.timedOut, cancelled: receipt.cancelled, ...(receipt.stopReason ? { stop_reason: receipt.stopReason } : {}),
+    ...(check ? { after_write_check: { checker_id: check.checker_id, display_name: check.display_name, version: check.version } } : {}) };
 }

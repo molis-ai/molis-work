@@ -4,8 +4,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { releaseAssetPaths } from "../apps/local-host/src/installer/release-assets.js";
-import { copyReleaseEntries, declaredReleaseFileEntries } from "../apps/local-host/src/installer/package-release-files.js";
+import { copyReleaseEntries, declaredReleaseFileEntries, runtimeDependencyReleaseEntries } from "../apps/local-host/src/installer/package-release-files.js";
 import { computeSourceContentDigest } from "../apps/local-host/src/installer/home-source.js";
+
+test("release file errors retain the code from their source even when a package name imitates an error", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "molis-release-codes-"));
+  try {
+    await writeFile(path.join(directory, "package.json"), JSON.stringify({ name: "Missing release asset", files: ["../outside"] }));
+    await assert.rejects(runtimeDependencyReleaseEntries(directory), { code: "installer.source.invalid" });
+    await writeFile(path.join(directory, "package.json"), JSON.stringify({ name: "Unsupported release files", files: ["missing.js"] }));
+    await assert.rejects(runtimeDependencyReleaseEntries(directory), { code: "installer.source.asset_missing" });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 test("Home and npm keep SDK runtime and provenance, excluding source archives from copies and fingerprints", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "molis-release-assets-"));

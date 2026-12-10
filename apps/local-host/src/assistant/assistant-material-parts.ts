@@ -25,3 +25,9 @@ export function chunked(base: Pick<AgentTextMaterial, "title">, id: string, text
   return parts.map((part, index) => ({ material_id: parts.length === 1 ? id : `${id}.${index + 1}`,
     title: parts.length === 1 ? base.title : `${base.title}（${index + 1}/${parts.length}）`, text: part }));
 }
+
+/** Keep short sources inline. Longer originals stay available to this run through its scoped reader. */
+export function roundTextMaterial(material_id: string, title: string, text: string, remaining = MATERIAL_PART_UNITS): AgentTextMaterial {
+  if (title.length <= 2000 && JSON.stringify({ title, material_id }).length + 2 + text.length <= remaining) return { material_id, title, text };
+  return { material_id, title, text, read_by_range: true, delivery: "on-demand", total_chars: text.length, delivered_chars: 0 };
+}

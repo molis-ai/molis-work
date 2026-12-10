@@ -30,7 +30,6 @@ const SECRET_ASSIGNMENT_RE = /(?:^|[\s,{:/])["']?([A-Za-z0-9_.-]*(?:API[_-]?KEY|
 const CREDENTIAL_URI_RE = /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp):\/\/[^:\s/@]+:([^@\s/]{3,})@[^\s"']+/giu;
 const NETRC_PASSWORD_RE = /\bmachine\s+\S+[\s\S]{0,160}?\bpassword\s+([^\s#\r\n]{4,})/giu;
 const PGPASS_LINE_RE = /^[^:\s#]+:\d+:[^:\s]+:[^:\s]+:([^\s:#]{4,})$/gmu;
-const PLACEHOLDER_VALUE_RE = /^(?:your[_-]|example|changeme|placeholder|dummy|fake|mock|test[_-]?key|todo|none|xxx+|\*+|null|undefined|true|false|string|number|boolean|bigint|symbol|object|unknown|never|void|any|<[^>]+>|\$\{[^}]+\}|\$[A-Za-z_]|process\.env|os\.environ|os\.getenv|System\.getenv)/iu;
 const CODE_MEMBER_ACCESS_RE = /^[a-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$/u;
 
 /**
@@ -51,10 +50,12 @@ export function detectMaterialSecret(filePath: string, text: string): { reason: 
     const quotedValue = match[2] ?? match[3];
     const unquotedValue = match[4];
     const rawValue = (quotedValue ?? unquotedValue ?? "").trim();
-    if (!keyName || !rawValue || PLACEHOLDER_VALUE_RE.test(rawValue)) continue;
-    if (unquotedValue !== undefined) {
+    if (!keyName || !rawValue) continue;
+    // The documented env template uses this exact sentinel. Token patterns above still hold independently.
+    if (/^\.env\.(example|sample|template)$/u.test(filename) && rawValue === "your_api_key_here") continue;
+    if (unquotedValue !== undefined && !byName) {
       if (/^(?:export|const|let|var|type|interface|function|return|await)\b/u.test(rawValue)) continue;
-      if (!byName && CODE_MEMBER_ACCESS_RE.test(rawValue)) continue;
+      if (CODE_MEMBER_ACCESS_RE.test(rawValue)) continue;
     }
     names.add(keyName.slice(0, 48));
     if (names.size >= 6) break;
@@ -85,7 +86,7 @@ export function stripMaterialSecrets(text: string): string {
   out = out.replace(/^(\s*(?:\/\/[^\s=:]+:)?_(?:authToken|password|auth)\s*=\s*)(?!<REDACTED>)([^\r\n#]+)(\s*#.*)?$/gimu, "$1<REDACTED>$3");
   out = out.replace(SECRET_ASSIGNMENT_RE, (full, _keyName: string, q1?: string, q2?: string, unquoted?: string) => {
     const rawValue = (q1 ?? q2 ?? unquoted ?? "").trim();
-    if (!rawValue || PLACEHOLDER_VALUE_RE.test(rawValue)) return full;
+    if (!rawValue) return full;
     const idx = full.lastIndexOf(rawValue);
     return idx >= 0 ? full.slice(0, idx) + "<REDACTED>" + full.slice(idx + rawValue.length) : full;
   });
@@ -218,7 +219,7 @@ function formatDocumentReadIssue(path: string, error: unknown): { issue: { path:
   if (diskFull(error)) throw error;
   const message = error instanceof Error ? error.message : "无法读取文件";
   // Whole characters, not UTF-16 units: unit 600 can fall inside a two-unit character. The first slice bounds what is spread.
-  return { issue: { path, reason: unreadableReason(error) ?? (/password/iu.test(message) ? "PDF 已加密，请解密后导入" : [...message.slice(0, 1_200)].slice(0, 600).join("")) } };
+  return { issue: { path, reason: unreadableReason(error) ?? [...message.slice(0, 1_200)].slice(0, 600).join("") } };
 }
 
 export type PreparedHeldSecretInMemory =

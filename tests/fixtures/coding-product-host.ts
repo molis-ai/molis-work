@@ -13,10 +13,11 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
+import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./coding-session-title.js";
 import { isWorkTitle, WORK_TITLE } from "./work-title.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 
-export type CodingProviderRequest = { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
+export type CodingProviderRequest = { system?: string | Array<{ type: string; text?: string }>; messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
 
 /** Real HTTP, catalog, workspace authorization, Agent Host and the installed SDK; only the provider response is controlled. */
 export async function codingProductHost(t: TestContext, respond: (request: CodingProviderRequest, turn: number) => Response | Promise<Response>, options: {
@@ -56,8 +57,9 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       for await (const chunk of request.setEncoding("utf8")) body += chunk;
       providerRequests.push(body);
       const payload = JSON.parse(body) as CodingProviderRequest;
-      // The Home's own background calls (a knowledge card, a new work's automatic title) are answered aside and not counted as the round's.
-      const result = isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE)
+      // Naming a new Coding session is a separate draft. Keep that response out of the scripted turns of its running task.
+      const result = isCodingSessionTitle(JSON.stringify(payload.system ?? "")) ? cogniaModelResponse(CODING_SESSION_TITLE_ANSWER)
+        : isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE)
         : options.memoryExtractAside && isMemoryExtract(body) ? cogniaModelResponse(MEMORY_EXTRACT_EMPTY) : await respond(payload, requests.push(payload));
       response.writeHead(result.status, Object.fromEntries(result.headers)); response.end(await result.text());
     } catch (error) { response.writeHead(500).end(error instanceof Error ? error.message : String(error)); }

@@ -24,7 +24,7 @@ import { belongsElsewhere, whereNow, type AssistantServicePorts, type RoundMater
 import { RELATION_WORDS, describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
-import { MATERIAL_PART_UNITS, chunked } from "./assistant-material-parts.js";
+import { MATERIAL_PART_UNITS, chunked, roundTextMaterial } from "./assistant-material-parts.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /** One chosen or listed method, whatever else the page sent with it: a Skill by its exact reference, a role by its Plugin id and role id. */
@@ -36,9 +36,12 @@ function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
 
 /** The person's materials in send order. Long text is split across parts, and plugin roles travel separately. */
 function sentMaterialParts(materials: readonly AssistantMaterial[]): AgentTextMaterial[] {
-  return materials.filter(material => material.method?.kind !== "role").flatMap(material => {
+  let remaining = MATERIAL_PART_UNITS;
+  return materials.filter(material => material.method?.kind !== "role").map(material => {
     const formatted = formatSentMaterialBlock(material);
-    return chunked({ title: formatted.title }, `material-${material.material_id}`, formatted.text);
+    const item = roundTextMaterial(`material-${material.material_id}`, formatted.title, formatted.text, remaining);
+    if (!item.read_by_range) remaining -= formatted.title.length + formatted.text.length + 2;
+    return item;
   });
 }
 
@@ -158,7 +161,7 @@ export class AssistantRoundMaterials {
     const situation = [`现在是 ${local}（时区 ${zone}）。`, `这项工作：「${work.title}」，${where}。`,
       work.origin ? `工作最初从「${work.origin.title ?? work.origin.surface}」页面发起。` : "",
       pictured.length ? `之前的轮次里用户附过图片（${pictured.slice(0, 5).map(title => `「${title}」`).join("、")}），你当时看到了图；图片只在附带的那一轮可见，现在看不到。` : "", knowledgeFact(this.ports, work.scope.kind === "project" ? work.scope.project_id : null, offered)].filter(Boolean).join("\n");
-    const situationMaterial: AgentTextMaterial = { material_id: "situation", title: "本轮情况", text: situation };
+    const situationMaterial = roundTextMaterial("situation", "本轮情况", situation);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
     if (setup) dynamic.push(setup);
@@ -199,7 +202,7 @@ export class AssistantRoundMaterials {
       ? (() => this.ports.characters!(work.project_ref ?? null).catch(() => null))() : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length).slice(-2);
-    if (selected.length) dynamic.push(...chunked({ title: "用户在页面上选中的内容" }, "page-selection", selected.map(card =>
+    if (selected.length) dynamic.push(roundTextMaterial("page-selection", "用户在页面上选中的内容", selected.map(card =>
       [`「${card.from!.title ?? card.from!.surface}」页面为操作卡「${card.title}」带来的选中内容：`,
         ...card.materials!.map(item => `《${item.title}》\n${item.text}`)].join("\n")).join("\n\n")));
     // What the person asked to be remembered reaches the round as Prologue memory-recall data (memoryForRound), not here;

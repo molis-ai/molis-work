@@ -416,7 +416,7 @@ const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
 
 /** The structured failure of a tool result: its code (the Host's carried one before the runtime's) and, for a declined effect, so. */
 function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
-  const carried = HOST_CODE.exec(event.text)?.[1];
+  const carried = event.errorCode === "HOST_RESPONSE_INVALID" || event.errorCode === "EFFECT_NOT_AUTHORIZED" ? HOST_CODE.exec(event.text)?.[1] : undefined;
   const code = carried ?? event.errorCode;
   const declined = event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
   return { ...(code ? { error_code: code } : {}), ...(declined ? { ended_by: "person-declined" as const } : {}) };

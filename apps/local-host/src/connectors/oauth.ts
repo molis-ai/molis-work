@@ -1372,7 +1372,7 @@ export async function startApiOAuth(home: string, input: {
   const resolved = brokerOrigin ? undefined : settingsOf(input.serviceId, method, settings, owner?.word);
   if (!input.clientId.trim() || input.clientId.length > 512 || /[\r\n]/u.test(input.clientId)) throw new ApiOAuthError("请填写有效的 OAuth Client ID");
   if (resolved && oauthSecretRequired(method, resolved) && !input.clientSecret?.trim()) throw new ApiOAuthError("请填写此应用的 Client Secret");
-  if (!input.displayName.trim() || input.displayName.length > 100) throw new ApiOAuthError("请填写连接名称（最多 100 字）");
+  if (!input.displayName.trim()) throw new ApiOAuthError("请填写连接名称");
   // The service's registered alias is for a client the person registered; the broker's own callback sends the browser on to the generic one.
   const redirectUri = input.redirectUri?.trim() || (brokerOrigin ? `${origin}${OAUTH_CALLBACK}` : defaultOAuthCallback(input.serviceId, origin));
   const redirect = new URL(redirectUri);
@@ -1762,7 +1762,7 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   const owner = await owners(input.serviceId, "device");
   const method = deviceMethod(declaredMethod(owner, input.serviceId), input.serviceId);
   const settings = settingsOf(input.serviceId, method, {}, owner?.word);
-  if (!input.displayName.trim() || input.displayName.length > 100) throw new ApiOAuthError("请填写连接名称（最多 100 字）");
+  if (!input.displayName.trim()) throw new ApiOAuthError("请填写连接名称");
   let previousRevision: string | undefined;
   let clientId = input.clientId?.trim() ?? "";
   if (input.connectionId) {

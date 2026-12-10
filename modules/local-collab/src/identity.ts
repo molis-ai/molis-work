@@ -126,7 +126,7 @@ export class Identity {
     secure: boolean,
     onRevoked?: (sessionId: string) => void,
   ): Session {
-    const code = textInput(input.code, "代码", 80), label = textInput(input.device_label, "设备名称", 60), name = textInput(input.display_name, "名字");
+    const code = textInput(input.code, "代码", 80), label = textInput(input.device_label, "设备名称"), name = textInput(input.display_name, "名字");
     let revokedSessionId: string | null = null;
     const next = transaction(this.db, () => {
       const invitation = this.db.prepare("SELECT * FROM mw_codes WHERE hash=? AND consumed=0 AND expires_at>?").get(hash(code), this.now()) as {kind:string; member_id:string; project_id:string|null; role:Role; creator_session:string|null} | undefined;

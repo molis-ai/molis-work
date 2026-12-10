@@ -59,6 +59,7 @@ export async function optionalGit(vcs: PluginVcsClient, directory: PluginVcsDire
 /** Whether a failure says the folder is no repository (or the executor does not run here): the calm "not a repository" answer. */
 export function notRepository(error: unknown): boolean {
   const run = runFailure(error);
+  // Git shares the same exit code across fatal errors. Its stderr identifies the non-repository case.
   if (run) return /not a git repository/i.test(run.stderr);
   const code = (error as { code?: unknown } | null)?.code;
   // `vcs.parent_repository`: the folder sits inside another repository; for this folder that is still no repository of its own.

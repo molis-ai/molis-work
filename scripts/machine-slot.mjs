@@ -11,6 +11,8 @@
 //   node scripts/machine-slot.mjs capacity [<n>]            show or set how many slots this machine has
 //   node scripts/machine-slot.mjs run <build|test|browser|health> [--label <text>] -- <command…>
 //                                                           run a command while holding a slot
+// Light T0 runs (run-tests.mjs on 1..3 unit files) skip the queue through acquireLight(), at most LIGHT_PER_CHECKOUT at once per
+// checkout and lightCapacity() per machine; beyond that they queue as heavy.
 // No slot is taken in CI (CI=true), inside a test (NODE_ENV=test), in a child of a holder or with MOLIS_WORK_SLOT=off;
 // MOLIS_WORK_SLOT=on takes it anyway (the tests of this file). The slots live in MOLIS_WORK_SLOT_DIR, else <tmpdir>/molis-work-slots.
 import { execFileSync, spawn } from "node:child_process";
@@ -259,11 +261,66 @@ export async function acquireSlot(kind, { label = path.basename(process.cwd()), 
   return release;
 }
 
+// Light runs (T0: 1..3 unit test files) skip the heavy queue. A few at once per checkout keeps an inner loop instant; a loop that
+// starts many single files in parallel would be a heavy batch with no queue at all, so the ones beyond the limit queue as heavy.
+export const LIGHT_PER_CHECKOUT = 2;
+export const lightCapacity = () => Math.max(4, availableParallelism());
+const lightPath = (directory, index) => path.join(directory, `light.held.${index}`);
+
+/** The live light runs: index, holder info. Dead holders' locks are left for the next acquireLight to reclaim. */
+export function lightState(directory = slotDirectory()) {
+  const runs = [];
+  for (const name of existsSync(directory) ? readdirSync(directory) : []) {
+    const match = /^light\.held\.(\d+)$/.exec(name);
+    if (!match) continue;
+    const slot = readSlot(path.join(directory, name), Number(match[1]));
+    if (slot.holder) runs.push({ index: slot.index, ...slot.holder });
+  }
+  return runs.sort((a, b) => a.since - b.since);
+}
+
+/**
+ * Takes a light pass for a T0 run when its checkout has fewer than LIGHT_PER_CHECKOUT and the machine fewer than lightCapacity()
+ * light runs going; otherwise waits for a heavy slot like any batch (acquireSlot). Resolves to a release function (also run on exit).
+ */
+export async function acquireLight(kind, { label = path.basename(process.cwd()), say = (line) => console.log(line), directory = slotDirectory() } = {}) {
+  if (!KINDS.includes(kind)) throw new Error(`machine-slot: unknown slot ${kind} (${KINDS.join(", ")})`);
+  if (!slotWanted()) return () => {};
+  const checkout = checkoutOf(process.cwd());
+  const info = { kind, label, pid: process.pid, cwd: process.cwd(), checkout, light: true, since: Date.now() };
+  const queue = path.join(directory, "heavy.queue");
+  mkdirSync(`${queue}.writing`, { recursive: true });
+  const ticket = path.join(queue, `${String(info.since).padStart(15, "0")}-${process.pid}.json`);
+  const running = lightState(directory);
+  if (running.filter((run) => (run.checkout ?? checkoutOf(run.cwd)) === checkout).length < LIGHT_PER_CHECKOUT) {
+    for (let index = 0; index < lightCapacity(); index += 1) {
+      const held = lightPath(directory, index);
+      const slot = readSlot(held, index);
+      if (slot.holder) continue;
+      if (slot.abandoned) releaseHolder(held, slot.abandoned.marker);
+      if (!tryTake(held, ticket, info)) continue;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        process.removeListener("exit", release);
+        releaseHolder(held, path.basename(ticket));
+      };
+      process.once("exit", release);
+      return release;
+    }
+  }
+  say(`machine-slot: ${running.length} light run(s) already going (at most ${LIGHT_PER_CHECKOUT} per checkout, ${lightCapacity()} per machine); this one waits for a heavy slot`);
+  return acquireSlot(kind, { label, say, directory });
+}
+
 async function main(args) {
   if (args[0] === "status") {
     const { capacity, source, holders, waiting } = slotState();
     const held = holders.length ? holders.map((holder) => `${holder.kind} ${describe(holder)}`).join(" | ") : "free";
     console.log(`heavy: ${holders.length}/${capacity} occupied; ${held}${waiting.length ? `; waiting: ${waiting.map(describe).join(" | ")}` : ""}; capacity from ${source}`);
+    const light = lightState();
+    if (light.length) console.log(`light: ${light.length} run(s); ${light.map(describe).join(" | ")}`);
     return 0;
   }
   if (args[0] === "capacity" && args.length <= 2) {

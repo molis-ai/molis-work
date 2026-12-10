@@ -5,8 +5,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
-import { fileURLToPath } from "node:url";
-import { assignSlots, defaultSlotCapacity, memoryUnderPressure, releaseHolder, slotCapacity, slotLimit, slotState, slotWanted } from "../scripts/machine-slot.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { assignSlots, defaultSlotCapacity, LIGHT_PER_CHECKOUT, lightState, memoryUnderPressure, releaseHolder, slotCapacity, slotLimit, slotState, slotWanted } from "../scripts/machine-slot.mjs";
 
 const tool = fileURLToPath(new URL("../scripts/machine-slot.mjs", import.meta.url));
 const scratch: string[] = [];
@@ -155,6 +155,65 @@ test("D85: T0 lightweight run-tests (1..3 non-browser unit files) bypasses the g
     holder.stop();
     if (batchChild) batchChild.kill("SIGTERM");
     await Promise.allSettled([holder.done, ...(batchDone ? [batchDone] : [])]);
+  }
+});
+
+// A T0 run holding a light pass (acquireLight) until its stdin closes; it logs "<name> start" once it runs, light or heavy.
+const holdLight = (slots: string, name: string, cwd: string) => {
+  const log = path.join(slots, "log");
+  const script = `const fs=require("node:fs");import(${JSON.stringify(pathToFileURL(tool).href)}).then(async(m)=>{await m.acquireLight("test",{label:${JSON.stringify(name)}});
+    fs.appendFileSync(${JSON.stringify(log)},${JSON.stringify(name)}+" start\\n");process.stdin.resume();process.stdin.once("end",()=>process.exit(0));});`;
+  const child = spawn(process.execPath, ["-e", script], { cwd, env: environment(slots) });
+  const done = new Promise<number | null>((resolve, reject) => { child.once("exit", resolve); child.once("error", reject); });
+  return {
+    done,
+    release: () => child.stdin.end(),
+    stop: () => child.kill("SIGTERM"),
+    started: () => existsSync(log) && readFileSync(log, "utf8").split("\n").includes(`${name} start`),
+  };
+};
+
+test("light T0 runs: a checkout runs LIGHT_PER_CHECKOUT at once without queuing; one more waits for a heavy slot; another checkout is not held up", async () => {
+  const slots = directory(), checkout = directory(), other = directory();
+  writeFileSync(path.join(checkout, "pnpm-workspace.yaml"), "packages: []\n");
+  const runs: { stop: () => void; release: () => void; done: Promise<number | null>; started: () => boolean }[] = [];
+  try {
+    const heavy = hold(slots, "build", "elsewhere-build"); runs.push(heavy);
+    await waitFor(heavy.started);
+    const light = Array.from({ length: LIGHT_PER_CHECKOUT }, (_, index) => holdLight(slots, `light-${index}`, checkout));
+    runs.push(...light);
+    for (const run of light) await waitFor(run.started);
+    assert.equal(lightState(slots).length, LIGHT_PER_CHECKOUT);
+    const extra = holdLight(slots, "light-extra", checkout); runs.push(extra);
+    await waitFor(() => slotState(slots).waiting.some((ticket: { label: string }) => ticket.label === "light-extra"));
+    assert.equal(extra.started(), false, "the only heavy slot is held, so the extra run waits");
+    const elsewhere = holdLight(slots, "light-other-checkout", other); runs.push(elsewhere);
+    await waitFor(elsewhere.started);
+    assert.match(status(slots).stdout, /light: 3 run\(s\); .*light-0 /);
+    heavy.release();
+    await waitFor(extra.started);
+    for (const run of runs) run.release();
+    assert.deepEqual(await Promise.all(runs.map((run) => run.done)), runs.map(() => 0));
+    assert.equal(lightState(slots).length, 0, "every light pass is released on exit");
+  } finally {
+    for (const run of runs) run.stop();
+    await Promise.allSettled(runs.map((run) => run.done));
+  }
+});
+
+test("light T0 runs: a killed run's pass is reclaimed by the next one", async () => {
+  const slots = directory(), checkout = directory();
+  const first = holdLight(slots, "killed-0", checkout), second = holdLight(slots, "killed-1", checkout);
+  try {
+    await waitFor(first.started); await waitFor(second.started);
+    first.stop(); second.stop();
+    await Promise.allSettled([first.done, second.done]);
+    const next = spawnSync(process.execPath, ["-e", `import(${JSON.stringify(pathToFileURL(tool).href)}).then(async(m)=>{await m.acquireLight("test");console.log("ran");})`], { cwd: checkout, env: environment(slots), encoding: "utf8", timeout: 15_000 });
+    assert.equal(next.status, 0, next.stderr);
+    assert.match(next.stdout, /^ran$/m);
+    assert.doesNotMatch(next.stdout, /waits for a heavy slot/);
+  } finally {
+    first.stop(); second.stop();
   }
 });
 

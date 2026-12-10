@@ -2408,6 +2408,11 @@
     "coding.server.queued-round-missing": "The queued next-turn request couldn’t be found; send it again or cancel the wait",
     "coding.dependency.git.reason": "Git provides sub-tasks’ separate worktrees and brings their results back; without Git, rounds write in the main workspace one after another",
     "coding.server.writers-need-git": "Parallel writers need Git and a repository to create separate worktrees, which aren’t available here; run the steps one after another in the main workspace instead",
-    "coding.work-events.artifact-delivered": "Artifact delivered"
+    "coding.work-events.artifact-delivered": "Artifact delivered",
+    "coding.action.writers-remove.title": "Remove worktree",
+    "coding.action.writers-remove.description": "Request removal approval. Uncommitted files are lost after approval; committed branches remain.",
+    "coding.worktrees.remove": "Remove",
+    "coding.worktrees.review-removal": "Review the removal below. The directory stays until you approve.",
+    "coding.worktrees.removed": "Worktree removed"
   }
 }

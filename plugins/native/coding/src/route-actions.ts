@@ -94,6 +94,11 @@ const childInput = (request: PluginRouteRequest, keys: readonly string[] = []) =
 
 /** Coding's business surface: the Runtime instance redeems these, and the matching routes only forward to them. */
 export const codingRouteActions: Readonly<Record<string, { definition: ActionDefinition<Record<string, unknown>, unknown> } & Translate>> = {
+  "coding.remove-writer-directory": { definition: define("writers.remove", "移除独立工作树", "发起工作树移除审查；本人确认后删除，未提交内容会丢失，已提交分支保留",
+      ["coding.action.writers-remove.title", "coding.action.writers-remove.description"], "local_write",
+      closed({ workspace_id: id, worktree_id: id, operation_id: id }), ["workspace:read", "vcs:run"], LOCAL),
+    toInput: request => ({ workspace_id: request.params.workspaceId, worktree_id: request.params.worktreeId, operation_id: body(request).operation_id }),
+    toRequest: input => ({ method: "POST", params: { workspaceId: String(input.workspace_id), worktreeId: String(input.worktree_id) }, query: {}, body: { operation_id: input.operation_id } }) },
   "coding.read-subtask-conversation": { definition: define("subtasks.conversation", "Read child conversation", "Read the original child history and exact execution binding",
       ["coding.action.subtasks-conversation.title", "coding.action.subtasks-conversation.description"], "query", closed(childIdentity), ["artifact:read"], LOCAL),
     toInput: request => childInput(request), toRequest: input => ({ method: "GET", params: childParams(input), query: {}, body: {} }) },

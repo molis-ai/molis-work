@@ -104,6 +104,10 @@ export interface PluginReviewRequest {
   readonly proposal_fingerprint: string;
   /** Other directories the operation needs left alone while it runs; shown to other writers as busy. */
   readonly quiet_directories?: readonly string[];
+  /** Derived directories of this installation under workspace_id that must be idle and held during execution. */
+  readonly quiet_derived?: readonly string[];
+  /** Exact derived worktree and data-loss choice shown by the Host and bound to this removal review. */
+  readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
   /**
    * A finished agent run whose frozen place is the operation's source. The platform resolves it and checks, when the review is asked, when
    * the person approves and before execution, that the run's session belongs to the calling installation, that the run and the session's

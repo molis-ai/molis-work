@@ -28,11 +28,18 @@ function needGit<T extends { readonly capability_id: string }>(a: CodingActivati
 }
 
 const ROUTES: RouteMaker[] = [
+  (a) => a.route("coding.remove-writer-directory", async (request, _api, _execution, beforeWrite) =>
+    a.context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.writersRemove), {
+      workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"),
+      worktree_id: text(request.params.worktreeId, "coding.field.worktree"),
+      operation_id: text(bodyOf(request).operation_id, "coding.field.operation", 80),
+    }, codingActionControl(beforeWrite))),
   // The writers' directories and integrating a child's result are Git's actions, offered to plugins only (PG-035, batch 109-2). Without
   // Git there are no directories to list, and a round writes in the main workspace one step after another.
   (a) => {
     const { context, route } = a;
-    return route("coding.writer-directories", async (request, _api, _execution, beforeWrite) => ({ directories: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList)
+    return route("coding.writer-directories", async (request, _api, _execution, beforeWrite) => ({ removed: gitAnswers(context.services?.actions, GIT_ACTIONS.writersRemoved)
+      ? await context.services!.actions!.invoke(GIT_ACTIONS.writersRemoved, { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite)) : [], available: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList), directories: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList)
       ? await context.services!.actions!.invoke(GIT_ACTIONS.writersList, { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite))
       : [] }));
   },

@@ -9062,6 +9062,14 @@
     "workbench.memory-events.title": "記憶のイベント",
     "workbench.memory-events.description": "このスペースで書き込まれた閲覧可能な記憶を表示します。",
     "workbench.memory-events.written": "記憶を保存しました",
-    "workbench.memory-events.open": "記憶を見る"
+    "workbench.memory-events.open": "記憶を見る",
+    "workbench.review.remove-directory": "削除するディレクトリ",
+    "workbench.review.discard-worktree": "この作業ツリーと未コミットの内容は完全に削除されます。ブランチは残ります。承認すると内容の破棄を確定します。",
+    "workbench.review.clean-worktree": "変更のない作業ツリーを削除し、ブランチを残します。",
+    "workbench.settings-skills.project-directory": "フォルダーから取り込む",
+    "workbench.settings-skills.directory-prompt": "技能フォルダーを選択（今回の取り込みで一度だけ読み取り、5分間有効）",
+    "workbench.settings-skills.directory-expired": "フォルダーの許可は期限切れか使用済みです。再選択してください。",
+    "workbench.settings-skills.directory-unavailable": "フォルダー選択を開けません。再試行してください。",
+    "workbench.settings-skills.directory-incomplete": "安全に読み取れないファイルやリンクがあります。確認して再試行してください。"
   }
 }

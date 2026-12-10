@@ -1,3 +1,4 @@
+import { withoutRemovedWriters } from "./removed-worktrees.js";
 import { sessionState } from "./projection.js";
 import { withRound } from "./rounds.js";
 import {codingSavedHistoryPage} from './saved-history-view.js';
@@ -188,7 +189,7 @@ const ROUTES: RouteMaker[] = [
       const plan_revision=execution.sessions.planRevision(projectId,record.session_id);
       const savedInputs=execution.sessions.inputs.read(record.session_id),draft=savedInputs.draft,input_revision=savedInputs.revision;
       const savedConfiguration = execution.sessions.configuration(record.session_id);
-      const configuration = savedConfiguration === null ? null : nextConfiguration(JSON.parse(savedConfiguration));
+      const configuration = savedConfiguration === null ? null : await withoutRemovedWriters(context, nextConfiguration(JSON.parse(savedConfiguration)), beforeWrite);
       const savedMcp = context.services?.storage?.get(`mcp:${record.session_id}`);
       const action_tools = savedActions(context, record.session_id);
       const mcp_tools = typeof savedMcp === "string" ? mcpSelection(JSON.parse(savedMcp)) : [];

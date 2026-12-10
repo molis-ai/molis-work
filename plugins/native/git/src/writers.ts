@@ -68,6 +68,37 @@ export async function prepareWriter(platform: GitPlatform, input: { workspace_id
   return { review_id: ticket.review_id, directory: preview };
 }
 
+/** Removing an owned worktree is a separate review. The person sees its path, branch and whether uncommitted files will be lost. */
+export async function prepareWriterRemoval(platform: GitPlatform, input: { workspace_id: string; worktree_id: string; operation_id: string }, beforeWrite: () => Promise<void>, caller: ActionExecutionContext) {
+  const { client } = await platform.writableFolder(input.workspace_id);
+  const port = createGitWorktreePort(client, input.workspace_id);
+  const tree = (await port.list()).find(row => row.worktree_id === input.worktree_id);
+  if (!tree) throw gitWriterErrors.workspace_unavailable("这个独立工作树已不存在或不属于当前安装");
+  const status = await port.removalStatus(tree);
+  const check = async (given?: PluginVcsClient) => {
+    const current = await platform.writableFolder(input.workspace_id, given);
+    const now = createGitWorktreePort(current.client, input.workspace_id);
+    if (await now.removalStatus(tree) !== status) throw gitWriterErrors.changed("工作树内容状态已改变，请重新审查移除操作");
+  };
+  await beforeWrite();
+  const ticket = await platform.reviews().prepare({ kind: "git-worktree-remove", operation_id: input.operation_id, workspace_id: input.workspace_id,
+    quiet_derived: [tree.worktree_id], remove_derived: { name: tree.worktree_id, discard_changes: Boolean(status) }, proposal_fingerprint: proposalFingerprint([input, tree, status]),
+    document: { shape: "operation", action_text: gitText("git.review.remove-worktree.action"),
+      boundary_text: gitText(status ? "git.review.remove-worktree.dirty" : "git.review.remove-worktree.clean"),
+      fields: [{ label_text: gitText("git.review.field.branch"), value: tree.branch },
+        ...(status ? [{ label_text: gitText("git.review.field.uncommitted"), value: status.replaceAll("\0", "\n") }] : [])] } }, {
+    check: ({ vcs }) => check(vcs),
+    async execute({ vcs }) {
+      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      await check(vcs);
+      await createGitWorktreePort(vcs, input.workspace_id).remove(vcs, tree, Boolean(status));
+    },
+  });
+  platform.remember(GIT_OPERATION_META_KEY, input.operation_id, { tool: "git-worktree-remove", worktree_id: tree.worktree_id,
+    ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}) } satisfies OperationMeta);
+  return { review_id: ticket.review_id };
+}
+
 /** What a finished run's worktree would bring back to the output, read as it is now. */
 export async function readIntegration(platform: GitPlatform, source: WriterIntegrationSource) {
   const output = await outputFolder(platform), vcs = platform.vcs();
@@ -110,4 +141,14 @@ export async function readIntegrationResults(platform: GitPlatform, workspaceId:
     operation_id: record.operation_id, review_id: record.review_id, source: meta[record.operation_id]?.source ?? null, outcome: record.outcome,
     files: record.document.shape === "file-changes" ? record.document.files.map(file => ({ path: file.path, before_text: file.before_text, after_text: file.after_text })) : [],
     ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at }));
+}
+
+/** Only persisted successful review receipts retire bindings; a missing list row proves nothing. */
+export async function removedWriters(platform: GitPlatform, workspaceId: string, caller: ActionExecutionContext): Promise<string[]> {
+  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY);
+  const records = await platform.reviews().list({ kind: "git-worktree-remove", workspace_id: workspaceId });
+  return records.flatMap(record => {
+    const detail = meta[record.operation_id];
+    return record.outcome === "succeeded" && detail?.caller_install_id === caller.calling_install_id && detail.worktree_id ? [detail.worktree_id] : [];
+  });
 }

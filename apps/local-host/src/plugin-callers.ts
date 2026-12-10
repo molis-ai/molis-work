@@ -26,14 +26,18 @@ export function issuePluginCaller(caller: HostPluginCaller, held: Iterable<strin
   };
 }
 
-/** Active in-memory callers currently issued by the Host for `projectId`, without touching disk. */
-export function activeIssuedPluginCallers(projectId: string | null): readonly { readonly plugin_id: string; readonly manifest: PluginManifest; readonly grants: readonly string[] }[] {
+/**
+ * Active callers currently issued by the Host for `projectId`, among the plugins `include` keeps: each one kept is asked whether it is still
+ * active (its installation's state), so a caller asks only about the plugins it needs.
+ */
+export function activeIssuedPluginCallers(projectId: string | null, include: (pluginId: string) => boolean):
+  readonly { readonly plugin_id: string; readonly manifest: PluginManifest; readonly grants: readonly string[] }[] {
   const live: Array<{ readonly plugin_id: string; readonly manifest: PluginManifest; readonly grants: readonly string[] }> = [];
   for (const ref of activeIssued) {
     const caller = ref.deref();
     const entry = caller ? issued.get(caller) : undefined;
     if (!caller || !entry) { activeIssued.delete(ref); continue; }
-    if (caller.project_id !== projectId) continue;
+    if (caller.project_id !== projectId || !include(caller.plugin_id)) continue;
     try { caller.assertActive(); } catch { continue; }
     live.push({ plugin_id: caller.plugin_id, manifest: caller.declaration.manifest, grants: [...entry.held] });
   }

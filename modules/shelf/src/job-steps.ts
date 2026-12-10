@@ -15,7 +15,7 @@ import { contentHash } from "./copy-checks.js";
 import { appendEvent, copyTree, freezeReadOnly } from "./copy-tree.js";
 import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
 import { extractionNote, extractionText, markdownFromExtract } from "./extract.js";
-import { uniqueName } from "./item-names.js";
+import { diskName, uniqueName } from "./item-names.js";
 import { ocrLanguages, ocrMarkdown, ocrMissingText } from "./ocr.js";
 import { resolvedChoiceId, shelfRecipeOutputName, shelfRecipeSpec, type ShelfRecipeSpec } from "./recipes.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
@@ -129,7 +129,7 @@ export async function stageJob(access: ShelfCatalogAccess, plan: JobPlan, jobId:
     writer.mkdir(inputRoot);
     writer.mkdir(outputRoot);
     for (const item of items) {
-      const name = uniqueName(item.name, (candidate) => writer.stat(`${inputRoot}/${candidate}`) !== null);
+      const name = uniqueName(diskName(item.name), (candidate) => writer.stat(`${inputRoot}/${candidate}`) !== null);
       if (item.kind === "folder") copyTree(writer, item.relative_path, `${inputRoot}/${name}`);
       else writer.copyFile(item.relative_path, `${inputRoot}/${name}`);
       workNames.push(name);

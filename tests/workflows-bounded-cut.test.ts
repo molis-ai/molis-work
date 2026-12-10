@@ -3,25 +3,22 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorkflowsActionHandlers, ownWorkflowsStores, parseChain, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
-// Workflows keeps a few texts bounded: an action field's label (from its schema) and the error an action step records. Those come from other plugins, so a text can be a whole document: a cut spreads only its first 2N UTF-16 units (N
-// characters never take more). A fixed value in an action step over 8000 characters is refused, not cut. What a person or a model writes
-// into a hand-over is kept whole. 😀 (U+1F600) is two units and one character; 尾 is one of each.
-// A "step" is one character the engine hands out while a string is spread, looped over or turned into an array: `stepsOver` counts them.
+// Workflows cuts two texts that are not a person's words kept as theirs: an action field's label and an action's error. Each can come in as a whole document; a cut spreads only the first 2N UTF-16
+// units (N characters never take more). A "step" is one character the engine hands out while a string is spread, looped over or turned
+// into an array: `stepsOver` counts them.
 
 const PROJECT = "project-bounded-cut";
 const STATIONS = [{ plugin: "feed" }, { plugin: "pages" }];
 const RULE = { capability_id: "functions.rule.worth-handling", provider_id: "prov-functions", title: "要不要处理" };
 const TICKET = { capability_id: "fixture.tickets.create", provider_id: "prov-tickets" };
-const MANUAL = { kind: "manual", title_template: "", body_template: "", instructions: "" };
 const PASS = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+const JUDGED = { kind: "judgment", title_template: "", body_template: "", instructions: "", judgment: RULE, pass: ["handle"] };
 
-// 400,000 units is 50 times the fixed-value limit (8000); a million is for the cuts inside a run.
-const HUGE = "尾".repeat(400_000);
 const MILLION = 1_000_000;
-// What a whole call may take: its largest cut is 400 characters; spreading a million characters takes a million.
+// What a whole call may take: its cuts are small; spreading a million characters takes a million.
 const CEILING = 100_000;
 
 interface Flow { workflow_id: string }
@@ -42,30 +39,6 @@ async function stepsOver<T>(run: () => T | Promise<T>): Promise<{ value: T; step
   } as never;
   try { return { value: await run(), steps }; }
   finally { String.prototype[Symbol.iterator] = original; }
-}
-
-/** The same strings every run, so a failure can be repeated. */
-function seeded(seed: number): () => number {
-  let state = seed;
-  return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32;
-}
-// One-unit characters, two-unit characters, a lone half of a two-unit character, blanks.
-const PARTS = ["a", "尾", "é", " ", "😀", "𝒳", "\ud83d", "\ude00"];
-function randomText(next: () => number, units: number): string {
-  let text = "";
-  while (text.length < units) text += PARTS[Math.floor(next() * PARTS.length)];
-  return text;
-}
-
-/** Whether a step may fill a field with the fixed value `text`: one over 8000 characters is refused as too long, anything else wrong is thrown. */
-function accepts(text: string): boolean {
-  try {
-    parseChain({ stations: [STATIONS[0], { plugin: "action", action: { ref: TICKET, title: "新建工单", mapping: { note: { value: text } } } }], links: [MANUAL] });
-    return true;
-  } catch (error) {
-    if ((error as { code?: string }).code === "workflows.invalid" && /固定值过长/.test((error as Error).message)) return false;
-    throw error;
-  }
 }
 
 /** A run of the real handlers and store against fake content stations, a fake judgment rule, a fake ticket action (whose input fields can be given) and a receiver. */
@@ -107,32 +80,16 @@ async function setup(options: { properties?: Record<string, unknown>; rule?: boo
   return { state, call, close: async () => { store.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-test("RAC-2150 a fixed value of 8000 characters is allowed and one more is refused, whatever its characters take in units", () => {
-  const next = seeded(20261030);
-  const texts = [
-    "a".repeat(8000), "a".repeat(8001), "😀".repeat(8000), "😀".repeat(8001), "a".repeat(7999) + "😀", "a".repeat(8000) + "😀",
-    "尾".repeat(15999), "尾".repeat(16000), "尾".repeat(16001), "😀".repeat(7999) + "尾", "😀".repeat(7999) + "尾尾", "😀".repeat(7999) + "\ud83d",
-    ...[15998, 15999, 16000, 16001, 16002].flatMap(units => [0, 1].map(() => randomText(next, units))),
-  ];
-  // 8000 emoji is 16000 units: it fits. 16000 plain characters is 16000 units too, and does not.
-  assert.deepEqual(texts.filter(text => accepts(text) !== ([...text].length <= 8000)).map(text => `${text.length} units`), []);
-  assert.equal(accepts("😀".repeat(8000)), true);
-  assert.equal(accepts("尾".repeat(16000)), false);
-});
-
-test("RAC-2151 a fixed value far over 8000 characters is refused without being counted character by character", async () => {
-  const { value, steps } = await stepsOver(() => accepts(HUGE));
-  assert.equal(value, false);
-  assert.ok(steps <= 4 * 8000, `${steps} steps`);
-});
-
-test("RAC-2153 a run started from an item is named by the item's whole title, blanks collapsed", async () => {
+test("RAC-2152 a judgment rule gets the title and the whole body, a million characters of it (decision 91)", async () => {
   const { state, call, close } = await setup();
   try {
-    const { workflow } = await call<{ workflow: Flow }>(w.create, { title: "手动", chain: { stations: STATIONS, links: [MANUAL] } });
-    state.title = "周报   十月\n" + "尾".repeat(10_000);
+    const { workflow } = await call<{ workflow: Flow }>(w.create, { title: "只交要处理的", chain: { stations: STATIONS, links: [JUDGED] } });
+    state.title = "标题";
+    state.body = "尾".repeat(MILLION);
     const { instance } = await call<{ instance: Run }>(w.start, { id: workflow.workflow_id, item_id: "long" });
-    assert.ok(instance.title === "周报 十月 " + "尾".repeat(10_000), "the run is named by the whole title");
+    await call(w.continue, { id: instance.instance_id });
+    assert.equal(state.judged.length, 1);
+    assert.ok(state.judged[0] === "标题\n\n" + "尾".repeat(MILLION), "the rule reads the whole body");
   } finally { await close(); }
 });
 

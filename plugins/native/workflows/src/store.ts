@@ -260,8 +260,7 @@ function chainJson(chain: WorkflowChain): string {
 }
 
 function normalizeTitle(value: string): string {
-  const title = value.replace(/\s+/g, " ").trim();
-  return title || "未命名流程";
+  return value.trim() || "未命名流程";
 }
 
 function fromWorkflowRow(row: WorkflowRow, partition: string): Workflow {

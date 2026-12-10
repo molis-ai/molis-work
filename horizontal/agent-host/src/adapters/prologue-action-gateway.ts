@@ -213,7 +213,9 @@ function fitsContract(client: AgentActionClient, view: ActionView, args: Capabil
 async function inputRefusal(error: unknown, schema: ActionView["action"]["input_schema"], fits: () => Promise<boolean>): Promise<unknown> {
   const message = error instanceof Error ? error.message : String(error);
   const code = (error as { code?: string })?.code;
-  if (code !== "actions.input_invalid" && !/输入不符合能力合同|input schema|does not match/i.test(message)) return error;
+  // 词表：必要兜底（决定 90）；只认第三方校验器只给文字的报错（如 MCP 或外装插件的 "input schema" / "does not match"）。
+  // Molis 自己的拒绝都带 `actions.input_invalid` 码，从不按自家中文原句认。
+  if (code !== "actions.input_invalid" && !/input schema|does not match/i.test(message)) return error;
   if (error instanceof ActionError && await fits()) {
     return new ActionError(error.code, `${message.slice(0, 600)} (The input matches this capability's contract; its owner refused it for this reason.)`);
   }
@@ -710,7 +712,7 @@ const reviewValue = (key: string, value: unknown, declared?: ReadableProperty) =
 
 function inputField(key: string, value: unknown, declared?: ReadableProperty): ToolReviewField {
   const label = actionFieldLabelSource(key, declared), words = reviewValue(key, value, declared);
-  return { label: label.label, value: cutWithEllipsis(words, 4000, { prefixLength: 4000 }), presentation: {
+  return { key: label.defaultKey ?? key, label: label.label, value: cutWithEllipsis(words, 4000, { prefixLength: 4000 }), presentation: {
     ...(label.defaultKey ? { label: [reviewText("field." + label.defaultKey)] } : {}),
     ...(typeof value === "boolean" ? { value: booleanWords(value) } : {}),
     ...(typeof value === "string" ? { subject: true } : {}),

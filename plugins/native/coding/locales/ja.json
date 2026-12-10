@@ -211,6 +211,8 @@
     "coding.call.compact": "コンテキストを整理",
     "coding.call.compact.count": "コンテキストを{count}回整理",
     "coding.call.compact.doing": "コンテキストを整理しています",
+    "coding.call.continue": "続きを書く",
+    "coding.call.continue.doing": "続きを書いています",
     "coding.call.correct": "ツール呼び出しを修正",
     "coding.call.correct.count": "ツール呼び出しを{count}回修正",
     "coding.call.correct.doing": "ツール呼び出しを修正しています",

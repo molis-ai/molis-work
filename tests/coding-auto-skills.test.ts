@@ -3,12 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { AgentHost, emptyCapabilityMatrix, fitInstructionMaterialText, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, emptyCapabilityMatrix, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { CODING_AUTO_SKILL_CATALOG, CODING_INSTRUCTIONS, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionSkillRound, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentRunHandle, type AgentRuntimeAdapter, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -256,8 +256,8 @@ test("SKP-10: the model reads an automatic Skill through the round's own tool; a
   assert.match(results, /not_named/, "the unnamed manual Skill was refused, as in the Host's round");
 });
 
-test("AgentHost.start fits long instruction_prompt_id user overrides within 20K material budget and refuses missing instruction resolver", async () => {
-  const receivedMaterials: Array<{ title: string; text: string }> = [];
+test("AgentHost.start sends the person's instruction_prompt_id override and the material whole, in whole-character parts past one material, and refuses a missing instruction resolver", async () => {
+  const receivedMaterials: AgentTextMaterial[][] = [];
   const capabilities = emptyCapabilityMatrix();
   const fakeAdapter: AgentRuntimeAdapter = {
     descriptor: { runtime_id: "fake", display_name: "Fake", provider_version: "1.0.0", capabilities, supports_action_tools: true },
@@ -269,7 +269,7 @@ test("AgentHost.start fits long instruction_prompt_id user overrides within 20K 
     readCommandOutput: () => { throw new Error("unused"); },
     async readSession(session) { return { session, owner: { project_id: "project", plugin_id: CODING, install_id: "install-1", actor_id: "tester" }, title: "读", runs: [], latest_run: null }; },
     async start(request: AgentStartRequest): Promise<AgentRunHandle> {
-      receivedMaterials.push(...(request.text_materials ?? []).map(item => ({ title: item.title, text: item.text })));
+      receivedMaterials.push(structuredClone(request.text_materials ?? []));
       return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", execution: "read-only", model_id: "m",
         prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: DIRECTORY, realpath_verified: true } } };
     },
@@ -293,37 +293,39 @@ test("AgentHost.start fits long instruction_prompt_id user overrides within 20K 
   hostNoPrompts.register(fakeAdapter);
   await assert.rejects(() => hostNoPrompts.start("fake", baseRequest, authority), { code: "agent.capability_unavailable" });
 
-  // With a very long user override (including >2,000 char single-line first line), the resolved material stays <= 20,000 chars and keeps a valid JSON array.
-  const longOverride = "User custom instruction: " + "R".repeat(5_000);
-  let useRecorded = 0;
+  let override = "", useRecorded = 0;
   const hostWithPrompts = new AgentHost({
     permissions: testPermissionService(), prompts: {
       effective: (_owner, prompt) => prompt,
       instruction: (_owner, _id, _caller, _locale, deferUse) => {
         deferUse?.(() => { useRecorded++; });
-        return { body: longOverride, version: 3, user_revision: 1 };
+        return { body: override, version: 3, user_revision: 1 };
       },
     },
   });
   hostWithPrompts.register(fakeAdapter);
-  await hostWithPrompts.start("fake", baseRequest, authority);
-  assert.equal(useRecorded, 1);
-  assert.equal(receivedMaterials.length, 1);
-  assert.ok(receivedMaterials[0]!.title.length <= 2_000, "title stays within 2,000-char limit");
-  assert.ok(receivedMaterials[0]!.text.length <= 19_900, "combined text + header stays within 20,000-char budget");
-  const jsonPart = receivedMaterials[0]!.text.slice(receivedMaterials[0]!.text.lastIndexOf("\n\n") + 2);
-  const parsed = JSON.parse(jsonPart) as unknown[];
-  assert.ok(Array.isArray(parsed) && parsed.length > 0 && parsed.length < 40, "trimmed catalog preserves a valid non-empty JSON array");
-  const omittedCount = 40 - parsed.length;
-  assert.match(receivedMaterials[0]!.text, new RegExp(`\\[omitted: ${omittedCount} of 40 catalog entries`), "ai-07: trimmed catalog explicitly reports omitted count instead of silently dropping tail entries");
+  const sent = async (body: string, text = bigCatalog) => {
+    override = body;
+    await hostWithPrompts.start("fake", { ...baseRequest, text_materials: [{ ...baseRequest.text_materials![0]!, text }] }, authority);
+    return receivedMaterials.at(-1)!;
+  };
 
-  // Direct check for plain-text truncation and configurable budget: never silently truncates.
-  const plainFitted = fitInstructionMaterialText(
-    { material_id: "plain", title: "Plain", text: "P".repeat(2_000) },
-    "Instruction body\n" + "I".repeat(2_000),
-    1_200,
-  );
-  assert.ok(plainFitted.text.length <= 1_200);
-  assert.ok((plainFitted.omitted_chars ?? 0) > 0);
-  assert.match(plainFitted.text, /\[omitted: \d+ characters were cut/u);
+  // A short multi-line override: one material, the material's own title, the person's first line kept in the text.
+  const short = await sent("My heading\nRead only the skills you need.", "[]");
+  assert.equal(short.length, 1);
+  assert.equal(short[0]!.title, "Auto skills");
+  assert.equal(short[0]!.text, "My heading\nRead only the skills you need.\n\n[]");
+
+  // 60,000 characters of the person's own, with emoji and newlines, ahead of the whole catalog: nothing is cut or dropped.
+  const long = "First line the person wrote\n" + Array.from({ length: 6_000 }, (_, i) => `${i % 7 === 0 ? "\n" : ""}规则🟢${i}；`).join("").padEnd(60_000, "🙂x");
+  const parts = await sent(long);
+  assert.ok(parts.length > 1, "it goes as several materials");
+  assert.equal(parts.map(part => part.text).join(""), `${long}\n\n${bigCatalog}`, "the parts joined are the override and the catalog exactly");
+  for (const part of parts) {
+    assert.ok(agentTextMaterialContent(part).length <= AGENT_TEXT_MATERIAL_CHARS, "each part, with its header, is one material the runtime takes");
+    assert.ok(part.text.isWellFormed(), "no part splits a character");
+    assert.ok(part.title.startsWith("Auto skills"), "each part keeps the material's own title");
+  }
+  assert.equal(new Set(parts.map(part => part.material_id)).size, parts.length, "every part is its own material");
+  assert.equal(useRecorded, 2, "one prompt use per accepted run");
 });

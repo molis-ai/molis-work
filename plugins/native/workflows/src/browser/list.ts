@@ -32,7 +32,12 @@ export function drawList(page: WorkflowsPage) {
       return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}"${selected ? ' aria-current="page"' : ""}>`
         + `<span class="wf-row__title"><span>${esc(flow.title)}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
     }).join("") + "</nav>" + (ui.listCursor ? moreHtml("more-flows") : "");
-  if (listEl.innerHTML !== html) listEl.innerHTML = html;
+  // A reread with nothing new keeps the very rows on screen, so a press that is under way when a refresh notice lands still
+  // ends on the button it began on. Compared as the page itself writes the markup back (`data-overflow-fade` reads back as
+  // `data-overflow-fade=""`, escaped quotes as plain ones), or no reread would ever look unchanged.
+  const next = document.createElement("template");
+  next.innerHTML = html;
+  if (listEl.innerHTML !== next.innerHTML) listEl.replaceChildren(next.content);
 }
 
 /** The button that reads the next page of a list. */

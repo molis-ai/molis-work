@@ -60,7 +60,7 @@ const LIMIT = 60;
 function entriesOf(palette: Palette): Entry[] {
   const { ports } = palette;
   const commands = ports.commands().filter(command => command.enabled !== false).map((command): Entry => ({ kind: command.source ?? uiText.text("coding.slash.label"), label: command.label, detail: "/" + command.slash, keys: command.keys, run: command.run, words: [command.slash, ...(command.keywords || [])] }));
-  const sessions = ports.sessions().filter(session => session.session_id !== ports.current()).map((session): Entry => ({ kind: uiText.text("coding.palette.session"), label: sessionTitle(session.title), detail: session.state_label || "", run: () => ports.openSession(session.session_id, sessionTitle(session.title)), words: [] }));
+  const sessions = ports.sessions().filter(session => session.session_id !== ports.current()).map((session): Entry => ({ kind: uiText.text("coding.palette.session"), label: sessionTitle(session), detail: session.state_label || "", run: () => ports.openSession(session.session_id, sessionTitle(session)), words: [] }));
   return [...commands, ...sessions];
 }
 

@@ -38,7 +38,11 @@ test("same public provider replacement during Form model wait cannot commit to t
   let models = 0;
   const register = () => service.registerProvider({ provider: { provider_id: "same-install", title: "Form", kind: "plugin", project_id: "a" },
     definitions: Object.values(formActions), handlers: createFormActionHandlers({ ...ownFormStores(run => run(store)), modelAvailability: () => ({ available: true }),
-      completeText: async () => { models++; if (models === 1) { entered.resolve(); await release.promise; } return JSON.stringify({ status: "done", questions: [{ title: "Only the current registration may save", type: "text" }] }); } }) });
+      complete: async () => {
+        models++; if (models === 1) { entered.resolve(); await release.promise; }
+        const value = { status: "done", questions: [{ title: "Only the current registration may save", type: "text" }] };
+        return { text: JSON.stringify(value), value };
+      } }) });
   let dispose = register();
   try {
     const pending = service.invoke(caller, formActions.draft, { id: original.id, prompt: "Question" });

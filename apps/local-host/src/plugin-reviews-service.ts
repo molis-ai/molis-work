@@ -20,6 +20,8 @@ import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPlug
 import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
 import { activePermissionService } from "./permission-host.js";
+import { derivedDirectory } from "./plugin-vcs-files.js";
+import { DERIVED_NAME } from "./plugin-vcs-arguments.js";
 import { holdFolders } from "./folder-busy.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 
@@ -65,6 +67,7 @@ export interface PluginReviewVcsExecution {
     /** The paths a `file-changes` document names; empty for an `operation`. */
     readonly paths: readonly string[];
     readonly document: PluginReviewDocument;
+    readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
   };
   /** The frozen place of the `source_run`, resolved and checked by the platform right before this execution. */
   readonly source_run?: PluginVcsSourceRun & { readonly directory: string };
@@ -141,12 +144,25 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("操作标识要是 8 到 80 位的字母、数字或连字符");
       if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("要写明操作所在的目录");
       if (typeof request.proposal_fingerprint !== "string" || !request.proposal_fingerprint || request.proposal_fingerprint.length > 512) throw invalid("要写明提案指纹");
-      const document = boundDocument(request.document, declaration, pluginTextOwner(manifest));
+      let document = boundDocument(request.document, declaration, pluginTextOwner(manifest));
       if (request.quiet_directories !== undefined && (!Array.isArray(request.quiet_directories) || request.quiet_directories.length > 16
         || request.quiet_directories.some(id => typeof id !== "string" || !id))) throw invalid("quiet_directories 要是目录标识的列表");
+      if (request.quiet_derived !== undefined && (!Array.isArray(request.quiet_derived) || request.quiet_derived.length > 16
+        || request.quiet_derived.some(name => typeof name !== "string" || !DERIVED_NAME.test(name)))) throw invalid("quiet_derived 必须是本安装的派生目录名");
+      const quietDerived = [...(request.quiet_derived ?? [])];
+      if (quietDerived.length && !declaration.writes_workspace) throw invalid("派生目录保护只用于写操作审查");
+      const removal = request.remove_derived === undefined ? undefined : structuredClone(request.remove_derived);
+      if (removal && (!plain(removal) || typeof removal.name !== "string" || !declaration.writes_workspace || document.kind !== "operation"
+        || typeof removal.discard_changes !== "boolean" || !DERIVED_NAME.test(removal.name) || quietDerived.length !== 1 || quietDerived[0] !== removal.name)) throw invalid("移除必须绑定本次审查保护的工作树及丢弃修改确认");
       const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
       const place = async () => {
         const where = await resolvePlace(ports(), projectId, request.workspace_id, declaration.writes_workspace, request.quiet_directories ?? []);
+        for (const name of quietDerived) where.quiet.push(await derivedDirectory(where.workspace.canonical_path, context.install_id, name));
+        if (quietDerived.length) {
+          const runtime = await ports().runtime();
+          if (!runtime) throw new ActionError("actions.connection_required", "运行时尚未接通，不能核对目录使用状态");
+          await runtime.assertDirectoriesIdle(where.quiet);
+        }
         const permissions = home ? activePermissionService(home) : undefined;
         if (permissions) {
           const subject = { kind: "plugin", pluginUuid: manifest.plugin_uuid } as const;
@@ -173,6 +189,9 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         return { ...where, source };
       };
       const first = await place();
+      if (removal && document.kind === "operation") {
+        document = { ...document, fields: [...document.fields, { label_text: { owner: "workbench", key: "workbench.review.remove-directory" }, value: await derivedDirectory(first.workspace.canonical_path, context.install_id, removal.name) }], boundary_text: { owner: "workbench", key: removal.discard_changes ? "workbench.review.discard-worktree" : "workbench.review.clean-worktree" } };
+      }
       assertCallCurrent();
       const operation: AgentPluginOperation = {
         operation_id: request.operation_id, workspace_id: request.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,
@@ -181,14 +200,14 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, provider_id: manifest.plugin_uuid } } : {}),
         ...(sourceRun ? { source_run: sourceRun } : {}),
       };
-      const fingerprint = reviewProposalVersion({ plugin: request.proposal_fingerprint, kind: declaration.kind, operation, document });
+      const fingerprint = reviewProposalVersion({ plugin: request.proposal_fingerprint, kind: declaration.kind, operation, document, removal });
       let reviewId = "";
       // At approval and right before execution: the installation still holds the kind, and the folder and the source are as they were.
       // While the review is being asked, the plugin's call must still be current too.
       const platformCheck = async () => {
         assertCallCurrent();
         const now = await place();
-        if (now.workspace.canonical_path !== first.workspace.canonical_path || now.source?.directory !== first.source?.directory) {
+        if (now.workspace.canonical_path !== first.workspace.canonical_path || now.source?.directory !== first.source?.directory || JSON.stringify(now.quiet) !== JSON.stringify(first.quiet)) {
           throw new ActionError("actions.conflict", "操作所在的目录或来源已改变，请重新预览");
         }
         assertCallCurrent();
@@ -214,7 +233,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
           async beforeEffect() { stillCurrent(); },
           check: stillCurrent,
           review: { review_id: reviewId, kind: declaration.kind, workspace_id: request.workspace_id, directory: now.workspace.canonical_path,
-            paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument) },
+            paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument), ...(removal ? { remove_derived: { ...removal } } : {}) },
           ...(sourceRun && now.source ? { source_run: { ...sourceRun, directory: now.source.directory } } : {}),
           calling,
         };
@@ -252,7 +271,14 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
             const release = declaration.writes_workspace && home
               ? holdFolders(home, { directories: [now.workspace.canonical_path, ...now.quiet, ...now.source ? [now.source.directory] : []], plugin_text: pluginNameText(manifest) })
               : () => {};
-            try { await handlers.execute(run.given); } finally { release(); }
+            try {
+              if (quietDerived.length) {
+                const runtime = await ports().runtime();
+                if (!runtime) throw new ActionError("actions.connection_required", "运行时尚未接通，不能核对目录使用状态");
+                await runtime.assertDirectoriesIdle(now.quiet);
+              }
+              await handlers.execute(run.given);
+            } finally { release(); }
           } finally { await run.close(); }
         },
       });

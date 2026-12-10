@@ -9227,6 +9227,14 @@
     "workbench.memory-events.title": "记忆事件",
     "workbench.memory-events.description": "报告当前空间已授权可读的记忆写入。",
     "workbench.memory-events.written": "记忆已写入",
-    "workbench.memory-events.open": "查看记忆"
+    "workbench.memory-events.open": "查看记忆",
+    "workbench.review.remove-directory": "移除目录",
+    "workbench.review.discard-worktree": "此工作树及其中未提交的内容将永久删除。分支保留。批准即确认丢弃这些内容。",
+    "workbench.review.clean-worktree": "移除此干净工作树，保留分支。",
+    "workbench.settings-skills.project-directory": "从目录导入",
+    "workbench.settings-skills.directory-prompt": "选择技能目录（仅本次导入可读取，五分钟内有效）",
+    "workbench.settings-skills.directory-expired": "目录授权已失效或已使用，请重新选择",
+    "workbench.settings-skills.directory-unavailable": "无法打开目录选择器，请稍后重试",
+    "workbench.settings-skills.directory-incomplete": "目录包含无法安全读取的文件或链接，请检查后重新导入"
   }
 }

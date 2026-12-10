@@ -197,11 +197,13 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(acceptedReport.status, 200, JSON.stringify(acceptedReport.body));
     assert.match(acceptedReport.body.report.body_markdown, /用户已通过此步骤/);
     assert.match(acceptedReport.body.report.title, new RegExp(`· 第 ${runs.findIndex(run=>run.ref.run_id==="execute-1")+1} 轮 · 执行报告$`), "reports of one session are told apart by their round");
-    // P1-07: rework notes are optional; only over-limit notes (>4000 chars) are refused.
-    assert.equal((await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:"x".repeat(4001),expected_revision:1})).status,400);
-    const blankRework=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:"",expected_revision:1});
-    assert.equal(blankRework.status,200,JSON.stringify(blankRework.body));assert.equal(blankRework.body.verdict.notes,"");assert.equal(blankRework.body.verdict.revision,2);
-    response=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:"还需核对负数输入",expected_revision:2});assert.equal(response.status,200,JSON.stringify(response.body));
+    // P1-07: rework notes are optional; decision 91: long ones are kept whole, never refused or cut for their length.
+    const longNotes="核对负数与零值输入，逐条写明。".repeat(400);
+    const longRework=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:longNotes,expected_revision:1});
+    assert.equal(longRework.status,200,JSON.stringify(longRework.body));assert.equal(longRework.body.verdict.notes,longNotes);
+    const blankRework=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:"",expected_revision:2});
+    assert.equal(blankRework.status,200,JSON.stringify(blankRework.body));assert.equal(blankRework.body.verdict.notes,"");assert.equal(blankRework.body.verdict.revision,3);
+    response=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:"还需核对负数输入",expected_revision:3});assert.equal(response.status,200,JSON.stringify(response.body));
     assert.deepEqual(firstRun.step_board,originalBoard,"human rework never rewrites SDK success or report history");
     const verdict=response.body.verdict;
     await releaseProjectPlugins(store,DEMO_PROJECT_ID);store.close();store=new LocalProjectDatabase(dbPath);

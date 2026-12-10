@@ -1,7 +1,8 @@
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
-import { currentPluginAction, inPluginInstance, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
+import { carries } from "./plugin-service-permissions.js";
 import { pluginActionProvider } from "./plugin-action-provider.js";
 import { activeLocale } from "./web-locale.js";
 
@@ -93,7 +94,7 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
   }
   // The query runs with the delegating call's own signal (its caller's and its activation's, C-09), not the caller's alone.
   const caller: ActionCallContext = { ...inherited, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid, ...enclosingPluginsOf(original, manifest.plugin_uuid), delegated_audience: original.audience, query_only: true, locale: activeLocale() ?? undefined,
-    permissions: original.permissions.filter(permission => declared.has(permission) && context.grants.includes(permission)),
+    permissions: original.permissions.filter(permission => declared.has(permission) && carries(permission, held => pluginHoldsNow(context, held))),
     validate_authority: async target => { await check(); await original.validate_authority?.(target); source(); },
     validate_permissions: async permissions => { source(permissions); await original.validate_permissions?.(permissions); source(); },
     assert_authority_current: (target, permissions) => { source(permissions); requireSynchronous(original.assert_authority_current?.(target, permissions)); },

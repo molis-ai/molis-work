@@ -443,6 +443,23 @@ function refusedTo(permissions: UnifiedPermissionService, pluginUuid: string, sp
   return space !== null && explicit(ask({ kind: "home" }));
 }
 
+/**
+ * Whether the person turned `permission` off for this plugin: an explicit deny of `service:<permission>` in the space (a partition, or the
+ * Home when `projectId` is null), or in the Home. For a plugin answered while it does not run (a dormant partition member read by passive
+ * sync), whose enablement its membership answers instead (C-09); everything running asks `servicePermission`. A Host without a permission
+ * service answers yes, so nothing passes on its absence.
+ */
+export function serviceSwitchedOff(service: () => UnifiedPermissionService | undefined, pluginUuid: string, projectId: string | null, permission: string): boolean {
+  const permissions = service();
+  if (!permissions) return true;
+  const space = projectId ? spaceOf(projectId) : null, principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
+  const effect = hostServiceEffect(permission);
+  const ask = (scope: PermissionScope) => permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space },
+    capability: capability.service(permission), effect: effect === undefined ? "read" : serviceEffectClass(effect) });
+  const explicit = (decision: ReturnType<UnifiedPermissionService["check"]>) => decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";
+  return explicit(ask(space ? { kind: "partition", partitionId: space } : { kind: "home" })) || (space !== null && explicit(ask({ kind: "home" })));
+}
+
 /** What of an action the question needs: which action, its effect, the space it belongs to, and the permissions it names. */
 type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "space" | "permissions" | "explicit_plugin_permissions"> };
 

@@ -20,7 +20,7 @@ import { NativePluginExecutor } from "./native-executor.js";
 import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeVersionDetails, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
 import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded, type PluginServicePermits } from "./activation-context.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-context.js";
-export { requirePluginReadGrant } from "./activation-context.js";
+export { pluginHoldsNow, requirePluginReadGrant } from "./activation-context.js";
 import type { PluginContributionSource } from "./lifecycle.js";
 
 export * from "./public-api.js";

@@ -14,6 +14,7 @@ import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } fr
 import type { LocalProjectDatabase } from "./project-database.js";
 import { matchingActions } from "./local-host-types.js";
 import { actionPermission, servicePermission } from "./permission-host.js";
+import { carries } from "./plugin-service-permissions.js";
 import { spaceOf } from "./personal-space.js";
 
 type LocalActionMetadata = ReturnType<MolisWorkLocalHost["inspectActionMetadata"]>[number];
@@ -154,12 +155,13 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   // The person's own permissions reach only what the Host registers itself, and over each such provider only what the person holds
   // over that provider (PG-007): a permission held over Characters is not held over another Host action that asks for it. A
   // provider the Plugin Runtime registered, built in or not, names its installation, and is reached only through what that installation
-  // holds now: the permission service's answer for each permission (`servicePermission`, the same one the plugin's own services read,
-  // in the space its Runtime runs for), so the person switching a permission off for the plugin closes its actions here at once (S-15, C-09).
+  // declares and holds now: for each of its own permissions the permission service's answer (`servicePermission`, the same one the plugin's
+  // own services read, in the space its Runtime runs for), so the person switching one off closes its actions here at once (S-15, C-09); a
+  // platform service it declares is answered at the action's door instead (`carries`: `actions.plugin_permission`, 统筹 12-05 ruling A).
   const scopeMatches = (provider: ActionProvider, scope: "home" | "project") =>
     (!provider.project_id || provider.project_id === reference?.project_id) && (scope === "home" || !!reference);
-  const holds = (provider: ActionProvider, install: PluginInstanceRecord, permission: string) =>
-    servicePermission(() => host.permissions?.service, provider.project_id ?? null)(install, permission);
+  const holds = (provider: ActionProvider, install: PluginInstanceRecord, permission: string) => install.grants.includes(permission)
+    && carries(permission, held => servicePermission(() => host.permissions?.service, provider.project_id ?? null)(install, held));
   // Consult UnifiedPermissionService for explicit `deny` overrides on a plugin's action/scene (`C-09`, `P1-06`).
   const deniedByPermissions = (provider: ActionProvider, cap: string): boolean => {
     const permissions = host.permissions?.service;

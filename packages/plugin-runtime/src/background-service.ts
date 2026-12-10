@@ -67,6 +67,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
         });
         const signals = [controller.signal, ...(options.signal ? [options.signal] : []), ...(authority.signal ? [authority.signal] : [])];
         lifetime = createExecutionLifetime({ signal: signals.length === 1 ? signals[0]! : AbortSignal.any(signals),
+          // Events cover Home revocations; this interval covers a caller's own pull-only authority (`assert_authority_current`), which only asking can notice.
           monitor: { intervalMs: 200, check } });
         control = { ...caller, signal: lifetime.signal, on_progress: undefined, original_input: undefined,
           retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined,

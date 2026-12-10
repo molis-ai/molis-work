@@ -19,7 +19,7 @@ export interface SurfaceHomeRowDisplay {
  * (surface-composition §14.6). It is not a page, an action or a form credential.
  */
 export interface SurfaceHomeText { ref: string; owner: string; positions: readonly string[]; partition_id?: string | null }
-export interface HomeRecentOwner { plugin?: string; partition: string | null }
+export interface HomeRecentOwner { owner: string; partition: string | null }
 export interface SurfaceHomeDisplay extends SurfaceDescription {
   /** Source-declared events read by Home, with the same window used to recheck a click. Absent on other surfaces. */
   recent?: { window: WorkEventWindow; events: Array<HomeRecentOwner & Pick<WorkEventView, "id" | "event_id" | "source" | "origin" | "title" | "summary" | "occurred_at" | "open">>; issues: Array<HomeRecentOwner & { message: string }> };

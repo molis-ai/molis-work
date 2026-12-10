@@ -1,6 +1,16 @@
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import type { SurfaceGroup, SurfaceItem } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
+export function replaceHomeRecent(all: SurfaceHomeDisplay, slice: SurfaceHomeDisplay, owner: string, partition: string | null): SurfaceHomeDisplay["recent"] {
+  const otherSource = (source: { owner: string; partition: string | null }) => source.owner !== owner || source.partition !== partition;
+  return slice.recent && { ...slice.recent,
+    events: [...all.recent?.events.filter(otherSource) ?? [], ...slice.recent.events]
+      .filter(event => Date.parse(event.occurred_at) >= Date.parse(slice.recent!.window.from))
+      .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || a.id.localeCompare(b.id)),
+    issues: [...all.recent?.issues.filter(otherSource) ?? [], ...slice.recent.issues],
+  };
+}
+
 /** Each installation owns its rows and text. A dual plugin's single overview and navigation still use the full directory's resolution. */
 export function replaceHomeSlice(all: SurfaceHomeDisplay, slice: SurfaceHomeDisplay, owner: string, partition: string | null): SurfaceHomeDisplay {
   const dual = (all.slice_partitions?.[owner]?.length ?? 0) > 1;
@@ -39,13 +49,7 @@ export function replaceHomeSlice(all: SurfaceHomeDisplay, slice: SurfaceHomeDisp
     } else groups.push(group);
   }
   groups.push(...added.filter(group => !used.has(group)));
-  const otherSource = (source: { plugin?: string; partition: string | null }) => source.plugin !== owner || source.partition !== partition;
-  const recent = slice.recent && { ...slice.recent,
-    events: [...all.recent?.events.filter(otherSource) ?? [], ...slice.recent.events]
-      .filter(event => Date.parse(event.occurred_at) >= Date.parse(slice.recent!.window.from))
-      .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || a.id.localeCompare(b.id)),
-    issues: [...all.recent?.issues.filter(otherSource) ?? [], ...slice.recent.issues],
-  };
+  const recent = replaceHomeRecent(all, slice, owner, partition);
   return { ...all, ...(recent ? { recent } : {}), groups, corrections_revision: slice.corrections_revision,
     surface_text: [...all.surface_text?.filter(text => text.owner !== owner || dual && text.partition_id !== partition) ?? [], ...slice.surface_text ?? []],
     display: { owners: dual ? all.display.owners : { ...all.display.owners, ...slice.display.owners },

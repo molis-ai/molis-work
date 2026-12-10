@@ -1,5 +1,5 @@
 import { subscribeShellEvents } from "./shell-event-stream.js";
-import { replaceHomeSlice } from "./home-slice.js";
+import { replaceHomeRecent, replaceHomeSlice } from "./home-slice.js";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reconcileSurfaceRows } from "./project-home-rows.js";
@@ -363,7 +363,7 @@ export function mountHome(host: HomeHost) {
     if (version) version.innerHTML = page.version;
   }
 
-  const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" }>>();
+  const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" | "home_recent" }>>();
   const dirtySlices = new Map<string, { plugin: string; partition: string | null }>();
   let applying = false, sliceRead: AbortController | undefined, sliceKey: string | undefined;
   const applySlices = async () => {
@@ -373,10 +373,10 @@ export function mountHome(host: HomeHost) {
       while (!reading && display && visible() && pendingSlices.size) {
         const [key, frame] = pendingSlices.entries().next().value!;
         pendingSlices.delete(key);
-        const owner = frame.plugin_uuid;
+        const owner = frame.kind === "home_recent" ? frame.provider_id : frame.plugin_uuid;
         if (!display.slice_partitions?.[owner]?.includes(frame.partition_id)) continue;
         const revision = display.groups.find(group => group.owner_plugin_id === owner && group.plugin_card)?.plugin_card?.revision;
-        if (frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
+        if (frame.kind === "invalidate" && frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
         const request = sliceRead = new AbortController();
         sliceKey = key;
         const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id }, request.signal);
@@ -387,6 +387,12 @@ export function mountHome(host: HomeHost) {
         });
         if (!visible() || !display || request.signal.aborted) { releaseText(slice); continue; }
         const previous: SurfaceHomeDisplay = display;
+        if (frame.kind === "home_recent") {
+          display = { ...previous, recent: replaceHomeRecent(previous, slice, owner, frame.partition_id) };
+          releaseText(slice);
+          paint(display);
+          continue;
+        }
         const merged = replaceHomeSlice(previous, slice, owner, frame.partition_id);
         if (merged.surface_text?.length) await host.words(merged.surface_text, request.signal).catch(() => undefined);
         if (!visible() || display !== previous || request.signal.aborted) { releaseText(slice); continue; }
@@ -432,10 +438,12 @@ export function mountHome(host: HomeHost) {
       }
       return;
     }
-    if (frame.kind !== "invalidate" || !frame.topics.includes("home") || (frame.partition_id !== null && frame.partition_id !== host.projectKey)) return;
-    if (frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
-    if (display && !display.slice_partitions?.[frame.plugin_uuid]?.includes(frame.partition_id)) return;
-    const key = JSON.stringify([frame.plugin_uuid, frame.partition_id]);
+    if (frame.kind !== "home_recent" && (frame.kind !== "invalidate" || !frame.topics.includes("home"))) return;
+    if (frame.partition_id !== null && frame.partition_id !== host.projectKey) return;
+    if (frame.kind === "invalidate" && frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
+    const owner = frame.kind === "home_recent" ? frame.provider_id : frame.plugin_uuid;
+    if (display && !display.slice_partitions?.[owner]?.includes(frame.partition_id)) return;
+    const key = JSON.stringify([owner, frame.partition_id]);
     pendingSlices.set(key, frame);
     // Newer values win: a read of the same slice still on its way is superseded rather than waited for.
     if (sliceKey === key) sliceRead?.abort();

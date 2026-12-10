@@ -269,7 +269,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           context = { ...context, catalog: { ...context.catalog, entries, plugins: entries.map(entry => entry.plugin) } };
         }
         const [sample, recent] = await Promise.all([composeSurface(context, { slot: { kind: "home" } }, deadline),
-          intent.kind === "read" ? readSurfaceRecent(client, caller, context.homeDirectory, signal, intent) : undefined]);
+          intent.kind === "read" ? readSurfaceRecent(client, caller, context.homeDirectory, runtime, signal, intent) : undefined]);
         requireSynchronous(transport.assert_authority_current?.());
         const deliverCurrent = (result: unknown) => { requireSynchronous(transport.assert_authority_current?.()); deliver(result); };
         if (intent.kind === "read") {
@@ -278,8 +278,8 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
             display.recent = recent.recent;
             // A declared source may have no overview or card. Its completion still belongs to this page.
             const partitions = { ...display.slice_partitions };
-            for (const { plugin, partition } of recent.owners) if (plugin && !partitions[plugin]?.includes(partition))
-              partitions[plugin] = [...partitions[plugin] ?? [], partition];
+            for (const { owner, partition } of recent.owners) if (!partitions[owner]?.includes(partition))
+              partitions[owner] = [...partitions[owner] ?? [], partition];
             display.slice_partitions = partitions;
           }
           sample.assertCurrent();

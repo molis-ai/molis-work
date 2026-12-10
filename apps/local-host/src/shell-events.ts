@@ -8,7 +8,7 @@ import { isInvalidateTopic, mergeInvalidateTargets, type PlatformShellTopic, typ
 
 type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
 type Change = Omit<Invalidation, "seq">;
-type Word = Change | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: null; topic: PlatformShellTopic };
+type Word = Change | Omit<Extract<ShellEventFrame, { kind: "home_recent" }>, "seq"> | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: null; topic: PlatformShellTopic };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 /** A change as its owner raised it, before batching and the subject proof: for in-process caches, which disclose nothing. */
 export type RaisedChange = { readonly owner: RefreshOwner; readonly topics: readonly InvalidateTopic[]; readonly revision?: string };
@@ -192,6 +192,10 @@ export class ShellEvents {
     // This is the completion of one reader's request. Never coalesce it with a public invalidation.
     this.publish({ kind: "invalidate", partition_id: owner.partition_id, plugin_uuid: owner.plugin_uuid, topics: [topic],
       reader_partition_id: partition, ...invalidationTarget({ topics: [topic], revision }) }, owner, reader);
+  }
+
+  lateSystemRecent(provider: string, partition: string, session: AbortSignal): void {
+    this.publish({ kind: "home_recent", provider_id: provider, partition_id: partition }, undefined, session);
   }
 
   private raise(owner: RefreshOwner, topics: readonly InvalidateTopic[], revision?: string): void {

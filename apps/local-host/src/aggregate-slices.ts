@@ -8,11 +8,12 @@ interface Slice {
   awaitingPickup: boolean;
   invalidated: boolean;
 }
+type SliceOwner = Pick<RefreshOwner, "current">;
 type Collection = Map<string, Slice>;
 
 /** Each owner is one activation in one partition. Reader, projection and input distinguish differently authorized answers. */
 export class AggregateSlices {
-  private readonly owners = new WeakMap<RefreshOwner, Map<InvalidateTopic, Map<AbortSignal, Collection>>>();
+  private readonly owners = new WeakMap<SliceOwner, Map<InvalidateTopic, Map<AbortSignal, Collection>>>();
 
   matches(owner: RefreshOwner, topic: InvalidateTopic, revision: string): boolean {
     const readers = this.owners.get(owner)?.get(topic);
@@ -41,7 +42,7 @@ export class AggregateSlices {
     }
   }
 
-  private collection(owner: RefreshOwner, topic: InvalidateTopic, reader: AbortSignal): Collection {
+  private collection(owner: SliceOwner, topic: InvalidateTopic, reader: AbortSignal): Collection {
     const topics = this.owners.get(owner) ?? new Map<InvalidateTopic, Map<AbortSignal, Collection>>();
     this.owners.set(owner, topics);
     const readers = topics.get(topic) ?? new Map<AbortSignal, Collection>();
@@ -55,7 +56,7 @@ export class AggregateSlices {
     return collection;
   }
 
-  async read<T>(owner: RefreshOwner, topic: InvalidateTopic, reader: AbortSignal, source: string, input: string,
+  async read<T>(owner: SliceOwner, topic: InvalidateTopic, reader: AbortSignal, source: string, input: string,
     current: () => void, load: () => Promise<T>, late: () => boolean, notify: (revision?: string) => void, pickPending = false): Promise<T> {
     const check = () => {
       reader.throwIfAborted();

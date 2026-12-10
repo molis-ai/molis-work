@@ -3,6 +3,7 @@ import { ASSISTANT_THREAD_REPLY_SCRIPT } from "./assistant-step-row.js";
 /** What plugin pages tell the Assistant (spec 8.3): opening, messages, delegation and filling the input, with the thread-reply fragment joined in. A part of ASSISTANT_ISLAND_FACTORY_SCRIPT, joined in place. */
 export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugin pages tell the Assistant (spec 8.3): by purpose, never by wording ───────────────────────── */
   const heard = new Set();
+  const webAddress = (value) => { try { return typeof value === "string" && ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; } };
   const tidyMessage = (raw) => {
     if (!raw || typeof raw !== "object" || typeof raw.message_id !== "string" || !raw.message_id || raw.message_id.length > 120) return null;
     if (!["background", "change", "suggest", "delegate", "reply"].includes(raw.purpose)) return null;
@@ -12,7 +13,7 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
       ? Object.assign({ kind: raw.object.kind.slice(0, 80), id: raw.object.id.slice(0, 200) }, typeof raw.object.title === "string" ? { title: raw.object.title } : {},
         typeof raw.object.version === "number" || typeof raw.object.version === "string" ? { version: raw.object.version } : {}) : null;
     const mats = Array.isArray(raw.materials) ? raw.materials.filter((item) => item && typeof item.title === "string" && typeof item.text === "string" && item.text)
-      .map((item) => ({ title: item.title, text: item.text, ...(typeof item.source_url === "string" ? { source_url: item.source_url } : {}) })) : [];
+      .map((item) => ({ title: item.title, text: item.text, ...(webAddress(item.url) ? { url: item.url } : {}) })) : [];
     return { message_id: raw.message_id, purpose: raw.purpose, source, object, text: typeof raw.text === "string" ? raw.text.trim() : "", materials:mats,
       work_id: typeof raw.work_id === "string" && raw.work_id ? raw.work_id : null, executor: typeof raw.executor === "string" && raw.executor ? raw.executor.slice(0, 200) : null, thread: tidyThread(raw.thread) };
   };
@@ -20,12 +21,12 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
   const bring = (message) => {
     const items = message.materials.length || !message.object ? message.materials : [{ kind: "object", title: message.object.title || message.object.id }];
     items.forEach((item, index) => {
-      let material = files.find(file => file.title === item.title && file.text === item.text && file.source_url === item.source_url
+      let material = files.find(file => file.title === item.title && file.text === item.text && file.url === item.url
         && file.object?.kind === message.object?.kind && file.object?.id === message.object?.id && file.object?.version === message.object?.version
         && file.source?.surface === message.source.surface && file.source?.plugin_id === message.source.plugin_id);
       if (!material) {
         material = { material_id: "msg-" + message.message_id.slice(0, 40) + "-" + index, kind: item.kind || "text", title: item.title, text: item.text,
-          ...(item.source_url ? { source_url: item.source_url } : {}), explicit: true, source: message.source, ...(message.object ? { object: message.object } : {}) };
+          explicit: true, source: message.source, ...(message.object ? { object: message.object } : {}), ...(item.url ? { url: item.url } : {}) };
         files.push(material);
       }
       if (message.purpose === "delegate" && message.object) delegatedMaterials.add(material);

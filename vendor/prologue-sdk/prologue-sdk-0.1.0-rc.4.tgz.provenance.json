@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "8f9ce6495785f32ce271c0bea2abaf8881489911",
+    "commit": "8c2d29367760b31708682413b6dcdaffba5e6541",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 8f9ce64957 (Prologue PR #244, tree f98b47e96f810654608262b0b0ffd79886f3f4bc). The three first-parent commits after #240 are #241 (documentation), #242 (Wave 1 hardening) and #244 (follow-up fixes for authorization, reconciliation and cancellation)."
+    "note": "Official main commit 8c2d293676 (Prologue PR #246, tree a96ba815878018e88b2a911f4ffb750e4d88947f). The two first-parent commits after #244 are #245 (read-image attaches workspace images to the next agent model request) and #246 (one-shot runs carry declared tools and return the forced tool answer checked against its schema)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1829226,
-    "sha256": "98bd042ecd1a6371d4bb022b64c02d6d5ffa460a33d0950f7548b3571bb320f9",
-    "integrity": "sha512-uunIqOpjvpME2DOS4Jy+SOY6MBEFjlSXzkDehZkDHhPLhWGxpsdeq5rPXh3LAYm46u5QmWa+EMoz1wYgbpsSzg=="
+    "bytes": 1832836,
+    "sha256": "b3de8282a4677680e4ad2e4f52d2fa12b46eacb9302b8697030a951dc19125cb",
+    "integrity": "sha512-9y+66FLFbQmhvL2daFas1UJHB/FdC3F6VY2lTPz86i5D3zcO3ooSJ6fkNPmf44EPmUxUvFZJHcqM+TOTx1T9hw=="
   },
   "build": {
     "node": "24.14.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 8f9ce6495785f32ce271c0bea2abaf8881489911 into two clean source directories.",
+      "Extract git archive 8c2d29367760b31708682413b6dcdaffba5e6541 into two clean source directories.",
       "With upstream Node 24.14.0 and pnpm 11.9.0, run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in each directory.",
       "Compare both tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-09",
-    "note": "Both builds matched the archive used in the Work credential acceptance tests. The Work consumer uses Node 24.15.0 and pnpm 11.9.0."
+    "packedOn": "2026-12-10",
+    "note": "A third build from another clean archive with the Work consumer's Node 24.15.0 and pnpm 11.9.0 matched both byte for byte. The Work consumer uses Node 24.15.0 and pnpm 11.9.0."
   }
 }

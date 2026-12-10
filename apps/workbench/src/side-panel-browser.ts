@@ -375,7 +375,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
         const note='\n'+globalThis.t.text("workbench.side-panel-browser.page-long-only-its-beginning-was-taken");
         const text=head+(capture.truncated?note:'')+'\n\n'+capture.text;
         window.dispatchEvent(new CustomEvent('molis:assistant-message',{detail:{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:'browser',title:globalThis.t.text("workbench.side-panel-browser.side-panel-browser")},
-          text:'',materials:[{title,text,source_url:capture.url}]}}));
+          text:'',materials:[{title,text,url:capture.url}]}}));
         say(globalThis.t.text("workbench.side-panel-browser.handed-page-assistant-confirm-above-bar-put-input"));
       }catch(error){fail(error);}
       return;

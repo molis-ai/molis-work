@@ -279,8 +279,8 @@ function closeAwaitingApproval(state: PrologueStreamState, readCall?: ApprovalCa
     const activity = matches.length === 1 ? matches[0] : undefined;
     if (activity?.state !== "started") continue;
     activity.state = "failed";
-    activity.failure_reason = "interrupted";
     activity.summary = `${activity.name} · ${AWAITING_APPROVAL_ENDED}`;
+    activity.ended_by = "round-ended";
   }
 }
 
@@ -382,8 +382,10 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   if (event.name === "surface-observe" && prior.target === DESKTOP_STEP) rememberDesktopObservation(state, event.text);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
   if (state.skill_read_calls.delete(event.callId) && event.outcome === "returned") rememberSkillReads(state.skill_reads, event.text);
+  const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
   state.activity[index] = {
     ...prior,
+    ...failure,
     state: event.errorCode === "EFFECT_RECONCILE_REQUIRED"
       ? "unknown"
       : event.outcome === "failed"
@@ -392,16 +394,32 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
           ? "completed"
           : "unknown",
     summary: event.errorCode ? `${event.name} · ${event.errorCode}` : event.name,
-    ...(event.errorCode ? { error_code: event.errorCode } : {}),
-    ...(event.errorCode === "TOOL_INTERRUPTED" ? { failure_reason: "interrupted" as const }
-      : event.errorCode === "EFFECT_NOT_AUTHORIZED" ? { failure_reason: "not-authorized" as const }
-      : event.errorCode === "HOST_CAPABILITY_MISSING" || event.errorCode === "assistant.action_revoked" ? { failure_reason: "unavailable" as const } : {}),
     output: event.text.slice(0, 16_384),
     output_truncated: event.text.length > 16_384,
     at,
     ...(listed ? { target: DESKTOP_STEP } : {}),
   };
   return true;
+}
+
+/** `<owner>.<reason>`, the shape of every platform and owner error code (`ACTION_ERROR_CODE`). */
+const CARRIED_CODE = "[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+";
+// R8 第三方固定格式兜底（决定 90）：Prologue's tool result carries only its own error codes. A refusal the Host raised crosses it in
+// one of two fixed shapes, the platform code first in the message: a gateway throw (`HOST_RESPONSE_INVALID: <code>: …`, written by
+// `guardGatewayTool`) or a Host hook's denial (`EFFECT_NOT_AUTHORIZED: Hook "<id>" blocked "<tool>": <code>: …`, the SDK's wording
+// around `gatewayProblem`'s reason). Only the code at that place is read, never the words; read once here and stored as a field.
+const HOST_CODE = new RegExp(`^(?:HOST_RESPONSE_INVALID: |EFFECT_NOT_AUTHORIZED: (?:Policy|Hook(?: "[^"]*")?) blocked "[^"]*": )(${CARRIED_CODE}): `, "u");
+// R8 第三方固定格式兜底（决定 90）：the SDK gives one code, EFFECT_NOT_AUTHORIZED, both for an effect the person declined and for one
+// policy refused; only its own fixed sentence for an effect in the `denied` state (effect-policy dispatch) tells the person's "no".
+// It only names the step as declined on the page; nothing runs or is allowed on it.
+const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
+
+/** The structured failure of a tool result: its code (the Host's carried one before the runtime's) and, for a declined effect, so. */
+function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
+  const carried = event.errorCode === "HOST_RESPONSE_INVALID" || event.errorCode === "EFFECT_NOT_AUTHORIZED" ? HOST_CODE.exec(event.text)?.[1] : undefined;
+  const code = carried ?? event.errorCode;
+  const declined = event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
+  return { ...(code ? { error_code: code } : {}), ...(declined ? { ended_by: "person-declined" as const } : {}) };
 }
 
 /** A suggestion the round's own suggest tool recorded: its result carries the offer exactly as checked, once per id. */

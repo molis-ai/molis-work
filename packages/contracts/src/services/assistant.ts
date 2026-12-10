@@ -140,7 +140,7 @@ export interface AssistantPluginMessage {
   /** For suggest/delegate: the request in the person's words. For background: what the page shows now. */
   text?: string;
   /** Text and titles the page brings to the Assistant in full. */
-  materials?: Array<{ title: string; text: string; source_url?: string }>;
+  materials?: Array<{ title: string; text: string; url?: string }>;
   /** For reply (and to continue a work on delegate): the work it belongs to. */
   work_id?: string;
   /** For suggest, after a real user gesture on the page: an action the page already prepared exactly (the capability and
@@ -256,8 +256,8 @@ export interface AssistantMaterial {
   object?: AssistantObjectRef;
   /** Verbatim text the model may read, bounded. */
   text?: string;
-  /** The browser's source URL, independent of localized material text. Only http(s) is accepted. */
-  source_url?: string;
+  /** For a web page brought along: where it came from (an http or https address), stored when it was brought, to open it again. */
+  url?: string;
   /** From unsaved edits: the saved object says something else. */
   draft?: boolean;
 }
@@ -683,8 +683,11 @@ export interface AssistantNotice {
   settings_path?: string;
   /** For a reminder: where the person opens the item (its project, or null for the personal space). */
   open?: { surface: string; id: string; title: string; project_id: string | null };
-  /** Held by one of the person's rules while its condition holds (shown once it no longer does). */
-  held?: { rule_id: string; reason: string };
+  /**
+   * Held by one of the person's rules while its condition holds (shown once it no longer does): which rule, what kind it is, and
+   * how the person put it when they did (`label`); a page names a rule without one by its kind.
+   */
+  held?: { rule_id: string; kind: AssistantRule["kind"]; label?: string };
 }
 
 /**
@@ -699,8 +702,12 @@ export interface AssistantRule {
   except: AssistantNoticeKind[];
   /** When it ends (required for a pause; optional for a quiet rule). */
   until?: string;
-  /** How the person put it, shown back to them. */
-  label: string;
+  /**
+   * How the person put it, when they did (a rule the Assistant added from their words keeps them), shown back to them as its name.
+   * Display only: a rule is told apart by `kind`, never by this. Absent for a rule made from the settings form, which the page
+   * names from `kind`, `surfaces` and `except`.
+   */
+  label?: string;
   enabled: boolean;
   created_at: string;
 }

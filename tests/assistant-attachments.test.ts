@@ -29,13 +29,13 @@ test("web material source URLs survive round storage independently of localized 
   const work = store.create({ actor_id: "web-user", title: "Web materials", scope: { kind: "personal" }, origin: null });
   const source = "https://example.test/日本語?part=2";
   const materials = service.materialAccess.checkSend([
-    { material_id: "web-en", kind: "text", title: "English", explicit: true, text: "Source: https://other.test/\nWhole page", source_url: source },
+    { material_id: "web-en", kind: "text", title: "English", explicit: true, text: "Source: https://other.test/\nWhole page", url: source },
     { material_id: "plain", kind: "text", title: "Plain text", explicit: true, text: "来源：https://spoof.test/\nOrdinary material" },
   ]);
   store.addRound(work.work_id, { run_id: "web", text: "Read", materials, context: null, started_at: new Date().toISOString() });
   assert.equal((await service.materialAccess.material(work.work_id, "web-en")).url, source);
   assert.equal((await service.materialAccess.material(work.work_id, "plain")).url, undefined);
-  assert.throws(() => service.materialAccess.checkSend([{ material_id: "bad", kind: "text", title: "Bad", explicit: true, text: "Page", source_url: "javascript:alert(1)" }]), { code: "assistant.invalid" });
+  assert.throws(() => service.materialAccess.checkSend([{ material_id: "bad", kind: "text", title: "Bad", explicit: true, text: "Page", url: "javascript:alert(1)" }]), { code: "assistant.invalid" });
   store.close();
 });
 

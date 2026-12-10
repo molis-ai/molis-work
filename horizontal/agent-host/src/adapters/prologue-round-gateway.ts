@@ -102,7 +102,8 @@ export function roundGateway(
           return verdict ?? { kind: "allow" as const };
         } catch (error) {
           await recordRefusal(context.origin, error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized");
-          return { kind: "deny" as const, why: error instanceof Error ? error.message : "原能力审查授权不可读取" };
+          // A coded refusal keeps its code first (as `gatewayProblem`'s reasons do), so the step records the code it failed with.
+          return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "原能力审查授权不可读取" };
         }
       } });
     }

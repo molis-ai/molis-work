@@ -74,6 +74,7 @@ export async function runtimeDependencyReleaseEntries(directory: string): Promis
     return [...new Set(["package.json", ...declared])].sort();
   } catch (error) {
     if ((error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code))) throw error;
+    // A refusal of the declared files already carries its code (above); anything else (an unreadable package.json) is an invalid source.
     const message = error instanceof Error ? error.message : String(error);
     throw installerErrors["installer.source.invalid"](`Molis Work 依赖发布文件范围无效: ${message}`);
   }

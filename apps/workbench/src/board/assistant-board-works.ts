@@ -115,6 +115,6 @@ export function boardNotices(at: Iso): AssistantNotice[] {
     notice("n-digest", "failed", "board-digest", "整理上周的 Digest 摘要", "「整理上周的 Digest 摘要」没有完成：模型服务暂时不可用", 25),
     notice("n-room", "reminder", undefined, "Checklist", "到时间了：订会议室", 1, { open: { surface: "example-todo", id: "todo-room", title: "订会议室", project_id: BOARD_PROJECT.id } }),
     notice("n-weekly", "completed", "board-weekly", "写本周周报", "「写本周周报」完成了", 12),
-    notice("n-review", "material", "board-coding", "登录兼容旧的 session cookie", "GitHub 上有 1 条和「登录兼容旧的 session cookie」有关的新评论", 9, { held: { rule_id: "rule-focus", reason: "专注到 17:00" } }),
+    notice("n-review", "material", "board-coding", "登录兼容旧的 session cookie", "GitHub 上有 1 条和「登录兼容旧的 session cookie」有关的新评论", 9, { held: { rule_id: "rule-focus", kind: "quiet", label: "专注到 17:00" } }),
   ];
 }

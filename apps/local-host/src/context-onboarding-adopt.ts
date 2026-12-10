@@ -80,7 +80,6 @@ export async function importAdoptedMaterialsAndSummary(options: {
   const sources = refs.map(r => `[${r.label}] [${r.title.replace(/[\\[\]]/gu, "\\$&")}](${objectLink(journey.project_id, { surface: r.parts![0]!.open.surface, id: r.parts![0]!.open.id, title: r.title })}) · ${r.path} · 版本 ${r.version}`).join("\n\n");
   const text = journey.adoption!.body + (sources ? "\n\n## " + uiText.text("workbench.context-onboarding-service.sources") + "\n\n" + sources : "");
   const summaryTitle = uiText.text("workbench.context-onboarding-service.title-work-summary", { title: journey.adoption!.title });
-  const summaryText = [...summaryTitle].length > 80 ? `${uiText.text("workbench.context-onboarding-service.project-title", { title: journey.adoption!.title })}\n\n${text}` : text;
   // The accepted text and the fixed references identify an import across journeys. Draft selections are a separate write.
   const sameSessionImport = refs.some(ref => ref.session_key) ? createHash("sha256").update(JSON.stringify([
     journey.project_id, journey.adoption!.title, journey.adoption!.body,
@@ -97,7 +96,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
     request_id: summaryRequest,
     request_hash: sameSessionImport ?? summaryHash,
     title: summaryTitle,
-    markdown: summaryText,
+    markdown: text,
   })).parts[0]!;
   journey.summary_open = summary.open;
   if (text.trim()) {

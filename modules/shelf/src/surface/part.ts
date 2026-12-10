@@ -12,6 +12,7 @@ import { shelfUiContribution } from "./ui.js";
 import { shelfSettingsUiContribution } from "./settings-ui.js";
 import { shelfRuntimeActionHandlers, shelfRuntimeActions } from "./runtime-actions.js";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ShelfRouteJobRegistry } from "./browser-jobs.js";
 import { createShelfRouteHandlers } from "./route-handlers.js";
@@ -120,9 +121,10 @@ export function createShelfPart(): PluginDefinition {
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {
         if (!caller.project_id) throw new ActionError("actions.project_required", "请在项目中打开 Shelf，再保存项目资料");
         return createShelfProjectActionHandlers(caller.project_id, { readFile: id => store().readFile(id), async publish(payload, control) {
-          const name = payload.title.replace(/[\\/\u0000-\u001f]/gu, " ").trim().slice(0, 240) || "Shelf";
+          // Only the file name is fitted to the import's 255-unit filename field (C-03 for the separators); the title travels whole.
+          const name = cutHead(payload.title.replace(/[\\/\u0000-\u001f]/gu, " ").trim(), 240) || "Shelf";
           const result = await actions.dependencies!.invoke<{ artifact_id: string; version: number }>(ARTIFACT_FILE_IMPORT_ACTION,
-            { source: "file", filename: `${name}.md`, title: payload.title.slice(0, 500), content: payload.text, source_id: `shelf:${payload.source.item_id}` },
+            { source: "file", filename: `${name}.md`, title: payload.title, content: payload.text, source_id: `shelf:${payload.source.item_id}` },
             { signal: control.signal, beforeEffect: () => control.beforeEffect(), assert_authority_current: control.assert_authority_current });
           return { artifact_id: result.artifact_id, version: result.version };
         } }).find(binding => binding.capability_id === definition.capability_id)!.handle(caller, input);

@@ -70,13 +70,12 @@ let builtCount = 0;
 let unchangedCount = 0;
 
 for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
-  if (!registration.project_runtime) continue;
-  const { manifest, project_runtime } = registration;
+  const { manifest } = registration;
   const uuid = manifest.plugin_uuid;
   keep.add(uuid);
 
-  const { pkgDir, entry } = runtimeEntryFor(project_runtime.package_name);
-  const stdinSource = `import { ${project_runtime.factory_export} as __createBuiltinPlugin } from ${JSON.stringify(entry)};\nexport default __createBuiltinPlugin();\n`;
+  const { pkgDir, entry } = runtimeEntryFor(registration.package_name);
+  const stdinSource = `import { ${registration.factory_export} as __createBuiltinPlugin } from ${JSON.stringify(entry)};\nexport default __createBuiltinPlugin();\n`;
 
   const result = await build({
     stdin: {
@@ -98,23 +97,23 @@ for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
   });
 
   const code = result.outputFiles[0]?.text;
-  if (!code) throw new Error(`${project_runtime.package_name}: esbuild produced empty bundle`);
+  if (!code) throw new Error(`${registration.package_name}: esbuild produced empty bundle`);
 
   const forbiddenBundle = [...new Set(Object.values(result.metafile.outputs)
     .flatMap(out => out.imports.filter(item => item.external).map(item => item.path))
     .filter(specifier => FORBIDDEN_BUNDLE_MODULES.has(specifier)))].sort();
   if (forbiddenBundle.length > 0) {
-    throw new Error(`${project_runtime.package_name} (${uuid}): built-in runtime bundle imports forbidden Host module(s): ${forbiddenBundle.join(", ")}`);
+    throw new Error(`${registration.package_name} (${uuid}): built-in runtime bundle imports forbidden Host module(s): ${forbiddenBundle.join(", ")}`);
   }
   for (const [inputPath, info] of Object.entries(result.metafile.inputs)) {
     if (inputPath.includes("node_modules/")) continue;
     const bad = [...new Set(info.imports.map(item => item.path).filter(specifier => FORBIDDEN_PLUGIN_MODULES.has(specifier)))].sort();
     if (bad.length > 0) {
-      throw new Error(`${project_runtime.package_name} (${uuid}): workspace module ${inputPath} imports forbidden Host module(s): ${bad.join(", ")}`);
+      throw new Error(`${registration.package_name} (${uuid}): workspace module ${inputPath} imports forbidden Host module(s): ${bad.join(", ")}`);
     }
   }
 
-  const definition = project_runtime.create();
+  const definition = registration.create();
   const entrySha256 = createHash("sha256").update(code, "utf8").digest("hex");
   const meta = {
     plugin_uuid: uuid,

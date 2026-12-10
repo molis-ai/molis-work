@@ -90,7 +90,7 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
   const columns = kind === "workflow" ? workflowColumns : instanceColumns;
   if (Object.keys(raw).length !== columns.length || columns.some(column => !Object.hasOwn(raw, column)) ||
     Object.values(raw).some(value => value !== null && typeof value !== "string" && (typeof value !== "number" || !Number.isFinite(value)))) invalid();
-  if (typeof raw.title !== "string" || !raw.title.trim() || exceedsCharacters(raw.title, 120) ||
+  if (typeof raw.title !== "string" || !raw.title.trim() ||
     typeof raw.created_at !== "string" || !Number.isFinite(Date.parse(raw.created_at)) ||
     typeof raw.updated_at !== "string" || !Number.isFinite(Date.parse(raw.updated_at))) invalid();
   let chain: unknown;

@@ -46,6 +46,7 @@ export function withoutIssuedIdentity<C extends ActionCallContext>(caller: C): C
 
 function dropIssuedIdentity<C extends ActionCallContext>(view: C): C {
   Reflect.deleteProperty(view, "host_plugin");
+  Reflect.deleteProperty(view, "artifact_read_callers");
   Reflect.deleteProperty(view, "subject_state_capture");
   Reflect.deleteProperty(view, "assert_memory_sources_current");
   Reflect.deleteProperty(view, "runtime_memory");

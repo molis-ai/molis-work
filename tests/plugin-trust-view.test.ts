@@ -313,3 +313,18 @@ test("permissionWords maps common platform permissions to dedicated plain-langua
     assert.notEqual(words.name, PERMISSION_WORDS.own.name, `${perm} should not fall back to plugin-own key`);
   }
 });
+
+
+test("BL-566 installation explanation comes from consumed artifact/process types and escapes their text", () => {
+  const manifest = packageManifest("ed25519:sha256:aa");
+  manifest.artifacts.consumes = [{ artifact_type_id: "example.report<img>", schema_version: 2 }];
+  manifest.process_items = { produces: [], consumes: [{ artifact_type_id: "example.step", schema_version: 1 }] };
+  const [installed] = installedPluginViews([{ record: record({}), manifest }], new MemoryPluginConsentLedger());
+  assert.deepEqual(installed!.artifact_reads, [{ kind: "artifact", artifact_type_id: "example.report<img>", schema_version: 2 },
+    { kind: "process_item", artifact_type_id: "example.step", schema_version: 1 }]);
+  const sheet: PackageInstallSheet = { preview_id: "preview", plugin_id: PACKAGE_PLUGIN_ID, name: "Reader", replacing: false,
+    runtime_scope: "project", publisher: { label: "Studio" }, already_installed: false, permissions: [], jobs: [], artifact_reads: installed!.artifact_reads };
+  const html = packageInstallHtml((key, values) => key + (values?.types ?? ""), "Studio", { stage: "review", sheet, step: 0, note: "", busy: false, answered: false });
+  assert.ok(html.includes("example.report&lt;img&gt; @2, example.step @1"));
+  assert.ok(!html.includes("example.report<img>"));
+});

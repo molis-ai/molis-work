@@ -21,7 +21,6 @@ interface PagesFocusTarget {
   readonly kind: "text_range" | "block";
   readonly role: PagesFocusRole;
   readonly text: string;
-  readonly truncated?: boolean;
   readonly anchor: number;
   readonly head: number;
 }
@@ -78,13 +77,8 @@ type FocusMeta = { freeze: FrozenRange } | { release: string } | { compare: { fr
 
 export const pagesFocusKey = new PluginKey<FocusPluginState>("pages-focus");
 
-const TARGET_LIMIT = 2000;
 const AROUND = 300;
 const EDITING_WINDOW_MS = 2500;
-
-function clip(text: string, max = TARGET_LIMIT): { text: string; truncated?: boolean } {
-  return text.length <= max ? { text } : { text: wholeEnds(text.slice(0, max)), truncated: true };
-}
 
 function hash(value: string): string {
   let h = 0x811c9dc5;
@@ -127,7 +121,7 @@ export function headingPath(doc: Node, pos: number): string[] {
     if (offset >= pos || node.type.name !== "heading") return;
     const level = Number(node.attrs.level) || 1;
     while (stack.length && stack[stack.length - 1]!.level >= level) stack.pop();
-    stack.push({ level, text: wholeEnds(node.textContent.trim().slice(0, 120)) });
+    stack.push({ level, text: node.textContent.trim() });
   });
   return stack.map(item => item.text).filter(Boolean);
 }
@@ -163,29 +157,29 @@ export function readPagesFocus(state: EditorState, now = Date.now()): PagesFocus
   const done = plugin?.completed && now - plugin.completed.at < COMPLETED_WINDOW_MS ? plugin.completed : null;
   if (done && done.to > done.from) {
     const text = state.doc.textBetween(done.from, done.to, "\n");
-    focus = { activity: "completed", granularity: "block", targets: [{ kind: "block", role: "task", ...clip(text), anchor: done.from, head: done.to }], surroundings: around(done.from, done.to) };
+    focus = { activity: "completed", granularity: "block", targets: [{ kind: "block", role: "task", text, anchor: done.from, head: done.to }], surroundings: around(done.from, done.to) };
   } else if (selection instanceof NodeSelection && selection.node.isBlock) {
     const node = selection.node;
-    focus = { activity: "selecting", granularity: "block", targets: [{ kind: "block", role: roleOfNode(node), ...clip(node.textContent), anchor: selection.from, head: selection.to }], surroundings: around(selection.from, selection.to) };
+    focus = { activity: "selecting", granularity: "block", targets: [{ kind: "block", role: roleOfNode(node), text: node.textContent, anchor: selection.from, head: selection.to }], surroundings: around(selection.from, selection.to) };
   } else if (selection instanceof TextSelection && !selection.empty) {
     const { from, to } = selection;
     const blocks = blocksIn(state.doc, from, to).filter(block => block.text.trim());
     if (blocks.length > 1) {
       focus = { activity: "selecting", granularity: "blocks",
-        targets: blocks.slice(0, 8).map(block => ({ kind: "text_range" as const, role: roleAt(state, block.from), ...clip(block.text), anchor: block.from, head: block.to })),
+        targets: blocks.map(block => ({ kind: "text_range" as const, role: roleAt(state, block.from), text: block.text, anchor: block.from, head: block.to })),
         surroundings: around(from, to) };
     } else {
       const text = state.doc.textBetween(from, to, "\n");
       if (!text.trim()) return null;
       focus = { activity: "selecting", granularity: isWord(text) ? "word" : "range",
-        targets: [{ kind: "text_range", role: roleAt(state, from), ...clip(text), anchor: from, head: to }], surroundings: around(from, to) };
+        targets: [{ kind: "text_range", role: roleAt(state, from), text, anchor: from, head: to }], surroundings: around(from, to) };
     }
   } else if (selection.empty && plugin && now - plugin.lastEditAt < EDITING_WINDOW_MS) {
     const $pos = selection.$from;
     if ($pos.parent.isTextblock && $pos.parent.textContent.trim()) {
       const from = $pos.start(), to = $pos.end();
       focus = { activity: "editing", granularity: "block",
-        targets: [{ kind: "text_range", role: roleAt(state, from), ...clip($pos.parent.textContent), anchor: from, head: to }], surroundings: around(from, to) };
+        targets: [{ kind: "text_range", role: roleAt(state, from), text: $pos.parent.textContent, anchor: from, head: to }], surroundings: around(from, to) };
     }
   }
   if (plugin?.compare && focus && focus.activity === "selecting") {
@@ -193,7 +187,7 @@ export function readPagesFocus(state: EditorState, now = Date.now()): PagesFocus
     const text = state.doc.textBetween(from, to, "\n");
     if (text.trim()) {
       focus = { ...focus, activity: "comparing", granularity: "blocks",
-        targets: [{ kind: "text_range" as const, role: roleAt(state, from), ...clip(text), anchor: from, head: to }, ...focus.targets].slice(0, 8) };
+        targets: [{ kind: "text_range" as const, role: roleAt(state, from), text, anchor: from, head: to }, ...focus.targets] };
     }
   }
   if (!focus) return null;

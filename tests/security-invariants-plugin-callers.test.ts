@@ -11,6 +11,7 @@ import { assertPluginActionCurrent } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { CALLERS_READ as READ, CALLERS_WRITE as WRITE, callAs, callerPlugin, issuedCaller, probeActions, registerProbe, startProjectPlugins, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
@@ -249,15 +250,17 @@ test("PG110-06 S-15 disabling a Home plugin withdraws its caller; enabling it ag
 
 test("PG110-06 PW-6 S-15 withdrawing a grant withdraws the caller that held it; the next session is a new caller", async t => {
   const writer = consumer("callerregranted", "optional");
-  const { probe, platform, space, client, installation } = await homeSetup(t, [writer]);
+  const { host, probe, platform, space, client, installation } = await homeSetup(t, [writer]);
   const install = () => installation(writer.id).install_id;
+  // The person's switch for the write permission in the permission service (perm-11b), around a stop and a restart.
+  const write = (enabled: boolean) => setServiceSwitch(host.permissions!.service, writer.id, space.project_id, WRITE, enabled);
   await platform.runtime.stop(install());
-  platform.runtime.grant(install(), ["storage:private", READ, WRITE]);
+  await write(true);
   await platform.supervisor.restart(writer.id);
   const old = await issuedCaller(probe, writer, space.project_id);
   assert.equal(await client.invoke(callAs(old, [READ, WRITE]), probe.note, { text: "granted" }), "stored");
   await platform.runtime.stop(install());
-  platform.runtime.grant(install(), ["storage:private", READ]);
+  await write(false);
   await platform.supervisor.restart(writer.id);
   await assert.rejects(client.invoke(callAs(old, [READ, WRITE]), probe.note, { text: "old grant" }), { code: "host.plugin_caller_invalid" });
   // PW-6: the new session's call to another provider's action is the permission service's, not the grant it no longer holds.
@@ -303,7 +306,7 @@ test("PG110-06 S-15 closing a project withdraws its plugin sessions' callers", a
 
 test("PG110-07 S-15 S-35 a call whose plugin loses its grant while the call runs writes nothing", async t => {
   const writer = consumer("callerinflight", "required");
-  const { probe, platform, space, installation } = await homeSetup(t, [writer]);
+  const { host, probe, platform, space, installation } = await homeSetup(t, [writer]);
   const install = installation(writer.id).install_id, reached = deferred(), release = deferred();
   probe.state.hold = { reached: reached.resolve, release: release.promise };
   const pending = writer.actions(space.project_id).invoke(probe.note, { text: "late" });
@@ -311,7 +314,7 @@ test("PG110-07 S-15 S-35 a call whose plugin loses its grant while the call runs
   try {
     await Promise.race([reached.promise, pending]);
     await platform.runtime.stop(install);
-    platform.runtime.grant(install, ["storage:private", READ]);
+    await setServiceSwitch(host.permissions!.service, writer.id, space.project_id, WRITE, false);
   } finally { release.resolve(); }
   await refused;
   assert.equal(probe.state.refusals.length, 1, "the write was refused at its last check");

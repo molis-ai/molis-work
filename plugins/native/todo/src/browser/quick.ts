@@ -1,4 +1,4 @@
-import { quickTitle, type TodoQuickPart, type TodoQuickRead } from "../quick-entry.js";
+import type { TodoQuickPart, TodoQuickRead } from "../quick-entry.js";
 import { arrive, iconSvg, make } from "./dom.js";
 import { undoOf } from "./page.js";
 import type { ItemPayload, TodoPage, TodoRow } from "./types.js";
@@ -38,10 +38,10 @@ export function installQuick(page: TodoPage): void {
   const quickState = (): QuickState | null => {
     const text = el.quickInput.value.trim();
     if (!text) return null;
-    // Only dates read for exactly this line count; a dropped date's words stay in the title as written.
+    // Only dates read for exactly this line count. The line is the title as typed; a date only fills its own field.
     const read = state.quickRead?.text === text ? state.quickRead.read : null;
     const parts = (read?.parts ?? []).filter((part) => !state.dropped.has(part.phrase));
-    return { title: quickTitle(text, parts), parts };
+    return { title: text, parts };
   };
   const readDates = async () => {
     const text = el.quickInput.value.trim();
@@ -72,7 +72,6 @@ export function installQuick(page: TodoPage): void {
     for (const part of current.parts) {
       const chip = make("span", `todo-chip todo-chip--${part.field}`);
       const label = part.field === "due_date" ? uiText.text("todo.quick.due") : part.field === "planned_date" ? uiText.text("todo.quick.planned") : uiText.text("todo.quick.remind");
-      // A planned day has no time of its own; the time stays in the title as written.
       chip.append(make("span", "", `${label} ${page.dayLabel(part.date)}${part.time && part.field !== "planned_date" ? ` ${part.time}` : ""}`));
       chip.title = uiText.text("todo.quick.original") + part.phrase + (part.note ? `\n${part.note}` : "");
       const remove = make("button", "todo-chip-remove");

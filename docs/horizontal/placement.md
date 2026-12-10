@@ -15,6 +15,6 @@
 
 **不拥有：** 对象的正文、存在与否和业务规则（所有者）；挂接的事实（声明「挂到…」关系的主人插件）；权限的授予和可信身份（动作服务与各入口的授权）。改变位置与访问范围的动作只对本机用户（`user` 受众）开放；读取描述的动作（`placement.describe`、`placement.spaces`、`placement.related`、`placement.locate`、`placement.attach.targets`）对 `user` 和 `agent`（助理、Agent）开放，创作台生成的插件也看得到（受众规则 `actionReachesAudience`，在 `packages/contracts/src/platform/actions.ts`：声明了 `plugin` 受众，或对 `agent` 开放且没有 `plugin: false`，撤不回的除外），工作流不在其内。
 
-**当前来源与 Goal：** `horizontal/placement`（`PlacementService`），Host 装配 `apps/local-host/src/placement-actions.ts`，页面传输 `apps/local-host/src/placement-http.ts`，浏览器端 `apps/workbench/src/scripts/client/placement.ts`。需求与语义见 `specs/archive/work-placement/spec.md`；写放置协议见 [`skills/molis-plugin-dev/placement.md`](../../skills/molis-plugin-dev/placement.md)；搜索结果与放置怎样配合，见 [CALL-CHAINS §7](../system/CALL-CHAINS.md)。
+**当前来源与 Goal：** `horizontal/placement`（`PlacementService`），Host 装配 `apps/local-host/src/placement-actions.ts`，页面传输 `apps/local-host/src/placement-http.ts`，浏览器端 `apps/workbench/src/scripts/client/placement.ts`。需求与语义见 `specs/archive/work-placement/spec.md`；写放置协议见[插件开发手册](../platform/PLUGIN-DEVELOPMENT.md)「放在哪里」一节；搜索结果与放置怎样配合，见 [CALL-CHAINS §7](../system/CALL-CHAINS.md)。
 
 **已知的边界问题：** 放置的规则和对多个插件的编排放在横向服务里，关系事实已经经 Context Ledger 写入 Module 分区，没有私有表。N-03 决定「代码不搬、写清边界」；放置协议的生产方目前都是构建期插件，还没有 Runtime 插件的停用、卸载、升级用例（见 [PLUGIN-PLATFORM §9](../platform/PLUGIN-PLATFORM.md)）。

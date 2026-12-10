@@ -54,7 +54,7 @@ test("Inbox derives model readiness from Pages while its generation history rema
   await assert.rejects(f.bound.invoke(inboxActions.generatePages, { request_id: "no-model-request", entry_keys: ["unused"], title: "Draft", instructions: "Unused" }), { code: "actions.connection_required" });
 });
 
-// W5-01-PAGES-08 (RUNTIME-MIGRATION 5.3 item 3, 6 item 8): Inbox pins Pages by its plugin id (`provider_id` in its consumes list and in
+// W5-01-PAGES-08: Inbox pins Pages by its plugin id (`provider_id` in its consumes list and in
 // its authority check); with Pages on the Runtime the provider keeps that id, so inbox.pages.generate still works end to end.
 test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the same plugin id) with canonical project identity, shared snapshots and replay preserving edits", async t => {
   let calls = 0;

@@ -12,7 +12,7 @@ import { observationActions } from "@molis-ai/molis-work-contracts/services/obse
 import type { WorkflowStepReport } from "./observation.js";
 
 /**
- * Workflows as a Plugin Runtime plugin, one instance per project (docs/system/RUNTIME-MIGRATION.md 5.3). Its library is the
+ * Workflows as a Plugin Runtime plugin, one instance per project. Its library is the
  * `workflows` store its Host entry declares; the text model comes from the Runtime's model service. Every station, action step and
  * judgment rule is reached through the action directory (`actions:delegate`) as the person or client that started the call, so the
  * authority of each nested call is theirs, never the plugin's own.

@@ -40,7 +40,7 @@ export async function linkOutputFolder(catalog: Catalog, projectId: string, fold
 }
 
 /**
- * Grants the probe terminal:run and workspace:read in the project and restarts it, as the person's switch does, with the install sheet's
+ * Starts the probe in the project, its installation holding terminal:run and workspace:read as it declares them, with the install sheet's
  * agreement to run programs recorded as the person's stored `service:terminal:run` allow (S-103 ②: no terminal opens without it).
  */
 export async function grantProjectTerminal(host: MolisWorkLocalHost, project: Project, probe: ProjectTerminalProbe): Promise<void> {
@@ -51,11 +51,8 @@ export async function grantProjectTerminal(host: MolisWorkLocalHost, project: Pr
   assert.ok(platform, "the project's plugins run");
   const install = platform.runtime.list().find(record => record.plugin_id === probe.id);
   assert.ok(install, "the probe is installed in the project");
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, [TERMINAL, WORKSPACE]);
   // Running a command is a held service: the person's grant is their stored allow in the permission service, as their enable records it (batch 113 P3).
   await holdServicesAsGranted(host, project.project_id, probe.id, [TERMINAL, WORKSPACE]);
-  await platform.supervisor.restart(probe.id);
 }
 
 /** The person's call of the probe: starts `command` under `key` in the project's output folder. Answers the panel; a refusal is thrown as the Host's. */

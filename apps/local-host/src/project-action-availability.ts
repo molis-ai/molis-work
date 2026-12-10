@@ -2,7 +2,7 @@ import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/mod
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { availableProjectPluginIds, builtinPluginByManifestId } from "./plugin-registry.js";
 import type { ActionAvailability, ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { installedPackageMembershipMap, type InstalledPackageMembership } from "./partition-installed-entries.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -97,7 +97,7 @@ export function pluginReachable(entry: { readonly project_plugin_id: string }, r
  * What the reach judgement knows of a plugin: its catalog entry. Anything else (a package, a test fixture) is not the catalog's to
  * judge: it runs only where it was installed.
  */
-export function reachEntry(pluginId: string): PluginRegistration | undefined {
+export function reachEntry(pluginId: string): BuiltinPluginEntry | undefined {
   return builtinPluginByManifestId(pluginId);
 }
 

@@ -48,7 +48,7 @@ export function createPrologueImageIntake(runtime: Runtime, storageRoot: string 
       try {
         const batch = runtime.beginIntake(dir.ref);
         try {
-          const item = await batch.add(file, input.name.slice(0, 120) || "image");
+          const item = await batch.add(file, input.name || "image");
           if (!item.mediaType || !(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(item.mediaType)) throw agentErrors.capability_unavailable("只能带 PNG、JPEG、GIF 或 WebP 图片");
           await batch.publish();
           return { resource: { id: item.ref.id, revision: item.ref.revision }, media_type: item.mediaType };

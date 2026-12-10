@@ -2,6 +2,7 @@ import type {SyncDocumentStorage} from '@molis-ai/molis-work-plugin-sdk';
 import path from 'node:path';
 import { shelfErrors } from './errors.js';
 import { shelfFileDigest, shelfFolderDigest } from './file-hash.js';
+import { diskName } from './item-names.js';
 import { shelfSyncRelative, type ShelfPortableFile, type ShelfPortableItem, type ShelfPortableRecord } from './sync-shape.js';
 
 type Files = NonNullable<SyncDocumentStorage['files']>;
@@ -47,7 +48,7 @@ export function stageShelfPortableFiles(port: Files, item: ShelfPortableItem, au
   // Verify every body before any destination path is created.
   const bodies=files.map(file=>({file,bytes:shelfPortableBytes(file)}));authorize();
   if(!files.length)return '';
-  const base=path.join('files',record.item_id,'versions',record.copy_hash,record.name);
+  const base=path.join('files',record.item_id,'versions',record.copy_hash,diskName(record.name));
   for(const {file,bytes}of bodies){authorize();immutable(port,record.kind==='folder'?path.join(base,file.relative):base,bytes);}
   authorize();return base;
 }

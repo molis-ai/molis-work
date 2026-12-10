@@ -62,56 +62,58 @@
 | [03](reference/batches/03.md) | [资料、工作台、输入和创作台主路径定样](reference/batches/03.md#batch-03-item-1) |
 |  | [文案帮助、创作断点与角色样例用途](reference/batches/03.md#batch-03-item-2) |
 |  | [安静准备、观察试用与部分返工定样](reference/batches/03.md#batch-03-item-3) |
-| [04](reference/batches/04.md) | [Onboarding 全程设计](reference/batches/04.md#batch-04-item-1) |
-| [05](reference/batches/05.md) | [升级链 U1 与金样回放 U2](reference/batches/05.md#batch-05-item-1) |
-|  | [资料、目录与呈现公共合同](reference/batches/05.md#batch-05-item-2) |
-|  | [SQLite 第二步切换](reference/batches/05.md#batch-05-item-3) |
-|  | [版本字段与 schema 输入类型](reference/batches/05.md#batch-05-item-4) |
-|  | [编辑器字段整理](reference/batches/05.md#batch-05-item-5) |
-| [06](reference/batches/06.md) | [公共资料与 Files 退役](reference/batches/06.md#batch-06-item-1) |
-|  | [文档记录协议与 SDK 共用实现](reference/batches/06.md#batch-06-item-2) |
-|  | [宿主调用整治与缓存核查](reference/batches/06.md#batch-06-item-3) |
-|  | [各包调用成本补齐](reference/batches/06.md#batch-06-item-4) |
-| [07](reference/batches/07.md) | [工作台导航、布局与 Home 插件接入](reference/batches/07.md#batch-07-item-1) |
-|  | [页面读取与轮询整治](reference/batches/07.md#batch-07-item-2) |
-|  | [Feed 投影归回插件](reference/batches/07.md#batch-07-item-3) |
+| [04](reference/batches/04.md) | [Onboarding 全程设计](reference/batches/04.md#batch-04-item-1)（已合入 [#1757](https://github.com/molis-ai/molis-work/pull/1757)、[#1784](https://github.com/molis-ai/molis-work/pull/1784)，设计定样，产品实现另归 35、45） |
+| [05](reference/batches/05.md) | [升级链 U1 与金样回放 U2](reference/batches/05.md#batch-05-item-1)（已合入 [#1979](https://github.com/molis-ai/molis-work/pull/1979)） |
+|  | [资料、目录与呈现公共合同](reference/batches/05.md#batch-05-item-2)（已合入 [#1979](https://github.com/molis-ai/molis-work/pull/1979)） |
+|  | [SQLite 第二步切换](reference/batches/05.md#batch-05-item-3)（已合入 [#1979](https://github.com/molis-ai/molis-work/pull/1979)） |
+|  | [版本字段与 schema 输入类型](reference/batches/05.md#batch-05-item-4)（已合入 [#1893](https://github.com/molis-ai/molis-work/pull/1893)、[#1909](https://github.com/molis-ai/molis-work/pull/1909)、[#1923](https://github.com/molis-ai/molis-work/pull/1923)、[#1939](https://github.com/molis-ai/molis-work/pull/1939)、[#1951](https://github.com/molis-ai/molis-work/pull/1951)、[#1961](https://github.com/molis-ai/molis-work/pull/1961)、[#1979](https://github.com/molis-ai/molis-work/pull/1979)，按决定 29 本批范围） |
+|  | [编辑器字段整理](reference/batches/05.md#batch-05-item-5)（已合入 [#1747](https://github.com/molis-ai/molis-work/pull/1747)） |
+| [06](reference/batches/06.md) | [公共资料与 Files 退役](reference/batches/06.md#batch-06-item-1)（已合入 [#2009](https://github.com/molis-ai/molis-work/pull/2009)，按本批工程交付范围，真实 Home 验收另列） |
+|  | [文档记录协议与 SDK 共用实现](reference/batches/06.md#batch-06-item-2)（已合入 [#2009](https://github.com/molis-ai/molis-work/pull/2009)，按本批工程交付范围，真实 Home 验收另列） |
+|  | [宿主调用整治与缓存核查](reference/batches/06.md#batch-06-item-3)（已合入 [#2009](https://github.com/molis-ai/molis-work/pull/2009)，按本批工程交付范围，真实 Home 验收另列） |
+|  | [各包调用成本补齐](reference/batches/06.md#batch-06-item-4)（已合入 [#2009](https://github.com/molis-ai/molis-work/pull/2009)，按本批工程交付范围，真实 Home 验收另列） |
+| [07](reference/batches/07.md) | [工作台导航、布局与 Home 插件接入](reference/batches/07.md#batch-07-item-1)（已合入 [#1853](https://github.com/molis-ai/molis-work/pull/1853)、[#1981](https://github.com/molis-ai/molis-work/pull/1981)） |
+|  | [页面读取与轮询整治](reference/batches/07.md#batch-07-item-2)（已合入 [#1981](https://github.com/molis-ai/molis-work/pull/1981)、[#2009](https://github.com/molis-ai/molis-work/pull/2009)） |
+|  | [Feed 投影归回插件](reference/batches/07.md#batch-07-item-3)（已合入 [#1725](https://github.com/molis-ai/molis-work/pull/1725)） |
 | [08](reference/batches/08.md) | [技能包基础能力](reference/batches/08.md#batch-08-item-1) |
-| [09](reference/batches/09.md) | [能力包](reference/batches/09.md#batch-09-item-2)；[助理与 Coding 接点](reference/batches/09.md#batch-09-item-1) |
+| [09](reference/batches/09.md) | [能力包](reference/batches/09.md#batch-09-item-2)（已合入 [#2015](https://github.com/molis-ai/molis-work/pull/2015)、[#2019](https://github.com/molis-ai/molis-work/pull/2019)、[#2030](https://github.com/molis-ai/molis-work/pull/2030)） |
+|  | [助理与 Coding 接点](reference/batches/09.md#batch-09-item-1)（已合入 [#2015](https://github.com/molis-ai/molis-work/pull/2015)、[#2019](https://github.com/molis-ai/molis-work/pull/2019)、[#2030](https://github.com/molis-ai/molis-work/pull/2030)） |
 | [10](reference/batches/10.md) | [统一输入公共组件](reference/batches/10.md#batch-10-item-1) |
-| [11](reference/batches/11.md) | [三入口接入统一输入](reference/batches/11.md#batch-11-item-1) |
-| [12](reference/batches/12.md) | [Coding 执行、委派与可见状态](reference/batches/12.md#batch-12-item-1) |
-|  | [材料进入项目与 Coding 接续](reference/batches/12.md#batch-12-item-2) |
-| [13](reference/batches/13.md) | [服务与模型基础连接](reference/batches/13.md#batch-13-item-1) |
+| [11](reference/batches/11.md) | [三入口接入统一输入](reference/batches/11.md#batch-11-item-1)（已合入 [#1991](https://github.com/molis-ai/molis-work/pull/1991)、[#2016](https://github.com/molis-ai/molis-work/pull/2016)） |
+| [12](reference/batches/12.md) | [Coding 执行、委派与可见状态](reference/batches/12.md#batch-12-item-1)（已合入 [#2061](https://github.com/molis-ai/molis-work/pull/2061)，历史 Full 汇总未过，合入依据见本批记录） |
+|  | [材料进入项目与 Coding 接续](reference/batches/12.md#batch-12-item-2)（已合入 [#2061](https://github.com/molis-ai/molis-work/pull/2061)，历史 Full 汇总未过，合入依据见本批记录） |
+|  | [草稿与返回能力](reference/batches/12.md#batch-12-item-3)（已合入 [#1952](https://github.com/molis-ai/molis-work/pull/1952)，随 13 批连接卡交付） |
+| [13](reference/batches/13.md) | [服务与模型基础连接](reference/batches/13.md#batch-13-item-1)（已合入 [#1832](https://github.com/molis-ai/molis-work/pull/1832)、[#1865](https://github.com/molis-ai/molis-work/pull/1865)、[#1870](https://github.com/molis-ai/molis-work/pull/1870)、[#1881](https://github.com/molis-ai/molis-work/pull/1881)、[#1886](https://github.com/molis-ai/molis-work/pull/1886)、[#1885](https://github.com/molis-ai/molis-work/pull/1885)、[#1903](https://github.com/molis-ai/molis-work/pull/1903)、[#1952](https://github.com/molis-ai/molis-work/pull/1952)） |
 | [14](reference/batches/14.md) | [字体皮肤语言 A 段](reference/batches/14.md#batch-14-item-1) |
-| [15](reference/batches/15.md) | [确定组合平台服务](reference/batches/15.md#batch-15-item-1) |
-|  | [公共来源、呈现组件与首批入口](reference/batches/15.md#batch-15-item-2) |
-|  | [基础首页与 Feed 归属](reference/batches/15.md#batch-15-item-3) |
-| [16](reference/batches/16.md) | [真实基线与插件切片验收 B 段](reference/batches/16.md#batch-16-item-1) |
-|  | [现有入口整体切换 C 段](reference/batches/16.md#batch-16-item-2) |
+| [15](reference/batches/15.md) | [确定组合平台服务](reference/batches/15.md#batch-15-item-1)（已合入 [#2017](https://github.com/molis-ai/molis-work/pull/2017)） |
+|  | [公共来源、呈现组件与首批入口](reference/batches/15.md#batch-15-item-2)（已合入 [#2017](https://github.com/molis-ai/molis-work/pull/2017)） |
+|  | [基础首页与 Feed 归属](reference/batches/15.md#batch-15-item-3)（已合入 [#2017](https://github.com/molis-ai/molis-work/pull/2017)） |
+| [16](reference/batches/16.md) | [真实基线与插件切片验收 B 段](reference/batches/16.md#batch-16-item-1)（已合入 [#2031](https://github.com/molis-ai/molis-work/pull/2031)） |
+|  | [现有入口整体切换 C 段](reference/batches/16.md#batch-16-item-2)（已合入 [#2031](https://github.com/molis-ai/molis-work/pull/2031)） |
 | [17](reference/batches/17.md) | [风险插件基础完整路径](reference/batches/17.md#batch-17-item-1) |
 | [18](reference/batches/18.md) | [Schedule 查询前置](reference/batches/18.md#batch-18-item-1) |
 | [19](reference/batches/19.md) | [Work Brief 首页与简报核心](reference/batches/19.md#batch-19-item-1) |
-| [20](reference/batches/20.md) | [场景与生成页面公共合同](reference/batches/20.md#batch-20-item-1) |
-|  | [场景包声明](reference/batches/20.md#batch-20-item-2) |
+| [20](reference/batches/20.md) | [场景与生成页面公共合同](reference/batches/20.md#batch-20-item-1)（已合入 [#2000](https://github.com/molis-ai/molis-work/pull/2000)） |
+|  | [场景包声明](reference/batches/20.md#batch-20-item-2)（已合入 [#2000](https://github.com/molis-ai/molis-work/pull/2000)） |
 | [21](reference/batches/21.md) | [观测采集设计与评测案例](reference/batches/21.md#batch-21-item-1) |
 | [22](reference/batches/22.md) | [Sessions 来源与历史合同](reference/batches/22.md#batch-22-item-1) |
 | [23](reference/batches/23.md) | [同步与团队共同设计 → SRV-1](reference/batches/23.md#batch-23-item-1) |
 | [24](reference/batches/24.md) | [Prologue 采用与任务能力核准](reference/batches/24.md#batch-24-item-1) |
 |  | [Memory P0 非上游余项](reference/batches/24.md#batch-24-item-2)（2026-11-11 移出本批：独立的 Memory V0 收口批，以 #2020 为基线；P1 在 [31](reference/batches/31.md#batch-31-item-2)，见 [Memory 去向](reference/requirements.md#memory-paused)） |
 |  | [逐项交付与证据关联合同](reference/batches/24.md#batch-24-item-3) |
-| [25](reference/batches/25.md) | [常驻、休眠与单 Home 执行恢复](reference/batches/25.md#batch-25-item-1) |
-|  | [按主人隔离升级失败 U3](reference/batches/25.md#batch-25-item-2) |
-|  | [回到上一版（U6 的回退，从 26-6 提前）](reference/batches/25.md#batch-25-item-3) |
-| [26](reference/batches/26.md) | [插件升级 U4](reference/batches/26.md#batch-26-item-5) |
-|  | [状态与状态机合同与词表](reference/batches/26.md#batch-26-item-7) |
-|  | [状态词汇门禁与文档](reference/batches/26.md#batch-26-item-8)（原 27-6）；[47](reference/batches/47.md)消费 26-5、26-7、26-8 |
-|  | [发行配置收拢](reference/batches/26.md#batch-26-item-9) |
+| [25](reference/batches/25.md) | [常驻、休眠与单 Home 执行恢复](reference/batches/25.md#batch-25-item-1)（已合入 [#2034](https://github.com/molis-ai/molis-work/pull/2034)，本人设备验收另列） |
+|  | [按主人隔离升级失败 U3](reference/batches/25.md#batch-25-item-2)（已合入 [#2034](https://github.com/molis-ai/molis-work/pull/2034)，本人设备验收另列） |
+|  | [回到上一版（U6 的回退，从 26-6 提前）](reference/batches/25.md#batch-25-item-3)（已合入 [#2034](https://github.com/molis-ai/molis-work/pull/2034)，本人设备验收另列） |
+| [26](reference/batches/26.md) | [插件升级 U4](reference/batches/26.md#batch-26-item-5)（已合入 [#2079](https://github.com/molis-ai/molis-work/pull/2079)） |
+|  | [状态与状态机合同与词表](reference/batches/26.md#batch-26-item-7)（已合入 [#2079](https://github.com/molis-ai/molis-work/pull/2079)） |
+|  | [状态词汇门禁与文档](reference/batches/26.md#batch-26-item-8)（已合入 [#2079](https://github.com/molis-ai/molis-work/pull/2079)）（原 27-6）；[47](reference/batches/47.md)消费 26-5、26-7、26-8 |
+|  | [发行配置收拢](reference/batches/26.md#batch-26-item-9)（已合入 [#2079](https://github.com/molis-ai/molis-work/pull/2079)） |
 |  | 签名公证、正式 OAuth、原生组件预置、日志诊断、U5、U6 移到[发行批](#release-batch)（2026-11-14） |
-| [27](reference/batches/27.md) | [基础交互体验债](reference/batches/27.md#batch-27-item-1) |
-|  | [代码／Diff 及性能余项](reference/batches/27.md#batch-27-item-2) |
-|  | [首批文案与帮助](reference/batches/27.md#batch-27-item-3) |
-|  | [Runtime、Goals 与沙箱余项](reference/batches/27.md#batch-27-item-4) |
-|  | [宿主出口、文档门禁与各包清理](reference/batches/27.md#batch-27-item-5) |
+| [27](reference/batches/27.md) | [基础交互体验债](reference/batches/27.md#batch-27-item-1)（已合入 [#2010](https://github.com/molis-ai/molis-work/pull/2010)，历史 Full、合同复查和本人验收见本批记录） |
+|  | [代码／Diff 及性能余项](reference/batches/27.md#batch-27-item-2)（已合入 [#2010](https://github.com/molis-ai/molis-work/pull/2010)，历史 Full、合同复查和本人验收见本批记录） |
+|  | [首批文案与帮助](reference/batches/27.md#batch-27-item-3)（已合入 [#2010](https://github.com/molis-ai/molis-work/pull/2010)，历史 Full、合同复查和本人验收见本批记录） |
+|  | [Runtime、Goals 与沙箱余项](reference/batches/27.md#batch-27-item-4)（已合入 [#2010](https://github.com/molis-ai/molis-work/pull/2010)，历史 Full、合同复查和本人验收见本批记录） |
+|  | [宿主出口、文档门禁与各包清理](reference/batches/27.md#batch-27-item-5)（已合入 [#2010](https://github.com/molis-ai/molis-work/pull/2010)，历史 Full、合同复查和本人验收见本批记录） |
 | [28](reference/batches/28.md) | [采集事实接入](reference/batches/28.md#batch-28-item-1) |
 | [29](reference/batches/29.md) | [历史查询与记录管理](reference/batches/29.md#batch-29-item-1) |
 | [30](reference/batches/30.md) | [最小真实评测路径](reference/batches/30.md#batch-30-item-1) |

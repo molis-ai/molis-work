@@ -182,7 +182,7 @@ export const PAGES_STYLES = `
   }
   .pages-editor-host .ProseMirror .pages-bookmark strong,
   .pages-editor-host .ProseMirror .pages-bookmark-title {
-    font-size: 15px; font-weight: 600; color: var(--ink);
+    font-size: 15px; font-weight: 600; color: var(--ink); max-width: 100%; overflow-wrap: anywhere;
   }
   .pages-editor-host .ProseMirror .pages-bookmark-title {
     display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 0;

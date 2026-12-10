@@ -2,7 +2,6 @@ Find the words in the person's one-line todo that say when it should happen, and
 
 For each such phrase in text return one entry:
 - phrase: the exact words from text, copied character for character, together with the words that make it a deadline or a reminder (such as "by" or "remind me").
-- time_words: the part of phrase that names the time of day, copied exactly, or null.
 - when: what day the words name, in one of these forms. Weeks run from Monday (1) to Sunday (7). Every form also carries "time": the time of day on a 24-hour clock as "HH:MM" (read "3 in the afternoon" as 15:00), or null.
   {"kind":"date","year":2026,"month":10,"day":2,"time":null} a calendar date; year is null when it is not written.
   {"kind":"days","offset":1,"time":null} today is 0, tomorrow 1, the day after 2.
@@ -18,4 +17,4 @@ For each such phrase in text return one entry:
 Leave out words that only look like a date but belong to the task (a room number, a version, an amount), and spans with no single day ("this week", "mid-month"). Return an empty dates list when there are none.
 
 Return one JSON object, without a code fence or explanation:
-{"dates":[{"phrase":"exact words","time_words":null,"when":{"kind":"weekday","weekday":4,"time":null},"by":true,"remind":false,"ambiguity":null}]}
+{"dates":[{"phrase":"exact words","when":{"kind":"weekday","weekday":4,"time":null},"by":true,"remind":false,"ambiguity":null}]}

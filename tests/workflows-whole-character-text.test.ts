@@ -6,10 +6,13 @@ import { join } from "node:path";
 import { createWorkflowsActionHandlers, ownWorkflowsStores, parseChain, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
-// Every limit here counts characters, as the action schemas do. 😀 (U+1F600) is two UTF-16 units and one character; 尾 is one of each.
-// over("a", 120) is 130 characters whose 120th is 😀: cut at 120 units it keeps 119 "a" and one half of the emoji; kept("a", 120) is what a cut at 120 characters leaves.
+// The texts of a hand-over are the person's own and kept whole (decision 91); an action field's label comes from the action and is cut to 120
+// characters. 😀 (U+1F600) is two UTF-16 units and one character; 尾 is one of each.
+// over("a", 120) is 130 characters whose 120th is 😀; kept("a", 120) is what a cut at 120 characters leaves.
 const over = (letter: string, limit: number) => letter.repeat(limit - 1) + "😀" + "尾".repeat(10);
 const kept = (letter: string, limit: number) => letter.repeat(limit - 1) + "😀";
+// Far over the old limits (400 / 8000 / 4000), with emoji and more than one line.
+const long = (letter: string) => letter.repeat(30_000) + "😀".repeat(40) + "\n  第二行\n" + "尾".repeat(20);
 
 const PROJECT = "project-whole-character-text";
 const STATIONS = [{ plugin: "feed" }, { plugin: "pages" }];
@@ -42,24 +45,24 @@ async function setup(properties: Record<string, unknown> = {}) {
   return { call, close: async () => { store.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-test("RAC-1964 the texts of a hand-over in a saved flow are kept as written: the title template, the body template and the instructions", async () => {
+test("RAC-1964 the texts of a hand-over in a saved flow are kept whole: the title template, the body template and the instructions", async () => {
   const { call, close } = await setup();
   try {
-    const link = { kind: "function", title_template: over("t", 400), body_template: over("b", 8000), instructions: over("i", 4000) };
+    const link = { kind: "function", title_template: long("t"), body_template: long("b"), instructions: long("i") };
     const { workflow } = await call<{ workflow: Flow }>(w.create, { title: "模板", chain: { stations: STATIONS, links: [link] } });
     const saved = workflow.links[0]!;
-    assert.deepEqual([saved.title_template, saved.body_template, saved.instructions], [link.title_template, link.body_template, link.instructions]);
+    assert.ok(saved.title_template === long("t") && saved.body_template === long("b") && saved.instructions === long("i"));
 
     // That is what is stored, not only what the call answered.
     const read = (await call<{ workflow: Flow }>(w.get, { id: workflow.workflow_id })).workflow.links[0]!;
-    assert.deepEqual([read.title_template, read.body_template, read.instructions], [link.title_template, link.body_template, link.instructions]);
+    assert.ok(read.title_template === long("t") && read.body_template === long("b") && read.instructions === long("i"));
   } finally { await close(); }
 });
 
-test("RAC-1965 a template is kept as it was, blanks included, and what is not a string is an empty text", () => {
+test("RAC-1965 a template is kept exactly as written, blanks included; what is not a string is an empty text", () => {
   const parse = (link: Record<string, unknown>) => parseChain({ stations: STATIONS, links: [link] }).links[0]!;
   const texts = (link: Texts) => [link.title_template, link.body_template, link.instructions];
-  const full = ["😀".repeat(401), "😀".repeat(8001), "😀".repeat(4001)];
+  const full = ["😀".repeat(401), "😀".repeat(8001), " 把这条 整理一下 \n"];
   assert.deepEqual(texts(parse({ kind: "function", title_template: full[0], body_template: full[1], instructions: full[2] })), full);
   assert.deepEqual(texts(parse({ kind: "ai", title_template: 5, body_template: null, instructions: " 把这条 整理一下 " })), ["", "", " 把这条 整理一下 "]);
 });

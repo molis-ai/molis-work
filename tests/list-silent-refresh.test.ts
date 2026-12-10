@@ -11,8 +11,8 @@ import {
 } from "@molis-ai/molis-work-plugin-schedule";
 import { CLIENT_EVENTS_PRIMARY_SCRIPT } from "../apps/workbench/dist/scripts/client/events-primary.js";
 import { CLIENT_EVENTS_SECONDARY_SCRIPT } from "../apps/workbench/dist/scripts/client/events-secondary.js";
-import { registration as feedRegistration } from "@molis-ai/molis-work-plugin-feed/registration";
-import { registration as inboxRegistration } from "@molis-ai/molis-work-plugin-inbox/registration";
+import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
+import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
 
 // Forms' page is TypeScript bundled and minified into its client pack (W4-04): what its code does is read in the sources.
@@ -123,7 +123,7 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   assert.doesNotMatch(CLIENT_EVENTS_PRIMARY_SCRIPT, /location\.reload\(/);
   assert.doesNotMatch(CLIENT_EVENTS_SECONDARY_SCRIPT, /location\.reload\(/);
   // A failed stage refresh keeps the page and says so; it never falls back to a full reload.
-  for (const factory of [feedRegistration.workbench!.clientFactory!, inboxRegistration.workbench!.clientFactory!]) {
+  for (const factory of [feedWorkbench.clientFactory!, inboxWorkbench.clientFactory!]) {
     assert.doesNotMatch(factory, /location\.reload\(/);
     assert.match(factory, /readDocument/);
     // The toast is the shared request helper's error (with its 诊断编号 when the call left a row, W3-10), marked as a failure
@@ -143,7 +143,7 @@ test("Inbox fragment and Schedule isolated view refresh retain their presentatio
   assert.ok((inboxManifest.routes ?? []).every((route) => route.path.startsWith("/")));
   assert.match(inboxSource(), /await host\.view\.readDocument\(\{ signal \}\)/);
   assert.doesNotMatch(inboxSource(), /\/api\/stage\/inbox/);
-  assert.equal(inboxRegistration.workbench!.clientMounts, "surfaces");
+  assert.equal(inboxWorkbench.clientMounts, "surfaces");
   assert.ok(!SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.workbench"));
   assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.delete"));
 

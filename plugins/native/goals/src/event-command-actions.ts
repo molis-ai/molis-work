@@ -1,3 +1,4 @@
+import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { goalPluginActions } from "./contract/goal-actions.js";
 
@@ -6,7 +7,7 @@ import type { ActionHandlerBinding, ActionSchema } from "@molis-ai/molis-work-co
 import { goalEventClosureKinds, goalEventConcernActions, goalEventDecisionPurposes, type GoalAcceptanceReading, type ConfigureGoalEventsApplicationInput, type ConfigureGoalEventsResult, type ReportGoalEventsInput, type ReportGoalEventsResult, type RecordGoalProgressSummaryInput, type ApplyGoalConcernInput, type GoalEventConcernResult, type RequestGoalDecisionInput, type GoalEventDecisionRequestResult, type CiteGoalDecisionInput, type GoalEventDecisionResult, type SetGoalEventAgreementInput, type GoalEventAgreementResult, type SubmitGoalEventClosureInput, type GoalEventClosureResult, type ResumeGoalEventWorkInput, type GoalEventResumeResult } from "./contract/goals.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
 import { goalAction as action, goalActor } from "./action-contract.js";
-import { text, identifier, count, boolean, object, array, enumeration, nullable, goalConfigSchema, goalStateSchema, goalReportEventSchema, eventType, binding, scope, progress, concern, option, change, decisionRequest, decision, reason, closure, agreement, citedSubjects } from "./contract/goal-actions.js";
+import { text, identifier, count, boolean, object, enumeration, goalConfigSchema, goalStateSchema, goalReportEventSchema, eventType, binding, scope, progress, concern, option, change, decisionRequest, decision, reason, closure, agreement, citedSubjects } from "./contract/goal-actions.js";
 
 type BusinessInput<Input> = Omit<Input, "project_id" | "actor_id" | "actor_kind">;
 const version = { type: "integer", minimum: 1 };

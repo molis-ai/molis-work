@@ -409,6 +409,18 @@ export class ProjectLine<Runtime> {
     finally { if (this.sleeping.get(storageKey) === sleepingEntry) this.sleeping.delete(storageKey); }
   }
 
+  /**
+   * Settled once no call is under way in the project or waiting for it: what `sleepIfIdle` asks first. A call that starts later is not
+   * waited for, and nothing is opened or held.
+   */
+  async unused(storageKey: string): Promise<void> {
+    for (let entry = this.entries.get(storageKey); entry && (entry.activeUses > 0 || entry.queuedUses > 0); entry = this.entries.get(storageKey)) {
+      const current = entry;
+      if (current.activeUses > 0) await new Promise<void>(resolve => { current.idleWaiters.push(resolve); });
+      else await current.operationTail;
+    }
+  }
+
   /** Closes every project that is open now. */
   closeAll(): Promise<boolean[]> {
     return Promise.all([...this.entries.keys()].map(key => this.closeProject(key)));

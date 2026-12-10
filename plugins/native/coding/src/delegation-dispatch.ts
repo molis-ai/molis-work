@@ -16,7 +16,6 @@ export async function dispatchCodingDelegation(context: PluginStartContext, exec
   const projectId = context.project_id!, actions = codingActions(context, beforeWrite);
   await beforeWrite(); beforeWrite.assert_current();
   const at = new Date().toISOString();
-  // The work happens in the Runtime of the session that asks (PG-054): the letter goes between two sessions of that one Runtime.
   let target = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(), title: "委派：" + title, runtime_id: record.runtime_id, at });
   let sent: AgentSessionMessage | undefined, dispatchStarted = false;
   try {
@@ -36,9 +35,7 @@ export async function dispatchCodingDelegation(context: PluginStartContext, exec
     await beforeWrite(); beforeWrite.assert_current();
     return { delegation: view(delivered, [], execution), session: execution.sessions.get(projectId, target.session_id) };
   } catch (error) {
-    // A Runtime that carries no letters between sessions says so before it sends anything: no letter exists, so this is a plain refusal.
-    const refused = !sent && (error as { code?: unknown }).code === "agent.capability_unavailable";
-    if (!dispatchStarted || refused) { await beforeWrite(); beforeWrite.assert_current(); await execution.sessions.archive(beforeWrite, projectId, target.session_id, new Date().toISOString()); throw error; }
+    if (!dispatchStarted) { await beforeWrite(); beforeWrite.assert_current(); await execution.sessions.archive(beforeWrite, projectId, target.session_id, new Date().toISOString()); throw error; }
     // Dispatch may already have flushed. Observe that same target and letter; never make another to compensate.
     await beforeWrite(); beforeWrite.assert_current();
     const observed = await actions.invoke(agent.readMessages, [record.runtime_id, mine]).catch(() => [] as AgentSessionMessage[]);

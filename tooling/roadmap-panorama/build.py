@@ -10,6 +10,8 @@ roadmap=Path(sys.argv[4])
 revision=sys.argv[5]
 with open(sys.argv[6]) as source:
     open_prs=[json.loads(line) for line in source if line.strip()]
+with open(sys.argv[7]) as source:
+    merged_prs={json.loads(line)['number'] for line in source if line.strip()}
 bid=lambda x:re.match(r'((?:SRV|REL)-\d+|\d+[A-Z]?)',x).group(1)
 B=sorted({bid(u) for u in N},key=lambda x:(2 if x.startswith('SRV') else 1 if x.startswith('REL') else 0,int(re.sub(r'\D','',x)),re.sub(r'[\d-]','',x)))
 par=collections.defaultdict(set);soft=collections.defaultdict(dict);prereq=collections.defaultdict(set);ext=collections.defaultdict(list);decs=collections.defaultdict(dict);stage={}
@@ -65,10 +67,10 @@ for b in out:
 from tracks import apply_tracks
 from topics import stage_topics
 apply_tracks(roadmap,out)
-foot=f'路线书 {revision[:9]} · 进展依据为批次记录和开放 PR。'
+foot=f'路线书 {revision[:9]} · 进展依据为交付状态表、合入 main 的 PR 和开放 PR。'
 data=dict(final=FINAL,batches=out,edges=edges,state={},order={b:i for i,b in enumerate(B)},
           topics=stage_topics(out,N.values(),d['lanes']),foot=foot,revision=revision,
-          progress=progress_for(roadmap,out,open_prs))
+          progress=progress_for(roadmap,out,open_prs,merged_prs))
 encoded=json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
 html=open(TPL).read().replace('/*DATA*/null',encoded)
 document='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'

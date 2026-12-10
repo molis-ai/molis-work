@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { localWebActionContext } from "./local-web-actions.js";
-import { withHomePluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
+import { homePluginPermissionSettingsDoor } from "./settings-entry-doors.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions } from "./plugin-install-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
@@ -29,7 +29,7 @@ export async function handlePluginPermissionSettingsHttp({ request, response, ur
     const input = await readLocalWebBody(request);
     const caller = await localWebActionContext(localHost, undefined, PLUGIN_INSTALL_PERMISSIONS, controller.signal);
     const target = { capability_id: definition.capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID };
-    const result = await withHomePluginPermissionSettingsEntry(caller, entry => localHost.homeActionClient().invoke(entry, target, input));
+    const result = await homePluginPermissionSettingsDoor.enter(caller, null, entry => localHost.homeActionClient().invoke(entry, target, input));
     sendLocalWebJson(response, 200, result);
   } catch (error) {
     const failure = actionErrorResponse(error); sendLocalWebJson(response, failure.status, failure.body);

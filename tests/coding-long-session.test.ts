@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingHistoryDigest, historySummaryMaterial, summaryDigest, nextHistoryMode, digestTask, originalTask, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER,
+import { codingHistoryDigest, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER, type CodingRunView,
   codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -23,7 +23,7 @@ test("长会话的摘要：逐轮写明要求、结论和改动文件，说清�
   assert.match(digest, /第 1 轮（已完成）\n- 要求：第 1 个问题\n- 结论：第 1 个结论\n- 改动文件：src\/f1\.ts/);
   assert.match(digest, /第 2 轮（出错结束）[\s\S]*- 结束原因：模型请求超时/);
   assert.ok(!digest.includes("line 12"), "tool output never travels in the digest");
-  assert.equal(digestTask(digest), "接着把 f2 改完", "the round's own request is recoverable exactly");
+  assert.ok(digest.endsWith("接着把 f2 改完"), "the round's own request comes last");
 });
 
 test("摘要有上限：最旧的轮次先缩成一行，再整体从略并写明轮数，最近三轮始终详细", () => {
@@ -72,14 +72,28 @@ test("RCPT-101/102 补充太多放不下时，最早的让位并写明条数和�
 });
 
 test("摘要轮次和继续轮次互相嵌套时，原任务仍是用户说的那句", () => {
-  const digestRound = run(3, { task: codingHistoryDigest([run(1), run(2)], "修好 f3") });
-  assert.equal(originalTask(digestRound), "修好 f3");
+  // What the digest round was asked is its record's, kept when it started; the text is never searched for the heading.
+  const digestRound: CodingRunView = { ...run(3, { task: codingHistoryDigest([run(1), run(2)], "修好 f3") }),
+    round: { request: "修好 f3", origin_task: "修好 f3", digest: { account: "前两轮的记录", by: "records", rounds: 2 } } };
+  assert.equal(roundTask(digestRound), "修好 f3");
   const inDigest = codingHistoryDigest([run(1), digestRound], "再看看");
   assert.equal((inDigest.match(new RegExp(HISTORY_DIGEST_MARKER, "g")) ?? []).length, 1, "a digest never nests another digest");
   assert.match(inDigest, /第 2 轮（已完成）\n- 要求：修好 f3/);
-  const continued = codingContinuation({ number: 3, run: { ...digestRound, phase: "stopped", frozen: { ...digestRound.frozen, role_id: "builder" } } as AgentRunView, reviews: [], commands: [] });
+  const continued = codingContinuation({ number: 3, run: { ...digestRound, phase: "stopped", frozen: { ...digestRound.frozen, role_id: "builder" } } as CodingRunView, reviews: [], commands: [] });
   assert.ok(continued.task.startsWith(CONTINUATION_MARKER));
   assert.match(continued.task, /原任务：\n修好 f3\n/, "continuing a digest round continues the person's request, not the digest");
+});
+
+test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时的记录；没有记录的轮次按原文显示，不去拆标题", () => {
+  const values = new Map<string, string>(), storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); }, delete: (key: string) => values.delete(key) };
+  const composed = run(4, { task: codingHistoryDigest([run(1)], "修好 f4") });
+  saveRound(storage, composed.ref, { request: "修好 f4", origin_task: "修好登录", continues: { line: "第 3 轮没有完成" }, mentions: { files: 1, folders: 0 } });
+  const read = withRound({ services: { storage } } as never, composed);
+  assert.equal(roundRequest(read), "修好 f4");
+  assert.equal(roundTask(read), "修好登录");
+  const unrecorded = withRound({ services: { storage } } as never, run(5, { task: codingHistoryDigest([run(1)], "再看看") }));
+  assert.equal(unrecorded.round, undefined);
+  assert.ok(roundRequest(unrecorded).startsWith(HISTORY_DIGEST_MARKER), "without a record the text is shown as the model read it, never searched for its parts");
 });
 
 test("何时整理：上一轮结束时上下文过六成，或本人要求；窗口未知时不猜", () => {

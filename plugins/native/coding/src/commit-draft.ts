@@ -1,6 +1,5 @@
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { originalTask } from "./continuation.js";
+import { roundTask, type CodingRunView } from "./rounds.js";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 
 /** A file change as unified-diff text, from the original review's before and after text, with three lines of context around each change. */
@@ -20,13 +19,13 @@ export const COMMIT_DRAFT_ROUNDS = 6;
 const LIMIT = 58_000, PER_FILE = 4_000;
 
 /** The plan, the person's requests, conclusions, and applied diffs. The oldest rounds are dropped first. */
-export function commitDraftMaterial(input: { planTitle?: string; rounds: ReadonlyArray<{ number: number; run: AgentRunView; change: CodingChangeSet }> }): string {
+export function commitDraftMaterial(input: { planTitle?: string; rounds: ReadonlyArray<{ number: number; run: CodingRunView; change: CodingChangeSet }> }): string {
   const clip = (text: string, max: number) => text.length > max ? text.slice(0, max) + "\n… (rest omitted)" : text;
-  const round = ({ number, run, change }: { number: number; run: AgentRunView; change: CodingChangeSet }) => {
+  const round = ({ number, run, change }: { number: number; run: CodingRunView; change: CodingChangeSet }) => {
     const answer = run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text.trim() ?? "";
     const files = change.files.filter(file => file.review.execution === "applied").map(file =>
       `#### ${file.path} (${file.kind}, +${file.added_lines} −${file.removed_lines})\n${clip(fileDiff(file.review), PER_FILE)}`);
-    return [`### Round ${number}`, `Request: ${clip(originalTask(run).trim(), 600)}`, `Conclusion: ${clip(answer, 500)}`, "Changes:", ...files].join("\n");
+    return [`### Round ${number}`, `Request: ${clip(roundTask(run).trim(), 600)}`, `Conclusion: ${clip(answer, 500)}`, "Changes:", ...files].join("\n");
   };
   const head = input.planTitle ? [`Plan: ${input.planTitle}`] : [];
   let parts = input.rounds.map(round);

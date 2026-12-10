@@ -80,6 +80,16 @@ test('RAC-635 a built-in contribution is registered under the plugin its Manifes
   assert.equal(ui.find(entry => entry.contribution_id === 'io.molis.work.native.work.terminal.v1'), undefined);
 });
 
+test('BL-host-surface-stage-owner the shipped packs carry the platform framed surfaces; a catalog passed in is composed as given', () => {
+  const ids = (packs: readonly { project_plugin_id: string }[]) => new Set(packs.map(pack => pack.project_plugin_id));
+  const framed = HOST_FRAMED_SURFACES.filter(entry => entry.workbench).map(entry => entry.project_plugin_id);
+  assert.ok(framed.length, 'the platform ships a framed surface with a workbench pack');
+  const shipped = ids(pluginWorkbenchPacks());
+  for (const id of framed) assert.ok(shipped.has(id), `${id} is composed with the shipped packs`);
+  const pluginsOnly = ids(pluginWorkbenchPacks(BUILTIN_PLUGIN_CATALOG));
+  for (const id of framed) assert.equal(pluginsOnly.has(id), false, `${id} is not added to a catalog that does not list it`);
+});
+
 test('RAC-635 no plugin source writes a plugin_id into a contribution declaration, in whatever order or shape', () => {
   const found: string[] = [];
   const named = (property: ts.ObjectLiteralElementLike) => {

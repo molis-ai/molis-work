@@ -2,7 +2,7 @@ import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, instructed, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
-import { resolveTodoDate, todoDateExpression, wallClock, type TodoDateExpression } from "./date-reading.js";
+import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type TodoDateExpression } from "./date-reading.js";
 
 /** A material as the caller hands it: text already read from its owner, with where it came from. */
 export interface TodoOrganizeMaterial {
@@ -64,7 +64,6 @@ export function readDueWhen(phrase: string, when: TodoDateExpression, writtenAt:
   return { ...reading, ambiguous };
 }
 
-const STAMP = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?:[T\s]*(\d{1,2})[:：](\d{2}))?/gu;
 
 /**
  * When the words were written: the nearest time written before the phrase (a chat line's stamp, a mail header), else the
@@ -72,14 +71,12 @@ const STAMP = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?:[T\s]*(\d{1,2})[:�
  */
 export function phraseWrittenAt(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string): string | null {
   const at = material.text.indexOf(phrase);
-  const stamp = (match: RegExpMatchArray) => `${match[1]}-${match[2]!.padStart(2, "0")}-${match[3]!.padStart(2, "0")}T${(match[4] ?? "12").padStart(2, "0")}:${match[5] ?? "00"}`;
   if (at >= 0) {
-    const before = [...material.text.slice(0, at).matchAll(STAMP)].at(-1);
-    if (before) return stamp(before);
+    const before = writtenStamps(material.text.slice(0, at)).at(-1);
+    if (before) return before.at;
   }
   if (material.received_at) return material.received_at;
-  const top = [...material.text.slice(0, 400).matchAll(STAMP)][0];
-  return top ? stamp(top) : null;
+  return writtenStamps(material.text.slice(0, 400))[0]?.at ?? null;
 }
 
 /** One model call's share of a material: the whole material, or one piece of a long one. */

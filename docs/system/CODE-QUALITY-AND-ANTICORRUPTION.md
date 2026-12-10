@@ -75,6 +75,7 @@
 - **平台不持有插件的内部对象**：平台代码（`apps`、`packages`、`horizontal`、`modules`、`server`）读插件的事实只走该插件的公开动作；不持有、不经注册返回值转手拿到插件自己组装的对象（协调器、查询服务、表读取器等，例如 Goals 的 `coordinator`、`goalsQuery`），import 方向另由包边界守住。
 - **工作台是唯一外壳**：新增产出整页 HTML（`<!doctype html>` 文档、工作台文档渲染入口）的源文件，必须是宿主工作台入口，或先在 [`specs/shell-page-exceptions/spec.md`](../../specs/shell-page-exceptions/spec.md) 登记例外并写明理由；插件只提供内容，不出整页、不开新标签页。
 - **界面文字不拼中文标点**：不把中文标点（`：，、（）「」；！？`）拼到译文或其参数上（`t.text(k) + "："`、`` `${t.text(k)}：${v}` ``、`"（" + word + "）"`），不用 `.replace("{x}", …)` 手填译文参数，不用 `.join("、")`/`.join("；")` 拼界面列表；整句写成一个带命名参数的键，分隔用 `common.punctuation.*` 与 `common.list.separator`（见 [`skills/molis-plugin-dev/text-and-appearance.md`](../../skills/molis-plugin-dev/text-and-appearance.md)）。给模型读的提示词与材料、导出文档正文不是界面文字，不受此条约束。
+- <a id="test-three-donts"></a>**测试三不写**：① 不写锁死任意数值、字面文案或私有 DOM 的脆测；② 不写只为非安全的机械限流或伪拦截服务的测试；③ 不写拿源码 / 文档正则或机械计数自证的测试与门禁。合理改动碰红了这类脆测，当场删改并在 PR 里逐条列理由；`C-01..C-12` 的拒绝断言与公开合同断言一律不得削弱。逐条核对口径见[批次执行手册第六节](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md)第 ⑦ 类。
 
 ## 6. 词表类逻辑：只守安全底线与必要兜底（决定 90）
 
@@ -112,7 +113,7 @@ const FORBIDDEN_NAME = /password|密码|keychain|钥匙串|\bbank\b|银行|walle
 
 - 新增或保留的词表，在 PR「开工前检查 › 防腐与代码质量」逐处列出属于哪种用途；没有写「无」。违反本节归入单轮聚焦评审第 ④ 类硬阻断（不干涉原则，[批次执行手册第六节](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md)）。
 - 测行为，不测词表：断言结构化字段驱动结果，并加一条「写得像但不是」的反例（如持有步骤的模型写「用户跳过：」不算跳过）。不写锁死词表条目或文案的脆测（三不写）。
-- 不加扫描源码正则的机械门禁（三不写第 ③ 条）：靠本节、Skill、PR 清单与评审把关。
+- 不加扫描源码正则的机械门禁（[三不写](#test-three-donts)第 ③ 条）：靠本节、Skill、PR 清单与评审把关。
 - 改到存量代码时按童子军法则顺手处理同一文件里的业务词表；处理不了的在 PR「没做 / 待定」里写明位置。
 
 ## 7. 不改、不截用户输入（决定 91）

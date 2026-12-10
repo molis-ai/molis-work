@@ -78,7 +78,7 @@ test("W2-18-WF-STOP-01: stop reaches Form's final effect after its model wait an
   const reread = (await f.actions.invoke(w.instance, { id: instance.instance_id })).instance;
   assert.equal(reread.status, "stopped"); assert.equal(reread.current, 0);
   assert.ok(reread.steps[0]!.pending?.attempted_at);
-  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true }));
+  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true }), { code: "workflows.invalid" });
   const reopened = openWorkflowsStore(f.home, f.reference.project_id);
   try { assert.equal(reopened.instance(instance.instance_id).status, "stopped"); } finally { reopened.close(); }
 });
@@ -110,7 +110,7 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
   const { workflow } = await f.actions.invoke(w.create, { title: "External delivery", chain: { stations: [{ plugin: "pages" },
     { plugin: "action", action: { ref: step.ref, title: step.title, mapping: { body: { from: "body" } } } }], links: [f.pass] } });
   const { instance } = await f.actions.invoke(w.start, { id: workflow.workflow_id, item_id: f.pageId });
-  const pending = f.actions.invoke(w.continue, { id: instance.instance_id }); const rejected = assert.rejects(pending);
+  const pending = f.actions.invoke(w.continue, { id: instance.instance_id }); const rejected = assert.rejects(pending, { code: "actions.cancelled" });
   await entered.promise; await f.actions.invoke(w.stop, { id: instance.instance_id }); finish.resolve(); await rejected;
   assert.deepEqual(JSON.parse(await readFile(receiptFile, "utf8")), { external_id: "accepted-1", calls: 1, body: "The original request" }, "stop cannot undo actual external acceptance");
   const reopened = openWorkflowsStore(f.home, f.reference.project_id);
@@ -119,5 +119,5 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
     assert.equal(retained.status, "stopped"); assert.ok(retained.steps[0]!.pending?.attempted_at);
     assert.match(retained.stopped!.reason, /结果尚未确认/);
   } finally { reopened.close(); }
-  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true })); assert.equal(calls, 1);
+  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true }), { code: "workflows.invalid" }); assert.equal(calls, 1);
 });

@@ -226,8 +226,8 @@ test("runtime payload keeps declared workspace assets and native files, not desk
     assert.equal(await readFile(join(desktop, "dist", "index.js"), "utf8"), "export const shipped = 'workspace-dist';\n");
     assert.equal(await readFile(join(desktop, "methods", "industry-developer-tools.md"), "utf8"), "# shipped method\n");
     assert.equal(await readFile(join(native, "build", "Release", "addon.node"), "utf8"), "native-binary");
-    await assert.rejects(stat(join(desktop, "src-tauri", "target", "cache.sentinel")));
-    await assert.rejects(stat(join(desktop, "resources", "molis-work-runtime", "old-payload.sentinel")));
+    await assert.rejects(stat(join(desktop, "src-tauri", "target", "cache.sentinel")), { code: "ENOENT" });
+    await assert.rejects(stat(join(desktop, "resources", "molis-work-runtime", "old-payload.sentinel")), { code: "ENOENT" });
     const output = await exec(process.execPath, [join(payload, "dist", "cli", "main.js")], { cwd: payload });
     assert.equal(output.stdout.trim(), "cli:embedded:workspace-dist:native");
   } finally {
@@ -244,7 +244,7 @@ test("failed payload preparation leaves an existing Desktop resource untouched",
     await assert.rejects(exec(process.execPath, [
       join(process.cwd(), "apps", "desktop", "tooling", "prepare-runtime-payload.mjs"),
       join(directory, "missing-source"), resources, process.execPath,
-    ]));
+    ]), { code: 1, message: /^Command failed: .*prepare-runtime-payload\.mjs/ });
     assert.equal(await readFile(join(resources, "existing"), "utf8"), "old working payload");
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

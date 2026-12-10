@@ -66,7 +66,7 @@ test("BL-360: missing and unreadable owners expose no choice and do not fabricat
     assert.equal((await queue.decisions("r")).reject.available, false);
     queue.registerDecisionHandler("r", async (_input, commit) => { calls++; return await commit(); }, async () => { throw new Error("storage unavailable"); });
     const state = await queue.decisions("r"); assert.equal(state.approve.available, false); assert.equal(state.reject.available, false);
-    await assert.rejects(queue.respond({ review_id: "r", version: "proposal-1", decision: "reject", actor_id: "person" }));
+    await assert.rejects(queue.respond({ review_id: "r", version: "proposal-1", decision: "reject", actor_id: "person" }), { code: "agent.capability_unavailable" });
     assert.equal(calls, 0); assert.equal(queue.receipt("r")?.status, "pending");
   } finally { queue.close(); }
 });
@@ -85,7 +85,7 @@ test("BL-360: the approval bridge requires the original SDK waiter even for reje
     assert.equal((await queue.decisions(review.review_id)).approve.available, true);
     active = false;
     assert.equal((await queue.decisions(review.review_id)).reject.available, false);
-    await assert.rejects(queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: "person" }));
+    await assert.rejects(queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: "person" }), { code: "agent.review_already_decided" });
     assert.equal(answers, 0); assert.equal(queue.receipt(review.review_id)?.status, "cancelled");
   } finally { queue.close(); }
 });

@@ -1,12 +1,18 @@
-// F-TEST-03: a refusal test must check what was refused. `assert.throws(fn, "message")` and `assert.rejects(p, "message")` pass a
-// string as Node's 2nd argument (`validateError`), which Node treats as a failure message ONLY when nothing is thrown and otherwise
-// accepts ANY error (even a TypeError or SyntaxError), so a C-01..C-12 refusal test written that way passes for the wrong reason.
-// An absolute refusal in scripts/check-health-gates.mjs over every tracked tests/** file (113-2 kept it out of the retired
-// scripts/gates/source-counts.mjs).
+// F-TEST-03: a refusal test must check what was refused. Two shapes let an `assert.throws` / `assert.rejects` pass for the wrong
+// reason, so a C-01..C-12 refusal test written that way proves nothing:
+//   - one argument, `assert.throws(fn)` / `assert.rejects(p)`: ANY error passes (a TypeError from a typo, a SyntaxError, a missing
+//     fixture), so the call states nothing about the refusal it claims to test;
+//   - a string (or undefined) second argument, `assert.throws(fn, "message")`: Node's 2nd argument is `validateError`, and a
+//     string there is a failure message used ONLY when nothing is thrown, so again any error passes.
+// The matcher must say what is expected: an object such as `{ code: "…" }` (preferred: codes are the public contract, message
+// text is not), a RegExp, an Error class, or a validation function. An absolute refusal in scripts/check-health-gates.mjs over
+// every tracked tests/** file (113-2 kept it out of the retired scripts/gates/source-counts.mjs).
 import ts from "typescript";
 
 const TEST_SOURCE_FILE = /^tests\/.+\.(?:ts|mts|mjs)$/;
 const ASSERT_RECEIVER = /^(?:assert|strict|nodeAssert)$/;
+const ASSERT_MODULE = /^(?:node:)?assert(?:\/strict)?$/;
+const REFUSAL_METHODS = new Set(["throws", "rejects"]);
 
 function unwrapTypeNodes(node) {
   while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
@@ -31,35 +37,60 @@ function isStringOrUndefinedMatcher(expression) {
   return false;
 }
 
-/**
- * F-TEST-03: `assert.throws(fn, "message")` and `assert.rejects(p, "message")` pass a string as Node's 2nd argument (`validateError`),
- * which Node treats as a failure message ONLY when no error is thrown and otherwise accepts ANY error (even a TypeError or SyntaxError).
- * Exported for unit and mutation tests.
- */
-export function findStringAssertMatchers(file, text) {
+/** Local names this file binds to `node:assert` (any import name, e.g. `import m_x_assert from "node:assert/strict"`) and to its bare `throws` / `rejects`. */
+function assertBindings(sf) {
+  const receivers = new Set();
+  const bareMethods = new Map();
+  for (const statement of sf.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || !ASSERT_MODULE.test(statement.moduleSpecifier.text)) continue;
+    const clause = statement.importClause;
+    if (!clause) continue;
+    if (clause.name) receivers.add(clause.name.text);
+    const bindings = clause.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) receivers.add(bindings.name.text);
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const element of bindings.elements) {
+        const imported = (element.propertyName ?? element.name).text;
+        if (imported === "strict" || imported === "default") receivers.add(element.name.text);
+        else if (REFUSAL_METHODS.has(imported)) bareMethods.set(element.name.text, imported);
+      }
+    }
+  }
+  return { receivers, bareMethods };
+}
+
+/** `throws` / `rejects` when `node` calls node:assert's refusal assertion, else null. */
+function refusalMethod(node, bindings) {
+  const callee = unwrapTypeNodes(node.expression);
+  if (ts.isIdentifier(callee)) return bindings.bareMethods.get(callee.text) ?? null;
+  let method = null;
+  let receiver = null;
+  if (ts.isPropertyAccessExpression(callee)) {
+    method = callee.name.text;
+    receiver = unwrapTypeNodes(callee.expression);
+  } else if (ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)) {
+    method = callee.argumentExpression.text;
+    receiver = unwrapTypeNodes(callee.expression);
+  }
+  if (!REFUSAL_METHODS.has(method) || receiver === null) return null;
+  const isAssertName = (name) => ASSERT_RECEIVER.test(name) || bindings.receivers.has(name);
+  const isAssert = (ts.isIdentifier(receiver) && isAssertName(receiver.text))
+    || (ts.isPropertyAccessExpression(receiver) && isAssertName(receiver.name.text));
+  return isAssert ? method : null;
+}
+
+function scanRefusalAssertions(file, text, onCall) {
   if (!TEST_SOURCE_FILE.test(file) || file.endsWith(".d.ts") || typeof text !== "string") return [];
   if (!text.includes("throws") && !text.includes("rejects")) return [];
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const bindings = assertBindings(sf);
   const violations = [];
   const visit = (node) => {
-    if (ts.isCallExpression(node) && node.arguments.length === 2) {
-      const callee = unwrapTypeNodes(node.expression);
-      let method = null;
-      let receiver = null;
-      if (ts.isPropertyAccessExpression(callee)) {
-        method = callee.name.text;
-        receiver = unwrapTypeNodes(callee.expression);
-      } else if (ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)) {
-        method = callee.argumentExpression.text;
-        receiver = unwrapTypeNodes(callee.expression);
-      }
-      const isAssert = receiver !== null && (
-        (ts.isIdentifier(receiver) && ASSERT_RECEIVER.test(receiver.text))
-        || (ts.isPropertyAccessExpression(receiver) && ASSERT_RECEIVER.test(receiver.name.text))
-      );
-      if ((method === "throws" || method === "rejects") && isAssert && isStringOrUndefinedMatcher(node.arguments[1])) {
-        const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
-        violations.push(`${file}:${line + 1}: assert.${method}() with 2 arguments passes a string or undefined as validateError; pass an error matcher (RegExp, Error constructor, object, or predicate) as argument 2 and move the message to argument 3`);
+    if (ts.isCallExpression(node)) {
+      const method = refusalMethod(node, bindings);
+      if (method !== null) {
+        const problem = onCall(method, node.arguments);
+        if (problem) violations.push(`${file}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}: ${problem}`);
       }
     }
     ts.forEachChild(node, visit);
@@ -68,14 +99,38 @@ export function findStringAssertMatchers(file, text) {
   return violations;
 }
 
-/** Absolute gate across all tracked `tests/**` files forbidding 2-argument string/undefined `assert.throws` / `assert.rejects`. */
+/**
+ * F-TEST-03: `assert.throws(fn, "message")` and `assert.rejects(p, "message")` pass a string as Node's 2nd argument (`validateError`),
+ * which Node treats as a failure message ONLY when no error is thrown and otherwise accepts ANY error (even a TypeError or SyntaxError).
+ * Exported for unit and mutation tests.
+ */
+export function findStringAssertMatchers(file, text) {
+  return scanRefusalAssertions(file, text, (method, args) => (
+    args.length === 2 && isStringOrUndefinedMatcher(args[1])
+      ? `assert.${method}() with 2 arguments passes a string or undefined as validateError; pass an error matcher (RegExp, Error constructor, object, or predicate) as argument 2 and move the message to argument 3`
+      : null
+  ));
+}
+
+/**
+ * F-TEST-03: `assert.throws(fn)` and `assert.rejects(p)` with no matcher accept ANY error, so the call does not say what refusal it
+ * expects. Exported for unit and mutation tests.
+ */
+export function findMissingAssertMatchers(file, text) {
+  return scanRefusalAssertions(file, text, (method, args) => (
+    args.length === 1 && !ts.isSpreadElement(args[0])
+      ? `assert.${method}() with 1 argument accepts any error; pass the expected error as argument 2 (prefer { code: "…" }; else a RegExp, Error class, or validation function)`
+      : null
+  ));
+}
+
+/** Absolute gate across all tracked `tests/**` files forbidding `assert.throws` / `assert.rejects` without a real error matcher. */
 export function testAssertMatcherProblems(snapshot) {
   const problems = [];
   for (const file of snapshot.files) {
     if (!TEST_SOURCE_FILE.test(file) || file.endsWith(".d.ts")) continue;
     const text = snapshot.read(file);
-    if (text !== null) problems.push(...findStringAssertMatchers(file, text));
+    if (text !== null) problems.push(...findStringAssertMatchers(file, text), ...findMissingAssertMatchers(file, text));
   }
   return problems;
 }
-

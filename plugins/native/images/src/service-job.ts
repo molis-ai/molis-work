@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl, PluginImageConnectionState } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { GeneratedImage, ImageJob } from "./contract.js";
+import { imageJobFailure, type GeneratedImage, type ImageJob, type ImageJobFailure } from "./contract.js";
 import { imagesErrors, isImagesFailure } from "./error.js";
 import { generateProviderImages } from "./providers.js";
 import type { ImagesServiceOptions, ImagesControl } from "./service.js";
@@ -62,17 +62,18 @@ export async function runImageJob(run: JobRun): Promise<"recorded" | "interrupte
   } catch (error) {
     // Revocation or cancellation also disallows writing a failure for the old run.
     try { await guarded.beforeEffect(); } catch { return "interrupted"; }
-    await run.write(guarded, store => store.finish(job.id, "failed", [], failureMessage(error)));
+    await run.write(guarded, store => store.finish(job.id, "failed", [], failureReason(error)));
   } finally { lifetime.dispose(); }
   // Unreferenced files from a partial write are reclaimed during the next authorized plugin start.
   return "recorded";
 }
 
-function failureMessage(error: unknown): string {
-  if (isImagesFailure(error)) return error.message;
-  if (error && typeof error === "object" && "code" in error && typeof error.code === "string" && "message" in error && typeof error.message === "string") {
-    if ("kind" in error && error.kind === "timeout") return "等待厂商响应超时。厂商可能仍在生成或计费，请检查用量后再手动重试。";
-    if (["host.image_runtime_unavailable", "host.image_provider_failed"].includes(error.code)) return error.message;
-  }
-  return "生成失败：无法连接厂商、下载图片或保存结果。请检查网络、API 基址及磁盘空间，然后手动重试。";
+/** Why the run failed, as a reason code the page and the task row put into words; the failure's own message is never stored. */
+function failureReason(error: unknown): ImageJobFailure {
+  const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "";
+  if (error && typeof error === "object" && "kind" in error && error.kind === "timeout") return "timeout";
+  if (code === "host.image_provider_failed") return "provider_failed";
+  if (code === "host.image_runtime_unavailable") return "runtime_unavailable";
+  if (isImagesFailure(error)) return imageJobFailure(code.slice("images.".length)) || "failed";
+  return "failed";
 }

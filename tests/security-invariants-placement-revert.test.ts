@@ -8,7 +8,7 @@ import {
   ActionError, bindObjectMoveHandler, defineObjectExportAction, defineObjectMoveAction, defineObjectPutAction, defineObjectRemoveAction, defineSubjectContextAction, sameCarriedRecord,
   subjectContext, type ActionCallContext, type ActionExecutionContext, type ActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { CarrySettling, PlacementService, PLACEMENT_LEDGER_ACCESS, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
 
 // S-35: after a plugin has committed a cross-partition move and the round is then refused, the platform may put the object back
@@ -71,7 +71,9 @@ function world({ lieTo, opening, authority, moving }: WorldOptions = {}) {
         }),
       ] });
   }
-  const ledger = createContextLedger(ledgerDatabase(new DatabaseSync(":memory:")), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
+  const ledgerDb = ledgerDatabase(new DatabaseSync(":memory:"));
+  createContextLedgerSchema(ledgerDb);
+  const ledger = createContextLedger(ledgerDb, { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
   const titles = new Map<string, string>();
   const ports: PlacementPorts = {
     ledger,
@@ -211,7 +213,9 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
         } },
       ] });
   }
-  const ledger = createContextLedger(ledgerDatabase(new DatabaseSync(":memory:")), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
+  const ledgerDb = ledgerDatabase(new DatabaseSync(":memory:"));
+  createContextLedgerSchema(ledgerDb);
+  const ledger = createContextLedger(ledgerDb, { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
   const titles = new Map<string, string>();
   const ports: PlacementPorts = {
     ledger,

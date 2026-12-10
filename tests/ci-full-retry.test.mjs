@@ -41,9 +41,9 @@ test("CIP-15 successful shards carry over only for the same build, after every f
 });
 
 test("CIP-15 missing shards, a different plan and foreign run evidence cannot give a green Full", () => {
-  for (const bad of [completed.filter(row => row.name !== "Full suite (1/3)"), [...completed, job("Full suite (1/1)", 2)],
-    [...completed, { ...job("Full suite (1/3)", 3), run_id: 456 }], [...completed, job("Full suite (3/3)", 2)]]) {
-    assert.throws(() => verifyFullRetry(bad, plan));
+  for (const [bad, expected] of [[completed.filter(row => row.name !== "Full suite (1/3)"), /Incomplete.*1\/3/], [[...completed, job("Full suite (1/1)", 2)], /Incomplete.*1\/1/],
+    [[...completed, { ...job("Full suite (1/3)", 3), run_id: 456 }], /job identity/], [[...completed, job("Full suite (3/3)", 2)], /Ambiguous job.*3\/3/]]) {
+    assert.throws(() => verifyFullRetry(bad, plan), expected);
   }
 });
 

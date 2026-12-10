@@ -393,6 +393,61 @@ test("F-cf2-11 calendar, field, number, otp, and sheet primitives localize in en
   assert.notEqual(jaHtml, enHtml, "Japanese localization must differ from English");
 });
 
+// Hardcoding remediation P5 (#2831 D1/D3): "today" is the person's own calendar day, and the week starts where their locale starts it.
+test("P5 localDate is the calendar day in this computer's zone or a given zone, never the UTC day", () => {
+  const saved = process.env.TZ;
+  // 23:30 UTC is already the next morning in Shanghai; 03:00 UTC is still the previous evening in Los Angeles.
+  const lateUtc = new Date("2026-12-09T23:30:00Z");
+  const earlyUtc = new Date("2026-12-10T03:00:00Z");
+  try {
+    for (const [zone, late, early] of [["America/Los_Angeles", "2026-12-09", "2026-12-09"], ["Asia/Shanghai", "2026-12-10", "2026-12-10"]] as const) {
+      process.env.TZ = zone;
+      assert.equal(sdkUi.localDate(lateUtc), late, zone);
+      assert.equal(sdkUi.localDate(earlyUtc), early, zone);
+      assert.equal(sdkUi.localDate(lateUtc), sdkUi.localDate(lateUtc, zone), `${zone}: the computer's zone and the same zone given by name agree`);
+    }
+    process.env.TZ = "Asia/Shanghai";
+    assert.equal(sdkUi.localDate(earlyUtc, "America/Los_Angeles"), "2026-12-09", "a given zone wins over the computer's zone");
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+  assert.throws(() => sdkUi.localDate(new Date(Number.NaN)), RangeError);
+});
+
+test("P5 addLocalDays steps whole calendar days across month, year and daylight-saving changes", () => {
+  assert.equal(sdkUi.addLocalDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(sdkUi.addLocalDays("2026-03-01", -1), "2026-02-28");
+  assert.equal(sdkUi.addLocalDays("2026-03-07", 1), "2026-03-08", "US daylight saving starts on 2026-03-08");
+  assert.equal(sdkUi.addLocalDays("2026-12-09", -90), "2026-09-10");
+  assert.throws(() => sdkUi.addLocalDays("2026-12-9", 1), RangeError);
+});
+
+test("P5 the week starts on the locale's first day: Sunday for en-US, Monday for zh-CN, in firstDayOfWeek and in the calendar grid", () => {
+  assert.equal(sdkUi.firstDayOfWeek("en-US"), 7);
+  assert.equal(sdkUi.firstDayOfWeek("zh-CN"), 1);
+  assert.equal(sdkUi.firstDayOfWeek("not a locale tag!"), 1, "an unusable tag falls back to Monday");
+  const firstCell = (html: string) => /data-date="(\d{4}-\d{2}-\d{2})"/u.exec(html)?.[1] ?? "";
+  const firstHeader = (html: string) => /<th>([^<]*)<\/th>/u.exec(html)?.[1] ?? "";
+  // October 2026 begins on a Thursday, so the first row starts on the Sunday or Monday before it.
+  const en = runWithLocale("en", () => renderCalendar({ year: 2026, month: 9 }));
+  const zh = runWithLocale("zh", () => renderCalendar({ year: 2026, month: 9 }));
+  assert.equal(firstCell(en), "2026-09-27");
+  assert.equal(firstCell(zh), "2026-09-28");
+  assert.equal(firstHeader(en), new Intl.DateTimeFormat("en", { weekday: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 8, 27))), "the first heading names Sunday");
+  for (const locale of ["en", "zh", "ja"]) {
+    const html = runWithLocale(locale, () => renderCalendar({ year: 2026, month: 9 }));
+    const intl = runWithLocale(locale, () => sdkUi.activeUiIntlLocale());
+    assert.equal(new Date(`${firstCell(html)}T12:00:00`).getDay(), sdkUi.firstDayOfWeek(intl) % 7, `${locale}: grid follows the locale's week`);
+  }
+  // Caller-given Monday-first labels turn with the columns, and an explicit first day wins over the locale.
+  const labels = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+  assert.equal(firstHeader(runWithLocale("en", () => renderCalendar({ year: 2026, month: 9, weekdays: labels }))), "Su");
+  const monday = runWithLocale("en", () => renderCalendar({ year: 2026, month: 9, weekdays: labels, firstDayOfWeek: 1 }));
+  assert.equal(firstHeader(monday), "Mo");
+  assert.equal(firstCell(monday), "2026-09-28");
+});
+
 test("F-cf2-09 codeLanguage and codeTokens ignore Object.prototype keys without throwing", () => {
   for (const hint of ["language-constructor", "foo.__proto__", "a.toString", "valueOf", "hasOwnProperty"]) {
     assert.equal(codeLanguage(hint), "", hint);

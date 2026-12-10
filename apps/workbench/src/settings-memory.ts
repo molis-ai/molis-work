@@ -186,7 +186,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         const key = o.plugin_id + "/" + o.kind + ":" + o.id, label = data?.labels?.objects?.[key];
         return label ? readText("workbench.settings-memory.object-title", { owner: label.owner, title: label.title }) : readText("workbench.settings-memory.object-unreadable", { object: key }); }).join(sep) }));
       if (applies?.task) parts.push(applies.task);
-      if (applies?.until) parts.push(readText("workbench.settings-memory.until-date", { date: applies.until.slice(0, 10) }));
+      if (applies?.until) parts.push(readText("workbench.settings-memory.until-date", { date: globalThis.format.date(applies.until, "date") }));
       return parts.length ? parts.join(" · ") : readText(itemScope === "character" ? "workbench.settings-memory.work-character-does-project" : scope === "project" ? "workbench.settings-memory.all-work-project" : "workbench.settings-memory.all-work");
     };
     let data = null, busy = false, removing = false, reading = false, readFailed = false, reader, currentCursor, previous = [], pairsOpened = false;

@@ -23,7 +23,7 @@ test('WUA-32 logout fences a waiting action before any late business effect or n
  const dispose=service.registerProvider({provider:{provider_id:'ec1fd0f5-9ae9-48e1-a8fd-d5dc3a2c892d',title:'Account fixture',kind:'system'},definitions:[action],handlers:[{...action,handle:async context=>{entered.resolve();try{await release.promise;await context.beforeEffect();return ++writes;}finally{settled.resolve();}}}]});
  try {
   const pending=service.invoke({actor_id:'alice',project_id:'project',audience:'user', principal: { kind: "human", entry: "workbench" },permissions:[],signal:lease.signal,assert_authority_current:()=>lease.assertCurrent()},action,{});
-  const rejected=assert.rejects(pending);await entered.promise;
+  const rejected=assert.rejects(pending, { name: "AbortError" });await entered.promise;
   await f.auth.logout();assert.equal(lease.signal.aborted,true);
   f.setUser('bob');await login(f.auth,'bob@example.test');release.resolve();await rejected;
   await settled.promise;

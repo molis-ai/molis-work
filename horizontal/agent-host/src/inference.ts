@@ -1,6 +1,6 @@
 import { listBuiltInProtocols, type ExactRef, type ModelEvent, type StructuredRequest, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
 
-export { decodeJsonOutput as decodePrologueJsonOutput } from "@prologue/sdk";
+export { decodeJsonOutput as decodePrologueJsonOutput, checkLocalStructure as checkPrologueLocalStructure } from "@prologue/sdk";
 
 export type PrologueUsageReceipt = UsageReceipt;
 export type PrologueStructuredRequest = StructuredRequest;

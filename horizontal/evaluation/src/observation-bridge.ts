@@ -12,11 +12,12 @@ import {
   type EvaluationSampleView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
+  OBSERVATION_EVIDENCE_LIST_MAX_RECORDS,
   OBSERVATION_PROVIDER_ID,
   observationActions,
   type ObservationCoverageGetOutput,
-  type ObservationEvidenceGetOutput,
   type ObservationEvidenceItemView,
+  type ObservationEvidenceListOutput,
   type ObservationHoldPutResult,
   type ObservationHoldView,
   type ObservationHoldListOutput,
@@ -98,14 +99,15 @@ export async function fetchObservationEvidenceMap(
   nestedCaller: ActionCallContext,
   records: readonly ObservationQueriedRecord[],
 ): Promise<ReadonlyMap<string, readonly ObservationEvidenceItemView[]>> {
+  // One call per page of records instead of one per record (BL-evaluation-read-cost); observation still checks each record.
+  const ids = [...new Set(records.filter(record => record.evidence.length > 0).map(record => record.record_id))];
   const map = new Map<string, readonly ObservationEvidenceItemView[]>();
-  for (const record of records) {
-    if (record.evidence.length === 0) continue;
-    const out = await client.invoke(nestedCaller, obsRef(observationActions.evidenceGet), {
-      record_id: record.record_id,
+  for (let offset = 0; offset < ids.length; offset += OBSERVATION_EVIDENCE_LIST_MAX_RECORDS) {
+    const out = await client.invoke(nestedCaller, obsRef(observationActions.evidenceList), {
+      record_ids: ids.slice(offset, offset + OBSERVATION_EVIDENCE_LIST_MAX_RECORDS),
       use: "evaluation",
-    }) as ObservationEvidenceGetOutput;
-    map.set(record.record_id, out.items);
+    }) as ObservationEvidenceListOutput;
+    for (const record of out.records) map.set(record.record_id, record.items);
   }
   return map;
 }

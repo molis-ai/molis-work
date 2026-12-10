@@ -546,7 +546,7 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
       });
       assert.equal(removeResponse.status, 200, await removeResponse.text());
       assert.equal(await readFile(join(userHome, ".codex", "config.toml"), "utf8"), unrelatedCodexConfig);
-      await assert.rejects(readFile(join(userHome, ".codex", "skills", "goal-advance", "SKILL.md"), "utf8"));
+      await assert.rejects(readFile(join(userHome, ".codex", "skills", "goal-advance", "SKILL.md"), "utf8"), { code: "ENOENT" });
 
       const removeClaudePlanResponse = await post(origin, token, "/api/settings/runtimes/claude-code/plan", { action: "remove" });
       assert.equal(removeClaudePlanResponse.status, 200);
@@ -561,7 +561,7 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         JSON.parse(await readFile(join(userHome, ".claude.json"), "utf8")),
         JSON.parse(unrelatedClaudeConfig),
       );
-      await assert.rejects(readFile(join(userHome, ".claude", "skills", "goal-advance", "SKILL.md"), "utf8"));
+      await assert.rejects(readFile(join(userHome, ".claude", "skills", "goal-advance", "SKILL.md"), "utf8"), { code: "ENOENT" });
     } finally {
       await stopChild(web);
     }

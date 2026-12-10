@@ -2,6 +2,8 @@
 
 All user-facing copy lives in `locales/{zh,en,ja}.json` (checked by `pnpm health:check` for key and `{arg}` parity across all declared languages) and is attached to Manifest actions via `localizeManifestActions(ACTIONS, ACTION_TEXT)`. Never branch on binary `zh`/`en`, hardcode locale formats, concatenate Chinese punctuation (`、`), or match translated strings in logic.
 
+Dates follow the person's own calendar: take "today" from the SDK's `localDate()` / `addLocalDays()` (never `toISOString().slice(0, 10)`, which is the UTC day) and the week's first day from `firstDayOfWeek(activeUiIntlLocale())`, never a hardcoded Monday.
+
 ## Five Copy Rulers
 
 1. **Plain everyday language (Tier A vs. Tier B)**:

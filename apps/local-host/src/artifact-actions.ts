@@ -76,7 +76,7 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
           prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
           transaction: <V>(op: () => V) => Object.assign(() => op(), { immediate: () => op() }),
         };
-        out.push(...read(createContextLedger(adapter, { authorize, initializeSchema: false }).query));
+        out.push(...read(createContextLedger(adapter, { authorize }).query));
       } catch { /* unreadable partition library is skipped cleanly */ } finally { db.close(); }
     }
     return out;

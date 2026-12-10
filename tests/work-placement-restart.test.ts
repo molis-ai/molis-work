@@ -142,7 +142,7 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
       validate_authority: reference => { if (!valid && reference.capability_id === definition.capability_id) throw new ActionError("actions.forbidden", "fixture grant revoked"); } };
     const object = { kind: "fixture-clip", id: "original", project_id: null };
     const input = operation === "link" ? { object, project_id: project.project_id } : { source: object, to: { station: "pages" }, to_project_id: project.project_id, request_id: randomUUID() };
-    const pending = host.homeActionClient().invoke(caller, definition, input), rejected = assert.rejects(pending);
+    const pending = host.homeActionClient().invoke(caller, definition, input), rejected = assert.rejects(pending, { code: "placement.unavailable" });
     await entered.promise;
     if (stop === "cancel") controller.abort(); else if (stop === "revoke") valid = false;
     else {

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { createGoalsDeliverableActionHandlers, goalsArtifactInputActions, goalsDeliverableActions, type GoalDeliverable } from "@molis-ai/molis-work-plugin-goals";
@@ -106,6 +106,7 @@ test("a document taken as a Goal's input 「固定这一版」 is pinned by Page
 
 test("inputs from anyone but the person are proposals, kept apart from deliverables", async () => {
   const db = openTestSqlite(":memory:");
+  createContextLedgerSchema(db);
   const ledger = createContextLedger(db, { authorize: () => true });
   const actions = new ActionService();
   actions.registerProvider({ provider: { provider_id: "goals", title: "Goals", kind: "plugin", project_id: "project" },

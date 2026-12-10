@@ -36,7 +36,7 @@ import {
 } from "@molis-ai/molis-work-service-sessions";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
-import { CONNECTOR_CLIS } from "./connectors/cli.js";
+import { CONNECTOR_CLIS, connectorCli } from "./connectors/cli.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
 import { refreshRefused } from "./connectors/store.js";
@@ -312,7 +312,7 @@ function createHostConnectionsPort(
       if (!config || config.protocol !== "cli") {
         throw sessionSourceFailure("login_expired", "请重新连接官方 CLI", false);
       }
-      const cliSpec = CONNECTOR_CLIS[connection.service_id];
+      const cliSpec = connectorCli(connection.service_id);
       if (!cliSpec || cliSpec.binary !== config.binary) {
         throw sessionSourceFailure("login_expired", "官方 CLI 连接配置无效", false);
       }

@@ -176,7 +176,7 @@ ${ASSISTANT_REVIEW_PART}
   const attachmentChip = (material) => {
     const title = String(material.title || "");
     const icon = material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
-      : material.object ? objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(title.replace(/（\d+ 页）$/, ""))) || [null, "file"])[1];
+      : material.object ? objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(title)) || [null, "file"])[1];
     const surf = material.source && material.source.surface && material.source.surface !== "page" ? material.source.surface : "";
     const named = material.object && surf ? { subject: { kind: material.object.kind, id: material.object.id }, title: material.object.title || title, open: { surface:surf, id: material.object.id } } : null;
     const open = named ? () => showObject(named) : readBack(material, title);

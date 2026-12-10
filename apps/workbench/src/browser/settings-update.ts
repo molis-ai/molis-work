@@ -16,7 +16,8 @@ function bindRunning(root: HTMLElement, bridge: TauriBridge): void {
   const switches = [...root.querySelectorAll<HTMLInputElement>("[data-running-setting]")];
   const show = (failure: unknown) => {
     if (!error) return;
-    error.textContent = String(failure);
+    // The desktop answers a refusal with its own words; anything else is not words for the person.
+    error.textContent = typeof failure === "string" && failure.trim() ? failure : globalThis.t.text("common.error.internal");
     error.hidden = false;
   };
   const apply = (settings: RunningSettings) => {

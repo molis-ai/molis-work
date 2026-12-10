@@ -109,6 +109,6 @@ test("SPC-C01: resolving a snapshot preserves each value and reports unavailabil
   const versioned = resolveEffectiveSetting({ ...observed, state: "ok", layers, effective_value: merged, layer_revisions });
   assert.ok(versioned.state === "ok");
   assert.deepEqual(versioned.layer_revisions, layer_revisions);
-  assert.throws(() => resolveEffectiveSetting({ ...observed, state: "ok", layers, layer_revisions: { personal: "" } }));
+  assert.throws(() => resolveEffectiveSetting({ ...observed, state: "ok", layers, layer_revisions: { personal: "" } }), { code: "actions.output_invalid" });
   assert.equal(resolveEffectiveSetting({ ...observed, state: "ok", layers: {} }).state, "unavailable");
 });

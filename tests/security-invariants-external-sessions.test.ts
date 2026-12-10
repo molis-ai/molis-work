@@ -189,7 +189,7 @@ test("S-sessions-read-only-commands 1: unknown executable, disallowed subcommand
       () => ports.commands.run("claude-code", ["--version"], AbortSignal.any([])),
       (err: unknown) => err instanceof ActionError && err.code === "sessions.not_allowed",
     );
-    await assert.rejects(() => realpath(markerFile));
+    await assert.rejects(() => realpath(markerFile), { code: "ENOENT" });
   });
 });
 

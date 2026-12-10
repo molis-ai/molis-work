@@ -98,7 +98,7 @@ function bootstrapSpace<T>(directory:string, expected:StorageSpace|undefined, ho
   let owner;
   try { owner=host ? ensureHomeStorageOwner(host,directory,preflightMemoryHome) : acquireHomeOwner(directory,preflightMemoryHome,expected); }
   catch(error){
-    if(host && error instanceof ActionError && error.code==='actions.home_mismatch')throw new ActionError('actions.scope_mismatch','不能把个人规划服务绑定到其他 Home',{cause:error});
+    if(host && error instanceof ActionError && error.code==='actions.home_mismatch')throw new ActionError('actions.scope_mismatch','cannot bind the personal space service to another Home',{cause:error,text_key:'common.error.forbidden'});
     throw error;
   }
   try {
@@ -112,14 +112,14 @@ function bootstrapSpace<T>(directory:string, expected:StorageSpace|undefined, ho
 function createSpaceContext(options:WebServerOptions,createCore:(options:WebServerOptions)=>SpaceWebSurface,withCatalog:LocalWebCatalogRunner|undefined,address:()=>ReturnType<http.Server["address"]>){
   const home=resolveConfiguredHome(options.homeDirectory);
   const {local,native,rootToken}=bootstrapSpace(home,undefined,options.localHost,local=>({local,native:createPersonalNativeSession(home),rootToken:resolveWebControlToken({...options,homeDirectory:home})}));
-  let transition:Promise<void>|undefined, transitionError:string|undefined;
+  let transition:Promise<void>|undefined, transitionError=false;
   let activeLease:import('./personal-auth.js').PersonalAccountLease|undefined;
   let activeSpaceId:string|undefined;
   const credentials=new Map<string,{signal:AbortSignal;token:string}>();
   let initializationFailure:import('./home-storage-lifetime.js').HomeInitializationFailure|undefined;
   const account=runWithMolisWorkHome(home,()=>createPersonalAccountHttp(native,{ready:retry=>settleAccount(retry),loginDelivered:()=>options.webSessions?.revokeScope(rootToken),status:()=>{
     let ready=false;try{activeLease?.assertCurrent();ready=!!activeLease&&!transition&&!transitionError;}catch{ /* Revocation is immediate, before asynchronous cleanup. */ }
-    return {ready,switching:!!transition,...(activeSpaceId&&surfaces.get(activeSpaceId)?{viewScope:webPageScope(surfaces.get(activeSpaceId)!.token)}:{}),...(transitionError?{error:transitionError}:{})};
+    return {ready,switching:!!transition,...(activeSpaceId&&surfaces.get(activeSpaceId)?{viewScope:webPageScope(surfaces.get(activeSpaceId)!.token)}:{}),...(transitionError?{error:readErrorWord('common.error.account-not-ready')}:{})};
   }}));
   const mutations=new Map<string,LocalMutationState>();
   const surfaces=new Map<string,Surface>();
@@ -140,18 +140,18 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   }
   async function settleAccount(retry=false):Promise<void> {
     if(transition){await transition;return settleAccount(retry);}
-    if(transitionError&&!retry)throw new Error(transitionError);
+    if(transitionError&&!retry)throw new Error('ACCOUNT_NOT_READY');
     const session=account.current(),identity=session?.auth.identity();
     const space=identity?personalStorageSpace(personalCloudConfig()!.authOrigin,identity.applicationId,identity.userId):null;
     try{activeLease?.assertCurrent();if(activeLease&&space?.spaceId===activeSpaceId&&!transitionError)return;}catch{ /* Close the revoked owner before selecting a successor. */ }
     const lease=session?.auth.accountLease();
     transition=(async()=>{
-      transitionError=undefined;activeLease=undefined;activeSpaceId=undefined;
+      transitionError=false;activeLease=undefined;activeSpaceId=undefined;
       for(const entry of syncs.values())entry.service?.close();syncs.clear();
       for(const entry of [...surfaces.values()])retire(entry);
       for(const entry of [...retiring.values()])entry.retry?.();
       await releaseRetired();
-      if(stopping)throw new ActionError('actions.unavailable','服务正在关闭。');
+      if(stopping)throw new ActionError('actions.unavailable','the service is stopping',{text_key:'common.error.service-stopping'});
       if(!space||!session||!lease)return;
       lease.assertCurrent();
       let entry:Surface;
@@ -159,7 +159,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       catch(error){if(error instanceof Error&&'close' in error&&typeof error.close==='function')initializationFailure=error as import('./home-storage-lifetime.js').HomeInitializationFailure;throw error;}
       lease.assertCurrent();entry.users.set('current-account',()=>{try{lease.assertCurrent();return !stopping;}catch{return false;}});
       entry.finishBootstrap?.();activeLease=lease;activeSpaceId=space.spaceId;
-    })().catch(error=>{transitionError='账号环境尚未就绪，请重试。';throw error;}).finally(()=>{transition=undefined;});
+    })().catch(error=>{transitionError=true;throw error;}).finally(()=>{transition=undefined;});
     return transition;
   }
   const syncFor=async(selected:ReturnType<typeof selection>,request:IncomingMessage)=>{
@@ -194,7 +194,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     return {space,directory,session};
   };
   const surface=async(selected:ReturnType<typeof selection>):Promise<Surface>=>{
-    if(selected.space.kind==='local')throw new ActionError('actions.forbidden','请先登录当前账号。');
+    if(selected.space.kind==='local')throw new ActionError('actions.forbidden','sign in to the current account first',{text_key:'common.error.account-session-expired'});
     await settleAccount();
     if(activeSpaceId!==selected.space.spaceId)throw new Error('SPACE_CHANGED');
     personalSurfaceLease(selected.space,selected.session);
@@ -223,7 +223,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const initialLease=personalSurfaceLease(space,selected.session);
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{cloudImLease:initialLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();}}:{})}));
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{cloudImLease:initialLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","the service is stopping",{text_key:"common.error.service-stopping"});initialLease.assertCurrent();}}:{})}));
     core.address=address;
     result={home:directory,space,token,server:core,users:new Map(),connections:new Map(),responses:new Map()};
     if(space.kind==='personal'){
@@ -296,11 +296,11 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   };
   const copyContextFor = async (selected: SelectedSpace, request: IncomingMessage, response: ServerResponse) => {
     if (selected.space.kind !== 'personal' || !withCatalog || !selected.session) return null;
-    if (account.preparing()) throw new ActionError('actions.conflict', '正在处理旧页面的未保存内容，请稍候。');
+    if (account.preparing()) throw new ActionError('actions.conflict', 'the old page is still saving its unsaved content', { text_key: 'common.error.account-switching' });
     const entry = await surface(selected);
     const valid = attach(entry, request);
-    if (!valid()) throw new ActionError('actions.forbidden', '账号或空间已切换，请重新预览。');
-    if (response.destroyed || response.writableEnded) throw new ActionError('actions.forbidden', '请求已关闭。');
+    if (!valid()) throw new ActionError('actions.forbidden', 'the account or space changed; preview again', { text_key: 'common.error.account-changed' });
+    if (response.destroyed || response.writableEnded) throw new ActionError('actions.forbidden', 'the request was closed', { text_key: 'common.error.cancelled' });
     entry.responses.set(response, valid);
     response.once('close', () => entry.responses.delete(response));
     const identity = selected.session.auth.identity();
@@ -315,10 +315,10 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       sourceWithCatalog: withCatalog,
       targetWithCatalog,
       authorize: () => {
-        if (stopping) throw new ActionError('actions.unavailable', '服务正在关闭。');
-        if (account.preparing()) throw new ActionError('actions.conflict', '正在处理旧页面的未保存内容，请稍候。');
+        if (stopping) throw new ActionError('actions.unavailable', 'the service is stopping', { text_key: 'common.error.service-stopping' });
+        if (account.preparing()) throw new ActionError('actions.conflict', 'the old page is still saving its unsaved content', { text_key: 'common.error.account-switching' });
         if (!valid() || surfaces.get(targetSpaceId) !== entry) {
-          throw new ActionError('actions.forbidden', '账号或空间已切换，请重新预览。');
+          throw new ActionError('actions.forbidden', 'the account or space changed; preview again', { text_key: 'common.error.account-changed' });
         }
       },
     };

@@ -29,9 +29,10 @@ const ROLE: Record<ExternalSessionEntry["role"], string> = { you: "你", tool: "
 
 function entryText(entry: ExternalSessionEntry): string {
   const head = [ROLE[entry.role], entry.step ? `${entry.step.name}（${entry.step.status === "ok" ? "成功" : entry.step.status === "failed" ? "失败" : "结果未知"}）` : "", entry.at ?? "时间未知"].filter(Boolean).join(" · ");
-  const characters = [...entry.text];
-  const body = characters.length > ONBOARDING_SESSIONS_LIMITS.entry_chars ? characters.slice(0, ONBOARDING_SESSIONS_LIMITS.entry_chars).join("") + "…" : entry.text;
-  return `### ${head}\n\n${body}${entry.truncated || characters.length > ONBOARDING_SESSIONS_LIMITS.entry_chars ? "\n\n（这一条只读到一部分）" : ""}`;
+  // What the person said goes in whole (decision 91); a tool's reply or receipt is the tool's, kept to its first part.
+  const cut = entry.role !== "you" && [...entry.text].length > ONBOARDING_SESSIONS_LIMITS.entry_chars;
+  const body = cut ? [...entry.text].slice(0, ONBOARDING_SESSIONS_LIMITS.entry_chars).join("") + "…" : entry.text;
+  return `### ${head}\n\n${body}${entry.truncated || cut ? "\n\n（这一条只读到一部分）" : ""}`;
 }
 
 /** What the material is called: the tool's own title (untrusted, and redacted for the AI), else the tool's name. */

@@ -112,7 +112,7 @@ test("cancel after durable intent leaves a distinct intent and does not inflate 
       if (first) { first = false; cancelled.abort(); if (!signal.aborted) await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true })); }
     },
   }); t.after(() => observer.close());
-  await assert.rejects(fetch(observer.endpoint, { method: "POST", body, signal: cancelled.signal }));
+  await assert.rejects(fetch(observer.endpoint, { method: "POST", body, signal: cancelled.signal }), { name: "AbortError" });
   assert.equal(observer.requests.length, 0); assert.equal(remote.received.length, 0);
   await (await fetch(observer.endpoint, { method: "POST", body })).text();
   const intents = (await readFile(path, "utf8")).trim().split("\n").map(line => JSON.parse(line));

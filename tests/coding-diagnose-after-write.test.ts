@@ -271,7 +271,7 @@ test("PA-36 a round stopped while its check waits for review runs nothing and ke
   // As for any command: the queue withdraws a review whose operation was ended, and an answer that comes late is refused.
   await round.queue.refresh("board");
   assert.equal(round.queue.receipt(card.review_id)?.status, "cancelled");
-  await assert.rejects(round.approve(card));
+  await assert.rejects(round.approve(card), { code: "agent.review_already_decided" });
   assert.equal(await exists(join(round.project, "ran.txt")), false);
   assert.ok(!(await round.adapter.read(handle.ref)).command_outputs?.some(output => output.call_id === "w1:diagnostics"));
   assert.equal(await readFile(join(round.project, "src/a.js"), "utf8"), "1;\n");

@@ -264,7 +264,7 @@ export class ImagesService {
   async cancel(projectId: string, id: string, control: ImagesControl): Promise<ImageJob> {
     const job = this.getJob(projectId, id);
     if (job.status === "running") {
-      await this.write(control, store => store.finish(job.id, "cancelled", [], "已停止本机等待；厂商可能仍在生成或计费。"));
+      await this.write(control, store => store.finish(job.id, "cancelled", [], ""));
       this.active.get(job.id)?.abort();
     }
     return this.getJob(job.project_id, job.id);

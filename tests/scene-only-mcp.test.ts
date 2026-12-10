@@ -114,7 +114,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     assert.equal((await call(management.disable, payload())).result.isError, false);
     assert.equal(current()?.enabled, false); assert.deepEqual(current()?.function, judgmentRef);
     assert.equal((await call(management.enable, payload())).result.isError, true);
-    await assert.rejects(scenes.runScene(caller, scene, "original-slot", {}));
+    await assert.rejects(scenes.runScene(caller, scene, "original-slot", {}), { code: "actions.plugin_permission" });
     repository.save({ ...runtime.get(installed.install_id), grants: [...scene.permissions, ...scene.configuration_permissions] });
     await actions.invoke(caller, actionRef(management.enable), payload());
     const revision = current()!.revision;
@@ -125,8 +125,8 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     assert.equal(current()?.enabled, true); assert.equal(current()?.revision, revision);
     onTargets = undefined;
     await grant(management.disable);
-    await assert.rejects(actions.invoke({ ...caller, project_id: "foreign-project" }, actionRef(management.disable), payload()));
-    await assert.rejects(actions.invoke(caller, { ...actionRef(management.disable), provider_id: "foreign-provider" }, payload()));
+    await assert.rejects(actions.invoke({ ...caller, project_id: "foreign-project" }, actionRef(management.disable), payload()), { code: "actions.scope_mismatch" });
+    await assert.rejects(actions.invoke(caller, { ...actionRef(management.disable), provider_id: "foreign-provider" }, payload()), { code: "actions.provider_changed" });
     // D6: stale caller expected_revision succeeds LWW; re-enable so the unload check below verifies state preservation.
     await actions.invoke(caller, actionRef(management.disable), { ...payload(), expected_revision: null });
     assert.equal(current()?.enabled, false);

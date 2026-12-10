@@ -143,13 +143,21 @@ test("RAC-2081: a second Plugin's linking object is listed under that Plugin wit
   assert.deepEqual(asked.sort(), [["0420c694-8c8b-4234-8a69-735df17e0c58", ["N1"]], [GOALS, ["G1"]]], "each Plugin is asked once, about its own objects only");
 });
 
-test("RAC-2082: an object its Plugin does not name (no port, a failure, an id left out) shows its id and opens on its edges' surface", async t => {
+test("RAC-2082: an object its Plugin does not name (no port, an id left out) shows its id and opens on its edges' surface", async t => {
   const fallback = { id: "N1", title: "N1", role: "output", proposal: false, open: { surface: "notes", id: "N1" } };
-  for (const port of [undefined, async () => { throw new Error("not for this caller"); }, async () => new Map()]) {
+  for (const port of [undefined, async () => new Map()]) {
     const r = linkedVersion(t, declarers(), port);
     r.edge("notes", "note.cites", "N1");
     assert.deepEqual(await r.links(), { plugins: [{ plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", plugin_title: "Notes", objects: [fallback] }], other: 0 });
   }
+});
+
+test("BL-986: a naming port that rejects (its contract is to report and answer) fails the list with a diagnosable internal error", async t => {
+  const broken = new Error("port broke");
+  const r = linkedVersion(t, declarers(), async () => { throw broken; });
+  r.edge("notes", "note.cites", "N1");
+  await assert.rejects(r.links(), (error: unknown) => error instanceof ActionError && error.code === "artifacts.link_subjects_failed" && error.kind === "internal"
+    && error.details?.plugin_id === "0420c694-8c8b-4234-8a69-735df17e0c58" && error.cause === broken);
 });
 
 test("RAC-2083: one Plugin's answer cannot name another Plugin's object, and opens only on its own surface", async t => {

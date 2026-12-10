@@ -68,5 +68,7 @@ export async function readSubjectContext(client: Pick<ActionClient, "invoke">, c
     if (page.revision !== first.revision) throw new ActionError("actions.subject_changed", "正文已更新，请重新读取");
     parts.push(page.content);
   }
-  return { ...first, content: parts.join(""), truncated: page.truncated, next_cursor: null };
+  // The last page tells what the owner left out; the first page's count does not carry over.
+  const { omitted: _first, ...head } = first;
+  return { ...head, content: parts.join(""), truncated: page.truncated, next_cursor: null, ...(page.omitted !== undefined ? { omitted: page.omitted } : {}) };
 }

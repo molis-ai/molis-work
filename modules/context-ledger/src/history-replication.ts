@@ -27,7 +27,7 @@ function reference(input:unknown,scope:ContextScope):ObjectRef {
 
 /** Sole Ledger writer for passive replicated histories. No normal command replay, no inferred references. */
 export function createContextHistoryReplication(db:ContextLedgerDatabase,options:ContextHistoryReplicationOptions):ContextHistoryReplication {
-  const repository=new ContextLedgerRepository(db,false),types=Object.keys(options.relations);
+  const repository=new ContextLedgerRepository(db),types=Object.keys(options.relations);
   if(!types.length||types.some(type=>!text(type)))throw ledgerErrors.invalid_reference('同步引用缺少可信关系声明');
   const source=(value:ObjectRef)=>{const ref=reference(value,options.scope);if(ref.module!==options.sourceModule)throw ledgerErrors.scope_mismatch('同步引用来源不匹配');return ref;};
   const read=(value:ObjectRef):ContextEdge[]=>{

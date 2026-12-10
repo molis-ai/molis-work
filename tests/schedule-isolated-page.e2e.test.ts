@@ -302,7 +302,7 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
     instructions: "Read",
     time: "08:00",
     notify_important: false,
-  }));
+  }), { code: "schedule.task_not_found" });
   assert.equal(await count(schedule), beforeFail, "a failed ordinary command publishes no refresh");
 
   await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').showModal()");

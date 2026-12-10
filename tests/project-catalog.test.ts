@@ -697,7 +697,7 @@ test("project deletion needs separate confirmation and records an idempotent rec
       assert.equal(deleted.deletion.cleanup_state, "complete");
       assert.equal(catalog.resolveRuntimeContext(context).status, "unbound");
       assert.deepEqual(catalog.listProjects(), []);
-      await assert.rejects(stat(join(home, "projects", project.project_id, "molis-work.db")));
+      await assert.rejects(stat(join(home, "projects", project.project_id, "molis-work.db")), { code: "ENOENT" });
       assert.equal(catalog.listProjectDeletions()[0]?.deletion_id, deleted.deletion.deletion_id);
 
       const replay = await catalog.deleteProject(deletionInput);

@@ -45,7 +45,7 @@ test("a baseline store is created idempotently, reopened without touching data, 
   db.close();
 
   // A failing baseline leaves an empty, unversioned file behind, so the next open can create it again.
-  assert.throws(() => openBaselineHomeSqlite(home, "broken", { version: 1, schema: "CREATE TABLE ok (id TEXT); CREATE TABL nope;" }));
+  assert.throws(() => openBaselineHomeSqlite(home, "broken", { version: 1, schema: "CREATE TABLE ok (id TEXT); CREATE TABL nope;" }), { code: "ERR_SQLITE_ERROR", message: "near \"TABL\": syntax error" });
   db = openBaselineHomeSqlite(home, "broken", v1);
   db.close();
 });
@@ -114,7 +114,7 @@ test("D0276 existing-only reads neither create a store nor initialize an empty f
   assert.equal(openExistingBaselineHomeSqlite(home, "notes", baseline), undefined); assert.equal(statSync(path).size, 0);
   const writer = openBaselineHomeSqlite(home, "notes", baseline); writer.prepare("INSERT INTO notes VALUES (?)").run("kept"); writer.close();
   const reader = openExistingBaselineHomeSqlite(home, "notes", baseline)!;
-  try { assert.equal(reader.prepare("SELECT id FROM notes").get()?.id, "kept"); assert.throws(() => reader.prepare("INSERT INTO notes VALUES (?)").run("refused")); }
+  try { assert.equal(reader.prepare("SELECT id FROM notes").get()?.id, "kept"); assert.throws(() => reader.prepare("INSERT INTO notes VALUES (?)").run("refused"), { code: "ERR_SQLITE_ERROR", errcode: 8 }); }
   finally { reader.close(); }
 });
 

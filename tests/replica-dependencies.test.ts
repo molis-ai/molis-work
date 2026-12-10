@@ -53,7 +53,7 @@ test('PERSAF-03 old journal shapes are refused untouched, never patched at runti
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  db.exec("CREATE TABLE replica_conflicts(key TEXT PRIMARY KEY,event TEXT NOT NULL,reason TEXT NOT NULL); INSERT INTO replica_conflicts VALUES ('key','{}','preserve');");
  const before=db.prepare('SELECT sql FROM sqlite_master ORDER BY name').all();
- assert.throws(()=>initializeReplica(db));
+ assert.throws(()=>initializeReplica(db), { code: "ERR_SQLITE_ERROR", message: "no such column: waiting" });
  assert.deepEqual(db.prepare('SELECT sql FROM sqlite_master ORDER BY name').all(),before);
  assert.equal(db.prepare('SELECT reason FROM replica_conflicts').get()?.reason,'preserve');
 });

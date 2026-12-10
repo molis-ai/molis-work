@@ -38,7 +38,7 @@ test("RAC-2341 resolved registrations cannot take the platform key or replace it
   const first = BUILTIN_PLUGIN_CATALOG[0]!;
   assert.match(catalogProblems([{ ...first, project_plugin_id: alias }]).join("\n"), /project key belongs to the platform/u);
   const host = createWorkbenchUiHost([]), before = host.list();
-  assert.throws(() => host.register({ ...artifactBrowserUiContribution, descriptor: { ...artifactBrowserUiContribution.descriptor, plugin_id: "ea99aaa1-4179-4f08-861a-8ad6299c344d" } }));
+  assert.throws(() => host.register({ ...artifactBrowserUiContribution, descriptor: { ...artifactBrowserUiContribution.descriptor, plugin_id: "ea99aaa1-4179-4f08-861a-8ad6299c344d" } }), { code: "ui_host.contribution_conflict" });
   assert.deepEqual(host.list(), before);
 });
 

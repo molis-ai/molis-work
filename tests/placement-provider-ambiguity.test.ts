@@ -6,7 +6,7 @@ import {
   definePlacementRelationAction, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSubject, type PlacementRelationRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { PLACEMENT_LEDGER_ACCESS, PlacementService } from "@molis-ai/molis-work-service-placement";
 
 const NOTE = { kind: "note", id: "n1", project_id: "q4" };
@@ -37,6 +37,7 @@ function relationDefinitions(owner: RelationOwner): (ActionDefinition & { part: 
 function fixture(t: TestContext, options: { relations?: RelationOwner[]; tools?: ToolOwner[]; readDisabled?: boolean; createFailure?: ActionError; beforeEffect?: () => void } = {}) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
+  createContextLedgerSchema(database(db));
   const ledger = createContextLedger(database(db), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
   const calls: ActionReference[] = [], effects: string[] = [], titleWrites: string[] = [];
   const notes = new Map<string, Note>([["n1", { title: "私有标题", body: "私有正文", project: "q4" }]]);

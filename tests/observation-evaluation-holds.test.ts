@@ -334,7 +334,7 @@ test("F-horiz-runtime-22: holds.put and holds.release honor beforeEffect and rev
   const ac = new AbortController();
   ac.abort();
   await assert.rejects(
-    fx.service.invoke(person({ signal: ac.signal }), observationActions.holdsRelease, { hold_id: "hold-kept" }),
+    fx.service.invoke(person({ signal: ac.signal }), observationActions.holdsRelease, { hold_id: "hold-kept" }), { name: "AbortError" },
   );
   assert.equal((fx.db().prepare("SELECT COUNT(*) AS n FROM evaluation_holds WHERE hold_id = 'hold-kept'").get() as { n: number }).n, 1);
 });

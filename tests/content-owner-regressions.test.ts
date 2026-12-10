@@ -251,7 +251,7 @@ for (const refusal of ["revoke", "cancel", "disable", "edit"] as const) test(`W2
     const landed = (await pending).presentation;
     assert.deepEqual([landed.description, landed.slides.at(-1)!.title], [expected.description, "Generated slide"]);
   } else {
-    await assert.rejects(pending);
+    await assert.rejects(pending, { revoke: { code: "mcp.permission_revoked" }, cancel: { name: "AbortError" }, disable: { code: "actions.provider_changed" } }[refusal]);
     assert.deepEqual(f.ppt.get(original.id), expected);
   }
   assert.deepEqual(f.pages.get(source.id), source);

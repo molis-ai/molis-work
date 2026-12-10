@@ -123,7 +123,7 @@ for (const mode of ['cancelled', 'revoked', 'disabled'] as const) test(`installe
   const list = () => operate(client, { ...caller, signal: undefined }, views, 'notes.list', {});
   const before = await list();
   const pending = operate(client, caller, views, 'notes.save', { text: 'late' });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { cancelled: { name: 'AbortError' }, revoked: { code: 'actions.forbidden' }, disabled: { code: 'extension_host.plugin_stopped' } }[mode]);
   await Promise.race([wait.entered.promise, pending.then(() => assert.fail('call ended before the service'), error => { throw error; })]);
   if (mode === 'cancelled') state.controller.abort();
   if (mode === 'revoked') state.allowed = false;
@@ -166,7 +166,7 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
   const list = () => operate(client, { ...caller, signal: undefined }, views, 'notes.list', {});
   assert.deepEqual(await list(), [], 'its tables are made when it starts');
   const pending = operate(client, caller, views, 'notes.save', { text: 'late' });
-  const rejected = assert.rejects(pending);
+  const rejected = assert.rejects(pending, { cancelled: { name: 'AbortError' }, revoked: { code: 'actions.forbidden' } }[mode]);
   await Promise.race([wait.entered.promise, pending.then(() => assert.fail('call ended before the wait'), error => { throw error; })]);
   if (mode === 'cancelled') state.controller.abort(); else state.allowed = false;
   wait.release.resolve(); await rejected;
@@ -390,6 +390,6 @@ test('UPP-34 113 item 20 S1 an installed code package\'s write through the Exten
   };
   assert.equal(await operate(client, caller, views, 'tasks.add', { text: 'bridged' }), true);
   assert.deepEqual(index(), { rows: [[DEMO_PROJECT_ID, 'bridged']], dirty: [0] }, 'the bridged write was marked before its commit and read right after it');
-  await assert.rejects(operate(client, caller, views, 'tasks.fail', { text: 'rolled-back' }));
+  await assert.rejects(operate(client, caller, views, 'tasks.fail', { text: 'rolled-back' }), { message: "the body fails after its insert" });
   assert.deepEqual(index(), { rows: [[DEMO_PROJECT_ID, 'bridged']], dirty: [0] }, 'a rolled-back write marks nothing and adds no row');
 });

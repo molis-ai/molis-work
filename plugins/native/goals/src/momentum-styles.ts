@@ -148,7 +148,6 @@ export const GOALS_MOMENTUM_STYLES = `
   html[data-resolved-theme="dark"] [data-goal-view] .relation-authority small { color: var(--ink-soft); }
   html[data-resolved-theme="dark"] .goal-meta,
   html[data-resolved-theme="dark"] .goal-tree-proposal-decision.decision-record,
-  html[data-resolved-theme="dark"] [data-goal-view] .decision-results,
   html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-actions button:not(.mw-btn--primary) {
     border-color: var(--line-strong);
     background: color-mix(in srgb, var(--paper) 86%, var(--rail));
@@ -157,8 +156,7 @@ export const GOALS_MOMENTUM_STYLES = `
   html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-record-heading,
   html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-details > summary,
   html[data-resolved-theme="dark"] .goal-tree-proposal-decision .decision-reason,
-  html[data-resolved-theme="dark"] .goal-tree-proposal-decision.decision-record > footer.decision-actions,
-  html[data-resolved-theme="dark"] [data-goal-view] .decision-results > header {
+  html[data-resolved-theme="dark"] .goal-tree-proposal-decision.decision-record > footer.decision-actions {
     border-color: var(--line);
     background: color-mix(in srgb, var(--rail) 76%, var(--paper));
     color: var(--ink);

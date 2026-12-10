@@ -67,7 +67,9 @@ for (const outcome of ["answer", "failure"] as const) {
   });
 }
 
-for (const invalidation of ["action-cancel", "request-cancel", "disable", "install-revoke", "caller-revoke", "supervisor-revoke", "stop-request"] as const) {
+for (const [invalidation, expected] of [["action-cancel", { name: "AbortError" }], ["request-cancel", { name: "AbortError" }], ["disable", { code: "actions.plugin_unavailable" }],
+  ["install-revoke", { code: "actions.plugin_unavailable" }], ["caller-revoke", { code: "actions.forbidden" }], ["supervisor-revoke", { code: "actions.plugin_unavailable" }],
+  ["stop-request", { code: "actions.plugin_unavailable" }]] as const) {
   test(`RAC-23 ${invalidation} refuses new model text, the late answer, and business writes`, { timeout: 60_000 }, async t => {
     const probe = homeProbe(undefined, undefined, "project"), entered = deferred(), release = deferred(), over = deferred(), chunks: string[] = [];
     const actionAbort = new AbortController(), requestAbort = new AbortController();
@@ -90,7 +92,7 @@ for (const invalidation of ["action-cancel", "request-cancel", "disable", "insta
     const pending = client.invoke({ ...caller, signal: actionAbort.signal,
       assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller permission withdrawn"); },
     }, probe.ask, {});
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, expected);
     try {
       await Promise.race([entered.promise, pending]);
       assert.deepEqual(chunks, ["before"]);
@@ -106,7 +108,7 @@ for (const invalidation of ["action-cancel", "request-cancel", "disable", "insta
       else if (invalidation === "disable") { platform.supervisor.revoke(probe.id); await platform.runtime.stop(install.install_id); }
       // Revoked: the person switches off everything but its private storage in the permission service (perm-11b).
       else { await platform.runtime.stop(install.install_id); await switchServicesTo(host.permissions!.service, probe.id, space.project_id, probe.permissions, ["storage:private"]); }
-      assert.throws(() => progress!({ type: "text-delta", text: "after" }));
+      assert.throws(() => progress!({ type: "text-delta", text: "after" }), expected);
       assert.deepEqual(chunks, ["before", "still-authorized"], "no text is delivered after authority ends, even if the model ignores cancellation");
     } finally { release.resolve(); }
     await over.promise; await refused; await stopping;

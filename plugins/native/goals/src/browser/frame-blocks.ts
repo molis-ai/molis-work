@@ -80,10 +80,20 @@ const loadReadingBody = (body: HTMLElement, block: FrameBlock, row: HTMLElement 
   if (copy.textContent) article.append(copy);
   body.replaceChildren(article);
 };
+/** A frame redraw replaces a block's article while its body is still being read; the new body joins the read already
+ *  under way instead of asking the owner again. The share ends when the read settles, so a later open reads afresh. */
+const reads = new Map<string, Promise<string>>();
+const readOnce = (key: string, read: () => Promise<string>) => {
+  const running = reads.get(key);
+  if (running) return running;
+  const started = read().finally(() => reads.delete(key));
+  reads.set(key, started);
+  return started;
+};
 const loadStageBody = async (body: HTMLElement, surface: string, objectId: string, route: Route, readBlock?: (target: UiFrameBlockTarget) => Promise<string>) => {
-  const html = readBlock
-    ? await readBlock({ kind: "stage", surface, objectId })
-    : await molisWorkRequest<string>(route("/api/stage/" + encodeURIComponent(surface) + "/objects/" + encodeURIComponent(objectId) + "?surface=frame-block"), { as: "text", fallback: globalThis.t.text("goals.frame-container-client.could-not-load-item") });
+  const html = await readOnce("stage:" + surface + "/" + objectId, () => readBlock
+    ? readBlock({ kind: "stage", surface, objectId })
+    : molisWorkRequest<string>(route("/api/stage/" + encodeURIComponent(surface) + "/objects/" + encodeURIComponent(objectId) + "?surface=frame-block"), { as: "text", fallback: globalThis.t.text("goals.frame-container-client.could-not-load-item") }));
   const template = document.createElement("template");
   template.innerHTML = html.trim();
   const reading = template.content.querySelector("[data-frame-reading]") || template.content.querySelector(".frame-reading") || template.content.firstElementChild;
@@ -94,9 +104,9 @@ const loadArtifactBody = async (body: HTMLElement, block: FrameBlock, route: Rou
   const sep = String(block.itemId).lastIndexOf("#");
   const artifactId = sep === -1 ? block.itemId : block.itemId.slice(0, sep);
   const version = sep === -1 ? "1" : block.itemId.slice(sep + 1);
-  const html = readBlock
-    ? await readBlock({ kind: "artifact", artifactId, version })
-    : await molisWorkRequest<string>(route("/artifacts/" + encodeURIComponent(artifactId) + "/versions/" + encodeURIComponent(version)), { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block" }, fallback: globalThis.t.text("goals.frame-container-client.could-not-load-artifacts") });
+  const html = await readOnce("artifact:" + artifactId + "#" + version, () => readBlock
+    ? readBlock({ kind: "artifact", artifactId, version })
+    : molisWorkRequest<string>(route("/artifacts/" + encodeURIComponent(artifactId) + "/versions/" + encodeURIComponent(version)), { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block" }, fallback: globalThis.t.text("goals.frame-container-client.could-not-load-artifacts") }));
   const template = document.createElement("template");
   template.innerHTML = html;
   const reading = template.content.querySelector("[data-frame-reading]") || template.content.querySelector("[data-artifact-detail]");

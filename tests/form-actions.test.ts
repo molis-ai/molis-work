@@ -173,7 +173,8 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
   const promise = f.client.invoke({ ...f.caller, signal: controller.signal }, actions.draft, { id: form.id, prompt: "最常用的工具" });
   if (mode === "success") { assert.equal((await promise as { form: { questions: unknown[] } }).form.questions.length, 2); return; }
   // B-F1: the drafted questions are paid for, so an edit made while the model answered keeps both: the edit, and the questions added on top.
-  const rejected = mode === "edit" ? promise : assert.rejects(promise);
+  const refusal = { missing: { code: "actions.connection_required" }, failure: { code: "plugin.model_failed" }, empty: { code: "form.invalid" }, cancel: { name: "AbortError" }, delete: { code: "form.not_found" } } as const;
+  const rejected = mode === "edit" ? promise : assert.rejects(promise, refusal[mode]);
   if (["cancel", "edit", "delete"].includes(mode)) {
     await entered.promise;
     try {
@@ -424,7 +425,7 @@ test("113-6 Form publishes the committed form or its answers, once per real chan
   assert.deepEqual(notices.splice(0), [change(indexed, form.version, 0), change(indexed, updated.version, 0), change(indexed, opened.version, 0)]);
 
   const input = { id, answers: { q: "one" }, request_id: "answer-once" };
-  await assert.rejects(f.client.invoke({ ...f.caller, signal: AbortSignal.abort() }, actions.submit, input));
+  await assert.rejects(f.client.invoke({ ...f.caller, signal: AbortSignal.abort() }, actions.submit, input), { name: "AbortError" });
   assert.equal((await bound.invoke(actions.results, { id })).analysis.submission_count, 0);
   await bound.invoke(actions.submit, input);
   await bound.invoke(actions.submit, input);

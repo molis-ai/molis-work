@@ -23,6 +23,8 @@
 
 Manifest 顶层及安全块（`databases`、`owner_files`、`permissions`、`local_access`）遇未知键 fail-closed 硬拒；演进块（`agent`、`sync`、`refresh`、动作输入）运行期忽略未知键并经 `manifestAdvisories` 在开发与打包期提示。[S-105](security-invariants/S-105.md)
 
+外部 MCP 客户端的连接凭据是 Home 密钥库里的密封条目，Home 里没有凭据明文文件；安装失败回滚与 Home 快照恢复都让凭据与安装记录回到同一时刻（`C-02`，第 129 批 129-3）。[S-mcp-client-credentials](security-invariants/S-mcp-client-credentials.md)
+
 桌面起本机服务时先清空环境，只放回 `runtime_env.rs` 里 `ALLOWED` 这一份白名单。App 启动时带着的密钥和加载代码的变量不会传给服务（C-06）。[S-desktop-host-environment](security-invariants/S-desktop-host-environment.md)
 
 每条不变量独立放在 [security-invariants/](security-invariants/)。旧 ID 保留；新增使用 `S-<语义名称>.md`，例如 `S-plugin-route-origin.md`，不再争用连续编号。文件里保留一行五列记录；修改只触及该不变量的文件。跨边界同一事实仍须共同评审，不能通过拆文件放宽断言。

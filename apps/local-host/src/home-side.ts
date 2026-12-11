@@ -62,8 +62,7 @@ export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefine
 
 /**
  * Which plugins a partition of this Home enables now, as its Host's catalog judges them at this moment (`currentProjectPluginReach`):
- * undefined where no Host with a catalog serves the Home (every installation is then here). A judge's `undefined` is a plugin the catalog
- * does not list (an installed package): it is here where it is installed.
+ * undefined where no Host with a catalog serves the Home. A judge's `undefined` means the directory has no project verdict for that provider.
  */
 export function partitionPluginReachNow(home: string, partitionId: string): ((pluginId: string) => boolean | undefined) | undefined {
   return sides.get(sideKey(home))?.host.currentProjectPluginReach(partitionId);

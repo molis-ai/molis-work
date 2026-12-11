@@ -275,8 +275,8 @@ export function declarePartitionPlugins(home: string): void {
   // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
   const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
-  host.declare([...builtins, ...fixtures].filter(({ definition }) =>
-    !sandboxFixtures.has(definition)));
+  const admitted = fixtures.filter(({ definition }) => !sandboxFixtures.has(definition));
+  host.declare([...builtins, ...admitted], admitted);
   host.syncInstalledEntries();
 }
 
@@ -301,7 +301,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   }
   const home = ports.homeDirectory, partitionId = ports.projectId;
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
-  host.declare(all);
+  host.declare(all, fixtures);
   host.noteStore(ports.store, partitionId);
   const live = () => released.has(record) ? undefined : existingPartitionPluginHost(home);
   const ids = new Set(all.map(entry => entry.definition.manifest.plugin_uuid));

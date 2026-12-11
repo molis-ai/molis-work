@@ -11,8 +11,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
-import { projectPluginJudge, switchedOffInProject } from "./project-action-availability.js";
+import { pluginReachDirectory } from "./effective-plugin-manifests.js";
+import { projectReachState } from "./project-action-availability.js";
 import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -88,9 +88,9 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
 } };
 
 /** The side panel's file tab: sources, entries and one preview, read through the action directory as the person. */
-export const sideFilesRoute: WebRoute<ProjectRequestContext> = { id: "side-files", handle: async ({ request, response, url, localHost, hostReference, options, shownPlugins }) =>
+export const sideFilesRoute: WebRoute<ProjectRequestContext> = { id: "side-files", handle: async ({ request, response, url, localHost, hostReference, options, shownPluginsFresh }) =>
   url.pathname.startsWith("/api/side/files/") && await handleSideFilesHttp(request, response, url, { localHost, reference: hostReference,
-    shownPlugins: async () => new Set(await shownPlugins(options.project!.project_id)) }) };
+    shownPlugins: async () => new Set(await shownPluginsFresh(options.project!.project_id)) }) };
 
 /**
  * The Runtime the project's Agent sessions run on: the registered project setting every caller uses (null is the Home default). This
@@ -178,25 +178,21 @@ export const installedPluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "ins
     ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }, controlToken) };
 
 /**
- * Runtime plugins' HTTP and the plugin update stream. Bundled installations retain project policy; other plugins are
- * admitted by this project's Runtime and its actual lifecycle grants. A plugin not enabled here is refused with the same
- * code the action layer uses; anything else under `/api/plugins/` falls through to the next entry.
+ * Project routes use the installation's declaration and the same partition switch as its actions.
  */
 export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runtime-plugins", handle: async ({ request, response, url, options, composition, serverOptions, pluginPorts }) => {
-  const runtimeUpdatesRoute = url.pathname === "/api/plugins/runtime/updates" || isPluginEventManagementPath(url.pathname);
-  const runtimePluginRoute = runtimeUpdatesRoute ? null : /^\/api\/plugins\/([^/]+)\//u.exec(url.pathname);
-  if (runtimePluginRoute && !isPluginOrPlatformId(runtimePluginRoute[1])) return false;
-  const runtimeEntry = runtimePluginRoute
-    ? builtinPluginByManifestId(runtimePluginRoute[1]!) : undefined;
-  if (!runtimeUpdatesRoute && !(runtimePluginRoute && (!runtimeEntry || runtimeEntry.manifest.kind === "app" || runtimeEntry.manifest.routes?.length))) return false;
-  // The same unified membership judge the action layer reads (PG-013, P0-1 / host-01): a built-in or external package disabled here is unreachable.
-  const home = serverOptions.homeDirectory, pluginId = runtimePluginRoute?.[1];
-  const judged = !runtimeUpdatesRoute && pluginId && options.project
-    ? await composition.withCatalog({ homeDirectory: home }, catalog => projectPluginJudge(catalog, options.project!.project_id, home)(pluginId))
-    : undefined;
-  const enabled = runtimeUpdatesRoute
-    ? Boolean(options.project)
-    : pluginId && switchedOffInProject(judged, pluginId, home) ? false : Boolean(options.project);
+  const updates = url.pathname === "/api/plugins/runtime/updates" || isPluginEventManagementPath(url.pathname);
+  const id = updates ? undefined : /^\/api\/plugins\/([^/]+)\//u.exec(url.pathname)?.[1];
+  if (!updates && !isPluginOrPlatformId(id)) return false;
+  const home = serverOptions.homeDirectory;
+  let enabled = !!options.project;
+  if (id) {
+    const directory = pluginReachDirectory(home);
+    const manifest = directory.get(id)?.manifest;
+    if (manifest && manifest.kind !== "app" && !manifest.routes?.length) return false;
+    if (options.project) enabled = await composition.withCatalog({ homeDirectory: home }, catalog =>
+      projectReachState(catalog, options.project!.project_id, home, directory)(id) !== "outside");
+  }
   if (!enabled) { const refusal = actionErrorResponse(new ActionError("actions.plugin_disabled", "此项目未启用该插件")); sendJson(response, refusal.status, refusal.body); return true; }
   return handleProjectPluginHttp(request, response, url, pluginPorts);
 } };

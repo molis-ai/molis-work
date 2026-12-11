@@ -57,13 +57,16 @@ export function createWorkbenchStageRenderers(ports: {
 
   function declaredPageSurface(pluginId: string, surface: string, view: MolisWorkWebView, data: unknown,
     request: Readonly<Record<string, string>> = {}): string {
+    if (view.plugin_stage_views) {
+      const key = view.plugin_directory?.find(entry => entry.plugin_id === pluginId)?.id ?? pluginId;
+      const source = view.plugin_stage_views[`project:${key}`] ?? view.plugin_stage_views[`home:${key}`];
+      return source?.render({ contribution_id: source.descriptor.contribution_id, surface,
+        model: { ...sharedStageModel(key, view), data, request } }) ?? "";
+    }
     const entry = WORKBENCH_SURFACE_CATALOG.find(item => item.manifest.plugin_uuid === pluginId || item.project_plugin_id === pluginId);
     const contributionId = entry && declaredStageContributionId(entry);
-    if (!entry || !contributionId) return "";
-    const model = { ...sharedStageModel(entry.project_plugin_id, view), data, request };
-    const source = view.plugin_stage_views?.[`project:${entry.project_plugin_id}`] ?? view.plugin_stage_views?.[`home:${entry.project_plugin_id}`];
-    if (source) return source.render({ contribution_id: contributionId, surface, model });
-    return view.plugin_stage_views ? "" : renderWorkbenchContribution(contributionId, surface, model);
+    return entry && contributionId ? renderWorkbenchContribution(contributionId, surface,
+      { ...sharedStageModel(entry.project_plugin_id, view), data, request }) : "";
   }
 
   /**

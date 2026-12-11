@@ -2,12 +2,12 @@ import { refreshedOverview } from "./fixtures/overview-read.js";
 import type { OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
-import { createRequire, registerHooks } from "node:module";
+import { createRequire } from "node:module";
 import test, { type TestContext } from "node:test";
 
 const zeroCounts = () => ({
   prepareContext: 0, inspectActions: 0, discover: 0, discoverScenes: 0, projectPluginReads: 0, sqliteOpens: 0,
-  actionDirectoryRows: 0, sceneDirectoryRows: 0, ownerResolutions: 0, shippedRegistrationRows: 0,
+  actionDirectoryRows: 0, sceneDirectoryRows: 0,
 });
 type Counts = ReturnType<typeof zeroCounts>;
 const counters = Object.keys(zeroCounts()) as Array<keyof Counts>;
@@ -23,28 +23,6 @@ async function callMeter(t: TestContext) {
       return Reflect.get(target, property, receiver);
     },
   });
-  // Observe lexical calls as well as imports of the resolver. Keep the probe in the test process,
-  // and count visits to the same registration array used by the real lookups, indexing and enumeration.
-  const owner = new URL("../apps/local-host/dist/project-action-availability.js", import.meta.url).href;
-  const registration = new URL("../apps/local-host/dist/plugin-registry.generated.js", import.meta.url).href;
-  const probeName = "molis-work.call-budget";
-  const probe = `globalThis[Symbol.for("${probeName}")]`;
-  Reflect.set(globalThis, Symbol.for(probeName), { owner: () => count("ownerResolutions"), rows });
-  const hook = registerHooks({ load(url, context, nextLoad) {
-    const result = nextLoad(url, context);
-    if (url !== owner && url !== registration) return result;
-    const source = typeof result.source === "string" ? result.source : new TextDecoder().decode(result.source!);
-    if (url === owner) {
-      const entry = /^export function reachEntry\([^)]*\) \{/mu.exec(source)?.[0];
-      assert.ok(entry, "the loaded Host contains the measured reach resolver");
-      return { ...result, source: source.replace(entry, `${entry} ${probe}.owner();`) };
-    }
-    const declaration = "export const PLATFORM_PLUGIN_REGISTRATIONS = [";
-    assert.ok(source.includes(declaration) && source.includes("\n];"), "the loaded Host contains the measured catalog");
-    return { ...result, source: source.replace(declaration, `export const PLATFORM_PLUGIN_REGISTRATIONS = ${probe}.rows("shippedRegistrationRows", [`).replace("\n];", "\n]);") };
-  } });
-  t.after(() => { hook.deregister(); Reflect.deleteProperty(globalThis, Symbol.for(probeName)); });
-
   // Replace the built-in's constructor before its ESM facade (and thus the Host) first loads. Every open still uses native SQLite.
   const sqlite = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: typeof import("node:sqlite").DatabaseSync };
   const nativeDatabase = sqlite.DatabaseSync;
@@ -167,10 +145,7 @@ test("S-partition-wake-scope · the personal overview opens no sleeping project,
   assert.equal((await home.host.partitions()).length >= 20, true, "twenty projects, the personal space besides");
   const open = home.host.projects().length, instances = existingPartitionPluginHost(home.home)?.assembly.instances().length ?? 0;
   const withMany = await overviewCounts();
-  // Which plugins each partition has enabled is judged in memory (`ownerResolutions`, one per partition and overview plugin); nothing else grows.
-  const { ownerResolutions: _few, shippedRegistrationRows: _fewRows, ...fewOpens } = withFew;
-  const { ownerResolutions: _many, shippedRegistrationRows: _manyRows, ...manyOpens } = withMany;
-  assert.deepEqual(manyOpens, fewOpens, "the overview opens, prepares and discovers the same with 20 projects as with 2: nothing per project");
+  assert.deepEqual(withMany, withFew, "the overview opens, prepares and discovers the same with 20 projects as with 2: nothing per project");
   assert.equal(withMany.sqliteOpens, 0, "the measured reads open no database: the index is read on the Host's own connection");
   assert.equal(withMany.projectPluginReads, 0, "and read no project's plugin list");
   assert.equal(home.host.projects().length, open, "reading the overview opens no sleeping project");

@@ -14,7 +14,7 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
 /**
  * S-72 (PG-013): a plugin a partition does not have (never added, or taken out) is out of reach there, for the action directory, MCP, the
  * Agent and the workflow engine alike (they all ask `projectActionAvailability`) and for the plugin's routes under the project's path. The one list they
- * share is `projectReachablePlugins`; every test here asserts a refusal, and that the owner's handler never ran. Since batch 108 no built-in
+ * share is `projectPluginJudge`; every test here asserts a refusal, and that the owner's handler never ran. Since batch 108 no built-in
  * plugin is personal (Todo, Issues, Cognia, Images and Jelly run per partition), so "hiding" one is taking it out of the project.
  */
 

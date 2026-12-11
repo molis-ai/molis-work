@@ -11,10 +11,10 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
-type State = { environment_readiness: { status: string; is_git_repo?: boolean; script_names?: string[]; head_commit?: string | null; worktrees?: { active: number } } };
+type State = { environment_readiness: { status: string; is_git_repo?: boolean; languages?: {language: string}[]; head_commit?: string | null; worktrees?: { active: number } } };
 const pathOf = (project: string) => `/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`;
 
-for (const action of [gitActions.inspect, workspaceReadActions.file, gitActions.writersList]) {
+for (const action of [gitActions.inspect, workspaceReadActions.readiness, gitActions.writersList]) {
   test(`QEA-55 · actual ${action.capability_id} refusal stays unavailable, and the next permitted read recovers`, { timeout: 60_000 }, async t => {
     let refuse = true;
     const home = await openTestHome(t, { host: { actionAvailability: (_caller, definition) => refuse && definition.capability_id === action.capability_id
@@ -31,7 +31,7 @@ for (const action of [gitActions.inspect, workspaceReadActions.file, gitActions.
   });
 }
 
-test("QEA-55 · empty, uncreated and unborn directories remain valid; a large directory includes its package manifest", { timeout: 60_000 }, async t => {
+test("QEA-55 · empty, uncreated and unborn directories remain valid; a large directory includes its source language", { timeout: 60_000 }, async t => {
   // Match the normal Web Host's lazy default-directory owner; the bare fixture does not install this port.
   const home = await openTestHome(t, { host: { prepareDirectory: (project, workspace, mode) => withCatalog({ homeDirectory: home.home }, catalog => catalog.prepareWorkspaceDirectory(project, workspace, mode)) } });
   const withCatalog = home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog);
@@ -48,10 +48,10 @@ test("QEA-55 · empty, uncreated and unborn directories remain valid; a large di
   assert.equal(freshGit.status, "ready"); assert.equal(freshGit.is_git_repo, true); assert.equal(freshGit.head_commit, null);
   const large = await home.createProject("Complete listing", ["coding"]), largeDir = join(home.home, "large"); await fs.mkdir(largeDir);
   for (let batch = 0; batch < 11; batch++) await Promise.all(Array.from({ length: 100 }, (_, i) => fs.writeFile(join(largeDir, `file-${batch}-${i}`), "")));
-  await fs.writeFile(join(largeDir, "package.json"), JSON.stringify({ scripts: { build: "tsc" } }));
+  await fs.writeFile(join(largeDir, "source.go"), "package app");
   await setProjectDefaultFolder(home.web, large.project_id, largeDir);
   const directory = (await home.web.get<State>(pathOf(large.project_id))).environment_readiness;
-  assert.deepEqual([directory.status, directory.script_names], ["ready", ["build"]]);
+  assert.deepEqual(directory.languages?.map(row => row.language), ["go"]);
 });
 
 test("QEA-55 · a server-observed abandoned inspection cannot leave a successful or null cached result", { timeout: 60_000 }, async t => {

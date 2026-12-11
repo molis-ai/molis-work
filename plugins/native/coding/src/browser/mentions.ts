@@ -1,16 +1,15 @@
+import type { WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { ComposerMention } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { matches } from "./matching.js";
 import type { Translate } from "./types.js";
-
-/** One definition in a file, named by `@path#name`. */
-export interface SymbolLine { readonly name: string; readonly kind: string; readonly line: number }
+import { symbolMentionNames } from "../symbol-mention.js";
 
 export interface MentionPorts {
   readonly translate: Translate;
   /** The directory the session's rounds run in; "" while none is chosen. */
   readonly workspace: () => string;
   readonly files: (workspaceId: string, signal: AbortSignal) => Promise<{ files: string[] }>;
-  readonly symbols: (workspaceId: string, file: string, signal: AbortSignal) => Promise<{ symbols?: SymbolLine[]; unreadable?: boolean }>;
+  readonly symbols: (workspaceId: string, file: string, signal: AbortSignal) => Promise<WorkspaceSymbols>;
 }
 
 const LIMIT = 12;
@@ -25,7 +24,7 @@ const baseName = (path: string) => {
  * definitions once; a read that failed is tried again on the next look. The composer puts `@path` (or `@path#name`) in the text.
  */
 export function codingMentions({ translate: readText, workspace, files, symbols }: MentionPorts) {
-  const fileLists = new Map<string, Promise<string[]>>(), symbolLists = new Map<string, Promise<{ symbols: SymbolLine[]; unreadable: boolean }>>();
+  const fileLists = new Map<string, Promise<string[]>>(), symbolLists = new Map<string, Promise<ReturnType<typeof symbolMentionNames>>>();
   const once = <Value>(cache: Map<string, Promise<Value>>, key: string, read: () => Promise<Value>) => {
     let found = cache.get(key);
     if (!found) {
@@ -41,11 +40,15 @@ export function codingMentions({ translate: readText, workspace, files, symbols 
     const hash = query.search(/[#＃]/);
     if (hash > 0) {
       const file = query.slice(0, hash), word = query.slice(hash + 1).toLowerCase();
-      const read = await once(symbolLists, at + " " + file, () => symbols(at, file, signal).then(value => ({ symbols: value.symbols || [], unreadable: Boolean(value.unreadable) })));
-      if (read.unreadable) throw new Error(readText("coding.palette.unreadable"));
-      return read.symbols.filter(symbol => matches(word, symbol.name))
-        .sort((a, b) => Number(!a.name.toLowerCase().startsWith(word)) - Number(!b.name.toLowerCase().startsWith(word)) || a.line - b.line).slice(0, LIMIT)
-        .map(symbol => ({ title: symbol.name, hint: readText("coding.palette.symbol-line", { kind: symbol.kind, line: symbol.line }), insert: "@" + file + "#" + symbol.name }));
+      const list = await once(symbolLists, JSON.stringify([at, file]), async () => {
+        const read = await symbols(at, file, signal);
+        if (read.outcome !== "symbols") throw new Error(readText(read.outcome === "no-service" ? "coding.palette.no-service"
+          : read.outcome === "service-unavailable" ? "coding.palette.service-unavailable" : "coding.palette.unreadable"));
+        return symbolMentionNames(read.symbols);
+      });
+      return list.filter(symbol => matches(word, symbol.name))
+        .sort((a, b) => Number(!a.name.toLowerCase().startsWith(word)) - Number(!b.name.toLowerCase().startsWith(word)) || a.range.start.line - b.range.start.line)
+        .map(symbol => ({ title: symbol.name, hint: readText("coding.palette.symbol-line", { line: symbol.range.start.line + 1 }), insert: "@" + file + "#" + symbol.token }));
     }
     const word = query.toLowerCase(), list = await once(fileLists, at, () => files(at, signal).then(value => value.files));
     return list.filter(path => matches(word, path))

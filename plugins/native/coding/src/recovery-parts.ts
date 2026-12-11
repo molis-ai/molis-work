@@ -1,3 +1,4 @@
+import { languageRow } from "./code-intelligence-parts.js";
 import type {
   AgentMaterialChecklistItem,
   AgentMaterialDeliveryMode,
@@ -226,121 +227,8 @@ function gitReadinessRow(readiness: CodingEnvironmentFacts): MwEnvCheckRowOption
   };
 }
 
-function depsReadinessRow(readiness: CodingEnvironmentFacts): MwEnvCheckRowOptions {
-  const label = uiText.text("coding.env.row.deps");
-  const readyStatus = { label: uiText.text("coding.env.badge.ready"), tone: "done" as const };
-  if (!readiness.deps_manager) {
-    return { state: "idle", label, value: uiText.text("coding.env.deps-none") };
-  }
-  if (readiness.deps_manager === "cargo") {
-    return { state: "done", label, value: uiText.text("coding.env.deps.cargo-ok"), status: readyStatus };
-  }
-  if (readiness.deps_manager === "python") {
-    return {
-      state: readiness.deps_installed ? "done" : "idle",
-      label,
-      value: readiness.deps_installed ? uiText.text("coding.env.deps.python-ok") : uiText.text("coding.env.deps.python-info"),
-      ...(readiness.deps_installed
-        ? { status: readyStatus }
-        : { badge: { label: uiText.text("coding.env.badge.missing"), tone: "neutral" } }),
-    };
-  }
-  if (readiness.deps_installed) {
-    return { state: "done", label, value: uiText.text("coding.env.deps.node-ok", { manifest: readiness.deps_manager }), status: readyStatus };
-  }
-  return {
-    state: "verify",
-    label,
-    value: uiText.text("coding.env.deps.node-missing", { manifest: readiness.deps_manager }),
-    badge: { label: uiText.text("coding.env.badge.missing"), tone: "warning" },
-    recovery: {
-      tone: "warning",
-      title: uiText.text("coding.env.recovery.deps-title"),
-      body: uiText.text("coding.env.recovery.deps-body"),
-      actions: [
-        { label: uiText.text("coding.env.action.prepare-deps"), variant: "secondary", attrs: { "data-coding-env-action": "install-deps", "data-manifest": readiness.deps_manager } },
-      ],
-    },
-  };
-}
-
-function scriptsAndBaselineRows(readiness: CodingEnvironmentFacts): {
-  readonly rows: MwEnvCheckRowOptions[];
-  readonly baselineCmd: string;
-  readonly canRunBaseline: boolean;
-} {
+function worktreeRows(readiness: CodingEnvironmentFacts): MwEnvCheckRowOptions[] {
   const rows: MwEnvCheckRowOptions[] = [];
-  if (readiness.package_json_invalid) {
-    rows.push({
-      state: "verify",
-      label: uiText.text("coding.env.row.scripts"),
-      value: uiText.text("coding.env.scripts.invalid-pkg"),
-      badge: { label: uiText.text("coding.env.badge.missing"), tone: "warning" },
-    });
-  } else if (readiness.script_names.length) {
-    const scriptList = uiText.text("coding.env.scripts.summary", { scriptList: readiness.script_names.join(", ") });
-    const scriptsValue = readiness.ports.length
-      ? uiText.text("coding.env.scripts.summary-ports", { scriptList, ports: uiText.text("coding.env.scripts.ports", { ports: readiness.ports.join(", ") }) })
-      : scriptList;
-    rows.push({
-      state: "done",
-      label: uiText.text("coding.env.row.scripts"),
-      value: scriptsValue,
-      status: { label: uiText.text("coding.env.badge.ready"), tone: "done" },
-    });
-  }
-  const hasBaselineTest = readiness.script_names.includes("test") || readiness.deps_manager === "cargo";
-  const baselineCmd = readiness.deps_manager === "cargo"
-    ? "cargo test"
-    : readiness.deps_manager === "pnpm"
-      ? "pnpm test"
-      : readiness.deps_manager === "yarn"
-        ? "yarn test"
-        : readiness.deps_manager === "bun"
-          ? "bun test"
-          : "npm test";
-  const blockedByDeps = Boolean(readiness.deps_manager && !readiness.deps_installed && readiness.deps_manager !== "cargo");
-  if (hasBaselineTest) {
-    rows.push(blockedByDeps
-      ? { state: "idle", label: uiText.text("coding.env.row.baseline"), value: uiText.text("coding.env.baseline.after-deps", { command: baselineCmd }) }
-      : {
-          state: "ready",
-          label: uiText.text("coding.env.row.baseline"),
-          value: uiText.text("coding.env.baseline.ready", { command: baselineCmd }),
-          status: { label: uiText.text("coding.env.badge.ready"), tone: "done" },
-        });
-  }
-  return { rows, baselineCmd, canRunBaseline: hasBaselineTest && !blockedByDeps };
-}
-
-function envTemplateAndWorktreeRows(readiness: CodingEnvironmentFacts): MwEnvCheckRowOptions[] {
-  const rows: MwEnvCheckRowOptions[] = [];
-  if (readiness.env_template) {
-    const shownKeys = readiness.env_keys.length > 5
-      ? uiText.text("coding.env.vars.more", { keys: readiness.env_keys.slice(0, 5).join(", "), count: readiness.env_keys.length })
-      : readiness.env_keys.join(", ");
-    rows.push(!readiness.has_local_env && readiness.env_keys.length > 0
-      ? {
-          state: "verify",
-          label: uiText.text("coding.env.row.env"),
-          value: uiText.text("coding.env.vars.missing", { file: readiness.env_template, keys: shownKeys }),
-          badge: { label: uiText.text("coding.env.badge.missing"), tone: "warning" },
-          recovery: {
-            tone: "warning",
-            title: uiText.text("coding.env.recovery.env-title"),
-            body: uiText.text("coding.env.recovery.env-body", { file: readiness.env_template, keys: shownKeys }),
-            actions: [{ label: uiText.text("coding.env.action.open-files"), variant: "secondary", attrs: { "data-coding-env-action": "open-files" } }],
-          },
-        }
-      : {
-          state: "done",
-          label: uiText.text("coding.env.row.env"),
-          value: readiness.has_local_env
-            ? uiText.text("coding.env.vars.present", { file: readiness.env_template })
-            : uiText.text("coding.env.vars.checked", { file: readiness.env_template }),
-          status: { label: uiText.text("coding.env.badge.ready"), tone: "done" },
-        });
-  }
   if (readiness.worktrees.active > 0) {
     rows.push(readiness.worktrees.problem_count > 0
       ? {
@@ -371,16 +259,9 @@ function envTemplateAndWorktreeRows(readiness: CodingEnvironmentFacts): MwEnvChe
   return rows;
 }
 
-/** The rows of the environment checklist, and what its footer needs to offer the baseline run. */
 function environmentRows(readiness: CodingEnvironmentFacts) {
-  const { rows: scriptRows, baselineCmd, canRunBaseline } = scriptsAndBaselineRows(readiness);
-  const rows: MwEnvCheckRowOptions[] = [
-    gitReadinessRow(readiness),
-    depsReadinessRow(readiness),
-    ...scriptRows,
-    ...envTemplateAndWorktreeRows(readiness),
-  ];
-  return { rows, baselineCmd, canRunBaseline, attentionCount: rows.filter(row => row.state === "failed" || row.state === "verify").length };
+  const rows = [gitReadinessRow(readiness), ...readiness.languages.map(languageRow), ...worktreeRows(readiness)];
+  return { rows, attentionCount: rows.filter(row => row.recovery !== undefined).length };
 }
 
 /**
@@ -398,7 +279,7 @@ export function buildEnvironmentChecklistHtml(readiness: CodingEnvironmentReadin
     title: uiText.text("coding.env.unavailable"), body: uiText.text("coding.env.unavailable-detail"), tone: "warning",
     actions: [{ label: uiText.text("coding.env.retry"), variant: "secondary", attrs: { "data-coding-env-action": "retry" } }],
   });
-  const { rows, baselineCmd, canRunBaseline, attentionCount } = environmentRows(readiness);
+  const { rows, attentionCount } = environmentRows(readiness);
   return renderEnvChecklist({
     title: uiText.text("coding.env.title"),
     statusLabel: attentionCount > 0 ? uiText.text("coding.env.status.attention", { count: attentionCount }) : uiText.text("coding.env.status.ready"),
@@ -407,7 +288,6 @@ export function buildEnvironmentChecklistHtml(readiness: CodingEnvironmentReadin
     footer: {
       title: uiText.text("coding.env.footer.title"),
       detail: uiText.text("coding.env.footer.detail"),
-      ...(canRunBaseline ? { action: { label: uiText.text("coding.env.action.run-baseline"), variant: "ghost", attrs: { "data-coding-env-action": "run-baseline", "data-command": baselineCmd } } } : {}),
     },
   });
 }

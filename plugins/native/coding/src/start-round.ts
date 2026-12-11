@@ -1,3 +1,4 @@
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { recordDigestUsage } from "./session-window.js";
 import { type CodingRound, saveRound, withRound } from "./rounds.js";
 import { tellSessionChanged } from "./session-notice.js";
@@ -247,7 +248,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
   // Files named with @ travel with the task when running in the linked workspace; worktrees live outside workspaceReadActions.file, so avoid attaching stale main-workspace copies and let the round read from its worktree directly.
   let attached: readonly string[] = [];
-  if (!tree) ({ task, attached } = await attachMentions(workspaceFileReader(context), workspace.workspace_id, task));
+  if (!tree) ({ task, attached } = await attachMentions(workspaceFileReader(context), workspace.workspace_id, task,
+    path => api.invoke(workspaceReadActions.symbols, { workspace_id: workspace.workspace_id, path })));
   const subagent_workspaces: AgentSubagentWorkspace[] = [];
   let writers: CodingRound["writers"];
   if (role === "writers") {

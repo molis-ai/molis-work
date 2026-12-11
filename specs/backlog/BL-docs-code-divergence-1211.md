@@ -18,7 +18,7 @@
 | --- | --- | --- | --- | --- | --- |
 | G1 | `apps/local-host/src/integration-registry.ts` `assertFree`、`oauthOwner`/`mcpOwner`；`plugin-integrations.ts:60`；S-101 | 外装连接器不能自带 OAuth/MCP 授权流程 | 决定 92 ① | 113.3 收口会话 | 已合 #3044 |
 | G2 | `integration-registry.ts:506-531`、`scripts/build-builtin-plugins.mjs:258` | 连接方式的引导文字只从自带插件的构建产物读，外装包没有 | §8、决定 70 | 写死整改会话 | 待做 |
-| G3 | `apps/local-host/src/partition-plugin-host.ts` `declaredIds` 三处 | 崩溃重试只给自带插件；停用的外装插件被调用时报「找不到」 | 决定 92 ② | 113.3 收口会话 | 在途 #3041 |
+| G3 | `apps/local-host/src/partition-plugin-host.ts` `declaredIds` 三处 | 崩溃重试只给自带插件；停用的外装插件被调用时报「找不到」 | 决定 92 ② | 113.3 收口会话 | 已合 #3041（崩溃重试与「已停用」不分自带与外装；停用插件不出现在任何列表） |
 | G5 | `partition-plugin-host.ts:75,117`、`plugin-platform.ts:229` 注释 | 注释还写「主库组实例」 | 113-4 | 写死整改会话 | 待做（文档已改） |
 | G6 | `apps/local-host/src/project-stage-data.ts` `declaredStageData` | 只遍历自带插件（#3013 只改了 `declaredStageRequests`） | §8 R1、决定 70 | 写死整改会话 | 待做 |
 | G7 | `apps/local-host/src/plugin-data-export.ts:105-150,233-234` | 数据导出分开发现自带与外装插件；外装插件读旧字段 `runtime.scope` | §8 R1、零迁移 | 写死整改会话 | 待做（P1 遗漏） |

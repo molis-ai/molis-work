@@ -44,7 +44,7 @@ function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: s
   return { reached, tasks, store, service, caller: { project_ref: PROJECT } };
 }
 const choose = { kind: "plugin" as const, plugin_id: PLUGIN };
-const send = (text = "做点什么") => ({ executor: choose, scope: { kind: "project" as const, project_id: "project" }, text, request_id: randomUUID() });
+const send = (text = "做点什么") => ({ executor: choose, scope: "project", text, request_id: randomUUID() });
 
 test("RAC-440 S-62 a look-alike is not an executor: a provider short of a role, with the roles open to agents only, without a plugin id or without a session kind is not offered", async () => {
   const whole = roleViews(PLUGIN, "样例 Agent", KIND);
@@ -54,7 +54,7 @@ test("RAC-440 S-62 a look-alike is not an executor: a provider short of a role, 
   const kindless = roleViews("19c58189-7f08-4ebe-87db-57bf7d3c9e0a", "没有会话类型", "kindless_session").map((view): ActionView => ({ ...view, action: { ...view.action, subject_kinds: [] } }));
   const { service, caller, reached } = directory([{ plugin: PLUGIN, views: whole }, { plugin: "f8308449-6616-479b-b089-5b0f2ae81788", views: short }, { plugin: "309a5b26-f6dd-48e8-a3a9-932c2f5da3d1", views: agentsOnly },
     { plugin: "14b65c0b-d534-4997-aa19-00facddb47c1", views: anonymous }, { plugin: "19c58189-7f08-4ebe-87db-57bf7d3c9e0a", views: kindless }]);
-  assert.deepEqual((await service.dispatcher.executors(caller)).map(offer => offer.plugin_id), [PLUGIN]);
+  assert.deepEqual((await service.dispatcher.executors(caller.project_ref)).map(offer => offer.plugin_id), [PLUGIN]);
   for (const name of ["short", "agents", "anonymous", "kindless"]) {
     await assert.rejects(inAssistantPage("zh", () => service.send({ ...send(), executor: { kind: "plugin", plugin_id: testPluginUuid(`io.molis.work.${name}`) } }, caller)), (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable", name);
     assert.equal(reached.get(testPluginUuid(`io.molis.work.${name}`)), undefined, `${name}: none of its actions was called`);
@@ -65,7 +65,7 @@ test("RAC-441 S-62 an executor whose actions are unavailable is shown with its r
   const views = roleViews(PLUGIN, "样例 Agent", KIND).map(view => view.capability_id.endsWith(".run.start")
     ? { ...view, availability: { available: false as const, code: "actions.not_granted", reason: "插件的授权已被撤回" } } : view);
   const { service, store, caller, reached } = directory([{ plugin: PLUGIN, views }]);
-  const [offer] = await service.dispatcher.executors(caller);
+  const [offer] = await service.dispatcher.executors(caller.project_ref);
   assert.equal(offer!.problem, "插件的授权已被撤回");
   assert.deepEqual(offer!.modes, []);
   await assert.rejects(inAssistantPage("zh", () => service.send(send(), caller)), (error: unknown) => (error as { code?: string; message?: string }).code === "assistant.executor_unavailable" && /插件的授权已被撤回/.test((error as Error).message));
@@ -131,7 +131,7 @@ test("B10-R3 RAC-444 RAC-2365 SLIM-05: the Assistant store applies its baseline 
 
 test("S-13 executor handover attributes each opening and the current instruction to its recorded author", async () => {
   const { tasks, store, service } = directory([{ plugin: PLUGIN, views: roleViews(PLUGIN, "样例", KIND) }]);
-  const work = store.create({ actor_id: "web-user", title: "交接", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: PROJECT });
+  const work = store.create({ actor_id: "web-user", title: "交接", scope: "project", origin: null, project_ref: PROJECT });
   const entries = [[undefined, "（Molis 转告）本人原话\n保留第二行"], ["host", "等候已结束"], ["assistant", "核对委派结果"], ["page", "材料页说明"]] as const;
   entries.forEach(([written_by, text], i) => store.addRound(work.work_id, {
     run_id: `author-${i}`, written_by, text, materials: [], context: null, started_at: `2026-09-28T00:00:0${i}.000Z`,

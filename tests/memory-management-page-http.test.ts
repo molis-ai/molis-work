@@ -3,9 +3,8 @@ import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryPageResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 test("overview and filtered HTTP pages share the real bounded Action and never fetch a formal full list", { timeout: 30_000 }, async t => {

@@ -119,12 +119,12 @@ test('Images deletion preserves an unfrozen original and bounded GC keeps shared
  release();await assert.rejects(client.invoke(imagesActions.delete,{id:'first'}),{code:'actions.forbidden'});assert.equal((await client.invoke(imagesActions.get,{id:'first'})).job.id,'first');
 });
 
-test('Images deletion keeps a preimage past 100 MB: no byte cap of the platform, only what the runtime cannot hold refuses as storage.sync_limit',()=>{
+test('Images deletion keeps a preimage past 100 MB: no byte cap of the platform, only what the runtime cannot hold refuses as sync_journal.sync_limit',()=>{
  const rows:unknown[][]=[];
  retainLocalReplicaSnapshot({prepare:()=>({run:(...parameters:string[])=>{rows.push(parameters);}})},'images:big',{body:'x'.repeat(100_000_001)},()=>{});
  assert.equal(rows.length,1);
  for(const failure of [new RangeError('Invalid string length'),Object.assign(new Error('string or blob too big'),{code:'ERR_SQLITE_ERROR',errcode:18})]){
-  assert.throws(()=>retainLocalReplicaSnapshot({prepare:()=>({run:()=>{throw failure;}})},'images:big',{body:'x'},()=>{}),{code:'storage.sync_limit'});
+  assert.throws(()=>retainLocalReplicaSnapshot({prepare:()=>({run:()=>{throw failure;}})},'images:big',{body:'x'},()=>{}),{code:'sync_journal.sync_limit'});
  }
  const other=new Error('disk I/O error');
  assert.throws(()=>retainLocalReplicaSnapshot({prepare:()=>({run:()=>{throw other;}})},'images:big',{body:'x'},()=>{}),error=>error===other);

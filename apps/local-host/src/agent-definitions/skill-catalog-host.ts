@@ -64,6 +64,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
     const listed = await list(source, caller), { reference } = listed;
     // Batch 113 P3: the Home's installations (the person's own Skills and the packs installed at Home) reach a plugin working in another
     // space only where the personal space ticked that space; the Host's own system packs below are everyone's.
+    // This scope describes the pack's visibility. SkillCatalog resolves its settings for the caller's partition.
     const installations = pluginReachesPersonalSpace(source.localHost?.permissions?.service, caller, "skills.catalog.list")
       ? listed.installations : listed.installations.filter(row => row.scope !== "home");
     const directory = await source.host.inspectActions(caller, reference, prepare);

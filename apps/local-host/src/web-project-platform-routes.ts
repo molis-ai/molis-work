@@ -1,6 +1,13 @@
-import { personalAccessAttention } from "./personal-access-http.js";
-import { PROJECT_RUNTIME_KEY, runtimeSettingsActions } from "./project-runtime-setting-actions.js";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginOperationOf } from "@molis-ai/molis-work-service-agent-host";
+import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
+import { PROJECT_RUNTIME_KEY, runtimeSettingsActions } from "./project-runtime-setting-actions.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleKitSettingsHttp } from "./kit-settings-http.js";
 import { handleProjectGuidanceHttp } from "./project-guidance-http.js";
@@ -8,16 +15,11 @@ import { handleMainlineHttp, mainlineAttention } from "./mainline-http.js";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
 import { handleMainlineEventSurfacesHttp } from "./mainline-event-surfaces-http.js";
 import { handlePluginPageHttp } from "./plugin-page-http.js";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { projectPluginPlatform } from "./project-plugins.js";
 import { runtimeSideView } from "./project-plugin-stages.js";
 import { installedStagePath } from "./installed-stage-identity.js";
 import { projectPluginJudge, switchedOffInProject } from "./project-action-availability.js";
-import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { HOME_ACTION_PERMISSIONS } from "./home-actions.js";
@@ -28,20 +30,18 @@ import { pickLocalDirectory } from "./directory-picker.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
 import { handleAgentReviewHttp } from "./agent-review-http.js";
 import { computerHolderFor } from "./computer/computer-surfaces.js";
-import { pluginOperationOf } from "@molis-ai/molis-work-service-agent-host";
-import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { isPluginEventManagementPath } from "./plugin-event-http.js";
 import { handleInstalledPluginHttp, handleProjectPluginHttp, pluginEventsPending } from "./project-plugin-http.js";
 import { assistantNotices, assistantServiceFor, handleAssistantHttp } from "./assistant/assistant-http.js";
 import { assistantWords } from "./assistant/assistant-saved-text.js";
 import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
+import { personalAccessAttention } from "./personal-access-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
 import { backgroundTaskAttention } from "./home-overview.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { handleMemoryHttp } from "./memory/memory-host.js";
 import { handleHomeDockJudgmentHttp } from "./home-dock-http.js";
 import { handleSearchHttp } from "./search-http.js";
-import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import { handleComposerSourcesHttp } from "./composer-sources-http.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 import { handleDirectoryGrantHttp } from "./plugin-directory-http.js";
@@ -352,7 +352,7 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
     const { request, response, url, store, options, pluginPorts, localHost, hostReference, serverOptions } = context;
     const home = url.searchParams.get("view") === "home" && !pluginPageRequest(request);
     return Boolean(assistant) && await handleAttentionHttp(request, response, url, {
-      notices: surface => assistantNotices(assistant!, surface), personalAccess: personalAccessAttention(localHost),
+      notices: surface => assistantNotices(assistant!, surface), personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
       ...(home ? backgroundTaskAttention(localHost)
         : { boardCursor: () => projectBoardCursor(store, options.projectId, serverOptions.homeDirectory), mainline: mainlineAttention(request, localHost, hostReference, true) }),
       ...(options.project ? { pluginEventsPending: () => pluginEventsPending(pluginPorts) } : {}) });

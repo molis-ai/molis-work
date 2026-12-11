@@ -56,6 +56,7 @@ import { directoryReadOnly, projectDirectoryErrors } from "@molis-ai/molis-work-
 import {
   normalizeProjectWorkspace,
   ProjectsModule,
+  assertPartitionEnablementReady,
 } from "@molis-ai/molis-work-module-projects";
 import type {
   RuntimeContextBindingEventRecord,
@@ -375,6 +376,10 @@ export class MolisWorkProjectCatalog {
     return this.projects.query.listPartitions();
   }
 
+  assertPartitionEnablementReady(partitionId: string): void {
+    assertPartitionEnablementReady(this.storage.db, partitionId);
+  }
+
   projectPluginMembership(projectId: string): ProjectPluginMembership {
     return this.projects.query.projectPluginMembership(projectId);
   }
@@ -419,7 +424,9 @@ export class MolisWorkProjectCatalog {
   rejectRuntimeContextSuggestion(
     input: RejectRuntimeContextSuggestionInput,
   ): MolisWorkRuntimeContextSuggestionRejectionResult { return this.runtimeContexts.commands.rejectRuntimeContextSuggestion(input); }
-  bindRuntimeContext(input: BindRuntimeWorkContextInput): MolisWorkRuntimeContextResolution { return notifyAfter(this.homeDirectory, this.runtimeContexts.commands.bindRuntimeContext(input)); }
+  bindRuntimeContext(input: BindRuntimeWorkContextInput, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution {
+    return notifyAfter(this.homeDirectory, this.runtimeContexts.commands.bindRuntimeContext(input, authorizeProject));
+  }
   unbindRuntimeContext(input: UnbindRuntimeWorkContextInput): MolisWorkRuntimeContextUnbindResult { return notifyAfter(this.homeDirectory, this.runtimeContexts.commands.unbindRuntimeContext(input)); }
   async createProjectAndBindRuntimeContext(input: CreateAndBindRuntimeContextInput, beforeEffect: () => void = () => undefined): Promise<MolisWorkRuntimeContextResolution> {
     return notifyAfterAsync(this.homeDirectory, this.runtimeContexts.createProjectAndBindRuntimeContext(input, {

@@ -7,7 +7,7 @@ import { workspaceRefFor } from "./agent-host-composition.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { projectActionAvailability } from "./project-action-availability.js";
 import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { bindActionClient, ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   MCP_SERVER_INFO as SERVER_INFO,
   createActionMcpPorts, isRuntimeContextMcpTool, MOLIS_WORK_ACTION_TOOL_PREFIX, molisWorkActionToolName,
@@ -93,15 +93,6 @@ export class LocalMcpServer {
     // Explicit constructor injection is reserved for tests and embedding. A
     // production Runtime never inherits a static project DB from environment.
     this.connectionState = new RuntimeProjectConnection(runtimeConnection ?? null);
-    this.contextTools = localMcpContextTools({
-      catalogs: { withCatalog: (homeDirectory, operation) => this.withCatalog({ homeDirectory }, operation) },
-      connection: this.connectionState,
-      requireHost: (context) => this.requireRuntimeContextHost(context),
-      actorFor: (host, context) => runtimeConnectionIdentity(host, context).actor_id,
-      deleteProject: (request, host, context) => this.deleteProject(request, host, context),
-      contextSignal: () => mcpRequestSignal(this.transportLifetime.signal),
-      contextActions: () => this.contextActions(),
-    });
     this.runtimeContextHost =
       runtimeContextHost ?? (this.runtimeConnection ? null : runtimeContextHostFromEnvironment());
     this.ownsLocalHost = !localHost;
@@ -117,6 +108,14 @@ export class LocalMcpServer {
     if (!this.actionServiceUrl && this.runtimeContextHost?.homeDirectory) {
       ensureSystemAgentService(this.localHost, this.runtimeContextHost.homeDirectory, this.withCatalog);
     }
+    this.contextTools = localMcpContextTools(this.localHost, {
+      catalogs: { withCatalog: (homeDirectory, operation) => this.withCatalog({ homeDirectory }, operation) },
+      connection: this.connectionState,
+      requireHost: (context) => this.requireRuntimeContextHost(context),
+      deleteProject: (request, host, context) => this.deleteProject(request, host, context),
+      contextSignal: () => mcpRequestSignal(this.transportLifetime.signal),
+      contextActions: context => this.contextActions(context),
+    });
     this.linkPanelSession = createRuntimePanelSessionLinker({
       withCatalog: (homeDirectory, operation) => this.withCatalog({ homeDirectory }, (catalog) => operation({
         aliasTerminalSession: async (input) => { await catalog.commit(() => { catalog.terminalPanels.aliasSession(input); }); },
@@ -211,8 +210,8 @@ export class LocalMcpServer {
     return { service, context };
   }
 
-  private async contextActions() {
-    const actions = await this.authorizedActions();
+  private async contextActions(call: McpToolCallContext) {
+    const actions = await this.authorizedActions(call);
     // The gateway pins discovery to the current Host instance; no local fallback.
     await actions.service.discover(actions.context);
     return bindActionClient(actions.service, () => actions.context);
@@ -264,14 +263,18 @@ export class LocalMcpServer {
     let actionServiceError: ActionError | undefined;
     let instanceId: string | undefined;
     try {
-      const actions = await this.authorizedActions();
+      const actions = await this.authorizedActions(callContext);
       discovered = await actions.service.discover(actions.context);
       instanceId = actions.service instanceof LocalActionGatewayClient ? actions.service.instanceId : undefined;
       localGrants = actions.context.allowed_actions;
     }
     catch (error) {
       // Management platform tools use their protected factory; granted action tools keep the same gateway and never run locally on its refusal.
-      if (!this.actionServiceUrl || !(error instanceof ActionError) || (this.audience === "runtime" && !mcpResidentUnavailable(error))) throw error;
+      if (!(error instanceof ActionError)) throw error;
+      const personal = connection?.projectId === PERSONAL_SPACE_PROJECT_ID
+        && (error.code === "mcp.personal_confirmation_pending" || error.code === "mcp.action_revoked");
+      const residentFallback = this.actionServiceUrl && (audience === "management" || mcpResidentUnavailable(error));
+      if (!personal && !residentFallback) throw error;
       actionServiceError = error;
       discovered = [];
     }
@@ -284,7 +287,8 @@ export class LocalMcpServer {
     });
     if (actionServiceError) {
       this.catalogCache = undefined;
-      const platformAvailable = (name: string) => isRuntimeContextMcpTool(name) || (this.audience === "management" && isPlatformMcpTool(name));
+      const keepManagement = audience === "management" && actionServiceError.code !== "mcp.personal_confirmation_pending";
+      const platformAvailable = (name: string) => isRuntimeContextMcpTool(name) || (keepManagement && isPlatformMcpTool(name));
       return { ...catalog, actionServiceError, tools: catalog.tools.filter(tool => platformAvailable(tool.name)),
         entries: catalog.entries.filter(entry => platformAvailable(entry.definition.name)) };
     }
@@ -353,7 +357,7 @@ export class LocalMcpServer {
       ? this.catalogCache : undefined;
     const cachedEntry = cached ? findAssembledMcpTool(cached.catalog, name) : undefined;
     const fromCache = Boolean(cachedEntry);
-    const catalog: AssembledMcpCatalog & { actionServiceError?: ActionError } = managementTool
+    const catalog: AssembledMcpCatalog & { actionServiceError?: ActionError } = managementTool || isRuntimeContextMcpTool(name)
       ? assembleMcpCatalog({ audience: this.audience, actions: [], actionToolName: molisWorkActionToolName })
       : fromCache ? cached!.catalog : await this.ensureCatalog(callContext);
     if (catalog.actionServiceError && !isRuntimeContextMcpTool(name) && !(this.audience === "management" && isPlatformMcpTool(name))) throw catalog.actionServiceError;
@@ -455,7 +459,12 @@ export class LocalMcpServer {
 
   async handleMessage(message: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
     return handleLocalMcpRequest(message, signal, {
-      tools: async () => (await this.ensureCatalog()).tools,
+      tools: async context => {
+        const { tools, actionServiceError } = await this.ensureCatalog(context);
+        return actionServiceError?.code === "mcp.personal_confirmation_pending"
+          ? { tools, _meta: { "molis-work/personal-access": { code: actionServiceError.code, message: actionServiceError.message } } }
+          : { tools };
+      },
       callTool: (name, input, context) => this.callToolResult(name, input, context),
     });
   }

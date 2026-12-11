@@ -12,7 +12,7 @@ import { closeTaskFloatContent, forgetTaskFloatContent, openTaskFloatContent } f
 import { accountTransition } from "./account-transition.js";
 import { installTaskFloatShell } from "./task-float-shell.js";
 import { assistantSubtaskReviews, type AssistantWorkReviewMount, type AssistantSubtaskReviewFactories } from "./assistant-subtask-reviews.js";
-import type { AssistantScope } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 
 interface AssistantTaskOpen { interaction(root: HTMLElement, host: InteractionClientHost): InteractionClient; reviews: AssistantWorkReviewMount; base: string; signal: AbortSignal; focus: HTMLElement | null; work_id: string; parent_run_id?: string; child_id?: string }
 const sdkPath = (target: string) => { const [, work, run, child] = JSON.parse(target) as string[]; return `/works/${encodeURIComponent(work!)}/sdk-subtasks/${encodeURIComponent(run!)}/${encodeURIComponent(child!)}`; };
@@ -49,7 +49,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
         return { items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) };
       }, ...options }) });
       const work = assistantWorkSubtaskSource(api, drafts, (target, binding, original) => [...questions.remember(target, binding, original.rounds.flatMap(round => round.awaiting_input)), ...reviews.rememberWork(target, binding, original)]);
-      type SdkView = { conversation: AgentSubagentConversation; parent_title: string; scope: AssistantScope; has_reviews: boolean };
+      type SdkView = { conversation: AgentSubagentConversation; parent_title: string; scope: AssistantWork["scope"]; has_reviews: boolean };
       const present = (target: string, { conversation, parent_title, scope, has_reviews }: SdkView) => ({
         conversation, parent: { target: "", title: parent_title },
         get details() { return [...questions.remember(target, JSON.stringify(conversation.child.child_run), conversation.questions), ...reviews.rememberSdk(target, scope, conversation, has_reviews)]; },

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { handleMcpMessage, MCP_SERVER_INFO, type McpToolDefinition, type McpToolCallContext, type McpToolResult } from "@molis-ai/molis-work-app-mcp";
+import { handleMcpMessage, MCP_SERVER_INFO, type McpToolList, type McpToolCallContext, type McpToolResult } from "@molis-ai/molis-work-app-mcp";
 import { newCallId, recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { formatMcpToolError, withCallIdMeta } from "./mcp-call-id.js";
 import type { EnsureMcpResidentHost } from "./mcp-resident-start.js";
@@ -28,26 +28,17 @@ export function mcpResidentManagement(ensure: EnsureMcpResidentHost | undefined,
 }
 
 export function handleLocalMcpRequest(message: Record<string, unknown>, signal: AbortSignal | undefined, ports: {
-  tools(): Promise<readonly McpToolDefinition[]>;
+  tools(context: McpToolCallContext): Promise<McpToolList>;
   callTool(name: string, input: Record<string, unknown>, context: McpToolCallContext): Promise<string | McpToolResult>;
 }): Promise<Record<string, unknown> | null> {
   // The Host creates the operation number; a client's metadata cannot supply it.
   return requests.run({ signal }, () => withCallId(newCallId(), async () => {
     signal?.throwIfAborted();
-    // A refused discovery is one JSON-RPC error for this request; the server must stay alive for the rest.
-    let tools: readonly McpToolDefinition[] = [];
-    if (message.method === "tools/list") {
-      try {
-        tools = await ports.tools();
-      } catch (error) {
-        signal?.throwIfAborted();
-        return { jsonrpc: "2.0", id: message.id, error: { code: -32603, message: formatMcpToolError(error, recordedCallId()) } };
-      }
-    }
-    signal?.throwIfAborted();
-    return handleMcpMessage(message, { serverInfo: MCP_SERVER_INFO, tools,
+    const reply = await handleMcpMessage(message, { serverInfo: MCP_SERVER_INFO, listTools: ports.tools,
       callTool: async (name, input, context) => withCallIdMeta(await ports.callTool(name, input, context)),
       formatToolError: error => formatMcpToolError(error, recordedCallId()),
     });
+    if (message.method === "tools/list") signal?.throwIfAborted();
+    return reply;
   }));
 }

@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_COLLECT_PERMISSION, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, registerHomeTables, runWithMolisWorkHome, sqliteErrorName, type EvidenceContentStore, type EvidenceHolder } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, registerHomeTables, runWithMolisWorkHome, sqliteErrorName, type EvidenceContentStore, type EvidenceHolder } from "@molis-ai/molis-work-storage";
 import { FEED_CONTENT_LEDGER_BATCH, FEED_FORGET_BATCH, createConnectionWatch, keepFeedReconcile, releaseHeldHistory, type FeedApplication, type FeedHistoryReleasePorts,
   type FeedReconcilePorts } from "@molis-ai/molis-work-plugin-feed";
+import { PLUGIN_EVIDENCE_COLLECT_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginBackgroundClient, PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
@@ -40,7 +41,7 @@ test("QEA-08 connection waits release abort listeners after changes and cancella
   await watch.next(stop.signal);
   assert.equal(getEventListeners(stop.signal, "abort").length, 0);
 });
-const COLLECT = { permissions: [EVIDENCE_COLLECT_PERMISSION] };
+const COLLECT = { permissions: [PLUGIN_EVIDENCE_COLLECT_PERMISSION] };
 const holder = (partition: string, source: string): EvidenceHolder => ({ partition_id: partition, owner_install: "feed-install", holder_key: source });
 
 /** A Home of its own: the evidence store sealed with its key, and the ledger in it. Never the Home the test process would resolve to by default. */

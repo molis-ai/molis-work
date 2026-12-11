@@ -289,10 +289,10 @@ test("stopOriginalRunWithSettlement guarantees exact-once handoff across post-ti
 test("S-partition-isolation AP-02 AssistantService rejects personal objects for project work while accepting personal objects for personal work", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const projectWork = store.create({
-    actor_id: "web-user", title: "Project", scope: { kind: "project", project_id: "proj-a" },
+    actor_id: "web-user", title: "Project", scope: "proj-a",
     project_ref: { project_id: "proj-a", storage_key: "memory:proj-a" }, origin: null,
   });
-  const personalWork = store.create({ actor_id: "web-user", title: "Personal", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const personalWork = store.create({ actor_id: "web-user", title: "Personal", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   store.relations.link({ work_id: projectWork.work_id, project_id: "proj-a" }, "origin", { kind: "todo_item", id: "t1", revision: "1" }, "test");
   store.relations.link({ work_id: personalWork.work_id, project_id: PERSONAL_SPACE_PROJECT_ID }, "origin", { kind: "todo_item", id: "t1", revision: "1" }, "test");
 
@@ -344,17 +344,17 @@ test("S-partition-isolation AP-02 AssistantService rejects personal objects for 
 test("CORE-02 AssistantService.control deferred stop settles remaining child delegations even when parent assertCurrent fails", async () => {
   const now = new Date().toISOString();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const createdParent = store.create({ actor_id: "web-user", title: "Parent", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const createdParent = store.create({ actor_id: "web-user", title: "Parent", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const parent = store.update("web-user", createdParent.work_id, null, { taskboard_id: "g-core02", session_id: "s-parent" }, false);
   store.addRound(parent.work_id, { run_id: "r-parent", text: "go", materials: [], context: null, started_at: now });
   const createdChild1 = store.create({
-    actor_id: "web-user", title: "Child 1", scope: { kind: "personal" }, project_ref: personalPartition, origin: null,
+    actor_id: "web-user", title: "Child 1", scope: personalPartition.project_id, project_ref: personalPartition, origin: null,
     delegated_by: { taskboard_id: "g-core02", node_id: "n-1", title: "Parent", acceptance: "done" },
   });
   const child1 = store.update("web-user", createdChild1.work_id, null, { session_id: "s-child1" }, false);
   store.addRound(child1.work_id, { run_id: "r-child1", text: "sub1", materials: [], context: null, started_at: now });
   const createdChild2 = store.create({
-    actor_id: "web-user", title: "Child 2", scope: { kind: "personal" }, project_ref: personalPartition, origin: null,
+    actor_id: "web-user", title: "Child 2", scope: personalPartition.project_id, project_ref: personalPartition, origin: null,
     delegated_by: { taskboard_id: "g-core02", node_id: "n-2", title: "Parent", acceptance: "done" },
   });
   const child2 = store.update("web-user", createdChild2.work_id, null, { session_id: "s-child2" }, false);
@@ -465,7 +465,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
     close: async () => {},
   } as never);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const created = store.create({ actor_id: "web-user", title: "Deliv", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const created = store.create({ actor_id: "web-user", title: "Deliv", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const work = store.update("web-user", created.work_id, null, { session_id: run.session_id }, false);
   store.addRound(work.work_id, { run_id: run.run_id, text: "do", materials: [], context: null, started_at: new Date().toISOString() });
   const review = queue.request({

@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { MemoryUseRecord } from "@molis-ai/molis-work-contracts/services/memory";
-import { acquireStorageOwner, initializeMemoryForgetting, homeSqlitePath, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 
 test("W1-18-MEMORY-TX-01: a failed BEGIN leaves the ledger able to roll back and commit", () => {
   const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-transaction-"));

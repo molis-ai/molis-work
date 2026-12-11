@@ -104,7 +104,7 @@ test("RAC-116: learning enqueue refusal stays observable and private while the c
       modelGate = new Promise<void>(resolve => { finishModel = resolve; });
       const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
       const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: text });
-      const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: text, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+      const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: text, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
       store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
       // MEM-35: a prepared task is not evidence of authorship; the real Runtime owns the person's original.
       const original = { input_id: randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
@@ -210,7 +210,7 @@ async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFi
   f.agents.agentHost.register(adapter);
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "assistant", title: PRIVATE_TEXT });
-  const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   f.store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
   const run = await adapter.start({ ...owner, session, task: PRIVATE_TEXT, workspace: "business", role_id: "assistant",
     role: { role_id: "assistant", workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
@@ -227,7 +227,7 @@ test("RAC-116-01: a settlement storage failure keeps the real HTTP notice and lo
   const f = await httpFixture(t);
   try {
     const empty = await f.request("/api/assistant/notices"); assert.equal(empty.status, 200); assert.deepEqual((await empty.json()).notices, []);
-    const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+    const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     await f.service.list();
     const notice = f.store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { work_id: work.work_id, work_title: PRIVATE_TEXT, kind: "completed", text: { original: PRIVATE_TEXT } }, "catch-notice");
     assert.ok(notice);

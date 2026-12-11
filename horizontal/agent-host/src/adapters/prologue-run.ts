@@ -452,6 +452,15 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
   };
 }
 
+/**
+ * What the opening recall searches by: the person's task alone. Left out, the SDK searches by every opening message joined, and the
+ * round's own words (reply language, plan progress) fill its keyword limit first. Only the search is bounded, never what the model is given.
+ */
+function recallText(task: string): { taskText?: string } {
+  const text = task.trim().slice(0, MEMORY_TASK_TEXT_MAX_CHARS);
+  return text ? { taskText: text } : {};
+}
+
 /** What the SDK is asked to start: the session, workspace, history, children, context, compaction, model and agent. */
 function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
   readonly reader?: ReturnType<typeof roundTextReader>;
@@ -539,8 +548,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
           ...(input.memory.facts.object_kinds ? { objectKinds: input.memory.facts.object_kinds } : {}),
           ...(input.memory.facts.objects ? { objects: input.memory.facts.objects.map(obj => ({ plugin: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}) } } : {}),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
-        // Within the SDK's recall query budget, search by the task itself so dynamic system text cannot fill the keyword slots.
-        ...(input.memory.task === true && !input.memory.skip && input.task.length <= MEMORY_TASK_TEXT_MAX_CHARS && input.task.trim() ? { taskText: input.task } : {}),
+        ...(input.memory.task && !input.memory.skip ? recallText(input.task) : {}),
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
         budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).

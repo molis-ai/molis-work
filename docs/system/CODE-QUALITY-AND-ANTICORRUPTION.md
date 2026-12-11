@@ -55,9 +55,9 @@
 | **`L5-12`** | `horizontal/scheduler/src/due-registry.ts`、`horizontal/agent-host/src/adapters/prologue-model-idle.ts` | `MAX_TIMER_MS = 2 ** 31 - 1` | JS `setTimeout` 32 位有符号整数防溢出 |
 | **`L5-13`** | `packages/storage/src/sqlite.ts` | `PRAGMA busy_timeout = 5000` | SQLite 并发锁等待窗口 |
 | **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | `mutationKeys <= 4096` 幂等环表 + `O_NOFOLLOW`/令牌长/DNS 64 KiB | 宿主有界环表与安全解析护栏 |
-| **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts` | 64 MiB 磁盘容量 + 90 天滚动清理（无每日条数顶） | 共享观测库磁盘防爆 |
-| **`L5-16`** | `apps/local-host/src/web-http.ts`、`native-plugin-http.ts`、`plugin-route-operations.ts`、`packages/plugin-sdk/src/chunked-json.ts`（`CHUNKED_JSON_POST_BYTES`） | Web 同步 JSON 默认 256,000 字节，原生同步 JSON 默认 1,000,000 字节，未声明容量的插件路由默认 12 MiB，分段协议的单次 POST 256 KiB | 宿主派发前整包缓冲。插件路由可声明其解析所需的容量，Web 派发超过时返回 413 并告知字节上限。 |
-| **`L5-16`** | `apps/local-host/src/native-plugin-http.ts`（`LOCAL_JSON_CONTROL_BYTES`）及同步 JSON 控制路由 | 本地控制请求 JSON 缓冲 256 KiB | 宿主派发前整包缓冲内存护栏 |
+| **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts`、`cleanup.ts` | 64 MiB 磁盘容量，90 天滚动清理（无每日条数顶）。留存、手动与容量清理共用 `CLEANUP_BATCH_ROWS = 500`，分批处理完整范围 | 共享观测库磁盘防爆 |
+| **`L5-16`** | `apps/local-host/src/web-http.ts`、`native-plugin-http.ts`、`plugin-route-operations.ts`、`packages/plugin-sdk/src/chunked-json.ts`（`CHUNKED_JSON_POST_BYTES`） | Web JSON 默认 256,000 字节，原生 JSON 默认 1,000,000 字节，未声明容量的插件路由默认 12 MiB，分段协议的单次 POST 256 KiB | 宿主派发前整包缓冲。插件路由可声明其解析所需的容量，Web 派发超过时返回 413 并告知字节上限。 |
+| **`L5-16`（同类：本地控制请求缓冲）** | `apps/local-host/src/native-plugin-http.ts`（`LOCAL_JSON_CONTROL_BYTES`）及采用此上限的本地 JSON 控制路由 | 本地同步处理的控制请求 JSON 缓冲 256 KiB | 宿主派发前整包缓冲内存护栏 |
 | **`L5-16`（同类：分段 JSON 重组缓冲）** | `packages/plugin-sdk/src/chunked-json-route.ts`、`packages/plugin-runtime/src/routes.ts` | 宿主内每位操作者的分段路由共用 32 MiB UTF-8 JSON 缓冲，同时重组一份，空闲 60 秒回收未完成的缓冲 | 派发给插件前须在内存中解析整份 JSON。超出缓冲容量时返回 `actions.input_too_large` 和字节上限。并发传输明确返回冲突，原传输可继续。 |
 | **`L5-16`（同类：文档导入 JSON 缓冲）** | `apps/local-host/src/artifact-document-import.ts`（`ARTIFACT_IMPORT_BODY_BYTES`） | 文档导入 JSON 请求体 12 MiB + 16 KiB | 导入路由在内存中拼接、解码并解析完整请求。超出以 `artifacts.document.too_large` 告知容量，较大的原文件可走流式文件上传。 |
 | **`L5-16`（同类：本地协作 JSON 缓冲）** | `modules/local-collab/src/im/http.ts`（`MAX_BODY_BYTES`） | 本地协作 IM 单次 JSON 请求体 64,000 字节 | 本地协作服务在派发前解析整份请求。超出以 `im.body_too_large` 告知请求缓冲容量。 |
@@ -76,6 +76,7 @@
 
 | 依据 | 精确位置 / 范围 | 常量或硬保护 | 依据说明 |
 | --- | --- | --- | --- |
+| **主人自有的有界缓冲（110-3）** | `apps/local-host/src/personal-access-requests.ts` | `MAX_WAITING = 20` 个客户端，`REQUEST_TTL_MS = 15 * 60_000` 毫秒 | Host 为每个客户端保留一张待答卡。超过容量淘汰最早的请求，超时撤下并通知页面；客户端再请求时重新排队，访问仍须本人决定。 |
 | **本人设置：模型流空闲保护（A2#35）** | `packages/contracts/src/modules/model-providers.ts`、`horizontal/agent-host/src/adapters/prologue-run.ts`、`prologue-model-idle.ts` | 个人助理设置 `assistant.model_idle_minutes`，默认 10 分钟 | 无时长预算时，每次模型请求从派出起等待，每个原始流事件（含心跳）重新计时。连续静默到期关闭该请求，结束原因类别为 `model-idle`。显式轮次时限仍由调用方决定。 |
 | **外部预算：模型上下文（平台选定）** | `packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.bodyChars` = `MAX_SKILL_BODY_CHARS`）、`horizontal/agent-host/src/adapters/prologue-node-port.ts` | Skill 正文 20,000 字（UTF-16 单位） | Agent Host 交给 Prologue `config.skill.maxBodyChars` 的单轮整段注入预算；数值由平台选定（Prologue 自身默认 100,000，App 可设），不是 `L5`。保存、导入超出时按字段拒绝 |
 | **外部预算：模型上下文（外部会话归属建议自有）** | `horizontal/sessions/src/suggest.ts`（`OPENING_MAX_MESSAGES`）、`horizontal/sessions/src/suggest-input.ts`（`SUGGEST_INPUT_BUDGET_CHARS`） | 每个目录组代表会话的前 3 条本人消息；单次内联分组和项目资料 160,000 个 UTF-16 单位 | 分组保持完整，超预算的原文作为按需材料。超过运行时单份或整批材料内存上限时，该组返回 `reason_code: material_too_large` |

@@ -1,3 +1,4 @@
+import type { contextWords } from "./assistant-context-words.js";
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-dispatch.js";
 import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -63,13 +64,13 @@ export interface AssistantRoundFactPorts {
  * Empty for a round without 「列出项目资料」 (the personal space has its own knowledge, read like a project's), a count the Host cannot read now, and none counted: a project whose
  * sources are still being listed would otherwise be said to hold nothing.
  */
-export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[]): string {
+export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: ReturnType<typeof contextWords>): string {
   const list = knowledgeActions.list;
   if (!ports.knowledgeTally || !offered.some(view => view.capability_id === list.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID)) return "";
   let tally: ReturnType<NonNullable<AssistantRoundFactPorts["knowledgeTally"]>>;
   try { tally = ports.knowledgeTally(projectId, offered); } catch { return ""; }
   if (!tally?.total) return "";
-  return `这个项目的资料目录已收录 ${tally.total} 份（${tally.sources.map(source => `${source.plugin_title} ${source.count}`).join("、")}），实际可用资料以本次目录和读取结果为准。`;
+  return words.text("knowledge", { total: tally.total, sources: new Intl.ListFormat(words.language).format(tally.sources.map(source => `${source.plugin_title} ${source.count}`)) });
 }
 
 /**

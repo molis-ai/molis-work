@@ -73,17 +73,24 @@ export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
  */
 export type GrantLifespan = "permanent" | "once" | "conversation";
 
-/** A natural action of the person (picking a folder, installing, turning a switch on) or an approval card; both are equally lasting. */
+/**
+ * An external Runtime (a Codex or Claude Code session) reaches the Host as `runtime:<id>`; it is the client that has a Session to name or lack.
+ * Only these local Runtime clients can raise or answer a personal-space card. The Host decides its built-in Agent's access for its own round.
+ * A cross-device member (`runtime:cross-device:<member>`, named by the continuity server) is not a Runtime session: the member id is its stable author.
+ */
+export const isExternalRuntimeClient = (clientId: string) => clientId.startsWith("runtime:") && !clientId.startsWith("runtime:cross-device:");
+
 /** The key of the card an outside client's first use of the personal space raises (S-mcp-personal-binding, batch 110-3). */
 export const PERSONAL_CLIENT_PROMPT_KEY = "permissions.prompt.personal_client";
 
+/** A natural action of the person (picking a folder, installing, turning a switch on) or an explicit decision. */
 export type GrantOrigin = "action_as_grant" | "explicit_grant";
 
 /** Where a grant came from, for the "source" column of the permissions page. */
 export type GrantSource = "os_picker" | "ui_toggle" | "install_consent" | "approval_card" | "task_created";
 
-/** One stored grant. Its key is (scope, subjectKey, capability); nothing else. */
-export interface PermissionGrantRecord {
+/** A lasting decision or a Host-memory allow limited to the client conversation named on its card. */
+export type PermissionGrantRecord = ({ readonly lifespan: "permanent" } | { readonly lifespan: "conversation"; readonly conversationId: string }) & {
   readonly grantId: string;
   readonly scope: PermissionScope;
   readonly subjectKey: string;
@@ -97,7 +104,7 @@ export interface PermissionGrantRecord {
   readonly subjectLabel?: TextRef;
   /** The Prologue SDK's coverage (match, kinds, escalation, sandbox grants, upload), stored and returned as is; Work never reads it. */
   readonly coverage?: Readonly<Record<string, unknown>>;
-}
+};
 
 /**
  * Who is calling and how, as the Host signed it into the call context (C-05): never read from business input. Whether this is the person

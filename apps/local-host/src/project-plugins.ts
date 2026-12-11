@@ -4,7 +4,7 @@ import type { ProjectVersionStores } from "./project-version-stores.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
+import { createPluginPlatform, type PluginPlatform, type PluginPlatformEntry, type PartitionPluginEntry } from "./plugin-platform.js";
 import { closePlugin, supervisedInstall } from "./plugin-platform-close.js";
 import { noteProjectOpened, noteProjectReleased } from "./running-project-platforms.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -504,13 +504,13 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
  * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
  * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
  */
-function projectPluginEntries(homeDirectory?: string): PluginPlatformEntry[] {
+function projectPluginEntries(homeDirectory?: string): PartitionPluginEntry[] {
   return projectRuntimeDeclarations().map(entry => ({
     ...registeredNativePlugin(entry, homeDirectory),
   }));
 }
 
-function standaloneProjectPluginEntries(standaloneScopeKey: string): PluginPlatformEntry[] {
+function standaloneProjectPluginEntries(standaloneScopeKey: string): PartitionPluginEntry[] {
   return projectRuntimeDeclarations().map(entry => ({
     ...registeredNativePlugin(entry, undefined, standaloneScopeKey),
   }));

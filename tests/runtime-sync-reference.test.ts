@@ -103,7 +103,7 @@ test('B2R-07 a sleeping partition can synchronize a legal collection without opt
   await host.assembly.stopPlugin(todoManifest.plugin_uuid, project.project_id);
   const owner = host.syncOwner(todoManifest.plugin_uuid)!;
   let passiveReads = 0;
-  host.declare([{ definition: { ...owner.definition, partitionSync(context) {
+  host.declare([{ preparePartitionSync: owner.preparePartitionSync, definition: { ...owner.definition, partitionSync(context) {
     return owner.bindings(context).map(binding => {
       passiveReads++;
       const replica = { ...binding.replica };

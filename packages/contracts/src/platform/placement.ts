@@ -16,8 +16,6 @@ export const PLACEMENT_MOVE_INPUT_TYPE = "molis.placement.move.input.v1";
 export const PLACEMENT_MOVE_OUTPUT_TYPE = "molis.placement.move.output.v1";
 export const PLACEMENT_COPY_INPUT_TYPE = "molis.placement.copy.input.v1";
 export const PLACEMENT_COPY_OUTPUT_TYPE = "molis.placement.copy.output.v1";
-/** The personal space is an ordinary project partition with this reserved identity. */
-export const PERSONAL_SPACE_PROJECT_ID = "personal";
 
 export interface PlacementMoveInput { subject: ActionSubject; to_project_id: string }
 export interface PlacementCopyInput { subject: ActionSubject; to_project_id: string; request_id: string }

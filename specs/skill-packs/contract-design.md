@@ -4,7 +4,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① `planning-methods` 移入纯平台 `packages/system-skills/`，清零 `plugins/content/` 系统自动启用特例；② `44B-0` 修复 `ROLE_TEMPLATE_SCHEMA` 硬编码 `^io\.molis\.work\.` 正则使第三方技能包平等可用；③ 同步落地双层自写 Skill（个人全局 + 项目分区，R22）并废除 `skill-folder.ts` 中的普通插件 `scope: "home"` 分支。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① `planning-methods` 移入纯平台 `packages/system-skills/`，清零 `plugins/content/` 系统自动启用特例；② `44B-0` 修复 `ROLE_TEMPLATE_SCHEMA` 硬编码 `^io\.molis\.work\.` 正则使第三方技能包平等可用；③ 同步落地双层自写 Skill（个人全局 + 项目分区，当时按 R22；现行启用设置见 §7）并废除 `skill-folder.ts` 中的普通插件 `scope: "home"` 分支。
 
 ## 0. 这份稿子做什么
 
@@ -261,7 +261,7 @@ A local import assembles a content-only plugin and records the local Skill sourc
 
 ## 7. 启用与仅手动
 
-**状态**：一个 Skill 在一个范围（某个项目，或个人空间）里有三种状态。
+**用户 2026-12-11 裁定，推翻 R22**。个人空间与普通项目都先读本分区的设置，缺行时继承本人的 `home` 设置，再回退到包的默认值。使用记录按本次调用的分区记，只有没有分区的调用才记在 `home`。每层均有三种状态。
 
 | 状态 | 意思 | 能不能被 AI 自己选 | 用户点名能不能用 |
 | --- | --- | --- | --- |
@@ -275,10 +275,10 @@ A local import assembles a content-only plugin and records the local Skill sourc
 
 ```sql
 CREATE TABLE skill_settings (
-  scope_ref TEXT NOT NULL,          -- 项目 id，或 "home"
+  scope_ref TEXT NOT NULL,          -- 分区 id（包括 personal），或本人层 "home"
   install_id TEXT NOT NULL,
   skill_id TEXT NOT NULL,
-  state TEXT NOT NULL,              -- 'auto' | 'manual'；没有行就是 off
+  state TEXT NOT NULL,              -- 'auto' | 'manual' | 'off'；缺行时读取下一层
   enabled_at TEXT NOT NULL,         -- 从 off 变成启用的时间；auto 与 manual 之间切换不改
   enabled_by TEXT NOT NULL,         -- 启用时的操作者
   revision INTEGER PRIMARY KEY AUTOINCREMENT, -- 每次设置取得新编号，删行后也不复用
@@ -288,7 +288,7 @@ CREATE TABLE skill_settings (
 );
 ```
 
-**动作**：`skills.settings.set@1`，只给本人。输入 `{ scope, install_id, skill_id, state: "off" | "auto" | "manual" }`，后写为准（决定 88 D6，单机保存不比对版本）；改成 `off` 就删行。启用行的修订号（`settings_revision`）由 SQLite 自增键分配，每次写入新号，关掉再开启或重新安装后不复用旧号；这不是公开的连续计数。项目、操作者从上下文来。不可用原因是 `plugin_disabled`、`resource_invalid` 时拒绝改状态（界面三档变灰）；`requires_unmet`、`connection_missing`、`native_only` 时照常可改。
+**动作**：`skills.settings.set@1`，只给本人。输入 `{ scope, install_id, skill_id, state: "off" | "auto" | "manual" }`，后写为准（决定 88 D6，单机保存不比对版本）；分区显式关闭技能或本人关闭包默认开启的技能时，保留 `off` 选择。已有撤销操作通过 `state: "inherit"` 清除原本缺行的覆盖，返回重新解析后的三档状态。目录项的 `local_state` 仅在所读层有设置时给出。启用行的修订号（`settings_revision`）由 SQLite 自增键分配，每次写入新号，关掉再开启或重新安装后不复用旧号；这不是公开的连续计数。项目、操作者从上下文来。不可用原因是 `plugin_disabled`、`resource_invalid` 时拒绝改状态（界面三档变灰）；`requires_unmet`、`connection_missing`、`native_only` 时照常可改。
 
 **保留规则（SKP-10）**：
 
@@ -344,9 +344,9 @@ interface SkillCatalogEntry {
 **C-2 定下的**（`packages/contracts/src/services/skills.ts`，只声明，提供方由 08-7、08-8 登记；稿子没写死的在这里定）：
 
 - **读不了的原因**（`SkillReadRefusal`）：上表的七个码，加 `not_current`（选择的安装、代次或技能修订已失效）、`off`（本范围没启用）、`not_named`（`manual`，且不在本轮冻结名单里）。`skills.body.read@1` 逐项回答这些原因；`skills.resource.read@1` 只读一项，读不了就抛 `skills.read_refused`，`details.reason` 是同一组词。
-- **范围**：目录、设置和导入动作的 `scope` 都是 `home`，调用上下文带项目就是那个项目（连同装给个人空间的），不带就是个人空间。项目 id、操作者、调用方的安装都不进输入；输入 schema 一律 `additionalProperties: false`，夹带 `project_id`、`actor_id` 就被拒。`skills.settings.set@1` 与 `skills.import.confirm@1` 里的 `scope` 是第 6、7 节已有的二选一 `"project" | "home"`：`project` 指上下文里的项目，不能借它点名别的项目；上下文没有项目时由实现拒绝。
+- **范围**：目录、设置和导入动作的 `scope` 都是 `home`，调用上下文带项目就是那个项目（连同装给个人空间的），不带项目时，技能设置只读本人层。项目 id、操作者、调用方的安装都不进输入；输入 schema 一律 `additionalProperties: false`，夹带 `project_id`、`actor_id` 就被拒。`skills.settings.set@1` 与 `skills.import.confirm@1` 里的 `scope` 是第 6、7 节已有的二选一 `"project" | "home"`：`project` 指上下文里的项目，不能借它点名别的项目；上下文没有项目时由实现拒绝。
 - **权限**：读目录、正文、资源要 `skills:read`；改状态、导入要 `skills:manage`。宿主在 `local-owner-permissions.ts` 给本人这两项，随 08-7 接。导入的确认和 `plugins.install.confirm` 一样只认受保护入口的本人操作（`user_action`），随 08-8 接。
-- **`skills.settings.set@1` 的输出**是改完的那一项 `SkillCatalogEntry`，界面拿它就地刷新；`settings_revision` 在 `off`（没有行）时是 0。
+- **`skills.settings.set@1` 的输出**是改完的那一项 `SkillCatalogEntry`，界面拿它就地刷新；`settings_revision` 取自生效的设置行，两层都没有行时是 0。
 - **错误码**（`skillErrors`，主人 `skills`，只给这个新文件在 `tooling/gates/error-owners.json` 加了一条）：`not_found`、`read_refused`、`resource_undeclared`、`settings_conflict`、`settings_locked`（`details.reason` 是 `plugin_disabled`、`resource_invalid` 之一）、`scope_mismatch`（对装进项目的 Skill 写 `home`）、`import_source_unavailable`、`import_preview_unknown`、`import_skill_unknown`、`import_applies_to_invalid`（08-8 加）。
 - **导入的预览输出**含 `{ preview_id, package: { plugin_id, version, installed_version }, applies_to, candidates }`。候选的 `compatibility` 沿用 Character 导入的 `"portable" | "native-only"` 加 `reason`。预览返回范围内全部候选，确认按选中的候选导入，文件与快照大小适用[防腐规范 §4](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#4-平台常量--cl5-依据登记表a7)的物理上限。
 - **都不等模型**，不声明 `scheduling: "concurrent"`。

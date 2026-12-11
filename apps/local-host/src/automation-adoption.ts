@@ -107,8 +107,8 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
       const update: SkillSettingsSetRequest = { scope: "project", install_id: item.install_id, skill_id: item.skill_id,
         state: input.skill_state };
       // Record the exact revision in the successful local write, before the next await can observe cancellation or revocation.
-      await withSkillSettingReceipt({ actor_id: caller.actor_id, project_id: caller.project_id, input: update, record: after => {
-        const skill = { install_id: item.install_id, skill_id: item.skill_id, title: item.title, revision: after.settings_revision };
+      await withSkillSettingReceipt({ actor_id: caller.actor_id, project_id: caller.project_id, input: update, record: (after, previous) => {
+        const skill: AdoptedSkill = { install_id: item.install_id, skill_id: item.skill_id, title: item.title, revision: after.settings_revision, restore: previous ?? "inherit" };
         saveReceipt([...adopted, skill]);
         try { decision.receipt?.record(adoptionId); }
         catch (error) { saveReceipt(adopted); throw error; }
@@ -131,7 +131,7 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
       for (const skill of [...adopted].reverse()) {
         try {
           await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id,
-            state: "off" });
+            state: skill.restore });
           retained.delete(skill);
         } catch (restoreError) {
           if (!(restoreError instanceof ActionError) || restoreError.code !== "skills.not_found") throw restoreError;
@@ -182,7 +182,7 @@ async function undo(ports: AutomationAdoptionPorts, input: { adoption_id: string
     if (live.state === "off") { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.already-off") }); continue; }
     if (live.settings_revision !== skill.revision) { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.changed-since") }); continue; }
     try {
-      await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id, state: "off" });
+      await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id, state: skill.restore });
       restored.push(skill.title);
       recordSkillDecision(ports.home, caller, decision.work_id, adoption.adoption_id, skill, "undone");
     } catch (error) {

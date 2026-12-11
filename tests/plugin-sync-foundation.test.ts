@@ -142,7 +142,7 @@ test("remote edits move the replica past what an editor read, and concurrent loc
  const f=fixture(t),page=f.a.create({title:'v1'});deliver(f);const stale=f.b.get(page.id);
  f.a.update(page.id,{title:'remote v2'});deliver(f,2);assert.ok(f.b.get(page.id).version>stale.version);
  f.b.update(page.id,{title:'local edit'});f.a.update(page.id,{title:'remote v3'});const event=f.source.next()!;f.target.receive({...event,revision:3});assert.equal(f.target.conflicts().length,1);assert.equal(f.b.get(page.id).title,'local edit');
- assert.throws(()=>f.target.resolve(event.key,'remote',2), { code: "storage.sync_conflict" });assert.equal(f.b.get(page.id).title,'local edit');f.target.resolve(event.key,'remote',3);assert.equal(f.b.get(page.id).title,'remote v3');
+ assert.throws(()=>f.target.resolve(event.key,'remote',2), { code: "sync_journal.sync_conflict" });assert.equal(f.b.get(page.id).title,'local edit');f.target.resolve(event.key,'remote',3);assert.equal(f.b.get(page.id).title,'remote v3');
 });
 test("deletion preserves editor high-water marks, recovery is explicit, and reopening keeps the journal",t=>{
  const f=fixture(t),page=f.a.create({title:'keep'});const [old]=deliver(f);const stale=f.b.get(page.id).version;
@@ -165,8 +165,8 @@ test("references, unfinished publication and local-only links block without disc
  const original = new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));
  try { original.prepare("UPDATE pages SET publication_pending_json=? WHERE id=?").run(JSON.stringify({ version: 1, source_version: page.version, goal_id: page.goal_id, actor_id: "actor" }), page.id); }
  finally { original.close(); }
- assert.throws(()=>f.source.next(), { code: "storage.sync_busy" });f.a.delete(page.id);
- f.a.create({body:{type:'doc',content:[{type:'image',attrs:{src:'blob:local-image'}}]}});assert.throws(()=>{for(let i=0;i<4;i++){const next=f.source.next();if(!next)break;f.source.acknowledge(next.key,next.operationId,2+i);}}, { code: "storage.sync_busy" });
+ assert.throws(()=>f.source.next(), { code: "sync_journal.sync_busy" });f.a.delete(page.id);
+ f.a.create({body:{type:'doc',content:[{type:'image',attrs:{src:'blob:local-image'}}]}});assert.throws(()=>{for(let i=0;i<4;i++){const next=f.source.next();if(!next)break;f.source.acknowledge(next.key,next.operationId,2+i);}}, { code: "sync_journal.sync_busy" });
 });
 test("malformed remote records remain conflicts and never overwrite an existing draft",t=>{
  const f=fixture(t);f.a.create({title:'a'});const event=f.source.next()!;f.b.create({title:'local'});

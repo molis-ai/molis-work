@@ -83,7 +83,7 @@ function createProjectMetadataCopyOwner(
     kinds: Object.freeze([kind]),
     read(reference) {
       authorize();
-      if (reference.kind !== kind || reference.projectId === null) return null;
+      if (reference.kind !== kind) return null;
       const project = byProject.get(reference.id);
       if (!project || project.project_id !== reference.projectId) return null;
       return { key: JSON.stringify([project.project_id, "project"]), value: { spaceId: sourceSpaceId, project } };

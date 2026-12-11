@@ -65,8 +65,9 @@ test("W2-18-NATIVE-BODY-01 split Runtime input stops decoding and parsing after 
     if (text.startsWith('{"native_body_marker":')) parsed++;
     return originalParse(text, reviver);
   });
-  const handled = assert.rejects(readLocalWebBody(request), { code: 'actions.input_too_large' });
-  request.emit('data', '{"native_body_marker":"'); request.emit('data', 'x'.repeat(256_001));
+  const limit = 256_000;
+  const handled = assert.rejects(readLocalWebBody(request, limit), { code: 'actions.input_too_large' });
+  request.emit('data', '{"native_body_marker":"'); request.emit('data', 'x'.repeat(limit + 1));
   await handled;
   const tail = Buffer.from('"}');
   Object.defineProperty(tail, Symbol.toPrimitive, { value: () => { converted++; return '"}'; } });

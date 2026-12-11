@@ -34,6 +34,7 @@ export interface PackageInstallSheet {
   /** An integration package's services the platform's request table does not have, each with the exact addresses its requests may reach
    * with the person's connected account, and in a replacement the ones the installed content lacked (C7). */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
+  auth_pins?: Array<{ title: string; method: string; addresses: string[]; added?: string[] }>;
   /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change (the settings sheet's
    * 带来的角色说明). Publisher text. */
   agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: "added" | "body_changed" | "removed" }>;
@@ -83,6 +84,9 @@ export function packageInstallTiles(sheet: PackageInstallSheet): PackageInstallT
   }
   for (const service of sheet.origins ?? []) tiles.push({ row: { permission: "connections:origins", reason: "", fresh: false }, account: service.title,
     addresses: service.origins.map(origin => ({ text: origin, reason: "", fresh: Boolean(service.added?.includes(origin)) })) });
+  for (const pin of sheet.auth_pins ?? []) tiles.push({ row: { permission: "connections:origins", reason: "", fresh: false },
+    account: `${pin.title} · ${pin.method}`,
+    addresses: pin.addresses.map(address => ({ text: address, reason: "", fresh: Boolean(pin.added?.includes(address)) })) });
   return tiles;
 }
 

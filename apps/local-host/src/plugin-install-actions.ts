@@ -61,6 +61,8 @@ export const pluginInstallActions = {
         capability_id: text, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" } } } },
       // An integration package's own services: where its requests with the person's account may go (S-95, C7).
       origins: { type: "array", items: { type: "object", required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
+      auth_pins: { type: "array", items: { type: "object", required: ["title", "method", "addresses"], properties: { title: text, method: text,
+        addresses: { type: "array", items: text }, added: { type: "array", items: text } } } },
       // The package's own code uses this computer's files or network (Manifest `local_access`, spec §3.4): asked on the same sheet.
       local_access: { type: "object", required: ["files", "network", "reason"], properties: { files: { type: "boolean" }, network: { type: "boolean" }, reason: { type: "string" } } },
       // Predecessor plugin declared by `supersedes` (S14): read-only consent on install, optional grant inheritance.

@@ -199,28 +199,7 @@ export const PLUGIN_STAGE_LAYER_STYLES = STAGE_ENTRY_LAYER_STYLES + `
     &, > :is(.mw-detail, .mw-reference-detail) { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
     > :is(.mw-detail, .mw-reference-detail) { flex: 1; overflow: hidden; }
   }
-  .plugin-stage-back {
-    display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none; margin-left: -8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
-    &:hover { background: var(--nav-hover); color: var(--ink); }
-    svg { width: 16px; height: 16px; transform: rotate(180deg); }
-  }
-  .plugin-stage-detail-bar {
-    &, > .mw-detail-kicker { display: flex; align-items: center; gap: 8px; }
-    flex: none; flex-wrap: nowrap; min-height: 48px; padding: 8px 16px 8px 24px;
-    > .mw-detail-kicker { margin: 0; flex: 1; min-width: 0; flex-wrap: wrap; }
-    > h1 { margin: 0; flex: 1; font-size: 13px; font-weight: var(--weight-title); line-height: 1.3; }
-    &[data-stage-back-only] { position: absolute; inset: 0 0 auto; z-index: 4; min-height: 32px; height: 32px; pointer-events: none; background: transparent; .plugin-stage-back { pointer-events: auto; } }
-    > span { flex: none; color: var(--muted); font-size: 12px; }
-    > .mw-stage-tabs, > :is(h1, span) + .mw-btn { margin-left: auto; }
-    > .mw-btn:not(.plugin-stage-back) { flex: none; }
-    > .mw-stage-tabs + .mw-btn { margin-left: 0; }
-    [data-stage-danger] {
-      color: var(--red);
-      &:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 8%, transparent); color: var(--red); }
-    }
-  }
-  @container plugin-stage (max-width: 560px) { .plugin-stage-detail-bar { padding: 8px 12px 8px 16px; gap: 6px; } }
-  .mw-reference-detail { position: relative; }
+${STAGE_DETAIL_BAR_STYLES}  .mw-reference-detail { position: relative; }
   @media (max-width: 760px) {
     body.immersive-workbench { --control-h: 44px; .plugin-stage-back { width: 44px; height: 44px; } }
     .mw-stage-entry { height: auto; min-height: 44px; padding: 8px 12px; grid: auto / minmax(0, 1fr) max-content; }

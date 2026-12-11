@@ -18,6 +18,8 @@ export const PLACEMENT_SLOT_STYLES = `
       > :is(.placement-bar-access, .placement-bar-links) { display: none; }
       > .placement-bar-where { display: block; max-width: 8em; }
     }
+    /* Beside a title in a narrow share of an editor's bar, the place's name is what stays; who can see it is in the panel it opens. */
+    @container stage-about (max-width: 420px) { > :is(.placement-bar-access, .placement-bar-links) { display: none; } }
   }
   .placement-bar-saved { gap: 4px; }
   /* A long name ellipsizes; the tooltip shows it whole. */

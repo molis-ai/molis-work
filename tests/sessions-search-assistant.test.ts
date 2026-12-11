@@ -23,7 +23,7 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 
 const PERSON: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -141,7 +141,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   const assistant = assistantServiceFor({
     localHost: home.host,
     homeDirectory: home.home,
-    agentHost: system.agentHost,
+    projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
     agentReady: () => system.ready,
     projectTitle: async () => "Alpha",
     pages: async () => ["sessions"],

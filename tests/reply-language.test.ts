@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
@@ -68,7 +69,7 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, lastLocale: () => lastUsedLocale(home),
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, lastLocale: () => lastUsedLocale(home),
     authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
   defer(async () => { service.continuations.close(); await adapter.close(); await local.close(); });
   const completed = async (workId: string, rounds: number): Promise<AssistantWorkView> =>

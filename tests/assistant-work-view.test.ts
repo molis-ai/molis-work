@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -8,7 +9,7 @@ const REQUIRED = ["archived", "created_at", "draft", "draft_revision", "executor
 
 function fixture(t: test.TestContext) {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
   t.after(() => db.close());
   /** Writes a work's body as an older version, or a key no version reads, could have left it. */
   const storeBody = (workId: string, extra: Record<string, unknown>) => {
@@ -32,9 +33,9 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   assert.equal(view.state, "idle");
 
   // Every optional field the contract names comes through when the work has it, a delegated part's asker read from its graph.
-  const parent = store.create({ actor_id: "web-user", title: "季度计划", scope: { kind: "personal" }, origin: null });
+  const parent = store.create({ actor_id: "web-user", title: "季度计划", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   storeBody(parent.work_id, { taskboard_id: "graph-parent" });
-  const part = store.create({ actor_id: "web-user", title: "查数据", scope: { kind: "personal" }, origin: null,
+  const part = store.create({ actor_id: "web-user", title: "查数据", scope: { kind: "personal" }, project_ref: personalPartition, origin: null,
     delegated_by: { taskboard_id: "graph-parent", node_id: "p-1", title: "季度计划", acceptance: "列出三项" } });
   const reply_target = { provider_id: "pages", subject_kind: "page", subject_id: "s1", thread_id: "t1", title: "讨论" };
   const character = { ref: { kind: "personal", character_id: "c1" }, character_id: "c1", title: "分析师" };
@@ -58,8 +59,8 @@ test("decision 91 a work's own rounds are paged, never dropped, and every half-w
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   t.after(() => db.close());
   const host = { adapter: () => ({ readSession: async () => null, read: async () => null }), reviews: { list: () => [] } };
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
-  const work = store.create({ actor_id: "web-user", title: "很长的一项工作", scope: { kind: "personal" }, origin: null });
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
+  const work = store.create({ actor_id: "web-user", title: "很长的一项工作", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   store.update("web-user", work.work_id, null, { session_id: "session-1" }, false);
   const ids = Array.from({ length: 65 }, (_, index) => `run-${index}`);
   ids.forEach((run_id, index) => store.addRound(work.work_id, { run_id, text: `第 ${index} 轮 🟢`, materials: [], context: null, started_at: new Date(Date.UTC(2026, 11, 9, 0, index)).toISOString() }));

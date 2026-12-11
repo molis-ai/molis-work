@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -43,7 +44,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   });
   t.mock.method(adapter.subagents, "list", async () => { reads++; reading?.(); await gate; return [child]; });
   t.mock.method(host, "start", async () => { starts++; throw new Error("notice must never start a run"); });
-  const open = () => new AssistantService(store, { pages: async () => [], host: async () => host,
+  const open = () => new AssistantService(store, { personalSpace, pages: async () => [], host: async () => host,
     authority: async () => { throw new Error("read-only notice does not acquire execution authority"); }, projectTitle: async () => "Project" }, "web-user");
   let service = open();
   const subtasks = () => service.sdkSubtasks;

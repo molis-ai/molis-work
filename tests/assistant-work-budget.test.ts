@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -40,10 +41,10 @@ test("usage counts finished Assistant receipts by local end date and by delegati
   const actor = "web-user", priorDay = "2026-12-10T07:59:00.000Z", today = "2026-12-10T08:01:00.000Z";
   const receipts = new Map<string, Pick<AgentRunView, "phase" | "usage" | "ended_at">>();
   const host = { adapter: () => ({ read: async ({ run_id }: { run_id: string }) => receipts.get(run_id) }) };
-  const service = new AssistantService(store, { pages: async () => [], host: async () => host as never,
+  const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => host as never,
     authority: async () => { throw new Error("usage is a read"); }, timeZone: "America/Los_Angeles" }, actor, () => new Date(today));
   t.after(() => { service.continuations.close(); store.close(); });
-  const parent = store.create({ actor_id: actor, title: "总稿", scope: { kind: "personal" }, origin: null });
+  const parent = store.create({ actor_id: actor, title: "总稿", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const root = store.update(actor, parent.work_id, null, { taskboard_id: "graph", session_id: "parent" });
   const part = store.create({ actor_id: actor, title: "核对", scope: root.scope, origin: null,
     delegated_by: { taskboard_id: "graph", node_id: "fact-check", title: root.title, acceptance: "核对出处" } });

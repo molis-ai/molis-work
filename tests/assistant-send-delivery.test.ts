@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 // specs/unified-input-voice/implementation-plan.md K0b (UIC-03, UIC-12), UIV-17: the Assistant's Send carries how a supplement
 // reaches the round under way — 补充 (next-boundary, the default), 打断并改向 (interrupt), 下一轮再做 (after-run). The choice
@@ -59,7 +60,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const sent: AgentInputSend[] = [], send = adapter.inputs!.send.bind(adapter.inputs!);
   t.mock.method(adapter.inputs!, "send", async (...args: Parameters<typeof send>) => { sent.push(args[1]); return send(...args); });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
   t.after(async () => { held.resolve(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
 
   // UIC-12: refused before anything is written — a new work, an answer, a value nobody knows.
@@ -106,7 +107,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
 
   // UIV-17: a work that never had a round has nothing to interrupt or wait behind; refused before anything is written —
   // no session, no input hold, no link to the material it carried.
-  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: { kind: "personal" }, origin: null });
+  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const note = { material_id: "m1", kind: "object" as const, title: "背景", explicit: true, object: { kind: "note", id: "bg", version: 4 }, text: "背景" };
   for (const delivery of ["interrupt", "after-run"] as const) {
     await assert.rejects(service.send({ work_id: empty.work_id, text: "先别做", request_id: id(`empty-${delivery}`), delivery, materials: [note] }, {}), code("assistant.state"), `UIV-17 ${delivery} with no round is refused`);

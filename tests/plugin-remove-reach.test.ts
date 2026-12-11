@@ -10,7 +10,7 @@ import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contrac
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 
 const PAGES = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 const clientId = "runtime:removed-pages";
@@ -153,7 +153,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     }
   }
   const engine = ensureSystemAgentService(home.host, home.home);
-  const { store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: engine.agentHost,
+  const { store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: engine.agentHost,
     agentReady: () => engine.ready, projectTitle: async () => project.display_name, pages: enabled });
   const work = store.create({ actor_id: person.actor_id, title: "Removal verification", origin: null,
     scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference });

@@ -1,3 +1,4 @@
+import { feedDisplayTitle } from "./display-title.js";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -89,7 +90,7 @@ function feedEntries(view: FeedStageView, sources: readonly FeedUiSource[]): Fee
       kind_label: "Feed",
       source_label: item.source_label || item.source_kind,
       disposition: item.disposition === "inbox" ? "feed" : item.disposition,
-      title: item.title,
+      title: feedDisplayTitle(item),
       summary: richPlainText(item.summary || item.body) || uiText.text("feed.stage-ui.no-additional-summary"),
       updated_at: item.source_updated_at || item.updated_at,
       read: Boolean(item.read_at),

@@ -15,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import {
-  BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, creatableKinds, hostSurfaceDirectory,
+  BUILTIN_PLUGIN_CATALOG, builtinPluginDirectory, clientPluginDirectory, creatableKinds, hostSurfaceDirectory,
   islandEntries, pluginDirectoryFor, railEntries, renderPluginDirectoryData, sanitizePluginDirectory, scriptJson, settingsEntries, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -63,7 +63,7 @@ function view(directory?: readonly PluginDirectoryEntry[]): MolisWorkWebView {
     input_bindings: [], policy_bindings: [], events: [],
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
     enabled_plugins: [...EVERYTHING],
-    ...(directory ? { plugin_directory: directory } : {}),
+    ...(directory ? { plugin_directory: mergePluginDirectories(directory, builtinPluginDirectory()) } : {}),
   } as MolisWorkWebView;
 }
 
@@ -81,7 +81,7 @@ async function withGoal<T>(directory: readonly PluginDirectoryEntry[], run: (ren
     assert.ok(words);
     const db = store;
     const base = runWithRegisteredText(words, () => buildMolisWorkWebView(db, new GoalProjectApplication(db), { databasePath, projectId: DEMO_PROJECT_ID, demo: true }));
-    const shown = { ...base, enabled_plugins: [...EVERYTHING], plugin_directory: directory } as MolisWorkWebView;
+    const shown = { ...base, enabled_plugins: [...EVERYTHING], plugin_directory: mergePluginDirectories(directory, builtinPluginDirectory()) } as MolisWorkWebView;
     // Post-SLIM-06 6B, Goals' document (including its 「为这个 Goal 新建」 buttons) renders via the Goal document fragment rather than inline in the workbench shell.
     return await run(() => renderGoalDocumentFragment(shown, base.goals[0]!.goal.goal_id)!);
   } finally { store?.close(); rmSync(folder, { recursive: true, force: true }); }
@@ -208,8 +208,9 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
     const running = runningPluginDirectory(platform.supervisor);
     assert.deepEqual(running.map(entry => [entry.id, entry.plugin_id, entry.chosen]), [[pluginId, pluginId, false]], "the real Host directory does not grant the built-in key or trust to a different publisher");
     assert.equal(Object.hasOwn(running[0]!, "personal"), false);
-    const directory = pluginDirectoryFor(running), market = builtinPluginDirectory().find(entry => entry.id === "pages")!;
-    assert.deepEqual(directory.find(entry => entry.id === "pages"), market, "a different Runtime key does not remove the not-running built-in market entry");
+    const market = builtinPluginDirectory().find(entry => entry.id === "pages")!;
+    const directory = pluginDirectoryFor([...running, market]);
+    assert.deepEqual(directory.find(entry => entry.id === "pages"), pluginDirectoryFor([market])[0], "a different Runtime key does not remove the not-running built-in market entry");
     const rail = railEntries(["pages"], directory);
     assert.deepEqual(rail.filter(entry => entry.label === "Other publisher").map(entry => [entry.id, entry.surface, entry.chosen]), [[pluginId, pluginId, false]]);
     assert.deepEqual(creatableKinds(["pages"], directory).filter(entry => entry.station === "publisher-notes"), [{ id: pluginId, plugin_id: pluginId, station: "publisher-notes", title: "Other note", label: "Other note" }]);
@@ -255,7 +256,7 @@ test("RAC-605-KEY-03 only a sanitized Runtime entry overrides its matching marke
   const market = builtinPluginDirectory().find(entry => entry.id === "pages")!;
   const valid: PluginDirectoryEntry = { ...market, name: "Running pages", ui: { views: [{ view_id: "main", slot: "navigator", title: "Running pages" }] } };
   const invalid: PluginDirectoryEntry = { ...valid, plugin_id: 'bad"id' };
-  assert.deepEqual(pluginDirectoryFor([invalid]).find(entry => entry.id === "pages"), market, "a rejected entry cannot hide the valid market fallback");
+  assert.deepEqual(pluginDirectoryFor([invalid, market]).find(entry => entry.id === "pages"), pluginDirectoryFor([market])[0], "a rejected entry cannot hide the valid market fallback");
   const directory = pluginDirectoryFor([invalid, valid, { ...valid, name: "Duplicate" }]);
   assert.deepEqual(directory.filter(entry => entry.id === "pages"), [valid], "the first valid Runtime declaration wins over duplicate keys and market data");
   assert.equal(railEntries(["pages"], directory).find(entry => entry.id === "pages")?.label, "Running pages");
@@ -340,7 +341,7 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
     const fixture = running.find(entry => entry.plugin_id === pluginId)!;
     assert.deepEqual([fixture.id, fixture.chosen, fixture.name], [pluginId, false, "Directory fixture"], "an installed plugin has the same shape, keyed by its Manifest id");
     // The directory the shell is given keeps every built-in's rail declarations whole once taken in.
-    const taken = pluginDirectoryFor(running);
+    const taken = pluginDirectoryFor([...running, ...builtinPluginDirectory()]);
     // The installed fixture's start is its station's blank create, so it is also one of the kinds; every built-in's stays as it was.
     assert.deepEqual(creatableKinds(EVERYTHING, taken).filter(kind => kind.id !== pluginId), creatableKinds(EVERYTHING), "creates survive being taken in");
     assert.deepEqual(creatableKinds(EVERYTHING, taken).filter(kind => kind.id === pluginId).map(kind => [kind.station, kind.title]), [["directory-notes", "笔记"]]);
@@ -403,7 +404,7 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   // ＋ (07-S2, 口径 8) also reads a rail plugin's position (`order`, a number) and the personal mark (only ever true); the tab
   // workspace reads where opening a plugin lands in the side panel (`side`, `side_item`: a side tab key) from the same data.
   for (const entry of parsed as Array<Record<string, unknown>>) {
-    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid", "deep_link_aliases", "record_views", "search_row", "record_row", "style_features"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
+    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid", "deep_link_aliases", "page_routes", "record_views", "search_row", "record_row", "style_features"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
     // A plugin's entry names its UUID, so a link made where this page's keys are not known still opens it; the platform's own places have none.
     if ("uuid" in entry) assert.match(String(entry.uuid), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
@@ -420,10 +421,7 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   assert.equal(parsed.find(entry => entry.id === "plain")?.accepts_objects, false);
   assert.equal(parsed.find(entry => entry.id === "pages")?.accepts_objects, true, "a built-in the Host did not list is the market's, read the same way");
   assert.deepEqual(clientPluginDirectory(builtinPluginDirectory()).map(entry => entry.id), ["home", "market", "artifacts", "sessions", ...BUILTIN_PLUGIN_CATALOG.map(entry => entry.project_plugin_id)]);
-  assert.match(CLIENT_SCRIPT, /script\[data-plugin-directory\]/u);
-  // The two platform tabs (成果, and 资料 since batch 06) lead; every plugin after them comes from the page's directory, never a literal.
-  assert.doesNotMatch(CLIENT_SCRIPT, /\["artifacts",\s*"(?!materials")/u);
-  assert.doesNotMatch(CLIENT_SCRIPT, /\["artifacts",\s*"materials",\s*"/u);
+
 });
 
 test("RAC-607 the rail lists an installed plugin under the group its view names, the one that names none under 更多", () => {

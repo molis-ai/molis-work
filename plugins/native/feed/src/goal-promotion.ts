@@ -1,3 +1,4 @@
+import { feedDisplayTitle } from "./display-title.js";
 import { createHash } from "node:crypto";
 import { ActionError, WORK_ITEM_PROMOTION_ROLES, workItemPromotionRoleOf, type ActionReference, type ActionView, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -93,7 +94,7 @@ export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, input
   if (existing) {
     return { item, goal_id: existing.goal_id, goal_path: goalPath(existing.goal_id), created: false };
   }
-  const sourceTitle = item.title.trim() ? item.title : uiText.text("feed.ui.untitled-message");
+  const sourceTitle = feedDisplayTitle(item);
   const intent = {
     title: uiText.text("feed.promotion.title", { title: sourceTitle }),
     outcome: uiText.text("feed.promotion.outcome"),

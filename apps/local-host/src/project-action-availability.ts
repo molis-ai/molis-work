@@ -1,9 +1,8 @@
-import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { availableProjectPluginIds, builtinPluginByManifestId } from "./plugin-registry.js";
+import { partitionReachesPlugin, pluginReachDirectory, projectKeyOf, type PluginDeclaration } from "./effective-plugin-manifests.js";
+import { fixtureDeclarationsFor } from "./home-side.js";
+import { isAvailableInstallState } from "./installed-release.js";
 import type { ActionAvailability, ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { installedPackageMembershipMap, type InstalledPackageMembership } from "./partition-installed-entries.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -35,8 +34,7 @@ function readProjectReach(catalog: ReachCatalog, projectId: string): { readonly 
     const membership = catalog.projectPluginMembership(projectId);
     const disabled = new Set(catalog.disabledPartitionPlugins?.(projectId) ?? []);
     const active = disabled.size ? membership.plugins.filter(id => !disabled.has(id)) : membership.plugins;
-    const reachable = new Set(projectMembershipReach({ plugins: active }));
-    for (const id of active) if (isPluginUuid(id)) reachable.add(id);
+    const reachable = new Set(active);
     return { reachable, disabled };
   }
   catch (error) {
@@ -62,120 +60,66 @@ function cachedProjectReach(catalog: ReachCatalog, projectId: string): { readonl
   return value;
 }
 
-export function projectMembershipReach({ plugins }: ProjectPluginMembership): ReadonlySet<string> {
-  return availableProjectPluginIds(plugins);
-}
-
-/**
- * The plugins a partition's actions and routes may reach right now (PG-013): the ones it enabled and what those embed. `null` where
- * there is no project record (a deleted project). The one list actions and routes share; it reads the catalog on every call, so adding
- * and taking out count at once.
- */
-export function projectReachablePlugins(
-  catalog: Pick<MolisWorkProjectCatalog, "projectPluginMembership"> & {
-    readonly disabledPartitionPlugins?: (partitionId: string) => readonly string[];
-  },
-  projectId: string,
-): ReadonlySet<string> | null {
-  return readProjectReach(catalog, projectId).reachable;
-}
-
 /** Whether a catalog plugin can be reached from a partition: only when the partition enabled it; where there is no partition, never. */
 export function pluginReachable(entry: { readonly project_plugin_id: string }, reachable: ReadonlySet<string> | null): boolean {
   return reachable !== null && reachable.has(entry.project_plugin_id);
 }
 
-/**
- * What the reach judgement knows of a plugin: its catalog entry. Anything else (a package, a test fixture) is not the catalog's to
- * judge: it runs only where it was installed.
- */
-export function reachEntry(pluginId: string): BuiltinPluginEntry | undefined {
-  return builtinPluginByManifestId(pluginId);
-}
+type ReachState = "reachable" | "outside" | "unavailable" | undefined;
 
-/**
- * The judgement of whether this project reaches the plugin behind a provider, by the same rule `projectActionAvailability` applies:
- * the project's enabled plugins are read once here, and each Manifest id is resolved to its catalog key (`reachEntry`) before asking.
- * `undefined` is "not this list's to judge" — a non-installed test fixture, where the caller keeps the old rule.
- * Returned once, so a caller outside the catalog's callback never holds its database open.
- */
-export function projectPluginJudge(
-  catalog: ReachCatalog,
-  projectId: string,
-  homeDirectory = catalog.homeDirectory,
-): (pluginId: string) => boolean | undefined {
+export function projectReachState(catalog: ReachCatalog, projectId: string, home = catalog.homeDirectory, directory?: ReadonlyMap<string, PluginDeclaration>) {
   const { reachable, disabled } = cachedProjectReach(catalog, projectId);
-  let installed: ReadonlyMap<string, InstalledPackageMembership> | undefined;
-  return pluginId => {
-    const entry = reachEntry(pluginId);
-    if (entry) return pluginReachable(entry, reachable);
+  const fixtures = new Set(fixtureDeclarationsFor(home, "project").map(entry => entry.definition.manifest.plugin_uuid));
+  return (pluginId: string): ReachState => {
     if (!isPluginUuid(pluginId)) return undefined;
-    if (homeDirectory) {
-      installed ??= installedPackageMembershipMap(homeDirectory);
-      const pkg = installed.get(pluginId);
-      if (pkg) {
-        if (!pkg.available || reachable === null) return false;
-        return reachable.has(pluginId) || (pkg.personalScope && !disabled.has(pluginId));
-      }
-    }
-    return reachable !== null && reachable.has(pluginId) ? true : undefined;
+    directory ??= pluginReachDirectory(home);
+    const entry = directory.get(pluginId);
+    if (!entry) return reachable?.has(pluginId) || disabled.has(pluginId) ? "unavailable" : undefined;
+    const key = projectKeyOf({ plugin_uuid: pluginId });
+    if (disabled.has(key)) return "outside";
+    if (entry.record && !isAvailableInstallState(entry.record)) return "unavailable";
+    // R8, C-10: only Host-injected test fixtures outside the build catalog run without a catalog membership.
+    const member = partitionReachesPlugin(key, entry.manifest, reachable, disabled, fixtures.has(pluginId) && key === pluginId);
+    return member ? "reachable" : "outside";
   };
 }
 
-/**
- * Whether a `projectPluginJudge` refusal means "switched off in this project" (`actions.plugin_disabled`). An uninstalled or
- * Home-disabled package is not: its Runtime answers for it (its routes are gone, its calls refused), as before `P0-1`.
- */
-export function switchedOffInProject(verdict: boolean | undefined, pluginId: string, homeDirectory: string | undefined): boolean {
-  if (verdict !== false) return false;
-  return reachEntry(pluginId) !== undefined || !homeDirectory || installedPackageMembershipMap(homeDirectory).get(pluginId)?.available !== false;
+/** A missing installation has no project verdict. A withdrawn installation cannot be reached through a saved membership. */
+export function projectPluginJudge(catalog: ReachCatalog, projectId: string, home = catalog.homeDirectory) {
+  const judge = projectReachState(catalog, projectId, home);
+  return (pluginId: string): boolean | undefined => {
+    const state = judge(pluginId);
+    return state === undefined ? undefined : state === "reachable";
+  };
 }
 
 const DISABLED_IN_PROJECT: ActionAvailability = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" };
 
-/**
- * Unified project-level action availability for both built-in plugins and installed external packages (`P0-1 / host-01`):
- * delegates every built-in and UUID plugin check to `projectPluginJudge` so actions, routes, overview and sync share one truth.
- */
+/** Installation failures belong to the runtime. Only a project membership refusal is reported as a project switch. */
 export function projectActionAvailability(withCatalog: LocalWebCatalogRunner, homeDirectory: string) {
-  const readJudge = async (caller: ActionCallContext): Promise<((pluginId: string) => boolean | undefined) | null> => {
-    if (!caller.project_id) return null;
-    return withCatalog({ homeDirectory }, catalog => projectPluginJudge(catalog, caller.project_id!, homeDirectory));
-  };
-  const state = (
-    caller: ActionCallContext,
-    action: Pick<ActionView, "provider">,
-    judge: ((pluginId: string) => boolean | undefined) | null,
-  ): ActionAvailability => {
-    const pluginId = action.provider.plugin_id;
-    if (!pluginId) return { available: true };
-    const entry = reachEntry(pluginId);
-    if (caller.project_id == null) {
-      // Only Runtime stamps an installation id. A Home provider belongs to its trusted Home registration,
-      // not to a project's shown-plugin list; a missing/deleted project is still a project caller.
-      const homeRuntime = action.provider.kind === "plugin"
-        && !!action.provider.plugin_install_id && action.provider.project_id === undefined
-        && entry !== undefined && !("manifest" in entry);
-      if (entry) return homeRuntime ? { available: true } : DISABLED_IN_PROJECT;
-      if (action.provider.project_id !== undefined && isPluginUuid(pluginId) && installedPackageMembershipMap(homeDirectory).get(pluginId)?.available === true) {
-        return DISABLED_IN_PROJECT;
-      }
-      return { available: true };
-    }
-    if (!entry && !isPluginUuid(pluginId)) return { available: true };
-    return switchedOffInProject(judge?.(pluginId), pluginId, homeDirectory) ? DISABLED_IN_PROJECT : { available: true };
+  const projectPolicy = (projectId: string) => withCatalog({ homeDirectory }, catalog => {
+    const judge = projectReachState(catalog, projectId, homeDirectory);
+    return ({ provider }: Pick<ActionView, "provider">): ActionAvailability =>
+      provider.plugin_id && judge(provider.plugin_id) === "outside" ? DISABLED_IN_PROJECT : { available: true };
+  });
+  const homePolicy = () => {
+    let directory: ReadonlyMap<string, PluginDeclaration> | undefined;
+    return ({ provider }: Pick<ActionView, "provider">): ActionAvailability => {
+      if (!isPluginUuid(provider.plugin_id)) return { available: true };
+      directory ??= pluginReachDirectory(homeDirectory);
+      const entry = directory.get(provider.plugin_id);
+      if (!entry) return { available: true };
+      const homeProvider = provider.kind === "plugin" && !!provider.plugin_install_id && provider.project_id === undefined
+        && entry.manifest?.runtime?.scope === "home";
+      return homeProvider ? { available: true } : DISABLED_IN_PROJECT;
+    };
   };
   const live = (caller: ActionCallContext, action: Pick<ActionView, "provider">): ActionAvailability | Promise<ActionAvailability> => {
-    const pluginId = action.provider.plugin_id;
-    if (!pluginId) return { available: true };
-    const entry = reachEntry(pluginId);
-    if (!entry && !isPluginUuid(pluginId)) return { available: true };
-    if (caller.project_id == null) return state(caller, action, null);
-    return readJudge(caller).then(judge => state(caller, action, judge));
+    if (!isPluginUuid(action.provider.plugin_id)) return { available: true };
+    return caller.project_id == null ? homePolicy()(action) : projectPolicy(caller.project_id).then(judge => judge(action));
   };
   return Object.assign(live, { snapshotForDiscovery: async (caller: ActionCallContext) => {
-    // A later discovery can be the post-await withdrawal check of an aggregate. Never reuse its presentation directory here.
-    const judge = await readJudge(caller);
-    return (_caller: ActionCallContext, action: Pick<ActionView, "provider">): ActionAvailability => state(caller, action, judge);
+    const judge = caller.project_id == null ? homePolicy() : await projectPolicy(caller.project_id);
+    return (_caller: ActionCallContext, action: Pick<ActionView, "provider">) => judge(action);
   } });
 }

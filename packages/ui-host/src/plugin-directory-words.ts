@@ -49,6 +49,7 @@ export interface PluginDirectoryEntry {
     /** Sanitized packaged SVG icon rendered only via `<img src="data:image/svg+xml;charset=utf-8,...">` (S11, C-05). */
     readonly icon_svg_data_uri?: string;
     readonly views: readonly DirectoryView[];
+    readonly page_routes?: PluginManifest["ui"]["page_routes"];
     readonly search_row?: UiRecordRowDeclaration;
     readonly record_row?: UiRecordRowDeclaration;
     readonly style_features?: readonly PluginFrameStyleFeature[];
@@ -79,7 +80,7 @@ const SERVICE_BLOCKS = ["connections", "connection_services", "integrations", "i
   "vcs", "reviews", "attention", "background", "events", "ports", "agent", "overview_projection", "person_settings", "sync"] as const satisfies readonly (keyof PluginManifest)[];
 
 export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text">
-  & { readonly ui: Pick<PluginManifest["ui"], "icon" | "views" | "locales" | "search_row" | "record_row" | "style_features">; readonly actions?: PluginManifest["actions"];
+  & { readonly ui: Pick<PluginManifest["ui"], "icon" | "views" | "locales" | "page_routes" | "search_row" | "record_row" | "style_features">; readonly actions?: PluginManifest["actions"];
     readonly permissions?: PluginManifest["permissions"]; readonly dependencies?: PluginManifest["dependencies"];
     readonly file_handlers?: PluginManifest["file_handlers"] }
   & Partial<Pick<PluginManifest, (typeof SERVICE_BLOCKS)[number]>>;
@@ -164,13 +165,14 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: M
   });
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
   const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
-  const { search_row, record_row, style_features } = manifest.ui;
+  const { search_row, record_row, style_features, page_routes } = manifest.ui;
   return { ...nameWords(manifest, copy),
     ...(uses.length ? { uses } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
     ...(fileHandlers ? { file_handlers: fileHandlers } : {}),
     ui: {
       ...uiIcon,
       views,
+      ...(page_routes?.length ? { page_routes } : {}),
       ...(search_row ? { search_row } : {}),
       ...(record_row ? { record_row } : {}),
       ...(style_features?.length ? { style_features } : {}),

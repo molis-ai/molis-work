@@ -187,8 +187,6 @@ export function resolveWorkspaceFileSubject(subject: { id: string }, directories
   const workspaceId = named ? resolveWorkspaceId(named.workspace_id, directories) : null;
   return named && workspaceId ? { workspace_id: workspaceId, path: named.path } : null;
 }
-/** Folders that are built, fetched or tool state rather than the project's own files: walking a workspace skips them unless asked by name. */
-export const WORKSPACE_SKIPPED_FOLDERS = ["node_modules", ".git", "dist", "build", ".next", ".cache", "target", "__pycache__", ".venv", "vendor"] as const;
 
 /** Display only. Never feed this back into anything that resolves a path. */
 export function pathLabel(path: readonly string[]): string {

@@ -6,12 +6,13 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-code-definition.js";
+import { isAvailableInstallState } from "./installed-release.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { isHomePluginStoreRefusal, openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
-import { isPersonalScopePackage } from "./installed-release.js";
+import { partitionReachesPlugin, pluginReachDirectory, projectKeyOf } from "./effective-plugin-manifests.js";
 import { forgetInstalledPackageEntry, readInstalledPackageEntries } from "./partition-installed-entries.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -24,7 +25,6 @@ import {
 } from "./partition-platform-services.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
-import { pluginReachable } from "./project-action-availability.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 import { partitionPluginMembers, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -263,6 +263,8 @@ export class PartitionPluginHost {
   private readonly entries = new Map<string, PluginPlatformEntry>();
   /** IDs explicitly declared via `declare()` (built-ins and Host fixtures), kept separate only so installed-package sync never overwrites or evicts them. */
   private readonly declaredIds = new Set<string>();
+  /** Only fixtures the Host explicitly admitted can run without a partition membership. */
+  private readonly fixtureIds = new Set<string>();
   /** Live SQLite stamp of Home's `plugin_runtime_installs` at the last `syncInstalledEntries()` pass. */
   private installedStamp: string | null | undefined = undefined;
   /** Ports of the partitions opened now, with the `open` lease each enabled plugin holds there. */
@@ -310,7 +312,8 @@ export class PartitionPluginHost {
   }
 
   /** The plugins this Host runs per partition, as the project's start reads them (scope and trust already applied). */
-  declare(entries: readonly PluginPlatformEntry[]): void {
+  declare(entries: readonly PluginPlatformEntry[], fixtures: readonly PluginPlatformEntry[] = []): void {
+    for (const entry of fixtures) this.fixtureIds.add(entry.definition.manifest.plugin_uuid);
     for (const entry of entries) {
       const id = entry.definition.manifest.plugin_uuid;
       this.declaredIds.add(id);
@@ -491,28 +494,25 @@ export class PartitionPluginHost {
     const offer = (entryInstallId: string, manifest: PluginManifest) => {
       if (candidates.has(manifest.plugin_uuid) || !manifest.overview_projection?.kinds.length) return;
       if (installId !== undefined && entryInstallId !== installId) return;
-      if (partitionReach !== undefined) {
-        const builtin = builtinPluginByManifestId(manifest.plugin_uuid);
-        if (builtin) {
-          if (!pluginReachable(builtin, partitionReach.reachable)) return;
-        } else if (!this.declaredIds.has(manifest.plugin_uuid)
-          && !partitionReach.reachable.has(manifest.plugin_uuid)
-          && !(isPersonalScopePackage(manifest) && !partitionReach.disabled.has(manifest.plugin_uuid))) {
-          return;
-        }
-      }
+      if (partitionReach && !partitionReachesPlugin(projectKeyOf(manifest), manifest,
+        partitionReach.reachable, partitionReach.disabled, this.fixtureIds.has(manifest.plugin_uuid))) return;
       candidates.set(manifest.plugin_uuid, { install_id: entryInstallId, manifest });
     };
-    this.syncInstalledEntries();
-    for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) offer(installIdentity(entry.manifest), entry.manifest);
-    for (const entry of this.entries.values()) offer(installIdentity(entry.definition.manifest), entry.definition.manifest);
-    try {
-      for (const installed of readHomePluginInstallations(this.home, id => builtinPluginByManifestId(id)?.manifest, { availableOnly: true, installId })) {
-        offer(installed.install_id, installed.manifest);
+    let directory;
+    try { directory = pluginReachDirectory(this.home); }
+    catch (error) {
+      if (!isHomePluginStoreRefusal(error)) throw error;
+      directory = pluginReachDirectory();
+      if (installId !== undefined && !directory.has(installId) && !this.fixtureIds.has(installId)) throw error;
+    }
+    for (const { manifest, record } of directory.values()) {
+      if (manifest && (!record || isAvailableInstallState(record))) {
+        offer(record?.install_id ?? installIdentity(manifest), manifest);
       }
-    } catch (error) {
-      // The Home's install list cannot be read: what the Host knows without it still stands; the installation asked about is not known.
-      if (!isHomePluginStoreRefusal(error) || (installId !== undefined && ![...candidates.values()].some(entry => entry.install_id === installId))) throw error;
+    }
+    for (const id of this.fixtureIds) {
+      const manifest = this.entries.get(id)?.definition.manifest;
+      if (manifest) offer(installIdentity(manifest), manifest);
     }
     if (candidates.size > 0) {
       libraries.push(...partitionOverviewLibraries(this.home, [{ partition_id: partitionId, plugins: [...candidates.values()] }]));
@@ -527,7 +527,7 @@ export class PartitionPluginHost {
       this.home,
       partitionId,
       this.entries,
-      this.declaredIds,
+      this.fixtureIds,
       this.open.get(partitionId)?.ports.membersWithoutCatalog === "every shipped plugin",
     );
   }

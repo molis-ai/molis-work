@@ -300,7 +300,8 @@ test("BL-b44-information-plan-to-feed: an open Inbox entry older than the recent
   const feedKey = (entry_id: string) => attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id });
   assert.deepEqual(context.inbox, [{ entry_key: feedKey("e-old"), item_id: "old", title: "旧消息" }], "only open entries, titled by their own item, named by Inbox's key");
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_keys: ["e-old"], title: "t", instructions: "i" } }, context).action, null, "a bare id is not a key");
-  assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_keys: [feedKey("e-old")], title: "t", instructions: "i" } }, context).action?.kind, "draft_pages");
+  const untitled = { kind: "draft_pages" as const, entry_keys: [feedKey("e-old")], title: "", instructions: "i" };
+  assert.deepEqual(checkedFeedInformationPlan({ message: "m", action: untitled }, context).action, untitled);
   // What is not this project's (a closed entry, a source that is not here) is not offered to run, and what the model said is still shown.
   for (const action of [{ kind: "draft_pages", entry_keys: [feedKey("e-done")], title: "t", instructions: "i" }, { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" },
     { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "", instructions: "i" }] satisfies FeedInformationPlan["action"][]) {

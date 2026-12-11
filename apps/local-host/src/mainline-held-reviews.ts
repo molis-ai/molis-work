@@ -59,7 +59,8 @@ export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | u
         caller.signal?.throwIfAborted();
         requireSynchronous(caller.assert_authority_current?.());
         source.authority.assertCurrent();
-        if (!matches(request, owner, review.sessionId) || request.reference.version !== review.version || !isReviewDocumentReadable(request.document)) throw changed();
+        if (!matches(request, owner, review.sessionId) || request.reference.version !== review.version
+          || ((review.role === "approve" || request.document.kind !== "text-edit") && !isReviewDocumentReadable(request.document))) throw changed();
       };
       assertCurrent(queue.get(review.id));
       await queue.refresh(owner.project_id);

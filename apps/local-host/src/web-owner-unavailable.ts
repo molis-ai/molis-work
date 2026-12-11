@@ -6,7 +6,6 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { WebRequestContext } from "./web-route-table.js";
 import { htmlLang, readText } from "./web-locale.js";
-import { matchPageRoute } from "./page-routes.js";
 import { sendLocalWebJson } from "./web-http.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
@@ -60,7 +59,8 @@ export async function withOwnerUnavailablePage(context: WebRequestContext, proje
       sendLocalWebJson(response, failure.status, failure.body);
       return;
     }
-    if (matchPageRoute(url) === null && !PAGE.test(url.pathname)) throw error;
+    // A project page may be declared by the very store that refused the read.
+    if (!projectId && url.pathname !== "/" && !PAGE.test(url.pathname)) throw error;
     const selectedId = projectId ?? url.searchParams.get("project");
     const prefix = projectId ? `/projects/${encodeURIComponent(projectId)}` : "", reloadHref = prefix + url.pathname + url.search;
     // The project's name and saved plugins come from the catalog; when the catalog is the store refused, there is nothing to read them from.

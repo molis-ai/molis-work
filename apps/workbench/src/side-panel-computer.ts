@@ -81,7 +81,7 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
   const projectId=document.body.dataset.projectId||'';
   const routePrefix=document.body.dataset.routePrefix||(projectId?'/projects/'+encodeURIComponent(projectId):'');
   const deciding=new Set();
-  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,lastMode='idle',lastWork=null,reviewTimer=null,reviewing=null,reviewMode=null,reviewVersion=null,reviewRow=null;
+  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,lastMode='idle',lastWork=null,reviewRead=0,reviewing=null,reviewMode=null,reviewVersion=null,reviewRow=null;
   const say=(text)=>{if(live)live.textContent=text||'';};
   const sayError=(error)=>{if(live)molisWorkRequest.show(live,error);};
   const sendRaw=(message)=>{if(socket&&socket.readyState===1&&ready)socket.send(JSON.stringify(message));};
@@ -154,22 +154,22 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
   const follow=()=>{
     const mode=state?.control?.mode||'idle',work=state?.control?.work_id||null;
     if((mode==='assistant')&&(lastMode!=='assistant'||work!==lastWork)&&!visible())document.dispatchEvent(new CustomEvent('molis:side-open',{detail:{tab:'computer'}}));
+    if(mode!==lastMode||work!==lastWork||!reviewRead)void readReviews();
     lastMode=mode;lastWork=work;
-    if(!reviewTimer&&(mode!=='idle'))void pollReviews();
   };
   const isAppField=(field)=>Boolean(field&&field.key==='app');
-  const pollReviews=async()=>{
-    clearTimeout(reviewTimer);reviewTimer=null;
+  const readReviews=async()=>{
+    const read=++reviewRead;
     let rows;
     try{
       // Only the round holding the computer, so another project's round never shows its card here.
       const holder=state?.control?.work_id;
       const result=await molisWorkRequest(routePrefix+'/api/agent/reviews?status=pending'+(holder?'&run_session_id='+encodeURIComponent(holder):''));
       rows=(result.reviews||[]).filter(row=>row.request?.document?.tool==='surface-act'&&(row.request.document.fields||[]).some(isAppField)&&(!row.receipt||row.receipt.status==='pending'));
-    }catch{/* a failed poll keeps the visible approval card until the next tick */}
-    if(rows)renderApproval(rows[0]||null);
-    if(reviewing||rows?.length||(state?.control?.mode&&state.control.mode!=='idle'))reviewTimer=setTimeout(pollReviews,1500);
+    }catch{/* Keep the visible card when a read fails. */}
+    if(read===reviewRead&&rows)renderApproval(rows[0]||null);
   };
+  document.addEventListener('molis-work:attention',()=>void readReviews());
   const renderApproval=(row)=>{
     reviewRow=row;
     const focused=approval.contains(document.activeElement)?document.activeElement:null;
@@ -198,7 +198,7 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
     try{
       await molisWorkRequest(routePrefix+'/api/agent/reviews/decide',{body,fallback:globalThis.t.text("workbench.side-panel-computer.answer-was-not-sent")});
       if(reviewing===id){approval.hidden=true;approval.innerHTML='';reviewing=null;reviewMode=null;reviewRow=null;}
-      void pollReviews();
+      void readReviews();
     }catch(error){
       sayError(error);
     }finally{

@@ -1,3 +1,4 @@
+import { documentExtensions } from "@molis-ai/molis-work-contracts/services/materials";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPagesComments } from "./comment-side-view.js";
 import type {
@@ -207,7 +208,7 @@ export function renderPagesWorkbench(model: PagesUiModel): string {
             ${icon("upload")}<strong>${uiText("pages.import.choose")}</strong>
             <span>ZIP · DOCX · Markdown · HTML · TXT · CSV</span>
             <small>${uiText("pages.import.limits")}</small>
-            <input type="file" data-pages-import-files multiple accept=".zip,.docx,.md,.markdown,.html,.htm,.txt,.csv" aria-label="${uiText("pages.import.files-label")}">
+            <input type="file" data-pages-import-files multiple accept="${documentExtensions.join(",")}" aria-label="${uiText("pages.import.files-label")}">
           </label>
           <p class="pages-import-limit">${uiText("pages.import.not-imported")}</p>
           <p class="pages-import-status" data-pages-import-status role="status" aria-live="polite"></p>

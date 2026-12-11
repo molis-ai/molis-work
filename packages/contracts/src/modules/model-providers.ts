@@ -8,21 +8,27 @@
  */
 
 /** The request shapes the product speaks (SLIM-11 unifies text, image, and TypeSafe providers under ModelProviderRecord). */
-export type ModelApiFormat =
-  | "anthropic-messages"
-  | "openai-chat-completions"
-  | "openai-images"
-  | "gemini-images"
-  | "typesafe";
+// R8: protocol catalog. These identifiers are shared by settings, plugins, persisted records and inference.
+export const IMAGE_MODEL_API_FORMATS = ["openai-images", "gemini-images"] as const;
+export type ImageModelApiFormat = (typeof IMAGE_MODEL_API_FORMATS)[number];
+export function isImageModelApiFormat(value: unknown): value is ImageModelApiFormat {
+  return IMAGE_MODEL_API_FORMATS.some(format => value === format);
+}
 
-export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = ["anthropic-messages", "openai-chat-completions"];
-export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [
-  "anthropic-messages",
-  "openai-chat-completions",
-  "openai-images",
-  "gemini-images",
-  "typesafe",
-];
+const textFormats = ["anthropic-messages", "openai-chat-completions"] as const;
+export type ModelApiFormat = (typeof textFormats)[number] | ImageModelApiFormat | "typesafe";
+export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = textFormats;
+export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, "typesafe"];
+
+/** Public choices from the model-provider templates. A custom service specifies its own model and sizes. */
+export interface ImageModelTemplate {
+  readonly template_id: string;
+  readonly display_name: string;
+  readonly api_format: ImageModelApiFormat;
+  readonly base_url: string;
+  readonly model: string;
+  readonly sizes: readonly string[];
+}
 
 // R8 (A2#35): the person can adjust this provider-stream idle guard independently of any round budget.
 export const DEFAULT_MODEL_IDLE_MINUTES = 10;
@@ -239,18 +245,25 @@ function anthropicMessagesUrl(base: string): string {
   return /\/v1$/u.test(base) ? `${base}/messages` : `${base}/v1/messages`;
 }
 
+// R8: third-party wire format. Both model listing and inference negotiate this Anthropic API revision.
+export function anthropicHeaders(apiKey: string): Record<string, string> {
+  return { "anthropic-version": "2023-06-01", ...(apiKey ? { "x-api-key": apiKey } : {}) };
+}
+
 export function modelRequestShape(
   provider: Pick<ModelProviderRecord, "base_url" | "api_format">,
   apiKey: string,
+  model?: string,
 ): ModelRequestShape {
   const base = provider.base_url.trim().replace(TRAILING_SLASHES, "");
   if (provider.api_format === "anthropic-messages") {
     return {
       url: anthropicMessagesUrl(base),
-      headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+      headers: { "content-type": "application/json", ...anthropicHeaders(apiKey) },
       reply_path: "content[].text",
     };
   }
+  // R8: third-party wire formats for image generation endpoints, credentials and reply fields.
   if (provider.api_format === "openai-images") {
     return {
       url: /\/images\/generations$/iu.test(base) ? base : `${base}/images/generations`,
@@ -260,7 +273,7 @@ export function modelRequestShape(
   }
   if (provider.api_format === "gemini-images") {
     return {
-      url: base,
+      url: model ? `${base}/models/${encodeURIComponent(model)}:generateContent` : base,
       headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
       reply_path: "candidates[].content.parts[]",
     };

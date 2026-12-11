@@ -7,6 +7,7 @@ import { pluginChanged } from "./plugin-manifest-changes.js";
 import { hasStoredPackage, isPersonalScopePackage } from "./installed-release.js";
 import { heldPermissions } from "./plugin-callers.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
 import { BUILTIN_PLUGIN_REGISTRY, projectCompanions, shippedParts, shippedPartByManifestId, type ProjectPluginDeclaration } from "./plugin-registry.js";
@@ -43,7 +44,7 @@ export interface PluginDeclaration {
 // stays live so a repaired or removed file can never be vouched for by an old cache entry.
 const storedDeclarations = new WeakMap<object, ReadonlyArray<{ record: PluginInstanceRecord; manifest: PluginManifest | null }>>();
 
-function readPluginDeclarations(home: string | undefined, effectiveOnly: boolean): PluginDeclaration[] {
+function readPluginDeclarations(home: string | undefined, selection: "effective" | "installed" | "reach"): Map<string, PluginDeclaration> {
   // R8 product decision Q3: the current build confirms its own Manifest. A package uses only its locally confirmed installation.
   const entries = new Map<string, PluginDeclaration>(shippedParts().map(({ manifest }) =>
     [manifest.plugin_uuid, { plugin_id: manifest.plugin_uuid, manifest, source: "builtin",
@@ -57,16 +58,21 @@ function readPluginDeclarations(home: string | undefined, effectiveOnly: boolean
       storedDeclarations.set(db, stored);
     }
     for (const { record, manifest: storedManifest } of stored) {
-      if (effectiveOnly && record.state !== "installed" && record.state !== "running") {
+      if (selection === "effective" && record.state !== "installed" && record.state !== "running") {
         entries.delete(record.plugin_id);
         continue;
       }
       const shipped = entries.get(record.plugin_id);
+      const installation = { install_id: record.install_id, state: record.state };
       if (record.state === "uninstalled") {
-        if (shipped) entries.set(record.plugin_id, { ...shipped, confirmedGrants: undefined });
+        if (selection === "reach") {
+          entries.set(record.plugin_id, { plugin_id: record.plugin_id, record: installation, source: shipped?.source ?? "installed",
+            manifest: packages.installedManifest(record) ?? shipped?.manifest });
+        } else if (shipped) {
+          entries.set(record.plugin_id, { ...shipped, confirmedGrants: undefined });
+        }
         continue;
       }
-      const installation = { install_id: record.install_id, state: record.state };
       if (shipped && !hasStoredPackage(record)) {
         // followHostBuild may not have run yet. The row identifies the installation, the build declares its permissions.
         entries.set(record.plugin_id, { ...shipped, record: installation });
@@ -78,11 +84,24 @@ function readPluginDeclarations(home: string | undefined, effectiveOnly: boolean
         confirmedGrants: confirmed && heldPermissions(confirmed, record.grants) });
     }
   });
-  return [...entries.values()];
+  return entries;
 }
 
 export function installedPluginDeclarations(home?: string): PluginDeclaration[] {
-  return readPluginDeclarations(home, false);
+  return [...readPluginDeclarations(home, "installed").values()];
+}
+
+/** A reach snapshot retains withdrawn records so a stale partition membership cannot revive them. */
+export function pluginReachDirectory(home?: string): ReadonlyMap<string, PluginDeclaration> {
+  const entries = readPluginDeclarations(home, "reach");
+  for (const surface of HOST_SURFACE_REGISTRATIONS) entries.delete(surface.manifest.plugin_uuid);
+  return entries;
+}
+
+/** The partition switch wins over both explicit membership and a personal-space declaration. */
+export function partitionReachesPlugin(key: string, manifest: Pick<PluginManifest, "runtime"> | undefined,
+  reachable: ReadonlySet<string> | null, disabled: ReadonlySet<string>, fixture = false): boolean {
+  return reachable !== null && !disabled.has(key) && (reachable.has(key) || isPersonalScopePackage(manifest) || fixture);
 }
 
 /**
@@ -99,22 +118,22 @@ export function effectivePluginManifests(projectId?: string | null, home = scope
     else if (owner.projectId == null) shared.push(view);
   }
   const reach = home && projectId ? readPartitionReachSync(home, projectId) : undefined;
+  const unscoped = !home || !projectId || (reach === undefined && everyShippedPluginWithoutCatalog(home));
   const declarations = new Map<string, PluginManifest>();
-  const include = (manifest: PluginManifest) => {
-    const key = projectKeyOf(manifest);
+  const include = (manifest: PluginManifest, source: PluginDeclaration["source"]) => {
     if (home && projectId === null) return manifest.runtime?.scope === "home";
-    if (reach === undefined) return !home || !projectId || !!shippedPartByManifestId(manifest.plugin_uuid);
-    return !!reach && !reach.disabled.has(key)
-      && (reach.reachable.has(key) || isPersonalScopePackage(manifest));
+    // R8, directory data: a bare Home without a partition catalog still has the build's declarations. Its scoped runtime supplies active installations below.
+    if (reach === undefined) return unscoped || source === "builtin";
+    return !!reach && partitionReachesPlugin(projectKeyOf(manifest), manifest, reach.reachable, reach.disabled);
   };
-  for (const { manifest } of readPluginDeclarations(home, true)) {
-    if (manifest && include(manifest)) declarations.set(manifest.plugin_uuid, manifest);
+  for (const { manifest, source } of readPluginDeclarations(home, "effective").values()) {
+    if (manifest && include(manifest, source)) declarations.set(manifest.plugin_uuid, manifest);
   }
   for (const scope of [shared, local]) {
     for (const view of scope) for (const id of view.knownPluginIds()) declarations.delete(id);
     for (const view of scope) for (const manifest of view.effectiveManifests()) declarations.set(manifest.plugin_uuid, manifest);
   }
-  return [...declarations.values()];
+  return [...declarations.values()].filter(manifest => !reach?.disabled.has(projectKeyOf(manifest)));
 }
 
 /** The existing Projects/display key at the edge of the UUID directory (P1b owns the key contract). */

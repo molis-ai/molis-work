@@ -1,3 +1,4 @@
+import type { ImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
 
@@ -69,7 +70,7 @@ export interface PrologueTextResult extends PrologueExecutionReceipt {
   kept?: "structure_invalid" | "truncated" | "cancelled";
 }
 export interface PrologueImageInput extends PrologueCredentialInput {
-  protocol: "openai-images" | "gemini"; endpoint: string; model: string; prompt: string;
+  protocol: ImageModelApiFormat; endpoint: string; model: string; prompt: string;
   size?: string; aspect_ratio?: string; signal?: AbortSignal; timeout_ms?: number;
   /**
    * The caller's own cap on what is copied out of the provider's resources, checked on every resource's size before any byte is read or

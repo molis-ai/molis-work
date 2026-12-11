@@ -16,7 +16,6 @@ import {
 } from "./shared.js";
 
 export const codexAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "codex",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal): Promise<AdapterDiscoveryBatch> {
     if (!context.ports.protocols) {

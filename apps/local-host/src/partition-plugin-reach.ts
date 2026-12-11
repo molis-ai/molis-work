@@ -3,7 +3,6 @@ import path from "node:path";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
-import { projectReachablePlugins } from "./project-action-availability.js";
 
 /**
  * Reads `partitionId`'s enabled plugin keys read-only without creating `catalog.db` or waking any plugin: `undefined` when no catalog
@@ -20,12 +19,11 @@ export function readPartitionReachSync(home: string, partitionId: string): { rea
       outputs_directory: path.join(home, "outputs"),
       plugins: BUILTIN_PLUGIN_REGISTRY,
     });
-    const reachable = projectReachablePlugins({
-      projectPluginMembership: id => projects.query.projectPluginMembership(id),
-      disabledPartitionPlugins: id => projects.query.disabledPartitionPlugins(id),
-    }, partitionId);
-    if (reachable === null) return null;
-    return { reachable, disabled: new Set(projects.query.disabledPartitionPlugins(partitionId)) };
+    const membership = projects.query.projectPluginMembership(partitionId);
+    return { reachable: new Set(membership.plugins), disabled: new Set(projects.query.disabledPartitionPlugins(partitionId)) };
+  } catch (error) {
+    if ((error as { code?: string }).code === "catalog.project_not_found") return null;
+    throw error;
   } finally {
     storage.close();
   }

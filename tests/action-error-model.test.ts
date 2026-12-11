@@ -448,7 +448,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
 
 test("Host error edge localizes account.*, technical leaks, and opposite-language strings in zh/en/ja while preserving code and details", async () => {
   const cases: Record<string, (response: import("node:http").ServerResponse, request: import("node:http").IncomingMessage) => void> = {
-    "/bilibili-subtitles": (response, request) => sendUnhandledWebError(response, new ActionError("material.source.subtitles_missing", "请粘贴字幕。"), request),
+    "/bilibili-subtitles": (response, request) => sendUnhandledWebError(response, new ActionError("material.source.subtitles_missing", "", { text_key: "common.error.subtitles-missing" }), request),
     "/account-expired": (response, request) => sendUnhandledWebError(response, new ActionError("account.login_required", "Account session has expired", { kind: "forbidden", details: { step: "me" } }), request),
     "/leak-model": (response) => sendLocalWebJson(response, 500, { error: "MODEL_HTTP_ERROR: 503 Service Unavailable", code: "actions.execution_failed", details: { trace: "t-1" } }),
     "/leak-sync": (response) => sendLocalWebJson(response, 429, { error: "SYNC_RATE_LIMITED: retry after 60s", code: "actions.rate_limited", details: { trace: "t-1" } }),

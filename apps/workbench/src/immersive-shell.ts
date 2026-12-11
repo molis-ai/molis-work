@@ -1,8 +1,8 @@
 import { UI_VIEW_GROUPS, type UiViewGroup } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, icon as glyph, renderButton, renderPluginIconImg, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPluginEventRecovery } from "./plugin-event-recovery.js";
-import { DIRECT_WORK_SURFACE_IDS, builtinPluginDirectory, extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries, resolveSurfaceAlias } from "./plugin-catalog.js";
-import type { PluginDirectory } from "./plugin-directory.js";
+import { builtinPluginDirectory, extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries } from "./plugin-catalog.js";
+import { clientPluginDirectory, directorySurface, type PluginDirectory } from "./plugin-directory.js";
 import { renderAssistantDock } from "./assistant-dock.js";
 import { renderWorkLine } from "./work-line-parts.js";
 import { renderAccountBar } from "./account-bar.js";
@@ -50,21 +50,13 @@ function pluginLink(
 ): string {
   // A name a Manifest declares is text from its publisher: it is escaped where it is written into the page.
   const plugin = { ...rawPlugin, label: escapeHtml(rawPlugin.label) };
-  // A plugin installed at run time has a stage and no directory panel to open.
-  const directory = rawPlugin.chosen === false || DIRECT_WORK_SURFACE_IDS.has(plugin.id) ? "" : ` data-directory-open="${plugin.id}"`;
   const aria = plugin.id === "home"
     ? ` aria-label="${plugin.label}"`
     : ` aria-label="${uiText("workbench.immersive-shell.switch-plugin-name", { name: rawPlugin.label })}"`;
   const className = extraClass ? `immersive-plugin-link ${extraClass}` : "immersive-plugin-link";
   // One line under the name says what the person gets there (the switcher shows it; the Dock does not).
   const hint = plugin.hint ? `<small class="plugin-rail-hint">${escapeHtml(plugin.hint)}</small>` : "";
-  return `<button class="${className}" type="button" data-plugin-id="${plugin.id}"${directory} data-work-surface-open="${plugin.surface}"${aria} title="${plugin.label}">${renderPluginGlyph(icon, plugin)}<span>${plugin.label}</span>${hint}${suffix}</button>`;
-}
-
-function currentListPlugin(directory: string): string {
-  const canonical = resolveSurfaceAlias(directory);
-  if (canonical === "root" || canonical === "market" || canonical === "home") return "";
-  return canonical;
+  return `<button class="${className}" type="button" data-plugin-id="${plugin.id}" data-work-surface-open="${plugin.surface}"${aria} title="${plugin.label}">${renderPluginGlyph(icon, plugin)}<span>${plugin.label}</span>${hint}${suffix}</button>`;
 }
 
 function islandPlugins(directory: PluginDirectory, enabled: readonly string[]) {
@@ -212,16 +204,16 @@ export function renderPluginRail(
  * beside search (not rows among the plugins: they are things to do, not places). The group keeps `data-global-menu`, which
  * the client finds them by.
  */
-export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enabled: readonly string[], hostSurfaces = false): string {
+export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enabled: readonly string[], hostSurfaces = false, directory = builtinPluginDirectory()): string {
   const button = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName }, suffix = "") => {
     const html = renderButton({ variant: "secondary", size: "sm", icon: plugin.glyph, label: plugin.label, className: "plugin-picker-extend-btn",
-      attrs: { "data-plugin-id": plugin.id, ...(DIRECT_WORK_SURFACE_IDS.has(plugin.id) ? {} : { "data-directory-open": plugin.id }), "data-work-surface-open": plugin.surface, title: plugin.label } });
+      attrs: { "data-plugin-id": plugin.id, "data-work-surface-open": plugin.surface, title: plugin.label } });
     return html.replace(/<\/button>$/, `${suffix}</button>`);
   };
   // The platform's own surfaces with an extend place (the plugin studio, 47-1 C) are in every project, beside the market, read from
   // their declarations like a plugin's; nobody turns them on.
   const hosted = hostSurfaces ? hostSurfaceEntries().filter(entry => entry.rail === "extend") : [];
-  const builder = [...directoryPlugins(builtinPluginDirectory(), enabled).filter(plugin => plugin.rail === "extend"), ...hosted]
+  const builder = [...directoryPlugins(directory, enabled).filter(plugin => plugin.rail === "extend"), ...hosted]
     .map(plugin => button({ ...plugin, glyph: plugin.glyph as PluginIconName })).join("");
   const market = button({ id: "market", surface: "market", label: uiText.text("workbench.immersive-shell.plugin-market"), glyph: "grid" },
     `<b class="plugin-rail-update-count" data-market-update-count hidden aria-live="polite"></b>`);
@@ -245,6 +237,7 @@ export interface TopStripNavigation {
   readonly rail: string; readonly enabled: readonly string[]; readonly projectChrome: string; readonly corner?: string;
   /** The platform's own surfaces (the plugin studio) get their button beside the market (47-1 C); the shell page always gives them. */
   readonly hostSurfaces?: boolean;
+  readonly directory?: PluginDirectory;
 }
 
 /** A panel may name an alias inside its HTML; only unmarked panels acquire their owner's identity from the wrapper. */
@@ -262,8 +255,9 @@ export function renderDirectoryPluginSections(
   activeDirectory = "root",
   settingsSection = "",
 ): string {
-  const current = currentListPlugin(activeDirectory);
-  const plugins = directoryPlugins(directory, enabled).flatMap((plugin) => {
+  const entries = directoryPlugins(directory, enabled);
+  const current = directorySurface(clientPluginDirectory(directory, entries.map(entry => entry.id)), activeDirectory);
+  const plugins = entries.flatMap((plugin) => {
     const panel = panels[plugin.id] || "";
     if (!panel) return [];
     const identity = directoryPanelIdentity(plugin.id, panel);
@@ -291,7 +285,7 @@ export function renderImmersiveHeader(primitives: ImmersiveShellPrimitives, side
       <div class="plugin-picker-popover" data-plugin-picker-popover hidden>
         <div class="plugin-picker-head">
           <button class="plugin-picker-search" type="button" data-global-search-open aria-label="${uiText("workbench.immersive-shell.open-search")}" title="${uiText("workbench.immersive-shell.open-search")}">${icon("search")}<span>${uiText("workbench.immersive-shell.search")}</span><kbd>⌘K</kbd></button>
-          ${renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces)}
+          ${renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}
         </div>
         ${nav.rail}
       </div>

@@ -208,7 +208,7 @@ function registerFeedCaptureVersion(
       rule_id: rule.rule_id,
     },
     origin: { kind: "pinned", subject: { kind: "feed_item", id: item.item_id }, revision },
-    title: item.title.trim() || "Feed 捕获", media_type: "application/json",
+    title: item.title || artifactId, media_type: "application/json",
     supersedes_version: latest?.version ?? null,
   });
 }

@@ -616,7 +616,8 @@
     "type": "application/json",
     "keys": [
       "connections",
-      "next_cursor"
+      "next_cursor",
+      "templates"
     ]
   },
   "GET <project>/api/ppt": {

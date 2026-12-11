@@ -94,16 +94,15 @@ export function renderImagesWorkbench({ }: ImagesUiModel): string {
             <fieldset class="images-connection-fields" data-images-connection-fields>
               <legend data-images-connection-heading>${uiText("images.service.add")}</legend>
               <div class="images-field"><span id="images-preset-label">${uiText("images.service.pick")}</span>
-                <div class="mw-choice-group" role="group" aria-labelledby="images-preset-label">${[["openai", "OpenAI"], ["gemini", "Gemini"], ["custom", uiText.text("images.service.custom")]]
-                  .map(([preset, label]) => renderChoice({ label, attrs: { "data-images-preset": preset } })).join("")}</div>
+                <div class="mw-choice-group" role="group" aria-labelledby="images-preset-label">${renderChoice({ label: uiText.text("images.service.custom"), attrs: { "data-images-preset": "custom" } })}</div>
                 <small class="images-offer" data-images-offer></small></div>
               <div class="images-field"><span>${uiText("images.account.label")}</span><small data-images-key-help>${uiText("images.account.key-help")}</small></div><a href="/settings/connections?connector=model-api">${uiText("images.account.open-connectors")}</a>
               ${renderCollapsible({
                 summary: uiText.text("images.service.advanced"), className: "images-advanced", attrs: { "data-images-advanced": true },
                 body: `
                 <label class="images-field"><span>${uiText("images.service.name")}</span><input class="mw-input" name="connection_name" data-images-connection-name required autocomplete="off"></label>
-                <div class="images-field"><span>${uiText("images.service.format")}</span><div class="images-protocols" role="group" aria-label="${uiText("images.service.format")}"><button class="mw-btn mw-btn--secondary" type="button" data-images-format="openai-images" aria-pressed="true">${uiText("images.service.format-openai")}</button><button class="mw-btn mw-btn--secondary" type="button" data-images-format="gemini" aria-pressed="false">${uiText("images.service.format-gemini")}</button></div></div>
-                <label class="images-field"><span>${uiText("images.service.url")}</span><input class="mw-input" name="base_url" data-images-connection-url type="url" required autocomplete="off" placeholder="https://api.openai.com/v1"></label>
+                <div class="images-field"><span>${uiText("images.service.format")}</span><div class="images-protocols" role="group" aria-label="${uiText("images.service.format")}"><button class="mw-btn mw-btn--secondary" type="button" data-images-format="openai-images" aria-pressed="true">${uiText("images.service.format-openai")}</button><button class="mw-btn mw-btn--secondary" type="button" data-images-format="gemini-images" aria-pressed="false">${uiText("images.service.format-gemini")}</button></div></div>
+                <label class="images-field"><span>${uiText("images.service.url")}</span><input class="mw-input" name="base_url" data-images-connection-url type="url" required autocomplete="off"></label>
                 <label class="images-field"><span>${uiText("images.service.model-name")}</span><input class="mw-input" name="model" data-images-connection-model required autocomplete="off"></label>
               ` })}
             </fieldset>

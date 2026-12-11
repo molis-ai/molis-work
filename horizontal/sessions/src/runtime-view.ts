@@ -68,7 +68,7 @@ export function nowIso(ports: SessionsPorts): string {
 }
 
 export function toSummarySource(source: ExternalSessionSource): ExternalSessionSourceSummary {
-  const { location_key: _loc, skipped_count: _skip, progress: _prog, ...summary } = source;
+  const { location_key: _loc, skipped_count: _skip, progress: _prog, login_command: _command, ...summary } = source;
   return summary;
 }
 
@@ -390,6 +390,7 @@ function buildSingleSourceView(
       };
       return {
         entry_id: entryId, display_name: tool.display_name, ...status, session_count: liveCount,
+        ...(status.reason === "login_expired" && tool.login_command ? { login_command: tool.login_command } : {}),
         completed_at: stored?.completed_at ?? null, next_step: nextStepForStatus(tool, status),
         location_key: locationKey, skipped_count: stored?.skipped_count ?? 0, progress: null,
       };
@@ -409,6 +410,7 @@ function buildSingleSourceView(
   return {
     entry_id: entryId, display_name: tool.display_name, ...status, session_count: liveCount,
     completed_at: stored.completed_at, next_step: nextStepForStatus(tool, status),
+    ...(status.reason === "login_expired" && tool.login_command ? { login_command: tool.login_command } : {}),
     location_key: locationKey, skipped_count: stored.skipped_count, progress: null,
   };
 }

@@ -6,7 +6,7 @@ import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
 import { codePackageDefinition } from "./installed-code-definition.js";
-import { hasStoredPackage, isPersonalScopePackage } from "./installed-release.js";
+import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
 import { activePermissionService, hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";
 import type { PluginPlatformEntry } from "./plugin-platform.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
@@ -31,9 +31,6 @@ export function resolveInstalledLocalAccess(home: string, partitionId: string | 
   const network = declared.network ? granted(capability.localNetwork) : false;
   return files || network ? { ...(files ? { files: true } : {}), ...(network ? { network: true } : {}) } : undefined;
 }
-
-const isAvailableInstallState = (record: PluginInstanceRecord): boolean =>
-  record.state !== "uninstalled" && record.state !== "disabled" && record.state !== "quarantined";
 
 const isAvailableStoredPackage = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
   hasStoredPackage(record) && isAvailableInstallState(record);
@@ -64,38 +61,6 @@ function readAvailablePackageSnapshot(home: string, pluginId?: string): {
     if (isHomePluginStoreRefusal(error)) return { stamp: null, records: [] };
     throw error;
   }
-}
-
-/** Membership lookup entry for a plugin recorded in Home's `plugin_runtime_installs`. */
-export interface InstalledPackageMembership {
-  readonly available: boolean;
-  readonly personalScope: boolean;
-}
-
-/**
- * Membership lookup map for installations recorded in Home's `plugin_runtime_installs`, distinguishing available stored packages
- * (and personal-scope `runtime.scope === "home"` packages) from disabled, quarantined or uninstalled records (`C-09`).
- */
-export function installedPackageMembershipMap(home: string): ReadonlyMap<string, InstalledPackageMembership> {
-  let records: readonly PluginInstanceRecord[];
-  try {
-    records = withReadOnlyHomePluginStore(home, db => readPluginRuntimeRecords(db)) ?? [];
-  } catch (error) {
-    if (isHomePluginStoreRefusal(error)) return new Map();
-    throw error;
-  }
-  if (records.length === 0) return new Map();
-  const packages = new PluginPackageStore(home);
-  const map = new Map<string, InstalledPackageMembership>();
-  for (const record of records) {
-    if (isAvailableStoredPackage(record)) {
-      const manifest = packages.installedManifest(record);
-      map.set(record.plugin_id, { available: true, personalScope: isPersonalScopePackage(manifest) });
-    } else if (!isAvailableInstallState(record) && !map.has(record.plugin_id)) {
-      map.set(record.plugin_id, { available: false, personalScope: false });
-    }
-  }
-  return map;
 }
 
 function buildInstalledEntry(home: string, record: PluginInstanceRecord & { readonly package_digest: string }): PluginPlatformEntry | undefined {

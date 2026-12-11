@@ -107,7 +107,6 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
 }
 
 export const geminiCliAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "gemini-cli",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal, alreadyRead: number): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };

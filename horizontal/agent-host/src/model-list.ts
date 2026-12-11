@@ -1,6 +1,6 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { anthropicHeaders, type ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 
 // Asking a model service which models it offers (spec assistant-service-connections §13.2, PF-A04): the settings page lists them to pick
@@ -37,7 +37,7 @@ export function modelListRequest(baseUrl: string, format: ModelApiFormat, apiKey
     // R8: third-party fixed format. 1000 is the largest page Anthropic's list accepts; the rest comes by `after_id`.
     const url = new URL(`${base}/v1/models?limit=1000`);
     if (after) url.searchParams.set("after_id", after);
-    return { url, headers: { ...(apiKey ? { "x-api-key": apiKey } : {}), "anthropic-version": "2023-06-01", accept: "application/json" } };
+    return { url, headers: { ...anthropicHeaders(apiKey), accept: "application/json" } };
   }
   const url = new URL(`${base}/models`);
   if (after) url.searchParams.set("after", after);

@@ -159,7 +159,6 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: Js
 }
 
 export const piAgentAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "pi-agent",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal, alreadyRead: number): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };

@@ -119,6 +119,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <p class="shelf-confirm-out" data-shelf-confirm-out>${uiText("shelf.ui.creates-pdf-md-your-original")}</p>
         <div class="shelf-choice" data-shelf-choice hidden>
           <span class="shelf-choice-label" data-shelf-choice-label></span>
+          <select class="mw-input" data-shelf-ocr-language aria-label="${uiText("shelf.recipe.extract-text.choice-label")}" hidden></select>
           <span class="shelf-seg" role="radiogroup" data-shelf-seg><span class="shelf-seg-plate" data-shelf-seg-plate aria-hidden="true"></span></span>
           <span class="shelf-choice-hint" data-shelf-choice-hint></span>
         </div>

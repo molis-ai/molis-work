@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ImageModelTemplate, ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ModelTemplateChoice } from "@molis-ai/molis-work-app-workbench";
 
 /**
@@ -29,6 +29,8 @@ interface ModelProviderTemplate {
   model_ids: readonly string[];
   /** Where the person gets a key: the console and its section, as a stable interface key (no link to follow blind). */
   key_hint: string;
+  /** The image model this service offers as a starting choice. Omitted base_url uses the service address. */
+  image?: Pick<ImageModelTemplate, "model" | "sizes" | "api_format"> & { base_url?: string };
   /** `none`: a model served on this machine, reached without a key (D-30). Absent: the provider needs a key. */
   auth_mode?: "none";
 }
@@ -40,6 +42,9 @@ interface ModelProviderTemplate {
  * there) and its Anthropic-compatible page sets `ANTHROPIC_BASE_URL=https://api.minimax.cn/anthropic` (2026-10-10).
  */
 export const MINIMAX_ANTHROPIC_BASE_URL = "https://api.minimax.cn/anthropic";
+
+// R8: provider catalog data. Gemini serves its OpenAI-compatible interface under this API root.
+const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 
 const ANY_CONSOLE = "workbench.settings-models.find-api-key-services-console";
 
@@ -62,7 +67,9 @@ const ANY_CONSOLE = "workbench.settings-models.find-api-key-services-console";
 export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
   { template_id: "anthropic", display_name: "Anthropic", base_url: "https://api.anthropic.com", api_format: "anthropic-messages", model_ids: [],
     key_hint: "workbench.model-provider-template.anthropic-key" },
+  // R8: provider catalog data, including the image model and its accepted sizes.
   { template_id: "openai", display_name: "OpenAI", base_url: "https://api.openai.com/v1", api_format: "openai-chat-completions", model_ids: [],
+    image: { api_format: "openai-images", model: "gpt-image-1.5", sizes: ["1024x1024", "1536x1024", "1024x1536", "auto"] },
     key_hint: "workbench.model-provider-template.openai-key" },
   { template_id: "deepseek", display_name: "DeepSeek", base_url: "https://api.deepseek.com", api_format: "openai-chat-completions", model_ids: ["deepseek-flash"],
     key_hint: "workbench.model-provider-template.deepseek-key" },
@@ -77,8 +84,10 @@ export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
     key_hint: "workbench.model-provider-template.glm-key" },
   { template_id: "openrouter", display_name: "OpenRouter", base_url: "https://openrouter.ai/api/v1", api_format: "openai-chat-completions", model_ids: [],
     key_hint: "workbench.model-provider-template.openrouter-key" },
-  // Gemini's OpenAI-compatible address (Google AI for Developers, "OpenAI compatibility").
-  { template_id: "gemini", display_name: "Gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", api_format: "openai-chat-completions", model_ids: [],
+  // R8: provider catalog data. Image generation uses the native Gemini endpoint and accepts aspect ratios.
+  { template_id: "gemini", display_name: "Gemini", base_url: `${GEMINI_BASE_URL}/openai`, api_format: "openai-chat-completions", model_ids: [],
+    image: { api_format: "gemini-images", base_url: GEMINI_BASE_URL, model: "gemini-3.1-flash-image",
+      sizes: ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"] },
     key_hint: "workbench.model-provider-template.gemini-key" },
   // Models served on this machine, at each app's default port, reached without a key (BLIND-18). A model on another machine of the
   // local network is not reached without a key in this batch (user, 2026-12-01): the person types that address and its key.
@@ -130,4 +139,11 @@ export function modelTemplateChoices(): readonly ModelTemplateChoice[] {
     fills_model: template.model_ids.length > 0,
     ...(template.auth_mode === "none" ? { no_key: true as const } : {}),
   }));
+}
+
+/** Image choices in provider catalog order, including only the public fields the plugin's form uses. */
+export function imageModelTemplates(): readonly ImageModelTemplate[] {
+  return MODEL_PROVIDER_TEMPLATES.flatMap(({ template_id, display_name, base_url, image }) => image
+    ? [{ template_id, display_name, base_url: image.base_url ?? base_url, api_format: image.api_format, model: image.model, sizes: [...image.sizes] }]
+    : []);
 }

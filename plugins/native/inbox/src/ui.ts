@@ -116,7 +116,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
         <header><h2 id="inbox-compose-title">${uiText("inbox.ui.write-materials-pages")}</h2><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-inbox-compose-close aria-label="${uiText("inbox.ui.close")}">${p.icon("x")}</button></header>
         <p>${uiText("inbox.ui.select-original-materials-inbox-add-instructions-then-continue")}</p>
         <fieldset data-inbox-compose-materials><legend>${uiText("inbox.ui.selected-materials")}</legend></fieldset>
-        <label>${uiText("inbox.ui.document-title")}<input class="mw-input" name="title" required autocomplete="off"></label>
+        <label>${uiText("inbox.ui.document-title")}<input class="mw-input" name="title" placeholder="${uiText("inbox.client.research-draft")}" autocomplete="off"></label>
         <label>${uiText("inbox.ui.instructions")}<textarea class="mw-textarea" name="instructions" required rows="4" placeholder="${uiText("inbox.ui.example-write-ai-product-observation-separating-facts-inferences")}"></textarea></label>
         <p role="status" data-inbox-compose-status></p>
         <footer><button class="mw-btn mw-btn--secondary" type="button" data-inbox-compose-close>${uiText("inbox.ui.continue-later")}</button><button class="mw-btn mw-btn--primary" type="submit" data-inbox-compose-submit>${uiText("inbox.ui.generate-document")}</button></footer>

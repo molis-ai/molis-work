@@ -6,13 +6,21 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { homeHostUrl, RuntimeProjectConnection, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
+import { homeHostUrl, runtimeContextHostFromEnvironment, RuntimeProjectConnection, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
 import { createMcpContextPresenter, createMcpRuntimeContextHandlers } from "@molis-ai/molis-work-app-mcp";
 import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+
+test("a native runtime uses its first nonempty session signal and ignores another tool's signal", () => {
+  const env = { MOLIS_WORK_RUNTIME_ID: "claude-code", CLAUDE_CODE_SESSION_ID: "current", CLAUDE_SESSION_ID: "previous", CODEX_THREAD_ID: "unrelated" };
+  const id = (values: NodeJS.ProcessEnv) => runtimeContextHostFromEnvironment(values, "/")?.nativeRuntimeSessionId;
+  assert.equal(id(env), "current");
+  assert.equal(id({ ...env, CLAUDE_CODE_SESSION_ID: " " }), "previous");
+  assert.equal(id({ ...env, MOLIS_WORK_RUNTIME_ID: "unknown-tool" }), null);
+});
 
 test("context handlers preserve a denied binding and hold the catalog open through async response failure", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-context-entry-"));

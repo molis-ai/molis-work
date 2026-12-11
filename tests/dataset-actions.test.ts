@@ -12,8 +12,9 @@ import { DATASET_CLIENT_FACTORY_SCRIPT, datasetActions as actions, datasetManife
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
-import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
+import { datasetDisplayTitle } from "../plugins/native/dataset/dist/display-title.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -25,6 +26,26 @@ async function fixture(t: test.TestContext, completeText: HostCompleteText | nul
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
   return { home, host, ref, caller, client, bound, invoke };
 }
+
+test("untitled tables keep their identity across pages and take their display name from the open UI", async t => {
+  const home = await mkdtemp(join(tmpdir(), "dataset-untitled-"));
+  const store = openDatasetStore(home, "a");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const named = store.create({ title: "未命名数据表" });
+  const blank = store.create({});
+  const cleared = store.update(named.id, { title: " " });
+  const first = store.listPage({ page_size: 1 });
+  const next = store.listPage({ cursor: first.next_cursor, page_size: 1 });
+  assert.deepEqual(new Set([...first.items, ...next.items].map(item => item.id)), new Set([blank.id, cleared.id]));
+  for (const record of [blank, cleared]) {
+    assert.equal(store.get(record.id).title, "");
+    for (const locale of ["ja", "en"]) {
+      const packs = [shippedPagePack("dataset", locale)];
+      assert.equal(withPagePacks(locale, packs, () => datasetDisplayTitle(record)), pageTextForPacks(locale, packs)("dataset.table.untitled"));
+      assert.equal(withPagePacks(locale, packs, () => datasetDisplayTitle(named)), named.title);
+    }
+  }
+});
 
 test("BCDR-02 Dataset cursors survive a removed anchor and a newer table; every snapshot can be restored", async t => {
   const home = await mkdtemp(join(tmpdir(), "dataset-pages-"));

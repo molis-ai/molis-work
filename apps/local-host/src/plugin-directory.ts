@@ -4,7 +4,7 @@ import { directoryWordResolver, drawRegisteredText } from "./ui-text-provider.js
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByManifestId } from "./plugin-registry.js";
-import { projectPluginCatalog } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests, projectPluginCatalog } from "./effective-plugin-manifests.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 
 /** What the directory reads of a Runtime's supervisor: which plugins it holds enabled, how each one is doing, and its Manifest. */
@@ -72,6 +72,16 @@ export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
   const catalog = projectPluginCatalog(home);
   return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid,
     chosen: true, ...pluginDirectoryMarks(entry.project_plugin_id, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
+}
+
+/** The partition's current declarations, including installed plugins that have no bundle in the shell. */
+export function effectivePageDirectory(projectId: string, home?: string): PluginDirectoryEntry[] {
+  return effectivePluginManifests(projectId, home).filter(manifest => !hostedPart(manifest)).map(manifest => {
+    const builtin = buildRegistration(manifest);
+    const words = builtin ? drawRegisteredText(manifest, resolve => projectDirectoryWords(manifest, resolve)) : projectDirectoryWords(manifest);
+    return { id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, chosen: !!builtin,
+      ...(manifest.runtime?.scope === "home" ? { home: true as const } : {}), ...words };
+  });
 }
 
 /** The directory a Home's pages read (the project list's as well as each project's): the shipped market directory. */

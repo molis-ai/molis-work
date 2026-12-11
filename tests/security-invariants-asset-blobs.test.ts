@@ -136,7 +136,7 @@ test("S-asset-bytes AST-04 a cancelled or refused write keeps nothing, and the s
   assert.equal((await keep(V1, "正文")).local, true);
   // The file cannot be put in place (a directory stands there): no row is left naming bytes that never arrived.
   await mkdir(join(home, "blobs", V2.slice(0, 2), V2, "in-the-way"), { recursive: true });
-  await assert.rejects(keep(V2, "放不进去"));
+  await assert.rejects(keep(V2, "放不进去"), { code: "EISDIR" });
   assert.equal(store.record(V2), null);
 });
 

@@ -349,7 +349,7 @@ async function eventually<T>(read: () => T, ready: (value: T) => boolean): Promi
 
 // Decision 91: what the person typed is never cut. Long texts with two-unit characters and line breaks travel whole.
 test("decision 91 a new work starts named by the whole request, an automatic title replaces it only while the person has not renamed it, and the task carries the request, selection and material whole", async () => {
-  let answer: string | null = null;
+  let answer: { title: string } | null = null;
   const gate = { open: Promise.withResolvers<void>() };
   const asked: string[] = [];
   const { exec, store, service, caller, plugin, project } = fixture(undefined, { workTitle: async request => { asked.push(request); await gate.open.promise; return answer; } });
@@ -364,7 +364,7 @@ test("decision 91 a new work starts named by the whole request, an automatic tit
   const round = store.rounds(sent.work.work_id).at(-1)!;
   assert.deepEqual([round.text, round.context?.selection?.text, round.materials[0]!.title, round.materials[0]!.text], [request, selection, name, material], "stored as typed");
 
-  answer = "加法函数";
+  answer = { title: "加法函数" };
   gate.open.resolve();
   assert.equal((await eventually(() => store.get("web-user", sent.work.work_id), work => work.title !== request.trim())).title, "加法函数");
 

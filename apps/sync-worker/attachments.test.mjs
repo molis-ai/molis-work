@@ -45,7 +45,7 @@ test('PCSYNC-11/12/13 a large Goal fact unit restores atomically through real WA
   const finish=async(client,home)=>{
     for(let round=0;round<12;round++){
       await client.run();if(client.status().error===null)return client;
-      assert.match(client.status().error,/附件传输尚未完成/,'only the bounded cycle may interrupt healthy content');
+      assert.equal(client.status().error?.[0]?.code,'sync.attachment_pending','only the bounded cycle may interrupt healthy content');
       if(home===homes[1]){const target=await runtimes[homes.indexOf(home)].withCatalog({homeDirectory:home},c=>c.getProject(project.project_id)),db=new LocalProjectDatabase(target.database_path);try{assert.equal(boardSnapshot(db,project.project_id).goals.length,0,'incomplete download never partially restores an owner');}finally{db.close();}}
       client.close();client=make(home);
     }
@@ -197,7 +197,7 @@ test('PCSYNC-11/12/13 Artifact original bytes and large immutable bodies round-t
   const a=artifactDevice(t,f,'source',transport),b=artifactDevice(t,f,'target');
   const file=Buffer.alloc(5*1024*1024,41),payload={original_file:{filename:'image.jpg',mime:'image/jpeg',data_base64:file.toString('base64')}};
   a.publish(1,payload);a.publish(2,{content:'大正文'.repeat(100000)},'d91a8c21-a846-4afb-8463-25cf375569c2');
-  let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});await sender.run();assert.match(sender.status().error,/simulated lost/);assert.equal(a.replica.counts().pending,1);sender.close();
+  let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});await sender.run();assert.equal(sender.status().error?.[0]?.code,'sync.offline');assert.equal(a.replica.counts().pending,1);sender.close();
   sender=a.make();t.after(()=>sender.close());await sender.run();assert.equal(sender.status().error,null);assert.equal(a.replica.counts().pending,0);
   assert.equal(uploads,4,'lost reply resumes the stored first part rather than uploading it again');
   const receiver=b.make();t.after(()=>receiver.close());await receiver.run();assert.equal(receiver.status().error,null);

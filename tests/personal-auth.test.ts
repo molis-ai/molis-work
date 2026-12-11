@@ -10,6 +10,7 @@ import {PersonalAuth,PersonalWebSessions,personalCloudConfig} from '@molis-ai/mo
 import {createTrialAuthPeer,trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {PersonalSync} from '@molis-ai/molis-work-module-sync-replication';
+import {syncRefusal} from './fixtures/sync-refusal.js';
 const config=trialAccountConfig('http://127.0.0.1:8787','http://127.0.0.1:4173');
 const control={assertCurrent(){}};
 function fixture(){const values=new Map<string,string>();const store={assertWritable:()=>{},get:(k:string)=>values.get(k)??null,put:(k:string,v:string)=>{values.set(k,v);},delete:(k:string)=>{values.delete(k);}};let user='alice';const waits:{token?:()=>Promise<void>;identity?:()=>Promise<void>}={};const peer=createTrialAuthPeer({configuration:()=>config,user:()=>user,waits});const auth=new PersonalAuth(config,store,peer.fetch);return {auth,values,store,peer,waits,setUser:(v:string)=>{user=v;}};}
@@ -79,7 +80,7 @@ test('T3 production account lease shares one refresh across sync 401s and stops 
   t.after(()=>client.close());
   const [recovered]=await Promise.all([
     client.trash(1),
-    assert.rejects(client.trash(2),/登录已失效/),
+    assert.rejects(client.trash(2),syncRefusal('account.login_required')),
   ]);
   assert.deepEqual(recovered,page);
   assert.equal(rotations,1);

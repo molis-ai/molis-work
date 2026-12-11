@@ -1,3 +1,5 @@
+import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, isAssistantBudget } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
@@ -7,7 +9,12 @@ import { assistantErrors } from "./assistant-errors.js";
 import { LOOKBACK_DEFAULT, LOOKBACK_KEY, lookbackHours, modelIdleMinutes } from "./assistant-setting-values.js";
 import { defaultReportSchedule, REPORT_SCHEDULE_KEY, validateReportSchedule } from "./assistant-report-preference.js";
 
-const names = new Map([[LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"]]);
+function checkedBudgets(value: unknown) {
+  if (!isAssistantBudget(value)) throw assistantErrors.setting_invalid(uiText.text("workbench.settings-assistant.budgets-invalid"));
+  return value;
+}
+
+const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"]]);
 
 export const assistantReceiptPrefix = (projectId: string | null) => "preferences/receipt/" + JSON.stringify(projectId) + "/";
 
@@ -48,16 +55,23 @@ export class AssistantSettingRecords {
     return modelIdleMinutes(effective.value);
   }
 
+  budgets(actor: string) {
+    const effective = resolveEffectiveSetting(this.read(actor, [ASSISTANT_BUDGET_SETTING])[0]!);
+    if (effective.state !== "ok") throw assistantErrors.state(effective.reason);
+    return checkedBudgets(effective.value);
+  }
+
   private snapshot(actor: string, key: string): SettingSnapshot {
     const name = names.get(key);
     if (!name) throw assistantErrors.setting_invalid("助理没有声明这项偏好");
     const row = this.row(actor, name), revision = String(row?.revision ?? 0);
     const observed = { key, revision, layer_revisions: { personal: revision } };
-    const fallback = key === REPORT_SCHEDULE_KEY ? defaultReportSchedule()
+    const fallback = key === ASSISTANT_BUDGET_SETTING ? DEFAULT_ASSISTANT_BUDGETS : key === REPORT_SCHEDULE_KEY ? defaultReportSchedule()
       : key === MODEL_IDLE_SETTING ? DEFAULT_MODEL_IDLE_MINUTES : LOOKBACK_DEFAULT;
     if (!row || this.get(actor, "inherited/" + name) === revision) return { ...observed, state: "ok", layers: { provider_default: fallback } };
     try {
       const value: JsonValue = JSON.parse(String(row.value));
+      if (key === ASSISTANT_BUDGET_SETTING) checkedBudgets(value);
       if (key === MODEL_IDLE_SETTING) modelIdleMinutes(value);
       if (key === LOOKBACK_KEY) lookbackHours(value);
       if (key === REPORT_SCHEDULE_KEY) validateReportSchedule(value);
@@ -80,7 +94,9 @@ export class AssistantSettingRecords {
         if (!name) throw assistantErrors.setting_invalid("助理没有声明这项偏好");
         const value = "set" in change ? change.set : null;
         let encoded: string;
-        if (key === REPORT_SCHEDULE_KEY) {
+        if (key === ASSISTANT_BUDGET_SETTING) {
+          encoded = JSON.stringify("set" in change ? checkedBudgets(value) : DEFAULT_ASSISTANT_BUDGETS);
+        } else if (key === REPORT_SCHEDULE_KEY) {
           if ("set" in change) validateReportSchedule(value);
           encoded = JSON.stringify(value ?? defaultReportSchedule());
         } else if (key === MODEL_IDLE_SETTING) {

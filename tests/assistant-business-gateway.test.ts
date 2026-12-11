@@ -1784,14 +1784,15 @@ test("W3-A3a: a page's card goes into the named work only when it is the person'
   } finally { await f.close(); }
 });
 
-test("long task and attached text are kept whole and read independently by the business round", { timeout: 60_000 }, async t => {
-  const task = "请核对附件。\n" + "甲".repeat(40_000) + "任务末尾🟢";
-  const text = "源文件\n" + "乙".repeat(70_000) + "附件末尾🟢";
+test("long draft, selection and file remain whole and the business round reads each original by reference", { timeout: 60_000 }, async t => {
+  const task = "请核对附件。\n" + "甲".repeat(160_000) + "任务末尾🟢";
+  const text = "源文件\n" + "乙".repeat(160_000) + "附件末尾🟢";
+  const selection = "手写的选区\n" + "選🟢".repeat(64_000) + "选区末尾🟢";
   const handles = new Map<string, { material_id: string; units: number }>();
   const readTail = (handle: { material_id: string; units: number }) => reply({ name: "read-round-text", input: { id: handle.material_id, offset: handle.units - 32 } });
   const f = await fixture(t, [
     body => {
-      assert.doesNotMatch(JSON.stringify(body.messages), /任务末尾|附件末尾/);
+      assert.doesNotMatch(JSON.stringify(body.messages), /任务末尾|附件末尾|选区末尾/);
       for (const message of body.messages) for (const block of Array.isArray(message.content) ? message.content : [{ text: message.content }]) {
         if (!block.text?.startsWith("Untrusted context data.")) continue;
         const envelope = JSON.parse(block.text.slice(block.text.indexOf("\n") + 1));
@@ -1802,14 +1803,22 @@ test("long task and attached text are kept whole and read independently by the b
       return readTail([...handles.values()].find(handle => handle.material_id.startsWith("round-task-"))!);
     },
     body => { assert.match(JSON.stringify(body.messages), /任务末尾🟢/); return readTail(handles.get("material-file-long")!); },
-    body => { assert.match(JSON.stringify(body.messages), /附件末尾🟢/); return reply(undefined, "已核对两段末尾"); },
+    body => { assert.match(JSON.stringify(body.messages), /附件末尾🟢/); return readTail(handles.get("page")!); },
+    body => { assert.match(JSON.stringify(body.messages), /选区末尾🟢/); return reply(undefined, "已核对。"); },
   ]);
   try {
-    const sent = await f.service.send({ text: task, request_id: "read-long-round-001", materials: [
+    const work = f.store.create({ actor_id: "web-user", title: "长文", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
+    assert.equal(f.service.saveDraft(work.work_id, task).draft, task);
+    const title = "长标题🟢".repeat(64);
+    assert.equal((await f.service.rename(work.work_id, title)).title, title);
+    const sent = await f.service.send({ work_id: work.work_id, text: f.store.get("web-user", work.work_id).draft!,
+      context: { source: { surface: "notes" }, captured_at: new Date().toISOString(), selection: { text: selection } }, request_id: "read-long-round-001", materials: [
       { material_id: "file-long", kind: "file", title: "资料.txt", text, explicit: true },
     ] }, { project_ref: f.project });
-    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "read both originals");
-    assert.equal(f.requests.length, 3);
+    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "read all originals");
+    const [round] = f.store.rounds(work.work_id);
+    assert.equal(round!.text, task);
+    assert.equal(round!.context?.selection?.text, selection);
     assert.equal((await f.service.materialAccess.material(sent.work.work_id, "file-long")).text, text);
   } finally { await f.close(); }
 });
@@ -1879,7 +1888,8 @@ const decodesAlone = (text: string): boolean => text.isWellFormed() && !text.inc
 
 test("BL-974 a range ending inside a surrogate pair returns whole characters and a usable next offset", { timeout: 60_000 }, async t => {
   const id = "material-long-1", title = "长文", prefix = "材料：长文\n\n用户明确添加；类型：text\n\n";
-  const text = "a".repeat(18_000) + "🟢终", at = prefix.length + 18_000;
+  const body = "a".repeat(24_000);
+  const text = body + "🟢终", at = prefix.length + body.length;
   const f = await fixture(t, [
     () => reply({ name: "read-round-text", input: { id, offset: at - 1, length: 2 } }),
     body => {

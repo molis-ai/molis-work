@@ -404,8 +404,7 @@ export const assistantPanelActions = {
     async (entry, { body }, caller) => {
       // Read first, kept only if the page and the person's grant are still current (the platform's attachment write runs `beforeEffect` last).
       const control = assistantPermissionCaller(caller, entry.page);
-      return { material: await of(entry).service.materialAccess.readAttachment({ name: String(body.name ?? ""), data: String(body.data ?? ""),
-        ...(typeof body.room === "number" && Number.isFinite(body.room) ? { room: body.room } : {}) },
+      return { material: await of(entry).service.materialAccess.readAttachment({ name: String(body.name ?? ""), data: String(body.data ?? "") },
         { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: control.beforeEffect }) };
     }),
   notices: panel("notices", "local_write", "记下通知已看或略过", ofPanel, (entry, { body }) => ({ settled: of(entry).service.notices.settleNotices(

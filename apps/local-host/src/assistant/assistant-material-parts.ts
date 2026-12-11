@@ -1,7 +1,7 @@
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-/** The most UTF-16 units one material part carries: with its header it stays inside the runtime's 20,000 per material. */
+/** R8 (§9 Q1): retain the existing chunk size, leaving header room in the default SDK inline budget. */
 export const MATERIAL_PART_UNITS = 18_000;
 
 /**
@@ -19,7 +19,7 @@ export function materialParts(text: string, size = MATERIAL_PART_UNITS): string[
   return parts.length ? parts : [""];
 }
 
-/** A long text as the materials the runtime accepts (each at most 20,000 UTF-16 units with its header), whole characters per part, numbered when there are several. */
+/** Split host-generated material into numbered parts at whole-character boundaries. */
 export function chunked(base: Pick<AgentTextMaterial, "title">, id: string, text: string): AgentTextMaterial[] {
   const parts = materialParts(text);
   return parts.map((part, index) => ({ material_id: parts.length === 1 ? id : `${id}.${index + 1}`,

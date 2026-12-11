@@ -1,3 +1,4 @@
+import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -386,18 +387,6 @@ test("decision 91 a new work starts named by the whole request, an automatic tit
   assert.deepEqual([store.get("web-user", closed.work.work_id).title, store.get("web-user", closed.work.work_id).revision], ["第三件事", before]);
 });
 
-test("decision 91 handing a work to a plugin carries every request the person made, each whole", async () => {
-  const { exec, store, service, plugin } = fixture();
-  const work = store.create({ actor_id: "web-user", title: "长工作", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: PROJECT_REF });
-  const requests = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 个要求 🟢\n${"说明🟢\n".repeat(1_000)}`);
-  requests.forEach((text, index) => store.addRound(work.work_id, { run_id: `assistant-${index + 1}`, text, materials: [], context: null, started_at: `2026-09-28T00:00:${String(index).padStart(2, "0")}.000Z` }));
-  await service.dispatcher.handover(work.work_id, { to: plugin, mode: "execute" });
-  await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref: PROJECT_REF });
-  const task = exec.started.at(-1)!.task;
-  for (const text of requests) assert.ok(task.includes(text), "every earlier request, whole");
-  assert.ok(task.endsWith("用户现在的要求：开始吧"), "and the request now, after the brief, not cut off");
-});
-
 test("handing a work to a plugin carries what its documents say now, read from their owner, since the plugin cannot read them itself", async () => {
   const exec = fakeExecutor();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -426,7 +415,7 @@ test("handing a work to a plugin carries what its documents say now, read from t
   assert.equal(shown, "按文档实现");
 });
 
-test("MEM-35 executor supplements bind personal provenance to the installed generic action's exact version; absent installation and revoked grants refuse it", { timeout: 60_000 }, async t => {
+test("an installed external executor receives whole handovers and provenance; revoking its grant prevents further supplements", { timeout: 60_000 }, async t => {
   const exec = fakeExecutor(), permission = "fixture-executor:write";
   const definitions = roleDefinitions(PLUGIN, KIND, [permission]);
   const originals: Array<HostOfferedOriginalInput | undefined> = [];
@@ -448,6 +437,19 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
   const { platform, install: installed } = await grantPartitionFixture(home.host, project, PLUGIN, [permission]);
   const runtime = platform.runtime, repository = await home.host.withProject(project.reference, opened => pluginInstallRecords(opened.store.db));
   try {
+    const store = home.host.assistantStore!();
+    const work = store.create({ actor_id: "web-user", title: "长工作", scope: { kind: "project", project_id: project.project_id }, origin: null, project_ref: project.reference });
+    const requests = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 个要求 🟢\n${"说明🟢\n".repeat(1_000)}`);
+    requests.forEach((text, index) => store.addRound(work.work_id, { run_id: `assistant-${index + 1}`, text, materials: [], context: null, started_at: `2026-09-28T00:00:${String(index).padStart(2, "0")}.000Z` }));
+    await service.dispatcher.handover(work.work_id, { to: { kind: "plugin", plugin_id: PLUGIN }, mode: "execute" });
+    await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref: project.reference });
+    const task = exec.started.at(-1)!.task;
+    const handed = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { material_id: string; text: string } };
+    for (const text of requests) assert.ok(handed.material.text.includes(text));
+    assert.ok(task.includes(truncateForModel(handed.material.text, 0, `read-round-text ${JSON.stringify({ id: handed.material.material_id, offset: 0 })}`)));
+    assert.ok(!task.includes(requests[0]!));
+    assert.ok(task.endsWith("用户现在的要求：开始吧"), "and the request now, after the brief, not cut off");
+
     const caller = { project_ref: project.reference };
     const first = await service.send({ executor: { kind: "plugin", plugin_id: PLUGIN }, scope: { kind: "project", project_id: project.project_id },
       text: "先检查", request_id: randomUUID() }, caller);

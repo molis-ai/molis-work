@@ -255,33 +255,15 @@ test("a picture the person brings is kept by the platform's attachments and show
     await assert.rejects(service.materialAccess.readAttachment({ name: "notes.txt", data: unreadable.toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
     failing.mock.restore();
     assert.equal(existsSync(unreadableBlob), false, "an attachment whose reading failed leaves no orphan blob on disk");
-    // U-LIM a document whose text is past what the Send still has room for is refused before it is kept, and says why.
     const tooMuch = Buffer.from("多".repeat(1_001), "utf8");
-    const tooMuchBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(tooMuch).digest("hex"));
-    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_000 }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
-    assert.equal(existsSync(tooMuchBlob), false, "a document past the Send's text room leaves no orphan blob on disk");
-    const fitting = await service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_001 });
-    assert.equal(attachments.holds(fitting.file_attachment!), true, "one that fits is kept");
-    // The same file added again past the room is refused, but the copy already on the strip (the same bytes) is still kept.
-    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 0 }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
-    assert.equal(attachments.holds(fitting.file_attachment!), true, "refusing a second copy does not let go of the first");
+    const fitting = await service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64") });
     // The same bytes brought again, and this read stopped (the person cancels): the copy already on the strip is not this call's to let go.
     const stopped = t.mock.method(attachments, "read", async () => { throw new DOMException("stopped", "AbortError"); });
-    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_001 }),
+    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64") }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
     stopped.mock.restore();
     assert.equal(attachments.holds(fitting.file_attachment!), true, "a stopped second read does not let go of the first copy");
     assert.equal((await attachments.read(fitting.file_attachment!, { as: "text" })).text, "多".repeat(1_001), "the first copy still reads");
-    // Two offers of the same new bytes at once, one past its room: the refused one kept nothing, so it lets go of nothing the other kept.
-    const both = Buffer.from("并".repeat(1_001), "utf8");
-    const [over, kept] = await Promise.allSettled([
-      service.materialAccess.readAttachment({ name: "both.txt", data: both.toString("base64"), room: 1_000 }),
-      service.materialAccess.readAttachment({ name: "both.txt", data: both.toString("base64"), room: 1_001 }),
-    ]);
-    assert.ok(over.status === "rejected" && over.reason instanceof ActionError && over.reason.code === "assistant.limit");
-    assert.ok(kept.status === "fulfilled" && attachments.holds(kept.value.file_attachment!), "the offer that fits keeps its attachment");
     // Two offers of the same new bytes at once, the first one's read failing: the copy it wrote is the second offer's too, and stays.
     const shared = Buffer.from("同一份新字节", "utf8");
     const read = attachments.read.bind(attachments);
@@ -309,19 +291,17 @@ test("a picture the person brings is kept by the platform's attachments and show
     bothFail.mock.restore();
     assert.deepEqual(failures.map(one => one.status), ["rejected", "rejected"]);
     assert.equal(existsSync(neitherBlob), false, "two offers that both let go leave no orphan blob on disk");
-    // BLIND-20: a long text attachment (past material_text_chars) is kept whole and expanded into readable chunks instead of silently cut to the beginning.
+    // BLIND-20: the send keeps one original and the attachment reader can reach its last page.
     const longBody = "开".repeat(20_000) + "中".repeat(40_000) + "TAIL_MARKER_END";
     const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from(longBody, "utf8").toString("base64") });
     assert.equal(long.truncated, undefined);
     assert.equal(long.total_chars, longBody.length);
     assert.ok((long.chunks ?? 0) >= 4, "long text reports multiple readable chunks");
     assert.equal(long.text, longBody, "readAttachment keeps the full extracted text without silently cutting the tail");
-    const chunkedInputs = await service.materialAccess.documentInputs([long]);
-    assert.equal(chunkedInputs.length, long.chunks, "documentInputs expands a long attachment into ordered readable chunks");
-    assert.equal(chunkedInputs.map(part => part.text ?? "").join(""), longBody, "joining chunks reproduces the entire attachment including the tail");
-    assert.ok(chunkedInputs.at(-1)!.text!.endsWith("TAIL_MARKER_END"));
-    const readChunk = await service.materialAccess.readAttachmentChunks(long.file_attachment!, { index: chunkedInputs.length });
-    assert.equal(readChunk.chunk?.text, chunkedInputs.at(-1)!.text);
+    const inputs = await service.materialAccess.documentInputs([long]);
+    assert.deepEqual(inputs.map(item => item.text), [longBody]);
+    const last = await service.materialAccess.readAttachmentChunks(long.file_attachment!, { index: long.chunks });
+    assert.ok(last.chunk?.text.endsWith("TAIL_MARKER_END"));
     const [short] = await service.materialAccess.documentInputs([await service.materialAccess.readAttachment({ name: "short.txt", data: Buffer.from("短短一句", "utf8").toString("base64") })]);
     assert.equal(short!.truncated, undefined);
     assert.equal(short!.text, "短短一句");

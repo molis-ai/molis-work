@@ -1,6 +1,8 @@
+import { DELEGATION_TOOLS, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
+import { TEXT_READ_UNITS, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createHash } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isTerminalAgentPhase, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentReportRange, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
@@ -18,6 +20,10 @@ interface Ports {
   result(parent: StoredWork, title: string, key: string): void;
 }
 const keyOf = (...values: string[]) => `work-notice.${createHash("sha256").update(JSON.stringify(values)).digest("hex")}`;
+
+function lastReport(view: AgentRunView): string {
+  return [...view.turns].reverse().find(turn => turn.kind === "assistant" && turn.text.trim())?.text ?? "";
+}
 
 /** Original requests locate accepted personal inputs; original Session envelopes deduplicate reports. No message ledger here. */
 export class AssistantSubtaskReports {
@@ -39,6 +45,34 @@ export class AssistantSubtaskReports {
   attach(): void {
     for (const work of this.ports.store.list(this.ports.actorId, { limit: Number.MAX_SAFE_INTEGER })) if (work.delegated_by) this.kick(work.work_id);
   }
+  async read(parent: StoredWork, range: AgentReportRange, signal?: AbortSignal) {
+    const { work_id: workId, request_id: request, offset, length } = range;
+    const { store, actorId } = this.ports, child = store.get(actorId, workId);
+    const current = () => {
+      signal?.throwIfAborted();
+      this.ports.signal.throwIfAborted();
+      const root = store.get(actorId, parent.work_id), work = store.get(actorId, workId);
+      if (!work.delegated_by || work.archived || work.delegated_by.taken_back_at || root.archived || root.executor.kind !== "assistant"
+        || !root.taskboard_id || root.taskboard_id !== work.delegated_by.taskboard_id || root.session_id !== parent.session_id
+        || work.session_id !== child.session_id || work.revision !== child.revision || store.requests.workOf(actorId, request) !== workId)
+        throw assistantErrors.scope("该汇报不属于当前工作的子任务");
+    };
+    current();
+    const adapter = (await this.ports.host()).adapter("prologue"), authority = await this.ports.authority(child);
+    for await (const session_id of this.ports.inputSessions(child)) {
+      const original = await adapter.readOriginalInput?.({ session_id, input_id: request, version: 1 });
+      if (original?.original.written_by !== "person" || original.accepted_run?.run_id !== range.run_id) continue;
+      const view = await adapter.read(original.accepted_run);
+      if (!isTerminalAgentPhase(view.phase)) break;
+      await assertSubtaskGraph(adapter, child, parent);
+      await authority.beforeStart?.();
+      requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成");
+      current();
+      return readTextRange(lastReport(view), offset, length);
+    }
+    throw assistantErrors.not_found("这次请求没有已完成的子任务汇报");
+  }
+
   private async reconcile(workId: string): Promise<void> {
     const { store, actorId } = this.ports, work = store.get(actorId, workId), parent = this.ports.parent(work);
     if (!work.delegated_by || work.delegated_by.taken_back_at || work.archived || !work.session_id || !parent?.session_id || parent.archived) return;
@@ -68,7 +102,8 @@ export class AssistantSubtaskReports {
         const view = await adapter.read(start);
         if (isTerminalAgentPhase(view.phase)) {
           this.watching.delete(start.run_id);
-          const reply = [...view.turns].reverse().find(turn => turn.kind === "assistant" && turn.text.trim())?.text.slice(0, 1400) ?? "";
+          const read = { report: { work_id: workId, request_id: request, run_id: start.run_id, offset: 0 } };
+          const reply = truncateForModel(lastReport(view), TEXT_READ_UNITS, `${DELEGATION_TOOLS.check} ${JSON.stringify(read)}`);
           const key = keyOf(workId, "result", start.session_id, start.run_id, view.phase);
           await publish(key, `用户继续的子任务已结束，状态 ${view.phase}。原工作 ${workId}，执行 ${start.session_id}/${start.run_id}。${reply ? `子任务自述（尚未核验）：\n${reply}` : "请按原记录查看结果。"}`);
           current();

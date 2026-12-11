@@ -4,7 +4,6 @@ import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stopInWords } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { ROUND_TURNS } from "../apps/local-host/dist/assistant/assistant-round-start.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -28,7 +27,7 @@ test("runtime stop reasons keep their distinct next steps in each page language"
     const text = pageText(locale);
     inAssistantPage(locale, () => {
       for (const [reason, key] of cases) assert.equal(stopInWords(reason), text("workbench.assistant-stop." + key), reason);
-      assert.equal(stopInWords("too many tool turns"), text("workbench.assistant-stop.turn-limit", { count: ROUND_TURNS }));
+      assert.equal(stopInWords("too many tool turns", undefined, 17), text("workbench.assistant-stop.turn-limit", { count: 17 }));
       assert.equal(stopInWords("MODEL_NETWORK_FAILED: fetch failed", "guardrail"), text("workbench.assistant-stop.guardrail"));
       assert.notEqual(stopInWords(cases[6][0]), stopInWords("MODEL_TIMEOUT: timed out"));
     });

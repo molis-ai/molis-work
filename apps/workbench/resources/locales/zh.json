@@ -43,6 +43,27 @@
     "workbench.settings-assistant.report-month-day": "每月几号",
     "workbench.settings-assistant.report-time": "生成时间",
     "workbench.settings-assistant.report-timezone": "时区",
+    "workbench.settings-assistant.budgets": "执行预算",
+    "workbench.settings-assistant.budgets-invalid": "请检查各项预算是否为有效整数。",
+    "workbench.settings-assistant.budgets-effect": "助理的委派、追问和轮次设置从下一次操作生效。Prologue 运行设置在重启宿主后生效。",
+    "workbench.settings-assistant.budget-materials-per-send": "每次发送的非图片材料数",
+    "workbench.settings-assistant.budget-material-chars": "每份附件直接展示的字符数",
+    "workbench.settings-assistant.budget-material-chars-per-send": "每次发送直接展示的附件总字符数",
+    "workbench.settings-assistant.budget-round-turns": "助理每轮的执行步数",
+    "workbench.settings-assistant.budget-child-turns": "子代理每轮的默认执行步数",
+    "workbench.settings-assistant.budget-plan-base-turns": "计划的基础执行步数",
+    "workbench.settings-assistant.budget-plan-turns-per-step": "计划每一步增加的执行步数",
+    "workbench.settings-assistant.budget-active-delegations": "同时委派的子任务数",
+    "workbench.settings-assistant.budget-follow-ups": "每个子任务可追加的次数",
+    "workbench.settings-assistant.budget-auto-rounds": "连续自动续做的轮数",
+    "workbench.settings-assistant.budget-background-per-session": "每个会话的后台命令数",
+    "workbench.settings-assistant.budget-eager-tool-schemas": "立即加载的工具定义数",
+    "workbench.settings-assistant.budget-observation-lines": "每条工具结果的行数",
+    "workbench.settings-assistant.budget-observation-bytes": "每条工具结果的字节数",
+    "workbench.settings-assistant.budget-images-per-response": "每次模型回复的图片数",
+    "workbench.settings-assistant.budget-people-body-chars": "每条会话消息的字符数",
+    "workbench.settings-assistant.budget-untrusted-chars": "每份内联材料的字符数",
+    "workbench.settings-assistant.budget-instruction-chars": "组合指令的字符数",
     "workbench.settings-assistant.model-idle": "模型响应",
     "workbench.settings-assistant.model-idle-invalid": "请输入可用的正整数分钟数。",
     "workbench.settings-assistant.model-idle-minutes": "模型连续静默多少分钟后停止",
@@ -1006,22 +1027,10 @@
     "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "文件超过 25 MB，请只带需要的部分",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "文件太大，请只带需要的部分",
     "workbench.assistant-attachments.image-still-over-5-mb": "这张图片压缩后仍超过 5 MB，可以截取需要的部分再试",
-    "workbench.assistant-attachments.most-materials-time": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "一次最多带 {count} 份材料"
-      }
-    },
     "workbench.assistant-attachments.document-save-as-pdf-or-text": "暂时读不了这种文件，可以先另存为 PDF 或纯文本",
     "workbench.assistant-attachments.sheet-save-as-csv-or-pdf": "暂时读不了表格文件，可以先另存为 CSV 或 PDF",
     "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can": "只能带 PNG、JPEG、GIF 或 WebP 图片",
     "workbench.assistant-attachments.only-text-documents-images-can-be-read": "可以带文字、PDF、Word 和图片；音视频不转写",
-    "workbench.assistant-attachments.text-over-total-bring-only-part-need": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "这次带的文字合计超过 {count} 字，请只带需要的部分"
-      }
-    },
     "workbench.assistant-board-frame.assistant-specimen": "助理样例",
     "workbench.assistant-board-frame.bring-three-files-simulated": "带上三个文件（模拟）",
     "workbench.assistant-board-frame.move-one-step-simulated": "推进一步（模拟）",

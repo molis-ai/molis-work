@@ -1,5 +1,5 @@
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantMaterialText } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CONVERSATION_ATTACHMENT_LIMITS, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
+import { type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
@@ -11,10 +11,8 @@ import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, hold
 import { MATERIAL_PART_UNITS, materialParts } from "./assistant-material-parts.js";
 export { extractOoxmlText, OOXML_LIMITS, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason, type OoxmlLimits } from "./ooxml-extract.js";
 
-const { material_text_chars: MAX_ATTACHMENT_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
 /** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
 export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;
-const TOO_LONG = "材料正文合计过长，请只带需要的片段";
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^[A-Z_]+:\s*/, "");
 
 /** One ordered chunk of an attachment's extracted text, cut only on whole-character boundaries. */
@@ -45,7 +43,6 @@ export type ChunkedAssistantMaterial = AssistantMaterial & {
   truncated?: boolean;
   chunks?: number;
   total_chars?: number;
-  chunk?: { index: number; total: number; offset: number; length: number; total_chars: number };
 };
 
 /**
@@ -57,11 +54,8 @@ export type ChunkedAssistantMaterial = AssistantMaterial & {
 export const ASSISTANT_ATTACHMENT_OWNER: AttachmentOwner = { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, project_id: null };
 
 export interface AssistantAttachmentPort {
-  /**
-   * `admit` sees a newly read document's text before it is kept, and refuses it by throwing: then nothing is kept. `created` says
-   * whether this call kept the bytes or found the same ones already kept (on the strip, or named by a work).
-   */
-  attach(upload: MaterialUpload, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void>; admit?: (text: string) => void }): Promise<KeptAttachment>;
+  /** Records whether this call kept the bytes or found an existing attachment. */
+  attach(upload: MaterialUpload, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> }): Promise<KeptAttachment>;
   read(ref: MaterialRef, request: AttachmentRead): Promise<AttachmentReadResult>;
   /** Whether the bytes are still kept: an attachment the person can see and send again. */
   holds(ref: MaterialRef): boolean;
@@ -89,13 +83,13 @@ export function assistantAttachmentImage(port: AssistantAttachmentPort): (ref: M
 /** Attachment admission and readback for one person's Assistant work. Only this service can reach the Assistant's Home attachment owner. */
 export class AssistantMaterialAccess {
   constructor(
-    private readonly store: Pick<AssistantStore, "get" | "rounds"> & Partial<Pick<AssistantStore, "referencesAttachment">>,
+    private readonly store: Pick<AssistantStore, "get" | "rounds" | "preferences"> & Partial<Pick<AssistantStore, "referencesAttachment">>,
     private readonly actorId: string,
     private readonly attachments?: AssistantAttachmentPort,
   ) {}
 
   checkSend(input: unknown): AssistantMaterial[] {
-    const materials = checkMaterials(input);
+    const materials = checkMaterials(input, this.store.preferences.budgets(this.actorId).materialsPerSend);
     checkHeldImages(materials, image => this.holdsImage(image));
     return materials;
   }
@@ -104,37 +98,25 @@ export class AssistantMaterialAccess {
    * A file the person brings, kept by the platform's material service as a conversation attachment (platform capability audit §6, BLIND-20):
    * a picture (PNG, JPEG, GIF, WebP, by its bytes) is kept as it is, for the model to see in the round it goes with; any other file
    * is read once by the platform's readers (PDF, Word, Excel, PowerPoint, text, a picture's words). Long documents are kept whole and
-   * delivered as readable chunks rather than silently cut to their beginning. What cannot be read says why; nothing is guessed.
-   * `room` is how much text the Send still has room for: a document that does not fit is refused (`assistant.limit`) before it is kept.
+   * delivered by reference. What cannot be read says why; nothing is guessed.
    */
-  async readAttachment(input: { name: string; data: string; room?: number }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<ChunkedAssistantMaterial> {
+  async readAttachment(input: { name: string; data: string }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<ChunkedAssistantMaterial> {
     // The person's file name as they gave it (decision 91); the platform's attachment owner checks it.
     const name = typeof input?.name === "string" ? input.name.trim() : "";
     if (!name || typeof input.data !== "string" || !input.data) throw assistantErrors.invalid("没有收到文件");
     const attachments = this.attachments;
     if (!attachments) throw assistantErrors.unsupported("当前环境不能保存附件");
-    const room = typeof input.room === "number" ? Math.max(0, input.room) : Infinity;
-    const tooLong = () => assistantErrors.limit(TOO_LONG);
     let kept: KeptAttachment;
-    let refused = false;
-    const admit = (text: string) => {
-      // Short attachments must fit `room` whole; long attachments are read in chunks so at least the first chunk must fit `room`.
-      const needed = text.length > MAX_ATTACHMENT_TEXT ? splitAttachmentChunks(text)[0]!.length : text.length;
-      if (needed <= room) return;
-      refused = true;
-      throw tooLong();
-    };
-    try { kept = await attachments.attach({ file_name: name, data_base64: input.data }, { ...control, admit }); }
+    try { kept = await attachments.attach({ file_name: name, data_base64: input.data }, control); }
     catch (error) {
-      if (refused) throw tooLong();
       throw (error as { code?: string }).code === "material.attachment.unsupported" ? assistantErrors.unsupported(said(error)) : assistantErrors.invalid(said(error));
     }
-    try { return await this.useAttachment(name, kept, room, control.signal); }
+    try { return await this.useAttachment(name, kept, control.signal); }
     finally { kept.keep(); }
   }
 
   /** A kept attachment as this Send's material; one this call kept but cannot use is let go. */
-  private async useAttachment(name: string, kept: KeptAttachment, room: number, signal?: AbortSignal): Promise<ChunkedAssistantMaterial> {
+  private async useAttachment(name: string, kept: KeptAttachment, signal?: AbortSignal): Promise<ChunkedAssistantMaterial> {
     const attachments = this.attachments!, attached = kept.attachment;
     if (attached.kind === "image") {
       return { material_id: `image-${randomUUID()}`, kind: "image", title: name, explicit: true,
@@ -158,10 +140,7 @@ export class AssistantMaterialAccess {
       throw assistantErrors.invalid(`${title}里没有读到文字${details}`);
     }
     const chunks = splitAttachmentChunks(whole);
-    const chunked = whole.length > MAX_ATTACHMENT_TEXT;
-    const needed = chunked ? chunks[0]!.length : whole.length;
-    // The same bytes kept before (on the strip already, or named by a work) were not read again: still someone's, refused as they are.
-    if (needed > room) throw assistantErrors.limit(TOO_LONG);
+    const chunked = chunks.length > 1;
     const upstreamTruncated = attached.text?.truncated === true;
     const pages = attached.text?.pages ?? undefined;
     const noteParts: string[] = [];
@@ -213,7 +192,7 @@ export class AssistantMaterialAccess {
 
   /**
    * The composer supplies references. Get the text from their owner, once for each original in this Send.
-   * Long attachments (past `material_text_chars`) are expanded into ordered readable chunks instead of silently cutting to the beginning.
+   * Each original remains one material so the receiving round can read it by reference.
    */
   async documentInputs(materials: AssistantMaterial[]): Promise<ChunkedAssistantMaterial[]> {
     if (!materials.some(item => item.file_attachment)) return materials;
@@ -229,22 +208,6 @@ export class AssistantMaterialAccess {
           if (read?.attachment.kind !== "document" || !read.text?.trim()) throw assistantErrors.invalid(`文件「${item.title}」已读不到，请重新添加`);
           stored = { text: read.text, truncated: read.attachment.text?.truncated === true };
           textById.set(key, stored);
-        }
-        if (stored.text.length > MAX_ATTACHMENT_TEXT) {
-          const chunks = splitAttachmentChunks(stored.text);
-          for (const chunk of chunks) {
-            resolved.push({
-              ...item,
-              material_id: chunk.index === 1 ? item.material_id : `${item.material_id}#part-${chunk.index}`,
-              title: `${item.title}（${chunk.index}/${chunk.total}）`,
-              text: chunk.text,
-              chunks: chunk.total,
-              total_chars: stored.text.length,
-              chunk: { index: chunk.index, total: chunk.total, offset: chunk.offset, length: chunk.length, total_chars: stored.text.length },
-              ...(stored.truncated ? { truncated: true as const } : {}),
-            });
-          }
-          continue;
         }
         resolved.push({ ...item, text: stored.text, ...(stored.truncated ? { truncated: true as const } : {}) });
         continue;
@@ -270,9 +233,8 @@ export class AssistantMaterialAccess {
     // Where a web page came from is the material's own field, stored when it was brought; its text is never read back for it.
     const url = found.url;
     if (read && text !== undefined) {
-      const partMatch = /#part-(\d+)$/u.exec(found.material_id);
       const chunks = splitAttachmentChunks(text, options.chunkSize);
-      const requestedChunk = options.chunk ?? (partMatch ? Number.parseInt(partMatch[1]!, 10) : undefined);
+      const requestedChunk = options.chunk;
       const chosen = requestedChunk !== undefined ? chunks[requestedChunk - 1] : undefined;
       if (requestedChunk !== undefined && !chosen) {
         throw assistantErrors.invalid(`附件分段编号超出范围（共 ${chunks.length} 段）`);

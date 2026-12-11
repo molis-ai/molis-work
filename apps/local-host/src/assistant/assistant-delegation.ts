@@ -1,7 +1,10 @@
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { roleKey } from "./assistant-characters.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { ROUND_TEXT_READER, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
+import { roundTextMaterial } from "./assistant-material-parts.js";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
 import { numberArg, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
@@ -24,14 +27,6 @@ import { repeatingFailure } from "../host-log.js";
 import type { AssistantStepGate } from "./assistant-step-gate.js";
 
 const continueFailures = repeatingFailure("assistant", "hand_back_round_failed");
-
-/**
- * How much one work may hand out: the Assistant's own product rule, defined here and nowhere else. `active` sub-tasks
- * going at once (the SDK's wait takes at most eight), `followUps` follow-ups on each, and `autoRounds` rounds the Host
- * writes in a row before the work stops and reports to the person (specs/work-line/contract-design.md §9, §10). There is
- * no cap on how many a work hands out in all: a conversation stands for as long as the person keeps it.
- */
-export const DELEGATION_LIMITS = { active: 5, followUps: 2, autoRounds: 8 } as const;
 
 /**
  * How many rounds in a row a work went on in by itself since the person last wrote: the Host wrote each. A round that only reported
@@ -81,7 +76,7 @@ interface DelegationPorts {
   read(workId: string): Promise<AssistantWorkView>;
   /** Tell the person, once per key. */
   notify(work: StoredWork, text: AssistantSavedText, key: string): void;
-  subtaskReports?: { kick(workId: string): void; attach(): void };
+  subtaskReports?: { read: import("./assistant-subtask-reports.js").AssistantSubtaskReports["read"]; kick(workId: string): void; attach(): void };
 }
 
 /**
@@ -147,11 +142,8 @@ export class AssistantDelegations {
     return {
       start: async (input, signal) => {
         // As many texts as one Send carries: more is said, never dropped.
-        const { round_materials: most, round_text_chars: inAll, material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
+        const { materialsPerSend: most } = store.preferences.budgets(actorId);
         if ((input.materials?.length ?? 0) > most) throw assistantErrors.limit(`一个子任务最多带 ${most} 段文字：这一件没有开始。只带它需要的，或合并成更少的几段再委托`);
-        // And as much text in all as one Send carries, counting each text as far as it is brought.
-        const carried = (input.materials ?? []).reduce((sum, material) => sum + Math.min(typeof material?.text === "string" ? material.text.length : 0, one), 0);
-        if (carried > inAll) throw assistantErrors.limit(`一个子任务带的文字合计最多 ${inAll} 个字符：这一件没有开始。只带它需要的部分再委托`);
         const host = await this.ports.host(), assertCurrent = await this.#holdParent(host, parent, signal);
         const graphs = await this.#graphs(host), taskboard_id = graphOf();
         // A professional role, when asked for: exactly one the person can choose here now — never a stand-in.
@@ -159,7 +151,8 @@ export class AssistantDelegations {
         const nodes = await graphs.read(taskboard_id);
         assertCurrent();
         const children = store.delegatedBy(actorId, { taskboard_id }, "any");
-        if (children.filter(child => open(partSteps(nodes, child)).length).length >= DELEGATION_LIMITS.active) throw assistantErrors.limit(`已有 ${DELEGATION_LIMITS.active} 个子任务在办：这一件没有开始。告诉用户它在排队，等其中一个交回后再委托`);
+        const { activeDelegations } = store.preferences.budgets(actorId);
+        if (children.filter(child => open(partSteps(nodes, child)).length).length >= activeDelegations) throw assistantErrors.limit(`已有 ${activeDelegations} 个子任务在办：这一件没有开始。告诉用户它在排队，等其中一个交回后再委托`);
         // Which event it is done for is its owner's record (the `serves` relation): only an event the line shows to this work's project.
         if (input.for_event) {
           const wanted = input.for_event;
@@ -200,6 +193,8 @@ export class AssistantDelegations {
         const started = await view(store.get(actorId, child.work_id), await graphs.read(taskboard_id), host);
         return listed.length && !hung ? { ...started, note: "这是个人工作，逐项要求没有单独记录，已写进交办说明；结果回来后按它们自己核对" } : started;
       },
+      ...(this.ports.subtaskReports ? { readReport: (range: AgentReportRange, signal?: AbortSignal) =>
+        this.ports.subtaskReports!.read(parent, range, signal) } : {}),
       // Waits on the graph's own changes (a part's step ends with its round), not on a timer.
       status: async (input, signal) => {
         const host = await this.ports.host(), graphs = await this.#graphs(host), taskboard_id = graphOf();
@@ -227,7 +222,8 @@ export class AssistantDelegations {
         };
         const steps = partSteps(await graphs.read(taskboard_id), child);
         if (open(steps).length || !child.session_id) throw assistantErrors.state("这个子任务还在做：先用 check-delegated-work 等它交回，再按验收标准追加");
-        if (followUps(steps) >= DELEGATION_LIMITS.followUps) throw assistantErrors.limit(`已经追加过 ${DELEGATION_LIMITS.followUps} 次；仍达不到验收时停止它，并把实际情况告诉用户`);
+        const followUpLimit = store.preferences.budgets(actorId).followUps;
+        if (followUps(steps) >= followUpLimit) throw assistantErrors.limit(`已经追加过 ${followUpLimit} 次；仍达不到验收时停止它，并把实际情况告诉用户`);
         // A follow-up is a step of its own beside the part, named after it: an ended step is never reopened. The work waits for it too.
         const step = steps.length ? { taskboard_id, node_id: `${node_id}.f${followUps(steps) + 1}`, session_id: child.session_id, title: `追加：${cutHead(text.split("\n")[0]!, 60)}` }
           : { taskboard_id, node_id, session_id: child.session_id, title: child.title };
@@ -369,14 +365,18 @@ export class AssistantDelegations {
   isHandingBack(parentId: string): boolean { return this.#continuing.has(parentId); }
 
   /** What its sub-tasks handed back since its latest round began, as a material of the round that starts now. */
-  async material(work: StoredWork): Promise<AgentTextMaterial | undefined> {
-    if (work.delegated_by || !work.taskboard_id) return undefined;
+  async material(work: StoredWork): Promise<AgentTextMaterial[]> {
+    if (work.delegated_by || !work.taskboard_id) return [];
     const host = await this.ports.host(), back = await this.#back(host, work);
-    if (!back.length) return undefined;
+    if (!back.length) return [];
     const lines = await Promise.all(back.map(({ child, state }) => handedBackLines(this.ports, child, state)));
-    return { material_id: "handed-back", title: "子任务交回", text: [
+    const text = [
       "下面这些子任务结束了，结果交回给这项工作；它们的答复是子任务自己说的，宿主没有核对过。带逐项要求的，核验与认可以平台的记录为准，没通过的项不要对用户说成完成：",
-      ...lines].join("\n") };
+      ...lines].join("\n");
+    const original = roundTextMaterial("handed-back", "子任务交回", text, TEXT_READ_UNITS);
+    if (!original.read_by_range) return [original];
+    const preview = truncateForModel(text, TEXT_READ_UNITS, `${ROUND_TEXT_READER} ${JSON.stringify({ id: original.material_id, offset: 0 })}`);
+    return [original, { material_id: "handed-back-preview", title: original.title, text: preview }];
   }
 
   /** The Host started: works whose parts all came back while it was away go on now (the SDK kept their continuations). */
@@ -425,10 +425,11 @@ export class AssistantDelegations {
       // So many rounds in a row that no person wrote: the work stops here and says so; the person's next word starts the count again.
       const auto = roundsOnItsOwn(store.rounds(parent.work_id));
       if (!stillCurrent()) return;
-      if (auto >= DELEGATION_LIMITS.autoRounds) {
+      const { autoRounds } = store.preferences.budgets(actorId);
+      if (auto >= autoRounds) {
         this.#refused.add(ready.request_key);
         const locale = activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE;
-        const count = DELEGATION_LIMITS.autoRounds;
+        const count = autoRounds;
         const original = readWorkbenchText("workbench.assistant-notice.handoff-auto-limit", locale, textArgs({ count: numberArg(count, "decimal") }));
         this.ports.notify(parent, { label: assistantWords("workbench.assistant-notice.handoff-blocked", { title: parent.title }), original }, key);
         return;

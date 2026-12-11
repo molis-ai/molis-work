@@ -1,3 +1,4 @@
+import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -35,33 +36,29 @@ function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
   return `skill\0${skillSelectionKey("skill" in method ? method.skill.ref : method.ref)}`;
 }
 
-/** The person's materials in send order. Long text is split across parts, and plugin roles travel separately. */
-function sentMaterialParts(materials: readonly AssistantMaterial[]): AgentTextMaterial[] {
-  let remaining = MATERIAL_PART_UNITS;
+/** The person's materials in send order. Long text travels by reference, and plugin roles travel separately. */
+function sentMaterialParts(materials: readonly AssistantMaterial[], budgets: AssistantBudgets): AgentTextMaterial[] {
+  let remaining = budgets.materialCharsPerSend;
   return materials.filter(material => material.method?.kind !== "role").map(material => {
     const formatted = formatSentMaterialBlock(material);
-    const item = roundTextMaterial(`material-${material.material_id}`, formatted.title, formatted.text, remaining);
-    if (!item.read_by_range) remaining -= formatted.title.length + formatted.text.length + 2;
+    const item = roundTextMaterial(`material-${material.material_id}`, formatted.title, formatted.text, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
+    if (!item.read_by_range) remaining -= agentTextMaterialContent(item, budgets.untrustedChars).length;
     return item;
   });
 }
 
 /** Check plugin roles before recording the send, including follow-ups that go straight to an existing run. */
-export function assertRoleMaterials(materials: readonly AssistantMaterial[]): void {
+export function assertRoleMaterials(materials: readonly AssistantMaterial[], maxChars: number): void {
   for (const material of materials) {
-    if (material.method?.kind === "role") rolePart(material);
+    if (material.method?.kind === "role") rolePart(material, maxChars);
   }
 }
 
-/**
- * A chosen role as the runtime takes it: Plugin data, so one whole material it cannot split. A role is read from the Plugin that
- * offers it, not brought text, so its limit is the runtime's one material (`AGENT_TEXT_MATERIAL_CHARS`, header as
- * `agentTextMaterialContent` writes it), not `material_text_chars`.
- */
-function rolePart(material: AssistantMaterial): AgentTextMaterial {
+/** Plugin roles are delivered whole and validated against the configured inline budget. */
+function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
   const part = { material_id: `role-${material.material_id}`, title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
-  agentTextMaterialContent(part);
+  agentTextMaterialContent(part, maxChars);
   return part;
 }
 
@@ -140,7 +137,7 @@ type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "re
  * collaborators come through `link`.
  */
 export class AssistantRoundMaterials {
-  constructor(private readonly store: Pick<AssistantStore, "cards" | "confirmAlways" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantRoundMaterialsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "confirmAlways" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantRoundMaterialsLinks) {}
 
   chosenMethods(work: StoredWork, materials: AssistantMaterial[]) {
     return chooseAssistantMethods(this.link, work, materials);
@@ -150,6 +147,7 @@ export class AssistantRoundMaterials {
   async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[], previousWaitWithdrawn: boolean,
     /** False for 「这次不用技能」: the automatic Skills are not listed, as the catalog would refuse them. */
     autoSkills = true, locale?: string): Promise<RoundMaterials> {
+    const budgets = this.store.preferences.budgets(this.actorId);
     const zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const now = this.now();
     // Minute-level local time avoids per-second/ms cache churn across rounds within the same minute.
@@ -196,7 +194,7 @@ export class AssistantRoundMaterials {
     // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
     const [jobs, handed] = await Promise.all([this.link.jobs.material(work).catch(() => undefined), this.link.delegations.material(work)]);
     if (jobs) dynamic.push(...chunked({ title: "后台任务" }, "jobs", jobs));
-    if (handed) dynamic.push(handed);
+    dynamic.push(...handed);
     // Professional roles this work may hand a part to (choosable here now): semi-static per scope, so it sits before `situation`.
     const rolesText = !work.delegated_by && this.ports.characters && work.executor.kind !== "plugin"
       ? (() => this.ports.characters!(work.project_ref ?? null).catch(() => null))() : Promise.resolve(null);
@@ -204,7 +202,7 @@ export class AssistantRoundMaterials {
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length).slice(-2);
     if (selected.length) dynamic.push(roundTextMaterial("page-selection", "用户在页面上选中的内容", selected.map(card =>
       [`「${card.from!.title ?? card.from!.surface}」页面为操作卡「${card.title}」带来的选中内容：`,
-        ...card.materials!.map(item => `《${item.title}》\n${item.text}`)].join("\n")).join("\n\n")));
+        ...card.materials!.map(item => `《${item.title}》\n${item.text}`)].join("\n")).join("\n\n"), budgets.untrustedChars));
     // What the person asked to be remembered reaches the round as Prologue memory-recall data (memoryForRound), not here;
     // only what did not come along is said, so the round can tell the person honestly.
     const left = this.chosenMemory.get(work.work_id)?.omitted ?? [];
@@ -297,10 +295,10 @@ export class AssistantRoundMaterials {
       }
       if (context) {
         const page = formatPageContextLines(context);
-        dynamic.push(...chunked({ title: page.title }, "page", page.text), ...await landingMaterials(this.ports, work.scope.kind === "personal" ? null : work.scope.project_id, context));
+        dynamic.push(roundTextMaterial("page", page.title, page.text, budgets.untrustedChars), ...await landingMaterials(this.ports, work.scope.kind === "personal" ? null : work.scope.project_id, context));
       }
-      const roles = materials.filter(material => material.method?.kind === "role").map(rolePart);
-      return { materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials), ...roles], told,
+      const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
+      return { materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
   }

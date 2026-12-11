@@ -299,6 +299,13 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // Validate the session's Goal, picked materials and reask source before listing project knowledge so unreadable picks fail fast.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
   const text_materials = await resolveMaterials(context, selectedMaterials, control);
+  if (body.executor_material !== undefined) {
+    const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown } | null;
+    if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")
+      throw new TypeError("Invalid executor material");
+    text_materials.push({ material_id: material.material_id, title: material.title, text: material.text,
+      delivery: "on-demand", read_by_range: true, total_chars: material.text.length, delivered_chars: 0 });
+  }
   if (goal) text_materials.unshift(goal.material);
   if (plan) text_materials.unshift(planMaterial(plan));
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.

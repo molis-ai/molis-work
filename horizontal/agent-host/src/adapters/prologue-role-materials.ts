@@ -1,20 +1,20 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
-import { AGENT_TEXT_MATERIAL_CHARS, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { windowOutputCeiling } from "./prologue-frozen.js";
-import { MAX_COMPOSED_INSTRUCTION_CHARS, TOOL_OBSERVATION_BYTES } from "./prologue-node-kit.js";
 
 export type InstructionPart = { body: string; prompt_id?: string; user_revision?: number };
 export const READ_ROLE_PROMPT = "read-role-prompt";
 
 /** Defer only the person's overrides. Keep the position of each instruction and all Host instructions in the system layer. */
-export function rolePromptDelivery(parts: readonly InstructionPart[], windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, context: readonly string[] = [], defer = false) {
+export function rolePromptDelivery(parts: readonly InstructionPart[], windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, context: readonly string[] = [], defer = false, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const originals = new Map<string, string>();
   const materials: AgentTextMaterial[] = [];
   const inline = () => parts.map(part => part.body).join("\n\n");
   if (!parts.some(part => part.user_revision !== undefined)) return { instructions: inline(), originals, materials };
   const units = parts.reduce((sum, part) => sum + part.body.length, Math.max(0, parts.length - 1) * "\n\n".length);
-  if (!defer && units <= MAX_COMPOSED_INSTRUCTION_CHARS) {
+  if (!defer && units <= budgets.instructionChars) {
     const instructions = inline(), counter = createConservativeCounter();
     const tokens = context.reduce((sum, text) => sum + counter.count(text).tokens, counter.count(instructions).tokens);
     if (tokens < windowTokens - windowOutputCeiling(windowTokens)) return { instructions, originals, materials };
@@ -32,7 +32,7 @@ export function rolePromptDelivery(parts: readonly InstructionPart[], windowToke
 }
 
 /** Only this session's frozen originals are addressable. Offset is the UTF-16 cursor returned by the preceding read. */
-export function rolePromptReader(originals: ReadonlyMap<string, string>, session: string, assertCurrent: () => void, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS): DynamicTool {
+export function rolePromptReader(originals: ReadonlyMap<string, string>, session: string, assertCurrent: () => void, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, budgets = DEFAULT_ASSISTANT_BUDGETS): DynamicTool {
   const counter = createConservativeCounter();
   const inputTokens = Math.max(1, windowTokens - windowOutputCeiling(windowTokens));
   return {
@@ -41,7 +41,7 @@ export function rolePromptReader(originals: ReadonlyMap<string, string>, session
       parameters: { type: "object", additionalProperties: false, required: ["prompt", "offset", "characters"], properties: {
         prompt: { type: "string" }, offset: { type: "integer", minimum: 0 },
         // The caller chooses a page that fits its window; the existing material and tool observation budgets bound a single reply.
-        characters: { type: "integer", minimum: 1, maximum: AGENT_TEXT_MATERIAL_CHARS },
+        characters: { type: "integer", minimum: 1, maximum: budgets.untrustedChars },
       } }, effectKind: "read", timeoutMs: Number.MAX_SAFE_INTEGER,
     },
     run: async ({ args, origin, signal }) => {
@@ -50,7 +50,7 @@ export function rolePromptReader(originals: ReadonlyMap<string, string>, session
       const body = origin?.session === session && typeof args.prompt === "string" ? originals.get(args.prompt) : undefined;
       if (body === undefined) throw new Error("The requested role instruction is unavailable in this session.");
       const { offset, characters: count } = args;
-      if (typeof offset !== "number" || typeof count !== "number" || !Number.isSafeInteger(offset) || offset < 0 || offset > body.length || !Number.isSafeInteger(count) || count < 1 || count > AGENT_TEXT_MATERIAL_CHARS)
+      if (typeof offset !== "number" || typeof count !== "number" || !Number.isSafeInteger(offset) || offset < 0 || offset > body.length || !Number.isSafeInteger(count) || count < 1 || count > budgets.untrustedChars)
         throw new Error("Invalid role instruction page.");
       // Not a cut: the offset is refused when it falls inside one character (the unit before it starts a surrogate pair).
       if (offset > 0 && body.codePointAt(offset - 1)! > 0xFFFF) throw new Error("The offset splits a character.");
@@ -60,7 +60,7 @@ export function rolePromptReader(originals: ReadonlyMap<string, string>, session
         const text = cutCharacters(body.slice(offset, offset + 2 * characters), characters);
         const next = offset + text.length;
         const page = JSON.stringify({ text, next_offset: next < body.length ? next : null });
-        if (characters === 1 || (page.length <= AGENT_TEXT_MATERIAL_CHARS && Buffer.byteLength(page) <= TOOL_OBSERVATION_BYTES && counter.count(page).tokens <= inputTokens)) return page;
+        if (characters === 1 || (page.length <= budgets.untrustedChars && Buffer.byteLength(page) <= budgets.observationBytes && counter.count(page).tokens <= inputTokens)) return page;
         characters = Math.max(1, Math.floor(characters / 2));
       }
     },

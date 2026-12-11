@@ -166,7 +166,7 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
   const earlier = earlierAttempt ? placeOf(earlierAttempt, await conversationBoards.open(session.ref.id)) : undefined;
   // The plan as it stands travels with this round's task, where it reads as newer than the conversation before it.
   const digest = stepBoard ? await stepBoards.digest(stepBoard, session.ref.id) : earlier ? await stepBoards.standing(earlier, session.ref.id) : "";
-  const blocks = (input.text_materials ?? []).map(item => ({ text: agentTextMaterialContent(item), label: "agent-material" }));
+  const blocks = (input.text_materials ?? []).map(item => ({ text: agentTextMaterialContent(item, deps.options.budgets?.untrustedChars), label: "agent-material" }));
   if (digest) blocks.push({ text: digest, label: "agent-board-digest" });
   // Where this conversation's board and its project's board are: the project board has a cell for every conversation with
   // unfinished work, and that cell's id is the conversation's board, which a round names to hand work to it.
@@ -237,8 +237,8 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     ...(surface.surfaces.includes("browser") ? [SURFACE_GUIDANCE] : []), ...(surface.surfaces.includes("desktop") ? [DESKTOP_GUIDANCE] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
     ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? "")];
   const delivery = rolePromptDelivery([...input.character.instructions, ...additional.map(body => ({ body }))],
-    input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(agentTextMaterialContent)], deferPrompts);
-  const instructions = await stageInstructions(runtime, delivery.instructions);
+    input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(item => agentTextMaterialContent(item, deps.options.budgets?.untrustedChars))], deferPrompts, deps.options.budgets);
+  const instructions = await stageInstructions(runtime, delivery.instructions, deps.options.budgets?.instructionChars);
   const resolvedMcpTools = !none && !business
     ? await mcpLibrary.validate(index.owner, input.mcp_tools ?? [])
     : [];
@@ -936,14 +936,14 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const prepareRole = async (defer: boolean) => {
       const { character, runTools, pinnedMemory, delivery } = await roundCharacter(deps, input, index, roleParts, defer);
       for (const material of delivery.materials) {
-        const ref = await stageTextResource(runtime, agentTextMaterialContent(material), "agent-material");
+        const ref = await stageTextResource(runtime, agentTextMaterialContent(material, deps.options.budgets?.untrustedChars), "agent-material");
         materials.textResources.push({ ref, as: "original" });
         const { material_id, title, delivery: mode } = material;
         input.provenance.frozen.text_materials.push({ material_id, title, delivery: mode });
       }
       // The SDK intersects a named child's tools with the parent ceiling. Each reader holds only its own role's text.
       const tools: DynamicTool[] = [];
-      if (delivery.materials.length || childMaterials.size) tools.push(rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent, windowTokens));
+      if (delivery.materials.length || childMaterials.size) tools.push(rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent, windowTokens, deps.options.budgets));
       if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, assertDispatchCurrent));
       return { character, runTools, pinnedMemory, tools, deferred: delivery.materials.length > 0 };
     };
@@ -1017,7 +1017,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const role = request.character && childRoles.get(exactCharacterKey(request.character));
       if (!role || !request.character) throw agentErrors.role_not_declared("没有可用的子角色授权");
       const originals = childMaterials.get(request.character.id)?.originals;
-      const reader = originals && rolePromptReader(originals, request.childSessionId, assertDispatchCurrent, windowTokens);
+      const reader = originals && rolePromptReader(originals, request.childSessionId, assertDispatchCurrent, windowTokens, deps.options.budgets);
       const ref = { kind: "session", id: request.childSessionId, revision: 1 } as const;
       if (!mode.business) {
         if (reader) await runtime.sessions.open(ref, { tools: [reader] });

@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -80,7 +81,8 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     return completionResponse();
   }));
   const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "36150fc9-5642-4e92-aa07-590cd61cd052", appVersion: "1.0.0" },
+  const instructionChars = 58_000;
+  const adapter = await createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, instructionChars }, permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "36150fc9-5642-4e92-aa07-590cd61cd052", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"), reviewQueue: host.reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture-model", credential_ref: "fixture", prompt_cache: "off" }),
     resolveCredential: () => "fixture-only" });
@@ -126,7 +128,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     const beforeRejected = requests.length;
     const runsBeforeRejected = await adapter.readSession(session);
     await assert.rejects(host.start("prologue", { ...owner, session, directory, task, role_id: "builder", character: choice(2) },
-      { ...authority, project_prompts: [{ prompt_id: "project-long", version: 1, body: "项目指令。".repeat(13_000) }] }), /合计超过 64000 字符，未启动执行/);
+      { ...authority, project_prompts: [{ prompt_id: "project-long", version: 1, body: "文".repeat(instructionChars) }] }), { code: "agent.capability_unavailable" });
     assert.equal(requests.length, beforeRejected, "oversize composition never reaches the model");
     assert.deepEqual(await adapter.readSession(session), runsBeforeRejected, "rejected instructions do not create an unfinished execution");
     assert.equal(host.reviews.list("b", "pending").length, 0);

@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -12,7 +13,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 type ProviderRequest = { messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
 
-async function fixture() {
+async function fixture(budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const root = await mkdtemp(join(tmpdir(), "molis-text-material-"));
   const requests: ProviderRequest[] = [];
   const server = createServer(async (request, response) => {
@@ -24,7 +25,7 @@ async function fixture() {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "66ec5223-8d24-4508-894d-f1f265bfde9d", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ budgets, permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "66ec5223-8d24-4508-894d-f1f265bfde9d", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture-model", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   return { root, requests, make, async close() { await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
@@ -90,7 +91,8 @@ test("P1FX3-03 malformed text material metadata reports a structured input error
 });
 
 test("RAC-2920 malformed sources and over-limit material envelopes are refused before dispatch", { timeout: 30_000 }, async () => {
-  const f = await fixture(), adapter = await f.make();
+  const budget = 9_000;
+  const f = await fixture({ ...DEFAULT_ASSISTANT_BUDGETS, untrustedChars: budget }), adapter = await f.make();
   try {
     const owner = { project_id: "b", plugin_id: "fixture", install_id: "i", actor_id: "u" }, directory = { canonical_path: f.root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Refused materials" });
@@ -109,11 +111,11 @@ test("RAC-2920 malformed sources and over-limit material envelopes are refused b
     }
     for (const source of [{}, { source_artifact_id: "fixed", source_version: 7 }]) {
       const header = "source_artifact_id" in source ? { title: plain.title, artifact_id: "fixed", version: 7 } : { title: plain.title, material_id: plain.material_id };
-      const room = 20_000 - JSON.stringify(header).length - 2;
+      const room = budget - JSON.stringify(header).length - 2;
       const fits = { ...plain, ...source, text: "🌲".repeat(Math.floor(room / 2)) + (room % 2 ? "字" : "") } as AgentTextMaterial;
-      assert.equal(agentTextMaterialContent(fits).length, 20_000, "the bound counts UTF-16 units including the header");
+      assert.equal(agentTextMaterialContent(fits, budget).length, budget, "the bound counts UTF-16 units including the header");
       await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: [{ ...fits, text: fits.text + "字" }],
-        role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }), /20,000/);
+        role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }), { code: "agent.material_too_large" });
     }
     assert.equal(f.requests.length, 0);
   } finally { await adapter.close(); await f.close(); }

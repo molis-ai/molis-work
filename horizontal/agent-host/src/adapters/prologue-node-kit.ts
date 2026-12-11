@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AsyncLocalStorage } from "node:async_hooks";
 import { OFFICIAL_CODING_PACK, SYSTEM_TOOL_NAMES, type ExactRef, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime, type Skill } from "@prologue/sdk";
 import type { createNodeHost } from "@prologue/sdk/node";
@@ -36,6 +37,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * answers it with its unified permission check (prologue-conversation-board.ts `access`).
    */
   boardPermission: import("./prologue-conversation-board.js").BoardPermission;
+  /** SDK configuration is fixed when the Home starts its runtime. */
+  budgets?: AssistantBudgets;
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
@@ -96,11 +99,6 @@ export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 /** The kinds of ending a round's stop check holds once each. */
 export type HeldKind = "memory" | "button" | "saved" | "announce";
-
-// SDK inline instruction budget. Personal role prompts that would overflow it are exposed as on-demand materials.
-export const MAX_COMPOSED_INSTRUCTION_CHARS = 64_000;
-// Physical byte budget for one SDK tool observation, including any JSON envelope.
-export const TOOL_OBSERVATION_BYTES = 64 * 1024;
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
 export interface RoundState {
@@ -232,10 +230,10 @@ export function prologueToolName(name: string): string {
 /** Publish the actual instructions before handing their exact reference to Character. */
 export async function stageInstructions(
   sdk: Pick<Runtime, "resources">,
-  instructions: string,
+  instructions: string, maxChars = DEFAULT_ASSISTANT_BUDGETS.instructionChars,
 ): Promise<ExactRef<"resource"> | undefined> {
-  if (instructions.length > MAX_COMPOSED_INSTRUCTION_CHARS) {
-    throw agentErrors.capability_unavailable("本轮角色、项目说明、方法与恢复上下文合计超过 64000 字符，未启动执行。请缩短指令或减少本轮选择的方法后重试；不会截断指令。");
+  if (instructions.length > maxChars) {
+    throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${maxChars} 字符预算，未启动执行。`);
   }
   if (instructions.trim() === "") return undefined;
   return stageTextResource(sdk, instructions, "role-instructions");

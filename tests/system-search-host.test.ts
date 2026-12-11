@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -30,12 +31,12 @@ const ids = (response: SearchQueryResponse) => response.hits.map(hit => `${hit.p
 test("real Host: unopened content of every wired plugin is searchable, kept current, scoped and opened by its owner", { timeout: 120_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "system-search-host-"));
   const [a, b] = await withCatalog({ homeDirectory: home }, async catalog => [
-    await (async () => { const p = await catalog.createProject({ display_name: "搜索项目甲", actor_id: "owner" }); for (const plugin_id of ["goals", "pages", "form", "lingguang"]) catalog.addProjectPlugin({ project_id: p.project_id, plugin_id, actor_id: "owner" }); return p; })(),
-    await (async () => { const p = await catalog.createProject({ display_name: "搜索项目乙", actor_id: "owner" }); for (const plugin_id of ["goals", "pages"]) catalog.addProjectPlugin({ project_id: p.project_id, plugin_id, actor_id: "owner" }); return p; })(),
+    await (async () => { const p = await catalog.createProject({ display_name: "搜索项目甲", actor_id: "owner" }); for (const plugin_id of ["goals", "pages", "form", "lingguang"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: p.project_id, plugin_id, actor_id: "owner" }); return p; })(),
+    await (async () => { const p = await catalog.createProject({ display_name: "搜索项目乙", actor_id: "owner" }); for (const plugin_id of ["goals", "pages"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: p.project_id, plugin_id, actor_id: "owner" }); return p; })(),
   ]);
   // Cognia is a partition plugin since batch 108: the person's own material is in the personal space.
   const space = await withCatalog({ homeDirectory: home }, async catalog => {
-    catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "cognia", actor_id: "owner" });
+    catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: builtinPluginUuid("cognia"), actor_id: "owner" });
     return catalog.getProject(PERSONAL_SPACE_PROJECT_ID);
   });
   const refSpace = molisWorkHostProjectReference({ databasePath: space.database_path, projectId: space.project_id });

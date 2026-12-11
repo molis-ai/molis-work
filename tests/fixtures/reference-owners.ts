@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -58,9 +59,9 @@ export async function referenceOwners(t: import("node:test").TestContext) {
     ["g3", { id: "g3", title: "锁定的试用目标", body: "试用", version: 1, refuse: true }],
   ]);
   const pages = new Map<string, Doc>([["p1", { id: "p1", title: "试用说明", body: "试用手册", version: 1 }]]);
-  actions.registerProvider({ provider: { provider_id: "goals", plugin_id: "goals", title: "Goals", kind: "plugin", project_id: "a" }, ...owner(goals, "goal", goalReader, goalEntries) });
-  actions.registerProvider({ provider: { provider_id: "pages", plugin_id: "pages", title: "Pages", kind: "plugin", project_id: "a" }, ...owner(pages, "page", pageReader, pageEntries, true) });
+  actions.registerProvider({ provider: { provider_id: "goals", plugin_id: builtinPluginUuid("goals"), title: "Goals", kind: "plugin", project_id: "a" }, ...owner(goals, "goal", goalReader, goalEntries) });
+  actions.registerProvider({ provider: { provider_id: "pages", plugin_id: builtinPluginUuid("pages"), title: "Pages", kind: "plugin", project_id: "a" }, ...owner(pages, "page", pageReader, pageEntries, true) });
   const other = new Map<string, Doc>([["gb", { id: "gb", title: "B 项目的试用", body: "试用", version: 1 }]]);
-  actions.registerProvider({ provider: { provider_id: "goals", plugin_id: "goals", title: "Goals", kind: "plugin", project_id: "b" }, ...owner(other, "goal", goalReader, goalEntries) });
+  actions.registerProvider({ provider: { provider_id: "goals", plugin_id: builtinPluginUuid("goals"), title: "Goals", kind: "plugin", project_id: "b" }, ...owner(other, "goal", goalReader, goalEntries) });
   return { home, index, actions, search, goals, pages, access: (caller: ActionCallContext) => ({ client: actions, caller }) };
 }

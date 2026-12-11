@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -26,7 +27,7 @@ test("local management discovers an unknown plugin, turns a client on in one spa
   const access = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   const catalog = await host.configurePersonalPlanning(home, access.withCatalog)({ homeDirectory: home }, current => current);
   const created = await catalog.createProject({ display_name: "授权范围", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let connected = true, calls = 0;
@@ -168,7 +169,7 @@ test("an action that works through other actions is turned on with the ones it n
   const access = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   const catalog = await host.configurePersonalPlanning(home, access.withCatalog)({ homeDirectory: home }, current => current);
   const created = await catalog.createProject({ display_name: "一起打开", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" });
   const project = catalog.getProject(created.project_id), projectId = project.project_id;
   const ref = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
   const provider_id = `together.${randomUUID()}`;
@@ -245,7 +246,7 @@ test("RAC-1333 the whole-read failures of the MCP settings answer by kind over H
   const access = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   const catalog = await host.configurePersonalPlanning(home, access.withCatalog)({ homeDirectory: home }, current => current);
   const created = await catalog.createProject({ display_name: "整次读取", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const id = `whole-read.${randomUUID()}`;

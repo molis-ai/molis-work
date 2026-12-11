@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 /**
  * Golden E2E (spec.md §6.2 #3, SLIM-07, SLIM-08, S14, S-predecessor-read):
  * End-to-end 1-step plugin install through the real workbench install sheet in Chrome,
@@ -257,7 +258,7 @@ async function openInstallHarness(t: TestContext) {
   const { projectId, homeDirectory, databasePath } = browser;
   assert.ok(projectId && browser.localHost);
   const web = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
-  await web.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: "feed", expected_revision: await projectPluginRevision(web, projectId) });
+  await web.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(web, projectId) });
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.pageHost=host;return value(host)}:value;return true}});`);
   const child = await pluginFrameBrowser(t, browser, "feed");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=feed` }, browser.sessionId));

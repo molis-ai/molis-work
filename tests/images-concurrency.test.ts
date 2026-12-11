@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -56,7 +57,7 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
       const value = await result.json() as any; assert.equal(result.status, expected, JSON.stringify(value)); return value;
     };
     // Images is a partition plugin since batch 108 and a new project starts without it: the person adds it first.
-    await addProjectPlugin(web.web, project.project_id, "images");
+    await addProjectPlugin(web.web, project.project_id, builtinPluginUuid("images"));
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
     await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({
       context: { runtime_id: runtime, stable_work_context_id: `${runtime}-session`, host_declares_stable: true },

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import assert from "node:assert/strict";
@@ -319,7 +320,7 @@ test("SYS-12 ISSUE-54 /api/settings/models preserves all three image-capability 
     catalog.models.upsert({ ...provider, models: provider.models.map(({ vision: _vision, ...model }) => model) });
   });
   const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
-  await f.personal(["issues"]);
+  await f.personal([builtinPluginUuid("issues")]);
   const issuesApi = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/${ISSUES_PLUGIN_ID}`;
 
   // Decision 51 ③: only "cannot read images" holds the screenshot back; unmarked sends it and tells the model to say so if it cannot see.

@@ -157,7 +157,7 @@ export function slotOperation(context: SurfaceProjectContext, binding: RetainedS
       if (target.kind === "fallback-open") {
         const { route, item } = target;
         const proof = await rereadSurfaceFallback(route.reader, item.subject, client, caller, control, current);
-        return { result: openProvedHomeObject(binding.catalog, route.entry, proof, prefix) };
+        return { result: openProvedHomeObject(route.entry, proof, prefix) };
       }
       if (target.kind === "open") {
         const { route, item } = target;

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { get as httpGet } from "node:http";
@@ -58,7 +59,7 @@ test("C-09: the permissions page lists what an uninstalled plugin left, and only
   assert.deepEqual((await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" })).entries, []);
 });
 test("H1: an old Assistant settings page cannot overwrite the person's newer confirmation choice", { timeout: 30_000 }, async t => {
-  const f = await openTestHome(t), project = await f.createProject("Authorization settings", ["todo"]);
+  const f = await openTestHome(t), project = await f.createProject("Authorization settings", [builtinPluginUuid("todo")]);
   const path = `/projects/${project.project_id}/api/assistant/capabilities`;
   const read = async () => {
     const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; 
@@ -94,7 +95,7 @@ test("H1: an old Assistant settings page cannot overwrite the person's newer con
 test("H1: only the person reads the unified settings, and the MCP client owner lists and takes back the permission service's client grants per space", { timeout: 50_000 }, async t => {
   const openedProjects: string[] = [];
   const f = await openTestHome(t, { host: { onRuntimeOpen: ref => { openedProjects.push(ref.project_id); } } });
-  const project = await f.createProject("Unified authorizations", ["todo"]);
+  const project = await f.createProject("Unified authorizations", [builtinPluginUuid("todo")]);
   const endpoint = "/api/settings/authorizations";
   const get = async <Output>(query: Record<string, string> = {}) => {
     return new Promise<Output>((resolve, reject) => {
@@ -129,7 +130,7 @@ test("H1: only the person reads the unified settings, and the MCP client owner l
   await allow(project.project_id);
   // Todo is a partition plugin since batch 108: the MCP grant names the project its action runs in, and is listed there.
   // B112-11: the same action has two independent grants. Looking up their names never opens the other project.
-  const other = await f.createProject("Sleeping authorization owner", ["todo"]);
+  const other = await f.createProject("Sleeping authorization owner", [builtinPluginUuid("todo")]);
   await allow(other.project_id);
   await f.host.closeProject(other.reference);
   await f.host.closeProject(project.reference);

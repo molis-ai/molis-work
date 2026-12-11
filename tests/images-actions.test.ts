@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-26: Images public actions, cancellation/revocation and stored jobs after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -224,7 +225,7 @@ test('RAC-105-A-18 Images refuses an occupied Home before business initializatio
 async function addressFixture(t:test.TestContext){
   const plugin=callerPlugin('imagescaller',Object.fromEntries(IMAGES_ACTION_PERMISSIONS.map(permission=>[permission,true])));
   const {host,createProject}=await openTestHome(t,{host:{pluginFixtures:{project:[plugin.definition]}},catalogPolicy:false});
-  const {reference:ref}=await createProject('Image services',['images']);
+  const {reference:ref}=await createProject('Image services',[builtinPluginUuid('images')]);
   const as=(audience:ActionAudience)=>bindActionClient(host.actionClient(ref),()=>({actor_id:LOCAL_PERSON_ACTOR_ID,project_id:ref.project_id,audience,principal:simulatedPrincipal(audience),permissions:IMAGES_ACTION_PERMISSIONS}));
   const pluginCall=await projectPluginCaller(host,ref,plugin,IMAGES_ACTION_PERMISSIONS);
   const asPlugin={invoke:<I,O>(definition:ActionDefinition<I,O>,input:I)=>host.actionClient(ref).invoke(pluginCall,definition,input) as Promise<O>};

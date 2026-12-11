@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { createServer, type Server } from "node:http";
@@ -87,7 +88,7 @@ function configure(f: Parameters<Parameters<typeof fixture>[0]>[0], providerId =
 test("B42-F01 Skills and Feed use the same work records for their Prologue receipts", { timeout: 60_000 }, async () => fixture(async f => {
   configure(f);
   const { project_id } = await f.catalog.createProject({ display_name: "Shared inference receipts", actor_id: "test" });
-  for (const plugin_id of ["inbox", "feed"]) {
+  for (const plugin_id of ["inbox", "feed"].map(builtinPluginUuid)) {
     if (!f.catalog.listProjectPlugins(project_id).includes(plugin_id)) f.catalog.addProjectPlugin({ project_id, plugin_id, actor_id: "test" });
   }
   // The person turned Inbox on (batch 113 P3): its connections:use is agreed as that enable records it, which writing the catalog
@@ -226,9 +227,9 @@ test("SLIM-20-L1q the configured-model entrance delivers the full long prompt an
 
 test("production settings HTTP -> shared connection -> Lingguang action actually calls the configured server", async () => fixture(async f => {
   const created = await f.catalog.createProject({ display_name: "模型调用", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "dataset", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("dataset"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
   const project = f.catalog.getProject(created.project_id);
   const host = f.host;
   const token = "configured-model-01234567890123456789";
@@ -345,7 +346,7 @@ for (const change of ["disconnect", "disable", "disable-then-enable", "replace-m
     const host = f.host;
     // Lingguang runs in each project that enables it (batch 107).
     const created = await f.catalog.createProject({ display_name: "Pending request", actor_id: "test" });
-    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
     const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
     const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
     const client = typedActionClient(host.actionClient(ref));
@@ -377,7 +378,7 @@ for (const change of ["rename-provider", "rename-connection", "edit-model", "add
     const resumed = new Promise<void>(resolve => { release = resolve; });
     f.answer(async () => { entered(); await resumed; return { choices: [{ message: { content: "kept answer" } }] }; });
     const created = await f.catalog.createProject({ display_name: "Pending request", actor_id: "test" });
-    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
     const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
     const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
     const client = typedActionClient(f.host.actionClient(ref));
@@ -588,9 +589,9 @@ test("a saved connection cannot send its credential to a changed provider origin
 test("Dataset uses the configured model connection, keeps local columns offline and refuses revoked results", { timeout: 30_000 }, async () => fixture(async f => {
   const { datasetActions, DATASET_ACTION_PERMISSIONS } = await import("@molis-ai/molis-work-plugin-dataset");
   const created = await f.catalog.createProject({ display_name: "Dataset model", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "dataset", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("dataset"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
   const project = f.catalog.getProject(created.project_id);
   const connection = configure(f);
   const host = f.host;
@@ -623,9 +624,9 @@ test("Dataset uses the configured model connection, keeps local columns offline 
 test("Form uses the configured model connection, keeps local questions offline and refuses revoked results", { timeout: 30_000 }, async () => fixture(async f => {
   const { formActions, FORM_ACTION_PERMISSIONS } = await import("@molis-ai/molis-work-plugin-form");
   const created = await f.catalog.createProject({ display_name: "Form model", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "dataset", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("dataset"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
   const project = f.catalog.getProject(created.project_id);
   const connection = configure(f);
   const host = f.host;

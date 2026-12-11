@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -39,7 +40,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
     return { available: true };
   } } });
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
-  const project = await home.createProject("Typed origin authority", ["goals"]);
+  const project = await home.createProject("Typed origin authority", [builtinPluginUuid("goals")]);
   const goals = managementGoals(home.host.actionClient(project.reference), project.project_id);
   const goal_id = "TYPED-EFFECT";
   await goals.invoke(goalsActions.create, { goal_id, title: "Only currently authorized progress", idempotency_key: "create" });

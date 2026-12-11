@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -16,7 +17,7 @@ import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 const chrome = sharedGoalChrome();
 
 test("H1/APR-12: the authorization manager shows the original source, revokes the original grant, and fits at all agreed sizes", { timeout: 110_000 }, async t => {
-  const f = await openTestHome(t), project = await f.createProject("Permission browser project", ["todo"]);
+  const f = await openTestHome(t), project = await f.createProject("Permission browser project", [builtinPluginUuid("todo")]);
   const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; expected: string }> }>(
     `/projects/${project.project_id}/api/assistant/capabilities`);
   const { capability_id, provider_id } = capability.capabilities.find(row => row.capability_id === "todo.items.create")!;

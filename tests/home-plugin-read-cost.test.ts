@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -6,9 +7,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openHomePluginStore, PluginPackageStore, readHomePluginInstallations, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { codeBundle } from "./fixtures/code-package.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -21,7 +21,7 @@ test("ASR-11 QEA-96 held RO home.db plugin reads reuse connections with zero DDL
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     t.after(async () => { catalog.close(); releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
     const project = await catalog.createProject({ display_name: "read cost", actor_id: "test" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "test" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" });
     const opened = openHomePluginStore(home);
     const location = opened.db.location();
     assert.ok(location);
@@ -71,20 +71,20 @@ test("MEM-42 ASR-12 the next read-only read sees a Home's own installation and i
     return home;
   };
   const a = await seed(), b = await seed();
-  const manifest = { plugin_uuid: "0b6f2c1e-6d9a-4c55-9f0e-6a2b8f6f1d11", publisher: { publisher_id: "someone" } } as PluginManifest;
-  const seen = (home: string) => readHomePluginInstallations(home, () => manifest).map(item => [item.install_id, item.state]);
+  const { manifest } = readKeptPackage(codeBundle().payload);
+  const seen = (home: string) => readHomePluginInstallations(home).map(item => [item.install_id, item.state]);
   const write = (home: string, state: string) => {
     const { db } = openHomePluginStore(home);
     try {
-      db.prepare("INSERT OR REPLACE INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("install-a", JSON.stringify({
-        install_id: "install-a", plugin_id: manifest.plugin_uuid, manifest_digest: "digest", execution: "host", state,
-      }));
+      db.prepare("INSERT OR REPLACE INTO plugin_runtime_installs (install_id, record_json, manifest_json) VALUES (?, ?, ?)").run(manifest.plugin_uuid, JSON.stringify({
+        install_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, manifest_digest: pluginManifestDigest(manifest), execution: "sandbox", state, grants: [],
+      }), JSON.stringify(manifest));
     } finally { db.close(); }
   };
   assert.deepEqual(seen(a), []);
   assert.deepEqual(seen(b), []);
-  write(a, "active");
-  assert.deepEqual(seen(a), [["install-a", "active"]], "the installation is read at once");
+  write(a, "installed");
+  assert.deepEqual(seen(a), [[manifest.plugin_uuid, "installed"]], "the installation is read at once");
   assert.deepEqual(seen(b), [], "another Home sees nothing of it");
   write(a, "uninstalled");
   assert.deepEqual(seen(a), [], "the removal is read at once");
@@ -103,7 +103,7 @@ test("BLIND-28 reads a package's installed action declarations with no running p
       definition: { manifest: pkg.manifest, execution: "sandbox", package_digest: kept.digest, start() { assert.fail("reading declarations must not start the plugin"); } },
       deployment: "local", grants: ["storage:private"],
     });
-    const [found] = readHomePluginInstallations(home, undefined, { availableOnly: true });
+    const [found] = readHomePluginInstallations(home, { availableOnly: true });
     assert.ok(found);
     assert.equal(found.install_id, install.install_id);
     assert.deepEqual(found.manifest.actions, pkg.manifest.actions);

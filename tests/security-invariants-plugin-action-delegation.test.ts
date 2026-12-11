@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -653,7 +654,7 @@ test("113 P3 C-08 C-09 S-15 S-43 Inbox's page drafting a document reads the Feed
   // names the person's connected accounts (`connections:use`), so Inbox declares it and its enable records the person's agreement; taken back,
   // the page's draft is refused before Feed or Pages do anything.
   const s = await openTestHome(t, { host: { completeText: async () => "这份文稿只来自当前材料。[材料 1]" } });
-  const project = await s.createProject("Inbox compose", ["feed", "inbox", "pages"]);
+  const project = await s.createProject("Inbox compose", ["feed", "inbox", "pages"].map(builtinPluginUuid));
   const store = await s.host.withProject(project.reference, (runtime: { store: LocalProjectDatabase }) => runtime.store);
   const feed = createLocalFeedApplication(store.db), source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "inbox-compose-held", name: "Held compose source" }).source;
   const item = feed.ingestItem({ source, externalId: "inbox-compose-held", title: "保留原材料边界", summary: "保留原材料边界", occurredAt: new Date().toISOString(), attention: false }).item;
@@ -885,7 +886,7 @@ test("113.3 P1-03 U-01 S-15 S-43 a plugin page holding actions:delegate without 
   const withoutFeed = pageProbe("pagedfeedno", true);
   const withFeed = pageProbe("pagedfeedyes", true, ["feed:read"]);
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [withoutFeed.definition, withFeed.definition] } } });
-  const project = await s.createProject("Page delegated Feed U-01", ["feed"]);
+  const project = await s.createProject("Page delegated Feed U-01", [builtinPluginUuid("feed")]);
   const store = await s.host.withProject(project.reference, (runtime: { store: LocalProjectDatabase }) => runtime.store);
   const source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "u01-page-delegate", name: "Private Feed Source" }).source;
   const item = createLocalFeedApplication(store.db).ingestItem({

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -337,7 +338,7 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
   assert.ok(pluginRev);
   assert.equal((await f.request(`/api/settings/projects/${project.project_id}/plugins`, {
     method: "POST",
-    body: { plugin_id: "goals", expected_revision: pluginRev },
+    body: { plugin_id: builtinPluginUuid("goals"), expected_revision: pluginRev },
   })).status, 200);
 
   // Mainline view now includes the Goal source dynamically.
@@ -429,7 +430,7 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
   assert.ok(pluginRev);
   assert.equal((await f.request(`/api/settings/projects/${project.project_id}/plugins`, {
     method: "POST",
-    body: { plugin_id: "goals", expected_revision: pluginRev },
+    body: { plugin_id: builtinPluginUuid("goals"), expected_revision: pluginRev },
   })).status, 200);
   const pluginPageRes = await post("/api/host/plugin-pages", { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" });
   assert.equal(pluginPageRes.status, 200);

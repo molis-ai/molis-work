@@ -1,10 +1,10 @@
-import { pluginManifestDigest, type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { directoryWordResolver, drawRegisteredText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
-import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByManifestId } from "./plugin-registry.js";
-import { effectivePluginManifests, projectPluginCatalog } from "./effective-plugin-manifests.js";
+import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, buildRegistration } from "./plugin-registry.js";
+import { effectivePluginManifests, installedProjectPlugins } from "./effective-plugin-manifests.js";
+import { activationMatchesInstallation } from "./installed-stage-identity.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 
 /** What the directory reads of a Runtime's supervisor: which plugins it holds enabled, how each one is doing, and its Manifest. */
@@ -27,31 +27,26 @@ export interface DirectorySource {
  * A platform part the Runtime hosts (Shelf, 44B PR2b) is not in it: the shell frames it from its own surface list in every project.
  */
 export function runningPluginDirectory(source: DirectorySource, home?: string): PluginDirectoryEntry[] {
+  const installations = new Map(installedProjectPlugins(home).map(entry => [entry.plugin_id, entry]));
   const runningEntries = source.enabledPluginIds().flatMap(pluginId => {
     const state = source.state(pluginId), running = source.activeInstance?.(pluginId)?.source?.();
-    const producer = running?.manifest.plugin_uuid === pluginId ? running : null;
-    const manifest = producer ? producer.manifest : source.manifest(pluginId);
-    if (!manifest || !state || state.status === "blocked" || hostedPart(manifest)) return [];
-    const builtin = buildRegistration(manifest);
+    if (!state || state.status === "blocked" || (running && running.manifest.plugin_uuid !== pluginId)) return [];
+    const installation = installations.get(pluginId);
+    const producer = running ?? null;
+    if (installation?.record && (producer ? !activationMatchesInstallation(installation.record, producer) : state.status === "running")) return [];
+    const manifest = producer ? producer.manifest : installation?.record ? installation.manifest : source.manifest(pluginId);
+    if (!manifest || manifest.plugin_uuid !== pluginId || hostedPart(manifest)) return [];
+    const builtin = installation?.source === "builtin" ? buildRegistration(manifest as PluginManifest) : undefined;
+    if (installation && (!installation.manifest || installation.source === "builtin" && !builtin)) return [];
     return [{ manifest, producer, builtin, id: builtin?.project_plugin_id ?? manifest.plugin_uuid }];
   });
-  const catalog = new Map(projectPluginCatalog(home).map(entry => [entry.manifest.plugin_uuid, entry]));
-  for (const { manifest, builtin, id } of runningEntries) {
-    // R8, C-10: an unrelated Manifest cannot take the build-owned UUID's project key or relationships.
-    if (builtin || !builtinPluginByManifestId(manifest.plugin_uuid)) catalog.set(manifest.plugin_uuid, { manifest, project_plugin_id: id });
-  }
+  const catalog = new Map<string, ProjectPluginDeclaration>([...installations].flatMap(([id, entry]) => entry.manifest ? [[id, { manifest: entry.manifest }] as const] : []));
+  for (const { manifest } of runningEntries) catalog.set(manifest.plugin_uuid, { manifest });
   const declarations = [...catalog.values()];
   return runningEntries.map(({ manifest, producer, builtin, id }) => ({
-    id, plugin_id: manifest.plugin_uuid, chosen: builtin !== undefined, ...pluginDirectoryMarks(id, manifest, declarations),
+    id, plugin_id: manifest.plugin_uuid, chosen: builtin !== undefined, ...pluginDirectoryMarks(manifest.plugin_uuid, manifest, declarations),
     ...projectDirectoryWords(manifest, directoryWordResolver(producer ? pluginTextReader(producer.activation) : null), source.icons?.(manifest.plugin_uuid)),
   }));
-}
-
-/** The build's registration for this Manifest: its UUID, and the build's own Manifest; another Manifest that takes the UUID is not the built-in. */
-function buildRegistration(manifest: DirectoryWordSource): BuiltinPluginEntry | undefined {
-  const registration = builtinPluginByManifestId(manifest.plugin_uuid);
-  return registration && (registration.manifest === manifest
-    || pluginManifestDigest(registration.manifest) === pluginManifestDigest(manifest as PluginManifest)) ? registration : undefined;
 }
 
 function hostedPart(manifest: { readonly plugin_uuid: string }): boolean {
@@ -69,15 +64,17 @@ export function pluginDirectoryMarks(id: string, manifest: Pick<PluginManifest, 
  * a built-in no Runtime here runs stays one to add, and the shell reads what it adds along or locks from the Host, never from its own copy.
  */
 export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
-  const catalog = projectPluginCatalog(home);
-  return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid,
-    chosen: true, ...pluginDirectoryMarks(entry.project_plugin_id, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
+  const installed = installedProjectPlugins(home);
+  const catalog = installed.flatMap(({ manifest }) => manifest ? [{ manifest }] : []);
+  const bundled = new Set(installed.filter(entry => entry.source === "builtin").map(entry => entry.plugin_id));
+  return PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => bundled.has(entry.manifest.plugin_uuid)).map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid,
+    chosen: true, ...pluginDirectoryMarks(entry.manifest.plugin_uuid, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
 /** The partition's current declarations, including installed plugins that have no bundle in the shell. */
 export function effectivePageDirectory(projectId: string, home?: string): PluginDirectoryEntry[] {
   return effectivePluginManifests(projectId, home).filter(manifest => !hostedPart(manifest)).map(manifest => {
-    const builtin = buildRegistration(manifest);
+    const builtin = buildRegistration(manifest as PluginManifest);
     const words = builtin ? drawRegisteredText(manifest, resolve => projectDirectoryWords(manifest, resolve)) : projectDirectoryWords(manifest);
     return { id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, chosen: !!builtin,
       ...(manifest.runtime?.scope === "home" ? { home: true as const } : {}), ...words };
@@ -92,5 +89,5 @@ export function pagePluginDirectory(home?: string): PluginDirectoryEntry[] {
 /** Several Runtimes' entries as one directory: a plugin that runs in more than one is listed once, by its first. */
 export function mergePluginDirectories(...parts: readonly PluginDirectory[]): PluginDirectoryEntry[] {
   const seen = new Set<string>();
-  return parts.flat().filter(entry => !seen.has(entry.id) && (seen.add(entry.id), true));
+  return parts.flat().filter(entry => !seen.has(entry.plugin_id) && (seen.add(entry.plugin_id), true));
 }

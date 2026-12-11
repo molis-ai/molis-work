@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-09: these calls exercise the shared binding through real Feed actions, including owner rules and persistence.
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -628,7 +629,7 @@ test("Feed draws only what its model holds: an inbox-bound entry keeps the stage
 });
 
 test("A demo project whose Feed holds nothing is given no invented sources or messages (E-3)", () => {
-  const built = buildFeedStageUiModel({ route_prefix: "/projects/demo", shown_plugins: ["feed"], primitives,
+  const built = buildFeedStageUiModel({ route_prefix: "/projects/demo", shown_plugins: [builtinPluginUuid("feed")], primitives,
     context: { project: { project_id: "demo", display_name: "Demo" }, demo: true, cli_availability: {} },
     data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
       connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false } });

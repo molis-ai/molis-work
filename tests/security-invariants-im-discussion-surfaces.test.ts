@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -15,14 +16,14 @@ async function json<T>(response: Response, status = 200): Promise<T> {
 }
 
 test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the original message and require both current authorities", { timeout: 60_000 }, async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Discussion references", ["ppt"]), prefix = "/projects/" + project.project_id;
+  const f = await serveHomeRuntime(t), project = await f.project("Discussion references", [builtinPluginUuid("ppt")]), prefix = "/projects/" + project.project_id;
   const http = (...args: Parameters<typeof f.request>) => f.request(...args).catch(cause => {
     throw new Error("Transport refused " + (args[1]?.method ?? "GET") + " " + args[0], { cause });
   });
   const { projects: listedProjects } = await json<{ projects: Array<{ project_id: string; revision: string }> }>(await http("/api/settings/project-plugins"));
   const pluginsRevision = listedProjects.find(item => item.project_id === project.project_id)?.revision;
   assert.ok(pluginsRevision);
-  await json(await http(`/api/settings/projects/${project.project_id}/plugins`, { method: "POST", body: { plugin_id: "goals", expected_revision: pluginsRevision } }));
+  await json(await http(`/api/settings/projects/${project.project_id}/plugins`, { method: "POST", body: { plugin_id: builtinPluginUuid("goals"), expected_revision: pluginsRevision } }));
   assert.equal((await http(prefix + "/")).status, 200);
   const names = Array.from({ length: 8 }, (_, index) => "Discussion object " + index);
   const subjects = [];

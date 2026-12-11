@@ -117,12 +117,13 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
  * is not one the Host defines is dropped. Escaping for HTML is the writer's, at each place the text is written.
  */
 export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirectory {
-  const seen = new Set<string>();
+  const seen = new Set<string>(), owners = new Set<string>();
   const entries: PluginDirectoryEntry[] = [];
   for (const entry of directory) {
     const id = key(entry.id), pluginId = key(entry.plugin_id), name = line(entry.name), summary = line(entry.summary);
-    if (!id || !pluginId || !name || seen.has(id)) continue;
+    if (!id || !pluginId || !name || seen.has(id) || owners.has(pluginId)) continue;
     seen.add(id);
+    owners.add(pluginId);
     const chosen = entry.chosen === true;
     const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
     const search_row = sanitizeUiRecordRow(entry.ui.search_row);

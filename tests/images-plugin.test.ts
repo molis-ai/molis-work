@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
@@ -23,8 +24,8 @@ test("图片插件通过Manifest进入导航和市场（分区插件），客户
   assert.deepEqual(imagesManifest.ui?.views?.find(view => view.view_id === "directory")?.refresh, { revalidate_on_visible: true }, "SLIM-20: job changes arrive by push");
   installHostUiText();
   runWithLocale("zh", () => {
-    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.id === "images")?.runtime_id, imagesManifest.plugin_uuid);
-    assert.equal(railEntries(["images"]).find(entry => entry.id === "images")?.label, "图片");
+    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.surface === "images")?.id, imagesManifest.plugin_uuid);
+    assert.equal(railEntries([builtinPluginUuid("images")]).find(entry => entry.surface === "images")?.label, "图片");
   });
   assert.equal(imagesUiContribution.descriptor.navigation_id, "images");
   assert.doesNotThrow(() => new Function(`return (${IMAGES_CLIENT_FACTORY_SCRIPT});`));
@@ -32,7 +33,7 @@ test("图片插件通过Manifest进入导航和市场（分区插件），客户
 
 
 test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and saves the same image to Shelf", async t => {
-  const f = await serveHomeRuntime(t), one = await f.project("Images one", ["images"]), two = await f.project("Images two", ["images"]);
+  const f = await serveHomeRuntime(t), one = await f.project("Images one", [builtinPluginUuid("images")]), two = await f.project("Images two", [builtinPluginUuid("images")]);
   const server = await httpsImageProvider(t, async (request, response) => { for await (const _chunk of request) { /* drain input */ } imageReply(response); });
   const root = "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94", first = `/projects/${one.project_id}${root}`, second = `/projects/${two.project_id}${root}`;
   const post = (path: string, body: object) => f.request(path, { method: "POST", body });

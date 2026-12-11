@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -22,7 +23,7 @@ const ROW = { row_id: "s1", title: "会话", state: "running", waiting: false, u
 
 test("S-49 UPP-37 partition overviewRows writes are atomic with the transaction, checked by schema and declared kinds, refused after close, and paginated by the overview index", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Overview", ["coding"]);
+  const project = await home.createProject("Overview", [builtinPluginUuid("coding")]);
   const installId = installIdentity(codingManifest);
   const scope = partitionPluginScope(home.home, project.project_id, codingManifest.plugin_uuid, installId);
   let active = true;

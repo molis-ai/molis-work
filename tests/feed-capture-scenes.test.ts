@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -23,7 +24,7 @@ async function fixture() {
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "捕捉判断", actor_id: "test" });
   const project = catalog.getProject(created.project_id);
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const caller: ActionCallContext = { actor_id: "test", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...FEED_ACTION_PERMISSIONS, "functions:invoke"] };
@@ -172,7 +173,7 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
 test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run after its provider changes", { timeout: 30_000 }, async t => {
   const home = await openTestHome(t);
   const host: MolisWorkLocalHost = home.host;
-  const project = await home.createProject("Stale scene candidate", ["feed"]);
+  const project = await home.createProject("Stale scene candidate", [builtinPluginUuid("feed")]);
   const api = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const rules = api + "/out-rules", preview = rules + "/preview-judgment";
   const { source } = await home.web.post<{ source: FeedSourceRecord }>(api + "/sources", { kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
@@ -283,7 +284,7 @@ test("RAC-2910 Feed respects Functions management permission denials while keepi
     },
   };
   const f = await serveHomeRuntime(t, { functions: { env: { TYPESAFE_API_KEY: "test-only-not-a-real-key" }, provider } });
-  const space = await f.personal(["feed"]);
+  const space = await f.personal([builtinPluginUuid("feed")]);
   const projectId = space.project_id;
   const feedPluginId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
   const store = new LocalProjectDatabase(space.database_path);
@@ -420,7 +421,7 @@ test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses 
     },
   };
   const home = await openTestHome(t, { host: { functions: { env: { TYPESAFE_API_KEY: "test-only-not-a-real-key" }, provider } } });
-  const project = await home.createProject("Deleted noul rule HTTP", ["feed"]);
+  const project = await home.createProject("Deleted noul rule HTTP", [builtinPluginUuid("feed")]);
   const api = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const { source } = await home.web.post<{ source: FeedSourceRecord }>(api + "/sources", { kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
   const item = await home.host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).ingestItem({

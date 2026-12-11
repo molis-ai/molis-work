@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { syncRoundResponse } from './sync-round.js';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
@@ -24,14 +25,14 @@ export async function fixture(t: TestContext) {
   homes.forEach(home => ensureStorageSpace(home, space));
   const project = await withMolisWorkProjectCatalog({ homeDirectory: homes[0] }, async c => {
     const created = await c.createProject({ display_name: '跨设备 Goals', actor_id: 'alice' });
-    c.addProjectPlugin({ project_id: created.project_id, plugin_id: 'goals', actor_id: 'alice' });
+    c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid('goals'), actor_id: 'alice' });
     return created;
   });
   let active = true, online = true, drop = false, deferGoalsDelivery = false;
   const check = () => { if (!active) throw new Error('host.test_revoked'); };
   const targetProject=await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{
     const synced = await c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);
-    c.addProjectPlugin({ project_id: synced.project_id, plugin_id: 'goals', actor_id: 'alice' });
+    c.addProjectPlugin({ project_id: synced.project_id, plugin_id: builtinPluginUuid('goals'), actor_id: 'alice' });
     return synced;
   });
   const runtimes=homes.map(home=>runtimeGoalSync(home,space.spaceId,'alice',check));

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -62,14 +63,14 @@ export async function gitHomeHost(t: TestContext, options: {
     const { repo, git } = await repository(name);
     const created = await withCatalog({ homeDirectory: home }, async catalog => {
       const made = await catalog.createProject({ display_name: name === "repo" ? "Git fixture" : name, actor_id: LOCAL_PERSON_ACTOR_ID });
-      for (const plugin_id of projectOptions.plugins ?? ["git"]) catalog.addProjectPlugin({ project_id: made.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
+      for (const plugin_id of projectOptions.plugins ?? [builtinPluginUuid("git")]) catalog.addProjectPlugin({ project_id: made.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
       return made;
     });
     const projectId = created.project_id;
     // Turning plugins on is the person's agreement to what they use only on a stored allow (batch 113 P3), as the membership action records it.
     const service = host.permissions?.service;
     const caller = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId };
-    if (service && (projectOptions.plugins ?? ["git"]).includes("git")) {
+    if (service && (projectOptions.plugins ?? [builtinPluginUuid("git")]).includes("git")) {
       await recordInstallConsent(service, gitManifest, projectId, caller);
     }
     if (service && projectOptions.pluginManifests?.length) {

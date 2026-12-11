@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -31,7 +32,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     t.after(async () => { await server?.close(); await restored?.close(); });
     const home = await openTestHome(t);
     server = home;
-    const project = await home.createProject("Connected research", ["pages"]);
+    const project = await home.createProject("Connected research", [builtinPluginUuid("pages")]);
     const prefix = `/projects/${project.project_id}`;
     writeFileSync(join(home.home, "inventory.mjs"), RESOURCE_SERVER);
     const setup = { display_name: "Inventory source", source: { kind: "executable", executable: realpathSync(process.execPath) }, args: ["inventory.mjs"],
@@ -140,7 +141,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
 }
 
 test("ASC-25 ASC-34: setup context is scoped to the actor, session and project and respects the current read grant", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Setup context", ["pages"]);
+  const home = await openTestHome(t), project = await home.createProject("Setup context", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
   const model = await connectorAssistantModel(t, home.home, () => "已查看本轮情况。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "先查看本轮情况", request_id: crypto.randomUUID() });

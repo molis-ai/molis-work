@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -336,7 +337,7 @@ test("PMAT-07 a field the person edited is not overwritten when the text changes
 
 test("decision 91: a card starts from the owner's own title and summary as written, and keeps following them", () => {
   const typed = `  计划\n\n第二行  两个空格 😀  `;
-  const piece: KnowledgePiece = { subject: { kind: "page", id: "p9" }, source_key: "pages", provider_id: "pages", plugin_id: "pages", plugin_title: "Pages",
+  const piece: KnowledgePiece = { subject: { kind: "page", id: "p9" }, source_key: "pages", provider_id: "pages", plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
     revision: "1", title: typed, summary: typed, content: "", content_policy: "summary", updated_at: null, open: null };
   const listed = cardFor("a", piece);
   assert.deepEqual([listed.state, listed.title, listed.brief], ["listed", typed.trim(), typed.trim()]);

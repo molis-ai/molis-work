@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -251,7 +252,7 @@ test("IUI-22: a native route refusal that names the scene-mismatch words answers
 test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 413 for one that is too large, with the code in the body", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), { request } = f;
   // Todo is a partition plugin since batch 108: its route is the personal space's.
-  const items = `/projects/${(await f.personal(["todo"])).project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
+  const items = `/projects/${(await f.personal([builtinPluginUuid("todo")])).project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   const notJson = await request(items, { method: "POST", raw: "{not json" });
   const notJsonBody = await notJson.json() as { code: string; error: string };
   assert.deepEqual([notJson.status, notJsonBody.code, notJsonBody.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);

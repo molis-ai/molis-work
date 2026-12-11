@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { DatabaseSync, StatementSync } from "node:sqlite";
@@ -19,7 +20,7 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 async function removeGoals(env: Awaited<ReturnType<typeof openTestHome>>, pid: string) {
   await env.host.shelf?.ready();
   await env.host.ensureWebCatalog(env.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: env.home },
-    catalog => catalog.removeProjectPlugin({ project_id: pid, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID }));
+    catalog => catalog.removeProjectPlugin({ project_id: pid, plugin_id: builtinPluginUuid("goals"), actor_id: LOCAL_PERSON_ACTOR_ID }));
 }
 
 function notePlugin() {

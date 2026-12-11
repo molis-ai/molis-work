@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import {createSqliteReplica,initializeReplica,replicaSchemaSql,replicaMarkSql} from '@molis-ai/molis-work-storage';
 import assert from 'node:assert/strict';
@@ -18,10 +19,10 @@ test('PCSYNC-17/20 owner recycling keeps facts, answers a request for the curren
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'recycle-workspace-')));
   try {
     db.pragma('foreign_keys=ON');createProjectsSchema(db);
-    const projects = new ProjectsModule({ db, projects_directory:'/tmp/recycle', outputs_directory:'/tmp/recycle-outputs', spaceId: 'personal:test', plugins: { has: id => id === 'pages', companions: () => [] } });
+    const projects = new ProjectsModule({ db, projects_directory:'/tmp/recycle', outputs_directory:'/tmp/recycle-outputs', spaceId: 'personal:test', plugins: { has: id => id === builtinPluginUuid('pages'), companions: () => [] } });
     const p = projects.lifecycle.prepareRecord({ display_name: '原项目', data_class: 'user' });
     projects.lifecycle.register(p, 'project.created', 'alice');
-    projects.commands.addProjectPlugin({ project_id: p.project_id, plugin_id: 'pages', actor_id: 'alice' });
+    projects.commands.addProjectPlugin({ project_id: p.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' });
     const workspace = projects.commands.addWorkspaceProject({ project_id: p.project_id, canonical_path: folder, actor_id: 'alice' });
     const original = projects.query.getProject(p.project_id);
     const plugins = projects.query.listProjectPlugins(p.project_id);

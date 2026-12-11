@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
@@ -214,7 +215,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     creating.mock.restore();
     // LH4C-2 …but only while the work is still the Assistant's where it was: handed to another executor (or taken back, archived) while
     // the session was being made, the work gets no session made for the old one, and the send is refused.
-    for (const [what, patch] of [["handed to a plugin", { executor: { kind: "plugin" as const, plugin_id: "coding", title: "Coding", session_id: null } }],
+    for (const [what, patch] of [["handed to a plugin", { executor: { kind: "plugin" as const, plugin_id: builtinPluginUuid("coding"), title: "Coding", session_id: null } }],
       ["archived", { archived: true }]] as const) {
       const all = () => store.list("web-user", { archived: "any" });
       const before = new Set(all().map(item => item.work_id));

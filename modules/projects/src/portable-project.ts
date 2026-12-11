@@ -1,3 +1,4 @@
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import {applySyncedProjectRecycle} from './sync-recycle.js';
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { ProjectsSqliteDatabase } from './sqlite.js';
@@ -29,7 +30,7 @@ export function validatePortableProject(key:string,value:unknown,options:Project
     ||!record(value.project)||!exact(value.project,['id','title','created_at','updated_at'])||value.project.id!==key
     ||typeof value.project.title!=='string'||!value.project.title.trim()||value.project.title.length>4096
     ||!date(value.project.created_at)||!date(value.project.updated_at)||!Array.isArray(value.plugins)||value.plugins.length>1000
-    ||!value.plugins.every(id)||new Set(value.plugins).size!==value.plugins.length
+    ||!value.plugins.every(isPluginUuid)||new Set(value.plugins).size!==value.plugins.length
     ||value.plugins.some((p,i,plugins)=>i>0&&plugins[i-1]>=p))throw errors.sync_project_invalid('项目资料格式无效，原件已保留');
   return {format:1,spaceId:options.spaceId,project:{id:key,title:value.project.title,created_at:value.project.created_at,updated_at:value.project.updated_at},plugins:[...value.plugins]};
 }

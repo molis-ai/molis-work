@@ -1,3 +1,7 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderPaletteTokens, renderPluginTintBindings } from "../packages/design-system/dist/palette.js";
@@ -53,24 +57,24 @@ test("Characters is not among the plugins", () => {
     escapeHtml: (value: unknown) => String(value),
     icon: (name: string) => `<svg data-icon="${name}"></svg>`,
   };
-  const html = inChinese(() => renderPluginRail(primitives, ["goals", "characters", "pages", "plugin-builder", "inbox"]));
+  const html = inChinese(() => renderPluginRail(primitives, [GOALS_PLUGIN_ID, "characters", PAGES_PLUGIN_ID, "plugin-builder", INBOX_PLUGIN_ID]));
   const items = html.slice(html.indexOf("plugin-rail-items"), html.indexOf("</nav>"));
   // Backbone first, then this project's plugins in groups, and the toggle that opens them all.
   // Groups read as purposes (plugin-e2e-review §3.1): 推进 holds the backbone, 写与做 the things one makes.
-  assert.match(items, /data-rail-zone="core"[^>]*data-plugin-id="home"[\s\S]*>推进<[\s\S]*data-plugin-id="goals"[\s\S]*data-plugin-id="inbox"[\s\S]*写与做[\s\S]*data-rail-zone="tool"[^>]*data-plugin-id="pages"[\s\S]*data-rail-tools-toggle/);
+  assert.match(items, /data-rail-zone="core"[^>]*data-plugin-id="home"[\s\S]*>推进<[\s\S]*data-work-surface-open="goals"[\s\S]*data-work-surface-open="inbox"[\s\S]*写与做[\s\S]*data-rail-zone="tool"[^>]*data-work-surface-open="pages"[\s\S]*data-rail-tools-toggle/);
   // Every entry carries one line saying what the person gets there.
-  assert.match(items, /data-plugin-id="pages"[^>]*>[\s\S]*?<span>Pages<\/span><small class="plugin-rail-hint">[^<]+<\/small>/);
+  assert.match(items, /data-work-surface-open="pages"[^>]*>[\s\S]*?<span>Pages<\/span><small class="plugin-rail-hint">[^<]+<\/small>/);
   // 角色 is a settings page (Settings › 角色), not a plugin to switch to.
   assert.doesNotMatch(items, /data-plugin-id="(market|plugin-builder|characters)"|data-work-surface-open="characters"|__SYSTEM_CAPABILITIES__/);
   // RAC-1821: the rail writes no island slot of its own; the island lives in the bar.
   assert.doesNotMatch(html, /assistant-island/, "the rail writes no island slot");
   assert.doesNotMatch(html, /plugin-rail-rule|navigation-labels-toggle/);
 
-  const without = inChinese(() => renderPluginRail(primitives, ["goals"]));
+  const without = inChinese(() => renderPluginRail(primitives, [GOALS_PLUGIN_ID]));
   assert.doesNotMatch(without, /data-plugin-id="characters"|data-plugin-tile="characters"|>创作</);
   // 更多 now lists what the project could add: grey entries that open nothing, never a Character.
   const more = without.slice(without.indexOf(">更多<"), without.indexOf("data-rail-tools-toggle"));
   // Files is retired (batch 06); Diff is one such entry for a project that has only Goals.
-  assert.match(more, /data-plugin-tile="diff"/);
+  assert.ok(more.includes(`data-plugin-tile="${builtinPluginUuid("diff")}"`));
   assert.doesNotMatch(more, /data-plugin-id=|data-plugin-tile="characters"/, "a plugin the project does not have opens nothing");
 });

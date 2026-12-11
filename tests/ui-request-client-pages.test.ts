@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import nodeTest from "node:test";
 import ts from "typescript";
@@ -72,7 +73,7 @@ test("the project chooser carries the request helper, and its assistant bar reac
 });
 
 test("a plugin's side panel document carries the request helper", () => {
-  const html = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: ["lingguang"], controlToken: TOKEN });
+  const html = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], controlToken: TOKEN });
   assert.ok(html, "the side view is served");
   assertCarriesHelper("side view", html!);
 });
@@ -81,15 +82,15 @@ test("a plugin's side panel document carries the request helper", () => {
 // Schedule only, decision 66), the tab asks the person first and enables it there in one step through the membership route. Anywhere
 // else a side view of a plugin that is not enabled is not served.
 test("R14 batch 108 a chord-summoned plugin the personal space has not enabled offers to enable it there in one step, and is served nowhere else", () => {
-  const offer = renderer.renderSideViewDocument({ projectPluginId: "issues", viewId: "capture", projectId: "personal", routePrefix: "/projects/personal", enabled: ["schedule"], controlToken: TOKEN });
+  const offer = renderer.renderSideViewDocument({ projectPluginId: "issues", viewId: "capture", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], controlToken: TOKEN });
   assert.ok(offer, "the personal space serves the offer");
   assert.match(offer!, /data-side-enable="issues"/);
   assert.match(offer!, /data-side-enable-confirm/, "the person confirms before anything is enabled");
   assert.match(offer!, /'\/api\/settings\/projects\/' \+ encodeURIComponent\("personal"\) \+ '\/plugins'/, "it adds the plugin to the personal space");
   assertCarriesHelper("side enable", offer!);
-  assert.equal(renderer.renderSideViewDocument({ projectPluginId: "issues", viewId: "capture", projectId: "p1", routePrefix: "/projects/p1", enabled: ["schedule"], controlToken: TOKEN }), null,
+  assert.equal(renderer.renderSideViewDocument({ projectPluginId: "issues", viewId: "capture", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("schedule")], controlToken: TOKEN }), null,
     "a project that has not enabled it is not offered it here");
-  assert.equal(renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "personal", routePrefix: "/projects/personal", enabled: ["schedule"], controlToken: TOKEN }), null,
+  assert.equal(renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], controlToken: TOKEN }), null,
     "a plugin without a chord is not offered");
 });
 
@@ -98,7 +99,7 @@ test("Home and side plugin documents carry the shared field, roving, floating an
   const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.project_plugin_id === "todo");
   assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
   const home = renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang });
-  const side = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: ["lingguang"], controlToken: TOKEN });
+  const side = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], controlToken: TOKEN });
   assert.ok(side, "the side view is served");
   for (const program of programs) {
     assert.ok(home.includes(program), "the Home plugin page carries every shared program");
@@ -111,7 +112,7 @@ test("every page that carries the copy buttons' program also carries the feedbac
   // copy buttons and no feedback program would copy silently for a screen reader, with no error to notice.
   const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.project_plugin_id === "todo");
   assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
-  const side = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: ["lingguang"], controlToken: TOKEN });
+  const side = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], controlToken: TOKEN });
   assert.ok(side, "the side view is served");
   const pages = {
     home: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }),

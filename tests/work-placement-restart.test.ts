@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { DatabaseSync } from "node:sqlite";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -23,7 +24,7 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   const q4 = await catalog.createProject({ display_name: "Q4 新版发布", actor_id: "placement-test" });
   const interviews = await catalog.createProject({ display_name: "客户访谈计划", actor_id: "placement-test" });
   // Every partition, the personal space too, starts with no plugin of these (decision 66): the person adds them where they are used.
-  for (const projectId of [q4.project_id, interviews.project_id, "personal"]) for (const plugin_id of ["pages", "form"] as const) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "placement-test" });
+  for (const projectId of [q4.project_id, interviews.project_id, "personal"]) for (const plugin_id of ["pages", "form"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "placement-test" });
   catalog.close();
   const token = "placement-restart-control-token-0123456789";
   const start = async () => {
@@ -113,7 +114,7 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
     const home = await mkdtemp(join(tmpdir(), "placement-effects-"));
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     const project = await catalog.createProject({ display_name: "Target", actor_id: "web-user" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "web-user" }); catalog.close();
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "web-user" }); catalog.close();
     const finished = Promise.withResolvers<void>(), originalRegistry = LocalHost.prototype.actionRegistry;
     // The placement provider's own registration is kept so a replacement can withdraw it first (the kernel refuses a second
     // registration of the same action).

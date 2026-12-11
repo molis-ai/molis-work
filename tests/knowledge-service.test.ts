@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -128,7 +129,7 @@ test("RAC-2702 a card's hint keeps whole characters, never the high half of one"
   const brief = "x".repeat(159) + "🙂"; // 160 characters, 161 units: the 160-unit hint ends on the high half
   f.cards.put({ project_id: "a", subject: { kind: "page", id: "p1" },
     source_key: searchSourceKey({ project_id: "a", provider_id: "pages", capability_id: "pages.search.entries" })!, provider_id: "pages",
-    plugin_id: "pages", plugin_title: "Pages", content_policy: "context", title: "提示卡", brief, keywords: ["提示"], revision: "1",
+    plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages", content_policy: "context", title: "提示卡", brief, keywords: ["提示"], revision: "1",
     organized_revision: "1", state: "ready", outline: [], edited: [], suggestion: null, excluded: false, error: null,
     updated_at: null, organized_at: null, open: null });
   const found = await f.knowledge.search(f.access(reader()), { query: "提示" });
@@ -213,7 +214,7 @@ test("PMAT-24 a Coding round carries the knowledge open to its Agent now, inside
 });
 
 test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the catalog: whole when small, otherwise the pieces related to its words", async () => {
-  const piece = (index: number): KnowledgeListEntry => ({ subject: { kind: "page", id: `p${index}` }, ref: `k000000${index % 10}`, revision: "1", title: `资料 ${index}`, plugin_id: "pages", plugin_title: "Pages",
+  const piece = (index: number): KnowledgeListEntry => ({ subject: { kind: "page", id: `p${index}` }, ref: `k000000${index % 10}`, revision: "1", title: `资料 ${index}`, plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
     updated_at: null, brief: `第 ${index} 份的简介`, keywords: [], sections: 0, open: null });
   const asked: KnowledgeListRequest[] = [];
   const actions = (total: number, fail = false) => ({ invoke: async <Input, Output>(_definition: unknown, input: Input): Promise<Output> => {
@@ -291,7 +292,7 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
   let stateCalls = 0, current = true;
   const assertCurrent = () => { if (!current) throw new ActionError("actions.forbidden", "目录授权失效"); };
   const piece = {
-    subject, source_key: "src:org", provider_id: "pages", plugin_id: "pages", plugin_title: "Pages",
+    subject, source_key: "src:org", provider_id: "pages", plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
     revision: "r1", title: "待整理", summary: "", content: "正文内容", content_policy: "context" as const,
     updated_at: null, open: null, assertCurrent,
   };

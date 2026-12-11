@@ -19,7 +19,8 @@ import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { capabilitiesView } from "./web-capabilities.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { installedPluginManifest } from "./plugin-installation-directory.js";
+import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { runningInstallationMatches } from "./installed-stage-identity.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
@@ -190,7 +191,7 @@ async function discoverDynamicSettingsPlugins(
     const settingsViews = manifestSettingsViews(manifest, { resolveText: resolve });
     if (settingsViews.length > 0) {
       // Built-in registrations and host surfaces already serve their `slot: "settings"` views through the built-in settings catalog.
-      if (builtinPluginByManifestId(manifest.plugin_uuid) || hostSurfaceByManifestId(manifest.plugin_uuid)) return;
+      if (!hasStoredPackage(record) && builtinPluginByManifestId(manifest.plugin_uuid) || hostSurfaceByManifestId(manifest.plugin_uuid)) return;
       for (const view of settingsViews) {
         const dataAction = view.settings_data_action ? { ...view.settings_data_action, provider_id: providerId } : undefined;
         found.push({
@@ -248,8 +249,10 @@ async function discoverDynamicSettingsPlugins(
           for (const record of platform.runtime.list()) {
             // Only plugins actively running on this project's platform (S-94: never leak another project's installation).
             if (record.state !== "running" || platform.supervisor.state(record.plugin_id)?.status !== "running" || !shownInProject(record.plugin_id) || registered.has(record.install_id)) continue;
+            const source = platform.supervisor.activeInstance(record.plugin_id)?.source?.();
+            if (!source || !runningInstallationMatches(record, source)) continue;
             registered.add(record.install_id);
-            const manifest = installedPluginManifest(runtime.store.db, record.install_id)?.manifest ?? platform.supervisor.manifest(record.plugin_id);
+            const manifest = source.manifest;
             const release = hasStoredPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
             const localePacks = hasStoredPackage(record)
               ? release?.packaged.localePacks ?? null
@@ -415,7 +418,9 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   let pluginSettingsSlug: string | undefined;
   try { pluginSettingsSlug = rawSlug ? decodeURIComponent(rawSlug) : undefined; } catch { return false; }
   if (!(request.method === "GET" && pluginSettingsSlug && serverOptions.homeDirectory)) return false;
-  const pluginSettings = findPluginSettingsNavItem(pluginSettingsSlug);
+  const registered = findPluginSettingsNavItem(pluginSettingsSlug);
+  const pluginSettings = registered && (hostSurfaceByManifestId(registered.plugin_id) || installedPluginDeclarations(serverOptions.homeDirectory)
+    .some(entry => entry.plugin_id === registered.plugin_id && entry.source === "builtin")) ? registered : null;
   const projects = await projectSettings.settingsProjects(serverOptions.homeDirectory).catch((error: unknown) => {
     if (refusedOwner(serverOptions.homeDirectory, error)?.block.kind === "projects") return [];
     throw error;
@@ -454,7 +459,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     const builtinEntry = builtinPluginByManifestId(pluginSettings.plugin_id);
     const isHomeScoped = Boolean(hostEntry) || builtinEntry?.manifest.runtime?.scope === "home";
     const pluginKey = pluginSettings.project_plugin_id;
-    const disabledInProject = Boolean(!isHomeScoped && contextProject && membership.plugins && !membership.plugins.includes(pluginKey));
+    const disabledInProject = Boolean(!isHomeScoped && contextProject && membership.plugins && !membership.plugins.includes(pluginSettings.plugin_id));
     const context: SettingsPageContext = {
       projects: disabledInProject ? [] : projects.map((project) => ({ project_id: project.project_id, name: project.display_name })),
       project: !disabledInProject && contextProject ? { project_id: contextProject.project_id, name: contextProject.display_name, href: `/projects/${encodeURIComponent(contextProject.project_id)}/` } : null,
@@ -493,7 +498,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       ? renderSettingsSection({
           attrs: {
             "data-settings-plugin-disabled": true,
-            "data-plugin-id": pluginKey,
+            "data-plugin-id": pluginSettings.plugin_id,
             "data-project-id": contextProject.project_id,
             "data-expected-revision": membership.revision ?? "",
           },

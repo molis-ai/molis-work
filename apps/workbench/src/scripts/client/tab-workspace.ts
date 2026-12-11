@@ -133,7 +133,7 @@ ${TAB_WORKSPACE_DRAG_PART}
       notifyParent("workbench-open-settings", { href: link.href });
     });
   }
-  const offeredPlugin = (plugin) => Boolean(document.querySelector('[data-global-menu] [data-plugin-id="' + CSS.escape(plugin) + '"], [data-plugin-strip] [data-plugin-id="' + CSS.escape(plugin) + '"]')); // a link opens only a plugin this project offers: its menu or strip lists the plugins it has on (RAC-400)
+  const offeredPlugin = (plugin) => Boolean(document.querySelector('[data-global-menu] [data-plugin-id][data-work-surface-open="' + CSS.escape(plugin) + '"], [data-plugin-strip] [data-plugin-id][data-work-surface-open="' + CSS.escape(plugin) + '"]')); // a link opens only a plugin this project offers: its menu or strip lists the plugins it has on (RAC-400)
   // A plugin taken out of the project keeps its tabs where they were, greyed and marked, with nothing else moving; added back,
   // they work again (design README, shared part 7). A Host surface is never one: it has its own stage or settings page.
   const removedPlugin = (plugin) => Boolean(plugin) && plugin !== "home" && plugin !== "market" && !offeredPlugin(plugin)

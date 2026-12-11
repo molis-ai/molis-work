@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -51,7 +52,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   await mkdir(directory);
   const project = await catalog.createProject({ display_name: "Coding product path", actor_id: "web-user" });
   const other = await catalog.createProject({ display_name: "Other material owner", actor_id: "web-user" });
-  for (const row of [project, other]) for (const plugin_id of options.plugins ?? ["coding"]) catalog.addProjectPlugin({ project_id: row.project_id, plugin_id, actor_id: "web-user" });
+  for (const row of [project, other]) for (const plugin_id of options.plugins ?? [builtinPluginUuid("coding")]) catalog.addProjectPlugin({ project_id: row.project_id, plugin_id, actor_id: "web-user" });
   // The person turned these plugins on (Coding and the Git it brings), as the product's own entries record it (决定 70 行为即授权; batch 113
   // P3): their agreement to the services those plugins use only on a stored allow.
   for (const row of [project, other]) await recordProjectEnabledConsentAtHome(home, row.project_id, catalog.listProjectPlugins(row.project_id));

@@ -25,7 +25,7 @@ import { observeHostTextUsage } from "./host-text-observation.js";
 import type { SkillAuthoring } from "./plugin-install-actions.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
 import { activePermissionService, hasInheritablePredecessorGrants, inheritPredecessorGrants, recordInstallConsent } from "./permission-host.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
+import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 
@@ -99,15 +99,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),
     predecessorInfo: async (manifest, projectId) => {
       const oldUuid = manifest.supersedes!;
-      const installed = await installedPluginsInProject(source, projectId, oldUuid);
-      const match = installed.find(({ record }) => record.plugin_id === oldUuid);
-      let name: string | null = match?.manifest?.name ?? builtinPluginByManifestId(oldUuid)?.manifest.name ?? null;
-      if (!name) {
-        const stored = packages.record(oldUuid);
-        if (stored?.package_digest) {
-          try { name = packages.load(oldUuid, stored.package_digest).packaged.manifest.name; } catch { /* ignore unreadable old package */ }
-        }
-      }
+      const name = homeInstallationDirectory(home).get(oldUuid)?.manifest?.name ?? null;
       const can_inherit_grants = await hasInheritablePredecessorGrants(permissions, manifest, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
       return { name, can_inherit_grants };
     },

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
@@ -288,13 +289,13 @@ test('retained versions and conflicts cannot expose a hidden project through ano
       await catalog.createProject({ display_name: 'Hidden later', actor_id: 'alice' }),
       await catalog.createProject({ display_name: 'Still visible', actor_id: 'alice' }),
     ];
-    for (const project of created) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: 'pages', actor_id: 'alice' });
+    for (const project of created) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' });
     return created;
   });
   await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1] }, async catalog => {
     for (const project of projects) {
       await catalog.ensureSyncedProject({ project_id: project.project_id, display_name: project.display_name, actor_id: 'alice' }, () => {});
-      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: 'pages', actor_id: 'alice' });
+      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' });
     }
   });
   const source = await runtimePersonalSync(f.homes[0], f.space);
@@ -327,13 +328,13 @@ test('retained versions and conflicts cannot expose a hidden project through ano
   assert.ok(JSON.stringify(target.sync.inspectRecovery(namespace, hidden.id)).includes('Local secret 0'));
   const unresolved = await conflict(0, ' again');
   assert.ok(unresolved);
-  await target.withCatalog({ homeDirectory: f.homes[1] }, catalog => catalog.removeProjectPlugin({ project_id: projects[0]!.project_id, plugin_id: 'pages', actor_id: 'alice' }));
+  await target.withCatalog({ homeDirectory: f.homes[1] }, catalog => catalog.removeProjectPlugin({ project_id: projects[0]!.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' }));
   assert.throws(() => target.sync.inspectRecovery(namespace, hidden.id), /未授权/, 'hidden retained bodies must not escape through an active instance in another project');
   assert.throws(() => target.sync.inspectConflict(namespace, unresolved.key), /未授权/);
   assert.ok(target.sync.recoveries(namespace).some(row => row.id === visible.id));
   assert.equal(target.sync.recoveries(namespace).some(row => row.id === hidden.id), false, 'hidden recovery keys are not listed');
   await assert.rejects(() => target.sync.restoreRecovery(namespace, hidden.id, 'local', hidden.revision), /未授权/);
   assert.ok(JSON.stringify(target.sync.inspectRecovery(namespace, visible.id)).includes('Local secret 1'), 'the other project keeps its own history');
-  await target.withCatalog({ homeDirectory: f.homes[1] }, catalog => catalog.addProjectPlugin({ project_id: projects[0]!.project_id, plugin_id: 'pages', actor_id: 'alice' }));
+  await target.withCatalog({ homeDirectory: f.homes[1] }, catalog => catalog.addProjectPlugin({ project_id: projects[0]!.project_id, plugin_id: builtinPluginUuid('pages'), actor_id: 'alice' }));
   assert.ok(JSON.stringify(target.sync.inspectRecovery(namespace, hidden.id)).includes('Local secret 0'), 'refusal preserves the original history');
 });

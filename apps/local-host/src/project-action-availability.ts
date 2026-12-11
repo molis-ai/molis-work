@@ -1,7 +1,7 @@
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { partitionReachesPlugin, pluginReachDirectory, projectKeyOf, type PluginDeclaration } from "./effective-plugin-manifests.js";
+import { partitionReachesPlugin, pluginReachDirectory, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { fixtureDeclarationsFor } from "./home-side.js";
-import { isAvailableInstallState } from "./installed-release.js";
+import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
 import type { ActionAvailability, ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -60,11 +60,6 @@ function cachedProjectReach(catalog: ReachCatalog, projectId: string): { readonl
   return value;
 }
 
-/** Whether a catalog plugin can be reached from a partition: only when the partition enabled it; where there is no partition, never. */
-export function pluginReachable(entry: { readonly project_plugin_id: string }, reachable: ReadonlySet<string> | null): boolean {
-  return reachable !== null && reachable.has(entry.project_plugin_id);
-}
-
 type ReachState = "reachable" | "outside" | "unavailable" | undefined;
 
 export function projectReachState(catalog: ReachCatalog, projectId: string, home = catalog.homeDirectory, directory?: ReadonlyMap<string, PluginDeclaration>) {
@@ -74,12 +69,14 @@ export function projectReachState(catalog: ReachCatalog, projectId: string, home
     if (!isPluginUuid(pluginId)) return undefined;
     directory ??= pluginReachDirectory(home);
     const entry = directory.get(pluginId);
-    if (!entry) return reachable?.has(pluginId) || disabled.has(pluginId) ? "unavailable" : undefined;
-    const key = projectKeyOf({ plugin_uuid: pluginId });
-    if (disabled.has(key)) return "outside";
-    if (entry.record && !isAvailableInstallState(entry.record)) return "unavailable";
+    if (!entry) {
+      if (fixtures.has(pluginId)) return reachable && !disabled.has(pluginId) ? "reachable" : "outside";
+      return reachable?.has(pluginId) || disabled.has(pluginId) ? "unavailable" : undefined;
+    }
+    if (disabled.has(pluginId)) return "outside";
+    if (!entry.manifest || entry.record && !isAvailableInstallState(entry.record)) return "unavailable";
     // R8, C-10: only Host-injected test fixtures outside the build catalog run without a catalog membership.
-    const member = partitionReachesPlugin(key, entry.manifest, reachable, disabled, fixtures.has(pluginId) && key === pluginId);
+    const member = partitionReachesPlugin(pluginId, entry.manifest, reachable, disabled, fixtures.has(pluginId) && entry.source !== "builtin" && !hasStoredPackage(entry.record));
     return member ? "reachable" : "outside";
   };
 }

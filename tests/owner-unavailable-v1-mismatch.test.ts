@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +11,7 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 test("B112-06 SLIM-05: idempotent CREATE TABLE IF NOT EXISTS recovers renamed Jelly tables while C-11 foreign space still refuses intact", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const project = await f.project("Jelly mismatch", ["jelly"]);
+  const project = await f.project("Jelly mismatch", [builtinPluginUuid("jelly")]);
   const projectId = project.project_id;
   await f.host.closeProject(project.reference);
   openJellyStore(f.home, projectId).close();

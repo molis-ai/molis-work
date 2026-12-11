@@ -33,7 +33,7 @@ export function renderPluginFrameSurface(html: string, id: string, title: string
   const settingsAttrs = settingsSlot
     ? `${settingsFrame?.routePrefix !== undefined ? ` data-settings-route-prefix="${escapeHtml(settingsFrame.routePrefix)}"` : ""}${settingsFrame?.static ? ' data-plugin-static="true"' : ""}`
     : "";
-  const resolvedHelp = help ?? (!directory && !settingsSlot && !installed ? WORKBENCH_SURFACE_CATALOG.find(entry => entry.project_plugin_id === bundle || (pluginId && entry.manifest.plugin_uuid === pluginId))?.manifest.ui.help : undefined);
+  const resolvedHelp = help ?? (!directory && !settingsSlot && !installed ? WORKBENCH_SURFACE_CATALOG.find(entry => entry.manifest.plugin_uuid === pluginId)?.manifest.ui.help : undefined);
   const helpNode = resolvedHelp ? `<script type="application/json" data-plugin-help>${JSON.stringify(resolvedHelp).replaceAll("<", "\\u003c")}</script>` : "";
   const features = (settingsFrame?.styleFeatures ?? []).map(feature => `<link rel="stylesheet" href="/assets/molis-work-plugins/feature-${encodeURIComponent(feature)}.css">`).join("");
   const content = mount && !integrated ? html.replace(/^(\s*<[a-z][a-z0-9-]*)\b/u, "$1 data-ui-client-root") : html;

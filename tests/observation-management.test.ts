@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -315,7 +316,7 @@ test("OCL-01 OCL-02 OCL-04 OCL-06 OCL-14: records.query filters by work, subject
 
 test("OCL-05: real Host resolves live, rewritten and deleted subjects on records.query and owner refs on evidence.get without copying plugin tables", { timeout: 120_000 }, async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Subject resolution", ["todo"]);
+  const project = await served.createProject("Subject resolution", [builtinPluginUuid("todo")]);
   const client = typedActionClient(served.host.actionClient(project.reference));
   const personCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -645,7 +646,7 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
 
   // Real Host verification: cleaning up all work records in a project leaves the Todo business item intact!
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Cleanup keeps business", ["todo"]);
+  const project = await served.createProject("Cleanup keeps business", [builtinPluginUuid("todo")]);
   const client = typedActionClient(served.host.actionClient(project.reference));
   const caller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },

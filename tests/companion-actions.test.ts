@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -34,8 +35,8 @@ test("headless runtime companions are discovered and called by the official MCP 
     await withCatalog({ homeDirectory: home }, async catalog => {
       const project = await catalog.createProject({ display_name: "Headless companions", actor_id: "owner" });
       // Enable both Git and Diff explicitly (no ui.embedded_plugins hidden reachability backdoor).
-      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "git", actor_id: "owner" });
-      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "diff", actor_id: "owner" });
+      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("git"), actor_id: "owner" });
+      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("diff"), actor_id: "owner" });
       // The person turned Git on, as its plugin switch records it (batch 113 P3): Git runs commands, which pass only on the stored allow that
       // switch writes. The catalog was written directly above; this is that press.
       await recordInstallConsent(host.permissions!.service, gitManifest, project.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: project.project_id });
@@ -91,7 +92,7 @@ test("headless runtime companions are discovered and called by the official MCP 
         assert.equal((await reader.callTool({ name: compareName, arguments: tiny })).isError, true, "the person turned this one action off");
         await allowClientActions(host, caller.actor_id, project.project_id, [compareRow]);
         // Taking Diff out of the project disables its actions immediately (BL-088 registerPluginOffHere).
-        catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "diff", actor_id: "owner" });
+        catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("diff"), actor_id: "owner" });
         assert.equal((await reader.callTool({ name: compareName, arguments: tiny })).isError, true);
         const disabledView = (await client.discover(caller)).find(row => row.capability_id === diffActions.compare.capability_id);
         assert.equal(disabledView?.availability.available, false, "the resident Host marks the disabled Runtime's actions unavailable");
@@ -100,7 +101,7 @@ test("headless runtime companions are discovered and called by the official MCP 
         const kept = (await clientGrants(host, caller.actor_id)).filter(row => row.effect === "allow").map(row => row.capability).sort();
         assert.deepEqual(kept, [`action:${diffActions.compare.capability_id}`, `action:${diffActions.state.capability_id}`,
           `action:${gitActions.selectDiff.capability_id}`, "client:use"].sort(), "taking the plugin out keeps what the person allowed");
-        catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "diff", actor_id: "owner" });
+        catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("diff"), actor_id: "owner" });
         await reader.close();
         await host.closeProject(reference);
         const reopened = await client.discover(caller);

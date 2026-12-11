@@ -1,6 +1,7 @@
 import type { AgentQuestionType } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isSubjectReader, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { shippedParts, builtinPluginByManifestId } from "./plugin-registry.js";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { shippedParts } from "./plugin-registry.js";
 import { boundReferenceKinds, type ReferenceKindCandidate } from "@molis-ai/molis-work-service-agent-host";
 
 /**
@@ -37,15 +38,6 @@ export function hostReferenceKinds(manifests: ReadonlyArray<{ plugin_uuid: strin
   return boundReferenceKinds(manifests.flatMap(manifest => pluginReferenceKinds(manifest.plugin_uuid, manifest.plugin_uuid, (manifest.actions ?? []).map(definition => definition.action)))).kinds;
 }
 
-/** A plugin that ships with the Host registers under its own id; any other installation under its installation id. */
-const builtinOf = (view: ActionView) => {
-  const pluginId = view.provider.plugin_id ?? view.provider.provider_id;
-  const entry = builtinPluginByManifestId(pluginId);
-  // The Host registers a bundled Runtime plugin under its plugin_id; an external installation registers under its install id,
-  // even when its Manifest names a built-in plugin's id. The install id is a hash for both, so it cannot make this choice.
-  return entry && view.provider.provider_id === pluginId ? entry : undefined;
-};
-
 /**
  * The kinds a round in a project may ask for (BL-152): those of the plugins installed and shown in it. An action that is
  * not available here, a built-in plugin the project does not show, and a plugin the project hid are left out, as the side
@@ -54,10 +46,10 @@ const builtinOf = (view: ActionView) => {
 export function projectReferenceKinds(views: readonly ActionView[], shown: ReadonlySet<string> | undefined): ReferenceKindCandidate[] {
   const plugins = new Map<string, { pluginId: string; installation: string; views: ActionView[] }>();
   for (const view of views) {
-    const pluginId = view.provider.plugin_id ?? view.provider.provider_id, builtin = builtinOf(view);
-    if (!view.availability.available || (builtin && shown && !shown.has(builtin.project_plugin_id))) continue;
+    const pluginId = view.provider.plugin_id ?? view.provider.provider_id;
+    if (!view.availability.available || (shown && isPluginUuid(pluginId) && !shown.has(pluginId))) continue;
     // One installation is one plugin: another installation that names a built-in plugin's id is not that plugin.
-    const key = builtin ? `builtin:${pluginId}` : `installed:${view.provider.plugin_install_id ?? pluginId}`;
+    const key = view.provider.plugin_install_id ?? view.provider.provider_id;
     if (!plugins.has(key)) plugins.set(key, { pluginId, installation: key, views: [] });
     plugins.get(key)!.views.push(view);
   }

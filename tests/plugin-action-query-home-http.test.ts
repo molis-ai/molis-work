@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,7 +15,7 @@ for (const mode of ["allowed", "source-missing", "pages-removed", "controlled ow
   const pluginId = probe.definition.manifest.plugin_uuid;
   const s = await openTestHome(t, { host: { pluginFixtures: { project: [probe.definition] }, ...mode === "controlled owner unavailable" ? { actionAvailability: (_caller: unknown, action: { capability_id: string }) =>
     action.capability_id === pagesContentActions.read.capability_id
-      ? { available: false as const, code: "actions.plugin_disabled", reason: "Controlled owner unavailable" } : { available: true as const } } : {} } }), project = await s.createProject("Home project query", ["pages"]), client = s.host.actionClient(project.reference);
+      ? { available: false as const, code: "actions.plugin_disabled", reason: "Controlled owner unavailable" } : { available: true as const } } : {} } }), project = await s.createProject("Home project query", [builtinPluginUuid("pages")]), client = s.host.actionClient(project.reference);
   const request = (path: string, body: unknown, method = "POST", signal?: AbortSignal) => fetch(s.origin + path, { method, signal, headers: { origin: s.origin, "content-type": "application/json",
     "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
   // A Host fixture runs in every partition without being added (batch 109-3); installed, it holds what it declares (install means grant).
@@ -22,9 +23,9 @@ for (const mode of ["allowed", "source-missing", "pages-removed", "controlled ow
   const page = await client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["pages:write"] }, pagesActions.create,
     { title: "Home query material", markdown: "Native Pages through Home" }) as { document: { id: string } };
   if (mode === "pages-removed") {
-    const disabled = await request(`/api/settings/projects/${project.project_id}/plugins`, { plugin_id: "pages", expected_revision: await projectPluginRevisionAt(s.origin, project.project_id) }, "DELETE");
+    const disabled = await request(`/api/settings/projects/${project.project_id}/plugins`, { plugin_id: builtinPluginUuid("pages"), expected_revision: await projectPluginRevisionAt(s.origin, project.project_id) }, "DELETE");
     assert.equal(disabled.status, 200, await disabled.clone().text());
-    assert.equal((await disabled.json()).plugins.includes("pages"), false, "taken out of the project (batch 107: Pages is no longer personal)");
+    assert.equal((await disabled.json()).plugins.includes(builtinPluginUuid("pages")), false, "taken out of the project (batch 107: Pages is no longer personal)");
   }
   const path = `/projects/${project.project_id}/api/plugins/${pluginId}/read`;
   if (mode === "allowed" || mode === "source-missing" || mode === "pages-removed" || mode === "controlled owner unavailable") {

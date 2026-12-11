@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -42,7 +43,7 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
     };
     return bound;
   });
-  const project = await fixture.createProject("Controlled Gmail", ["feed"]), reference = project.reference;
+  const project = await fixture.createProject("Controlled Gmail", [builtinPluginUuid("feed")]), reference = project.reference;
   oauthNetwork(t, (url, init) => transport(url, init));
   const projectRuntime = await fixture.host.withProject(reference, value => value);
   const registry = fixture.host.actionRegistry(reference);

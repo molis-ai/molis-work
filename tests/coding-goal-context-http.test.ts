@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -109,7 +110,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   const root = mkdtempSync(join(tmpdir(), "coding-goal-context-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: root });
   const project = await catalog.createProject({ display_name: "Coding goal context", actor_id: "web-user" });
-  for (const plugin_id of ["coding", "goals"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
+  for (const plugin_id of ["coding", "goals"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
   const enabledPlugins = catalog.listProjectPlugins(project.project_id);
   const workspaceId = catalog.projectDirectories(project.project_id).directories[0]!.workspace_id;
   catalog.close();

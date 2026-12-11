@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -16,7 +17,7 @@ import { GoalProjectApplication } from "./fixtures/goal-application.js";
 test("a pinned document shows when the original changed or was deleted, and which Goals and documents use it", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
-  const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "artifact-source", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "test" }); return created; });
+  const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "artifact-source", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" }); return created; });
   const DEMO_PROJECT_ID = project.project_id;
   await seedDemoGoals(project.database_path, DEMO_PROJECT_ID);
   const origin = served.origin;
@@ -99,7 +100,7 @@ test("a pinned document shows when the original changed or was deleted, and whic
   const source = cited.match(/data-artifact-reference-source="([^"]+)"><h3 class="artifact-links-heading">Pages<\/h3>/)?.[1];
   assert.ok(source);
   const membership = (show: boolean) => withHostCatalog({ homeDirectory: served.home }, (catalog: MolisWorkProjectCatalog) => {
-    const setting = { project_id: DEMO_PROJECT_ID, plugin_id: "pages", actor_id: "test" };
+    const setting = { project_id: DEMO_PROJECT_ID, plugin_id: builtinPluginUuid("pages"), actor_id: "test" };
     if (show) catalog.addProjectPlugin(setting);
     else catalog.removeProjectPlugin(setting);
   });
@@ -123,7 +124,7 @@ test("a pinned document shows when the original changed or was deleted, and whic
 test("a pinned document that moved to another place says so, instead of saying it was deleted", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
-  const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "artifact-moved", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "test" }); return created; });
+  const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "artifact-moved", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" }); return created; });
   const DEMO_PROJECT_ID = project.project_id;
   await seedDemoGoals(project.database_path, DEMO_PROJECT_ID);
   const origin = served.origin;
@@ -146,7 +147,7 @@ test("a pinned document that moved to another place says so, instead of saying i
   const personal = await withHostCatalog({ homeDirectory: served.home }, async (catalog: MolisWorkProjectCatalog) => {
     // A new Home's personal space starts with Schedule only (batch 108): Pages is added there before the document can move in.
     const space = await catalog.ensurePersonalSpace();
-    catalog.addProjectPlugin({ project_id: space.project_id, plugin_id: "pages", actor_id: "test" });
+    catalog.addProjectPlugin({ project_id: space.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" });
     return space;
   });
   const person = await served.host.localPersonContext(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
@@ -165,7 +166,7 @@ test("a pinned document that moved to another place says so, instead of saying i
 // RAC-2495: not being granted the naming action is told as a refusal by the kind the grant check gives it, not by its code.
 test("RAC-2088 RAC-2495 an MCP client reads the Goal titles under 「被谁引用」 when granted Goals' naming action, and ids without it", async t => {
   const served = await openTestHome(t);
-  const project = await served.createProject("artifact-links-mcp", ["goals", "pages"]);
+  const project = await served.createProject("artifact-links-mcp", ["goals", "pages"].map(builtinPluginUuid));
   await seedDemoGoals(project.database_path, project.project_id);
   const projectOrigin = `${served.origin}/projects/${encodeURIComponent(project.project_id)}`;
   const post = async (path: string, body: unknown) => {

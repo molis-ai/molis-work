@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -68,9 +69,9 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
   await runWithMolisWorkHome(home, () => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }], `http://127.0.0.1:${port}`));
   const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const created = await catalog.createProject({ display_name: "Permission project", actor_id: person });
-    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: person });
-    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: PAGES_PROJECT_PLUGIN_ID, actor_id: person });
-    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: TODO_PROJECT_PLUGIN_ID, actor_id: person });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: person });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid(PAGES_PROJECT_PLUGIN_ID), actor_id: person });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid(TODO_PROJECT_PLUGIN_ID), actor_id: person });
     return created;
   });
   const projectId = project.project_id;

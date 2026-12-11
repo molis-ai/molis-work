@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
@@ -22,7 +23,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // The Home is served so that the project and the MCP client's grant are made the way a person makes them; this file keeps its own host (it needs `src` types of the directory).
   const served = await serveTestHost(t, { home, host });
-  const project = await served.createProject("外部 MCP", ["feed", "workflows"]);
+  const project = await served.createProject("外部 MCP", ["feed", "workflows"].map(builtinPluginUuid));
   await writeFile(join(home, "server.mjs"), MCP_FIXTURE);
   let directoryAllowed = true;
   const openAdapter = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.external-mcp-test", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
@@ -170,7 +171,7 @@ test("listing the servers again while an external tool is being called replaces 
   const home = await mkdtemp(join(tmpdir(), "external-mcp-resync-"));
   const directory = createExternalMcpDirectory({ localHost: host as never, homeDirectory: home });
   const runtime = { project_id: "p1", store: { path: "memory:p1" } } as MolisWorkProjectRuntime;
-  const owner = { project_id: "p1", plugin_id: "coding" };
+  const owner = { project_id: "p1", plugin_id: builtinPluginUuid("coding") };
   const sync = () => directory.sync(runtime, "prologue", library as never, owner);
   const client = host.actionClient(place);
   const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };

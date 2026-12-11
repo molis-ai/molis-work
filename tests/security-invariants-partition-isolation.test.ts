@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { refreshedOverview } from "./fixtures/overview-read.js";
 import type { OverviewKind, OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -194,7 +195,7 @@ test("UPP-06 S-partition-isolation a platform without partitionScope refuses to 
 
 test("UPP-06 S-31 S-partition-isolation the project platform gives a plugin with a library in each partition the library of the project it runs in; a call naming another project or none is refused and makes no library", async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("分区 A", ["dataset"]), b = await f.project("分区 B", ["dataset"]);
+  const a = await f.project("分区 A", [builtinPluginUuid("dataset")]), b = await f.project("分区 B", [builtinPluginUuid("dataset")]);
   const caller = runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), inA = f.host.actionClient(a.reference);
   await inA.invoke(caller, datasetActions.create, { title: "A 的表" });
   const aLibrary = partitionLibraryFile(f.home, a.project_id, DATASET_PLUGIN_ID), bLibrary = partitionLibraryFile(f.home, b.project_id, DATASET_PLUGIN_ID);
@@ -219,7 +220,7 @@ test("UPP-06 S-18 S-52 deleting a project stops its plugin's instance and remove
     await new Promise<void>(resolve => { if (options?.signal?.aborted) resolve(); else options?.signal?.addEventListener("abort", () => resolve(), { once: true }); });
     return JSON.stringify({ name: "截止日期" });
   } });
-  const gone = await f.project("要删的项目", ["dataset"]), kept = await f.project("留下的项目", ["dataset"]);
+  const gone = await f.project("要删的项目", [builtinPluginUuid("dataset")]), kept = await f.project("留下的项目", [builtinPluginUuid("dataset")]);
   const client = f.host.actionClient(gone.reference), caller = runtimePerson(DATASET_ACTION_PERMISSIONS, gone.project_id);
   const { dataset } = await client.invoke(caller, datasetActions.create, {}) as { dataset: { id: string } };
   await f.host.actionClient(kept.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, kept.project_id), datasetActions.create, { title: "留下" });
@@ -475,7 +476,7 @@ async function until(what: string, ready: () => boolean, ms = 20_000): Promise<v
 // partition), opening that partition and no other.
 test("UPP-32 S-partition-wake-scope batch 108 on the Host: a Todo reminder and an Images deadline that fall due wake only their own (plugin, partition); the rest stay asleep", { timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("提醒 A", ["todo", "images"]), b = await f.project("提醒 B", ["todo", "images"]), c = await f.project("提醒 C", ["todo", "images"]);
+  const a = await f.project("提醒 A", ["todo", "images"].map(builtinPluginUuid)), b = await f.project("提醒 B", ["todo", "images"].map(builtinPluginUuid)), c = await f.project("提醒 C", ["todo", "images"].map(builtinPluginUuid));
   const host = existingPartitionPluginHost(f.home), services = host?.services;
   assert.ok(host && services, "the Host started the partition services");
   // Advance the due clock only once all three projects have really gone to sleep. Native Host timers still run.
@@ -514,7 +515,7 @@ test("UPP-32 S-partition-wake-scope batch 108 on the Host: a Todo reminder and a
 // B2R-03/04. Use a wall-clock minute so the public calendar form, registry, timer and final notification agree.
 test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping partition wake only Jelly and notify once each", { timeout: 175_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("Calendar", ["jelly"]), b = await f.project("Unrelated", ["jelly"]);
+  const a = await f.project("Calendar", [builtinPluginUuid("jelly")]), b = await f.project("Unrelated", [builtinPluginUuid("jelly")]);
   const assembly = existingPartitionPluginHost(f.home);
   assert.ok(assembly?.services);
   const when = new Date(Math.ceil((Date.now() + 10_000) / 60_000) * 60_000), day = when.toISOString().slice(0, 10);
@@ -562,7 +563,7 @@ test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping part
 const DATASET = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
 
 test("B2R-04 a dormant future series enters its reminder window after a ten-day shutdown", async t => {
-  const f = await serveHomeRuntime(t), a = await f.project("Remote calendar", ["jelly"]), b = await f.project("Other calendar", ["jelly"]);
+  const f = await serveHomeRuntime(t), a = await f.project("Remote calendar", [builtinPluginUuid("jelly")]), b = await f.project("Other calendar", [builtinPluginUuid("jelly")]);
   const assembly = existingPartitionPluginHost(f.home);
   assert.ok(assembly?.services);
   const current = Date.now(), date = new Date(current + 95 * 86_400_000), day = date.toISOString().slice(0, 10);
@@ -579,7 +580,7 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
   const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
   for (const method of ["DELETE", "POST"]) {
     const expected_revision = await projectPluginRevision(web, a.project_id);
-    const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method, body: { plugin_id: "jelly", expected_revision } });
+    const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method, body: { plugin_id: builtinPluginUuid("jelly"), expected_revision } });
     assert.equal(result.status, 200);
     assert.equal(registry.entries({ partition_id: a.project_id }).items.some(row => row.entry_key === "overview:refresh"), method === "POST");
     assert.deepEqual(assembly.assembly.instances(), []);
@@ -601,7 +602,7 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
 });
 
 test("B2R-03 B2R-04 Jelly resumes beyond its original window, skips reminders missed during shutdown (User 12-06 §5.3), and delivers upcoming reminders once", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Sleeping calendar", ["jelly"]);
+  const f = await serveHomeRuntime(t), project = await f.project("Sleeping calendar", [builtinPluginUuid("jelly")]);
   const assembly = existingPartitionPluginHost(f.home);
   assert.ok(assembly?.services);
   t.mock.method(assembly.services.timer, "arm", () => {});
@@ -637,7 +638,7 @@ test("B2R-03 B2R-04 Jelly resumes beyond its original window, skips reminders mi
 
 test("UPP-21 BFP-06 each partition sees its current plugin state while one crashing leaves the other instance and the Home installation as they were", async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("分区 A", ["dataset"]), b = await f.project("分区 B", ["dataset"]);
+  const a = await f.project("分区 A", [builtinPluginUuid("dataset")]), b = await f.project("分区 B", [builtinPluginUuid("dataset")]);
   for (const p of [a, b]) await f.host.actionClient(p.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, p.project_id), datasetActions.create, { title: p.project_id });
   const stateOf = (p: typeof a) => f.host.withProject(p.reference, runtime => runningProjectPluginState(runtime.store, p.project_id));
   const inA = await stateOf(a), inB = await stateOf(b);
@@ -685,7 +686,7 @@ test("UPP-21 BFP-06 each partition sees its current plugin state while one crash
 
 test("UPP-21 batch 107 taking a plugin out of a partition stops its instance there and drops its due entries there; the other partition keeps both", async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("分区 A", ["dataset"]), b = await f.project("分区 B", ["dataset"]);
+  const a = await f.project("分区 A", [builtinPluginUuid("dataset")]), b = await f.project("分区 B", [builtinPluginUuid("dataset")]);
   for (const p of [a, b]) await f.host.actionClient(p.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, p.project_id), datasetActions.create, { title: p.project_id });
   const host = existingPartitionPluginHost(f.home), services = host?.services;
   assert.ok(host && services, "the Host started the partition services");
@@ -693,7 +694,7 @@ test("UPP-21 batch 107 taking a plugin out of a partition stops its instance the
   const future = new Date(Date.now() + 3_600_000).toISOString();
   for (const p of [a, b]) services.registerDue({ install_id: installId, plugin_id: DATASET, partition_id: p.project_id }, { entry_key: "k", due_at: future });
   const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
-  await catalog.withCatalog({ homeDirectory: f.home }, value => value.commit(() => value.removeProjectPlugin({ project_id: a.project_id, plugin_id: "dataset", actor_id: "test" })));
+  await catalog.withCatalog({ homeDirectory: f.home }, value => value.commit(() => value.removeProjectPlugin({ project_id: a.project_id, plugin_id: builtinPluginUuid("dataset"), actor_id: "test" })));
   const unfinished = await f.host.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id));
   assert.deepEqual(unfinished?.filter(item => item.plugin_id === DATASET), []);
   assert.deepEqual(host.assembly.instances().filter(item => item.plugin_id === DATASET).map(item => item.partition_id), [b.project_id], "only A's instance stopped");
@@ -708,7 +709,7 @@ test("UPP-21 batch 107 taking a plugin out of a partition stops its instance the
 // cannot read a partition's membership: it starts no plugin the app ships, and stops or disables none, so nothing is dropped either.
 test("UPP-21 S-partition-isolation a partition whose membership cannot be read starts no shipped plugin and stops or disables none; binding the catalog starts its members", { timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("分区 A", ["dataset"]);
+  const a = await f.project("分区 A", [builtinPluginUuid("dataset")]);
   await f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.create, { title: "A" });
   const installId = installIdentity((await import("@molis-ai/molis-work-plugin-dataset")).datasetManifest);
   existingPartitionPluginHost(f.home)!.services!.registerDue({ install_id: installId, plugin_id: DATASET, partition_id: a.project_id },
@@ -772,7 +773,7 @@ test("UPP-21 S-partition-isolation a partition whose membership cannot be read s
 // by the next request into the partition, which reads membership again before it answers (rounds are serialized per partition, so no storm).
 test("UPP-21 a failed round when the catalog is bound converges on the next request into the partition", { timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("分区 A", ["dataset"]);
+  const a = await f.project("分区 A", [builtinPluginUuid("dataset")]);
   await f.host.close();
   const second = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
   try {
@@ -796,7 +797,7 @@ test("UPP-21 a failed round when the catalog is bound converges on the next requ
 // is really deleted is wound down only by the project deletion service.
 test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists is unknown: its running member keeps running, nothing is disabled or unwired, and a refresh starts no new shipped plugin", { timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("分区 A", ["dataset"]);
+  const a = await f.project("分区 A", [builtinPluginUuid("dataset")]);
   await f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.create, { title: "A" });
   const host = existingPartitionPluginHost(f.home), services = host?.services;
   assert.ok(host && services, "the Host started the partition services");
@@ -839,7 +840,7 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   const personalHome = await realpath(await mkdtemp(join(tmpdir(), "molis-work-recycle-")));
   ensureStorageSpace(personalHome, owner);
   const f = await serveHomeRuntime(t, { homeDirectory: personalHome });
-  const here = await f.project("本机回收", ["dataset"]), synced = await f.project("同步回收", ["dataset"]), kept = await f.project("留下的项目", ["dataset"]);
+  const here = await f.project("本机回收", [builtinPluginUuid("dataset")]), synced = await f.project("同步回收", [builtinPluginUuid("dataset")]), kept = await f.project("留下的项目", [builtinPluginUuid("dataset")]);
   for (const p of [here, synced, kept]) await f.host.actionClient(p.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, p.project_id), datasetActions.create, { title: p.project_id });
   const host = existingPartitionPluginHost(f.home), services = host?.services;
   assert.ok(host && services, "the Host started the partition services");
@@ -964,7 +965,7 @@ test("UPP-21 batch 107 a code package with a library in each partition installs 
       assert.equal(homeRows.get(scope.install_id)?.execution, "sandbox", "the Home row retains the plugin execution boundary");
       assert.equal(homeRows.get(scope.install_id)?.package_digest, original.digest);
       // The upgrade drops a setting the old version declared: what the old version declared is read from the Home install table, where its build is.
-      const previousManifest = readHomePluginInstallations(home, undefined, { installId: scope.install_id })[0]?.manifest;
+      const previousManifest = readHomePluginInstallations(home, { installId: scope.install_id })[0]?.manifest;
       assert.ok(previousManifest);
       assert.deepEqual(previousManifest.settings_entries?.entries.map(entry => entry.key), ["notes.style", "notes.width"]);
       const state = await instance.platform.upgrade(PARTITION_PACKAGE, next);
@@ -1367,7 +1368,7 @@ test("UPP-05 the six partition plugins' code never narrows its own tables by pro
 
 test("F-hc2-18: releasing a partition while refresh is in flight leaves zero leaked instances or failure records", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("并发释放分区", ["dataset"]);
+  const a = await f.project("并发释放分区", [builtinPluginUuid("dataset")]);
   await f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.create, { title: "初始" });
   const partitionHost = existingPartitionPluginHost(f.home);
   assert.ok(partitionHost, "the Home runs the partition plugin host");
@@ -1387,7 +1388,7 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   const { capability } = await import("@molis-ai/molis-work-contracts/platform/permissions");
   let inaccessible: string | undefined;
   const home = await openTestHome(t, { host: { overviewProjectAccess: (_caller, id) => id !== inaccessible } });
-  const a = await home.createProject("总览 A", ["todo", "goals"]), b = await home.createProject("总览 B", ["todo", "goals"]);
+  const a = await home.createProject("总览 A", ["todo", "goals"].map(builtinPluginUuid)), b = await home.createProject("总览 B", ["todo", "goals"].map(builtinPluginUuid));
   for (const project of [a, b]) await home.host.actionClient(project.reference).invoke(
     runtimePerson(TODO_ACTION_PERMISSIONS, project.project_id), todoActions.create, { title: project.project_id });
   // Two "waiting on you" entries of the kind Goals declares, written in Goals' own partition library, one per project, and one
@@ -1501,7 +1502,7 @@ test("UPP-06 S-partition-isolation AP-01 partitionOverviewLibraries, attentionOv
 
 test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced dormant reminders, overview reads dormant installed packages, disabling main-DB plugins clears stale rows, and live recheck/mid-start stop hold", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("休眠提醒 A", ["todo", "schedule"]);
+  const a = await f.project("休眠提醒 A", ["todo", "schedule"].map(builtinPluginUuid));
   const host = existingPartitionPluginHost(f.home), services = host?.services;
   assert.ok(host && services, "the Host started partition services");
 
@@ -1533,7 +1534,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   for (const method of ["DELETE", "POST"]) {
     const expected_revision = await projectPluginRevision(web, a.project_id);
     const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, {
-      method, body: { plugin_id: "todo", expected_revision },
+      method, body: { plugin_id: builtinPluginUuid("todo"), expected_revision },
     });
     assert.equal(result.status, 200);
     assert.deepEqual(services.due.entries({ partition_id: a.project_id }).items.map(entry => [entry.entry_key, entry.due_at]),
@@ -1562,6 +1563,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
       uninstalled_at: null, retain_private_data: false, installation_generation: "gen-1", recovery_count: 0, last_error_code: null,
     }, thirdPartyManifest);
   } finally { homeStore.db.close(); }
+  await web.post(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: thirdPartyId, expected_revision: await projectPluginRevision(web, a.project_id) });
   const thirdLib = openPartitionPluginLibrary(partitionPluginScope(f.home, a.project_id, thirdPartyId, thirdInstallId), f.home, thirdPartyDecl);
   try {
     const db = thirdLib.writer;
@@ -1572,6 +1574,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     overviewRows(tx as never).upsert("task", { row_id: "ext-1", title: "第三方休眠待办", status: "open", updated_at: "2026-11-26T10:00:00.000Z" });
     db.exec("COMMIT");
   } finally { thirdLib.close(); }
+  partitionChanged(f.home, a.project_id, thirdInstallId);
 
   const overviewSource = { home: f.home, reach: (partitionId: string) => f.host.projectPluginReach(partitionId) };
   const localPerson = runtimePerson([], null);
@@ -1615,7 +1618,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   const activeProjects = [{ project_id: a.project_id, display_name: "A" }];
   const afterDisable = await overviewRowsFor(overviewSource, localPerson, activeProjects, () => [], { kinds: ["scheduled_run"], page_size: 50 }, {
     recheckPartitions: async () => {
-      const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method: "DELETE", body: { plugin_id: "schedule", expected_revision: revision } });
+      const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method: "DELETE", body: { plugin_id: builtinPluginUuid("schedule"), expected_revision: revision } });
       assert.equal(result.status, 200);
       return activeProjects;
     },

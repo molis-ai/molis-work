@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -74,8 +75,8 @@ test("user settings left nav is grouped single-line categories", () => {
   assert.doesNotMatch(navigation, /Gmail|Inbox|规划方法/);
   const withGoals = renderMolisWorkSettings({
     section: "appearance",
-    enabled_plugins: ["goals"],
-    shown_plugins: ["goals"],
+    enabled_plugins: [builtinPluginUuid("goals")],
+    shown_plugins: [builtinPluginUuid("goals")],
     runtimes: [],
     projects: [],
     web_service: webService,

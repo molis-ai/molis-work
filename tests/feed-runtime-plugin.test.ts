@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 import { scriptAnysearchNetwork, scriptRssNetwork } from "./fixtures/source-network.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
@@ -1929,7 +1930,7 @@ const CURRENT_CONNECTOR_FAULTS = [
 ] as const;
 
 for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-2864 ${service}: a real connector's late response after ${fault} writes no source result, item, Inbox entry, capture or failure`, { timeout: 60_000 }, async t => {
-  const f = await openTestHome(t), project = await f.createProject(`T396 ${service} ${fault}`, ["feed", "inbox"]), client = f.host.actionClient(project.reference);
+  const f = await openTestHome(t), project = await f.createProject(`T396 ${service} ${fault}`, ["feed", "inbox"].map(builtinPluginUuid)), client = f.host.actionClient(project.reference);
   const person = () => f.host.localPersonContext(project.reference);
   await client.discover(await person());
   const platform = existingPartitionPluginHost(f.home)?.platform(FEED_PLUGIN_ID, project.project_id);

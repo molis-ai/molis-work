@@ -35,11 +35,11 @@ export const DOCK_SCRIPT = `(readText, projectId, host = {}) => {
   const dock = document.querySelector('[data-dock]');
   if (!dock) return;
   const rail = () => [...dock.querySelectorAll('.plugin-rail-items [data-plugin-id]')];
-  const railItem = (id) => dock.querySelector('.plugin-rail-items [data-plugin-id="' + CSS.escape(id) + '"]');
+  const railItem = (id) => dock.querySelector('.plugin-rail-items [data-plugin-id][data-work-surface-open="' + CSS.escape(id) + '"]');
   // The market and the plugin studio are buttons at the head of the switcher, not rows of the rail: the chip names them
   // from there too, so a place the rail does not list still reads as its name rather than its id (BL-114).
   const labelOf = (node) => node.querySelector('span')?.textContent?.trim() || node.getAttribute('title') || '';
-  const namedItem = (id) => railItem(id) || dock.querySelector('[data-global-menu] [data-plugin-id="' + CSS.escape(id) + '"]');
+  const namedItem = (id) => railItem(id) || dock.querySelector('[data-global-menu] [data-plugin-id][data-work-surface-open="' + CSS.escape(id) + '"]');
   const nameOf = (id) => { const item = namedItem(id); return (item && labelOf(item)) || id; };
   const glyphOf = (id) => namedItem(id)?.querySelector('svg')?.cloneNode(true) || null;
 
@@ -60,7 +60,7 @@ export const DOCK_SCRIPT = `(readText, projectId, host = {}) => {
   const dressStart = () => {
     const page = host.startPage?.();
     for (const tile of pickerPopover.querySelectorAll('.plugin-rail-tile')) {
-      const link = tile.querySelector('[data-plugin-id]'), place = (link && page?.placeOf(link.dataset.pluginId)) || '';
+      const link = tile.querySelector('[data-plugin-id]'), place = (link && page?.placeOf(link.dataset.workSurfaceOpen)) || '';
       let mark = tile.querySelector('.plugin-rail-where');
       if (!place) { mark?.remove(); } else {
         if (!mark) { mark = document.createElement('span'); mark.className = 'plugin-rail-where'; link.append(mark); }
@@ -111,7 +111,7 @@ export const DOCK_SCRIPT = `(readText, projectId, host = {}) => {
   // What the work area shows: the current plugin, or one per pane when it is split, the focused pane first in weight.
   const shown = () => {
     const panes = [...document.querySelectorAll('.tab-workspace-panes > [data-tab-pane]')];
-    const railCurrent = host.shownPlugin?.() || rail().find((node) => node.hasAttribute('aria-current'))?.dataset.pluginId || 'home';
+    const railCurrent = host.shownPlugin?.() || rail().find((node) => node.hasAttribute('aria-current'))?.dataset.workSurfaceOpen || 'home';
     if (panes.length < 2) return [{ plugin: railCurrent, focused: true }];
     return panes.map((pane) => {
       const mark = pane.querySelector('.tab-strip .tab-item[aria-current]');
@@ -169,7 +169,7 @@ ${TOP_CORNER_PART}
   // A plugin that did not start keeps its place and its stage says why; its entry in the start page carries the amber point
   // (and its tab, tab-workspace-strip.ts).
   rail().forEach((item) => {
-    const stage = '[data-work-surface="' + CSS.escape(item.dataset.pluginId) + '"]';
+    const stage = '[data-work-surface="' + CSS.escape(item.dataset.workSurfaceOpen) + '"]';
     if (!document.querySelector(stage + '${UNAVAILABLE_STAGE}') || item.querySelector(':scope > .nav-warn-dot')) return;
     // A plugin stopped because its data was not upgraded did start; it is only unavailable for now (U3 §2.4).
     const held = document.querySelector(stage + ' [data-owner-unavailable]');
@@ -260,7 +260,7 @@ ${TOP_CORNER_PART}
   pickerPopover?.addEventListener('keydown', (event) => {
     const tile = event.key === 'Enter' && event.altKey && event.target?.nodeType === 1 ? event.target.closest('.plugin-rail-tile [data-plugin-id]') : null;
     if (!tile) return;
-    event.preventDefault(); setPicker(false); host.openBeside?.(tile.dataset.pluginId);
+    event.preventDefault(); setPicker(false); host.openBeside?.(tile.dataset.workSurfaceOpen);
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;

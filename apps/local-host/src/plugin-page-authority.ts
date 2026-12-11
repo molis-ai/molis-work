@@ -65,7 +65,6 @@ interface PageSelection {
   readonly install_id: string;
   readonly installation_generation: string;
   readonly project_id: string | null;
-  readonly project_key?: string;
   readonly view_id?: string;
   /** The exact installed release a stage or position was drawn from; a page of it opens only while that release still runs. */
   readonly release?: PageRelease;
@@ -209,10 +208,10 @@ export class PluginPageAuthority {
   }
 
   refreshOwner(plugin: string, partition: string | null) {
-    for (const [activation, owner] of this.owners) {
-      if (owner.partition_id === partition && owner.plugin_uuid === plugin && owner.current()) return { owner, manifest: activation.manifest };
-    }
-    return undefined;
+    const matches = [...this.owners].filter(([, owner]) => owner.partition_id === partition && owner.plugin_uuid === plugin && owner.current());
+    if (matches.length !== 1) return undefined;
+    const [activation, owner] = matches[0]!;
+    return { owner, manifest: activation.manifest };
   }
 
   revokeRefresh(plugin: string, partition: string | null): void {
@@ -239,12 +238,12 @@ export class PluginPageAuthority {
 
   open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; refresh: PageRefreshScope } {
     const candidates = [...this.activations].filter(item => item.manifest.plugin_uuid === pluginId && item.actor_id === actorId);
-    const activation = selected ? candidates.find(item => item.install_id === selected.install_id && item.project_id === selected.project_id
+    const matches = selected ? candidates.filter(item => item.install_id === selected.install_id && item.project_id === selected.project_id
       && item.instance?.installation_generation === selected.installation_generation
       && (!selected.release || sameInstalledRelease(selected.release, item.release)))
-      : candidates.find(item => item.project_id === null && item.resolveFiles)
-        ?? candidates.find(item => item.project_id === projectId) ?? candidates.find(item => item.project_id === null);
-    if (!activation || activation.manifest.plugin_uuid !== pluginId || activation.actor_id !== actorId) throw refused();
+      : candidates.filter(item => item.project_id === projectId || item.project_id === null);
+    if (matches.length !== 1) throw refused();
+    const activation = matches[0]!;
     selected?.assertCurrent();
     activation.assertCurrent();
     const manifest = activation.manifest, views = manifest.ui.views ?? [];
@@ -500,7 +499,7 @@ export function pluginPageRequest(request: IncomingMessage) {
   const authority = requests.get(request);
   if (!authority) return undefined;
   authority.check();
-  return { origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id, plugin_id: authority.page.activation.manifest.plugin_uuid, project_key: authority.page.selection?.project_key, project_id: authority.page.project_id,
+  return { origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id, plugin_id: authority.page.activation.manifest.plugin_uuid, project_id: authority.page.project_id,
     refreshOwner: authority.page.refreshOwner,
     checkRefresh: authority.checkSource,
     signal: authority.signal, assertCurrent: authority.check,

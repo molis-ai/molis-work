@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
@@ -71,7 +72,7 @@ test("W4-10-01 QA-022 a real Todo reminder that came due is in the Home page's a
   // The first sweep only reaches back a few minutes; the reminder is set after it, a moment ahead.
   t.mock.timers.tick(60_000); await pause(25);
   // Todo is a partition plugin since batch 108: the person's todo lives in the personal space, and its reminder falls due there.
-  await addProjectPlugin(home.web, PERSONAL_SPACE_PROJECT_ID, "todo");
+  await addProjectPlugin(home.web, PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("todo"));
   await home.web.post(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`, { title, remind_at: new Date(Date.now() + 10).toISOString() });
   await pause(25); t.mock.timers.tick(60_000);
   const deadline = Date.now() + 10_000;
@@ -94,7 +95,7 @@ test("W4-10-01 QA-022 a real Todo reminder that came due is in the Home page's a
 // QA-022: a delivery the market holds for the person is counted exactly; a cursor that has caught up is not.
 test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin deliveries waiting on the person", async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Attention", ["coding", "git"]);
+  const project = await home.createProject("Attention", ["coding", "git"].map(builtinPluginUuid));
   const base = `/projects/${encodeURIComponent(project.project_id)}`;
   assert.equal((await home.web.get<Attention>(`${base}/api/attention`)).plugin_events_pending, 0, "nothing waits in a new project");
   // As a Host crash leaves it (tests/plugin-event-recovery.e2e.test.ts), through the owner's repository on the project's database:
@@ -371,7 +372,7 @@ function subjectPublisher(bus: ReturnType<typeof pluginPagesFor>["events"], owne
 
 test("X1-02 X1-11 C-11 object grants filter the live stream and history through the publishing installation", async t => {
   const home = await openTestHome(t);
-  const first = await home.createProject("Reader's space", ["ppt"]), other = await home.createProject("Other space", ["ppt"]);
+  const first = await home.createProject("Reader's space", [builtinPluginUuid("ppt")]), other = await home.createProject("Other space", [builtinPluginUuid("ppt")]);
   const uuid = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
   const deck = async (partition: string) => {
     const { presentation } = await home.web.post<{ presentation: { id: string } }>(`/projects/${partition}/api/plugins/${uuid}/ppt`, { title: "An object" });

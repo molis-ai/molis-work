@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -403,7 +404,7 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
   assert.equal(await state(), before, "malformed arguments are ignored before the trusted UI is called");
   await child.evaluate("uiForTest.openPlugin('todo')");
   await browser.waitFor("document.querySelector('iframe[data-plugin-frame=todo]')");
-  await browser.click('[data-plugin-id=cognia]');
+  await browser.click('[data-work-surface-open=cognia]');
   await browser.waitFor("document.body.dataset.desktopSurface==='cognia'");
   await child.evaluate("uiForTest.openItem('todo','fake',undefined)");
   await browser.waitFor("document.body.dataset.desktopSurface==='todo'");
@@ -649,7 +650,7 @@ test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, u
 test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:read and UnifiedPermissionService authorization", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const projectId = browser.projectId!;
-  await addProjectPlugin(browser.web, projectId, "feed");
+  await addProjectPlugin(browser.web, projectId, builtinPluginUuid("feed"));
 
   // Seed one project artifact version and one Feed item.
   installProducers(browser.store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
@@ -174,7 +175,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
       project=historyProject=(await(await request('/api/settings/projects','POST',{display_name:'History fixture',user_confirmed:true})).json()).project as {project_id:string};
       // Pages is not on in a new project (batch 107): the person adds it to the project whose pages are synced.
       const expected_revision=await projectPluginRevision({get:async<Answer>(path:string)=>(await request(path)).json() as Promise<Answer>},project.project_id);
-      await request('/api/settings/projects/'+encodeURIComponent(project.project_id)+'/plugins','POST',{plugin_id:'pages',expected_revision});
+      await request('/api/settings/projects/'+encodeURIComponent(project.project_id)+'/plugins','POST',{plugin_id:builtinPluginUuid('pages'),expected_revision});
     }
     // A wire key names the partition its page is in (batch 107).
     historyKey=JSON.stringify([project.project_id,JSON.stringify([project.project_id,'document','page'])]);

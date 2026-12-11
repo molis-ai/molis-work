@@ -1,3 +1,5 @@
+import type { PluginUuid } from "../platform/plugin-identity.js";
+import { UUID_PATTERN } from "../platform/uuid.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "../platform/refresh.js";
 import type { TextRef } from "../platform/ui.js";
 import type { ContractDescriptor } from "../platform/package.js";
@@ -51,12 +53,8 @@ export interface ProjectSelection {
   display_name: string;
 }
 
-/**
- * A project plugin id is an open string validated at runtime against the
- * installed registry, not a closed literal set. Adding a Plugin is an install,
- * not a schema migration.
- */
-export type ProjectPluginId = string;
+/** A partition member is named by its Manifest UUID in storage, sync and actions. */
+export type ProjectPluginId = PluginUuid;
 
 /**
  * What the Host knows is installable right now. Projects validates against this
@@ -497,7 +495,8 @@ export const projectDirectoryActions = {
     closedInput({ source_workspace_id: folderId })),
 };
 
-const membershipPluginIds = { type: "array", items: { type: "string" }, uniqueItems: true };
+const pluginUuid = { type: "string", pattern: UUID_PATTERN } as const;
+const membershipPluginIds = { type: "array", items: pluginUuid, uniqueItems: true };
 const projectPluginMembershipSchema: ActionSchema = {
   type: "object",
   properties: { plugins: membershipPluginIds, revision: expectedRevision },
@@ -526,7 +525,7 @@ export const projectPluginActions = {
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
       input_schema: inputSchemaFor<SetProjectPluginInput>()({
         type: "object",
-        properties: { plugin_id: { type: "string", minLength: 1 }, enabled: { type: "boolean" }, expected_revision: expectedRevision },
+        properties: { plugin_id: pluginUuid, enabled: { type: "boolean" }, expected_revision: expectedRevision },
         required: ["plugin_id", "enabled"],
       }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
@@ -539,8 +538,6 @@ const partitionPluginMembershipSchema: ActionSchema = {
   properties: { partition_id: { type: "string", minLength: 1 }, plugins: membershipPluginIds, revision: expectedRevision },
   required: ["partition_id", "plugins", "revision"],
 };
-
-/** The most changes one `partitions.plugins.set@1` call carries: a scene declares a handful of plugins, never the whole directory. */
 
 /**
  * The partition's plugin members (specs/unified-partition-plugins §4.1, V6; scene-and-page-contract P-3a widened to every partition). The call
@@ -570,7 +567,7 @@ export const partitionPluginActions = {
         type: "object",
         properties: {
           changes: { type: "array", minItems: 1, items: {
-            type: "object", properties: { plugin_id: { type: "string", minLength: 1 }, enabled: { type: "boolean" } },
+            type: "object", properties: { plugin_id: pluginUuid, enabled: { type: "boolean" } },
             required: ["plugin_id", "enabled"] } },
           expected_revision: expectedRevision,
         },

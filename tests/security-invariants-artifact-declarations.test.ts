@@ -324,11 +324,12 @@ test("RAC-416 S-81 a project's writes are judged by its own installation: undecl
   assert.deepEqual(homeRows(), installed, "B's disable leaves the Home's installation row as it was");
   await pb.supervisor.enable(PRODUCER);
 
-  // A replacement is the Home's one installation's: B's upgrade moves the row, and A keeps judging by the Manifest it started with until it restarts.
+  // A replacement updates the Home's installation. A's old activation owns neither the old declaration nor the replacement.
   await pb.platform.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]));
   assert.equal(homeRows()[0]?.manifest_digest, pluginManifestDigest(plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]).manifest), "the upgrade moves the Home's one installation");
   assert.doesNotThrow(() => pb.write(PRODUCER, "example.sheet", "v2-in-b"), "B runs v2, which declares the sheet");
-  assert.throws(() => pa.write(PRODUCER, "example.sheet", "v2-in-a"), { ...undeclared, message: /没有在 artifacts\.produces 声明 example\.sheet@1/ }, "A still runs v1, judged by v1's Manifest");
+  assert.throws(() => pa.write(PRODUCER, "example.sheet", "v2-in-a"), undeclared);
+  assert.throws(() => pa.write(PRODUCER, "example.note", "v1-in-a"), undeclared);
 
   // An uninstall is the Home's one installation's as well: it is out of effect in every project.
   await pb.runtime.uninstall(pb.supervisor.installation(PRODUCER)!.install_id, { retain_private_data: false });

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -74,7 +75,7 @@ function assertAbsent(home: string, pluginId: string, record: () => unknown) {
 // cancellation and Home closure, their sampled system references, and the recovery and closure of a restored Home edition went with it.
 
 test("S-surface-composition SCS-16 Placement can call into the project while its signed confirmation owns that project's line", sandboxTimeout, async t => {
-  const h = await openTestHome(t), project = await h.createProject("Concurrent placement", ["pages"]);
+  const h = await openTestHome(t), project = await h.createProject("Concurrent placement", [builtinPluginUuid("pages")]);
   const client = h.host.actionClient(project.reference), caller = person(project.project_id);
   const pendingPreview = await previewOf(client, caller, surfacePackage(packageAuthor(), { scope: "project" }));
   const homeEntered = Promise.withResolvers<void>(), releasePlacement = Promise.withResolvers<void>();

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -35,7 +36,7 @@ const heldActions = async (host: Parameters<typeof clientGrants>[0], clientId: s
 // call) refuses it there, by its kind.
 for (const additional of [false, true]) test(`ACA005-03/07 accepted MCP background ${additional ? "permission source" : "action"} is refused once the person turns it off`,
   { timeout: 30_000 }, async t => {
-    const home = await openTestHome(t), project = await home.createProject("Retained MCP grant", ["form"]);
+    const home = await openTestHome(t), project = await home.createProject("Retained MCP grant", [builtinPluginUuid("form")]);
     const accept: ActionDefinition = { ...wrapper, capability_id: "fixture.form.retain", action: {
       ...wrapper.action, permissions: ["form:read"], output_schema: { type: "null" },
     } };
@@ -86,7 +87,7 @@ for (const nested of [false, true]) test(nested
     },
   } });
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
-  const project = await home.createProject("Exact effect authority", ["form"]);
+  const project = await home.createProject("Exact effect authority", [builtinPluginUuid("form")]);
   const { form } = await home.web.post<{ form: FormRecord }>(`/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, { title: "Original facts" });
   const input = { id: form.id, prompt: "One question", expected_version: form.version };
   const dispose = home.host.actionRegistry(project.reference).registerProvider({

@@ -114,7 +114,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     const next = JSON.stringify(value);
     if (next !== key || commandChanged) { key = next; background = value; render(); }
   };
-  const surface = () => { const shown = document.querySelector(".plugin-rail-items [aria-current][data-plugin-id]"); return shown ? shown.dataset.pluginId : ""; };
+  const surface = () => { const shown = document.querySelector(".plugin-rail-items [aria-current][data-plugin-id]"); return shown ? shown.dataset.workSurfaceOpen : ""; };
   let currentWorkItemId = null;
   document.addEventListener("molis-work:work-item-changed", (event) => {
     const next = event?.detail?.item_id || null;

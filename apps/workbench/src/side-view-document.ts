@@ -140,9 +140,9 @@ function renderSideEnableDocument(input: SideViewDocumentInput): string | null {
   if (input.projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
   const entry = SHIPPED_WORKBENCH_PARTS.find(part => part.project_plugin_id === input.projectPluginId
     && part.manifest.ui.views?.some(candidate => candidate.slot === "side" && candidate.view_id === input.viewId && Boolean(candidate.keys)));
-  const view = entry && sideEntries([entry.project_plugin_id as ProjectPluginId]).find(side => side.view_id === input.viewId);
+  const view = entry && sideEntries([entry.manifest.plugin_uuid]).find(side => side.view_id === input.viewId);
   if (!entry || !view) return null;
-  const id = JSON.stringify(entry.project_plugin_id), space = JSON.stringify(PERSONAL_SPACE_PROJECT_ID);
+  const id = JSON.stringify(entry.manifest.plugin_uuid), space = JSON.stringify(PERSONAL_SPACE_PROJECT_ID);
   return renderWorkbenchDocument({
     lang: input.lang,
     title: `${view.title} · Molis Work`,

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -387,7 +388,7 @@ test("APR-11/ASC-51/P3b: work delegations converge onto UnifiedPermissionService
     kind: "work",
     actor_id: "test-person",
     project_id: "project",
-    executor: { plugin_id: "coding", install_id: "original-install", installation_generation: "original-generation", role_id: "coding" },
+    executor: { plugin_id: builtinPluginUuid("coding"), install_id: "original-install", installation_generation: "original-generation", role_id: "coding" },
     work: { owner_id: "coding", id: "original-session" },
   };
   const original = await adapter.delegations.grant(nodeSubject, {
@@ -472,7 +473,7 @@ test("APR-11/C-12: narrowing a UnifiedPermissionService delegation is atomic in 
   });
   const workSubject: AgentDelegationSubject = {
     kind: "work", actor_id: "test-person", project_id: "project",
-    executor: { plugin_id: "coding", install_id: "install-1", installation_generation: "gen-1", role_id: "coding" },
+    executor: { plugin_id: builtinPluginUuid("coding"), install_id: "install-1", installation_generation: "gen-1", role_id: "coding" },
     work: { owner_id: "coding", id: "atomic-work" },
   };
   const cmdA = { kind: "command-exact" as const, workspace_id: "ws", workspace_path: "/private/ws", input_json: '{"args":["--a"],"command":"cmd"}' };
@@ -530,7 +531,7 @@ test("APR-11/S-work-delegations/C-09: direct permissions.revoke keeps work confi
     memory.close();
     await rm(storageRoot, { recursive: true, force: true });
   });
-  const executor = { plugin_id: "coding", install_id: "install-1", installation_generation: "gen-1", role_id: "coding" };
+  const executor = { plugin_id: builtinPluginUuid("coding"), install_id: "install-1", installation_generation: "gen-1", role_id: "coding" };
   const ongoingSub: AgentDelegationSubject = { kind: "ongoing", actor_id: "test-person", project_id: "project", executor };
   const workSub: AgentDelegationSubject = { kind: "work", actor_id: "test-person", project_id: "project", executor, work: { owner_id: "coding", id: "work-revoked" } };
   const cmdScope = { kind: "command-exact" as const, workspace_id: "ws", workspace_path: "/private/ws", input_json: '{"args":["--check"],"command":"cmd"}' };

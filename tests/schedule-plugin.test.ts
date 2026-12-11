@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -97,7 +98,7 @@ function task(overrides: Partial<ScheduleConversationTaskView> = {}): ScheduleCo
 function model(overrides: Partial<ScheduleStageData> = {}): StagePageModel<ScheduleStageData> {
   return {
     route_prefix: "/projects/project-test",
-    shown_plugins: ["schedule"],
+    shown_plugins: [builtinPluginUuid("schedule")],
     data: { jobs: [], tasks: [], ...overrides },
     primitives,
   };
@@ -253,7 +254,7 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
 });
 
 test("启用 Schedule 后导航出现且没有第二列目录", () => {
-  const rail = railEntries(["goals", "inbox", "schedule", "feed"]).map((entry) => [entry.id, entry.label, entry.glyph]);
+  const rail = railEntries(["goals", "inbox", "schedule", "feed"].map(builtinPluginUuid)).map((entry) => [entry.surface, entry.label, entry.glyph]);
   assert.deepEqual(rail, [
     ["goals", "Goals", "target"],
     ["inbox", "Inbox", "inbox"],
@@ -296,11 +297,11 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
       runs: [],
       out_rules: [],
     },
-    enabled_plugins: ["goals", "inbox", "schedule", "feed", "files"],
-    stage_data: { schedule: { jobs: [job()], tasks: [] } },
+    enabled_plugins: [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("schedule"), builtinPluginUuid("feed"), "files"],
+    stage_data: { [builtinPluginUuid("schedule")]: { jobs: [job()], tasks: [] } },
   } as MolisWorkWebView;
   const html = renderMolisWorkWeb(view);
-  assert.match(html, /data-plugin-id="schedule"[^>]*data-work-surface-open="schedule"/);
+  assert.match(html, /data-work-surface-open="schedule"/);
   assert.doesNotMatch(html, /data-directory-open="schedule"/);
   assert.match(html, /data-work-surface="schedule" data-work-surface-label="Schedule"/);
   const documents = [...html.matchAll(/<script type="application\/json" data-plugin-document>([^<]+)<\/script>/g)].map(match => JSON.parse(match[1]!));

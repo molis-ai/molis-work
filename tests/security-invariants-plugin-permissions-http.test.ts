@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -18,7 +19,7 @@ const trustScript = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/sc
 
 async function setup(t: TestContext) {
   // Cognia runs in each project it is added to (batch 108); its page is the plugin page that tries the old permission door.
-  const f = await serveHomeRuntime(t), project = await f.project("插件权限", ["pages", "cognia"]);
+  const f = await serveHomeRuntime(t), project = await f.project("插件权限", ["pages", "cognia"].map(builtinPluginUuid));
   const prefix = `/projects/${project.project_id}`;
   const post = (path: string, body: unknown, init: { authorized?: boolean; headers?: Record<string, string> } = {}) => f.request(prefix + path, { method: "POST", body, ...init });
   const overview = async () => (await (await f.request(prefix + "/api/plugin-trust/overview")).json()) as Overview;

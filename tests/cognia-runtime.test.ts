@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,7 +10,7 @@ const root = "/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library";
 
 // Since batch 108 each partition keeps its own Cognia library (specs/unified-partition-plugins §4.2): what one project imports, another does not reach.
 test("RAC-37 RAC-40 RAC-41: a 32 MB batch previews, cancels and commits through one partition's library; another project does not reach it", { timeout: 60_000 }, async t => {
-  const f = await serveHomeRuntime(t), one = await f.project("Knowledge one", ["cognia"]), two = await f.project("Knowledge two", ["cognia"]);
+  const f = await serveHomeRuntime(t), one = await f.project("Knowledge one", [builtinPluginUuid("cognia")]), two = await f.project("Knowledge two", [builtinPluginUuid("cognia")]);
   const first = `/projects/${one.project_id}${root}`, second = `/projects/${two.project_id}${root}`;
   const post = (path: string, body: object) => f.request(path, { method: "POST", body });
   const binary = Buffer.alloc(8_000_000, 71);
@@ -48,7 +49,7 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke", "cancel", "del
       if (++calls === 1) { entered.resolve(); await release.promise; }
       return JSON.stringify({ title: "Knowledge", body: "Fixed evidence [S1]", cited: ["S1"] });
     } });
-    const space = await f.personal(["cognia"]);
+    const space = await f.personal([builtinPluginUuid("cognia")]);
     assert.equal((await f.request(`/projects/${space.project_id}${root}`)).status, 200, "the personal space's Cognia is running");
     const caller = person(COGNIA_ACTION_PERMISSIONS, space.project_id), client = f.host.actionClient(space.reference), bound = bindActionClient(client, () => caller);
     const { domain } = await bound.invoke(actions.createDomain, { name: "Sources" });
@@ -91,7 +92,7 @@ test("RAC-42: closing a Cognia HTTP generation cancels its model request and kee
     }
     return JSON.stringify({ title: "Recovered", body: "The source remains [S1]", cited: ["S1"] });
   } });
-  const space = await f.personal(["cognia"]), path = `/projects/${space.project_id}${root}`;
+  const space = await f.personal([builtinPluginUuid("cognia")]), path = `/projects/${space.project_id}${root}`;
   assert.equal((await f.request(path)).status, 200, "the personal space's Cognia is running");
   const caller = person(COGNIA_ACTION_PERMISSIONS, space.project_id), bound = bindActionClient(f.host.actionClient(space.reference), () => caller);
   const { material } = await bound.invoke(actions.createMaterial, { title: "Source", body: "Original source" });

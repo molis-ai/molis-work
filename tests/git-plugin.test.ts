@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -259,7 +260,7 @@ test("F-plugins-rest-w2-12: conflict parser preserves 8+ equals lines inside our
 
 test("QEA-34: read-only conflict directory refuses resolve without writing, and after becoming writable requires disk reload before approving a resolution", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Read-only conflict reload", ["git"]);
+  const project = await home.createProject("Read-only conflict reload", [builtinPluginUuid("git")]);
   const root = join(home.home, "conflict-repo");
   const other = join(home.home, "other-output");
   await mkdir(root);

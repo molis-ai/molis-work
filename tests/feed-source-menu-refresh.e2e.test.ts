@@ -191,7 +191,8 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
     assert.equal(after.project, b.projectId); assert.equal(after.hostHasGoalData, false);
     assert.ok(after.same && after.bodySame && after.visible && after.top && after.tabFeed && !after.dirty);
     assert.equal(after.surface, 'feed'); assert.equal(after.mobile, 'document'); assert.equal(after.graphPresent, false); assert.notEqual(after.graphLoaded, 'true');
-    assert.equal(after.task, 'all'); assert.equal(after.source, open.source); assert.equal(after.membership, 0);
+    assert.equal(after.task, 'all'); assert.equal(after.source, open.source);
+    assert.equal(after.membership, open.membership, 'writing the Goal preserves the membership state observed immediately before the write');
     assert.equal(gate.count(), 0, 'Hidden/unmounted Goals iframe must not bleed host /api/board/refresh calls');
     assert.equal(after.dialogHidden, true);
     assert.equal(after.menuOpen, true, 'RAC-2840: unrelated Goal write must preserve the current source menu');
@@ -204,7 +205,7 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
   finally { try { await gate.close(); } catch (error) { failures.push(error); } }
   if (!failures.length) {
     // Opening Goals afterward mounts its srcdoc iframe and shows the new Goal in #molis-work-data.
-    await b.evaluate("document.querySelector('[data-plugin-strip] [data-plugin-id=\"goals\"]')?.click()");
+    await b.evaluate("document.querySelector('[data-plugin-strip] [data-work-surface-open=\"goals\"]')?.click()");
     await b.goals.clientReady();
     await b.goals.waitFor(`(()=>{const el=document.querySelector('#molis-work-data');if(!el)return false;const state=JSON.parse(el.textContent||'null');return state&&state.snapshot?.cursor>=${targetCursor}&&state.goals.some(x=>x.goal.goal_id===${JSON.stringify(createdGoalId)});})()`, limits.natural);
     const goalState = await b.goals.evaluate<PublicState>("JSON.parse(document.querySelector('#molis-work-data').textContent)");

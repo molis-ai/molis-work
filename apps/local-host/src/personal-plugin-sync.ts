@@ -7,7 +7,6 @@ import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-
 import { ensureStorageSpace, homeSqlitePath } from '@molis-ai/molis-work-storage';
 import type { SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { builtinSyncBindings } from './builtin-sync.js';
-import { availableProjectPluginIds } from './plugin-registry.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import { personalDocumentOptions } from './personal-document-options.js';
 import { homeStores } from './home-stores.js';
@@ -41,13 +40,13 @@ export function createPersonalPluginRegistrations(home:string,spaceId:string,use
     const ownerStore=sync.scope==='home-store'?homeStores().get(sync.path):undefined;
     if(sync.scope==='home-store'&&(!ownerStore?.replication||ownerStore.owner!==sync.owner))throw new Error('同步存储主人未注册');
     const resolved=sync.scope==='home-store'?{...sync,scope:'home' as const,open:ownerStore!.replication!}:sync;
-    const binding={id:entry.project_plugin_id,manifest:entry.manifest,...resolved};
+    const binding={id:entry.manifest.plugin_uuid,manifest:entry.manifest,...resolved};
     const borrow = syncOwnerConnection<ReturnType<typeof binding.open>>();
     let projects=new Map<string,{title:string;enabled:boolean}>();
     return {
       title:collection.title, content: binding.content?.({spaceId,authorize:check}),
       selection,dependencies,locate:binding.locate,
-      async refresh(){check();if(binding.scope==='home')return;projects=await withCatalog({homeDirectory:home},c=>new Map(c.listPartitions().map(p=>[p.project_id,{title:p.display_name,enabled:binding.scope==='home-with-projects'||availableProjectPluginIds(c.listProjectPlugins(p.project_id)).has(binding.id)}])));check();},
+      async refresh(){check();if(binding.scope==='home')return;projects=await withCatalog({homeDirectory:home},c=>new Map(c.listPartitions().map(p=>[p.project_id,{title:p.display_name,enabled:binding.scope==='home-with-projects'||c.listProjectPlugins(p.project_id).includes(binding.id)}])));check();},
       withReplica(run){check();const {db:store, release}=borrow(home,()=>binding.open(home,userId));try{return run(store.replica({spaceId,authorize:check,conflictState:createSyncConflictState,hasArtifact,hasReference,canUploadProject:id=>projects.get(id)?.enabled===true,project(id){const p=projects.get(id);if(!p||!p.enabled)throw new Error('同步项目不存在或插件已停用');return {title:p.title};}}));}finally{release();}},
       async prepare(event){
         check();if(binding.scope==='home'||event.value===null)return;

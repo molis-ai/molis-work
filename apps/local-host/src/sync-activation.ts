@@ -1,26 +1,26 @@
-import { builtinSyncBindings } from './builtin-sync.js';
 import { personalDocumentOptions } from './personal-document-options.js';
 import { assertPersonalSpaceAuthority } from './personal-space-authority.js';
-import type { SyncDocumentStorage } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
+import type { HostSurfaceRegistration, SyncDocumentStorage } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { PluginManifest, PluginStartContext, PluginSyncContext } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
 
 /** Only composition supplies Home ownership. A plugin manifest, project argument or wire payload cannot choose a space. */
-export function syncActivation(home: string | undefined, manifest: PluginManifest, context: PluginStartContext, active: () => void): PluginSyncContext | undefined {
+export function syncActivation(home: string | undefined, manifest: PluginManifest, context: PluginStartContext, active: () => void, homeDocuments?: HostSurfaceRegistration["syncDocuments"]): PluginSyncContext | undefined {
   if (!home || !manifest.sync) return undefined;
   const space = ensureStorageSpace(home);
   if (space.kind !== 'personal') return undefined;
   const assertActive = () => { active(); context.requireGrant('storage:private'); };
   assertActive();
   const documents: Record<string, SyncDocumentStorage> = Object.create(null);
-  for (const {entry, collection, binding} of builtinSyncBindings()) {
-    if (binding.scope !== 'home-document' || entry.manifest.plugin_uuid !== manifest.plugin_uuid) continue;
-    const declaration = entry.manifest.owner_files;
-    if (!declaration || !declaration.entries.some(file => file.kind === 'file' && binding.path === file.name)) throw new Error('SYNC_DOCUMENT_OWNER_MISMATCH');
+  // C-11 / S-64: only the Home surface owner supplies this capability. A partition manifest cannot borrow Home files.
+  for (const collection of manifest.sync.collections) {
+    if (!homeDocuments || !Object.hasOwn(homeDocuments, collection.id) || !collection.owner_document) continue;
+    const declaration = manifest.owner_files;
+    if (!declaration || !declaration.entries.some(file => file.kind === 'file' && collection.owner_document === file.name)) throw new Error('SYNC_DOCUMENT_OWNER_MISMATCH');
     const check = () => { assertActive(); assertPersonalSpaceAuthority(home, space.spaceId); };
     const read = () => { check(); context.requireGrant(declaration.read_permission); };
     const write = () => { check(); context.requireGrant(declaration.write_permission); };
-    const storage = personalDocumentOptions(home, manifest.plugin_uuid, binding.path, check, {declaration,read,write})!.storage;
+    const storage = personalDocumentOptions(home, manifest.plugin_uuid, collection.owner_document, check, {declaration,read,write})!.storage;
     documents[collection.id] = Object.freeze({
       files: storage.files,
       revision() { read(); const token = storage.revision(); read(); return token; },

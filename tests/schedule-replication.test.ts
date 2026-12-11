@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalSqliteStorage, personalStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
-import { scheduleCollection, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
+import { createSchedulePlugin, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 
 const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
@@ -13,12 +13,7 @@ const key = JSON.stringify([projectId, "schedule_task", "task-1"]);
 function fixture() {
   const collectionId = "conversation_tasks";
   const owner = partitionPluginSyncFixture({
-    space, projectId, manifest: scheduleManifest, collectionId,
-    bindings(context) {
-      const sync = context.services?.sync;
-      assert.ok(sync);
-      return [{ collection_id: collectionId, replica: sync.collection(collectionId, scheduleCollection(projectId)) }];
-    },
+    space, projectId, definition: createSchedulePlugin(), collectionId,
   });
   const storage = new LocalSqliteStorage(partitionPluginScope(owner.home, projectId, scheduleManifest.plugin_uuid, `${scheduleManifest.plugin_uuid}-test`).libraryPath());
   return { ...owner, db: storage.db, close() { storage.close(); owner.close(); } };

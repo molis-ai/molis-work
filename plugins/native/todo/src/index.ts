@@ -28,5 +28,3 @@ export type { TodoQuickPart, TodoQuickRead } from "./quick-entry.js";
 export { inView, selectView, todoFlags, viewCounts } from "./views.js";
 export type { TodoFlag } from "./views.js";
 export { addDays, isTodoDate, isTodoInstant, isTodoTime, localDate } from "./dates.js";
-
-export { syncBindings as createTodoSyncBindings } from "./sync-binding.js";

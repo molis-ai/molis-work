@@ -1,3 +1,4 @@
+import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } from "./declared-plugin-sync.js";
 /**
  * The definition of an installed code package (`PLUGIN_PACKAGE_FILES`): what Plugin Runtime holds for it, while its code runs in the
  * Home's ExtensionHost (`extension-host/`). Everything the Runtime reads before the plugin starts comes from the package (its
@@ -17,7 +18,7 @@ import { join } from 'node:path';
 import type { InstructionPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import {
   PLUGIN_PACKAGE_FILES, pluginErrors,
-  type PartitionSyncContext, type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginStartContext,
+  type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginStartContext,
 } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { buildEventContract, definitionOrigin, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
@@ -42,7 +43,6 @@ export interface CodeDefinitionPorts {
 interface BuiltinCodeMeta {
   readonly plugin_uuid: string;
   readonly entry_sha256: string;
-  readonly has_partition_sync: boolean;
   readonly has_health: boolean;
   readonly has_event_types: boolean;
   readonly agent_prompts?: readonly AgentPromptText[];
@@ -61,7 +61,6 @@ interface ExtensionCodeSpec {
   readonly agent_skills?: readonly AgentSkillDefinition[];
   readonly instructions?: readonly InstructionPrompt[];
   readonly methods?: readonly PluginMethodDefinition[];
-  readonly hasPartitionSync?: boolean;
   readonly hasHealth?: boolean;
   readonly passive?: boolean;
 }
@@ -114,6 +113,12 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     }
   }
 
+  async function startLoaded(loaded: PluginDefinition, context: PluginStartContext) {
+    const started = await loaded.start(context);
+    if (started.kind !== "app" || !manifest.sync || !manifest.databases?.partition) return started;
+    return { ...started, syncProjections: activeSyncProjections({ manifest, syncProjection: loaded.syncProjection }, context, started) };
+  }
+
   async function load(instance: Instance): Promise<void> {
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
     const activeHost = await resolveHost(instance.context.project_id);
@@ -122,7 +127,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     const loaded = await activeHost.load(instance.key, entry, about, spec.passive ? { passive: true } : undefined);
     try {
       verifyEventTypes(loaded);
-      const contribution = await loaded.start(instance.context);
+      const contribution = await startLoaded(loaded, instance.context);
       // Stopped while its code was starting again: the worker it started is not kept.
       if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
       instance.generation += 1;
@@ -198,7 +203,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     get instructions() { return latest?.instructions ?? spec.instructions; },
     get agent_skills() { return latest?.agent_skills ?? spec.agent_skills; },
 
-    ...(spec.hasPartitionSync ? {
+    ...(manifest.sync?.collections.some(c => needsOwnerProjection(c) && servesSyncCollection(c, "passive")) ? {
       async preparePartitionSync(): Promise<void> {
         if (passiveLoaded && passiveHost?.running(passiveKey)) return;
         passiveLoading ??= (async () => {
@@ -208,11 +213,9 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         })().finally(() => { passiveLoading = undefined; });
         return passiveLoading;
       },
-      partitionSync(context: PartitionSyncContext) {
-        const target = (passiveLoaded && passiveHost?.running(passiveKey) ? passiveLoaded : undefined)
-          ?? [...instances.values()].find(live)?.loaded;
-        if (!target?.partitionSync) throw pluginStopped(manifest.plugin_uuid);
-        return target.partitionSync(context);
+      syncProjection(id, context) {
+        if (!passiveLoaded?.syncProjection || !passiveHost?.running(passiveKey)) throw pluginStopped(manifest.plugin_uuid);
+        return passiveLoaded.syncProjection(id, context);
       },
     } : {}),
 
@@ -243,7 +246,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         verifyEventTypes(loaded);
         latest = loaded;
         withdraw = ports.hold?.(definition, context.install_id);
-        const contribution = await loaded.start(context);
+        const contribution = await startLoaded(loaded, context);
         if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         Object.assign(instance, { loaded, contribution, generation: 1 });
         held.set(instance, withdraw);
@@ -291,7 +294,6 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
     manifest: release.packaged.manifest,
     entry: join(release.directory, PLUGIN_PACKAGE_FILES.entry),
     packageDigest: release.digest,
-    hasPartitionSync: Boolean(release.packaged.manifest.sync?.collections?.length),
     ...bodies,
   }, ports);
 }
@@ -314,7 +316,6 @@ export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefin
     ...(meta.agent_skills !== undefined ? { agent_skills: meta.agent_skills } : {}),
     ...(meta.instructions !== undefined ? { instructions: meta.instructions } : {}),
     ...(meta.methods !== undefined ? { methods: meta.methods } : {}),
-    hasPartitionSync: meta.has_partition_sync,
     hasHealth: meta.has_health,
   }, ports);
 }

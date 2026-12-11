@@ -1,7 +1,6 @@
 import { givenService } from "./plugin-declared-services.js";
 import { pluginEvidenceFor } from "./plugin-evidence-service.js";
 import { installHostUiText } from "./ui-text-provider.js";
-import { combinePluginSyncLibraries } from './plugin-sync-library.js';
 import { savedHistoryFor } from "./saved-history-host.js";
 import { PROLOGUE_RUNTIME_ID, savedAgentHistoryView, readSavedAgentHistory } from "@molis-ai/molis-work-service-agent-host";
 import { pluginInteraction } from "./plugin-interaction.js";
@@ -60,6 +59,7 @@ import { installedLocalePacks } from "./installed-code-definition.js";
 
 /** What the executor keeps of one started Plugin until it stops. */
 export interface HostSession {
+  readonly syncLibrary?: import("@molis-ai/molis-work-contracts/platform/plugin-sync").PluginSyncLibrary;
   readonly context: PluginStartContext;
   /** Runs the Plugin's `start()`: until it settles, the activation may keep its jobs outside every action (PG-038). */
   starting<T>(run: () => T): T;
@@ -170,8 +170,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       assertActive, storedAllows: () => options.home?.storedServiceAllows(), sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
     const images = projectImageGenerationFor(options, definition, context, assertActive);
     const imageGeneration = images?.client;
+    const syncLibrary = library?.sync;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
-      agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync),
+      agents: agents?.client, sync: syncLibrary && { retain: syncLibrary.retain },
       database: library?.client, contextLedger: library?.contextLedger, ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
@@ -199,7 +200,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       assertCurrent: permission => { assertActive(); if (permission) pageGrant(context, permission); } }) : undefined;
-    return { context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
+    return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
       activeWorkCount: () => background?.activeWorkCount() ?? 0,

@@ -40,6 +40,7 @@ export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
 export { transferSyncParts } from './sync-parts.js';
 export { parseSyncDocumentValue } from "./sync-document-state.js";
+export { openPrivateSyncDocument } from './private-sync-document.js';
 export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from './sync-document.js';
 export { syncTupleLocation } from './sync-location.js';
 export { createSyncConflictState } from './sync-conflict.js';

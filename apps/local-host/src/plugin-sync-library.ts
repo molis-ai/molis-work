@@ -1,7 +1,7 @@
 import { createPluginSectionsBinding } from './plugin-sync-sections.js';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { PluginSyncClient, PluginSyncBusinessDatabase, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
+import type { PluginSyncLibrary, PluginSyncBusinessDatabase, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { createPluginSyncService } from '@molis-ai/molis-work-plugin-runtime';
@@ -31,15 +31,15 @@ export interface PluginSyncLibraryPort {
 }
 
 type PassiveSyncSample = NonNullable<ReturnType<typeof passiveSyncRevisions.get>>;
-const syncLibraryRevisions = new WeakMap<PluginSyncClient, Map<string, PassiveSyncSample>>();
+const syncLibraryRevisions = new WeakMap<PluginSyncLibrary, Map<string, PassiveSyncSample>>();
 
 /** Passive status-revision probe captured for a collection built through `sync` (used when `binding.replica` crosses the ExtensionHost). */
-export function passiveSyncLibraryRevision(sync: PluginSyncClient | undefined, collectionId: string): PassiveSyncSample | undefined {
+export function passiveSyncLibraryRevision(sync: PluginSyncLibrary | undefined, collectionId: string): PassiveSyncSample | undefined {
   return sync ? syncLibraryRevisions.get(sync)?.get(collectionId) : undefined;
 }
 
 /** Retaining this service or an adapter never retains a login lease. Every operation reads its current authority scope. */
-export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient {
+export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrary {
   const collectionRevisions = new Map<string, PassiveSyncSample>();
   const authority = (collectionId: string, write = false) => {
     port.assertActive();
@@ -64,7 +64,19 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
     const call = <T>(run: (adapter: SyncReplicaAdapter) => T, write = false): T => use(collectionId, (db, context) => {
       let end!: () => void;
       const done = new Promise<void>(resolve => { end = resolve; });
-      try { return run(create(db, context, done)); }
+      // C-11: even a row that carries a project_id cannot name a sibling library or borrow its membership.
+      const partition = port.projectId();
+      const own = (id: string) => {
+        context.authorize();
+        if (id !== partition) throw new ActionError('actions.forbidden', '同步记录不属于当前分区');
+      };
+      const scoped: typeof context = { ...context,
+        project(id) { own(id); return context.project(id); },
+        canUploadProject(id) { return id === partition && context.canUploadProject(id); },
+        hasArtifact(id, asset, version) { own(id); return context.hasArtifact(id, asset, version); },
+        ...(context.hasReference ? {hasReference(id, reference) { own(id); return context.hasReference!(id, reference); }} : {}),
+      };
+      try { return run(create(db, scoped, done)); }
       finally { end(); }
     }, write);
     const metadata = port.manifest.sync?.collections.find(c => c.id === collectionId);
@@ -149,27 +161,4 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
   } });
   syncLibraryRevisions.set(service, collectionRevisions);
   return service;
-}
-
-/** A library plugin reaches each collection through its declared library owner. */
-export function combinePluginSyncLibraries(manifest: PluginManifest, library?: PluginSyncClient): PluginSyncClient | undefined {
-  if (!library) return undefined;
-  const select = (id: string) => {
-    const collection = manifest.sync?.collections.find(row => row.id === id);
-    const scope = collection?.database ?? (manifest.databases?.partition ? 'partition' : undefined);
-    const client = scope === 'partition' ? library : undefined;
-    if (!collection || !client) throw new ActionError('actions.forbidden', '当前实例没有这个同步集合所属的库');
-    return client;
-  };
-  const combined = Object.freeze({
-    sections: (id, definition) => select(id).sections(id, definition),
-    collection: (id, definition) => select(id).collection(id, definition),
-    collectionCopy: (id, definition, direction) => select(id).collectionCopy(id, definition, direction),
-    aggregate: (id, definitions) => select(id).aggregate(id, definitions),
-    copy: (id, definitions, direction) => select(id).copy(id, definitions, direction),
-    retain: (id, transaction, key, value) => select(id).retain(id, transaction, key, value),
-  } satisfies PluginSyncClient);
-  const revisions = syncLibraryRevisions.get(library);
-  if (revisions) syncLibraryRevisions.set(combined, revisions);
-  return combined;
 }

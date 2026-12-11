@@ -1,4 +1,4 @@
-import { syncBindings } from "./sync-binding.js";
+import { goalSections } from "./sync-sections.js";
 import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { setTimeout } from "node:timers/promises";
 import { ActionError, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -89,7 +89,16 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
  */
 export function createGoalsPlugin(): PluginDefinition {
   let problem: string | null = null;
-  return { manifest: goalsManifest, partitionSync: syncBindings, async start(context) {
+  return { manifest: goalsManifest,
+    syncProjection(_id, scope) {
+      const database = scope.database;
+      if (!database) throw new ActionError("actions.unredeemed", "目标引用检查需要当前分区独立库");
+      return { sections: goalSections, hasReference(projectId, assetId, version) {
+        scope.authorize();
+        return projectId === scope.projectId && version === undefined && database.get("SELECT goal_id FROM goals WHERE goal_id=?", [assetId]) !== null;
+      } };
+    },
+    async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, services = context.services;
     const database = services?.database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;
@@ -212,7 +221,7 @@ export function createGoalsPlugin(): PluginDefinition {
     });
 
     const running = handlers.map(windowed);
-    return { kind: "app", sync: syncBindings(context), views: [goalsTreeUiContribution, goalsStageUiContribution],
+    return { kind: "app", views: [goalsTreeUiContribution, goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.
       actions: [...running, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
         { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, batchReader),

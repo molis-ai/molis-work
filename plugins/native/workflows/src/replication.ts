@@ -123,5 +123,8 @@ function invalid(): never { throw syncError("invalid", "工作流程同步数据
 
 export const workflowsSync: PluginSyncDeclaration = {
   protocol_version: 1,
-  collections: [{ id: "workflow_history", title: "工作流程与运行记录", schema_version: 1, requires: [], tracking: workflowsTracking }],
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  collections: [{ id: "workflow_history",
+      adapter: { projection: "owner", conflict: "keep-both", availability: "active", location: { surface: "workflows", project: true, record: 2, item: true } },
+      title: "工作流程与运行记录", schema_version: 1, requires: [], tracking: workflowsTracking }],
 };

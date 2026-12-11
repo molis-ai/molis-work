@@ -1,4 +1,4 @@
-import { syncBindings } from './sync-binding.js';
+import { workflowsCollection } from "./replication.js";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginExecutionControl, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -18,7 +18,9 @@ import type { WorkflowStepReport } from "./observation.js";
  * authority of each nested call is theirs, never the plugin's own.
  */
 export function createWorkflowsPlugin(): PluginDefinition {
-  return { manifest: workflowsManifest, instructions: WORKFLOWS_INSTRUCTIONS, async start(context) {
+  return { manifest: workflowsManifest,
+    syncProjection: (_id, scope) => ({ records: workflowsCollection(scope.projectId) }),
+    instructions: WORKFLOWS_INSTRUCTIONS, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "工作流程只属于一个项目");
@@ -39,7 +41,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       ...(ui ? { invalidate: target => ui.invalidate(target) } : {}),
       ...(context.services?.actions ? { report: stepReport(context.services.actions) } : {}),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
-    return { kind: "app", sync: syncBindings(context), views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
+    return { kind: "app", views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
   } };
 }
 

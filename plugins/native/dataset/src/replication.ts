@@ -36,4 +36,12 @@ function table(columns:unknown,rows:unknown){
 }
 function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'数据表同步数据不合法');}
 
-export const datasetSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'datasets',title:'数据表与保存版本',schema_version: 1,requires:[],aggregates:syncAggregateDeclaration(datasetAggregates)}]};
+export const datasetSync: PluginSyncDeclaration = {
+  protocol_version: 1,
+  collections: [{
+    id: "datasets", title: "数据表与保存版本", schema_version: 1, requires: [],
+    // R8 owner catalog. These keys, projections and conflict rules describe this collection.
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: "dataset", project: true, record: 2 } },
+    aggregates: syncAggregateDeclaration(datasetAggregates),
+  }],
+};

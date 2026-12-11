@@ -99,9 +99,16 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
 export const feedSync: PluginSyncDeclaration = {
   protocol_version: 1,
   collections: [
-    { id: "capture_rules", database: "partition", tracking: feedRuleTracking, title: "消息捕捉规则", schema_version: 1, requires: [] },
-    { id: "source_descriptions", database: "partition", title: "来源描述与历史", schema_version: 1, requires: [], sections: sourceSectionsDeclaration, tracking: sourceSectionsTracking },
-    { id: "messages", database: "partition", title: "消息、材料与固定历史", schema_version: 1, requires: ["source_descriptions"], sections: messageSectionsDeclaration, tracking: messageSectionsTracking },
+    // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+    { id: "capture_rules",
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "feed", project: true, record: 2 } },
+      database: "partition", tracking: feedRuleTracking, title: "消息捕捉规则", schema_version: 1, requires: [] },
+    { id: "source_descriptions",
+      adapter: { projection: "owner", conflict: "keep-both" },
+      database: "partition", title: "来源描述与历史", schema_version: 1, requires: [], sections: sourceSectionsDeclaration, tracking: sourceSectionsTracking },
+    { id: "messages",
+      adapter: { projection: "owner", conflict: "keep-both" },
+      database: "partition", title: "消息、材料与固定历史", schema_version: 1, requires: ["source_descriptions"], sections: messageSectionsDeclaration, tracking: messageSectionsTracking },
     ATTENTION_SYNC_COLLECTION,
   ],
 };

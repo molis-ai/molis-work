@@ -177,8 +177,8 @@ export async function imageUntil(check: () => boolean | Promise<boolean>): Promi
 /** Bind the actual Runtime library and owner-file service, retaining the caller's current lease. */
 /** The sync binding of one partition's Images instance (each partition syncs its own library). */
 export async function imageSyncFixture(runtime:Awaited<ReturnType<typeof imageRuntimeFixture>>,projectId='project') {
- await runtime.start(projectId);const context=runtime.contexts.findLast(item=>item.project_id===projectId)!;assert.ok(context);let closed=false;
- const binding=createImagesSyncBindings(context)[0]!;
+ const {instance}=await runtime.start(projectId);const context=runtime.contexts.findLast(item=>item.project_id===projectId)!;assert.ok(context);let closed=false;
+ const binding=instance.platform.supervisor.activeInstance(imagesManifest.plugin_uuid)!.contribution.sync![0]!;
  const check=()=>{if(closed)throw new Error('同步接口已关闭');context.sync?.assertActive();};
  return {binding,close(){closed=true;},replica(scope:AggregateReplicaContext){
   check();if(!context.sync||scope.spaceId!==context.sync.spaceId)throw new Error('同步空间不匹配');
@@ -187,7 +187,6 @@ export async function imageSyncFixture(runtime:Awaited<ReturnType<typeof imageRu
   }:method;}});
  },async prepare(key:string,value:unknown){check();await binding.content?.prepare?.(key,value);check();}};
 }
-import {createImagesSyncBindings} from '@molis-ai/molis-work-plugin-images';
 import {withPluginSyncAuthority,openRuntimeProjectCopyDirectory} from '@molis-ai/molis-work-app-local-host';
 import type {AggregateReplicaContext,AggregateCopyContext} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 /** The copy owner of one partition's Images instance: the source project's partition, or the copy's own. */

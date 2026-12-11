@@ -1,4 +1,4 @@
-import { syncBindings } from "./sync-binding.js";
+import { scheduleCollection } from "./replication.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createScheduleRouteHandlers } from "./route-handlers.js";
@@ -19,7 +19,7 @@ export function createSchedulePlugin(): PluginDefinition {
   let activeRuntime: ScheduleRuntime | undefined;
   return {
     manifest: scheduleManifest,
-    partitionSync: syncBindings,
+    syncProjection: (_id, scope) => ({ records: scheduleCollection(scope.projectId) }),
     agent_prompts: schedulePrompts,
     async start(context) {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
@@ -35,7 +35,7 @@ export function createSchedulePlugin(): PluginDefinition {
       const wakeups = new Set(Object.values(scheduleWakeupActions).map(item => item.capability_id));
       return {
         kind: "app",
-        sync: syncBindings(context),
+
         views: [scheduleUiContribution],
         onDue: async (entry, delivery) => {
           if (entry.source !== "plugin") return {};

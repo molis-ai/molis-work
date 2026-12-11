@@ -28,7 +28,7 @@ export interface PluginObservationCoverageDeclaration {
 }
 
 
-export type {BuiltinSyncBinding,ReplicaDatabase,AggregateReplicaContext,AggregateCopyContext,SyncDocumentStorage,ProjectSyncServices,ProjectSyncUploadContext,ProjectSyncContentOwner} from './plugin-sync-registration.js';
+export type {HostSyncDocument,ReplicaDatabase,AggregateReplicaContext,AggregateCopyContext,SyncDocumentStorage} from './plugin-sync-registration.js';
 
 /**
  * One plugin this build ships: its Manifest and the factory each partition's instance is started from (PG-067). This declaration grants
@@ -74,5 +74,5 @@ export interface HostSurfaceRegistration {
   readonly manifest: PluginManifest;
   readonly workbench: PluginWorkbenchRegistration;
   /** The platform's own owner bindings for the collections its Manifest's `sync` declares (Shelf's copies). */
-  readonly sync?: Readonly<Record<string, import('./plugin-sync-registration.js').BuiltinSyncBinding>>;
+  readonly syncDocuments?: Readonly<Record<string, import('./plugin-sync-registration.js').HostSyncDocument>>;
 }

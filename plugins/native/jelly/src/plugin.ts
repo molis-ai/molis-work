@@ -1,4 +1,4 @@
-import { syncBindings } from "./sync-binding.js";
+import { jellyCollection } from "./replication.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { localDate } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -13,7 +13,10 @@ import { jellyUiContribution } from "./ui.js";
 export function createJellyPlugin(): PluginDefinition {
   return {
     manifest: jellyManifest,
-    partitionSync: syncBindings,
+    syncProjection(_id, { database, due }) {
+      const refresh = () => { if (database) armJellyWindow(database, due); };
+      return { records: jellyCollection, afterApply: refresh, afterRetry: refresh };
+    },
     async start(context) {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       const services = context.services;
@@ -63,7 +66,7 @@ export function createJellyPlugin(): PluginDefinition {
       };
       return {
         kind: "app",
-        sync: syncBindings(context),
+
         views: [jellyUiContribution],
         actions: createJellyActionHandlers(stores, ui),
         onDue: async (entry, delivery) => {

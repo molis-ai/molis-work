@@ -1,9 +1,10 @@
+import { ATTENTION_SYNC_COLLECTION_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
-import { ATTENTION_ENTRY_COLUMNS, ATTENTION_TABLE_SQL, type PartitionSyncContext, type PluginSyncCollectionDefinition, type PluginSyncCollectionOwner } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { ATTENTION_ENTRY_COLUMNS, ATTENTION_TABLE_SQL, type PluginSyncCollectionDefinition, type PluginSyncCollectionOwner } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { attentionOwnerPlugin } from './fixtures/attention-owner-plugin.js';
-import { LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS, attentionSyncBindings } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS, declaredSyncBinding } from '@molis-ai/molis-work-app-local-host';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { GOALS_PLUGIN_ID } from '@molis-ai/molis-work-plugin-goals';
@@ -80,9 +81,10 @@ function ownerLibraryDevice(spaceId = 'space', projectId = 'project') {
   const db = openTestSqlite(':memory:');
   db.exec(ATTENTION_TABLE_SQL);
   let definition: PluginSyncCollectionDefinition | undefined;
-  const context = { project_id: projectId, sync: { spaceId, assertActive() {} },
-    services: { sync: { collection: (_id: string, owned: PluginSyncCollectionDefinition) => (definition = owned, {}) } } } as PartitionSyncContext;
-  assert.equal(attentionSyncBindings(plugin.manifest, context).length, 1);
+  const collection = plugin.manifest.sync!.collections.find(row => row.id === ATTENTION_SYNC_COLLECTION_ID)!;
+  const context = { project_id: projectId, sync: { spaceId, assertActive() {} } };
+  const library = { collection: (_id: string, owned: PluginSyncCollectionDefinition) => (definition = owned, {}) };
+  assert.ok(declaredSyncBinding(plugin.manifest, collection, context, library as never, "passive"));
   const owner: PluginSyncCollectionOwner = definition!.create(db as never, { spaceId, authorize() {}, project() {}, canUploadProject: () => true } as never);
   const write = (entry: Record<string, unknown>) => db.prepare(`INSERT OR REPLACE INTO molis_attention_entries (${ATTENTION_ENTRY_COLUMNS.join(', ')})
     VALUES (${ATTENTION_ENTRY_COLUMNS.map(() => '?').join(', ')})`).run(...ATTENTION_ENTRY_COLUMNS.map(column => entry[column] as string | number | null));

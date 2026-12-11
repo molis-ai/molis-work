@@ -1,3 +1,5 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { syncSectionsTracking } from '@molis-ai/molis-work-plugin-sdk';
 import { sectionsPlatformPrelude, sectionsPlatformSchema } from './plugin-sync-sections.js';
 import { createHash } from 'node:crypto';
 import type { PluginManifest, PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -17,7 +19,8 @@ export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration:
   const partition = manifest.databases?.partition;
   const matches = partition !== undefined && (partition === declaration || (partition.version === declaration.version && partition.schema === declaration.schema));
   if (!matches) throw new Error('SYNC_LIBRARY_NOT_DECLARED');
-  const collections = (manifest.sync?.collections ?? []).filter(collection => (collection.database ?? 'partition') === 'partition');
+  const collections = (manifest.sync?.collections ?? []).filter(collection =>
+    !collection.private_document && !collection.owner_document && (collection.database ?? 'partition') === 'partition');
   return {...manifest, ...(manifest.sync ? {sync: {...manifest.sync, collections}} : {})};
 }
 
@@ -25,7 +28,7 @@ export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration:
 export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaration>(manifest: PluginManifest, declaration: T): T {
   manifest = pluginSyncLibraryManifest(manifest, declaration);
   assertPluginSyncDeclarations(manifest, pluginSyncBusinessTables(declaration));
-  const businessObjects = Object.entries(describeSqliteBaseline(declaration).tables).flatMap(([table, shape]) => [table, ...shape.indexes.map(index => index.name)]);
+  const businessObjects = Object.entries(businessShape(declaration).tables).flatMap(([table, shape]) => [table, ...shape.indexes.map(index => index.name)]);
   businessObjects.push(...sqliteBaselineTriggers(declaration.schema).keys());
   const isPartition = manifest.databases?.partition !== undefined
     && (manifest.databases.partition === declaration || (manifest.databases.partition.version === declaration.version && manifest.databases.partition.schema === declaration.schema));
@@ -40,7 +43,7 @@ export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaratio
   const technical = [...platformTables, ...(manifest.sync?.collections ?? []).map(collection => {
     const namespace = pluginSyncNamespace(manifest, collection.id);
     if (businessObjects.some(name => name.toLowerCase().startsWith(namespace + '_'))) throw new Error('SYNC_TECHNICAL_NAME_RESERVED');
-    return pluginSyncJournalSchema(namespace) + '\n' + compileSyncTrackingSql(collection.tracking ?? [], namespace) + '\n' + compileAggregateTrackingSql(collection.aggregates ?? [], namespace) + '\n' + sectionsPlatformSchema(manifest, collection.id, namespace);
+    return pluginSyncJournalSchema(namespace) + '\n' + compileSyncTrackingSql(collection.tracking ?? (collection.sections ? syncSectionsTracking(collection.sections) : []), namespace) + '\n' + compileAggregateTrackingSql(collection.aggregates ?? [], namespace) + '\n' + sectionsPlatformSchema(manifest, collection.id, namespace);
   })].join('\n');
   const base = declaration.schema.trimEnd();
   return technical ? { ...declaration, schema: base + (base.endsWith(';') ? '\n' : ';\n') + technical } : declaration;
@@ -56,11 +59,22 @@ INSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(r
 
 
 const shapes = new Map<string, ReturnType<typeof describeSqliteBaseline>>();
-export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration): ReadonlyMap<string, ReadonlySet<string>> {
+function businessShape(declaration: PluginDatabaseDeclaration) {
   const cacheKey = createHash('sha256').update(declaration.schema).digest('hex');
   let shape = shapes.get(cacheKey);
   if (!shape) { shape = describeSqliteBaseline(declaration); shapes.set(cacheKey, shape); }
-  return new Map(Object.entries(shape.tables).filter(([name]) => name !== 'molis_storage_space' && !name.includes('replica_') && name !== 'aggregate_editor_versions')
+  return shape;
+}
+let platformTables: ReadonlySet<string> | undefined;
+export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration): ReadonlyMap<string, ReadonlySet<string>> {
+  const shape = businessShape(declaration);
+  // R8 C-11: an author's DDL cannot turn the platform's journal, ledger or approval records into portable business rows.
+  platformTables ??= new Set(Object.keys(describeSqliteBaseline({version: declaration.version,
+    schema: [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL].join('\n')}).tables));
+  if (Object.keys(shape.tables).some(name => platformTables!.has(name.toLowerCase())))
+    throw new ActionError('actions.forbidden', '同步集合不能声明平台自有的数据表');
+  // C-11: names remapped by the replica connection cannot also be portable business tables.
+  return new Map(Object.entries(shape.tables).filter(([name]) => name !== 'molis_storage_space' && !name.includes('replica_') && name !== 'aggregate_editor_versions' && name !== 'sync_context')
     .map(([name, table]) => [name, new Set(table.columns.map(column => column.name))]));
 }
 

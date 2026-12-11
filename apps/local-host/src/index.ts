@@ -90,7 +90,7 @@ export { syncOwnerConnection, withSyncOwnerConnections } from './sync-owner-conn
 export { pagedPartitionedReplica, withConflictPartition } from './sync-partition-pages.js';
 export { serveSpaceSync } from './space-sync-http.js';
 export { createPersonalSync } from './personal-sync.js';
-export {createPersonalPluginRegistrations} from './personal-plugin-sync.js';
+export {personalDocumentRegistrations} from './personal-plugin-sync.js';
 export {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
 export { discoverRuntimeSyncCollections } from './runtime-sync-discovery.js';
 export { createProjectApprovalSyncRegistration } from './personal-project-approval-sync.js';
@@ -450,7 +450,6 @@ export { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 export { readProjectGuidance } from "./project-guidance-actions.js";
 export { entryUserAction } from "./entry-user-action.js";
 
-export { builtinSyncBindings } from "./builtin-sync.js";
 
 export { personalRuntimeSyncAuthority } from "./personal-runtime-sync-authority.js";
 export { bindPersonalSpaceAuthority, assertPersonalSpaceAuthority } from "./personal-space-authority.js";
@@ -459,7 +458,7 @@ export { createProjectChunkedContent } from "./project-chunked-content.js";
 
 // Trusted embedders compile declared baselines and bind their existing account/copy lease.
 export { bindPluginSyncProject, pluginSyncDatabaseDeclaration, pluginSyncNamespace, pluginSyncTriggers } from "./plugin-sync-database.js";
-export { attentionSyncBindings } from "./attention-sync.js";
+export { declaredActivationSync, declaredSyncBinding } from "./declared-plugin-sync.js";
 
 export type { LocalWebCatalogRunner } from "./web-project-settings.js";
 

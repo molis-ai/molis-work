@@ -573,21 +573,29 @@ Builder 的截图评审把 presentation、design、host、unverified 问题分�
 
 旧 Work 会话及其交接同步已随 SC-4 移除，当前 Host 个人空间同步目录里不再有「工作会话与交接」集合；外部 AI 会话由 `horizontal/sessions` 在本机管理、原文不落库也不进入个人空间同步目录。
 
-固定版本在同一内置目录条目声明 `scope:'project-fixed-versions'` 与 `store:'library'|'process'`。成果和过程项由原 Artifacts Module 的同一个版本引擎处理，但分别勾选，使用各自的表、日志与游标；过程项不进入成果库。Host 完整解码并通过 owner 的纯校验后才可创建缺失项目；同版本正文不同、跨项目身份与迟到撤权拒绝。恢复固定计划、变更集等内容不安装、启用或执行生产者，也不继承批准。此集合不包括插件私有草稿或 Work 会话。
+平台同步目录分别声明成果库和过程项的固定版本集合，Host 通过 `createPersonalFixedVersionBindings` 绑定对应的存储。成果和过程项由原 Artifacts Module 的同一个版本引擎处理，但分别勾选，使用各自的表、日志与游标；过程项不进入成果库。Host 完整解码并通过 owner 的纯校验后才可创建缺失项目；同版本正文不同、跨项目身份与迟到撤权拒绝。恢复固定计划、变更集等内容不安装、启用或执行生产者，也不继承批准。此集合不包括插件私有草稿或 Work 会话。
 
-内置目录的同步接线按集合 ID 配置工厂表，例如 `sync: { documents: { scope: 'projects', open, content } }`，由 `builtinSyncBindings` 派生。Manifest 顺序不决定使用哪个适配器，缺实现的集合不注册，未声明及继承属性不授予接入。每个集合隔离自身日志与游标；新集合仍需主动选择。该内置目录能力不替代独立 Runtime 的实例生命周期发现，后者仍在实施。
+插件在 Manifest 的 `sync.collections` 声明每个集合的键、可携带的表和列、依赖，以及 `adapter.conflict: "keep-both"`。分区库普通父子记录使用 `aggregates`，整组项目事实使用 `sections`。选择 `adapter.projection: "declared"` 时，平台按声明跟踪本机写入、生成增量和应用远端记录。安装外部插件后，当前分区立即可发现其集合，是否同步由本人选择。
 
-项目数据库集合可声明 `install(db, projectId)`，Host 在个人项目库 schema 校验后、业务变更前安装 owner 日志，不等第一次同步。项目 sections 的 `owners` 接受 Module owner ID 或插件自有 `{ create(services), prepareUpload?(db, context) }`：前者由组合根解析 Module，后者直接由插件声明，不再在 Host 点名插件。空、未知、重复 owner 拒绝；`create` 仅获得纯历史校验函数。上传准备只在所选集合与已启用项目执行，`readSavedHistory` 由 Host 绑定声明中的插件身份、项目、本人与原授权，等待前后复核；插件实际提交仍要复核。状态发现、下载和回收检查不读取 SDK 历史。详见 [Sync & Replication](../modules/sync-replication.md)。
+例如，笔记表在本安装的分区库中，用 `id` 作主键，另有只在本机使用的列。以下集合只传 `id` 和 `text`。
 
-项目私有库可用同一条目的 `scope: 'project-library'`、固定 `kind`、owner `open(home,projectId)`。Host 复用共同分区与当前项目授权，owner 在首次业务写入前安装事务日志，绑定不可重写的空间和项目并验证当前库基线。前台模型等待或后台任务活动时暂拒覆盖。不是逐插件 Host 名单，也不自动授予集合同步许可。
+```json
+{
+  "id": "notes", "title": "笔记", "schema_version": 1, "requires": [],
+  "adapter": { "projection": "declared", "conflict": "keep-both" },
+  "aggregates": [{ "kind": "note", "table": "notes", "columns": ["id", "text"], "children": [] }]
+}
+```
 
-Module 项目内容的 `ProjectReplicaDefinition` 明确声明 `assetKind`、可携带字段及范围、语义校验，可提供纯 `project`/`restore` 投影：导出删除本机连接状态，恢复只合并同事务捕获的目标本机状态，不把这些状态传给云端。唯一内置目录用 `scope:'project-sections'`、公开 `owners` 身份、`kind` 和 `namespace` 描述；Host 在现有项目库组合根解析 owner 定义，公共 Storage `createProjectContentReplicaFactory` 负责事务技术，日志安装也从同一目录派生。工作台不新增 Module 实现依赖，Host 不另维护逐插件名单。没有自己根表的 owner 经可信组合根传入明确的项目 ID 安装日志，不能借用别人的根表声明。Sources、Attention、Feed/Signal 使用此路径。
+需要领域校验、附件字节或接收后处理的集合使用 `projection: "owner"`。插件通过 `syncProjection` 或当前激活的 `syncProjections` 提供这些操作。Host 校验表和字段属于当前安装，持有同步日志，复核成员、读写权限和实例。Coding 只在会话插件运行时准备已保存的历史，活动或待核对的执行会阻止替换。收到远端删除时，本机未上传的编辑和删除请求一并保留，供本人选择。
+
+私有 KV 的字典可声明 `private_document.storage_key` 和 `records`，动作与同步适配器通过 SDK 的 `openPrivateSyncDocument` 使用同一份原子文档。[可独立打包的样例](../../examples/personal-sync-plugin/README.md)
 
 `contentRefs` 是 owner 对已选字段中确切证据正文引用的声明，不是扫描任意 JSON 的提示。Feed/Signal 经共同 JSON/R2 投影传递原字节，Host 校验归属、字段、固定历史、摘要和全部内容后复查授权，目标使用自己的 Home 密钥重加密；密钥、密文路径与监听状态不传。未知引用或缺失正文不能假报同步成功。Storage `receiveProjectReplicaRows` 按本版本读收到的副本（决定 105）：在场的单元格检查类型、`_json`、键与归属；缺的表与列在应用时沿用本机值（新行取列默认值，`NOT NULL` 又无默认值则成冲突）；本版本不认识的表、列与部分原样保存并随本机副本回传。它不授予内容读取权。写入按键原地比对：先在同事务捕获本机行交 owner 的 `beforeClear`/`restore`，再删副本里没有的行、更新变了的行、插入新行，本版本不认识的表不动。
 
 集合 `requires` 从同一目录派生成 `SyncRegistration.dependencies` 的插件 UUID、集合与同步格式标识。保存配置前检查所选依赖闭包，不能替用户自动选择；远端共享策略缺失依赖只阻止对应消费者，不清它的原队列，也不阻断无关集合。接入了声明但缺少必要适配器时不能视为可同步。
 
-持续实施中的公共辅助：SDK `createSyncJsonContent` 由目录 `sync.content` 显式绑定，投影 owner 选出的业务 JSON，不是 SQLite 备份；owner 的 `project/restore` 可声明实际图片字节（Pages 正文、Issue 图片列）。`next({excludeKeys})` 跳过坏项但保留源和队列；显式 `receive(event,{retry:true})` 不回退游标、不覆盖该资产更新的 head。共同隔离与流游标使用同步控制库，不变更各 owner 的领域 Schema。当前新增内容以本轮回归记录为准，不因有导出就宣称全部插件覆盖完成。
+持续实施中的公共辅助：平台按集合提供 SDK `createSyncJsonContent`，有自定义附件的插件在领域投影中提供 codec，投影 owner 选出的业务 JSON，不是 SQLite 备份；owner 的 `project/restore` 可声明实际图片字节（Pages 正文、Issue 图片列）。`next({excludeKeys})` 跳过坏项但保留源和队列；显式 `receive(event,{retry:true})` 不回退游标、不覆盖该资产更新的 head。共同隔离与流游标使用同步控制库，不变更各 owner 的领域 Schema。当前新增内容以本轮回归记录为准，不因有导出就宣称全部插件覆盖完成。
 
 冲突读取与保留版本经 `SyncReplicaAdapter` 的 owner 端口：`inspectConflict` / `recoveries` / `inspectRecovery`；处置携带查看时的远端修订，`restoreRecovery` 同事务核对当前 head、待提交/冲突和授权，再经原 owner 恢复并产生新上传。分区只转换恢复标识，不恢复审批、运行租约或执行现场。
 
@@ -597,7 +605,7 @@ Module 项目内容的 `ProjectReplicaDefinition` 明确声明 `assetKind`、可
 
 Goal 项目一致性单元也消费该接口：超过 64 KiB 的完整事实按 1 MiB 字节块表示，D1 保留绑定空间/项目的摘要清单。所有引用、块与全体摘要验证完成，再还原原格式并交给 Goals/Governance/ContextLedger 的既有校验与同一事务。最大完整聚合 100000000 字节，不等于可绕过账号额度；并发冲突仍是整项目，不按块合并。现行 inline 与块表示不接受未知格式，不包含执行授权；其他插件不因此自动获得大对象或本地文件同步。
 
-实际消费者是 Artifact 的导入原文件、较大版本正文及 Goal 项目聚合。其他插件、外部内容引用和独立 Runtime 自动装配尚未接入，不因合同存在宣称支持。D1 的结构化记录及 R2 字节/预留共用 100 MB；暂存到期与 30 天引用清理待后续。设备开关和手动单轮行为不变，线上部署需单独批准。
+Artifact 的导入原文件、较大版本正文和 Goal 项目聚合均使用这条传输路径。已安装的插件也可以通过声明集合和附件投影传输自身有权读取的字节。D1 的结构化记录及 R2 字节/预留共用 100 MB；暂存到期与 30 天引用清理待后续。设备开关和手动单轮行为不变，线上部署需单独批准。
 
 Host 生命周期接纳使用 `SyncRegistration.withMutation(scope, commit)`：普通接收、自动/显式重试、冲突选择和本机历史恢复共用异步预留边界，预留内只能调用一次同步提交。等待后的实际 adapter 仍重检 CAS；预留结束后保存的回调已关闭，不能迟到写入。`prepare` 只能做非破坏性准备，不得提前回收/删除。此端口属于可信 Host 装配，不增加插件权限。
 

@@ -58,4 +58,12 @@ function questions(value:unknown):string[]{
 }
 function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'问卷同步数据不合法');}
 
-export const formSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'forms',title:'问卷与答卷',schema_version: 1,requires:[],aggregates:syncAggregateDeclaration(formAggregates)}]};
+export const formSync: PluginSyncDeclaration = {
+  protocol_version: 1,
+  collections: [{
+    id: "forms", title: "问卷与答卷", schema_version: 1, requires: [],
+    // R8 owner catalog. These keys, projections and conflict rules describe this collection.
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: "form", project: true, record: 2 } },
+    aggregates: syncAggregateDeclaration(formAggregates),
+  }],
+};

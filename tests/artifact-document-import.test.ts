@@ -327,6 +327,7 @@ test("external document snapshots preserve exact old versions and isolate the sa
   const observed: Array<{ source: string; url: string }> = [];
   const ports: ArtifactDocumentImportPorts = {
     projectId: DEMO_PROJECT_ID, actorId: "fixture-owner", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current", artifacts: library.artifacts,
+    externalSources: [document.source],
     readExternal: async input => { observed.push(input); return { ...document, warnings: [...document.warnings] }; },
     readHtml: () => { throw new Error("external imports must not read HTML files"); },
     now: () => "2026-09-22T00:00:00.000Z",
@@ -363,7 +364,6 @@ test("external document snapshots preserve exact old versions and isolate the sa
   assert.ok(other.url.startsWith("/projects/other/artifacts/"));
   assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, other), null);
   assert.equal(library.artifacts.query.getArtifactVersion("other-project", first), null);
-  // Registry-declared dynamic document_source values outside the static 4-element tuple are accepted when supplied via ports.externalSources.
   const dynamic = await importArtifactDocument(
     { source: "custom-wiki", url: "https://wiki.example.com/page-1" },
     {
@@ -401,6 +401,23 @@ test("external document snapshots preserve exact old versions and isolate the sa
       assert.doesNotMatch(html, /href="(?:javascript:|data:|file:)/i);
     }
   }
+});
+
+test("a declared document source named file keeps its snapshot separate from an uploaded file", async t => {
+  const { library } = await fixture(t);
+  const source_id = "shared-id", source = "file", url = "https://example.org/doc";
+  const ports: ArtifactDocumentImportPorts = {
+    projectId: DEMO_PROJECT_ID, actorId: "fixture-owner", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current",
+    artifacts: library.artifacts, externalSources: [source],
+    readHtml: () => { throw Error("no HTML in this fixture"); },
+    readExternal: async () => ({ source, source_id, source_url: url, title: "Catalog document", content: "Remote", format: "text", warnings: [] }),
+  };
+  const local = { source, source_id, filename: "note.txt", content: "Local" };
+  const uploaded = await importArtifactDocument(local, ports);
+  const remote = await importArtifactDocument({ source, url }, ports);
+  assert.notEqual(remote.artifact_id, uploaded.artifact_id);
+  assert.deepEqual(await importArtifactDocument(local, ports), { ...uploaded, reused: true });
+  assert.deepEqual(await importArtifactDocument({ source, url }, ports), { ...remote, reused: true });
 });
 
 test("different local files with the same filename never overwrite the earlier snapshot", async t => {

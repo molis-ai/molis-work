@@ -10,7 +10,7 @@ import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind,
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf, openArtifactOriginal,
-  EXTERNAL_DOCUMENT_SOURCES, type ArtifactFileImport, type ArtifactImportResult, type ArtifactExternalImport, type SubjectArtifactEmbed,
+  type ArtifactFileImport, type ArtifactImportResult, type SubjectArtifactEmbed,
 } from "@molis-ai/molis-work-module-artifacts";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import { artifactProducerSources, artifactContinuers, continuerReadsFile, type ArtifactTypeDeclaration } from "./artifact-type-registry.js";
@@ -21,7 +21,7 @@ import type { LocalWebActionClient } from "./local-web-actions.js";
 import { currentLocale, inLanguagePreview } from "./web-locale.js";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
 import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson } from "./web-http.js";
-import { readArtifactImportBody } from "./artifact-document-import.js";
+import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { executorProviders, unavailableReason } from "./assistant/assistant-executor.js";
@@ -211,15 +211,16 @@ async function importArtifactJson(request: IncomingMessage, response: ServerResp
   const input = await readArtifactImportBody(request);
   // Preserve the established HTTP wire errors; the shared action contract
   // still validates the complete input before any business operation.
-  if (input.source !== "file" && !EXTERNAL_DOCUMENT_SOURCES.includes(input.source as ArtifactExternalImport["source"])) {
+  const localFile = input.source === "file" && !Object.hasOwn(input, "url");
+  if (!localFile && (typeof input.source !== "string" || !Object.hasOwn(await documentImports(context.homeDirectory), input.source))) {
     throw documentErrors.source_invalid("请选择支持的文档来源");
   }
-  if (input.source === "file" && typeof input.content !== "string" && input.original_file === undefined) {
+  if (localFile && typeof input.content !== "string" && input.original_file === undefined) {
     throw documentErrors.content_invalid("请选择要导入的文件");
   }
   const answer = async (on_progress?: (event: ActionProgressEvent) => void) => {
     const transport = on_progress ? { on_progress } : undefined;
-    const saved = input.source === "file"
+    const saved = localFile
       ? await context.actions.invoke<unknown, ArtifactImportResult>(artifactsActions.importFile, input, control, transport)
       : await context.actions.invoke<unknown, ArtifactImportResult>(artifactsActions.importExternal, input, control, transport);
     const result = { ...saved, url: context.routePrefix + artifactVersionPath(saved) };

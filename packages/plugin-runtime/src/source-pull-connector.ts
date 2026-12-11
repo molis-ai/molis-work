@@ -23,6 +23,7 @@ const RAW_EVENT_TEXT = ["raw_event_id", "provider_dedupe_id", "occurred_at", "ob
 
 /** The Host's side of a connector pull: the registry's integrations and the person's binding. No plugin code chooses either. */
 export interface PluginConnectorPort {
+  catalog: PluginConnectorSourceClient["catalog"];
   /** Whether the integration is registered as a source of this service, and its adapter's identity. Refuses what is not. */
   open(service_id: string, integration_id: string): Promise<RawEventAdapter["adapter"]>;
   pull(target: PluginConnectionTarget, request: { readonly integration_id: string; readonly cursor: unknown; readonly intent?: { readonly sync_mode?: string }; readonly settings?: Readonly<Record<string, string>> },
@@ -93,9 +94,16 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       currentFor(scope, both, scope.signal)();
       return structuredClone(await port.adapt(target, checked.integration_id, checked.event));
     },
-    async accounts(service_ids) {
+    async catalog() {
+      const current = enterPluginRead(gate, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, message => errors.source_pull_connector_call_required(message));
+      const entries = await port.catalog();
+      current();
+      return structuredClone(entries);
+    },
+    async accounts(requested) {
       const declared = new Set([...slots.values()].map(slot => slot.service_id));
-      if (!Array.isArray(service_ids) || service_ids.length > MAX_SERVICES || !service_ids.every(id => typeof id === "string" && declared.has(id))) {
+      const service_ids = requested === undefined ? [...declared] : requested;
+      if (!Array.isArray(service_ids) || (requested !== undefined && service_ids.length > MAX_SERVICES) || !service_ids.every(id => typeof id === "string" && declared.has(id))) {
         throw errors.source_pull_connector_request_invalid("只能问 Manifest 声明了连接槽的服务");
       }
       // Which of the declared services has an account, and whether it can be pulled: a pure read, never a credential or token (C-02). Any call

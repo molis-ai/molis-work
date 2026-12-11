@@ -1,17 +1,18 @@
 import type { TextRef } from "./ui-text.js";
 
 export type ConnectorAuthKind = "oauth" | "feishu" | "token" | "none";
-export type ConnectorDirectoryGroupId =
-  | "mail"
-  | "files"
-  | "chat"
-  | "code"
-  | "work"
-  | "design"
-  | "crm"
-  | "social"
-  /** Web search services (§13.7): an account a person can make the default web search source. */
-  | "search";
+/** R8 catalog data. Headings and order for the directory’s presentation kinds and ordinary service groups. */
+export const CONNECTOR_DISPLAY_GROUPS = [
+  { id: "models", title: "workbench.settings-connectors.models", directory: [] },
+  { id: "code", title: "workbench.settings-connectors.code-projects", directory: ["code", "work"] },
+  { id: "mail", title: "workbench.settings-connectors.mail-calendar", directory: ["mail"] },
+  { id: "docs", title: "workbench.settings-connectors.documents-notes", directory: ["files"] },
+  { id: "chat", title: "workbench.settings-connectors.messages", directory: ["chat", "social"] },
+  { id: "design", title: "workbench.settings-connectors.design", directory: ["design"] },
+  { id: "crm", title: "workbench.settings-connectors.customers-sales", directory: ["crm"] },
+  { id: "search", title: "workbench.settings-connectors.web-search", directory: ["search"] },
+] as const;
+export type ConnectorDirectoryGroupId = (typeof CONNECTOR_DISPLAY_GROUPS)[number]["directory"][number];
 
 export type ConnectorCapabilityFulfillment = "live" | "unfulfilled";
 
@@ -242,6 +243,8 @@ export type IntegrationSourceReadMethod = "GET" | "HEAD" | "POST";
 /** R8 catalog data. A service files incoming work under the same categories as a work event. */
 export const CONNECTION_SERVICE_CATEGORIES = ["organization", "personal"] as const;
 export type ConnectionServiceCategory = (typeof CONNECTION_SERVICE_CATEGORIES)[number];
+/** R8 catalog data. This is the documented category of a service without an explicit declaration. */
+export const DEFAULT_CONNECTION_SERVICE_CATEGORY = "personal" satisfies ConnectionServiceCategory;
 
 /** A service the plugin works with and the card shown for it where a person connects accounts. The declaring plugin owns the card. */
 export interface PluginConnectionServiceDeclaration {

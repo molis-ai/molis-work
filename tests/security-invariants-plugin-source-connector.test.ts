@@ -49,6 +49,7 @@ function stub(calls: Calls, extra: Partial<PluginConnectorPort> = {}): PluginCon
     async open() { calls.open += 1; return { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0" }; },
     async pull() { calls.pull += 1; return RECEIPT; },
     async adapt() { calls.adapt += 1; return DRAFT; },
+    async catalog() { return []; },
     async accounts(ids) { calls.accounts += 1; return Object.fromEntries(ids.map(id => [id, { bound: false, pullable: true, title: id === "github" ? "GitHub" : id }])); },
     ...extra,
   };
@@ -483,7 +484,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
   const both = await start("connsrcboth", [CONNECTIONS, CONNECTOR]), onlyConnections = await start("connsrcnone", [CONNECTIONS]), second = await start("connsrcsecond", [CONNECTIONS, CONNECTOR]);
   assert.equal(onlyConnections.services().sourcePull, undefined);
   assert.deepEqual(Object.keys(both.services().sourcePull!), ["connector"]);
-  assert.deepEqual(Object.keys(both.services().sourcePull!.connector!).sort(), ["accounts", "adapt", "open", "pull"]);
+  assert.deepEqual(Object.keys(both.services().sourcePull!.connector!).sort(), ["accounts", "adapt", "catalog", "open", "pull"]);
   const request = { slot_id: "github", integration_id: "github", record_key: "src-1", cursor: null };
   const pull = (who: typeof both) => who.in(services => services.sourcePull!.connector!.pull(request)) as Promise<ConnectorPullReceipt>;
   // Nothing is bound: the source needs the person.

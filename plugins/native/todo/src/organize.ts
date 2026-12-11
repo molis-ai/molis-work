@@ -3,8 +3,8 @@ import { cursorKey, finishPage, pageSize } from "./pagination.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
-import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoRawReply, TodoSource } from "./contract.js";
-import { TODO_SUBJECT_KIND } from "./contract.js";
+import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoRawReply, TodoSourceInput } from "./contract.js";
+import { TODO_SUBJECT_KIND, todoSourceRef } from "./contract.js";
 import { isTodoDate, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
 import { normalizeForMatch, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
@@ -337,8 +337,8 @@ export class TodoOrganizer {
     });
   }
 
-  private sourceFor(material: StoredMaterial, excerpt: string, candidate: TodoCandidate, origin: TodoBatch["origin"]): Omit<TodoSource, "source_id" | "added_at"> {
-    return { kind: origin === "onboarding" ? "onboarding" : "material", title: material.title, excerpt, reason: cutCharacters(candidate.why, 500),
+  private sourceFor(material: StoredMaterial, excerpt: string, candidate: TodoCandidate, origin: TodoBatch["origin"]): TodoSourceInput {
+    return { ...todoSourceRef(origin === "onboarding" ? "todo.source.onboarding" : "todo.source.material"), title: material.title, excerpt, reason: cutCharacters(candidate.why, 500),
       subject: material.subject, open: material.open };
   }
 }
@@ -379,7 +379,7 @@ function settled(existing: NonNullable<TodoCandidate["existing"]>, action: TodoC
   return { ...existing, relation, changes, protected: held };
 }
 
-function sourceKeyOf(source: Pick<TodoSource, "subject" | "excerpt">): string {
+function sourceKeyOf(source: Pick<TodoSourceInput, "subject" | "excerpt">): string {
   return source.subject ? `s:${source.subject.kind}:${source.subject.id}` : `t:${hash(normalizeForMatch(source.excerpt))}`;
 }
 

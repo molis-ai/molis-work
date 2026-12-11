@@ -1,3 +1,4 @@
+import { catalogLabel } from "../integration-declarations.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { SearchError, type SearchProviderExecutionRequest } from "@adeptify/search-evidence-layer";
@@ -720,6 +721,13 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
     return registry;
   };
   return {
+    async catalog() {
+      const registry = await options.registry();
+      return registry.listIntegrations("source").flatMap(({ declaration: { integration_id, service_id } }) => {
+        const service = registry.connectionService(service_id);
+        return service ? [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category }] : [];
+      });
+    },
     async open(service_id, integration_id) {
       const registry = await integrationOf(integration_id, service_id);
       return (await registry.bind(integration_id, "source", noAccount("-"))).signal_adapter.adapter;

@@ -7,7 +7,7 @@ import type { FeedApplication } from "./application.js";
 import type { FeedConnectorSync } from "./connector-sync.js";
 import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
 import { sourceRegistrationInput } from "./route-input.js";
-import { FEED_ACCOUNT_SERVICES, type AddFeedAccountSourceInput, type ConfigureFeedSourceScheduleInput, type FeedSourceSyncResult, type UpdateFeedSourceInput } from "./source-ports.js";
+import { type AddFeedAccountSourceInput, type ConfigureFeedSourceScheduleInput, type FeedSourceSyncResult, type UpdateFeedSourceInput } from "./source-ports.js";
 import { removeFeedSource } from "./source-removal.js";
 import type { FeedSourceService } from "./source-service.js";
 import type { ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
@@ -38,8 +38,8 @@ export const feedSourceActions = {
     { type: "object", properties: { kind: { enum: ["research_library", "rss", "web_query", "youtube_channel", "custom_rss"] }, name: text, repository: text, research_source: text,
       definition_id: text, query: text, channel_id: text, feed_url: text }, required: ["kind"] },
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
-  add_account: define<AddFeedAccountSourceInput, FeedSourceRegistered>("add_account", "添加账号来源", "为一个服务添加账号来源（service 是服务 id，如 github、gmail、notion、linear；只收 Feed 能按账号读的服务）；同一服务同名时返回原来源。账号由本人在来源设置里选，选好之前不能拉取", "local_write",
-    closed({ service: { enum: [...FEED_ACCOUNT_SERVICES] }, name: { type: "string", minLength: 1 } }, ["service", "name"]),
+  add_account: define<AddFeedAccountSourceInput, FeedSourceRegistered>("add_account", "添加账号来源", "为一个服务添加账号来源（service 是集成目录中可按账号拉取的服务 id）；同一服务同名时返回原来源。账号由本人在来源设置里选，选好之前不能拉取", "local_write",
+    closed({ service: { type: "string", minLength: 1 }, name: { type: "string", minLength: 1 } }, ["service", "name"]),
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   // The account is not a field of the source: it is the person's binding on the platform.
   update: define<{ source_id: string; name?: string; description?: string; scope?: string; feed_url?: string }, { source: FeedSourceRecord }>("update", "修改来源", "修改来源名称、说明、范围或订阅地址", "local_write",
@@ -67,7 +67,7 @@ export interface FeedSourceActionPorts {
   feed(): FeedApplication;
   sources(caller: ActionExecutionContext): FeedSourceService;
   connectorSync(caller: ActionExecutionContext): Pick<FeedConnectorSync, "sync">;
-  accountSources?: Pick<import("@molis-ai/molis-work-contracts/platform/plugin-source-pull").PluginConnectorSourceClient, "accounts">;
+  accountSources?: Pick<import("@molis-ai/molis-work-contracts/platform/plugin-source-pull").PluginConnectorSourceClient, "catalog">;
   /** Wraps the commit of a deletion with what releasing its history found; the Runtime Feed hands it to the history port. */
   retire?: Parameters<typeof removeFeedSource>[3];
   /** The command the platform's clock wakes (Runtime Feed only): it does what a tick does, as the plugin. */
@@ -120,8 +120,8 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       return ports.sources(caller).register(registration);
     }),
     bindWaiting(a.add_account, async (input, caller) => {
-      const available = await ports.accountSources?.accounts([input.service]);
-      if (!available?.[input.service]?.pullable) throw feedErrors.source_invalid_configuration("该服务暂时没有可用的账号来源");
+      const available = await ports.accountSources?.catalog();
+      if (!available?.some(entry => entry.integration_id === input.service && entry.service_id === input.service)) throw feedErrors.source_invalid_configuration("该服务暂时没有可用的账号来源");
       return ports.sources(caller).addAccount(input);
     }),
     bind(a.update, (input, caller) => {

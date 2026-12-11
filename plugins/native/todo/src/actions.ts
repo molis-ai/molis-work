@@ -1,3 +1,4 @@
+import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { TodoModelCall } from "./model-replies.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -5,7 +6,7 @@ import { pageFields, pageOutput } from "./pagination.js";
 import { deleteTopics, notifyingWrites } from "./refresh.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoStatus, type TodoView } from "./contract.js";
+import { TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoItem, type TodoStatus, type TodoView } from "./contract.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, localDate } from "./dates.js";
@@ -38,8 +39,8 @@ const view = choices([["today", "今天"], ["waiting", "等待中"], ["unschedul
 const subject = object({ kind: { ...id, maxLength: 80 }, id });
 const open = object({ surface: { ...text, pattern: "^[a-z0-9_-]{1,40}$" }, id });
 const waiting = object({ who: text, what: text, follow_up_on: nullable(date) });
-const sourceKind = choices([["manual", "手动"], ["material", "材料"], ["assistant", "助理"], ["onboarding", "开始使用时"], ["inbox", "Inbox"], ["lingguang", "灵光"]], "来源种类");
-const source = object({ source_id: id, kind: sourceKind, title: text, excerpt: text, reason: text, subject: nullable(subject), open: nullable(open), added_at: text });
+const provenance = { plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA };
+const source = object({ source_id: id, ...provenance, manually_entered: { type: "boolean" }, title: text, excerpt: text, reason: text, subject: nullable(subject), open: nullable(open), added_at: text });
 const linkKind = choices([["goal", "Goal"], ["material", "材料"], ["todo", "另一件待办"], ["outcome", "产出"], ["work", "助理工作"]], "关联的种类");
 const relation = choices([["blocked_by", "要等它先完成"], ["blocks", "它在等这件"], ["split_from", "拆分自"], ["merged", "合并自"], ["related", "相关"]], "关系");
 const outcome = choices([["draft", "草稿"], ["done", "已完成的动作"]], "产出状态");
@@ -70,8 +71,8 @@ const fieldInput = {
   important: { type: "boolean", title: "重要（只能由本人设置）" },
   waiting: { ...nullable(waiting), title: "在等谁、等什么、何时跟进" },
 };
-const sourceInput = object({ kind: sourceKind, title: text, excerpt: text, reason: text,
-  subject: nullable(subject), open: nullable(open) }, ["kind", "title"]);
+const sourceInput = object({ ...provenance, title: text, excerpt: text, reason: text,
+  subject: nullable(subject), open: nullable(open) }, ["plugin_id", "label_ref", "title"]);
 const linkInput = object({ kind: linkKind, subject, title: text, relation: nullable(relation), outcome: nullable(outcome), open: nullable(open) }, ["kind", "subject", "title"]);
 const batchChange = {
   oneOf: [
@@ -184,7 +185,7 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   // The todo is made where the call is (the partition the fragment's page is in): the library is that partition's.
   return [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create" }, input: {
     title, ...(text !== title ? { notes: text } : {}), request_id: cutHead(input.request_id, 160),
-    sources: [{ kind: "material", title: object.title || "选中的内容", excerpt: text, reason: "从选中的内容记成待办",
+    sources: [{ ...todoSourceRef("todo.source.material"), title: object.title || "选中的内容", excerpt: text, reason: "从选中的内容记成待办",
       subject: { kind: object.kind, id: object.id }, open: null }] },
     // Only the offer's one-line summary is shortened; the input above carries the whole text, editable before saving.
     summary: `记一条待办：「${previewSnippet(title, 80)}」（记下它出自${object.title ? `「${object.title}」` : "选中的内容"}）`, editable: ["title", "notes", "due_date"] }];

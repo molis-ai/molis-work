@@ -232,7 +232,6 @@
     "todo.skill.todo-organize.when-not-to-use": "Don’t use to advance an existing task (use Advance a todo), or simply to add, list, or update a todo.",
     "todo.skill.todo-organize.when-to-use": "There is material to turn into tasks, recent incoming material to check for omissions, or an email whose effect on plans needs review.",
     "todo.source.assistant": "Assistant",
-    "todo.source.lingguang": "Lingguang",
     "todo.source.manual": "Manual",
     "todo.source.material": "Material",
     "todo.source.onboarding": "Getting started",

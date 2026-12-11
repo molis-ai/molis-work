@@ -1,3 +1,4 @@
+import type { ConnectorSourceCatalogEntry } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 /** Whether the Home has a connected account for a service the Feed page sends people to Connectors for. Never a token. */
 export interface ConnectorAuthStatus {
   github: { bound: boolean };
@@ -6,4 +7,4 @@ export interface ConnectorAuthStatus {
   others?: readonly ConnectorAccountService[];
 }
 
-export interface ConnectorAccountService { readonly service_id: string; readonly title: string; readonly bound: boolean }
+export interface ConnectorAccountService extends Pick<ConnectorSourceCatalogEntry, "service_id" | "plugin_id" | "label_ref"> { readonly bound?: boolean }

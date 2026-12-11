@@ -39,14 +39,9 @@ export function recommendedMethod(card: ConnectorSettingsCardView): ConnectorMet
   if (direct) return direct;
   if (methods.length === 1 && methods[0]?.kind === "token" && methods[0].support === "paste") return methods[0];
   if (preferred === "mcp") return methods.find(m => m.mcp);
-  if (preferred === "token" || PLATFORM_CONNECTION_SERVICE_SET.has(card.connector_id)) return methods.find(m => m.kind === "token" && m.support === "paste");
+  if (preferred === "token") return methods.find(m => m.kind === "token" && m.support === "paste");
   return undefined;
 }
-
-/** The platform's own keys: no account is behind them and nothing but a key connects them (SLIM-11 merged image-api & typesafe into ModelProviderRecord / model-api). */
-export const PLATFORM_CONNECTION_SERVICE_IDS = ["model-api", "mcp-bearer"] as const;
-export type PlatformConnectionServiceId = (typeof PLATFORM_CONNECTION_SERVICE_IDS)[number];
-const PLATFORM_CONNECTION_SERVICE_SET: ReadonlySet<string> = new Set(PLATFORM_CONNECTION_SERVICE_IDS);
 
 type Translate = (text: string, values?: Record<string, string | number>) => string;
 
@@ -63,15 +58,8 @@ export function requestGuideVariant(method: ConnectorMethodOption): "main" | "fu
   return method.oauth && !loginReady(method) ? "full" : "main";
 }
 
-/** What each of the platform's own keys is for. */
-const PLATFORM_PURPOSE: Readonly<Record<PlatformConnectionServiceId, string>> = {
-  "model-api": "workbench.settings-connector-guide.choose-text-models-molis-can-use",
-  "mcp-bearer": "workbench.settings-connector-guide.save-key-remote-tool-service-choose-coding",
-};
-
 /** What a connector is for: the sentence its declaration gives for it, else its summary (its words are its own; specs/font-and-skin-system FSS-36). */
 export function connectorPurpose(card: ConnectorSettingsCardView, _readText: Translate): string {
-  if (Object.hasOwn(PLATFORM_PURPOSE, card.connector_id)) return uiText.text(PLATFORM_PURPOSE[card.connector_id as PlatformConnectionServiceId]);
   return card.card?.purpose ?? card.summary;
 }
 
@@ -94,12 +82,12 @@ export function credentialInputs(card: ConnectorSettingsCardView, p: ConnectorPr
 function tokenGuide(card: ConnectorSettingsCardView, option: ConnectorMethodOption, p: ConnectorPrimitives): string {
   const { escapeHtml: e } = p;
   const { fields, separator } = credentialInputs(card, p);
-  return `<form class="settings-connector-auth" data-connector-auth="${e(card.connector_id)}"${separator ? ` data-credential-separator="${e(separator)}"` : ""}>
+  return `<form class="settings-connector-auth" data-connector-auth="${e(card.connector_id)}"${card.declared_by === null ? " data-platform-key" : ""}${separator ? ` data-credential-separator="${e(separator)}"` : ""}>
     <ol class="settings-connector-steps"><li><strong>${uiText("workbench.settings-connector-guide.get-credentials-official-console")}</strong><p>${uiText("workbench.settings-connector-guide.open-official-page-below-sign-create-key-need")}</p>${officialLinks(option.links, p)}</li>
     <li><strong>${uiText("workbench.settings-connector-guide.come-back-here-enter-credentials")}</strong>${fields}</li></ol>
     ${card.auth_help || option.note ? `<details class="settings-connector-help"><summary>${uiText("workbench.settings-connector-guide.permission-requirements-help-filling")}</summary><p>${e((card.auth_help || option.note))}</p></details>` : ""}
     <p>${uiText("workbench.settings-connector-guide.credentials-stored-only-computer-not-shown-again-after")}</p>
-    <button class="mw-btn mw-btn--primary" type="submit">${uiText(PLATFORM_CONNECTION_SERVICE_SET.has(card.connector_id) ? "workbench.settings-connector-guide.save-continue" : "workbench.settings-connector-guide.save-check-connection")}</button>
+    <button class="mw-btn mw-btn--primary" type="submit">${uiText(card.declared_by === null ? "workbench.settings-connector-guide.save-continue" : "workbench.settings-connector-guide.save-check-connection")}</button>
     <div data-protocol-result hidden></div></form>`;
 }
 
@@ -133,7 +121,7 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
       ${field("redirect_uri", uiText.text("workbench.settings-connector-guide.https-callback-url-optional"))}<p>${uiText("workbench.settings-connector-guide.use-only-when-service-doesn-t-accept-local")}</p>
       ${start(uiText.text("workbench.settings-connector-guide.sign-app"))}${manualReturn}`;
   } else if (option.mcp) {
-    const custom = card.connector_id === "mcp-bearer";
+    const custom = card.declared_by === null && card.ui_kind === "mcp";
     const manual = custom || !option.login_ready && (option.mcp.client_registration === "manual" || card.card?.own_app);
     const select = (key: string, label: string, values: Array<[string, string]>, selected?: string) => `<label class="settings-connector-field"><span>${e(uiText.text(label))}</span><select class="mw-input" data-protocol-field="${key}">${values.map(([value, text]) => `<option value="${value}"${value === selected ? " selected" : ""}>${e(text)}</option>`).join("")}</select></label>`;
     const fixed = ["authentication", "transport"].map(key => { const value = setup?.[key as "authentication" | "transport"]; return value ? `<input type="hidden" data-protocol-field="${key}" value="${e(value)}">` : ""; }).join("");

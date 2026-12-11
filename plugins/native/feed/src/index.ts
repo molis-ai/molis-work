@@ -33,7 +33,6 @@ export type { FeedArtifactProducer, FeedOutRuleWrite } from "./out-rules.js";
 
 export { FeedSourceService } from "./source-service.js";
 export { syncResearchLibrary, type ResearchLibraryEntry, type ResearchLibrarySyncPorts } from "./research-library-sync.js";
-export { FEED_ACCOUNT_SERVICES } from "./source-ports.js";
 export type * from "./source-ports.js";
 export { createFeedSourceSyncGuard, type FeedSourceSyncAuthority, type FeedSourceSyncGuard } from "./source-sync-guard.js";
 

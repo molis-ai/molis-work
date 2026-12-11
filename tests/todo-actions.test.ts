@@ -151,7 +151,7 @@ test("each partition keeps its own todos: a list holds only its own, another par
 test("fields land on the todo as it is now; the person's edits are recorded and the Assistant cannot set importance", async t => {
   const f = fixture(t);
   const created = await f.agent.invoke(actions.create, { title: "发送新版方案", due_date: "2026-10-02" });
-  assert.equal(created.item.sources[0]!.kind, "assistant");
+  assert.deepEqual(created.item.sources[0]!.label_ref, { owner: todoManifest.plugin_uuid, key: "todo.source.assistant" });
   assert.deepEqual(created.item.edited_fields, []);
   // An Agent's save names no version it must match (D-29): Todo merges what changed since instead of refusing (roadmap item 75).
   const byAgent = await f.agent.invoke(actions.update, { id: created.item.id, notes: "预算等小李确认" });
@@ -678,7 +678,7 @@ test("RAC-1655: a todo keeps full titles and waiting content past the former 200
 test("RAC-1656: a todo's sources keep names, excerpts and reasons whole, however long (decision 91)", async t => {
   const f = fixture(t);
   const wide = (count: number) => "🟢".repeat(count);
-  const { item } = await f.me.invoke(actions.create, { title: "有来源", sources: [{ kind: "material", title: wide(300), excerpt: `摘录\n${wide(5000)}`, reason: wide(800) }] as never });
+  const { item } = await f.me.invoke(actions.create, { title: "有来源", sources: [{ plugin_id: todoManifest.plugin_uuid, label_ref: { literal: "Material" }, title: wide(300), excerpt: `摘录\n${wide(5000)}`, reason: wide(800) }] as never });
   assert.deepEqual(item.sources.map(source => [source.title, source.excerpt, source.reason]), [[wide(300), `摘录\n${wide(5000)}`, wide(800)]], "create keeps the source as given");
 });
 

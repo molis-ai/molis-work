@@ -1,3 +1,4 @@
+import { catalogLabel } from "./integration-declarations.js";
 import type { IncomingMessage } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { readOriginalText } from "./artifact-original-text.js";
@@ -46,7 +47,7 @@ export async function documentImportOffers(home = resolveConfiguredHome()): Prom
   const registry = await homeIntegrationRegistry(home), services = registry.connectionServices();
   return registry.listIntegrations("document_import").flatMap(({ declaration }) => {
     const service = services.find(item => item.declaration.service_id === declaration.service_id);
-    return service ? [{ source: declaration.document_source!, service_id: declaration.service_id, title: service.word(declaration.title ?? service.declaration.title) }] : [];
+    return service ? [{ source: declaration.document_source!, service_id: declaration.service_id, ...catalogLabel(service, declaration.title) }] : [];
   });
 }
 

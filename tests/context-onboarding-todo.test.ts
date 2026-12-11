@@ -99,7 +99,7 @@ test("onboarding gives an overview and todo drafts; the kept drafts become the n
     const items = store.list({ actor: "user", actorId: "test" });
     const send = items.find(item => item.title === "发送新版方案")!, wait = items.find(item => item.title === "等待小李确认预算")!;
     assert.equal(wait.status, "waiting");
-    assert.equal(send.sources[0]!.kind, "onboarding");
+    assert.deepEqual(send.sources[0]!.label_ref, { owner: send.sources[0]!.plugin_id, key: "todo.source.onboarding" });
     assert.deepEqual(send.links.map(link => link.subject.id), [wait.id]);
   } finally { store.close(); }
   await adoptContextJourney(dir, id, { title: "重复请求" }, ports);

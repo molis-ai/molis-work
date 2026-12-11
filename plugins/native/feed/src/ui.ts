@@ -133,7 +133,7 @@ export interface FeedUiModel {
     readonly github: FeedUiConnectorStatus;
     readonly gmail: FeedUiConnectorStatus;
     /** Every other service an account source can be added for and the Home can pull (BL-917). */
-    readonly others?: readonly { readonly service_id: string; readonly title: string; readonly bound: boolean }[];
+    readonly others?: readonly { readonly service_id: string; readonly title: string; readonly bound?: boolean }[];
   };
   readonly primitives: FeedUiPrimitives;
   readonly active?: boolean;
@@ -488,7 +488,7 @@ function renderFeedSetupPanel(model: FeedUiModel): string {
   const connectorLabel = (status: FeedUiConnectorStatus, kind: "github" | "gmail") => status.bound
     ? uiText.text(kind === "gmail" ? "feed.ui.credentials-saved" : "feed.ui.connected") : uiText.text("feed.ui.disconnected");
   const others = model.connector_auth.others ?? [];
-  const otherOptions = others.map(row => `<option value="${p.escape(row.service_id)}" data-feed-account-title="${p.escape(row.title)}">${p.escape(row.title)} · ${uiText(row.bound ? "feed.ui.connected" : "feed.ui.disconnected")}</option>`).join("");
+  const otherOptions = others.map(row => `<option value="${p.escape(row.service_id)}" data-feed-account-title="${p.escape(row.title)}">${p.escape(row.title)}${row.bound === undefined ? "" : " · " + uiText(row.bound ? "feed.ui.connected" : "feed.ui.disconnected")}</option>`).join("");
   const otherCard = others.length ? `<article class="feed-connector-card" data-feed-setup-kind="account" hidden><div><strong>${uiText("feed.add-source.other-account")}</strong></div><p>${uiText("feed.ui.other-account-explain")}</p><form class="feed-account-source" data-feed-add-account=""><label><span>${uiText("feed.ui.account-service")}</span><select data-feed-account-service required>${otherOptions}</select></label><label><span>${uiText("feed.ui.source-name")}</span><input data-feed-account-name required value="${p.escape(others[0]!.title)}"></label><button class="mw-btn mw-btn--primary" type="submit">${uiText("feed.ui.create-source")}</button></form><a class="mw-btn mw-btn--link" href="${p.escape(connectorSettingsHref(model, others[0]!.service_id))}" data-feed-account-settings>${uiText("feed.ui.open-connectors")}</a></article>` : "";
   const choices = [
     ["research_library", "book", "feed.add-source.research-library", "feed.add-source.published-research"],

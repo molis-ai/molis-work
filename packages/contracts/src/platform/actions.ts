@@ -46,6 +46,7 @@ export * from "./file-sources.js";
 export * from "./artifact-pins.js";
 export * from "./local-person.js";
 export * from "./placement.js";
+export { PERSONAL_SPACE_PROJECT_ID } from "./partition-scope.js";
 export * from "./work-items.js";
 export * from "./schema-fit.js";
 export * from "./work-executors.js";

@@ -3143,6 +3143,7 @@
     "workbench.global-search.item-was-deleted-archived-has-been-removed-results": "この項目は削除またはアーカイブされたため、結果から取り除きました",
     "workbench.global-search.no-content-matches": "本文に一致する項目はありません",
     "workbench.global-search.no-matching-items": "一致する項目はありません",
+    "workbench.global-search.source-and-place": "{source} · {place}",
     "workbench.global-search.personal-space": "個人スペース",
     "workbench.global-search.plugin": "プラグイン",
     "workbench.global-search.plugin-market": "プラグインマーケット",

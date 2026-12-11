@@ -79,7 +79,7 @@ export interface StoredSourceRow {
   checked_at: string;
 }
 
-function parseSessionRow(raw: Record<string, unknown>): StoredExternalSessionRow {
+export function parseSessionRow(raw: Record<string, unknown>): StoredExternalSessionRow {
   let seenVia: ExternalToolId[] = [];
   try {
     const parsed = JSON.parse(String(raw.seen_via ?? "[]")) as unknown;
@@ -156,6 +156,8 @@ export class SessionsStore {
       }
     })();
     this.db = openHomeBlockDatabase(homeDirectory, EXTERNAL_SESSIONS_HOME_TABLES);
+    // SQLite lower() only folds ASCII; session search uses JavaScript Unicode lowercase.
+    this.db.function("session_lower", { deterministic: true }, value => typeof value === "string" ? value.toLowerCase() : null);
     this.decisions = new SessionsDecisionStore(this.db, permissions);
   }
 
@@ -437,12 +439,13 @@ export class SessionsStore {
     return rows.map(parseSessionRow);
   }
 
-  duplicateLocalNativeKeys(): Set<string> {
+  duplicateLocalNativeKeys(nativeIds?: readonly string[]): Set<string> {
     const rows = this.db.prepare(`
       SELECT entry_id, native_id FROM external_sessions
       WHERE gone_at IS NULL AND location_key LIKE 'local:%'
+        ${nativeIds ? "AND native_id IN (SELECT value FROM json_each(?))" : ""}
       GROUP BY entry_id, native_id HAVING COUNT(DISTINCT location_key) > 1
-    `).all() as Array<{ entry_id: string; native_id: string }>;
+    `).all(...(nativeIds ? [JSON.stringify(nativeIds)] : [])) as Array<{ entry_id: string; native_id: string }>;
     return new Set(rows.map(r => `${r.entry_id}\0${r.native_id}`));
   }
 

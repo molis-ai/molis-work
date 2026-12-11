@@ -3473,6 +3473,7 @@
     "workbench.global-search.item-was-deleted-archived-has-been-removed-results": "This item was deleted or archived and has been removed from the results",
     "workbench.global-search.no-content-matches": "No content matches",
     "workbench.global-search.no-matching-items": "No matching items",
+    "workbench.global-search.source-and-place": "{source} · {place}",
     "workbench.global-search.personal-space": "Personal space",
     "workbench.global-search.plugin": "Plugin",
     "workbench.global-search.plugin-market": "Plugin market",

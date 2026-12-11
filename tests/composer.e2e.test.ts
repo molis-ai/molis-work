@@ -458,7 +458,7 @@ const SEARCH_STUB = `(() => {
     return new Response(JSON.stringify({ status: "ready", hits: globalThis.searchHits, next_cursor: null, sources: [] }), { status: 200, headers: { "content-type": "application/json" } });
   };
 })()`;
-const searchHit = (id: string, title: string, plugin: string) => ({ hit_id: id, subject: { kind: NOTE_KIND, id }, project_id: null, plugin_id: "db41f773-76ba-4174-b2fd-d4cb20ae785b", plugin_title: plugin,
+const searchHit = (id: string, title: string, plugin: string) => ({ hit_id: id, subject: { kind: NOTE_KIND, id }, project_id: null, partition_label: null, plugin_id: "db41f773-76ba-4174-b2fd-d4cb20ae785b", plugin_title: plugin,
   source: { capability_id: "composernotes.search", provider_id: "composernotes" }, title, snippet: title, highlights: [], revision: "r7", updated_at: null, open: null,
   locator: { field: "title", offset: 0, length: title.length, text: title } });
 

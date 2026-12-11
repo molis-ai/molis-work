@@ -1,3 +1,4 @@
+import { refreshReportedProjects } from "./session-list-store.js";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS, type ExternalToolEntry, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
@@ -217,7 +218,7 @@ export function resolveDerivedSnapshot(
     if (!missingCache) {
       if (storedBindingDigest !== bindingDigest) {
         store.inTransaction(() => {
-          recomputeReportedProjects(snapshot, projectMap, initialDirs, store);
+          refreshReportedProjects(store.db, snapshot);
           store.setMeta("binding_snapshot_digest", bindingDigest);
         });
       }
@@ -238,44 +239,18 @@ export function resolveDerivedSnapshot(
       });
     }
     store.setMeta("directory_snapshot_digest", dirDigest);
-    recomputeReportedProjects(snapshot, prepared.projectMap, store.allDirectories(), store);
+    refreshReportedProjects(store.db, snapshot);
     store.setMeta("binding_snapshot_digest", bindingDigest);
   });
 
   return { dirDigest, projectMap: prepared.projectMap, workspaces: prepared.workspaces, dirMap: store.allDirectories() };
 }
 
-function recomputeReportedProjects(
-  snapshot: SessionProjectSnapshot,
-  projectMap: ReadonlyMap<string, { project_id: string; display_name: string }>,
-  freshDirs: ReadonlyMap<string, StoredDirectoryRow>,
-  store: SessionsStore,
-): void {
-  const decisions = store.decisions.allAttributionDecisions();
-  const duplicateLocal = store.duplicateLocalNativeKeys();
-  for (const session of store.activeSessionsOrdered({ subagents: true })) {
-    const dirRow = session.directory_key ? freshDirs.get(session.directory_key) : undefined;
-    const derived = dirRow && dirRow.kind === "session"
-      ? {
-          derived_state: dirRow.derived_state, derived_project_id: dirRow.derived_project_id,
-          evidence_kind: dirRow.evidence_kind, evidence_path: dirRow.evidence_path, candidates: dirRow.candidates,
-        }
-      : { derived_state: "no_relation" as const, derived_project_id: null, evidence_kind: null, evidence_path: null, candidates: [] };
-    const binding = matchRuntimeBindingForSession(session, snapshot.bindings, projectMap, duplicateLocal);
-    const resolved = resolveSessionAttribution({
-      decision: decisions.get(session.session_key) ?? null, derived, binding, suggestion: null, projectMap,
-    });
-    if (resolved.reported_project_id !== session.reported_project_id) {
-      store.updateReportedProjectId(session.session_key, resolved.reported_project_id);
-    }
-  }
-}
-
 export function materializeFullRow(
   session: StoredExternalSessionRow,
   dirMap: ReadonlyMap<string, StoredDirectoryRow>,
-  decisionMap: ReadonlyMap<string, StoredAttributionDecision>,
-  suggestionMap: ReadonlyMap<string, StoredSuggestionRow>,
+  decisionMap: Pick<ReadonlyMap<string, StoredAttributionDecision>, "get">,
+  suggestionMap: Pick<ReadonlyMap<string, StoredSuggestionRow>, "get">,
   bindings: SessionProjectSnapshot["bindings"],
   projectMap: ReadonlyMap<string, { project_id: string; display_name: string }>,
   duplicateLocal: ReadonlySet<string>,

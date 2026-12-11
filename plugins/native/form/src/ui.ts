@@ -69,9 +69,11 @@ export function renderFormWorkbench(_model: FormUiModel): string {
     <div class="plugin-stage-workspace" data-form-stage-workspace hidden>
       <div class="plugin-stage-detail-bar">
         <button class="plugin-stage-back" type="button" data-form-back aria-label="${uiText("form.editor.back")}" title="${uiText("form.editor.back")}">${icon("chevron-right")}</button>
-        <h1 data-form-editor-title>${uiText("form.page.title")}</h1>
-        <span data-form-editor-status></span>
-        <span data-placement-slot data-placement-saved="off"></span>
+        <div class="plugin-stage-about">
+          <h1 data-form-editor-title>${uiText("form.page.title")}</h1>
+          <span data-form-editor-status></span>
+          <span data-placement-slot data-placement-saved="off"></span>
+        </div>
         <div class="form-tabs mw-stage-tabs" role="tablist">
           <button class="mw-btn mw-btn--ghost is-current" type="button" role="tab" aria-selected="true" data-form-tab="editor">${uiText("form.tab.edit")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" role="tab" aria-selected="false" data-form-tab="preview" title="${uiText("form.try.hint")}">${uiText("form.try.label")}</button>

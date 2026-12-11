@@ -52,7 +52,6 @@ export {
   sqliteVersionRefusal,
   storageErrors,
   applySqliteBaseline,
-  clearInExistingHomeSqlite,
   describeSqliteBaseline,
   describeSqliteSchema,
   listSqliteObjects,
@@ -77,7 +76,7 @@ export {
 } from "./adapters/local-security-paths.js";
 
 export { type SecretStore, type SecretStoreAccess, type SecretStoreBackendKind, type SecretStoreBackendInfo, KeychainUnavailableError, createFileSecretStore,
-  assertSecretStoreWritable, createLazyFileSecretStore, resetSecretStoreCache, peekSealedEntry, deleteSecretEntriesWithPrefix, readSecretsFileMeta } from "./adapters/file-secret-store.js";
+  assertSecretStoreWritable, createLazyFileSecretStore, resetSecretStoreCache, peekSealedEntry, readSecretsFileMeta } from "./adapters/file-secret-store.js";
 export { inspectSealedSecretsSnapshot, readSealedSecretSnapshotEntry, readExistingSecret, type SealedSecretsSnapshotInspection } from "./adapters/file-secret-store.js";
 
 
@@ -88,10 +87,10 @@ export { replicaSerialization as createSyncBodySerialization } from './replica-s
 export { installReplicaTrigger, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-triggers.js';
 export {borrowedReplicaDatabase,hasReplicaBodies} from './borrowed-replica.js';
 export { forwardConflictPages, stableScopeConflictPages, registerPartitionConflictPages, readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from './replica-conflict-page.js';
-export { openMemoryLedger, inspectMemoryLedger, hasMemoryLedger, type MemoryLedgerInspection, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE, MEMORY_LEDGER_HOME_STORE, MEMORY_LEDGER_HOME_TABLES } from "./adapters/memory-ledger.js";
+export { openMemoryLedger, hasMemoryLedger, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE, MEMORY_LEDGER_HOME_TABLES } from "./adapters/memory-ledger.js";
 export {
   foldSearchText, isRebuildableSearchDbError, normalizeSearchText, openSearchStoreDatabase, relatedQueryPlan, relatedTerms,
-  searchIndexIntegrityError, searchQueryPlan, searchTokens, TEXT_SEARCH_HOME_STORE, TEXT_SEARCH_STORE, type Normalized, type QueryPlan, type Run,
+  searchIndexIntegrityError, searchQueryPlan, searchTokens, TEXT_SEARCH_STORE, type Normalized, type QueryPlan, type Run,
 } from "./search-store.js";
 export { prepareFtsStatement } from "./fts-statement.js";
 export { openLocalAead, sealLocalAead } from "./adapters/local-aead.js";

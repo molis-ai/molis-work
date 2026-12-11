@@ -1,6 +1,5 @@
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { randomUUID } from "node:crypto";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery, type PermissionGrantRecord,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -316,8 +315,6 @@ export class PermissionConsentLedger implements PluginConsentLedger {
     return null;
   }
 }
-
-export const CONSENT_ACTOR = LOCAL_PERSON_ACTOR_ID;
 
 /**
  * The installation record and grants are already saved when this runs. Project installs and the Home consent ledger can be in

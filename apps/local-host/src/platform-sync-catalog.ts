@@ -1,5 +1,5 @@
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
-import { modulesProjectsContract } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECTS_CONTRACT_ID } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
 
 /** Platform-owned stores retain their consent identities without impersonating Runtime plugins. */
@@ -15,7 +15,7 @@ export interface PlatformSyncCollection {
  * The project catalog. The Host declares `cascade_children` here, and only here: when the server permanently purges a
  * project's key it also purges every other collection's key filed under it. Plugin manifests cannot declare this.
  */
-export const projectCatalogSyncSelection = { plugin_uuid: modulesProjectsContract.contractId, collection_id: "projects",
+export const projectCatalogSyncSelection = { plugin_uuid: PROJECTS_CONTRACT_ID, collection_id: "projects",
   cascade_children: true } as const satisfies SyncSelection;
 export const projectApprovalSyncSelection = { plugin_uuid: "system.project-approvals", collection_id: "approvals" } satisfies SyncSelection;
 /** The person's waiting list ("等你") and its history: the platform's own project collection, whichever plugin shows it (44B). */

@@ -33,8 +33,8 @@ export interface OpenedPluginDatabase {
 /**
  * `services.database` of a plugin that declares a library in each partition (`databases.partition`, U2): its own partition's library,
  * `<partition root>/libraries/<plugin_uuid>.db`, and nothing else (S-partition-isolation). The partition comes from the scope the Host derived from
- * the call's trusted project, never from the plugin; its sync collections are bound to that partition, and its pins join that partition's
- * main database (`pinned_rows`).
+ * the call's trusted project, never from the plugin; its sync collections are bound to that partition. Its pins go through
+ * `services.artifacts`, not through this library.
  */
 export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: string | null, manifest: PluginManifest, authorize: (permission: string) => void,
   instance: PluginInstance, borrow?: (path: string, open: () => ReturnType<typeof openPartitionPluginLibrary>) =>

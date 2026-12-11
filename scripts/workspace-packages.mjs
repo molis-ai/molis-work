@@ -231,7 +231,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
-  entry("packages/contracts", "@molis-ai/molis-work-contracts/platform/package", {
+  entry("packages/contracts", "@molis-ai/molis-work-contracts", {
     maturity: "production"
   }),
   entry("packages/kernel", "@molis-ai/molis-work-contracts/platform/kernel", {
@@ -357,7 +357,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
-  entry("modules/shelf", "@molis-ai/molis-work-contracts/platform/package", {
+  entry("modules/shelf", "@molis-ai/molis-work-contracts/platform/plugin", {
     maturity: "slice",
     capabilities: [
       "shelf.store.v1",

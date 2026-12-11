@@ -1287,7 +1287,7 @@
     "coding.report.doc.character-no-tools": "no built-in tools",
     "coding.report.doc.character-none": "No Character used; the caller’s role applies.",
     "coding.report.doc.subagent-heading": "This round’s separate folders",
-    "coding.report.doc.subagent-note": "The folders are fixed by this round’s authorization. Subtask results must be checked in each subtask’s own record; they aren’t merged into the main workspace by this.",
+    "coding.report.doc.subagent-note": "The folders are fixed by this round’s authorization. Sub-task results must be checked in each sub-task’s own record; they aren’t merged into the main workspace by this.",
     "coding.report.doc.config-heading": "This round’s setup",
     "coding.report.doc.config-model": "Model: ",
     "coding.report.doc.config-role": "Role: ",

@@ -1,4 +1,4 @@
-import type { HomeStoreDeclaration, HomeTables, SqliteBaseline } from "@molis-ai/molis-work-storage";
+import type { HomeTables, SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { judgmentConfigJournal } from './replication.js';
 
 const FUNCTIONS_SCHEMA = `
@@ -67,4 +67,3 @@ export const FUNCTIONS_HOME_TABLES: HomeTables = {
   },
 };
 
-export const FUNCTIONS_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: FUNCTIONS_STORE_BASELINE } };

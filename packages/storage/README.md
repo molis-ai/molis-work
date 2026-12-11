@@ -17,7 +17,7 @@ Memory ledger 采用 Clean v1 幂等基线（`CREATE TABLE IF NOT EXISTS`，WAL 
 
 `openExistingBaselineHomeSqlite` 只读取已有完整当前基线，先核对已有Home/库空间归属并在实际只读连接复查；外来或缺失归属返回 `storage.space_ownership_mismatch`，不补描述符、归属表或业务表。
 
-`openReadOnlyHomeSqlite` 为插件查询服务提供 SQLite 自身强制的只读连接；Host 用 `openBaselineHomeSqlite` 开当前业务基线，先只读核对 `C-11` 空间归属（外来空间拒绝且零字节写入），再开 WAL + `synchronous=NORMAL` 写连接并通过 `CREATE TABLE IF NOT EXISTS` 幂等建表，不再做运行时错版拒开或 `:memory:` 结构比对。`homeStoreRegistry`（`home-stores.ts`）是 Home 存储登记的形状与检查：路径只能是 Home 下的一个名字或 `config/` 下的一个文件，一个路径只有一个主人；登记本身由 Host 组装（`apps/local-host/src/home-stores.ts`），这里不认识任何插件或模块。记忆账本与搜索索引的登记（`MEMORY_LEDGER_HOME_STORE`、`TEXT_SEARCH_HOME_STORE`）在各自的适配器旁，普通卸载保留，明确 purge 才清除。回归由 `tests/issue-home.test.ts` 验证。
+`openReadOnlyHomeSqlite` 为插件查询服务提供 SQLite 自身强制的只读连接；Host 用 `openBaselineHomeSqlite` 开当前业务基线，先只读核对 `C-11` 空间归属（外来空间拒绝且零字节写入），再开 WAL + `synchronous=NORMAL` 写连接并通过 `CREATE TABLE IF NOT EXISTS` 幂等建表，不再做运行时错版拒开或 `:memory:` 结构比对。`homeStoreRegistry`（`home-stores.ts`）是 Home 存储登记的形状与检查：路径只能是 Home 下的一个名字或 `config/` 下的一个文件，一个路径只有一个主人；登记本身由 Host 组装（`apps/local-host/src/home-stores.ts`），这里不认识任何插件或模块。记忆账本与搜索索引落在 Home 的 `home`、`search` 两个块里，随块一起登记（`HOME_BLOCKS`），普通卸载保留，明确 purge 才清除。回归由 `tests/issue-home.test.ts` 验证。
 
 `acquireStorageOwner` 是 Host、独立 Agent 与离线 Home 操作共用的 SQLite EXCLUSIVE 所有权技术端口，路径仍是显式绝对目录里的 `.molis-runtime-owner.db`。获取始终严格，同一进程第二次获取也拒绝；不另建锁或根据 PID 放行。`assertStorageOwner` 与 `borrowStorageOwner` 只认本模块认证、同一 canonical root 和原 inode 的 live capability；复制对象不能借用，一个父 owner 同时只给一个执行服务借用。子服务关闭仅归还借用，父 owner 在借用归还前不能释放。失败关闭由原拥有者明确重试，普通释放保留锁 inode；Home 整体恢复必须持有它，且保留原锁 inode；该锁及侧车不进备份。回归：`tests/security-invariants-home-storage-owner.test.ts`、`tests/security-invariants-home-storage-sdk.test.ts`、`tests/security-invariants-home-storage-host.test.ts`。
 
@@ -136,7 +136,7 @@ Home 块在 `home-database.ts`：平台包放 Home 级表的库，统一收敛�
 - 已知限制（双重故障）：标记没写进去、之后进程在读成功前崩溃，这个主人在索引里仍显示旧内容，直到它下一次写或被别处标脏。单独一项故障都不会这样：只有标记失败时本进程仍按陈旧读；只有崩溃时盘上的标记还在，重启后首次读就重建。
 回归：`tests/storage-partition-library.test.ts`（原语与提交前效果）、`tests/partition-platform-services.test.ts`（概览接线、读不清不清、删分区不复活）、`tests/security-invariants-home-overview.test.ts`（S-49 标记先于提交、随回滚）。
 
-`inspectMemoryLedger` 只读当前完整账本与可信 actor 的 personal/project-default 偏好；缺文件只返回 absent，不授予 fresh 资格。源库及 WAL/SHM 不经 SQLite 打开，私有副本使用同一基线与 contracts 完整性规则，源字节/模式/侧车保持。`retainStorageOwner` 将 Catalog 寿命与 SDK 单 borrow 分开。
+`hasMemoryLedger` 只读判断 Home 是否已有记忆账本：源库及 WAL/SHM 不经 SQLite 打开，只读私有副本（`inspectMemoryLedgerSnapshot`），源字节/模式/侧车保持。`retainStorageOwner` 将 Catalog 寿命与 SDK 单 borrow 分开。
 
 `backupSnapshotSqlite` 只读源库、使用 SQLite backup API 包含已提交 WAL，在私有副本核版本、schema 未变、integrity/外键并刷盘；传入 `online: true` 时，容忍活库并发 WAL 写入但仍对生成的独立副本执行完整核对。摘要与有界读取端口拒绝链接、特殊文件和读取期间的改动。它们是整个 Home 备份（`apps/local-host/src/home-backup.ts`，见 [HOME-DATA 第 7 节](../../docs/system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)）所用的原语；Home 路径、复制范围、写锁与保留项由 Host 编排，不在 storage 复制业务名单。
 
@@ -164,7 +164,7 @@ SQLite 自己的授权回调：`SqliteDatabase.setAuthorizer` 接 Node 的 `setA
   - 搜索索引是可删除的派生缓存：文件缺失、损坏或 schema 版本不符时清空重建，不读回任何业务事实。
   - 索引切分：中日韩每字单独、相邻两字成词，其余字母数字按小写词、查询用前缀；候选必须在原文（NFKC、小写）里真实出现才返回，两字中文与 `Q4` 这类短词可查。
   - 正文由读取器提供的条目，只对能读该种类的调用来源返回。
-  - 项目被删除时清掉它在个人库里的行：`clearInExistingHomeSqlite` 对已存在的库在一个写事务里运行删除（库不存在就不创建）；`deleteSecretEntriesWithPrefix` 按引用前缀删密封的密钥，不解密；记忆账本的 `forgetScopes` 一并忘掉已不存在的范围。
+  - 项目被删除时清掉它在个人库里的行：`forgetHomeProject` 对已存在的块在一个写事务里运行表主人声明的 `forgetProject`（块不存在就不创建）；记忆账本的 `forgetScopes` 一并忘掉已不存在的范围。
 - 知识卡（`horizontal/knowledge`）与搜索索引（`horizontal/search`）的 SQLite 语句读取整数使用 BigInt，避免全文索引遗留的 64 位内部行号使已成功的写入在返回结果时抛错；对外卡片、用量和回执仍沿原合同。回归：`tests/knowledge-cards.test.ts` 的 K01-01 与 `tests/model-first-setup.e2e.test.ts`。
 - 跨分区证据持有账本（`src/adapters/evidence-ledger.ts`，`EVIDENCE_HOME_TABLES`，`S-98`）：表 `evidence_holds` 落在 `home/home.db`，单事务登记/释放并回收无引用的加密正文（`evidence-content.ts`）。回归：`tests/feed-evidence-holds.test.ts`、`tests/partition-platform-services.test.ts`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/sqlite-driver-conformance.test.ts tests/sqlite-build-options.test.ts tests/storage-baseline.test.ts tests/versioned-file.test.ts tests/security-invariants-versioned-file.test.ts tests/home-store-baselines.test.ts tests/secret-store-keychain-retry.test.ts tests/secret-store-format.test.ts tests/home-backup-recovery.test.ts tests/plugin-private-storage.test.ts tests/system-search.test.ts tests/feed-local-history-delete.test.ts tests/project-deletion-owners.test.ts tests/project-deletion-studios.test.ts tests/security-invariants-secret-snapshot.test.ts tests/secret-store-missing-key.test.ts`

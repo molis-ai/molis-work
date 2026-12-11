@@ -190,12 +190,3 @@ export function followHostBuild(current: PluginInstanceRecord, deployment: Plugi
   return { ...current, publisher_id: manifest.publisher?.publisher_id ?? "", manifest_digest: digest, selected_entrypoint: entrypoint,
     grants: hostBuildGrants(manifest), updated_at: at };
 }
-
-/**
- * Whether the Host's own definition can run over an install record without restoring a stored release. A plugin of the Host's build always
- * can: its record is moved onto the build (`followHostBuild`). Any other plugin only with the recorded content (decision 70: no version
- * order, no declared compatibility; other content is a replacement the person confirms).
- */
-export function directlyUsable(manifest: PluginManifest, owner: boolean, installed: PluginInstanceRecord): boolean {
-  return owner || installed.manifest_digest === pluginManifestDigest(manifest);
-}

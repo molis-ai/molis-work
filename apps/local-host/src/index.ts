@@ -39,7 +39,7 @@ export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
 export { forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
 export { createPluginPlatform } from "./plugin-platform.js";
-export { registerHostCode } from "./native-plugin-release-artifact.js";
+export { registerHostCode } from "./host-code-registration.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { pluginReachesPersonalSpace } from "./personal-space.js";

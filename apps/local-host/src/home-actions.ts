@@ -306,19 +306,3 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       }),
     ] };
 }
-
-export function createHomeJudgmentTrigger(options: { scenes: ActionSceneClient; context(): ActionCallContext; projectId: string }) {
-  return async (event: HomeSubject & { project_id: string }, explicitCaller?: ActionCallContext): Promise<void> => {
-    if (event.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "首页事件不属于当前项目");
-    const caller = explicitCaller ?? options.context();
-    const usage = await homeDockUsage(options.scenes, caller, homeDockBindingId(caller.project_id!));
-    if (!usage?.enabled || !usage.availability.available) return;
-    try { await options.scenes.runScene(caller, homeDockRef, usage.binding_id, { kind: event.kind, id: event.id }); }
-    catch (error) {
-      if (error instanceof ActionError && ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"].includes(error.code)) return;
-      const current = await homeDockUsage(options.scenes, caller, usage.binding_id);
-      if (!current?.enabled || !current.availability.available) return;
-      throw error;
-    }
-  };
-}

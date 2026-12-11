@@ -3,8 +3,6 @@ import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { canonicalJsonText, canonicalJsonValue, createSyncConflictState } from "@molis-ai/molis-work-plugin-sdk";
 import { goalContextReference } from "@molis-ai/molis-work-plugin-coding";
-import { servicesImContract } from "@molis-ai/molis-work-contracts/services/im";
-import { servicesMemoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import { previewProjectCopy } from "@molis-ai/molis-work-service-placement";
 import { buildSync } from "esbuild";
 
@@ -74,11 +72,6 @@ test("digests that keep JavaScript's integer key order stay on the bytes of the 
     { artifact_id: "coding-goal-context:9be10d6d9bac77c511ea6254a0d1a2df22b70668b3543e63356d0b9fc0a9eef1", version: 1 });
   assert.equal(createSyncConflictState({ operationId: "op", key: "k", base: 0, revision: 1, value: INTEGER_KEYS }, { "10": 1, "2": 2 }, 1),
     "0f5442a601f182e7b000a407df566cda1da77d90d39e7f381e6768e656b23c08");
-});
-
-test("N30 IM and Memory descriptors publish the current first-version identities", () => {
-  assert.equal(servicesImContract.contractId, "io.molis.work.service.im.v1");
-  assert.equal(servicesMemoryContract.contractId, "io.molis.work.service.memory.v1");
 });
 
 test("B2 R2-04 native JSON read comparison bundles for browsers and preserves toJSON and unsupported values", () => {

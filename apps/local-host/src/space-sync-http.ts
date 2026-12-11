@@ -5,12 +5,16 @@ import type { LocalPersonalSync } from './personal-sync-settings-status.js';
 import {readLocalWebBody,sendLocalWebJson} from './web-http.js';
 import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsCopy,type LocalProjectsCopyContext} from './personal-project-copy.js';
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
+import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
+import { TEAM_PROJECT_CATALOG_NAMESPACE } from "./personal-catalog-sync.js";
+import { readCatalogAccess } from "./team-catalog-access.js";
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
-export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;team?:boolean;readOnly?():boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
+export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;teamHome?:string;readOnly?():boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
   const {request,response,url}=input,query=url.searchParams,namespace=query.get('namespace')??'',key=query.get('key')??'';
+  const team=!!input.teamHome;
   const copyRequest = url.pathname.startsWith('/api/sync/copy/');
-  if (copyRequest && (input.local || input.team)) {
+  if (copyRequest && (input.local || team)) {
     sendLocalWebJson(response, 409, { error: readErrorWord("common.error.sync-personal-required") });
     return;
   }
@@ -62,7 +66,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         case '/api/sync':
           if(query.get('view')==='indicator'){value={available:true,...service.indicatorStatus()};break;}
           if(query.get('view')==='consent')await service.refreshConsentPolicy();
-          value={available:true,...await service.settingsStatus(),device_label:hostname(),copyAvailable:!input.local&&!input.team};break;
+          value={available:true,...await service.settingsStatus(),device_label:hostname(),copyAvailable:!input.local&&!team};break;
         case '/api/sync/conflicts': {
           const after = query.get('after');
           value = withConflictPartition(query.get('partition'), () => service.listConflicts(namespace, after === null ? undefined : { key: after, waiting: query.get('waiting') === 'true', snapshot: query.get('snapshot') ?? '' }));
@@ -71,7 +75,15 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         case '/api/sync/conflict':value=service.inspectConflict(namespace,key);break;
         case '/api/sync/recoveries':value={items:service.recoveries(namespace)};break;
         case '/api/sync/recovery':value=service.inspectRecovery(namespace,query.get('id')??'');break;
-        case '/api/sync/trash':value=await service.trash(query.has('before')?Number(query.get('before')):undefined);break;
+        case '/api/sync/trash': {
+          const trash=await service.trash(query.has('before')?Number(query.get('before')):undefined);
+          if(!input.teamHome){value=trash;break;}
+          const access=await readCatalogAccess(input.teamHome);
+          value={...trash,items:trash.items.map(item=>item.namespace!==TEAM_PROJECT_CATALOG_NAMESPACE?item:{
+            ...item,canRestore:access.allows("restoreProject"),canPurge:access.allows("purgeProject"),
+          })};
+          break;
+        }
         case '/api/sync/quota':value=await service.quotaBreakdown();break;
         case '/api/sync/history/keys':value=await service.history.keys(namespace,query.get('after')??undefined);break;
         case '/api/sync/history':value=await service.history.versions(namespace,key,query.has('before')?Number(query.get('before')):undefined);break;
@@ -92,6 +104,10 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
     else if(request.method==='PUT'&&url.pathname==='/api/sync/policy')await service.save(body);
     else if(request.method==='POST'){
       const ns=String(body.namespace),asset=String(body.key),revision=Number(body.revision);
+      if(input.teamHome&&ns===TEAM_PROJECT_CATALOG_NAMESPACE){
+        if(url.pathname==='/api/sync/restore-trash')(await readCatalogAccess(input.teamHome)).require("restoreProject");
+        if(url.pathname==='/api/sync/purge-trash')(await readCatalogAccess(input.teamHome)).require("purgeProject");
+      }
       switch(url.pathname){
         case '/api/sync/run':await service.run();break;
         case '/api/sync/retry-item':await service.retryItem(ns,asset,body.direction as 'upload'|'download');break;
@@ -107,9 +123,13 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       }
     }else{sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;}
     service.invalidateSettings();
-    sendLocalWebJson(response,200,{available:true,...service.status(),device_label:hostname(),copyAvailable:!input.local&&!input.team});
+    sendLocalWebJson(response,200,{available:true,...service.status(),device_label:hostname(),copyAvailable:!input.local&&!team});
   } catch (error) {
     if (!response.headersSent && !response.destroyed) {
+      if (team && ((error instanceof Error && error.message === TEAM_POLICY_DENIED)
+        || (error && typeof error === 'object' && 'code' in error && error.code === TEAM_POLICY_DENIED))) {
+        sendLocalWebJson(response,403,{code:TEAM_POLICY_DENIED,error:readErrorWord("common.error.team-policy-denied")});return;
+      }
       sendLocalWebJson(response, 409, { error: localizeWebErrorMessage(error, "common.error.sync-unavailable") });
     }
   }

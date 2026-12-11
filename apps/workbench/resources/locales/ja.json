@@ -8787,6 +8787,7 @@
     "workbench.desktop-shelf.files-empty": "選択中のファイルが見つかりませんでした。Finderで選択するか、ローカルファイルを開いてからお試しください。",
     "common.error.invalid": "入力内容が不足しているか、形式が正しくありません。確認してから再度お試しください。",
     "common.error.forbidden": "この操作を行う権限がありません。設定で権限を確認してください。",
+    "common.error.team-policy-denied": "現在のチーム権限では、この操作を行えません。",
     "common.error.not-found": "対象が見つかりませんでした。削除されたか、移動された可能性があります。",
     "common.error.judgment-deleted": "この判断ルールは削除されたため、この用途は実行されません。",
     "common.error.conflict": "内容が更新されたばかりです。ページを更新して確認してから、再度お試しください。",

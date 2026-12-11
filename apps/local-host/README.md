@@ -453,6 +453,8 @@ A successful HTTP mutation normally schedules a debounced sync. A route that onl
 
 An accepted team project catalog revision reconciles the receiving partition's plugin membership against the local registry. Actual membership changes notify the same runtime and directory used by local edits after the replica transaction commits. The Worker checks `work.plugin.manage` against the exact previous catalog revision before publishing a different plugin list.
 
+User-initiated team catalog writes read effective permissions from `/v1/team/status` through the resident Home's current account lease. The Host checks recycle, restore, cleanup, and plugin membership against those grants before committing a change. Local settings display the same permissions. Incoming team revisions and verified expiry cleanup use the sync receiver's authority.
+
 ### Desktop first launch
 
 The installer and the memory preflight use the same fresh Home check. Before launch the desktop may already own an empty single-instance lock and a live Unix socket under `run`. Other runtime records, symlinks, nonempty lock files or business data prevent fresh initialization. Installation never recreates missing preferences in an existing Home.

@@ -6,6 +6,7 @@ import {decodeLocalWebPathPart,readLocalWebBody,requestAbortSignal,sendLocalWebJ
 import {ProjectDeletionService,type ProjectDeletionPorts} from './project-deletion-service.js';
 import {readUnpublishedCopyProjectIds} from './project-copy-journal.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
+import {readCatalogAccess} from './team-catalog-access.js';
 /** Mounted behind the existing settings Origin/control/mutation gate. Actor and Home come from that boundary. */
 export async function handleProjectRecycleHttp(request:IncomingMessage,response:ServerResponse,url:URL,home:string,withCatalog:LocalWebCatalogRunner,ports:ProjectDeletionPorts):Promise<boolean>{
  const match=url.pathname.match(/^\/api\/settings\/projects(?:\/([^/]+))?\/recycle$/);if(!match)return false;
@@ -19,20 +20,25 @@ export async function handleProjectRecycleHttp(request:IncomingMessage,response:
   check();const space=ensureStorageSpace(home);if(request.headers['x-molis-sync-space']&&request.headers['x-molis-sync-space']!==space.spaceId)throw new ActionError('actions.forbidden','个人空间已变化，请重新打开');if(space.kind==='local')throw new ActionError('actions.forbidden','项目回收仅在云空间中可用');
   const unpublished=space.kind==='personal'?readUnpublishedCopyProjectIds(home,space.spaceId,check):new Set<string>();
   if(request.method==='GET'){
+   const access=await readCatalogAccess(home);check();
    const items=await withCatalog({homeDirectory:home},catalog=>{
+    const itemFor=(projectId:string)=>{
+     const {database_path:_path,...item}=catalog.recycle.inspect(projectId);
+     const options=item.recycled&&space.kind==='team'?{plugins:catalog.recycle.hasPortablePlugins(projectId)}:undefined;
+     return {...item,canChange:access.allows(item.recycled?'restoreProject':'deleteProject',options)};
+    };
     if(match[1]){
      const targetId=decodeLocalWebPathPart(match[1]);
      if(unpublished.has(targetId)||catalog.recycle.isStagedCopy(targetId)){
       throw new ActionError('actions.conflict','该项目正处于未完成的复制暂存状态，暂不可在回收站操作');
      }
-     const {database_path:_path,...item}=catalog.recycle.inspect(targetId);
-     return [item];
+     return [itemFor(targetId)];
     }
     const ids=[
      ...catalog.listProjects().filter(p=>p.data_class==='user').map(p=>p.project_id),
      ...catalog.recycle.list().map(p=>p.project_id),
     ].filter(id=>!unpublished.has(id)&&!catalog.recycle.isStagedCopy(id));
-    return ids.map(id=>{const {database_path:_path,...item}=catalog.recycle.inspect(id);return item;});
+    return ids.map(itemFor);
    });check();sendLocalWebJson(response,200,{items});return true;
   }
   if(request.method!=='POST'||!match[1])throw new ActionError('actions.input_invalid','项目回收操作无效');

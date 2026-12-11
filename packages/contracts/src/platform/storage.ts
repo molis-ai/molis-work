@@ -14,7 +14,16 @@ export interface StorageSpace {
 
 /** Trusted cloud transport selector. Personal requests omit the header. */
 export const TEAM_ID_HEADER = "x-molis-team-id";
+export const TEAM_POLICY_DENIED = "TEAM_POLICY_DENIED";
 export type TeamRevocationCode = "TEAM_MEMBERSHIP_REVOKED" | "TEAM_SEAT_REVOKED";
+
+/** Effective tenant policy grants for project catalog writes; entitlement is reported separately. */
+export interface TeamCatalogAbilities {
+  readonly deleteProject: boolean;
+  readonly restoreProject: boolean;
+  readonly purgeProject: boolean;
+  readonly manageProjectPlugins: boolean;
+}
 
 /** Current observation from the Auth tenant and Billing TENANT owner. */
 export interface TeamSpaceStatus {
@@ -24,6 +33,7 @@ export interface TeamSpaceStatus {
   readonly seatAssigned: boolean;
   readonly syncEnabled: boolean;
   readonly readOnly: boolean;
+  readonly abilities: TeamCatalogAbilities;
   readonly limitBytes: number;
   readonly usedBytes: number;
   readonly planCode: string | null;

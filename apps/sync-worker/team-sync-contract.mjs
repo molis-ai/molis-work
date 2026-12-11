@@ -28,6 +28,8 @@ export async function teamSyncContract(t, cloudFixture) {
       assert.equal(req.headers.get('Authorization'),null);
       const grants=Object.fromEntries(axes.map(cap=>[cap,{...roles}]));
       grants['work.project.delete'].MEMBER='SELF';grants['work.plugin.manage'].MEMBER='NONE';
+      grants['work.sync.restore'].MEMBER='NONE';
+      grants['work.plugin.manage'].ADMIN='NONE';
       return Response.json({data:{scopeId:'molis-work',policyVersion:1,grants}});
     },
     billing(req,Response){
@@ -100,6 +102,14 @@ export async function teamSyncContract(t, cloudFixture) {
   mySeatAssigned=true;
   const paid=await ok(call('/v1/team/status'));
   assert.equal(paid.readOnly,false);assert.equal(paid.planCode,'work-team');assert.equal(paid.creditBalance,74);
+  assert.deepEqual(paid.abilities, {deleteProject:true,restoreProject:true,purgeProject:true,manageProjectPlugins:true});
+  role='ADMIN';
+  assert.deepEqual((await ok(call('/v1/team/status'))).abilities,
+    {deleteProject:true,restoreProject:true,purgeProject:true,manageProjectPlugins:false});
+  role='MEMBER';
+  assert.deepEqual((await ok(call('/v1/team/status'))).abilities,
+    {deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false});
+  role='OWNER';
   for (const contradictory of [false, 'true']) {
     mySeatAssigned=contradictory;
     await error(call(read),503,'SYNC_BILLING_UNAVAILABLE');

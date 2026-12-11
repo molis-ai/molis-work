@@ -510,11 +510,19 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         const load=async()=>{const response=await request('/trash'+(before===undefined?'':'?before='+before));if(!dialog.isConnected)return;
           if(!response.items.length&&!body.children.length)body.append(node('p','settings-muted',readText("workbench.settings-sync.trash-empty")));
           for(const item of response.items){const row=node('section','settings-section');row.append(historyKey(item.key,item.title),node('p','settings-muted',readText("workbench.settings-sync.keep-until")+' '+readText("common.generated.formatted",{value:{kind:"date",at:item.expiresAt,style:"datetime-with-seconds"}})));
-            row.append(button("workbench.settings-sync.restore",()=>act(()=>request('/restore-trash',{namespace:item.namespace,key:item.key,revision:item.revision,operationId:crypto.randomUUID()},'POST'),false,true).then(()=>{row.remove();})));
-            if(response.permanentCleanup===true)row.append(button("workbench.settings-sync.permanent-cleanup",()=>confirmPermanent(async()=>{
-              const {namespace,key,revision}=item;
-              await act(()=>request('/purge-trash',{namespace,key,revision,confirm:true},'POST'),false,true);row.remove();
-            })));
+            const restore=button("workbench.settings-sync.restore",()=>act(()=>request('/restore-trash',{namespace:item.namespace,key:item.key,revision:item.revision,operationId:crypto.randomUUID()},'POST'),false,true).then(()=>{row.remove();}));
+            restore.disabled=item.canRestore===false;
+            if(restore.disabled)restore.title=readText("common.error.team-policy-denied");
+            row.append(restore);
+            if(response.permanentCleanup===true){
+              const purge=button("workbench.settings-sync.permanent-cleanup",()=>confirmPermanent(async()=>{
+                const {namespace,key,revision}=item;
+                await act(()=>request('/purge-trash',{namespace,key,revision,confirm:true},'POST'),false,true);row.remove();
+              }));
+              purge.disabled=item.canPurge===false;
+              if(purge.disabled)purge.title=readText("common.error.team-policy-denied");
+              row.append(purge);
+            }
             else row.append(node('p','settings-muted',readText("workbench.settings-sync.permanent-cleanup-not-available-yet-retained-content-still")));
             body.append(row);}
           if(response.more){before=response.next;const more=button("workbench.settings-sync.load-more",()=>{more.remove();void load();});body.append(more);}

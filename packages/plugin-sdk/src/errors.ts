@@ -1,6 +1,7 @@
 import { isRecord } from "./json-value.js";
 import { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ActionError, isActionErrorKind, platformErrorKind, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { trySharedUiText } from "./ui/text.js";
+import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 
 // One error model (specs/archive/repository-anti-corruption W3-02): the transport derives the status from the failure's kind, and every
 // entry writes the same body, { error, code, details? }. Failures are read by shape, never by `instanceof`: a Runtime bundle or the
@@ -49,8 +50,8 @@ interface CodedFailure {
   readonly text_args?: unknown;
 }
 
-/** A code of ours: `<owner>.<reason>`. A system or driver code (`ENOENT`, `ERR_SQLITE_ERROR`) is not, whoever raised it. */
-const isModelCode = (code: unknown): code is string => typeof code === "string" && ACTION_ERROR_CODE.test(code);
+/** A code of ours, including the shared cloud and Home tenant refusal. */
+const isModelCode = (code: unknown): code is string => code === TEAM_POLICY_DENIED || (typeof code === "string" && ACTION_ERROR_CODE.test(code));
 
 /** A failure that carries a code of ours and a message, whichever class made it. Anything else is read as having no code at all, so its kind,
  * its body code and its details cannot disagree about whether the failure is ours. */
@@ -77,6 +78,7 @@ export function actionErrorKind(error: unknown): ActionErrorKind {
   const failure = codedFailure(error);
   if (!failure) return "internal";
   if (isActionErrorKind(failure.kind)) return failure.kind;
+  if (failure.code === TEAM_POLICY_DENIED) return "forbidden";
   return platformErrorKind(failure.code) ?? "invalid";
 }
 

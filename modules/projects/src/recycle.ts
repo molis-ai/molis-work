@@ -57,6 +57,11 @@ export class ProjectRecycle {
     return !!this.db.prepare('SELECT 1 FROM project_recycle WHERE project_id=? AND recycled=1').get(projectId);
   }
 
+  /** Restoring a project with portable members also republishes that plugin list. */
+  hasPortablePlugins(projectId: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM project_portable_plugins WHERE project_id=? LIMIT 1').get(projectId);
+  }
+
   /** True while a copy-staged project has never been published or explicitly recycled by a person. */
   isStagedCopy(projectId: string): boolean {
     if (!this.isRecycled(projectId)) return false;

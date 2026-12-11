@@ -91,6 +91,7 @@ export interface WorkbenchShellPageView {
   enabled_plugins?: readonly string[];
   /** The Catalog observation used to draw the project's plugin picker. */
   project_plugin_revision?: string;
+  can_manage_project_plugins?: boolean;
   team_composer_drafts?: true;
   /**
    * Directory panels rendered by Plugins the Host is actually running, keyed by
@@ -248,7 +249,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
     <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
       ${renderImmersiveHeader(primitives, desktopShell, sideTabs, {
         enabled: enabledPlugins,
-        rail: renderPluginRail(primitives, enabledPlugins, directory),
+        rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins),
         corner: renderProjectCorner(view.project ?? null, projectOptions, desktopShell, "__PROJECT_INDEX__"),
         projectChrome: renderWorkspaceChrome(primitives, projectTitlebarChrome.replace("<!-- project-menu-extra -->", renderPersonalMenuItems(primitives, !!appearance))),
         hostSurfaces: true,

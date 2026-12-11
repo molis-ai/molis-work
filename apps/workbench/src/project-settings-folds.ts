@@ -12,6 +12,7 @@ export interface ProjectSettingsFoldProject {
   data_class?: "user" | "regenerable_demo";
   database_path?: string;
   source?: "created";
+  can_delete?: boolean;
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];
 }
 
@@ -146,7 +147,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
       </section>`;
     }
     return `<section class="project-manager-danger">
-      <button class="mw-btn mw-btn--danger-outline" type="button" data-project-delete-open>${uiText("workbench.project-settings-folds.delete-project")}</button>
+      <button class="mw-btn mw-btn--danger-outline" type="button" data-project-delete-open${project.can_delete === false ? ' disabled' : ''}>${uiText("workbench.project-settings-folds.delete-project")}</button>
     </section>`;
   }
 

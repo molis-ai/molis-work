@@ -143,6 +143,7 @@ export class BrowserHost {
         if (match) { clearTimeout(timer); resolve(match[1]!); }
       });
       child.once("error", () => fail(browserErrors.start_failed(`${located.name} 没有启动起来`)));
+      // 决定 90 兜底：Chromium stderr 无结构化原因，只用于选择启动失败提示。
       child.once("exit", () => fail(/profile|SingletonLock|in use/iu.test(log)
         ? browserErrors.profile_in_use("浏览器资料正被另一个进程使用。请关闭另一个 Molis Work 窗口后重试。")
         : browserErrors.start_failed(`${located.name} 启动后立刻退出了`)));

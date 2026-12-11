@@ -207,6 +207,7 @@ test("Skill metadata reads folded and literal YAML scalars instead of exposing b
     const skill = skills.find(skill => skill.path.endsWith(`/${example.id}`))!;
     assert.equal(skill.name, example.name, example.id);
     assert.equal(skill.description, example.description, example.id);
+    assert.equal(skill.compatibility, example.id === "literal" ? "native-only" : "portable", example.id);
     assert.equal(skill.files.find(file => file.path === "SKILL.md")!.content, `---\n${example.source}---\nFull original Skill body.\n`);
   }
 });

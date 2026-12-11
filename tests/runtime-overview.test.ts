@@ -71,6 +71,7 @@ const overview = (source: string, upcoming: unknown[], missed: unknown[] = [], e
 };
 
 test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home owners asked once; all side by side, sorted, each with where it came from", async () => {
+  const title = "Follow up with the project owner.\n".repeat(12) + "Last detail";
   const { ports, calls } = harness([
     row("p1", "schedule", "t2", "2026-11-11T12:00:00.000Z", { needs: ["model"] }),
     row("p1", "schedule", "t0", "2026-11-11T06:00:00.000Z", { missed_at: NOW }),
@@ -78,7 +79,7 @@ test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home
     // Past the two days, or gone by: not listed.
     row("p2", "feed", "far", "2026-11-14T10:00:00.000Z"), row("p2", "schedule", "past", "2026-11-11T08:00:00.000Z"),
   ], {
-    "home:assistant.runs.overview": overview("assistant", [run("fu", "2026-11-11T11:00:00.000Z", ["model"])], [{ ...run("fu-old", "2026-11-11T08:00:00.000Z"), missed_at: NOW }]),
+    "home:assistant.runs.overview": overview("assistant", [{ ...run("fu", "2026-11-11T11:00:00.000Z", ["model"]), title }], [{ ...run("fu-old", "2026-11-11T08:00:00.000Z"), missed_at: NOW, title }]),
   });
   const result = await runtimeOverview(ports);
   assert.equal(result.state, "running");
@@ -86,6 +87,8 @@ test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home
   assert.deepEqual(result.upcoming.map(item => [item.run_id, item.project_id, item.source.scope_project_id, item.source.provider_id, item.source.title]), [
     ["pull", "p1", "p1", "feed", "Feed 来源"], ["fu", null, null, "assistant", "assistant"], ["t2", "p1", "p1", "schedule", "定时任务"]], "by time; a partition's run is that partition's");
   assert.deepEqual(result.missed.map(item => [item.run_id, item.source.surface]), [["fu-old", "assistant"]], "partition missed rows are not backfilled (User 12-06 §5.3)");
+  assert.equal(result.upcoming.find(item => item.run_id === "fu")?.title, title);
+  assert.equal(result.missed[0]?.title, title);
   assert.deepEqual(result.gaps.map(gap => gap.cause), ["sleep"]);
   assert.deepEqual(result.unavailable_sources, []);
 });

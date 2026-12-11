@@ -72,7 +72,6 @@ export function createProjectEvidenceContent(
       || project.id !== parts[0]
       || typeof project.title !== "string"
       || !project.title.trim()
-      || project.title.length > 120
     ) {
       throw replicaError("replica_scope_mismatch");
     }

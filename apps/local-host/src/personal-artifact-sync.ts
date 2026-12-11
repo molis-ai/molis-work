@@ -99,7 +99,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
     const { fields: top, rest: envelopeRest } = splitFields(value, ['project', 'artifact'], invalid);
     if (!('project' in top) || !('artifact' in top)) invalid();
     const { fields: proj, rest: projectRest } = splitFields(top.project, ['id', 'title'], invalid);
-    if (proj.id !== id || typeof proj.title !== 'string' || proj.title.length > 120 || (requireTrimmedTitle && !proj.title.trim())) {
+    if (proj.id !== id || typeof proj.title !== 'string' || (requireTrimmedTitle && !proj.title.trim())) {
       throw errors.version_sync_invalid(requireTrimmedTitle ? '固定版本项目定位无效' : '固定版本同步内容或项目无效');
     }
     const context = { spaceId, projectId: id, authorize: check };

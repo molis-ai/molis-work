@@ -48,6 +48,14 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const db = openServerDatabase(join(f.home, "server"));
   t.after(() => db.close());
   db.db.prepare("INSERT INTO mw_access VALUES (?,?,'editor')").run(project.project_id, guest.id);
+  const searchQuery = "Find the full project  note\n".repeat(14) + "last line";
+  const searchCall = t.mock.method(f.host, "surfaceSearch", async (_reference, query) => {
+    assert.equal(query, searchQuery);
+    return [];
+  });
+  assert.deepEqual(await json(await post(surfaces, { query: `  ${searchQuery}  ` })), { items: [] });
+  assert.equal(searchCall.mock.callCount(), 1);
+  searchCall.mock.restore();
   const request = { client_id: randomUUID(), body: "", subjects };
   await json(await post(messages, request, owner.cookie, false), 403);
   await json(await post(messages, request, guest.cookie), 403);

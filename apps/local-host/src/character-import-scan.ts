@@ -2,10 +2,11 @@ import { nativeSkill } from "./skill-portability.js";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, sep, basename, extname } from "node:path";
 import { CHARACTER_IMPORT_LIMITS as LIMITS, type CharacterImportFile, type CharacterImportRule, type CharacterImportRuntimeId, type CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
+import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { directory, inside, sensitive } from "./character-import-paths.js";
 
 /** Parse the scalar metadata used by Skills without interpreting arbitrary YAML tags or objects. */
-function skillFrontmatterScalar(frontmatter: string, key: "name" | "description"): string | undefined {
+function skillFrontmatterScalar(frontmatter: string, key: string): string | undefined {
   const lines = frontmatter.split(/\r?\n/), index = lines.findIndex(line => line.startsWith(`${key}:`));
   if (index < 0) return undefined;
   const value = lines[index]!.slice(key.length + 1).trim();
@@ -149,13 +150,17 @@ export class CharacterScan {
     const body = files.find(file => file.path === "SKILL.md" && file.encoding === "utf8")?.content;
     if (!body) { this.warn(`${path}：缺少可读取的 SKILL.md，未导入技能`); return; }
     const frontmatter = body.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] ?? "";
-    const field = (key: "name" | "description") => skillFrontmatterScalar(frontmatter, key);
-    const native = nativeSkill(body, files.map(file => ({ path: file.path, binary: file.encoding === "base64" })));
+    const field = (key: string) => skillFrontmatterScalar(frontmatter, key);
+    const nativeReason = field("native_only_reason");
+    // A top-level YAML key declares the external runtime's tool requirements, even when its value is a block list.
+    const declaresTools = frontmatter.split(/\r?\n/u).some(line => /^(?:allowed-tools|'allowed-tools'|"allowed-tools")[ \t]*:/u.test(line));
+    const native = Boolean(nativeReason) || declaresTools || nativeSkill(body, files.map(file => ({ path: file.path,
+      script: file.path.startsWith(`${SKILL_RESOURCE_FOLDERS.script}/`), binary: file.encoding === "base64" })));
     const incomplete = this.warnings.length !== beforeWarnings;
     this.skills.push({ id: `${this.runtime}:${target}`, path, name: (field("name") || basename(path)).slice(0, 200),
       description: (field("description") || "").slice(0, 8000), files,
       compatibility: native || incomplete ? "native-only" : "portable", ...(incomplete ? { incomplete: true as const } : {}),
-      ...(native || incomplete ? { reason: incomplete ? "部分资源未读取，详见发现警告；使用前需在原生环境核对。" : "包含脚本、二进制资源或原生工具依赖，内置模式不能等价运行。" } : {}) });
+      ...(native || incomplete ? { reason: incomplete ? "部分资源未读取，详见发现警告；使用前需在原生环境核对。" : nativeReason || "包含脚本、二进制资源或原生工具依赖，内置模式不能等价运行。" } : {}) });
   }
 
   scanSkills(path: string, depth = 0, seen = new Set<string>()) {

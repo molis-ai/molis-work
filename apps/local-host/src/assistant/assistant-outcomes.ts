@@ -16,7 +16,7 @@ import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/
 import { exactRevision } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { afterParkedAnswer, answerablePhase, PARKED_ANSWER_TASK, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
-import { RUNTIME, MAX_TEXT, sessionRef, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
 import { titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
@@ -77,7 +77,7 @@ export class AssistantOutcomes {
     const question = run.awaiting_input.find(item => item.pending_id === input.pending_id);
     // A late answer to a question that is already closed or replaced starts nothing; one parked at a restart ends its round.
     if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("这个问题已经结束或被替换，回答没有发送");
-    if (input.text !== undefined && (typeof input.text !== "string" || input.text.length > MAX_TEXT)) throw assistantErrors.invalid("回答过长");
+    if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("回答格式无效");
     let commitChoice: (() => void) | undefined;
     if (question.questions?.some(item => isAccountQuestionId(item.id))) {
       if (!caller.allowConnectionChoice || caller.project_ref?.project_id !== work.project_ref?.project_id)

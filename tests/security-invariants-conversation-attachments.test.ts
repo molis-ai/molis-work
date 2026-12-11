@@ -21,6 +21,17 @@ async function inHome(run: (home: string) => Promise<void>) {
   try { await run(home); } finally { await rm(home, { recursive: true, force: true }); }
 }
 
+test("Decision 91 keeps the tail of long composer text and HTML attachments available to read", async () => inHome(async home => {
+  const text = "A paragraph with  spacing.\r\n\r\n".repeat(75_000) + "End 🟢";
+  const htmlText = "An HTML paragraph. ".repeat(115_000) + "Final paragraph.";
+  for (const [name, source, expected] of [["note.md", `\n${text}\n`, text], ["document.html", `<p>${htmlText}</p>`, htmlText]] as const) {
+    const saved = await attachConversationFile(home, coding, upload(name, Buffer.from(source)));
+    assert.equal(saved.text?.truncated, false);
+    assert.equal(saved.text?.chars, expected.length);
+    assert.ok((await readConversationAttachment(home, coding, saved.ref, { as: "text" })).text === expected, `${name} has its full extracted text`);
+  }
+}));
+
 test("S-conversation-attachments CATT-01 an attachment is read back only by the installation, in the project, that attached it", async () => inHome(async home => {
   const picture = await attachConversationFile(home, coding, upload("shot.png", pixel));
   const note = await attachConversationFile(home, coding, upload("note.md", Buffer.from("# 要点\n周三同步")));

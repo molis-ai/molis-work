@@ -28,7 +28,7 @@ export function sessionTokens(config: AccountEnvironmentConfig, value: unknown):
 function isSaved(config: AccountEnvironmentConfig, binding: string, raw: unknown): raw is SavedAccount {
   const base = ["version", "binding", "epoch", "state"];
   if (!isRecord(raw) || raw.version !== 1 || raw.binding !== binding || !Number.isSafeInteger(raw.epoch) || Number(raw.epoch) < 0)
-    throw accountErrors.unavailable("Account session storage is invalid");
+    throw accountErrors.unavailable("Account session storage is invalid", { reason: "credential_store" });
   let valid = false;
   if (raw.state === "EMPTY") valid = exact(raw, [...base, "receipt"]) && (raw.receipt === undefined || (isRecord(raw.receipt)
     && exact(raw.receipt, ["scope", "keyDigest", "remoteRevocation"]) && ["CURRENT_LOGIN", "ALL_MOLIS_PRODUCTS"].includes(String(raw.receipt.scope))
@@ -44,7 +44,7 @@ function isSaved(config: AccountEnvironmentConfig, binding: string, raw: unknown
   return valid;
 }
 function parseSaved(config: AccountEnvironmentConfig, binding: string, raw: unknown): SavedAccount {
-  if (!isSaved(config, binding, raw)) throw accountErrors.unavailable("Account session storage is invalid");
+  if (!isSaved(config, binding, raw)) throw accountErrors.unavailable("Account session storage is invalid", { reason: "credential_store" });
   return structuredClone(raw);
 }
 
@@ -63,7 +63,7 @@ export class AccountSessionState {
     this.assertOpen();
     if (!this.loaded) {
       let raw: unknown;
-      try { raw = this.storage.read(); } catch { throw accountErrors.unavailable("Account session storage is unavailable"); }
+      try { raw = this.storage.read(); } catch { throw accountErrors.unavailable("Account session storage is unavailable", { reason: "credential_store" }); }
       this.saved = raw === null ? { version: 1, binding: this.binding, epoch: 0, state: "EMPTY" } : parseSaved(this.config, this.binding, raw);
       this.epoch = this.saved.epoch; this.loaded = true;
       if (this.saved.state === "REFRESHING") this.write({ state: "OFFLINE", user: this.saved.user });
@@ -73,7 +73,7 @@ export class AccountSessionState {
   write(contents: SavedContents): SavedAccount {
     this.assertOpen();
     const record = { version: 1 as const, binding: this.binding, epoch: this.epoch, ...contents } as SavedAccount;
-    try { this.storage.write(structuredClone(record)); } catch { throw accountErrors.unavailable("Account session storage could not be saved"); }
+    try { this.storage.write(structuredClone(record)); } catch { throw accountErrors.unavailable("Account session storage could not be saved", { reason: "credential_store" }); }
     this.saved = record; this.loaded = true;
     return record;
   }
@@ -84,7 +84,7 @@ export class AccountSessionState {
   assertOpen(): void { if (this.closed) throw accountErrors.cancelled("Account Host is closing"); }
   assertEpoch(epoch: number): void {
     this.assertOpen();
-    if (epoch !== this.epoch) throw accountErrors.conflict("Current account changed during the operation");
+    if (epoch !== this.epoch) throw accountErrors.conflict("Current account changed during the operation", { reason: "changed" });
   }
   close(): void { this.invalidate(); this.closed = true; this.controller.abort(); }
 }

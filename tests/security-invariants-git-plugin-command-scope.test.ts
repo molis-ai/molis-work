@@ -229,6 +229,11 @@ test("S-git-plugin-command-scope ③ --output, -o, --show-token, -t, --body-file
 test("S-git-plugin-command-scope ③ a pull request's title and description attached with = are the person's words even when they start with -, and an option name still is not", () => {
   const plan = (...extra: string[]) => planVcsRun({ program: "gh", args: ["pr", "create", ...extra], hasScratchIndex: false }, "write", new Set(["gh"] as const));
   assert.deepEqual(plan("--title=- fix the parser", "--body=- first\n- second").argv, ["pr", "create", "--title=- fix the parser", "--body=- first\n- second"]);
+  const description = "- 原因  和细节\r\n".repeat(2_000) + "最后一行 🟢";
+  assert.equal(plan("--title=t", `--body=${description}`).argv.at(-1), `--body=${description}`);
+  assert.throws(() => plan("--title=t", `--body=${description.repeat(2)}`), { code: "vcs.args_too_large" });
+  assert.throws(() => plan(`--title=${description}`), { code: "vcs.args_too_large" });
+  assert.throws(() => plan("--title=t", `--body=${description}`, "--body=another"), { code: "vcs.option_not_allowed" });
   assert.throws(() => plan("--title=t", "--body", "-x"), (error: ActionError) => error.code.startsWith("vcs."), "a separate value is still read as an option");
   assert.throws(() => plan("--title="), (error: ActionError) => error.code.startsWith("vcs."), "a pull request needs a title");
 });

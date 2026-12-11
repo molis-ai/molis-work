@@ -29,7 +29,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       }
       const role = manifest.agent?.roles.find(item => item.role_id === input.role_id);
       if (!role) throw new ActionError("actions.forbidden", "插件没有声明这个 Agent 角色");
-      if (typeof input.task !== "string" || !input.task.trim() || input.task.length > 200_000 || typeof input.title !== "string" || !input.title.trim() || input.title.length > 240
+      if (typeof input.task !== "string" || !input.task.trim() || typeof input.title !== "string" || !input.title.trim()
         || input.workspace_id !== undefined && (typeof input.workspace_id !== "string" || !input.workspace_id)
         || input.timeout_ms !== undefined && (!Number.isSafeInteger(input.timeout_ms) || input.timeout_ms <= 0)) {
         throw new ActionError("actions.input_invalid", "Agent 任务、标题、工作区或时限无效");
@@ -102,6 +102,7 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
   try {
     const session = await effect(() => runtime.agentHost.createSession(PROLOGUE_RUNTIME_ID, { ...owner, title: input.title }, authority));
     check();
+    // Prologue keeps the original task and supplies its round-scoped text reader when the task exceeds the inline budget.
     handle = await effect(() => runtime.agentHost.start(PROLOGUE_RUNTIME_ID, { ...owner, session, task: input.task, ...(gateway ? { action_gateway: true } : {}) }, authority));
     check();
     const view = await awaitAgentResult(adapter, handle, signal, check);

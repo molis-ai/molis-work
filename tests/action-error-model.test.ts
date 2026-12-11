@@ -625,6 +625,11 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
   const runtimeChecks: Array<[string, number, Record<string, unknown>, string]> = [
     ["/overflow", 500, { error: "MODEL_CONTEXT_OVERFLOW: prompt too long", code: "actions.execution_failed" }, "common.error.model-context-overflow"],
     ["/expired", 403, { error: "Account session has expired", code: "account.login_required" }, "common.error.account-session-expired"],
+    ["/credential-store", 503, { error: "Could not read the local record", code: "account.unavailable", details: { reason: "credential_store" } }, "common.error.account-credential-store"],
+    ["/unavailable-lookalike", 503, { error: "Service mentions its keychain", code: "account.unavailable" }, "common.error.account-service-unavailable"],
+    ["/account-busy", 409, { error: "Please try again later", code: "account.conflict", details: { reason: "busy" } }, "common.error.account-busy"],
+    ["/account-changed", 409, { error: "An unrelated operation is in progress", code: "account.conflict", details: { reason: "changed" } }, "common.error.account-changed"],
+    ["/account-conflict-lookalike", 409, { error: "The requested value already changed", code: "account.conflict" }, "common.error.conflict"],
     ["/busy", 503, { error: "SQLITE_BUSY: database is locked", code: "storage.owner.busy" }, "common.error.storage-busy"],
     ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.execution_failed" }, "common.error.outcome-unknown"],
     ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.path-protected"],
@@ -651,9 +656,10 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
           const res = await server.post(`${path}?locale=${locale}`, "{}");
           assert.equal(res.body.error, locale === "zh" ? body.error : packs[locale].messages["common.error.storage-unavailable"], `${phase}:${locale}:${path}`);
         }
-        for (const [path, , , key] of runtimeChecks) {
+        for (const [path, , body, key] of runtimeChecks) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
           assert.equal(res.body.error, packs[locale].messages[key], `${phase}:${locale}:${key} matches workbench/${locale}.json verbatim`);
+          assert.deepEqual(res.body.details, body.details);
         }
         for (const [path] of lookalikes) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");

@@ -52,15 +52,10 @@ function collectionTables(collection: PluginSyncCollection): string[] {
   return [...new Set([...fromSections, ...fromTracking, ...fromAggregates])];
 }
 
-function defaultScope(manifest: Pick<PluginManifest, "databases" | "runtime">): "home" | "project" {
-  return manifest.databases?.partition === undefined && manifest.runtime?.scope === "home"
-    ? "home"
-    : "project";
-}
-
 function fallbackDataSections(
-  manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "owner_files" | "runtime">,
+  manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "owner_files">,
   files: readonly string[],
+  defaultScope: PluginDataSectionDeclaration["scope"],
 ): PluginDataSectionDeclaration[] {
   // A partition's own library is that project's data, exported with the project.
   const partition = manifest.databases?.partition;
@@ -68,20 +63,21 @@ function fallbackDataSections(
     return [{ plugin_id: manifest.plugin_uuid, section_id: "partition", title: manifest.name, scope: "project", schema_version: partition.version, tables: [], files }];
   }
   return manifest.owner_files
-    ? [{ plugin_id: manifest.plugin_uuid, section_id: "files", title: manifest.name, scope: defaultScope(manifest), schema_version: 1, tables: [], files }]
+    ? [{ plugin_id: manifest.plugin_uuid, section_id: "files", title: manifest.name, scope: defaultScope, schema_version: 1, tables: [], files }]
     : [];
 }
 
 /** Derive a plugin's portable data sections once from its Manifest declarations (`sync.collections` and `databases`). */
 export function pluginDataSectionsFromManifest(
-  manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "sync" | "owner_files" | "runtime">,
+  manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "sync" | "owner_files">,
+  defaultScope: PluginDataSectionDeclaration["scope"],
 ): PluginDataSectionDeclaration[] {
   const files = (manifest.owner_files?.entries ?? []).map(entry => entry.name);
   const collections = manifest.sync?.collections ?? [];
-  if (collections.length === 0) return fallbackDataSections(manifest, files);
+  if (collections.length === 0) return fallbackDataSections(manifest, files, defaultScope);
   return collections.map(collection => ({
     plugin_id: manifest.plugin_uuid, section_id: collection.id, title: collection.title,
-    scope: collection.database === "partition" ? "project" : collection.database ?? defaultScope(manifest), schema_version: collection.schema_version,
+    scope: collection.database === "partition" ? "project" : collection.database ?? defaultScope, schema_version: collection.schema_version,
     tables: collectionTables(collection), files,
   }));
 }

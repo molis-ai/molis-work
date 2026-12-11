@@ -7563,6 +7563,7 @@
     "workbench.agent-review.checks-line": "Line {line}",
     "workbench.agent-review.checks-unchecked-no-server": "Errors not checked this time: no checker for this file type",
     "workbench.agent-review.checks-unchecked-missing": "Errors not checked this time: the checker is not on this computer",
+    "workbench.agent-review.checks-unchecked-incomplete": "Check did not finish",
     "workbench.agent-review.checks-unchecked-failed": "Errors not checked this time: the checker failed",
     "workbench.agent-review.checks-unchecked-silent": "Errors not checked this time: the checker did not answer in time",
     "workbench.agent-review.checks-as-written": "Show as written",

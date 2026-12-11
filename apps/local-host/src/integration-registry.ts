@@ -31,7 +31,6 @@ import {
   IntegrationDeclarations,
   assertConnectorText,
   builtinConnectorText,
-  type ConnectorGuide,
   type ConnectorWordReader,
   type IntegrationDeclarationsView,
   type RegisteredConnectionService,
@@ -507,7 +506,6 @@ interface ShippedIntegrationRecord {
   readonly plugin_uuid: string;
   readonly manifest: PluginManifest;
   readonly locales: Readonly<Record<string, string>>;
-  readonly guides: Readonly<Record<string, readonly ConnectorGuide[]>>;
 }
 
 let cachedShipped: readonly ShippedIntegrationRecord[] | undefined;
@@ -528,7 +526,6 @@ export function shippedIntegrationManifests(): readonly PluginManifest[] {
 function shippedConnectionText(entry: ShippedIntegrationRecord) {
   return {
     readLocale: (path: string) => (Object.hasOwn(entry.locales, path) ? entry.locales[path]! : null),
-    guides: entry.guides,
   };
 }
 

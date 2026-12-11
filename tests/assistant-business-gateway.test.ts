@@ -94,7 +94,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
 
 test("APR-07/12: a real business review restores its saved person source without a root or the old decision projection", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "must remain unwritten" } } }),
   ]);
   let restored: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
@@ -127,7 +127,7 @@ test("APR-07/12: a real business review restores its saved person source without
 
 for (const change of ["selected", "unrelated", "reload"] as const) test(`APR-08: the original business review checks ${change} action changes without rebinding`, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "original proposal" } } }),
     () => reply(undefined, "The operation has ended."),
   ]);
@@ -157,7 +157,7 @@ for (const change of ["selected", "unrelated", "reload"] as const) test(`APR-08:
 
 for (const revoked of ["action", "work"] as const) test(`APR-08: the original ${revoked} revoked after SDK approval is still refused at its real owner`, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "must not write" } } }),
     () => reply(undefined, "The operation did not finish."),
   ]);
@@ -192,7 +192,7 @@ for (const revoked of ["action", "work"] as const) test(`APR-08: the original ${
 
 test("APR-08: accepting stop blocks an approved business call while the stop intent is still saving", async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "must not write" } } }),
   ]);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), invoked = Promise.withResolvers<void>();
@@ -234,8 +234,8 @@ test("APR-07/12: an old rejected call cannot release a new round's review with t
     return new Response((await response.text()).replace(/"id":"call-[^"]+"/u, '"id":"reused-provider-call"'), { headers: response.headers });
   };
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }), () => sameCall("first proposal"), () => reply(undefined, "The first operation was rejected."),
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }), () => sameCall("second proposal"), () => reply(undefined, "The second note was saved."),
+    () => reply({ name: "find-capabilities", input: {} }), () => sameCall("first proposal"), () => reply(undefined, "The first operation was rejected."),
+    () => reply({ name: "find-capabilities", input: {} }), () => sameCall("second proposal"), () => reply(undefined, "The second note was saved."),
   ]);
   try {
     const first = await f.service.send({ text: "Prepare the first note", request_id: "reused-call-first" }, { project_ref: f.project });
@@ -257,7 +257,7 @@ test("APR-07/12: an old rejected call cannot release a new round's review with t
 
 test("APR-07/12: ordinary Agent close waits for an accepted historical review refresh to finish its storage write", { timeout: 30_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "not executed" } } }),
   ]);
   const release = Promise.withResolvers<void>();
@@ -282,7 +282,7 @@ test("APR-07/12: ordinary Agent close waits for an accepted historical review re
 
 for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary Agent close retains storage until its saved ${decision} finishes delivery`, { timeout: 30_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "not executed" } } }),
   ]);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -310,7 +310,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
 
 test("a project work finds, reads and — after the person approves the exact input — changes through the gateway, with no directory", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     body => { assert.ok(JSON.stringify(body.messages).includes("fixture.notes.write")); return reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }); },
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "hello from the assistant" } } }),
     () => reply(undefined, "Saved the note."),
@@ -341,7 +341,7 @@ test("a project work finds, reads and — after the person approves the exact in
 
 test("every tool call of an Assistant round has the number of the request that sent the message, and the run's frozen record keeps it", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "numbered" } } }),
     () => reply(undefined, "Saved."),
@@ -362,7 +362,7 @@ test("every tool call of an Assistant round has the number of the request that s
 
 test("a round the Assistant starts outside any request has a number of its own, and its tools share it", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
     () => reply(undefined, "Counted twice."),
@@ -380,7 +380,7 @@ test("a round the Assistant starts outside any request has a number of its own, 
 
 test("an action the person switched off for the Assistant is neither found nor run", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Save" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "x" } } }),
     () => reply(undefined, "Could not save."),
   ]);
@@ -576,7 +576,7 @@ test("APR-07 BL-360: upgrading the provider leaves the old approval unavailable 
   const reason = "插件已升级，旧调用不要执行";
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "old call" } } }),
-    body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply({ name: "find-capabilities", input: { query: "Save" } }); },
+    body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply({ name: "find-capabilities", input: {} }); },
     body => {
       const found = JSON.stringify(body.messages);
       assert.match(found, /"version\\":2/, "the upgraded capability is found");
@@ -1523,7 +1523,7 @@ test("a known capability under a provider or version that offers nothing by that
   const ran: unknown[] = [];
   const client = { discover: async () => views, check: async () => {}, invoke: async (...call: unknown[]) => { ran.push(call); return {}; } };
   const { executors, offered } = prologueActionGateway({ client, operate: true } as never);
-  await executors["find-capabilities"]!({ args: { query: "Notes" } } as never);
+  await executors["find-capabilities"]!({ args: {} } as never);
   const call = (args: Record<string, unknown>) => executors["change-capability"]!({ args: { input: { text: "x" }, ...args } } as never);
   await assert.rejects(call({ capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" }),
     (error: Error) => /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id; nothing ran\. It is offered here by provider "51356ef3-5972-4da7-acd6-9636384c01ff"\..*find-capabilities/.test(error.message)
@@ -1572,7 +1572,7 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
   const providers = Array.from({ length: 11 }, (_, index) => `51356ef3-5972-4da7-acd6-${String(index).padStart(12, "0")}`);
   const views = providers.map((provider_id, index) => ({
     ...write,
-    provider: { kind: "plugin", provider_id, plugin_id: provider_id, title: "Notes", official: index === 0, summary: `Notes plugin #${index}` },
+    provider: { kind: "plugin", provider_id, plugin_id: provider_id, title: index === providers.length - 1 ? "別のプラグイン" : "Notes", official: index === 0, summary: `Notes plugin #${index}` },
     availability: { available: true },
   }) as ActionView);
   let calls = 0;
@@ -1586,7 +1586,7 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
     capabilities: { provider_id: string; plugin_uuid?: string; summary?: string; capability_id: string }[];
   };
   // SLIM-08 / Decision 70: default discovery returns every matching candidate without arbitrary 8-item truncation.
-  const allDefault = await find({ query: "Notes" });
+  const allDefault = await find({});
   assert.equal(allDefault.found, providers.length);
   assert.equal(allDefault.shown, providers.length);
   assert.equal(allDefault.next_cursor, null);
@@ -1598,9 +1598,9 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
   );
   assert.ok([...allDefault.candidates, ...allDefault.capabilities].every(row => !Object.hasOwn(row, "official")));
   // Explicit cursor paging still works when page_size is requested.
-  const first = await find({ query: "Notes", page_size: 8 });
+  const first = await find({ page_size: 8 });
   assert.ok(first.next_cursor);
-  const second = await find({ query: "Notes", page_size: 8, cursor: first.next_cursor });
+  const second = await find({ page_size: 8, cursor: first.next_cursor });
   assert.equal(first.found, providers.length);
   assert.equal(second.next_cursor, null);
   assert.deepEqual([...first.capabilities, ...second.capabilities].map(row => row.provider_id), providers);
@@ -1609,9 +1609,8 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
   assert.equal(JSON.parse(answer as string), providers.at(-1));
   const removed = first.capabilities.at(-1)!.provider_id;
   views.splice(views.findIndex(view => view.provider.provider_id === removed), 1);
-  assert.deepEqual((await find({ query: "Notes", page_size: 8, cursor: first.next_cursor })).capabilities, second.capabilities);
-  await assert.rejects(find({ query: "write", cursor: first.next_cursor }), /cursor/);
-  assert.deepEqual((await find({ query: "no-such-provider" })).capabilities, []);
+  assert.deepEqual((await find({ page_size: 8, cursor: first.next_cursor })).capabilities, second.capabilities);
+  assert.deepEqual((await find({})).capabilities.map(row => row.provider_id), providers.filter(id => id !== removed));
 });
 
 // AI handbook §9.5 A2: a capability that is there but cannot run now is found with its owner's reason and nothing to call
@@ -1639,7 +1638,7 @@ test("SLIM-20-L1g find-capabilities returns all matching providers and the end o
   const views = Array.from({ length: 11 }, (_, index) => ({ ...write, capability_id: "example.notes-" + String(index).padStart(2, "0"),
     provider: { provider_id: "provider-" + String(index).padStart(2, "0"), kind: "plugin", title: "Notes" }, action: { ...write.action, description }, availability: { available: true } }));
   const { executors } = prologueActionGateway({ client: { discover: async () => views }, operate: true } as never);
-  const answer = JSON.parse(String(await executors["find-capabilities"]!({ args: { query: "Notes", page_size: views.length } } as never)));
+  const answer = JSON.parse(String(await executors["find-capabilities"]!({ args: { page_size: views.length } } as never)));
   assert.deepEqual(answer.capabilities.map((row: { capability_id: string }) => row.capability_id), views.map(view => view.capability_id));
   assert.ok(answer.capabilities.every((row: { description: string }) => row.description === description));
 });
@@ -1651,7 +1650,7 @@ test("a capability that cannot run now is found with its owner's reason, after t
     availability: { available: false, code: "actions.connection_required", reason: "请先在设置里配置文字模型" } } as ActionView;
   const ran: unknown[] = [];
   const { executors } = prologueActionGateway({ client: { discover: async () => [waiting, usable], invoke: async (...call: unknown[]) => { ran.push(call); return {}; } }, operate: true } as never);
-  const found = JSON.parse(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never) as string);
+  const found = JSON.parse(await executors["find-capabilities"]!({ args: {} } as never) as string);
   assert.deepEqual(found.capabilities.map((row: { capability_id: string }) => row.capability_id), ["fixture.notes.write", "fixture.notes.draft"], "the usable one first");
   assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", provider: "Notes", title: "Draft a note",
     available: false, reason: "请先在设置里配置文字模型" }, "no tool to use and no input schema for one that cannot run");
@@ -1916,7 +1915,7 @@ test("BL-974 a range ending inside a surrogate pair returns whole characters and
 
 test("D-61 / D18: a reply that shows the capability id the round found is sanitized inline with zero rewrite turns", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply(undefined, "用 fixture.notes.count 查过了，目前没有笔记。"),
     () => reply(undefined, "never asked"),
   ]);
@@ -1932,7 +1931,7 @@ test("D-61 / D18: a reply that shows the capability id the round found is saniti
 
 test("the developer diagnostics trace a round by its exact identities and frozen versions, with the call that failed", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.gone", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
     () => reply(undefined, "Notes 里读不到这项，没有做任何修改。"),
   ]);
@@ -2085,7 +2084,7 @@ test("PA-22: gateway tools say they read only when they change nothing; the Host
 // one branch each, the directory's own input_schema under the capability's identity, beside the generic value.
 test("after find-capabilities the next request types each found capability's input on the tools that call it, with the directory's own schema", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     // Not shaped like the branch (a string, not an object): the registration still takes it; the capability's contract refuses it (§6.0g).
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: "" } }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
@@ -2114,14 +2113,19 @@ test("a round declares at most 12 found capabilities per tool and 24 KiB in all,
   const reader = (name: string, size = 0): ActionView => ({ capability_id: `fixture.notes.${name}`, operation: "query", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
     action: { ...count.action, title: `Read ${name}`, input_schema: { type: "object", properties: { pad: { type: "string", description: "x".repeat(size) } } } },
     availability: { available: true } });
-  // Two digits, so no name is a prefix of another and each search finds exactly one.
+  // Each provider announces a capability during the round. Previously read schemas remain available.
   const small = Array.from({ length: 14 }, (_, i) => reader(`small-${String(i).padStart(2, "0")}`));
   const wide = Array.from({ length: 12 }, (_, i) => reader(`wide-${String(i).padStart(2, "0")}`, 3_000));
   const huge = reader("huge", 9_000);
   const ran: string[] = [];
-  const client = { discover: async () => [...small, ...wide, huge], invoke: async (ref: { capability_id: string }) => { ran.push(ref.capability_id); return 0; } };
+  const catalog = [...small, ...wide, huge];
+  let available = catalog;
+  const client = { discover: async () => available, invoke: async (ref: { capability_id: string }) => { ran.push(ref.capability_id); return 0; } };
   const round = prologueActionGateway({ client, operate: true } as never);
-  const find = (query: string) => round.executors["find-capabilities"]!({ args: { query } } as never);
+  const find = (id: string) => {
+    available = catalog.filter(item => item.capability_id === id);
+    return round.executors["find-capabilities"]!({ args: {} } as never);
+  };
   const declared = () => ((round.parameterBranches("read-capability")?.input ?? []) as Array<{ title: string }>).map(one => one.title);
   assert.deepEqual(declared(), [], "nothing found yet");
   for (const one of small) await find(one.capability_id);
@@ -2148,9 +2152,9 @@ test("ASC-30: a refused call restores its exact input schema in the next real SD
   type Request = { tools: Array<{ name: string; input_schema?: { properties?: { input?: { anyOf?: Array<{ title?: string }> } } } }> };
   const titles = (body: Request) => body.tools.find(tool => tool.name === "read-capability")?.input_schema?.properties?.input?.anyOf?.map(branch => branch.title);
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "fixture.notes.count" } }),
-    () => reply({ name: "find-capabilities", input: { query: "Wide alpha" } }),
-    () => reply({ name: "find-capabilities", input: { query: "Wide bravo" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
+    () => reply({ name: "find-capabilities", input: {} }),
+    () => reply({ name: "find-capabilities", input: {} }),
     body => {
       assert.ok(!titles(body)?.includes("fixture.notes.count"), "later large lookups evicted the old native schema");
       return reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: "" } });
@@ -2185,7 +2189,7 @@ test("a change's receipt survives micro-compaction in the next request; gateway 
   let pages = 0;
   const read = { name: "read-capability", input: { capability_id: "fixture.ledger.page", provider_id: "8125a309-73d7-46f3-91fc-3446e290808a", input: {} } };
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Ledger" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: "fixture.ledger.post", provider_id: "8125a309-73d7-46f3-91fc-3446e290808a", input: { text: "posted" } } }),
     // Six reads after the change (8 tool turns total): the SDK keeps the last four tool turns whole and steps micro-compaction in batches of four (`stepTurns: 4`), so the change and the first two reads fall behind the cutoff.
     () => reply(read), () => reply(read), () => reply(read), () => reply(read), () => reply(read), () => reply(read),

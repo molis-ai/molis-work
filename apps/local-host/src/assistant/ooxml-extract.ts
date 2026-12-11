@@ -1,26 +1,10 @@
+import { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../office-archive-limits.js";
 import { inflateRawSync } from "node:zlib";
 
 /**
  * Pure JavaScript OOXML (`.xlsx`, `.pptx`) text extraction using only Node's built-in `node:zlib` and a non-recursive XML scanner
  * (BLIND-20). Enforces strict L5 decompression-bomb and XML-depth guards with zero silent bypasses.
  */
-export const OOXML_LIMITS = {
-  /** Maximum ZIP central directory entries accepted. */
-  maxEntries: 2_000,
-  /** Maximum cumulative uncompressed bytes across all entries in the archive (32 MiB). */
-  maxExpandedBytes: 32 * 1024 * 1024,
-  /** Maximum uncompressed bytes for any single entry (16 MiB). */
-  maxEntryBytes: 16 * 1024 * 1024,
-  /** Maximum expanded-to-compressed ratio once expanded size passes `ratioMinBytes`. */
-  maxCompressionRatio: 100,
-  /** Small-entry floor (64 KiB) below which tiny legitimate XML files are not rejected on ratio alone. */
-  ratioMinBytes: 64 * 1024,
-  /** Maximum XML element nesting depth enforced iteratively (prevents stack overflow / deeply nested XML DoS). */
-  maxXmlDepth: 128,
-} as const;
-
-export type OoxmlLimits = typeof OOXML_LIMITS;
-
 export type OoxmlErrorReason =
   | "invalid_zip"
   | "compression_bomb"
@@ -95,8 +79,8 @@ function validateEntryPath(rawName: string): string {
   return trimmed;
 }
 
-function checkRatio(expanded: number, compressed: number, limits: OoxmlLimits): void {
-  if (expanded <= limits.ratioMinBytes) return;
+function checkRatio(expanded: number, compressed: number, limits: OfficeArchiveLimits): void {
+  if (expanded === 0) return;
   if (compressed <= 0 || expanded > compressed * limits.maxCompressionRatio) {
     throw new OoxmlExtractionError("compression_bomb", "文档压缩比异常，已拒绝读取以防解压炸弹");
   }
@@ -115,7 +99,7 @@ function findEocd(bytes: Buffer): number {
   throw new OoxmlExtractionError("invalid_zip", "文档不是有效的 Office Open XML 文件");
 }
 
-function parseZipIndex(bytes: Buffer, limits: OoxmlLimits, signal?: AbortSignal): Map<string, ZipEntry> {
+function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_ARCHIVE_LIMITS, signal?: AbortSignal): Map<string, ZipEntry> {
   signal?.throwIfAborted();
   const eocd = findEocd(bytes);
   const diskNumber = bytes.readUInt16LE(eocd + 4);
@@ -176,7 +160,7 @@ function parseZipIndex(bytes: Buffer, limits: OoxmlLimits, signal?: AbortSignal)
       continue;
     }
     const name = validateEntryPath(rawName);
-    if (uncompressedSize > limits.maxEntryBytes) {
+    if (uncompressedSize > limits.maxExpandedBytes) {
       throw new OoxmlExtractionError("expanded_too_large", "文档内单个条目解压体积超过安全上限");
     }
     checkRatio(uncompressedSize, compressedSize, limits);
@@ -198,7 +182,7 @@ function readZipEntryBytes(
   bytes: Buffer,
   entry: ZipEntry,
   accounting: InflateAccounting,
-  limits: OoxmlLimits,
+  limits: OfficeArchiveLimits,
   signal?: AbortSignal,
 ): Buffer {
   signal?.throwIfAborted();
@@ -223,7 +207,7 @@ function readZipEntryBytes(
   let output: Buffer;
 
   if (entry.method === 0) {
-    if (payload.length > limits.maxEntryBytes || payload.length > remainingTotal) {
+    if (payload.length > limits.maxExpandedBytes || payload.length > remainingTotal) {
       throw new OoxmlExtractionError("expanded_too_large", "文档解压体积超过安全上限");
     }
     output = payload;
@@ -231,11 +215,11 @@ function readZipEntryBytes(
     if (payload.length === 0) {
       throw new OoxmlExtractionError("invalid_zip", `压缩条目数据为空：${entry.name}`);
     }
-    const sizeLimit = Math.min(limits.maxEntryBytes, remainingTotal);
-    const ratioLimit = Math.max(limits.ratioMinBytes, Math.min(limits.maxEntryBytes, payload.length * limits.maxCompressionRatio));
+    const sizeLimit = Math.min(limits.maxExpandedBytes, remainingTotal);
+    const ratioLimit = payload.length * limits.maxCompressionRatio;
     const maxOutputLength = Math.min(sizeLimit, ratioLimit);
     try {
-      output = inflateRawSync(payload, { maxOutputLength });
+      output = inflateRawSync(payload, { maxOutputLength: Math.max(1, maxOutputLength) });
     } catch (error) {
       const code = (error as { code?: string } | null)?.code;
       if (code === "ERR_BUFFER_TOO_LARGE" || code === "ERR_OUT_OF_RANGE") {
@@ -329,7 +313,7 @@ interface XmlVisitor {
 /**
  * Iterative (non-recursive) XML token scanner enforcing a strict nesting depth cap and blocking DTD entity declarations.
  */
-function scanXml(xml: string, limits: OoxmlLimits, visitor: XmlVisitor, signal?: AbortSignal): void {
+function scanXml(xml: string, limits: OfficeArchiveLimits, visitor: XmlVisitor, signal?: AbortSignal): void {
   const stack: string[] = [];
   let i = 0;
   let steps = 0;
@@ -445,6 +429,21 @@ function scanXml(xml: string, limits: OoxmlLimits, visitor: XmlVisitor, signal?:
   }
 }
 
+/** Check an OOXML part before handing its bytes to a third-party reader. */
+export function checkOfficeXml(name: string, bytes: Buffer): void {
+  if (/\.(?:xml|rels)$/iu.test(name)) scanXml(bytes.toString("utf8"), OFFICE_ARCHIVE_LIMITS, {});
+}
+
+/** Third-party readers unpack the whole archive. Verify its actual expansion before dispatch. */
+export function checkOfficeArchive(bytes: Buffer): void {
+  const accounting: InflateAccounting = { totalExpandedBytes: 0, totalCompressedBytes: 0 };
+  for (const entry of inspectOfficeZip(bytes).values()) {
+    const content = readZipEntryBytes(bytes, entry, accounting, OFFICE_ARCHIVE_LIMITS);
+    if (content.length !== entry.uncompressedSize) throw new OoxmlExtractionError("invalid_zip", "压缩包条目大小与目录不符");
+    checkOfficeXml(entry.name, content);
+  }
+}
+
 function resolvePackageTarget(baseDir: string, target: string): string | null {
   const cleaned = target.replace(/\\/gu, "/").trim();
   if (!cleaned || cleaned.includes("\u0000")) return null;
@@ -462,7 +461,7 @@ function resolvePackageTarget(baseDir: string, target: string): string | null {
   return resolved.join("/");
 }
 
-function parseRels(xml: string, baseDir: string, limits: OoxmlLimits, signal?: AbortSignal): Map<string, { target: string; type: string }> {
+function parseRels(xml: string, baseDir: string, limits: OfficeArchiveLimits, signal?: AbortSignal): Map<string, { target: string; type: string }> {
   const rels = new Map<string, { target: string; type: string }>();
   scanXml(xml, limits, {
     onOpen(_tag, local, attrs) {
@@ -495,7 +494,7 @@ function numericSuffix(name: string): number {
   return match ? Number.parseInt(match[1]!, 10) : Number.MAX_SAFE_INTEGER;
 }
 
-function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OoxmlLimits, signal?: AbortSignal): string {
+function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OfficeArchiveLimits, signal?: AbortSignal): string {
   const budget = new OutputBudget(limits.maxExpandedBytes);
   const readEntryText = (path: string): string | null => {
     const entry = entries.get(path);
@@ -679,7 +678,7 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
 
 function extractDrawingParagraphs(
   xml: string,
-  limits: OoxmlLimits,
+  limits: OfficeArchiveLimits,
   skipSlideNumber: boolean,
   budget: OutputBudget,
   signal?: AbortSignal,
@@ -725,7 +724,7 @@ function extractDrawingParagraphs(
   return paragraphs;
 }
 
-function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OoxmlLimits, signal?: AbortSignal): string {
+function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OfficeArchiveLimits, signal?: AbortSignal): string {
   const budget = new OutputBudget(limits.maxExpandedBytes);
   const readEntryText = (path: string): string | null => {
     const entry = entries.get(path);
@@ -792,7 +791,7 @@ function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
 
 export interface ExtractOoxmlOptions {
   signal?: AbortSignal;
-  limits?: Partial<OoxmlLimits>;
+  limits?: Partial<OfficeArchiveLimits>;
 }
 
 /**
@@ -804,9 +803,9 @@ export function extractOoxmlText(
   kind: "xlsx" | "pptx",
   options: ExtractOoxmlOptions = {},
 ): string {
-  const limits: OoxmlLimits = { ...OOXML_LIMITS, ...options.limits };
+  const limits: OfficeArchiveLimits = { ...OFFICE_ARCHIVE_LIMITS, ...options.limits };
   const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const entries = parseZipIndex(buffer, limits, options.signal);
+  const entries = inspectOfficeZip(buffer, limits, options.signal);
   const accounting: InflateAccounting = { totalExpandedBytes: 0, totalCompressedBytes: 0 };
   return kind === "xlsx"
     ? extractXlsx(buffer, entries, accounting, limits, options.signal)

@@ -1,3 +1,4 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "../sqlite-defaults.js";
 import { rollbackPreservingError } from "../transaction-errors.js";
 import type {
   MemoryCandidateRecord,
@@ -190,7 +191,7 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
   };
   let forgetting: ReturnType<typeof openMemoryForgetting> | undefined;
   try {
-    db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;");
+    db.exec(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS}; PRAGMA journal_mode=WAL;`);
     forgetting = options.storageOwner ? openMemoryForgetting({ homeDirectory: options.homeDirectory, storageOwner: options.storageOwner,
       assertCurrent: () => { if (closed) throw new Error("记忆账本已经关闭"); } }) : undefined;
   } catch (error) { db.close(); throw error; }

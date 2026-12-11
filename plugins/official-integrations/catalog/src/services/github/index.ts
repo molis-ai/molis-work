@@ -31,6 +31,7 @@ export const githubIntegrationManifest = {
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
   connection_services: [{
+    guides: connectionGuide,
     service_id: "github",
     title: "GitHub",
     group_id: "code",
@@ -80,5 +81,5 @@ export function createGithubIntegrationPlugin(input: {
     presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
     now: input.now,
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path), guides: { github: connectionGuide } } };
+  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path) } };
 }

@@ -15,6 +15,7 @@ export interface RoundExtensionPrepareContext {
   readonly none: boolean;
   readonly hasGateway: boolean;
   readonly packScope: string | undefined;
+  readonly signal?: AbortSignal;
 }
 
 /** A single scoped dynamic tool augmentation contributed by a round extension. */
@@ -97,7 +98,7 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
         hooks.push(registerWriteChecks(runtime, state.writeChecks, {
           sessionId: input.session_id,
           rootPath: input.root_path!,
-          intelligence: codeIntelligence,
+          intelligence: codeIntelligence, signal: context.signal,
         }));
       } catch (error) {
         void codeIntelligence.close().catch(() => undefined);

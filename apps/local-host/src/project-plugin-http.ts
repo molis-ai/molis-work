@@ -204,7 +204,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
     const release = installed.releaseFor(item.plugin_id);
     if (!release) return [];
     const surface = installedStageSurface(release), words = installedPluginWords(release), label = words.name;
-    const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...pluginDirectoryMarks(item.plugin_id, release.packaged.manifest, catalog), ...words };
+    const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...pluginDirectoryMarks(item.plugin_id, catalog), ...words };
     const tables = release.packaged.manifest.databases;
     if ((item.state === "disabled" || item.state === "crashed") && item.last_error_code && tables?.partition &&
         release.packaged.manifest.ui.views?.some(view => view.slot === "stage")) {

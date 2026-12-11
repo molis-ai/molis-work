@@ -1,7 +1,7 @@
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { pageCursor, pageByKey, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -15,7 +15,7 @@ import { presentToolReview, reviewField, reviewText, type ToolReviewField } from
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { runActionTool, type ActionToolExecution } from "./prologue-action-invocation.js";
-import { actionReads, mayRunDirect, scenarioDescription, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
 export const GATEWAY_TOOLS = { find: "find-capabilities", read: "read-capability", change: "change-capability", suggest: "suggest-action", direct: "change-reversible" } as const;
@@ -130,38 +130,11 @@ type Identity = Pick<CapabilityArgs, "capability_id" | "provider_id">;
 const identityKey = (args: Identity) => JSON.stringify([args.provider_id, args.capability_id]);
 const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
-type CapabilityRank = { available: boolean; score: number; key: string };
-const compareCapabilityRank = (a: CapabilityRank, b: CapabilityRank) =>
-  Number(b.available) - Number(a.available) || b.score - a.score || compareCodeUnits(a.key, b.key);
-
 function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string): Page<ActionView> {
-  const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
-  const terms = query.split(/\s+/).filter(Boolean);
+  const catalog = views.filter(view => view.action.audiences.includes("agent"));
   const request = lookupPage(args);
-  const paged = request.page_size !== undefined || request.cursor != null;
-  const cursor = pageCursor(["boolean", "integer", "text"], reader, ["capabilities", query]);
-  const scored = views.filter(view => view.action.audiences.includes("agent")).map(view => {
-    const head = `${view.provider.title} ${view.action.title}`.toLowerCase();
-    const hay = `${head} ${view.provider.summary ?? ""} ${view.capability_id} ${view.action.description} ${scenarioDescription(view)}`.toLowerCase();
-    const matched = terms.filter(term => hay.includes(term)).length;
-    const score = matched * 10 + terms.filter(term => head.includes(term)).length * 5;
-    return { view, available: view.availability.available, matched, score, key: offeredKey(view) };
-  }).filter(row => !terms.length || row.score > 0);
-  const allMatched = terms.length > 1 ? scored.filter(row => row.matched === terms.length) : [];
-  const matches = (allMatched.length ? allMatched : scored).sort(compareCapabilityRank);
-
-  // SLIM-08 / Decision 70: return all matching candidates by default so same-name plugins/capabilities are never hidden behind an arbitrary 8-item cut;
-  // callers that explicitly pass page_size or cursor still get deterministic cursor pagination.
-  if (!paged) {
-    return { items: matches.map(row => row.view), total: matches.length, next_cursor: null };
-  }
-  const size = pageSize(request.page_size, 8);
-  const position = cursor.decode(request.cursor, () => new ActionError("actions.input_invalid", "This cursor is invalid for this search. Start with the first page."));
-  const start = position ? matches.findIndex(row => compareCapabilityRank(row, { available: position[0], score: position[1], key: position[2] }) > 0) : 0;
-  const page = start < 0 ? [] : matches.slice(start, start + size);
-  const last = page.at(-1);
-  return { items: page.map(row => row.view), total: matches.length,
-    next_cursor: last && start + page.length < matches.length ? cursor.encode(last.available, last.score, last.key) : null };
+  const page = pageByKey(catalog, request, Math.max(1, catalog.length), view => JSON.stringify([view.availability.available ? 0 : 1, view.provider.provider_id, view.capability_id]), reader, ["capabilities"]);
+  return { ...page, total: catalog.length };
 }
 
 /**
@@ -375,9 +348,8 @@ function gatewayToolDefinitions(timeoutMs: number) {
     registration: { name, description, parameters, effectKind, timeoutMs },
   });
   return [
-    tool(GATEWAY_TOOLS.find, "Search capabilities in this scope by provider or name. Returns identities, effects and input schemas, with unavailable matches last. Pass next_cursor with the same query to read the next page. A null next_cursor ends the results.",
-      { type: "object", properties: { query: { type: "string", description: "Words from the provider or capability name, separated by spaces." },
-        cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1, description: "Number of matches to return on this page." } }, required: ["query"] }, "read"),
+    tool(GATEWAY_TOOLS.find, "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass next_cursor to continue.",
+      { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
     tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task, most relevant first. The auto skills you pick share a text budget from this model's context window, with no fixed count; past it the rest are refused (over_limit) and the answer's cut says how many. User-named skills are already loaded and do not count.`, CAPABILITY_PARAMETERS, "read"),
     tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.direct, "Run a change marked 可撤销 (use: change-reversible) directly without confirmation when the person asked for that exact effect; it can be undone from the work. Use change-capability for all other changes.", CAPABILITY_PARAMETERS, "external_send"),

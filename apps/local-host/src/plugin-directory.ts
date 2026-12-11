@@ -42,7 +42,7 @@ export function runningPluginDirectory(source: DirectorySource, home?: string): 
   }
   const declarations = [...catalog.values()];
   return runningEntries.map(({ manifest, producer, builtin, id }) => ({
-    id, plugin_id: manifest.plugin_uuid, chosen: builtin !== undefined, ...pluginDirectoryMarks(id, manifest, declarations),
+    id, plugin_id: manifest.plugin_uuid, chosen: builtin !== undefined, ...pluginDirectoryMarks(id, declarations),
     ...projectDirectoryWords(manifest, directoryWordResolver(producer ? pluginTextReader(producer.activation) : null), source.icons?.(manifest.plugin_uuid)),
   }));
 }
@@ -58,10 +58,9 @@ function hostedPart(manifest: { readonly plugin_uuid: string }): boolean {
   return HOST_SURFACE_REGISTRATIONS.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid);
 }
 
-export function pluginDirectoryMarks(id: string, manifest: Pick<PluginManifest, "runtime">, catalog: readonly ProjectPluginDeclaration[]): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
+export function pluginDirectoryMarks(id: string, catalog: readonly ProjectPluginDeclaration[]): Pick<PluginDirectoryEntry, "companions" | "requires"> {
   const companions = projectCompanions(id, catalog, "all");
-  return { ...(manifest.runtime?.scope === "home" ? { home: true as const } : {}),
-    ...(companions.length ? { companions, requires: projectCompanions(id, catalog, "required") } : {}) };
+  return companions.length ? { companions, requires: projectCompanions(id, catalog, "required") } : {};
 }
 
 /**
@@ -71,7 +70,7 @@ export function pluginDirectoryMarks(id: string, manifest: Pick<PluginManifest, 
 export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
   const catalog = projectPluginCatalog(home);
   return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid,
-    chosen: true, ...pluginDirectoryMarks(entry.project_plugin_id, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
+    chosen: true, ...pluginDirectoryMarks(entry.project_plugin_id, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
 /** The partition's current declarations, including installed plugins that have no bundle in the shell. */
@@ -80,7 +79,7 @@ export function effectivePageDirectory(projectId: string, home?: string): Plugin
     const builtin = buildRegistration(manifest);
     const words = builtin ? drawRegisteredText(manifest, resolve => projectDirectoryWords(manifest, resolve)) : projectDirectoryWords(manifest);
     return { id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, chosen: !!builtin,
-      ...(manifest.runtime?.scope === "home" ? { home: true as const } : {}), ...words };
+      ...words };
   });
 }
 

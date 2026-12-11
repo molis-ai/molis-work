@@ -1,3 +1,4 @@
+import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
@@ -145,6 +146,9 @@ export function sendUnhandledWebError(response: ServerResponse, error: unknown, 
   }
   sendLocalWebJson(response, answer.status, { ...answer.body, diagnostic_id: currentCallId() });
 }
+
+/** R8 / L5-14: bound the local replay cache while keeping every in-flight mutation. */
+const MAX_MUTATION_KEYS = 4096;
 
 export type LocalMutationState = "in_flight" | "complete";
 
@@ -327,9 +331,9 @@ export function authorizeLocalWebRequest(
     mapFinalizers.delete(response);
     if (!abandoned && !failedMutationResponses.has(response) && (response.headersSent || response.writableEnded) && response.statusCode >= 200 && response.statusCode < 400) {
       mutationKeys.set(idempotencyKey, "complete");
-      if (mutationKeys.size > 4096) {
+      if (mutationKeys.size > MAX_MUTATION_KEYS) {
         for (const [key, state] of mutationKeys) {
-          if (mutationKeys.size <= 4096) break;
+          if (mutationKeys.size <= MAX_MUTATION_KEYS) break;
           if (state === "complete") mutationKeys.delete(key);
         }
       }
@@ -363,20 +367,18 @@ export function redirectProjectShellEvents(request: IncomingMessage, response: S
   response.end();
 }
 
-export const LOCAL_WEB_BODY_BYTES = 256_000;
-
 /**
  * A platform route's JSON body: an object, or `{}` when empty. Anything else (`null`, an array, a number, a string) is an input error,
  * refused like JSON that does not parse, before the route's handler reads a field of it.
  */
-export async function readLocalWebBody(request: IncomingMessage, maximumBytes = LOCAL_WEB_BODY_BYTES): Promise<Record<string, unknown>> {
+export async function readLocalWebBody(request: IncomingMessage, maximumBytes = LOCAL_JSON_CONTROL_BYTES): Promise<Record<string, unknown>> {
   const body = await readLocalWebJson(request, maximumBytes);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "请求内容必须是 JSON 对象", { kind: "invalid" });
   return body as Record<string, unknown>;
 }
 
 /** Any JSON value as it was sent (`{}` when empty), bounded in UTF-8 bytes. A plugin route's input is the plugin's to check, whatever its shape. */
-export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_WEB_BODY_BYTES): Promise<unknown> {
+export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_JSON_CONTROL_BYTES): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let body = "", bytes = 0, rejected = false;
     request.setEncoding("utf8");

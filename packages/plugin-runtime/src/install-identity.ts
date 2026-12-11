@@ -53,12 +53,11 @@ export const ownsDefinition = (owners: PluginOwners, definition: PluginDefinitio
  * Checks who an install says it is (S-75.2, S-reserved-host-prefix) and answers whether the Host's build owns it. Code the Host does not
  * own may not take a `plugin_uuid` the Host's build ships, nor one under the platform's `system.` prefix, nor one the release's bundled
  * folder carries unless it is that folder's package (`release`, P-13) (`plugin.id_namespace_conflict`),
- * and runs in the Host's process only if the Host's code admitted that very definition (`plugin.in_process_denied`). A Manifest that
- * declares the Home is not installed into a project's Runtime. The consents an install carries must be to the Manifest's own declarations.
+ * and runs in the Host's process only if the Host's code admitted that very definition (`plugin.in_process_denied`). The consents an install carries must be to the Manifest's own declarations.
  */
 export function assertInstallIdentity(
   input: { readonly definition: PluginDefinition; readonly consents?: readonly PluginConsentGrant[] },
-  owners: PluginOwners, runtimeScope?: "home" | "project", inProcess?: InProcessAdmission, release: ReleasePackages = NO_RELEASE_PACKAGES, approvedDigest?: string,
+  owners: PluginOwners, inProcess?: InProcessAdmission, release: ReleasePackages = NO_RELEASE_PACKAGES, approvedDigest?: string,
 ): boolean {
   const { definition } = input, manifest = definition.manifest, id = manifest.plugin_uuid;
   assertConsentsDeclared(manifest, input.consents ?? []);
@@ -80,7 +79,10 @@ export function assertInstallIdentity(
   if ((definition.execution ?? "host") === "host" && inProcess && !inProcess.admit.has(definitionOrigin(definition))) {
     throw pluginErrors.in_process_denied("在宿主进程里运行的代码只给随宿主发布的插件：别处来的插件要装成代码包，在扩展进程里运行（开发目录与测试夹具是宿主代码逐个放行的例外）");
   }
-  assertScopeFitsRuntime(manifest, definition.execution ?? "host", runtimeScope);
+  // C-10 / S-80: an unowned personal package must run outside the Host process.
+  if (manifest.runtime?.scope === "home" && definition.execution !== "sandbox") {
+    throw pluginErrors.home_scope_unavailable("个人空间的代码包必须在扩展进程里运行");
+  }
   return false;
 }
 
@@ -112,29 +114,9 @@ export function assertOwnedNames(manifest: Pick<PluginManifest, "plugin_uuid" | 
   }
 }
 
-/**
- * Where code the Host's build does not own may run (S-80, BL-628). Home code with the Host's powers comes only from the Host's own Home
- * registrations, so code that runs in the Host's process and is not owned (a development directory's plugin, a test fixture) never
- * declares the Home. And the Runtime a plugin is installed into is the one its Manifest names: code that declares the Home is never
- * installed into a project's Runtime, and a sandboxed definition that does not is never installed into the Home's. A personal Skill pack
- * (`kind: "content"`: Skills only, no code) is a member of every partition (user decision 2026-11-28). The Host's own registrations are
- * placed by the Host and are not asked, and neither is a Runtime that does not say where it is.
- */
-function assertScopeFitsRuntime(manifest: PluginManifest, execution: "host" | "sandbox", runtimeScope: "home" | "project" | undefined): void {
-  const declaredHome = manifest.runtime?.scope === "home";
-  if (declaredHome && execution === "host") {
-    throw pluginErrors.home_scope_unavailable("Home 级插件在宿主进程里运行，只来自宿主自己的 Home 登记：请删掉 Manifest 的 runtime");
-  }
-  // User A5-1 (#74): external sandboxed code packages declaring `runtime.scope: "home"` may install into partition runtimes
-  // (Personal Space / projects), whereas a project-only sandboxed package still cannot install into a Home-only runtime.
-  if (runtimeScope === "home" && execution === "sandbox" && !declaredHome) {
-    throw pluginErrors.home_scope_unavailable("这个插件的 Manifest 没有声明 runtime.scope: home，只能装进项目，不能装进 Home");
-  }
-}
-
 /** Rechecked before every activation and version change, with the definition that is about to run. */
-export function assertStartIdentity(definition: PluginDefinition, owners: PluginOwners, runtimeScope?: "home" | "project", inProcess?: InProcessAdmission, release?: ReleasePackages, approvedDigest?: string): void {
-  assertInstallIdentity({ definition }, owners, runtimeScope, inProcess, release, approvedDigest);
+export function assertStartIdentity(definition: PluginDefinition, owners: PluginOwners, inProcess?: InProcessAdmission, release?: ReleasePackages, approvedDigest?: string): void {
+  assertInstallIdentity({ definition }, owners, inProcess, release, approvedDigest);
 }
 
 /** An identity conflict (or code that may not run in the Host's process, S-75 ⑥) needs changed installation facts, not repeated executor recovery attempts. */

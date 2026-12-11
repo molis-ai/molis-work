@@ -83,7 +83,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         // The kinds a reference question may ask for, so the model names one the person can find (T2, AC-28-1).
         referenceKinds: hostReferenceKinds(),
         // Each round's own: the kinds of the plugins installed and shown in its project, external ones too (BL-152).
-        referenceKindsFor: referenceKindsPort(localHost, storageHome, () => owner.withCatalog),
+        referenceKindsFor: referenceKindsPort(localHost, storageHome),
         // A picked object goes on only while its owner still hands it to the local person, read through search, under its label now (S-26).
         readReferences: async (sessionOwner, picked, kinds) => sessionOwner.actor_id === LOCAL_PERSON_ACTOR_ID && localHost.search
           ? localHost.search.readReferences(sessionOwner.project_id, picked, kinds) : picked.map(() => null),

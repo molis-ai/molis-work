@@ -46,8 +46,8 @@ export function installList(page: PptPage): void {
       const leading = document.createElement("span");
       leading.className = "mw-stage-leading";
       const title = document.createElement("strong");
-      title.title = record.title;
-      title.textContent = record.title;
+      title.title = record.title || uiText.text("ppt.deck.untitled");
+      title.textContent = record.title || uiText.text("ppt.deck.untitled");
       leading.append(title);
       row.append(
         leading,
@@ -80,7 +80,7 @@ export function installList(page: PptPage): void {
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";
     s.directory.applyChanges(new Map([[record.id, record]]));
     page.renderList();
-    el.titleEl.textContent = record.title;
+    el.titleEl.textContent = record.title || uiText.text("ppt.deck.untitled");
     page.paintStatus(record);
     page.markSelected(record.id);
     if (redraw) page.fillEditor(record);

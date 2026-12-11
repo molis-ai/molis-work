@@ -22,9 +22,6 @@ export function parsePluginPackageManifest(input: unknown): PluginPackagePayload
   if (raw.kind === "integration" && raw.settings_entries !== undefined) {
     refuseDeclarations([{ path: "settings_entries", reason: "集成插件包不支持设置声明" }]);
   }
-  if ((raw.kind === "app" || raw.kind === "integration") && raw.adopts !== undefined) {
-    refuseDeclarations([{ path: "adopts", reason: "插件包尚未接入内容采用处理器" }]);
-  }
   const parsed = parsePluginManifest(input);
   if (parsed.kind === "app") {
     const problems = packageMethodProblems(parsed);

@@ -109,9 +109,7 @@ export function projectActionAvailability(withCatalog: LocalWebCatalogRunner, ho
       directory ??= pluginReachDirectory(homeDirectory);
       const entry = directory.get(provider.plugin_id);
       if (!entry) return { available: true };
-      const homeProvider = provider.kind === "plugin" && !!provider.plugin_install_id && provider.project_id === undefined
-        && entry.manifest?.runtime?.scope === "home";
-      return homeProvider ? { available: true } : DISABLED_IN_PROJECT;
+      return DISABLED_IN_PROJECT;
     };
   };
   const live = (caller: ActionCallContext, action: Pick<ActionView, "provider">): ActionAvailability | Promise<ActionAvailability> => {

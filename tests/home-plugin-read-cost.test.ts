@@ -98,7 +98,7 @@ test("BLIND-28 reads a package's installed action declarations with no running p
   const kept = new PluginPackageStore(home).save(bundle, pkg);
   const { db } = openHomePluginStore(home);
   try {
-    const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS, scope: "project" });
+    const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS });
     const { install } = runtime.install({
       definition: { manifest: pkg.manifest, execution: "sandbox", package_digest: kept.digest, start() { assert.fail("reading declarations must not start the plugin"); } },
       deployment: "local", grants: ["storage:private"],

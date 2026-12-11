@@ -1,15 +1,11 @@
+import { checkOfficeXml } from "./assistant/ooxml-extract.js";
+import { DOCUMENT_IMPORT_BYTES, OFFICE_ARCHIVE_LIMITS } from "./office-archive-limits.js";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { inflateRawSync } from "node:zlib";
 import { unzipSync, zipSync } from "fflate";
 import mammoth from "mammoth";
 import type { MaterialDocument, MaterialDocumentBatch, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import { decodeMaterialText, isMaterialFailure, materialErrors, materialFailure } from "./material-text.js";
-
-const MIB = 1024 * 1024;
-const MAX_EXPANDED_BYTES = 20 * MIB;
-const MAX_ENTRY_BYTES = 5 * MIB;
-const MAX_ENTRIES = 1000;
-const MAX_COMPRESSION_RATIO = 200;
 
 interface ArchiveEntry {
   name: string;
@@ -53,7 +49,7 @@ function inspectArchive(data: Buffer, source: string, budget: ImportBudget): Arc
     || directorySize === 0xffffffff || directoryOffset === 0xffffffff) {
     invalid(`${source}：不支持分卷或 ZIP64 压缩包`);
   }
-  if (count + budget.entries > MAX_ENTRIES) invalid(`压缩包文件条目合计不能超过 ${MAX_ENTRIES} 个`);
+  if (count + budget.entries > OFFICE_ARCHIVE_LIMITS.maxEntries) invalid(`压缩包文件条目合计不能超过 ${OFFICE_ARCHIVE_LIMITS.maxEntries} 个`);
   if (directoryOffset + directorySize > end) invalid(`${source}：压缩包目录已损坏`);
   let cursor = directoryOffset;
   let expanded = 0;
@@ -91,12 +87,12 @@ function inspectArchive(data: Buffer, source: string, budget: ImportBudget): Arc
     name = archivePath(name, source);
     if (names.has(name)) invalid(`${source}：压缩包包含重复路径 ${name}`);
     names.add(name);
-    if (originalSize > MAX_ENTRY_BYTES) invalid(`${source} / ${name}：解压后的单个文件不能超过 5 MiB`);
-    if (originalSize > Math.max(1, compressedSize) * MAX_COMPRESSION_RATIO) {
+    if (originalSize > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) invalid(`${source} / ${name}：解压后的单个文件超过 Office 解压安全上限`);
+    if (originalSize > Math.max(1, compressedSize) * OFFICE_ARCHIVE_LIMITS.maxCompressionRatio) {
       invalid(`${source} / ${name}：压缩比异常，无法安全导入`);
     }
     expanded += originalSize;
-    if (expanded + budget.expandedBytes > MAX_EXPANDED_BYTES) invalid("所有文件解压后的大小合计不能超过 20 MiB");
+    if (expanded + budget.expandedBytes > DOCUMENT_IMPORT_BYTES) invalid("所有文件解压后的大小合计不能超过 20 MiB");
     if (data.readUInt32LE(localOffset) !== 0x04034b50
       || data.readUInt16LE(localOffset + 6) !== flags
       || data.readUInt16LE(localOffset + 8) !== compression) {
@@ -124,7 +120,7 @@ function inspectArchive(data: Buffer, source: string, budget: ImportBudget): Arc
     const expected = entries[inspected++];
     if (!expected || archivePath(entry.name, source) !== expected.name
       || entry.originalSize !== expected.originalSize || entry.size !== expected.compressedSize
-      || entry.originalSize > MAX_ENTRY_BYTES) invalid(`${source}：压缩包元数据不一致`);
+      || entry.originalSize > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) invalid(`${source}：压缩包元数据不一致`);
     return false;
   } });
   if (inspected !== entries.length) invalid(`${source}：压缩包条目不完整`);
@@ -183,7 +179,10 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
           || !entries.some((entry) => entry.name === "word/document.xml")) invalid(`${name}：不是有效的 Word DOCX 文档`);
         // Repackage verified bytes so Mammoth never inflates unchecked, forged entries.
         const safeEntries: Record<string, Uint8Array> = Object.create(null) as Record<string, Uint8Array>;
-        for (const entry of entries) safeEntries[entry.name] = entry.data;
+        for (const entry of entries) {
+          checkOfficeXml(entry.name, entry.data);
+          safeEntries[entry.name] = entry.data;
+        }
         let imageCount = 0;
         const html = await mammoth.convertToHtml({ buffer: Buffer.from(zipSync(safeEntries, { level: 0 })) }, {
           externalFileAccess: false,
@@ -201,7 +200,7 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
       }
       if (fromArchive || format === "word") {
         archiveOutputBytes += Buffer.byteLength(content);
-        if (archiveOutputBytes > MAX_EXPANDED_BYTES) invalid("解析后的文档正文合计不能超过 20 MiB");
+        if (archiveOutputBytes > DOCUMENT_IMPORT_BYTES) invalid("解析后的文档正文合计不能超过 20 MiB");
       }
       if (!content.trim()) warnings.push("未提取到可读正文");
       result.documents.push({ name, format: documentFormat, content,

@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
 import { collectRun, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
 import { roundTextReader } from "./prologue-text-reader.js";
@@ -19,7 +20,6 @@ interface InferenceWait { readonly signal: AbortSignal; readonly closeSignal: Ab
  * call then waits until it is cancelled, revoked or its runtime shuts down. A finite whole number, so it survives being written down
  * with a run where `Infinity` would not.
  */
-export const TIMER_MAX_MS = 2_147_483_647;
 // Allow long single-token vocabulary entries and fragmentary deltas. Lifecycle and usage events also occur for a one-token reply.
 const TEXT_UNITS_PER_TOKEN = 128;
 const RUN_CONTROL_EVENTS = 16;
@@ -38,10 +38,10 @@ export function createPrologueInference(runtime: Runtime,
     if (input.timeout_ms !== undefined && (!Number.isFinite(input.timeout_ms) || input.timeout_ms <= 0)) {
       return Promise.reject(new PrologueInferenceError("agent.inference.invalid_timeout", "推理时限无效"));
     }
-    const timeoutMs = input.timeout_ms === undefined || input.timeout_ms >= TIMER_MAX_MS ? TIMER_MAX_MS : input.timeout_ms;
+    const timeoutMs = input.timeout_ms === undefined || input.timeout_ms >= MAX_TIMER_MS ? MAX_TIMER_MS : input.timeout_ms;
     const controller = new AbortController();
     const cancel = AbortSignal.any([controller.signal, ...(input.signal ? [input.signal] : [])]);
-    const deadline = timeoutMs < TIMER_MAX_MS ? AbortSignal.timeout(timeoutMs) : undefined;
+    const deadline = timeoutMs < MAX_TIMER_MS ? AbortSignal.timeout(timeoutMs) : undefined;
     const signal = deadline ? AbortSignal.any([cancel, deadline]) : cancel;
     let received = false;
     const wait: InferenceWait = { signal, closeSignal: controller.signal, timeoutMs, answered: () => { received = true; }, current: () => received ? cancel : signal };

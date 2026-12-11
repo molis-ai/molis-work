@@ -1,9 +1,9 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { ROUND_TEXT_READER, roundTextReader } from "./prologue-text-reader.js";
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
-import { TIMER_MAX_MS } from "./prologue-inference.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childSetup } from "./prologue-child-setup.js";
@@ -494,8 +494,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
       // A round with a time budget keeps that budget; one without has no platform clock (Decision 88 D8). R8 (A2#35): the Host's
-      // user-adjustable idle watchdog stops a stream that stays silent too long (user 2026-12-10); TIMER_MAX_MS keeps the SDK timer finite.
-      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? TIMER_MAX_MS,
+      // user-adjustable idle watchdog stops a stream that stays silent too long (user 2026-12-10); MAX_TIMER_MS keeps the SDK timer finite.
+      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
       messages: [{ role: "user", text: input.task_material_id ? `请用 ${ROUND_TEXT_READER} 读取 ${input.task_material_id} 中的本轮请求，再按原文处理。` : input.task }],
       // Images the person brought ride on every model call of this Run; their bytes are spliced in by the Host.
       ...(input.image_materials?.length ? { attachments: input.image_materials.map(image => ({ ref: { kind: "resource" as const, id: image.resource.id, revision: image.resource.revision }, as: "original" as const })) } : {}),

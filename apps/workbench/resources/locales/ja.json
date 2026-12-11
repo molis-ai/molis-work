@@ -6873,6 +6873,7 @@
     "workbench.agent-review.checks-line": "{line}行目",
     "workbench.agent-review.checks-unchecked-no-server": "今回はエラー未チェック：このファイル形式のチェッカーがありません",
     "workbench.agent-review.checks-unchecked-missing": "今回はエラー未チェック：チェッカーがこの端末に入っていません",
+    "workbench.agent-review.checks-unchecked-incomplete": "チェックが完了しませんでした",
     "workbench.agent-review.checks-unchecked-failed": "今回はエラー未チェック：チェッカーがエラー終了しました",
     "workbench.agent-review.checks-unchecked-silent": "今回はエラー未チェック：チェッカーが時間内に応答しませんでした",
     "workbench.agent-review.checks-as-written": "フォーマット前を見る",

@@ -1,8 +1,8 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 type Reader = (value: unknown) => unknown;
 const string = (value: unknown) => typeof value === "string" ? value : undefined;

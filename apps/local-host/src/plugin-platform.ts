@@ -224,7 +224,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   if (options.home === undefined) throw new Error("插件平台要说明它的 Home：给出进程内的 Home，或明确给 null");
   const identity = pluginEntryIdentity();
   const consents = options.consents ?? options.home?.consents ?? null;
-  // One install table in the Home (§4.2 第 1 条, batch 109): every instance, a partition's main-library group and a (plugin, partition) one,
+  // One install table in the Home (§4.2 第 1 条, batch 109): every (plugin, partition) instance
   // keeps its durable installation records, install directory and installed release packages there, while keeping its own per-partition
   // runtime state (`running`/`crashed`/idle stop) in memory so stopping or crashing partition B never corrupts partition A's running state or
   // skips A's cleanup; a person's 「停用」 in a partition is kept in its `partition_plugins` row as well, so it outlives a restart. A platform
@@ -265,7 +265,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const directoryHome = options.home?.directory ?? partitionHome;
   const changed = () => pluginChanged(directoryHome);
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { installationChanged: changed, inProcess: options.inProcess, scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
+    { installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: manifest => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }),
       actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
   const supervisor = new PluginSupervisor(runtime, {

@@ -341,7 +341,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   writeFileSync(join(shelfDir, "catalog.json"), JSON.stringify({ copies: [{ id: "cross-project-secret" }] }));
   assert.ok(
     listed.sections.some(section => section.plugin_id === "system.shelf" && section.scope === "home"),
-    "built-in Shelf without databases and with runtime.scope=home must declare home-scoped sections",
+    "the registered Shelf host surface declares Home sections",
   );
   const shelfHomeExport = await homeClient.invoke(homePerson, exportRef, { plugin_id: "system.shelf" }) as PluginDataExportResult;
   assert.ok(shelfHomeExport.sections.some(section => section.files?.some(file => file.path === "catalog.json")), "Shelf exports under Home scope");
@@ -417,24 +417,19 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     }
   }
 
-  // Write real Home sandbox owner_files for homeSandboxFilesId.
-  const hsNotesDir = join(f.home, "plugin-files", homeSandboxFilesId, "notes");
-  mkdirSync(hsNotesDir, { recursive: true });
-  writeFileSync(join(hsNotesDir, "cross.txt"), "home-only-secret");
-  const hsHomeExport = await homeClient.invoke(homePerson, exportRef, { plugin_id: homeSandboxFilesId }) as PluginDataExportResult;
-  assert.equal(hsHomeExport.sections[0]?.files?.length, 1, "third-party Home sandbox owner_files export under Home scope");
-  await assert.rejects(
-    projectClient.invoke(basePerson, exportRef, { plugin_id: homeSandboxFilesId, project_id: project.project_id }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.scope_mismatch",
-    "third-party Home sandbox owner_files must be refused under project scope",
-  );
-
-  // Non-builtin execution: "host" plugin must never fall back to real homeDirectory under Home or project scope.
-  await assert.rejects(
-    homeClient.invoke(homePerson, exportRef, { plugin_id: hostExecFilesId }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
-    "non-builtin execution:host plugin must be refused under Home scope",
-  );
+  // A personal package executes in the partition. Its Manifest cannot select the Home file tree.
+  const rootNotes = join(f.home, "plugin-files", homeSandboxFilesId, "notes");
+  const projectNotes = join(projectRoot, "plugin-files", homeSandboxFilesId, "notes");
+  mkdirSync(rootNotes, { recursive: true }); mkdirSync(projectNotes, { recursive: true });
+  writeFileSync(join(rootNotes, "cross.txt"), "home-only-secret");
+  writeFileSync(join(projectNotes, "project.txt"), "project file");
+  await assert.rejects(homeClient.invoke(homePerson, exportRef, { plugin_id: homeSandboxFilesId }),
+    { code: "host.plugin_data_project_required" });
+  const personalFiles = await projectClient.invoke(basePerson, exportRef, { plugin_id: homeSandboxFilesId }) as PluginDataExportResult;
+  assert.deepEqual(personalFiles.sections.flatMap(section => section.files?.map(file => [file.path, file.content_base64]) ?? []),
+    [["notes/project.txt", Buffer.from("project file").toString("base64")]]);
+  await assert.rejects(homeClient.invoke(homePerson, exportRef, { plugin_id: hostExecFilesId }),
+    { code: "host.plugin_data_project_required" });
   await assert.rejects(
     projectClient.invoke(basePerson, exportRef, { plugin_id: hostExecFilesId, project_id: project.project_id }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",

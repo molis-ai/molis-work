@@ -70,7 +70,7 @@ export interface PartitionPeer {
 }
 
 /**
- * A partition's running instances (the main-library group, each plugin with a library in each partition): one partition's plugins work together
+ * A partition's running instances (one per plugin): one partition's plugins work together
  * across them as within one platform. Events: they share the partition's one event log (its main library), and an event one instance accepts is
  * offered to the others, whose own subscribers hear it from their own cursors. Ports: the partition's main library keeps every binding and output
  * row, so a plugin's output in one instance is a source for an input in another (`PluginInputGraph.joinPeers`), a published value has the others
@@ -112,7 +112,7 @@ export class PartitionPeers {
 /** Runs `work` with an opened partition's ports, opening its runtime if needed; the Host gives this, a bare platform has none. */
 export type PartitionOpener = <Result>(partitionId: string, work: (ports: ProjectPluginPorts) => Promise<Result>) => Promise<Result>;
 
-/** Starts one instance: a (plugin, partition) instance is given its one entry, the main-library group instance every member it may run. */
+/** Starts the instance for one plugin in this partition. */
 type StartInstance = (ports: ProjectPluginPorts, scope: import("./partition-plugin-assembly.js").PartitionPluginScope, entries: readonly PluginPlatformEntry[],
   installDatabase: ReturnType<typeof openHomePluginStore>["db"], peers: PartitionPeers, options: { keepFailedInstallation: boolean }) => Promise<PartitionPluginInstance>;
 

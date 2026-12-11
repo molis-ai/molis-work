@@ -1,3 +1,4 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
@@ -161,7 +162,7 @@ function onPartitionMainDatabase(home: string, partitionId: string, work: (db: R
   let db: ReturnType<typeof openHomeSqliteFile>;
   try { db = openHomeSqliteFile(file); } catch { return; }
   try {
-    db.exec("PRAGMA busy_timeout = 5000;");
+    db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
     work(db);
   } catch {
     // Best-effort cleanup when the database is unavailable or mid-deletion.

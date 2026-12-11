@@ -53,7 +53,6 @@ export function createRssIntegrationPlugin(input: {
     ...definition,
     connectionText: {
       readLocale: (path: string) => providerLocale("rss", path),
-      guides: {},
     },
   };
 }

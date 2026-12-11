@@ -6,20 +6,15 @@ import {
   type PluginDataExportResult, type PluginDataFileSnapshot, type PluginDataSectionDeclaration,
   type PluginDataSectionSnapshot, type PluginDatabaseDeclaration, type PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import {
-  installIdentity, pluginManifestDigest, readInstalledManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase,
-} from "@molis-ai/molis-work-plugin-runtime";
-import { hasStoredPackage } from "./installed-release.js";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { exportablePluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { describeSqliteBaseline, openHomeSqliteFile, readDatabaseSpace, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { installedPluginManifest } from "./plugin-installation-directory.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
-import { shippedParts } from "./plugin-registry.js";
 import { checkedOwnerFilesBase } from "@molis-ai/molis-work-storage";
 import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { LocalProjectDatabase } from "./project-database.js";
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
 
 const exportErrors = defineErrorCodes("host", {
   plugin_data_not_found: "not_found",
@@ -31,124 +26,10 @@ export interface PluginDataExportPorts {
   resolveProject(projectId: string): Promise<LocalHostProjectReference | null>;
 }
 
-interface DiscoveredScopeRecord {
-  readonly manifest: PluginManifest;
-  /** The UUID the install record holds: a Home library is this installation's only when it is named for it. */
-  readonly pluginId: string;
-  readonly sandboxInstallId?: string;
-  readonly active: boolean;
-  readonly updatedAt: string;
-  readonly installId: string;
-}
-
-interface DiscoveredPluginData {
-  readonly builtin: boolean;
-  readonly builtinManifest?: PluginManifest;
-  home?: DiscoveredScopeRecord;
-  project?: DiscoveredScopeRecord;
-}
-
-function isMoreAuthoritative(candidate: DiscoveredScopeRecord, current: DiscoveredScopeRecord | undefined): boolean {
-  if (!current) return true;
-  if (candidate.active !== current.active) return candidate.active;
-  const candidateTime = Date.parse(candidate.updatedAt);
-  const currentTime = Date.parse(current.updatedAt);
-  if (Number.isFinite(candidateTime) && Number.isFinite(currentTime) && candidateTime !== currentTime) {
-    return candidateTime > currentTime;
-  }
-  if (candidate.updatedAt !== current.updatedAt) return candidate.updatedAt > current.updatedAt;
-  return candidate.installId > current.installId;
-}
-
-function discoveredSections(discovered: DiscoveredPluginData): Array<{ manifest: PluginManifest; section: PluginDataSectionDeclaration }> {
-  if (discovered.builtin) {
-    const manifest = discovered.builtinManifest!;
-    return pluginDataSectionsFromManifest(manifest).map(section => ({ manifest, section }));
-  }
-  if (discovered.home && discovered.project) {
-    const sections: Array<{ manifest: PluginManifest; section: PluginDataSectionDeclaration }> = [];
-    for (const section of pluginDataSectionsFromManifest(discovered.project.manifest)) {
-      if (section.scope === "project") sections.push({ manifest: discovered.project.manifest, section });
-    }
-    for (const section of pluginDataSectionsFromManifest(discovered.home.manifest)) {
-      if (section.scope === "home") sections.push({ manifest: discovered.home.manifest, section });
-    }
-    return sections;
-  }
-  const manifest = (discovered.project ?? discovered.home)?.manifest;
-  return manifest ? pluginDataSectionsFromManifest(manifest).map(section => ({ manifest, section })) : [];
-}
-
-/** An installation's Manifest as the host can vouch for it: its stored release, else a pinned package whose digest matches the record. */
-export function loadVerifiedManifest(
-  db: PluginRuntimeDatabase,
-  packages: PluginPackageStore,
-  row: ReturnType<SqlitePluginRuntimeRepository["list"]>[number],
-): PluginManifest | undefined {
-  let manifest: PluginManifest | undefined = row.state === "uninstalled"
-    ? readInstalledManifest(db, row) ?? undefined
-    : installedPluginManifest(db, row.install_id)?.manifest ?? readInstalledManifest(db, row) ?? undefined;
-  if (!manifest && hasStoredPackage(row)) {
-    try {
-      const candidate = packages.load(row.plugin_id, row.package_digest).packaged.manifest;
-      if (candidate && pluginManifestDigest(candidate) === row.manifest_digest) {
-        manifest = candidate;
-      }
-    } catch {
-      /* missing or unreadable package is skipped during discovery */
-    }
-  }
-  if (!manifest || manifest.plugin_uuid !== row.plugin_id) return undefined;
-  return manifest;
-}
-
-function collectManifests(homeDirectory: string, projectDb?: SqliteDatabase): Map<string, DiscoveredPluginData> {
-  const found = new Map<string, DiscoveredPluginData>();
-  const quarantined = new Set<string>();
-  for (const entry of shippedParts()) {
-    found.set(entry.manifest.plugin_uuid, { builtin: true, builtinManifest: entry.manifest });
-  }
-  const packages = new PluginPackageStore(homeDirectory);
-  const readRepo = (db: PluginRuntimeDatabase, scope: "home" | "project") => {
-    for (const row of new SqlitePluginRuntimeRepository(db).list()) {
-      if (row.state === "quarantined") {
-        quarantined.add(row.plugin_id);
-        continue;
-      }
-      if (row.state === "uninstalled" && !row.retain_private_data) continue;
-      const manifest = loadVerifiedManifest(db, packages, row);
-      if (!manifest) continue;
-      const existing = found.get(manifest.plugin_uuid);
-      if (existing?.builtin) continue;
-      const candidate: DiscoveredScopeRecord = {
-        manifest,
-        pluginId: row.plugin_id,
-        ...(row.execution === "sandbox" ? { sandboxInstallId: row.install_id } : {}),
-        active: row.state !== "uninstalled",
-        updatedAt: row.updated_at,
-        installId: row.install_id,
-      };
-      const entry = existing ?? { builtin: false };
-      if (isMoreAuthoritative(candidate, entry[scope])) {
-        entry[scope] = candidate;
-      }
-      found.set(manifest.plugin_uuid, entry);
-    }
-  };
-  // One install table, the Home's (batch 109): a project's installations are its rows too; the project's library keeps none.
-  const homeStore = openReadOnlyHomePluginStore(homeDirectory);
-  if (homeStore) {
-    try {
-      readRepo(homeStore, "home");
-      if (projectDb) readRepo(homeStore, "project");
-    } finally {
-      homeStore.close();
-    }
-  }
-  for (const pluginId of quarantined) {
-    if (!found.get(pluginId)?.builtin) found.delete(pluginId);
-  }
-  return found;
+function discoveredSections({ manifest }: PluginDeclaration) {
+  if (!manifest) return [];
+  const shared = HOST_SURFACE_REGISTRATIONS.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid);
+  return pluginDataSectionsFromManifest(manifest, shared ? "home" : "project").map(section => ({ manifest, section }));
 }
 
 function allowedTables(declaration: PluginDatabaseDeclaration): string[] {
@@ -218,21 +99,18 @@ function normalizeRow(row: Record<string, unknown>): Record<string, unknown> {
 
 function readOwnerFileSnapshots(
   homeDirectory: string,
-  discovered: DiscoveredPluginData,
+  discovered: PluginDeclaration,
   manifest: PluginManifest,
   section: PluginDataSectionDeclaration,
   projectId: string | null,
 ): PluginDataFileSnapshot[] {
   const declaration = manifest.owner_files;
   if (!declaration || section.files.length === 0) return [];
-  const scopeRecord = section.scope === "home" ? discovered.home : discovered.project;
-  // Non-builtin, non-sandbox (e.g. execution: "host") plugins never fall back to real homeDirectory.
-  if (!discovered.builtin && !scopeRecord?.sandboxInstallId) {
-    throw new ActionError("actions.forbidden", `插件 ${manifest.plugin_uuid} 既不是内置插件也不是装进来的代码包，不能直接读取主人文件`);
+  // C-03: only host-owned code or an isolated installation can own this file tree.
+  if (discovered.source !== "builtin" && discovered.record?.execution !== "sandbox") {
+    throw new ActionError("actions.forbidden", `插件 ${manifest.plugin_uuid} 不能直接读取主人文件`);
   }
-  const builtinPartition = discovered.builtin && section.scope === "project" && manifest.databases?.partition;
-  const isHomeScoped = section.scope === "home" || (discovered.builtin ? !builtinPartition : manifest.runtime?.scope === "home" && !discovered.project?.sandboxInstallId);
-  if (projectId !== null && isHomeScoped) {
+  if (projectId !== null && section.scope === "home") {
     throw new ActionError("actions.scope_mismatch", `插件 ${manifest.plugin_uuid} 的 Home 级文件不按项目隔离，不能在项目范围内导出`);
   }
   // A root holds one installation per UUID, so its files are the UUID's folder (`pluginOwnerFilesFor`), shipped or installed alike.
@@ -286,7 +164,7 @@ function readPartitionLibraryItems(homeDirectory: string, manifest: PluginManife
 
 function readSectionSnapshot(
   homeDirectory: string,
-  discovered: DiscoveredPluginData,
+  discovered: PluginDeclaration,
   manifest: PluginManifest,
   section: PluginDataSectionDeclaration,
   projectId: string | null,
@@ -327,7 +205,7 @@ export async function exportPluginData(
   if (input.project_id && !projectRef) throw exportErrors.plugin_data_not_found("项目不存在");
   const projectStore = projectRef ? new LocalProjectDatabase(projectRef.storage_key, { existingOnly: true }) : undefined;
   try {
-    const discovered = collectManifests(ports.homeDirectory, projectStore?.db).get(input.plugin_id);
+    const discovered = exportablePluginDeclarations(ports.homeDirectory).get(input.plugin_id);
     if (!discovered) throw exportErrors.plugin_data_not_found(`找不到插件 ${input.plugin_id}`);
     const declared = discoveredSections(discovered);
     if (declared.length > 0 && !projectStore && declared.every(({ section }) => section.scope === "project")) {
@@ -373,32 +251,22 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
       return { available: true };
     },
     handlers: [
-      bindActionHandler(pluginDataActions.sections, async (input, caller) => {
+      bindActionHandler(pluginDataActions.sections, (input, caller) => {
         assertPersonCaller(caller);
-        const assertCurrent = () => {
-          caller.signal?.throwIfAborted();
-          requireSynchronous(caller.assert_authority_current?.());
+        caller.signal?.throwIfAborted();
+        requireSynchronous(caller.assert_authority_current?.());
+        resolveRequestedProjectId(caller, input.project_id);
+        const manifests = exportablePluginDeclarations(ports.homeDirectory);
+        const selected = input.plugin_id
+          ? (manifests.has(input.plugin_id) ? [manifests.get(input.plugin_id)!] : [])
+          : [...manifests.values()];
+        return {
+          sections: selected.flatMap(entry => discoveredSections(entry).map(({ manifest, section }) => {
+            if (section.tables.length > 0) return section;
+            const dbDecl = section.scope === "project" ? manifest.databases?.partition : undefined;
+            return dbDecl ? { ...section, tables: allowedTables(dbDecl) } : section;
+          })),
         };
-        assertCurrent();
-        const projectId = resolveRequestedProjectId(caller, input.project_id);
-        const projectRef = projectId ? await ports.resolveProject(projectId) : null;
-        assertCurrent();
-        const projectStore = projectRef ? new LocalProjectDatabase(projectRef.storage_key, { existingOnly: true }) : undefined;
-        try {
-          const manifests = collectManifests(ports.homeDirectory, projectStore?.db);
-          const selected = input.plugin_id
-            ? (manifests.has(input.plugin_id) ? [manifests.get(input.plugin_id)!] : [])
-            : [...manifests.values()];
-          return {
-            sections: selected.flatMap(entry => discoveredSections(entry).map(({ manifest, section }) => {
-              if (section.tables.length > 0) return section;
-              const dbDecl = section.scope === "project" ? manifest.databases?.partition : undefined;
-              return dbDecl ? { ...section, tables: allowedTables(dbDecl) } : section;
-            })),
-          };
-        } finally {
-          projectStore?.close();
-        }
       }),
       bindActionHandler(pluginDataActions.export, async (input, caller) => {
         assertPersonCaller(caller);

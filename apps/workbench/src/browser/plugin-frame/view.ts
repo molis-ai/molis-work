@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget, PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
@@ -284,7 +285,7 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
       clearInterval(timer);
       const ms = view?.refresh?.interval_ms;
       timer = typeof ms === "number" && Number.isFinite(ms) && ms > 0
-        ? setInterval(() => { if (visible()) dispatch({ trigger: "interval" }); }, Math.min(ms, 2 ** 31 - 1))
+        ? setInterval(() => { if (visible()) dispatch({ trigger: "interval" }); }, Math.min(ms, MAX_TIMER_MS))
         : undefined;
     };
     const setShown = (next: boolean) => {

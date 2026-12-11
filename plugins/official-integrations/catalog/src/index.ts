@@ -16,7 +16,7 @@ import { getCatalogSpec } from "./catalog.js";
 import { catalogOAuthMethod } from "./oauth-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
 import { catalogAccountPresentation } from "./provider.js";
-import { officialMethodsFor, type OfficialConnectorMethod } from "./methods.js";
+import { officialMethodsFor } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
 import { providerLocale } from "./provider-locale.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES, CATALOG_SOURCE_READ_METHODS } from "./request-profiles.js";
@@ -69,7 +69,8 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
     title: connectorId === "wechat" || connectorId === "feishu" ? { key: connectorId + ".connection.title" } : spec.title,
     group_id: spec.group_id,
     summary: spec.summary,
-    auth_kind: connectorId === "loom" ? "none" : connectorId === "notion" ? "oauth" : connectorId === "feishu" ? "feishu" : "token",
+    guides: officialMethodsFor(connectorId),
+    auth_kind: connectorId === "loom" ? "none" : connectorId === "notion" ? "oauth" : "token",
     // A connector with no token to paste (Loom) is reached through MCP only. A service that connects by OAuth declares its flow as data.
     auth: { methods: [...spec.token_label ? [{ kind: "token" as const, label: spec.token_label, placeholder: spec.token_placeholder }] : [],
       ...oauth ? [oauth] : [], ...mcp ? [mcp] : !spec.token_label || connectorId === "feishu" || connectorId === "lark" ? [{ kind: "mcp" as const }] : []] },
@@ -143,7 +144,7 @@ export function createCatalogIntegrationPlugin(input: {
   /** The provider for one source's binding; the Host decides where the credential comes from. */
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
-}): PluginDefinition & { connectionText: { readLocale(path: string): string | null; guides: Readonly<Record<string, readonly OfficialConnectorMethod[]>> } } {
+}): PluginDefinition & { connectionText: { readLocale(path: string): string | null } } {
   const spec = getCatalogSpec(input.connectorId);
   const definition: PluginDefinition = definePollingIntegrationPlugin({
     manifest: catalogIntegrationManifest(input.connectorId),
@@ -155,7 +156,7 @@ export function createCatalogIntegrationPlugin(input: {
     presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
     now: input.now,
   });
-  const connectionText = { readLocale: (path: string) => providerLocale(spec.id, path), guides: { [spec.id]: officialMethodsFor(spec.id) } };
+  const connectionText = { readLocale: (path: string) => providerLocale(spec.id, path) };
   return { ...definition, connectionText };
 }
 

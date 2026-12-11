@@ -41,6 +41,7 @@ export const gmailIntegrationManifest = {
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },
   connection_services: [{
+    guides: connectionGuide,
     service_id: "gmail",
     title: "Gmail",
     group_id: "mail",
@@ -86,7 +87,7 @@ export function createGmailIntegrationPlugin(input: {
     presentSource: gmailSourcePresentation,
     now: input.now,
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path), guides: { gmail: connectionGuide } } };
+  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path) } };
 }
 
 /** The OAuth return address Gmail's client was registered under (W5-11 §3.1 R1), kept byte for byte; a project segment may lead it. */

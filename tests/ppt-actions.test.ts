@@ -207,18 +207,17 @@ test("B10: the host checks the slide outline and PPT surfaces the whole reply wh
 test("PPT outline: only a deck the store left unnamed takes the outline's title, whatever its title says", async t => {
   const f = await fixture(t);
   const { presentation: unnamed } = await f.bound.invoke(actions.create, {});
-  assert.equal(unnamed.untitled, true);
+  assert.equal(unnamed.title, "");
   // The page saves the whole draft, the title it read included: that keeps the deck unnamed.
   const saved = await f.bound.invoke(actions.update, { id: unnamed.id, title: unnamed.title, description: "说明" });
-  assert.equal(saved.presentation.untitled, true);
+  assert.equal(saved.presentation.title, "");
   assert.equal((await f.bound.invoke(actions.outline, { id: unnamed.id, text: "# 新标题\n## 一页" })).presentation.title, "新标题");
   // A title the person typed, even one that reads like the default, is theirs.
-  const { presentation: lookalike } = await f.bound.invoke(actions.create, { title: unnamed.title });
-  assert.equal(lookalike.untitled, undefined);
-  assert.equal((await f.bound.invoke(actions.outline, { id: lookalike.id, text: "# 新标题\n## 一页" })).presentation.title, unnamed.title);
+  const { presentation: lookalike } = await f.bound.invoke(actions.create, { title: "無題のプレゼンテーション" });
+  assert.equal((await f.bound.invoke(actions.outline, { id: lookalike.id, text: "# 新标题\n## 一页" })).presentation.title, lookalike.title);
   // Clearing the title makes a deck unnamed again.
   const cleared = await f.bound.invoke(actions.update, { id: lookalike.id, title: "  " });
-  assert.equal(cleared.presentation.untitled, true);
+  assert.equal(cleared.presentation.title, "");
 });
 
 test("PPT outline from a Pages document reads it through Pages' own actions with the caller's authority", async t => {

@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
 import { personalContinuationOpenings } from "./prologue-session-opening.js";
@@ -558,7 +559,7 @@ async function continueSubagentAttempt(
       model: model.model,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
-      timeoutMs: 2_147_483_647,
+      timeoutMs: MAX_TIMER_MS,
       messages: retryText ? [{ role: "user", text: retryText }] : [],
       ...cache,
     },

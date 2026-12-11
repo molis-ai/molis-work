@@ -1,3 +1,4 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { constants, lstatSync, readdirSync, readSync, realpathSync } from "node:fs";
 import { constants as bufferConstants } from "node:buffer";
 import { join } from "node:path";
@@ -221,7 +222,7 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
       if (!expected || !actual || JSON.stringify(expected) !== JSON.stringify(actual)) {
         throw new ActionError("actions.forbidden", "前代插件数据没有当前空间的有效归属，不能读取");
       }
-      db.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 1000;");
+      db.exec(`PRAGMA query_only = ON; PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
       openedDatabases.add(db);
       kept = true;
     } finally {

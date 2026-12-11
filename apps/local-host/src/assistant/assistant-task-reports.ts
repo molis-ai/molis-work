@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -49,8 +50,6 @@ interface ReportPorts {
 const LOOK_MS = 1000;
 /** R8, §7 C2/C7: one report page. Every remaining task stays pending for the following round. */
 const REPORT_BATCH_LIMIT = 20;
-// R8 L5-12: a longer Node timer would overflow and retry immediately.
-const MAX_TIMER_MS = 2 ** 31 - 1;
 const BUSY_REPORT_CODES = new Set(["assistant.state", "assistant.busy", "agent.session_busy", "assistant.runtime_busy"]);
 const NOTICE_ONLY_REPORT_CODES = new Set([
   "agent.model_not_configured",

@@ -99,7 +99,7 @@ test("S-surface-composition SCS-16 the Runtime refuses a presented definition wi
   const bundle = surfacePackage(packageAuthor());
   const definition: PluginDefinition = { manifest: surfaceManifest(), execution: "sandbox", start: async () => ({ kind: "app" }) };
   // A signed package is installed into a partition (batch 109-3): the refusal is asked of a partition's Runtime, which takes a package that names no scope.
-  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { scope: "project", owners: ISOLATED_OWNERS });
+  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   assert.throws(() => runtime.install({ definition, grants: ["storage:private"], deployment: "local" }),
     { code: "plugin.declaration_invalid" });
   assert.deepEqual(repository.list(), []);
@@ -117,7 +117,7 @@ test("S-surface-composition SCS-16 following the same host edition to repair req
   const definition: PluginDefinition = { manifest, start: async () => ({ kind: "app" }) };
   const repository = new MemoryPluginRuntimeRepository();
   let sources = [dependency];
-  const runtime = new PluginRuntime(repository, undefined, { scope: "home", owners: ownersOf([definition]), assertPresentation: manifest => {
+  const runtime = new PluginRuntime(repository, undefined, { owners: ownersOf([definition]), assertPresentation: manifest => {
     const catalog = presentationCatalog([...(manifest.actions ?? []), ...sources], true);
     const problems = validatePresentationDeclaration(manifest, catalog);
     if (problems.length) throw new ActionError("plugin.declaration_invalid", problems.join(" "));

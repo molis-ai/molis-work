@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { mcpActionReference } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { FEED_PLUGIN_ID, feedItemActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -15,7 +16,10 @@ const CLIENT = "runtime:fixture";
 
 /** The single actions a client was allowed (or refused), as the permission service holds them: its switch is not one. */
 const actionsHeld = async (host: Parameters<typeof clientGrants>[0], clientId: string) =>
-  (await clientGrants(host, clientId)).filter(row => row.capability.startsWith("action:")).map(row => row.capability.slice("action:".length)).sort();
+  (await clientGrants(host, clientId)).flatMap(row => {
+    const action = mcpActionReference(row.capability);
+    return action ? [action.capability_id] : [];
+  }).sort();
 
 test("the Goals grant fixture saves what the access settings save, for the actions a model's client may hold", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);

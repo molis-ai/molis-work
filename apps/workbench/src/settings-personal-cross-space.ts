@@ -167,9 +167,15 @@ globalThis.molisWorkBindPersonalCrossSpace = (container = document) => {
       box.disabled = !on || busy;
       box.addEventListener("change", () => {
         const nextChecked = box.checked;
-        void save({ project_id: project.project_id, project_enabled: nextChecked }, !nextChecked
-          ? () => showToast(text("revoked-space", { name: project.display_name }), () => save({ project_id: project.project_id, project_enabled: true }))
-          : () => { toastEl.hidden = true; });
+        void save({ project_id: project.project_id, project_enabled: nextChecked }, () => {
+          if (nextChecked) {
+            toastEl.hidden = true;
+          } else {
+            const message = state.enabled && state.all_projects ? "still-allowed-space" : "revoked-space";
+            const undo = project.enabled ? () => save({ project_id: project.project_id, project_enabled: true }) : null;
+            showToast(text(message, { name: project.display_name }), undo);
+          }
+        });
       });
       const tile = document.createElement("span");
       tile.className = "up-pick-tile";

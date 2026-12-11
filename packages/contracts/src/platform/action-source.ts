@@ -1,7 +1,9 @@
-import type { ExactActionReference } from "./actions.js";
+import type { ActionCallContext, ExactActionReference } from "./actions.js";
 
 /** Where a delegated call came from, one hop (BL-803); part of `ActionCallContext`. */
 export interface ActionDelegationSource {
+  /** Host-only proof that this delegation began at a direct person entry. Independent of the immediately preceding action. */
+  readonly delegated_from_person?: true;
   /**
    * The one action the delegating plugin's handler was running when it made this call: the exact reference the dispatcher resolved for
    * that handler, with `direct_person_entry` when the Runtime saw it entered as the person's own call. Set only by the Host's action
@@ -10,6 +12,12 @@ export interface ActionDelegationSource {
    * It grants nothing and narrows nothing. Never business input.
    */
   readonly delegated_action?: Readonly<ExactActionReference & { readonly direct_person_entry?: true }>;
+}
+
+/** Carries an entry proven by the dispatcher or by the running plugin's scope through later delegations. */
+export function delegationPersonEntry(caller: ActionCallContext, directEntry: boolean): true | undefined {
+  return caller.principal?.kind === "human" && caller.scene_binding === undefined
+    && (directEntry || (caller.delegated_by !== undefined && caller.delegated_from_person === true)) ? true : undefined;
 }
 
 /** Whether a plugin handler's call entered it as the person's own (BL-803); part of `ActionExecutionContext`. */

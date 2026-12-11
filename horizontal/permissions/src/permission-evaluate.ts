@@ -270,6 +270,15 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (!host.enabled(request.subject, request.scope) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) {
     return personalClientAsk(request, subjectKey, grants) ?? deny("C-09", "disabled");
   }
+  // Required plugin permissions are a precondition of any action grant (Decision 87 A2 / U-01). A service switch can withdraw a
+  // permission the plugin still declares in its manifest.
+  const subject = request.subject;
+  if (subject.kind === "plugin" && request.requiredPermissions?.some(permission =>
+    !host.holdsPermission(subject, request.scope, permission)
+    || grants.find(scopeKey, subjectKey, capabilities.service(permission)).deny
+    || grants.find(HOME_SCOPE_KEY, subjectKey, capabilities.service(permission)).deny)) {
+    return deny("explicit_deny", "permission_required");
+  }
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};
@@ -323,11 +332,6 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // reaches this computer itself is held whatever effect it is asked with, its read-only look at the machine included (12-05 review). A service that reads or writes ordinarily goes on to step 3.
   if (capability.startsWith(SERVICE_PREFIX) && (THIS_COMPUTER_CAPABILITIES.has(capability) || (effect !== "read" && effect !== "local_write"))) {
     return held.allow ? allowed(held.allow) : deny("explicit_deny", "service_not_held");
-  }
-  if (request.requiredPermissions && request.requiredPermissions.length > 0 && request.subject.kind === "plugin") {
-    if (!request.requiredPermissions.every(permission => host.holdsPermission(request.subject, request.scope, permission))) {
-      return deny("explicit_deny", "permission_required");
-    }
   }
   const defaults = inScope(request);
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.

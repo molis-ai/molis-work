@@ -1,6 +1,6 @@
 # Server sync module
 
-The Rust library in `server/Cargo.toml` owns personal sync. Its `fetch` and `scheduled` entrypoints are called by the Cloudflare Worker in `apps/sync-worker`.
+The Rust library in `server/Cargo.toml` owns personal replication and the team catalog and guidance streams. Its `fetch` and `scheduled` entrypoints are called by the Cloudflare Worker in `apps/sync-worker`.
 
 ## Request admission
 
@@ -10,9 +10,13 @@ Account capacity comes from the operator binding `SYNC_QUOTA_BYTES` (a non-negat
 
 In signed mode, GET requests to `/v1/round`, `/v1/changes`, `/v1/quota`, `/v1/blobs/status` and `/v1/blobs/chunk` may use an Auth read proof. The Worker verifies issuer, audience, scope, token hash, time window and Ed25519 signature before caching the subject and expiry by issuer, application and token hash. The cache expires at the proof's expiry (maximum lifetime 30 seconds). A JWKS refresh that retires a key invalidates cached identities. Other routes use live Auth. Both modes derive the database space from the verified subject. Blob reads also require the current collection selection.
 
+A request carrying `X-Molis-Team-Id` revalidates the live Auth session, tenant membership, role policy and Billing seat before accessing that tenant. A conditional Auth response may reuse the verified body only after Auth responds to the current request. The tenant space is derived from the verified issuer, application and tenant. Billing supplies its capacity. Expired entitlement with an independently confirmed seat is read-only, and explicit seat or membership revocation denies reads and writes. Team round and status responses expose the effective read-only state, including the operator write mode.
+
 ## Policy and namespaces
 
 `PUT /v1/policy` reads `spaceId`, `revision` and, for each selection, `plugin_uuid` and `collection_id`; any other field is ignored and stored unchanged. A collection's namespace is exactly `["<plugin_uuid>","<collection_id>"]`. A selection without `plugin_uuid` is refused; no older field is read in its place. A selection may carry `cascade_children: true`, which the desktop Host sets only on the project catalog: its namespaces are recorded in `sync_policy.cascades`, and when maintenance permanently purges one of their keys it also purges every other collection's key whose JSON-array key starts with that key, releasing their bytes and attachments. Maintenance matches no package or collection name.
+
+Only a team owner or admin can update tenant policy. The tenant stream admits the Projects catalog and project guidance namespaces, with inline, scope-checked DTOs and an empty attachment manifest. The catalog is the only team collection eligible for child cascades. Catalog creation, deletion, recovery and changes to a project's plugin list require the corresponding Auth grants. For a plugin-list change, the role check compares the write to its exact immutable base and the existing storage transaction checks that base against the head.
 
 ## Changes and receipts
 

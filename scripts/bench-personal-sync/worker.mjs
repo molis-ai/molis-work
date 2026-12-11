@@ -17,7 +17,7 @@ class DigestStream extends WritableStream {
   }
 }
 
-export async function openWorker(auth, origin, application, { signed = false, subtle = crypto.subtle, clock = Date, afterObject } = {}) {
+export async function openWorker(auth, origin, application, { signed = false, subtle = crypto.subtle, clock = Date, afterObject, teamAuth } = {}) {
   const sql = new DatabaseSync(':memory:');
   const trace = new AsyncLocalStorage();
   const calls = [];
@@ -82,6 +82,10 @@ export async function openWorker(auth, origin, application, { signed = false, su
     }
   }
   class Ratelimit { async limit() { return { success: true }; } }
+  class Fetcher {
+    constructor(handler) { this.handler = handler; }
+    async fetch(request) { return this.handler(request); }
+  }
   class WorkerEntrypoint { constructor(env) { this.env = env; this.ctx = {}; } }
   const context = createContext({
     Request, Response, Headers, ReadableStream, WritableStream, TransformStream, URL, URLSearchParams,
@@ -98,7 +102,14 @@ export async function openWorker(auth, origin, application, { signed = false, su
     return new SyntheticModule(['default'], function () { this.setExport('default', wasm); }, { context });
   });
   await module.evaluate();
-  const worker = new module.namespace.default({ DB: new D1Database(), FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(),
+  const teamBindings = teamAuth && {
+    AuthInternal: new Fetcher(teamAuth.policy),
+    BillingInternal: new Fetcher(teamAuth.billing),
+    AUTH_INTERNAL_SECRET: 'fixture-secret',
+    BILLING_ORIGIN: 'https://billing.example.test',
+    SYNC_PERMANENT_CLEANUP: 'enabled',
+  };
+  const worker = new module.namespace.default({ DB: new D1Database(), FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(), ...teamBindings,
     DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live', SYNC_QUOTA_BYTES: '100000000' });
   const request = async (url, init) => {
     const headers = new Headers(init.headers);

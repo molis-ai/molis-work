@@ -1,6 +1,8 @@
 /** Generated as the F2 contract-only workspace boundary. */
 
-/** Ownership is independent of transport/sync state. Team scopes are reserved. */
+import type { TenantRole } from "../services/account-dto.js";
+
+/** A team has a separate local replica for each signed-in user. */
 export interface StorageSpace {
   spaceId: string;
   kind: "local" | "personal" | "team";
@@ -8,6 +10,25 @@ export interface StorageSpace {
   teamId: string | null;
   issuer: string | null;
   applicationId: string | null;
+}
+
+/** Trusted cloud transport selector. Personal requests omit the header. */
+export const TEAM_ID_HEADER = "x-molis-team-id";
+export type TeamRevocationCode = "TEAM_MEMBERSHIP_REVOKED" | "TEAM_SEAT_REVOKED";
+
+export interface TeamSpaceStatus {
+  readonly teamId: string;
+  readonly role: TenantRole;
+  readonly active: boolean;
+  readonly seatAssigned: boolean;
+  readonly syncEnabled: boolean;
+  readonly readOnly: boolean;
+  readonly limitBytes: number;
+  readonly usedBytes: number;
+  readonly planCode: string | null;
+  readonly creditBalance: number | null;
+  readonly authConsoleUrl?: string;
+  readonly billingConsoleUrl?: string;
 }
 
 /** An asset keeps its owner's identity even while offline or not yet uploaded. */

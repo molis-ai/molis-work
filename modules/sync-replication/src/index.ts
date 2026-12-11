@@ -2,6 +2,7 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import {withSyncMutation,type SyncMutationScope} from './mutation-scope.js';
 import { withSyncCycleDatabase,withSyncDatabase } from './database.js';
 import type { SpaceSyncPolicy, SyncQuotaStatus } from '@molis-ai/molis-work-contracts/modules/sync-replication';
+import type { TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
 import type { SyncEvent, SyncMutation, SyncReplicaAdapter, SyncContentCodec, SyncBlobReference, SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { SqliteReplica } from '@molis-ai/molis-work-sync-journal';
 export {partitionedReplica} from './partitioned-replica.js';
@@ -44,6 +45,12 @@ export interface SyncAuthority {
   assertCurrent():void;
   /** On a 401, rotate only if the rejected credential is still current. */
   accessToken(rejectedToken?:string):Promise<string>;
+  /** Provided by the trusted Host only for its authenticated team replica. */
+  team?: {
+    id:string;
+    readOnly?():void;
+    revoke(reason:TeamRevocationCode):void|Promise<void>;
+  };
 }
 
 export { parseSpaceSyncPolicy } from "./policy.js";
@@ -292,7 +299,8 @@ export class PersonalSync {
   }
   private async cycle(){
     await this.registry.refresh();
-    const startedWrites=this.writes,summary=parseSyncRound(await this.request('/v1/round'),this.options.spaceId);
+    const startedWrites=this.writes,team=this.options.authority.team;
+    const summary=parseSyncRound(await this.request('/v1/round'),this.options.spaceId,team!==undefined);
     const policy=this.cache(summary.policy,summary.rawPolicy),quota=this.quota=summary.quota;
     let quotaAtWrite=startedWrites;
     let quotaFull=quota.usedBytes>=quota.limitBytes;
@@ -344,10 +352,10 @@ export class PersonalSync {
         await withSyncMutation(registration,{kind:'receive',event,retry},check,r=>r.receive(event,{retry}));check();failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
       };
       await replayDeferred(namespace,failures,wire=>incoming(wire,true),check,received);
-      const preparation=await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(syncProblem(failed.error,'sync.export_unavailable',registration.title,namespace));}
+      const preparation=summary.readOnly?[]:await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(syncProblem(failed.error,'sync.export_unavailable',registration.title,namespace));}
       let drained=false;
       let prefetched:WriteReceipt['followup'];
-      let pulls=40,pushes=40,first=true,more=false;
+      let pulls=40,pushes=summary.readOnly?0:40,first=true,more=false;
       let singleWrites=false;
       const handleUploadError=(key:string,error:unknown)=>{
         check();
@@ -383,7 +391,7 @@ export class PersonalSync {
         }
         if(pull&&more&&!result.events.length)throw new ActionError('sync.empty_page', 'SYNC_EMPTY_PAGE', {kind: 'internal'});
         if(pushes===0){
-          if(!more||pulls===0)break;
+          if(!more||pulls===0){drained=summary.readOnly&&!more;break;}
           continue;
         }
         await registration.refresh();check();await withSyncMutation(registration,{kind:'retry-waiting'},check,r=>r.retryWaiting?.());
@@ -484,7 +492,7 @@ export class PersonalSync {
       }
       check();registration.withReplica(r=>r.maintain?.());check();
       if(!drained)errors.push({collection:registration.title,code:'sync.round_incomplete'});
-      if(quotaFull&&registration.withReplica(r=>r.counts().pending)>0)errors.push({collection:registration.title,code:'sync.quota_full'});
+      if(quotaFull&&!summary.readOnly&&registration.withReplica(r=>r.counts().pending)>0)errors.push({collection:registration.title,code:'sync.quota_full'});
       const failed=failures.summary(namespace);
       if(failed.count)errors.push({collection:registration.title,namespace,code:'sync.items_need_attention',details:failed});
       } catch(error) {

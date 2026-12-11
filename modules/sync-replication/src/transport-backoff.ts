@@ -35,7 +35,7 @@ export function syncTransportBackoff() {
       responseDetails = undefined;
       return failure();
     },
-    async check(response: Response, authorize: () => void) {
+    async check(response: Response, authorize: () => void, observeCode?: (code: unknown) => void) {
       if (response.status !== 429 && response.status < 500) return;
       const header = response.headers.get('Retry-After');
       let code: unknown;
@@ -45,6 +45,7 @@ export function syncTransportBackoff() {
         // Gateway errors may be HTML. Keep the retry deadline and generic status message.
       }
       authorize();
+      observeCode?.(code);
       // A corrupt part belongs to one item. Preserve isolation even when the server reports it as 503.
       if (response.status !== 429 && code === 'SYNC_BLOB_CORRUPT') throw syncError('invalid', syncResponseCode(code), syncResponseDetails(code,response.status));
       delay(header);

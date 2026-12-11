@@ -4,8 +4,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-co
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";

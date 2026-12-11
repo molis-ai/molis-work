@@ -6,8 +6,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 

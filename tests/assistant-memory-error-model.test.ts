@@ -7,8 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryService, memoryErrors } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { MemoryService, memoryErrors, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { testProjectReference, openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 

@@ -1,7 +1,7 @@
 import { memoryWorkEvents, memoryWorkEventsAction } from "./memory-work-events.js";
 import { type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
+import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySourceRef, AgentMemoryUseReceipt, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -26,7 +26,7 @@ import {
   type MemoryWriteRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { decodePreferenceSetting, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memoryErrors,
-  MemoryService, type MemoryCaller, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
+  MemoryService, type MemoryCaller, type MemoryServicePorts, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";

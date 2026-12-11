@@ -28,10 +28,10 @@ An edit takes effect in one call. Batch changes, scope clears and session clears
 - 项目被删除时清掉该项目及其角色的记忆（`purgeProjectMemories`，Host 在 `apps/local-host/src/memory/memory-host.ts` 里把它登记为删除收据里的一步）：存储里的条目与候选、旁表里与之相关的一切；Agent 运行环境只有执行进程会为这一步启动，别的入口把这一步留给它。
 - 界面信号计数：情境动作被接受、忽略、改写、撤销的次数（只记动作和标题，不记内容）。单次事件不会形成记忆；次数和不同场合都过了门槛，才提出一条待认可的建议。
 
-**技术状态：** 旁表统一位于 `<Home>/home/home.db`（`MEMORY_LEDGER_HOME_TABLES`，建表代码在 `packages/storage/src/adapters/memory-ledger.ts`）：历史版本、候选、最近变动、开关、界面信号、使用记录、所有者标题、配对和标记。记忆正文、版本号、墓碑和作用域隔离在 Prologue Memory，经 `horizontal/agent-host` 的适配器访问；旁表只在条目存在时保留某个旧版本的文字，条目删除时一并清掉。
+**技术状态：** 旁表统一位于 `<Home>/home/home.db`（`MEMORY_LEDGER_HOME_TABLES`，建表代码在 `horizontal/memory/src/storage/memory-ledger.ts`）：历史版本、候选、最近变动、开关、界面信号、使用记录、所有者标题、配对和标记。记忆正文、版本号、墓碑和作用域隔离在 Prologue Memory，经 `horizontal/agent-host` 的适配器访问；旁表只在条目存在时保留某个旧版本的文字，条目删除时一并清掉。
 
 **不拥有：** 记忆正文与版本（Prologue Memory）；模型调用和提炼（Agent Host，记忆服务自己不调模型）；交互规则（助理规则引擎）；项目说明（`modules/projects`）；设置页面（工作台，`apps/workbench/src/settings-memory.ts`）。
 
-**当前来源与 Goal：** `horizontal/memory`（`MemoryService`），旁表适配 `packages/storage`，Host 装配 `apps/local-host/src/memory/`（`memory-host.ts`、`memory-learning.ts`、`memory-upkeep.ts`；后两个经 Host 的推理端口 `hostTextGeneration` 调模型提炼与整理，写入仍由写入门决定）。需求与语义见 `specs/archive/memory-system/spec.md`；逐步的调用链见 [CALL-CHAINS §8](../system/CALL-CHAINS.md)。
+**当前来源与 Goal：** `horizontal/memory`（`MemoryService`），旁表适配 `horizontal/memory/src/storage/`，Host 装配 `apps/local-host/src/memory/`（`memory-host.ts`、`memory-learning.ts`、`memory-upkeep.ts`；后两个经 Host 的推理端口 `hostTextGeneration` 调模型提炼与整理，写入仍由写入门决定）。需求与语义见 `specs/archive/memory-system/spec.md`；逐步的调用链见 [CALL-CHAINS §8](../system/CALL-CHAINS.md)。
 
-**已知的边界说明：** 旁表的建库代码放在基础包 `packages/storage`，写入门与编排放在 `horizontal/memory`；保持现有包位，跨模块边界由 `pnpm boundary:check`、包 README 与评审共同守住。
+记忆服务从 `packages/storage` 根入口借用 SQLite 连接、事务与原子文件写入工具。

@@ -36,7 +36,7 @@ the published surface (contracts, plugin-sdk) is the lowest layer
   → plugin-sdk depends on contracts only (`public-sdk-private-dependency`); every other layer may use its runtime tools
 ```
 
-内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份（原 `pnpm health:check` 的 K2 已随 `113-2` 退役，评审时看，§6）。平台包读 `contracts/services/*` 在内核之外还有 `packages/storage` 的记忆账本与证据账本适配，不属于内核这条例外，记在 BL-123；第 110 批将全文与总览索引及 SEL 适配放在 `horizontal/search`，知识卡片表与卡片索引放在 `horizontal/knowledge/src/cards-store.ts`。两者共用 storage 的 `search-store.ts`（开库、重建与分词）及 `fts-statement.ts`（FTS 语句），因此这两份有意留在 storage。
+内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份（原 `pnpm health:check` 的 K2 已随 `113-2` 退役，评审时看，§6）。记忆账本、清理与遗忘文件归 `horizontal/memory/src/storage/`，经 `packages/storage` 根入口使用通用存储工具。跨分区证据账本及持有记录类型归 `packages/storage`，回收权限来自 `contracts/platform/plugin-source-pull`。第 110 批将全文与总览索引及 SEL 适配放在 `horizontal/search`，知识卡片表与卡片索引放在 `horizontal/knowledge/src/cards-store.ts`。两者共用 storage 的 `search-store.ts`（开库、重建与分词）及 `fts-statement.ts`（FTS 语句），因此这两份有意留在 storage。
 
 `modules/local-collab/`（身份、设备、接续回执与群聊领域）按 Module 规则检查，不算平台包：它有自己的业务事实（2026-10-08 决定第 4 项）。分类以 `scripts/workspace-packages.mjs` 的 `kind` 为准。
 
@@ -247,7 +247,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `horizontal/kit` | 横向 | 1 | 355 | `index.ts` 355 | 1 | 1 | 1 | 在用 | 浅 | 待审 |
 | `horizontal/knowledge` | 横向 | 11 | 1,613 | `index.ts` 533 | 1 | 2 | 1 | 在用 | 浅 | 待审 |
 | `horizontal/mainline` | 横向 | 4 | 1,247 | `index.ts` 501 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/memory` | 横向 | 36 | 5,582 | `service.ts` 1,368 | 1 | 2 | 1 | 在用 | 中 | 已审 |
+| `horizontal/memory` | 横向 | 39 | 6,259 | `service.ts` 1,394 | 1 | 3 | 1 | 在用 | 中 | 已审 |
 | `horizontal/observation` | 横向 | 23 | 3,479 | `read-actions.ts` 545 | 1 | 3 | 1 | 在用 | 中 | 待审 |
 | `horizontal/permissions` | 横向 | 11 | 1,617 | `permission-service.ts` 552 | 1 | 3 | 1 | 在用 | 中 | 待审 |
 | `horizontal/placement` | 横向 | 6 | 1,321 | `index.ts` 1,023 | 1 | 2 | 1 | 在用 | 中 | 已审 |
@@ -268,12 +268,12 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `modules/projects` | 模块 | 24 | 3,004 | `workspace.ts` 436 | 1 | 3 | 2 | 在用 | 中 | 已审 |
 | `modules/shelf` | 模块 | 94 | 9,255 | `surface/styles.ts` 592 | 4 | 2 | 3 | 在用 | 中 | 已审 |
 | `modules/sync-replication` | 模块 | 26 | 1,858 | `index.ts` 679 | 2 | 3 | 1 | 在用 | 深 | 待审 |
-| `packages/contracts` | 基础 | 226 | 34,202 | `platform/ui.ts` 859 | 98 | 0 | 65 | 在用 | 深 | 待审 |
+| `packages/contracts` | 基础 | 229 | 34,205 | `platform/ui.ts` 849 | 100 | 0 | 66 | 在用 | 深 | 待审 |
 | `packages/design-system` | 基础 | 124 | 16,361 | `styles/craft-finish.ts` 1,947 | 8 | 2 | 4 | 在用 | 深 | 已审 |
 | `packages/kernel` | 基础 | 21 | 4,073 | `action-service.ts` 1,256 | 2 | 2 | 1 | 在用 | 深 | 已审 |
 | `packages/plugin-runtime` | 基础 | 66 | 9,849 | `supervisor.ts` 679 | 1 | 2 | 2 | 在用 | 深 | 待审 |
 | `packages/plugin-sdk` | 基础 | 173 | 20,879 | `browser.ts` 447 | 19 | 1 | 57 | 在用 | 中 | 待审 |
-| `packages/storage` | 基础 | 62 | 8,346 | `adapters/file-secret-store.ts` 692 | 1 | 2 | 20 | 在用 | 中 | 已审 |
+| `packages/storage` | 基础 | 40 | 4,941 | `adapters/file-secret-store.ts` 672 | 1 | 2 | 23 | 在用 | 中 | 已审 |
 | `packages/test-kit` | 基础 | 16 | 2,098 | `boundaries.ts` 753 | 4 | 2 | 0 | 非产品 | 中 | 已审 |
 | `packages/ui-host` | 基础 | 15 | 1,122 | `request-client.ts` 319 | 3 | 2 | 2 | 在用 | 浅 | 已审 |
 | `plugins/native/coding` | 内置插件 | 243 | 27,932 | `ui.ts` 734 | 4 | 2 | 3 | Runtime | 深 | 已审 |

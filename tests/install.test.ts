@@ -1,6 +1,7 @@
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
-import { homeSqlitePath, MEMORY_LEDGER_STORE, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { MEMORY_LEDGER_STORE, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";

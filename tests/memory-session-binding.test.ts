@@ -178,7 +178,7 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
   };
   const { ensureSystemAgentService } = await import("@molis-ai/molis-work-app-local-host");
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
-  const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-storage");
+  const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-service-memory");
   const raw = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID,
     project_id: project, person: true, consumer: "ui", current_scene: "common", purpose: "management" });
   const rows = () => raw.list("project", project);
@@ -288,7 +288,7 @@ test("accepted bound removal is discoverable on its bound page and the reopened 
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
-  const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-storage"), { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
+  const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-service-memory"), { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
   const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "Discover original removal after reopening" });
   const id = created.body.session.session_id, base = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id}`;

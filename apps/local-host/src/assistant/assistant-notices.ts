@@ -5,7 +5,7 @@ import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { NOTICE_TTL_MS, scanNewMaterialOnce, type ScanLook } from "./assistant-material-scan.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { type AssistantJobs, JOB_FOLLOW_MS } from "./assistant-jobs.js";
+import type { AssistantJobs } from "./assistant-jobs.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { repeatingFailure } from "../host-log.js";
 import { identity } from "./assistant-relations.js";
@@ -29,7 +29,7 @@ export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "
  * other collaborators come through `link`.
  */
 export class AssistantNotices {
-  constructor(private readonly store: Pick<AssistantStore, "activeSince" | "get" | "list" | "observed" | "openNotices" | "raiseNotice" | "relations" | "rounds" | "rules" | "setSetting" | "setting" | "settleNotices">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "hasWorkGraph" | "get" | "list" | "observed" | "openNotices" | "raiseNotice" | "relations" | "rounds" | "rules" | "setSetting" | "setting" | "settleNotices">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks) {}
 
   /** Original child executions identify news; reading or restarting must not raise it again. */
   subtaskResult(parent: StoredWork, title: string, key: string): void {
@@ -134,12 +134,9 @@ export class AssistantNotices {
   /** What the last look saw in each project, kept with its record (for diagnostics). */
   private scanLooks: ScanLook[] = [];
 
-  /**
-   * Whether anything timed may be waiting: an enabled follow-up with a next time, or a work active within the time a
-   * background job is followed (its step is on the work's graph, which only the runtime reads).
-   */
+  /** Only the runtime can check a saved work graph for jobs that still need follow-up, regardless of its age. */
   hasTimedWork(): boolean {
-    return this.link.continuations.pending() || this.link.followUps.pending() || this.store.activeSince(this.actorId, new Date(this.now().getTime() - JOB_FOLLOW_MS).toISOString());
+    return this.link.continuations.pending() || this.link.followUps.pending() || this.store.hasWorkGraph(this.actorId);
   }
 
   /**

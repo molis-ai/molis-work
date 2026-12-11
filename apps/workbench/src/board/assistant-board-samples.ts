@@ -75,8 +75,8 @@ function planWork(at: Iso): { view: AssistantWorkView; surroundings: AssistantWo
     ],
     unsettled: [{ change_id: "s-feed", work_id: work.work_id, title: "Digest · 标记已读", started_at: at(47), state: "pending" }],
     jobs: [
-      { job_id: "j-research", work_id: work.work_id, title: "Research · 汇总试用访谈", state: "running", started_at: at(5) },
-      { job_id: "j-dataset", work_id: work.work_id, title: "Survey · 导入试用问卷", state: "failed", started_at: at(44), ended_at: at(40) },
+      { job_id: "j-research", node_id: "job.board-research", work_id: work.work_id, title: "Research · 汇总试用访谈", state: "running", started_at: at(5) },
+      { job_id: "j-dataset", node_id: "job.board-dataset", work_id: work.work_id, title: "Survey · 导入试用问卷", state: "failed", started_at: at(44), ended_at: at(40) },
     ],
     usage: { tokens: 18200, rounds: 2, unreported_rounds: 0 },
     delegated: [{ work_id: "board-sub-interviews", title: "汇总试用访谈", state: "running", follow_ups: 1, created_at: "2026-10-02T09:12:00.000Z" }, { work_id: "board-sub-survey", title: "整理问卷里的首次导入问题", state: "completed", follow_ups: 0, created_at: "2026-10-02T09:12:00.000Z" }],

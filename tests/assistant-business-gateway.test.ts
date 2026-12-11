@@ -967,6 +967,36 @@ test("W2-18-JOB-02: running a card whose action starts a background job follows 
     } finally { again.continuations.close(); }
   } finally { await f.close(); }
 });
+test("H1: plugin deadlines are optional, an older work resumes follow-up, and the person can stop just that wait", t => withObservedSdk(t, import.meta.url, async sdk => {
+  const f = await fixture(t, [], { model: false, now: () => new Date(Date.now() + 24 * 3600_000) });
+  try {
+    const jobs = jobActions({ value: "running" }).provider;
+    f.local.actionRegistry(f.project).registerProvider(jobs);
+    const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work", workspace: "business", role_id: "assistant" });
+    const work = f.store.create({ actor_id: "web-user", title: "Work", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
+    assert.equal(f.service.notices.hasTimedWork(), false);
+    const { taskboard_id } = await f.adapter.collaboration!.boards!.open({ session_id: session.session_id, title: "Work" });
+    f.store.update("web-user", work.work_id, null, { taskboard_id, session_id: session.session_id });
+    const start = jobs.definitions[0]!;
+    const view: ActionView = { capability_id: start.capability_id, operation: "command", action: start.action!, provider: jobs.provider, availability: { available: true } };
+    const open = await f.service.jobs.follow(work, view, { run: { jobId: "open" } });
+    const timed = await f.service.jobs.follow(work, { ...view, action: { ...view.action, background_job: { ...view.action.background_job!, deadline_ms: 60_000 } } }, { run: { jobId: "timed" } });
+    assert.ok(open && timed);
+    const wait = (node: string) => sdk().waits.list({ board: taskboard_id, node })[0]!;
+    assert.equal(wait(open.node_id).deadlineMs, undefined);
+    assert.equal(wait(timed.node_id).deadlineMs, wait(timed.node_id).createdAtMs + 60_000);
+    await sdk().waits.check(wait(open.node_id).createdAtMs + 7 * 3600_000);
+    assert.equal(wait(open.node_id).state, "waiting");
+    assert.equal(wait(timed.node_id).state, "expired");
+    assert.equal(f.service.notices.hasTimedWork(), true, "a graph with old work must start its runtime");
+    await assert.rejects(f.service.control(work.work_id, { kind: "stop-following", node_id: "work" }), { code: "assistant.invalid" });
+    const stopped = await f.service.control(work.work_id, { kind: "stop-following", node_id: open.node_id });
+    assert.equal(stopped.jobs?.find(job => job.job_id === "open")?.state, "unknown");
+    await until(() => wait(open.node_id).state === "cancelled", "the SDK wait was cancelled");
+    assert.equal(wait(timed.node_id).state, "expired", "stopping one job leaves its sibling alone");
+  } finally { await f.close(); }
+}));
+
 test("W2-18-JOB-04: a work that 500 newer works have passed still answers for the job it follows: the job is looked at to its end and the person told", { timeout: 60_000 }, async t => {
   const state = { value: "running" };
   const f = await fixture(t, [

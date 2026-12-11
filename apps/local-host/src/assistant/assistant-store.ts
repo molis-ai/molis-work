@@ -419,13 +419,10 @@ export class AssistantStore {
     this.preferences.set(actorId, key, value);
   }
 
-  /**
-   * Whether any of the person's works changed, or a card of theirs was run or settled, since `at`: a job one of them
-   * started may still be followed only then (it is followed for a bounded time).
-   */
-  activeSince(actorId: string, at: string): boolean {
-    return Boolean(this.db.prepare("SELECT 1 FROM assistant_works WHERE actor_id=? AND updated_at>? LIMIT 1").get(actorId, at)
-      ?? this.db.prepare("SELECT 1 FROM assistant_cards c JOIN assistant_works w ON w.work_id=c.work_id WHERE w.actor_id=? AND json_extract(c.body,'$.updated_at')>? LIMIT 1").get(actorId, at));
+  /** A saved work or delegated part may have jobs on its graph when the Host starts. */
+  hasWorkGraph(actorId: string): boolean {
+    return Boolean(this.db.prepare(`SELECT 1 FROM assistant_works WHERE actor_id=?
+      AND COALESCE(json_extract(body,'$.delegated_by.taskboard_id'),json_extract(body,'$.taskboard_id')) IS NOT NULL LIMIT 1`).get(actorId));
   }
 
   undos(actorId: string, workId: string): StoredUndo[] {

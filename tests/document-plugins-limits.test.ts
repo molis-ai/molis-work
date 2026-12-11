@@ -27,7 +27,7 @@ const contentPermissions = [...feedManifest.actions!, ...Object.values(pagesCont
   .flatMap(definition => definition.action.permissions);
 const permissions = [...new Set([...contentPermissions, ...PAGES_ACTION_PERMISSIONS, ...FORM_ACTION_PERMISSIONS, ...PPT_ACTION_PERMISSIONS])];
 async function fixture(t: test.TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "document-plugins-limits-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  const home = await mkdtemp(join(tmpdir(), "document-plugins-limits-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => JSON.stringify({ description: "", questions: formQuestionTitles }) });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
@@ -36,6 +36,7 @@ async function fixture(t: test.TestContext) {
   const as = (audience: ActionAudience) => bindActionClient(client, () => ({ ...caller, audience }));
   return { home, host, ref, caller, client, bound: as("user"), as };
 }
+const formQuestionTitles = Array.from({ length: 45 }, (_, index) => `问题 ${index + 1}？`);
 const payload = (title: string, body: string) => ({ title, body, url: null, source: null });
 
 test("a long workflow hand-off is kept whole by its receiver instead of being cut or refused on every retry (W4-6-02, W4-6-03)", async t => {
@@ -48,10 +49,11 @@ test("a long workflow hand-off is kept whole by its receiver instead of being cu
   assert.equal(stored.title, headline);
   assert.match(JSON.stringify(stored.body), /the body/);
   // Form (B2 F2): a form has no title or question-count bound, so a long title and a long list are kept whole.
-  const list = Array.from({ length: 45 }, (_, index) => `- 问题 ${index + 1}？`).join("\n");
+  const list = formQuestionTitles.map(title => "- " + title).join("\n");
   const form = await receive("form", payload("T".repeat(81), list), "workflow:run-2:1");
   const made = (await f.bound.invoke(formActions.get, { id: form.item_id })).form;
   assert.equal(made.title, "T".repeat(81));
+  assert.equal(made.source_text, list);
   assert.equal(made.questions.length, 45);
   assert.equal(made.questions[0]!.title, "问题 1？");
   // The same request id is still one form (W4-6-02).

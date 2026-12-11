@@ -118,15 +118,27 @@ test("imported Character rules and text Skill attachments reach the adapter as f
   assert.equal(result.frozen.character!.import_snapshot!.skills[0]!.files[1]!.content, "ATTACHMENT_CONTENT");
 });
 
-test("incompatible imported skills, oversize content and other project scopes fail before a Run starts", async () => {
-  for (const issue of ["native", "project", "size"]) {
+test("incompatible imported skills and other project scopes fail before a Run starts", async () => {
+  for (const issue of ["native", "project"]) {
     const f = fixture();
     f.character.import_snapshot = { runtime_id: "codex", config_root: "/tmp/config", project_root: issue === "project" ? "/tmp/ws-other" : "/tmp/ws", captured_at: "2026-09-23T00:00:00Z", rules: [],
       skills: [{ id: "s", name: "special", description: "", path: "/tmp/config/s", compatibility: issue === "native" ? "native-only" : "portable",
-        files: [{ path: "SKILL.md", encoding: "utf8", content: issue === "size" ? "x".repeat(61_000) : "skill" }] }] };
+        files: [{ path: "SKILL.md", encoding: "utf8", content: "skill" }] }] };
     await assert.rejects(f.host.start("probe", f.request, f.authority), /内置 AI|项目范围/);
     assert.equal(f.captured.length, 0);
   }
+});
+
+test("a round can select more than 200 imported Skills and freeze them with their complete text", async () => {
+  const f = fixture();
+  const content = "Use the complete source.\n".repeat(3_000) + "Last instruction 🌱.";
+  const skills = Array.from({ length: 203 }, (_, i) => ({ id: `skill-${i}`, name: `Skill ${i}`, path: `/tmp/config/skill-${i}`,
+    description: "", compatibility: "portable" as const, files: [{ path: "SKILL.md", encoding: "utf8" as const, content: i === 202 ? content : `Instruction ${i}.` }] }));
+  f.character.import_snapshot = { runtime_id: "codex", config_root: "/tmp/config", captured_at: "2026-09-23T00:00:00Z", rules: [], skills };
+  f.request.character_skill_ids = skills.map(skill => skill.id);
+  const result = await f.host.start("probe", f.request, f.authority);
+  assert.deepEqual(result.frozen.character!.import_snapshot!.skills, skills);
+  assert.ok(f.captured[0]!.role!.character_instructions!.includes(content));
 });
 
 test("per-run Character Skill selection excludes unused native packages while preserving the saved source", async () => {

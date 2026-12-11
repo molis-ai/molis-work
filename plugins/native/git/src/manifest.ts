@@ -1,4 +1,5 @@
 import { GIT_ACTIONS, gitActions } from "./action-definitions.js";
+import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -127,7 +128,7 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.pr-support", method: "GET", path: "/pr-support" },
     { route_id: "git.conflict", method: "GET", path: "/conflict" },
     { route_id: "git.operations", method: "GET", path: "/operations" },
-    { route_id: "git.prepare-operation", method: "POST", path: "/operations" },
+    { route_id: "git.prepare-operation", method: "POST", path: "/operations", max_body_bytes: CHUNKED_JSON_POST_BYTES },
   ],
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "git" },
     help: {

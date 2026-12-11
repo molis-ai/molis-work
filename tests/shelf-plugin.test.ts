@@ -307,6 +307,9 @@ test("clipboard history dedupes, caps at 10, skips concealed types, and deletes 
     assert.equal((await store.snapshot()).clipboard.length, CLIPBOARD_LIMIT - 1);
     assert.equal((await store.snapshot()).current_clip_id, null);
     assert.equal(await store.addClipboard("file:///tmp/local.pdf"), null);
+    const note = "File: notes to review\r\n\n  Keep the indentation";
+    assert.equal((await store.addClipboard(`  ${note}\n`))?.body, note);
+    assert.equal((await store.addClipboard("file:notes"))?.body, "file:notes");
   });
 });
 

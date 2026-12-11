@@ -124,7 +124,7 @@ async function readOpeningMessages(
     return messages;
   } catch (error) {
     if (signal.aborted) throw error;
-    if (error instanceof ActionError && error.code === "sessions.material_too_large") return null;
+    if (error instanceof ActionError && (error.code === "sessions.material_too_large" || error.code === "sessions.file_too_large")) return null;
     return [];
   }
 }

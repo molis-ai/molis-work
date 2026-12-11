@@ -116,6 +116,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         activity: focus.activity,
         granularity: focus.granularity,
         object: [focus.object.kind, focus.object.id, focus.object.version ?? null, focus.object.title ?? null],
+        selection_text: focus.selection_text,
         targets: focus.targets.map(target => [
           target.kind,
           target.role ?? null,

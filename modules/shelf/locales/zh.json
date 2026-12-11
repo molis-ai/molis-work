@@ -97,6 +97,8 @@
     "shelf.preview.done-editing": "完成编辑",
     "shelf.preview.download-file": "下载文件",
     "shelf.preview.edit-copy": "编辑副本",
+    "shelf.subject.copy-missing": "副本文件已丢失，以下仅显示保存的预览。",
+    "shelf.edit.json-buffer-limit": "保存编辑时需将正文编码成 JSON。这份内容超过本机请求缓冲区的 {bytes} 字节容量。",
     "shelf.preview.empty-file": "这份文件是空的。",
     "shelf.preview.material": "材料",
     "shelf.preview.origin-project-deleted": "项目已删除",

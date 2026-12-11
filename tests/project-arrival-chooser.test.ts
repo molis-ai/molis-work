@@ -31,6 +31,8 @@ test("the chooser is the arrival frame: titlebar, stage, and the resident bar, o
   assert.match(html, /class="mw-caption"/, "the chooser carries the caption");
   assert.match(html, /href="\/settings\/kit"[^>]*>[\s\S]*?能力/);
   assert.match(html, /href="\/settings\/appearance"[^>]*>[\s\S]*?设置/);
+  assert.match(html, /role="tab"[^>]*aria-controls="side-body-tasks"/);
+  assert.match(html, /id="side-body-tasks"[^>]*role="tabpanel"/);
   assert.match(html, /<div class="workbench-bar arrival-bar" data-dock data-bar="chooser"/);
   assert.match(html, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");
   assert.match(html, /data-assistant-island|mw-composer__input/, "the bar's centre is the assistant");

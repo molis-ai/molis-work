@@ -83,13 +83,14 @@ const submissionCard = (_L: Translate, submission: FormSubmissionRecord, index: 
     ? uiText.text("form.result.dated-response", { number: index + 1, date: dateArg(submission.submitted_at, "datetime-with-seconds") })
     : uiText.text("form.result.numbered-response", { number: index + 1 });
   card.append(head);
-  const labels = new Map(submission.questions.map(question => [question.id, question.title]));
+  const questions = new Map(submission.questions.map(question => [question.id, question]));
   Object.entries(submission.answers || {}).forEach(([questionId, answer]) => {
     const row = document.createElement("p");
-    const label = make("span", "", labels.get(questionId) || questionId);
+    const question = questions.get(questionId);
+    const label = make("span", "", question?.title || questionId);
     const value = document.createElement("span");
     label.translate = false; value.translate = false;
-    value.textContent = answer ? String(answer).replace(/\n/g, uiText.text("common.list.separator")) : "—";
+    value.textContent = !answer ? "—" : question?.type === "multiChoice" ? answer.split("\n").join(uiText.text("common.list.separator")) : answer;
     row.append(label, value);
     card.append(row);
   });

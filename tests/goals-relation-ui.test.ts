@@ -60,6 +60,13 @@ test("inactive relation retains reason and direction without writable controls; 
   assert.equal(renderer.renderRelationForm(current, view), "");
 });
 
+test("a goal title that resembles the empty editor's CSS class still gets a relation editor", () => {
+  const current = item("current"), target = item("target", "My relation-editor-empty spike");
+  const html = renderer.renderRelations(current, { goals: [current, target], archived_goals: [] });
+  assert.match(html, /<details[^>]+data-relation-editor\b/);
+  assert.match(html, /<form[^>]+data-relation-form\b/);
+});
+
 test("FSS-36 relation form and rows preserve directions and show English controls beside original titles and reasons", () => {
   const current = item("current", "用户标题");
   const other = item("other", "另一个用户标题");

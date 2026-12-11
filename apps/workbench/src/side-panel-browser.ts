@@ -392,8 +392,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
         const at=globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: capture.captured_at, style: "datetime-with-seconds" } });
         const title=(capture.selection?globalThis.t.text("workbench.side-panel-browser.selection-page"):globalThis.t.text("workbench.side-panel-browser.web-page-2"))+' · '+(capture.title||capture.origin);
         const head=globalThis.t.text("workbench.side-panel-browser.source-url",{url:capture.url})+'\n'+globalThis.t.text("workbench.side-panel-browser.taken-side-panel-browser",{at});
-        const note='\n'+globalThis.t.text("workbench.side-panel-browser.page-long-only-its-beginning-was-taken");
-        const text=head+(capture.truncated?note:'')+'\n\n'+capture.text;
+        const text=head+'\n\n'+capture.text;
         window.dispatchEvent(new CustomEvent('molis:assistant-message',{detail:{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:'browser',title:globalThis.t.text("workbench.side-panel-browser.side-panel-browser")},
           text:'',materials:[{title,text,url:capture.url}]}}));
         say(globalThis.t.text("workbench.side-panel-browser.handed-page-assistant-confirm-above-bar-put-input"));

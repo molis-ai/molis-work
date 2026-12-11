@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { WebSocket } from "ws";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PTY_MESSAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { attachMolisWorkPtySocket } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture, partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
@@ -187,4 +188,21 @@ test("R-07 F-hc2-20 PTY socket rejects invalid resize dimensions, closes failed 
   const resizeError = messages.find(m => m.type === "error")!;
   assert.doesNotMatch(String(resizeError.message ?? ""), /\p{Script=Han}/u, "en resize error is localized without Chinese text");
   assert.doesNotMatch(String(resizeError.message ?? ""), /\/Users\/|\/tmp\//u, "error does not leak OS paths");
+
+  const writes: Array<[string, string]> = [], finished = Promise.withResolvers<void>();
+  const paste = "长粘贴 🙂\r\n".repeat(12_000), last = "\r";
+  t.mock.method(pty, "write", (panelId: string, data: string) => {
+    writes.push([panelId, data]);
+    if (data === last) finished.resolve();
+  });
+  const write = (data: string) => authed.send(JSON.stringify({ type: "write", panelId: "paste", data }));
+  write(paste);
+  write(last);
+  await finished.promise;
+  assert.deepEqual(writes, [["paste", paste], ["paste", last]]);
+
+  const oversized = new Promise<number>(resolve => authed.once("close", code => resolve(code)));
+  write("a".repeat(PTY_MESSAGE_MAX_BYTES)); // The envelope also counts toward the message limit.
+  assert.equal(await oversized, 1009);
+  assert.equal(writes.length, 2);
 });

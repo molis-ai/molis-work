@@ -10,7 +10,7 @@ import type {
   ShelfItemRecord,
   ShelfMaterialPorts,
 } from "./contract.js";
-import { isHttpUrl } from "./clipboard.js";
+import { assertShelfTextBuffer, isHttpUrl } from "./clipboard.js";
 import { clipLabel } from "./clip-label.js";
 import { now, publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
 import { newId } from "./ids.js";
@@ -200,6 +200,7 @@ export class ShelfAdmissions {
   private async admitCapturedText(body: string, title: string, capture: boolean, control?: ShelfExecutionControl, assertCurrent?: () => void): Promise<ShelfItemRecord> {
     const text = body.trim();
     if (!text) throw shelfErrors.empty_file("剪贴板是空的");
+    assertShelfTextBuffer(text);
     if (isHttpUrl(text) && capture) return (await this.captureUrl(text, control, assertCurrent)).item;
     await beforeShelfEffect(control);
     assertCurrent?.();

@@ -27,7 +27,7 @@ const HALF = "\ud83d"; // the first half of PAIR, as a page could hand it over
 const lone = (text: string) => /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text);
 
 interface Target { kind: string; role?: string; text: string }
-interface Focus { context_id: string; targets: Target[]; surroundings?: { heading_path: string[] } }
+interface Focus { context_id: string; targets: Target[]; selection_text?: string; surroundings?: { heading_path: string[] } }
 interface Request { path: string; body: Record<string, unknown> }
 
 /** A script as the host sends it: the same whitespace and syntax pass as `tightenServedJs` (apps/local-host/src/served-page-text.ts). */
@@ -115,10 +115,12 @@ function page(script: string, mode: "frame" | "full") {
       return reported.at(-1) ?? null;
     },
     /** A surface reports `targets` as what is in hand, and the person picks the write on the bar: the cards the page asks the Assistant to place. */
-    async cards(targets: string[]): Promise<Array<Record<string, unknown>>> {
+    async cards(input: string[] | string): Promise<Array<Record<string, unknown>>> {
       const editor = Object.setPrototypeOf(element(), PageElement.prototype) as Record<string, unknown>;
-      const focus = { context_id: "ctx-1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
-        object: { kind: "pages_document", id: "doc-1", title: "计划" }, targets: targets.map(text => ({ kind: "text_range", role: "paragraph", text })) };
+      const focus = typeof input === "string" ? { ...this.select(input), context_id: "ctx-1" }
+        : { context_id: "ctx-1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
+          object: { kind: "pages_document", id: "doc-1", title: "计划" }, targets: input.map(text => ({ kind: "text_range", role: "paragraph", text })) };
+      passage = "";
       (documentListeners["molis:surface-focus"] ?? []).forEach(fn => fn({ target: editor, detail: focus }));
       await settle();
       (documentListeners["molis:assistant-starter-choose"] ?? []).forEach(fn => fn({ detail: { object_key: "ctx-1", key: "k" } }));
@@ -163,6 +165,13 @@ for (const { name, text } of PASSAGES) {
 test("RAC-2170 every paragraph of a long selection goes on, each whole", () => {
   const targets = targetsOf(page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "frame").select(PARAGRAPHS.join("\n\n")));
   assert.deepEqual(targets.map(target => target.text), PARAGRAPHS);
+});
+
+test("Decision 91: the Assistant card keeps the spaces and line breaks between selected parts", async () => {
+  const text = "第一段\r\n\t有缩进的第二段\n\n\n  结尾";
+  const [placed] = await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards(`  ${text}\n`);
+  assert.ok(placed);
+  assert.equal(materialOf(placed).text, text);
 });
 
 for (const { name, title, expected } of HEADINGS) {

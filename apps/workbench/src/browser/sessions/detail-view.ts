@@ -1,7 +1,7 @@
 import { escapeHtml, icon, renderBadge } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { ExternalSessionEntry, ExternalSessionHistoryOutput, ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_FILE_MAX_BYTES, type ExternalSessionEntry, type ExternalSessionHistoryOutput, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { formatActivityTime } from "./api.js";
 
 const uiText = globalThis.t;
@@ -97,7 +97,8 @@ export function renderDetailPane(container: HTMLElement, emptyEl: HTMLElement, s
   }));
   const ret = renderReturnAction(row);
   const stoppedBanner = state.history?.read_state === "partial" && state.history.stopped
-    ? `<div class="mw-alert" data-tone="warning"><span>${uiText("workbench.sessions.partial-read")}</span>${
+    ? `<div class="mw-alert" data-tone="warning"><span>${state.history.stopped.code === "sessions.file_too_large"
+      ? uiText("workbench.sessions.partial-file-too-large", { limit: EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024) }) : uiText("workbench.sessions.partial-read")}</span>${
       state.history.stopped.retryable ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-retry>${uiText("common.control.retry")}</button>` : ""
     }</div>`
     : "";

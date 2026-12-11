@@ -41,6 +41,8 @@ export const EXTERNAL_SESSION_ENTRY_MAX_BYTES = 64 * 1024;
 export const EXTERNAL_SESSION_PAGE_MAX_BYTES = 256 * 1024;
 /** Most one search inside a session reads from the source; past it `scanned_all` is false and `search.next_cursor` goes on. */
 export const EXTERNAL_SESSION_SCAN_MAX_BYTES = 32 * 1024 * 1024;
+/** L5-16: maximum size of an external session's buffered history file. */
+export const EXTERNAL_SESSION_FILE_MAX_BYTES = 64 * 1024 * 1024;
 export const EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS = 120;
 /** One request for suggestions: sessions of a directory are asked about together, and past this many directories the page asks again as it scrolls. */
 export const EXTERNAL_SESSION_SUGGEST_MAX_SESSIONS = 100;
@@ -102,7 +104,7 @@ export const EXTERNAL_SESSION_SOURCE_REASONS = {
   reading: [],
   needs_login: ["login_expired", "connection_removed", "account_changed"],
   version_unreadable: ["version_mismatch", "parse_error"],
-  failed: ["tool_missing", "timed_out", "read_error"],
+  failed: ["tool_missing", "timed_out", "read_error", "file_too_large"],
   unsupported: ["adapter_pending", "tool_gap"],
   not_allowed: [],
 } as const satisfies Readonly<Record<ExternalSessionSourceState, readonly string[]>>;
@@ -412,6 +414,7 @@ export const sessionsErrors = /* @__PURE__ */ defineErrorCodes("sessions", {
   scope_conflict: "conflict",
   needs_login: "unavailable",
   version_unreadable: "unavailable",
+  file_too_large: "too_large",
   read_failed: "upstream",
   source_unsupported: "unavailable",
   project_required: "invalid",

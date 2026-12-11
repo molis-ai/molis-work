@@ -4,7 +4,7 @@ import { pagesErrors } from "./error.js";
 
 export { EMPTY_PAGES_BODY };
 
-/** The most a Pages document's body may be, as its JSON encoding in characters. */
+/** L5-16: one editor document's serialized storage and parsing budget, in UTF-16 units. */
 export const MAX_BODY_CHARS = 1_500_000;
 
 function validateHeadingLevels(nodes: readonly unknown[]): void {
@@ -74,6 +74,12 @@ export function pagesBodyChars(body: PagesBody): number {
   return JSON.stringify(body).length - identity;
 }
 
+export function assertPagesBodySize(body: PagesBody): void {
+  if (pagesBodyChars(body) > MAX_BODY_CHARS) {
+    throw pagesErrors.body_too_large("正文的 JSON 超过单篇文档的 1,500,000 字符容量，无法保存为一篇文档");
+  }
+}
+
 export function parsePagesBody(value: unknown): PagesBody {
   if (value === undefined || value === null) return { ...EMPTY_PAGES_BODY, content: [...(EMPTY_PAGES_BODY.content ?? [])] };
   if (typeof value !== "object" || Array.isArray(value)) {
@@ -81,7 +87,7 @@ export function parsePagesBody(value: unknown): PagesBody {
   }
   const raw = value as { type?: unknown; content?: unknown };
   if (raw.type !== "doc") throw pagesErrors.invalid("正文须是文档对象");
-  if (pagesBodyChars(value as PagesBody) > MAX_BODY_CHARS) throw pagesErrors.invalid("正文过长");
+  assertPagesBodySize(value as PagesBody);
   const content = raw.content === undefined
     ? undefined
     : Array.isArray(raw.content)

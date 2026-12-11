@@ -38,7 +38,7 @@ export function createAuthenticationManagement(config: AccountEnvironmentConfig,
       if (bindingId !== undefined && !/^[a-zA-Z0-9_-]{1,128}$/u.test(bindingId)) throw accountErrors.invalid_request("Invalid login method");
       const t = store.get(String(input.reauthHandle), control); assertAuthentication(t);
       const fingerprint = authenticationDigest(JSON.stringify({ action, bindingId, input }));
-      if (t.busy) throw accountErrors.conflict("Authentication operation in progress");
+      if (t.busy) throw accountErrors.conflict("Authentication operation in progress", { reason: "busy" });
       if (t.receipt) {
         if (t.receipt.key !== key || t.receipt.digest !== fingerprint) throw accountErrors.conflict("Authentication receipt does not match");
         return t.receipt.result;

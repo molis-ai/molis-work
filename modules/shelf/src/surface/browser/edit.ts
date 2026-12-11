@@ -3,16 +3,25 @@ import { isEditable, itemById, stageBusy } from "./model.js";
 import { readFullText, paintPreview } from "./preview.js";
 import { post } from "./request.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import type { ShelfPage, SnapshotAnswer } from "./types.js";
 
 const uiText = globalThis.t;
+
+function editBody(text: string, hash: string) {
+  const body = { text, expected_content_hash: hash };
+  if (new TextEncoder().encode(JSON.stringify(body)).length > SHELF_WRITE_BODY_BYTES) {
+    throw new Error(uiText.text("shelf.edit.json-buffer-limit", { bytes: SHELF_WRITE_BODY_BYTES }));
+  }
+  return body;
+}
 
 /** Saves the copy being edited; saves go one after another, and a failure stays on the page with the typed text. */
 export async function saveCopy(page: ShelfPage, id: string | undefined, text: string): Promise<void> {
   if (!id) return;
   const base = page.editBase;
   const next = page.editWrites.catch(() => undefined).then(async () => {
-    const payload = await post<SnapshotAnswer & { content_hash: string }>(page, "/items/" + encodeURIComponent(id) + "/edit", { text, expected_content_hash: base?.id === id ? base.hash : "" });
+    const payload = await post<SnapshotAnswer & { content_hash: string }>(page, "/items/" + encodeURIComponent(id) + "/edit", editBody(text, base?.id === id ? base.hash : ""));
     if (base) base.hash = payload.content_hash;
     return payload;
   });
@@ -65,6 +74,7 @@ export async function startEdit(page: ShelfPage): Promise<void> {
   try {
     const text = await readFullText(page, item, true);
     if (page.selected?.item_id !== item.item_id || page.selClip) return;
+    editBody(text, page.editBase?.hash ?? "");
     page.editDraft = text;
     page.editing = true;
     paintPreview(page);

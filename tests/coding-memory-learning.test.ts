@@ -230,7 +230,7 @@ test("MEM-V0-C2 Coding retains a matching Assistant pending source and the origi
     return review === undefined ? cogniaModelResponse("已读。") : cogniaScriptedResponse(undefined, review);
   });
   const sent = await f.web.post<{ work: { work_id: string; session_id: string }; run_id: string }>(`/projects/${f.project.project_id}/api/assistant/send`, {
-    text, scope: { kind: "project", project_id: f.project.project_id }, request_id: randomUUID(),
+    text, scope: f.project.project_id, request_id: randomUUID(),
   });
   const originalService = ensureSystemAgentService(f.host, f.home); await originalService.ready;
   const schedule = originalService.agentHost.adapter("prologue").schedule!;

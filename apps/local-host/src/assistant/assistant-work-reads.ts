@@ -24,7 +24,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { sessionProblem } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, workPartition, belongsElsewhere, whereNow, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, workPartition, belongsElsewhere, whereNow, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -175,8 +175,8 @@ export class AssistantWorkReads {
    * and one read of the install records, whatever the count (09 §3.4). Listed is not adopted: a round takes one when the person
    * chooses it or the round reads it, and only for that round.
    */
-  async methods(work: StoredWork | null, caller: AssistantCaller = {}): Promise<AssistantMethod[]> {
-    return (await this.offered(work?.project_ref ?? caller.project_ref)).methods;
+  async methods(project: LocalHostProjectReference): Promise<AssistantMethod[]> {
+    return (await this.offered(project)).methods;
   }
 
   /**
@@ -242,9 +242,9 @@ export class AssistantWorkReads {
    * Which object kind each surface's tab items are, and the icon each kind declares, as plugins declare their search sources (kind,
    * surface, glyph; M8). The shell names no kind or plugin of its own.
    */
-  async surfaceKinds(caller: AssistantCaller): Promise<{ kinds: Record<string, string>; glyphs: Record<string, string> }> {
+  async surfaceKinds(project_ref: LocalHostProjectReference): Promise<{ kinds: Record<string, string>; glyphs: Record<string, string> }> {
     let actions: PersonActions | null = null;
-    try { actions = await this.ports.scopeActions?.({ project_ref: caller.project_ref ?? await this.ports.personalSpace() }) ?? null; } catch { return { kinds: {}, glyphs: {} }; }
+    try { actions = await this.ports.scopeActions?.({ project_ref }) ?? null; } catch { return { kinds: {}, glyphs: {} }; }
     if (!actions) return { kinds: {}, glyphs: {} };
     const seen = new Map<string, Set<string>>(), glyphs: Record<string, string> = {};
     for (const view of await actions.discover().catch(() => [] as ActionView[])) {

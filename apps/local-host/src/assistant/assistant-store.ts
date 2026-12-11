@@ -17,10 +17,10 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import { AssistantObservedStates } from "./assistant-observed-states.js";
-import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantScope, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { eachListener } from "../host-log.js";
 import { attentionChanged } from "../attention-changes.js";
 
@@ -241,12 +241,11 @@ export class AssistantStore {
     attentionChanged(null);
   }
 
-  create(input: { actor_id: string; title: string; scope: AssistantScope; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
+  create(input: { actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
     delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
     const at = this.now().toISOString();
-    const projectId = input.scope.kind === "project" ? input.scope.project_id : PERSONAL_SPACE_PROJECT_ID;
-    if (!input.project_ref || input.project_ref.project_id !== projectId) throw assistantErrors.scope("工作分区与项目引用不一致");
-    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: projectId }, origin: input.origin ? structuredClone(input.origin) : null,
+    if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("工作分区与项目引用不一致");
+    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
       ...(input.scope_title ? { scope_title: input.scope_title } : {}),
       executor: input.executor ?? { kind: "assistant" },
       session_id: null, draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,

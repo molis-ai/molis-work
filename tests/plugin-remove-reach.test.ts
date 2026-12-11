@@ -156,7 +156,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
   const { store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: engine.agentHost,
     agentReady: () => engine.ready, projectTitle: async () => project.display_name, pages: enabled });
   const work = store.create({ actor_id: person.actor_id, title: "Removal verification", origin: null,
-    scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference });
+    scope: project.project_id, project_ref: project.reference });
   const callAsAgent = async (ref: { capability_id: string; provider_id: string }, args: object) => {
     const authority = assistantRoundActions(home.host, work, () => store.disabledActions(person.actor_id));
     const actions = await authority.actions!("prologue");

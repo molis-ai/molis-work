@@ -22,7 +22,7 @@ function fixture() {
 test("D6 renaming a work is a local save: it needs no revision, a round's own writes do not refuse it, and the last name wins", async () => {
   const { store, service } = fixture();
   try {
-    const work = store.create({ actor_id: ACTOR, title: "Original request", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+    const work = store.create({ actor_id: ACTOR, title: "Original request", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     // While a round runs the work keeps changing under the page (its own writes); the page's name is still saved.
     store.update(ACTOR, work.work_id, null, { draft: "typed while running" }, false);
     assert.ok(store.get(ACTOR, work.work_id).revision > work.revision);
@@ -42,7 +42,7 @@ test("D6 renaming a work is a local save: it needs no revision, a round's own wr
 test("D6 a system write that still compares revisions refuses a stale one, unlike the person's rename", () => {
   const { store, service } = fixture();
   try {
-    const work = store.create({ actor_id: ACTOR, title: "Original request", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+    const work = store.create({ actor_id: ACTOR, title: "Original request", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     store.update(ACTOR, work.work_id, null, { draft: "newer" }, false);
     assert.throws(() => store.update(ACTOR, work.work_id, work.revision, { title: "Automatic title" }, false), { code: "assistant.conflict" });
     assert.equal(store.get(ACTOR, work.work_id).title, "Original request");

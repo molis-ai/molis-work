@@ -1,3 +1,4 @@
+import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkView, listWorkViews } from "./assistant-work-view.js";
 import { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
@@ -22,7 +23,7 @@ import { hostLog } from "../host-log.js";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantOffers } from "./assistant-offers.js";
-import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantRecovery, AssistantRoundsPage, AssistantScope, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { adoptSession } from "./assistant-executor-session.js";
 import { linkSentMaterials, linkWorkOrigin } from "./assistant-relations.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
@@ -119,7 +120,7 @@ export class AssistantService {
     this.offers = new AssistantOffers({ store, actorId, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
       personUndo: (work, view, output) => this.outcomes.recordUndo(work, view, output),
       readSubject: (work, subject) => this.materials.readSubject(work, subject), authority: work => ports.authority(work, { source: "card" }), jobs: this.jobs, personRan: (work, view, input, output) => this.outcomes.recordResult(work, view, input, output, false),
-      createWork: async (title, scope, context, caller) => this.createWork(title, context, caller, await this.partitionOf(scope, caller), undefined), fail: (code, message) => assistantErrors[code.slice("assistant.".length) as keyof typeof assistantErrors](message) });
+      createWork: async (title, scope, context, caller) => this.createWork(title, context, caller, await this.partitionOf(caller.project_ref, scope), undefined), fail: (code, message) => assistantErrors[code.slice("assistant.".length) as keyof typeof assistantErrors](message) });
     this.followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
       work: workId => store.get(actorId, workId), notify: (notice, dedupe) => store.raiseNotice(actorId, notice, dedupe) !== null,
       holdWork: async work => {
@@ -170,7 +171,7 @@ export class AssistantService {
       // A conversation the system opens for the person in the project; titled by what ended, like any conversation by its first words.
       open: async (project, title) => {
         const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
-        return this.store.create({ actor_id: actorId, title, scope: { kind: "project", project_id: project.project_id }, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
       },
       start: (work, text) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true })),
       followed: async projectId => new Set((await Promise.all(
@@ -251,7 +252,7 @@ export class AssistantService {
       if (existing) originalInput = this.store.permissionTransitions.holdWorkInput(existing.work_id);
       const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && !(input.delivery === "after-run" && input.target !== "answer")
         ? await holdExistingWorkLifetime(this.ports, existing) : undefined;
-      const partition = existing ? workReference(existing) : await this.partitionOf(input.scope, caller);
+      const partition = existing ? workReference(existing) : await this.partitionOf(caller.project_ref, input.scope);
       materials = await this.materialAccess.documentInputs(materials);
       materials = await readComposerMaterials(materials, { project_ref: partition }, this.ports);
       if (caller.thread_context) materials = [...materials, caller.thread_context];
@@ -299,7 +300,7 @@ export class AssistantService {
       work = await this.chooseCharacter(work, input.character, assertInput);
       // A new work of the Assistant's own takes the role a new task gets (task → project default → my default → the Assistant), once.
       if (created && input.character === undefined && !work.delegated_by && work.executor.kind === "assistant" && this.ports.resolveRole) work = await defaultCharacter(this.store, this.actorId, this.ports.resolveRole, work, assertInput);
-      if (materials.some(item => item.reference)) materials = await this.materials.readReferences(work, materials);
+      if (materials.some(item => item.reference)) materials = await this.materials.readReferences(work, materials, caller.reply_locale ?? this.ports.lastLocale?.());
       const methods = await this.materials.chosenMethods(work, materials);
       if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, this.store.rounds(work.work_id), (await this.ports.host()).adapter(RUNTIME)));
       assertRoleMaterials(methods.chosen);
@@ -399,17 +400,15 @@ export class AssistantService {
     await caller.beforeStart?.(); requireSynchronous(caller.assertBeforeStart?.());
     // Decision 91 rule 4: the work starts named by the request as it was written (a page shortens a long one on screen only); an
     // automatic title the text model writes may replace it (`titleWork`), never one the person gave.
-    return this.store.create({ actor_id: this.actorId, title: text.trim(), scope: { kind: "project", project_id: partition.project_id }, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
+    return this.store.create({ actor_id: this.actorId, title: text.trim(), scope: partition.project_id, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
       ...(executor ? { executor: { kind: "plugin" as const, plugin_id: executor.provider.plugin_id, title: executor.provider.title, session_id: null } } : {}),
       project_ref: partition });
   }
 
   /** The partition a new work runs in: the page's project, or for personal work the personal space (spec R15), wherever it was asked from. */
-  private async partitionOf(scope: AssistantScope | undefined, caller: AssistantCaller): Promise<LocalHostProjectReference> {
-    if (!scope && caller.project_ref) return caller.project_ref;
-    const id = !scope || scope.kind === "personal" ? PERSONAL_SPACE_PROJECT_ID : scope.kind === "project" ? scope.project_id : undefined;
-    if (caller.project_ref && id === caller.project_ref.project_id) return caller.project_ref;
-    if (id !== PERSONAL_SPACE_PROJECT_ID) throw assistantErrors.scope("只能在当前项目或个人空间新建工作");
+  async partitionOf(page: LocalHostProjectReference | undefined, selected?: PartitionId): Promise<LocalHostProjectReference> {
+    if (page && (selected === undefined || selected === page.project_id)) return page;
+    if (selected !== undefined && selected !== PERSONAL_SPACE_PROJECT_ID) throw assistantErrors.scope("只能在当前项目或个人空间新建工作");
     return this.ports.personalSpace();
   }
 
@@ -444,10 +443,10 @@ export class AssistantService {
    * The roles the person may choose for a work, read once (`characters.roles.list`): the role catalog of the work's partition,
    * with the defaults and the role a new task gets. Only the Assistant's own rounds use them.
    */
-  async characters(workId: string | undefined, caller: AssistantCaller): Promise<CharacterRoleCatalog | null> {
+  async characters(workId: string | undefined, page: LocalHostProjectReference | undefined): Promise<CharacterRoleCatalog | null> {
     const work = workId ? this.store.get(this.actorId, workId) : undefined;
     if (!this.ports.characters || work?.executor.kind === "plugin") return null;
-    return this.ports.characters(work ? workReference(work) : caller.project_ref ?? await this.ports.personalSpace());
+    return this.ports.characters(work ? workReference(work) : await this.partitionOf(page));
   }
 
   /** The person's choice of Character for this work from its next round on: checked now, never swapped for another. */

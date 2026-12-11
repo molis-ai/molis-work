@@ -1,5 +1,6 @@
 import { choosableRoles, roleKey } from "./assistant-characters.js";
-import { format, matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { contextWords } from "./assistant-context-words.js";
+import { formatDate, matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -153,20 +154,18 @@ export class AssistantRoundMaterials {
     const now = this.now();
     // Minute-level local time avoids per-second/ms cache churn across rounds within the same minute.
     const minute = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
-    const local = format.date(minute.toISOString(), "datetime", { time_zone: zone });
-    const personalSituation: Record<string, string> = {
-      zh: "个人空间里的工作（使用个人空间的能力与资料。scope=project 的记忆留在个人空间，scope=personal 的本人记忆可在各分区使用）",
-      en: "work in the personal space, using its own tools and materials. Memory with scope=project stays here. Memory with scope=personal belongs to the person across partitions",
-      ja: "個人スペースの作業（このスペースの機能と資料を使う。scope=project の記憶はこのスペースに保存され、scope=personal の本人の記憶は各スペースで使える）",
-    };
-    const where = work.scope.project_id === PERSONAL_SPACE_PROJECT_ID ? personalSituation[matchLocale(locale, Object.keys(personalSituation), "zh")]!
-      : `项目「${(await this.ports.projectTitle?.(work.scope.project_id).catch(() => null)) ?? work.scope.project_id}」中的工作（只使用这个项目的能力与资料）`;
-    // Pictures ride only on the round they came with; history keeps the words, so say what the model saw back then.
+    const words = contextWords(locale);
+    const local = formatDate(minute.toISOString(), "datetime", words.language, { time_zone: zone });
+    const project = work.scope.project_id;
+    const where = project === PERSONAL_SPACE_PROJECT_ID ? words.text("personalWork", { title: work.title })
+      : words.text("projectWork", { title: work.title, project: (await this.ports.projectTitle?.(project).catch(() => null)) ?? project });
+    // Pictures are only visible in the round they were attached to.
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
-    const situation = [`现在是 ${local}（时区 ${zone}）。`, `这项工作：「${work.title}」，${where}。`,
-      work.origin ? `工作最初从「${work.origin.title ?? work.origin.surface}」页面发起。` : "",
-      pictured.length ? `之前的轮次里用户附过图片（${pictured.slice(0, 5).map(title => `「${title}」`).join("、")}），你当时看到了图；图片只在附带的那一轮可见，现在看不到。` : "", knowledgeFact(this.ports, workPartition(work), offered)].filter(Boolean).join("\n");
-    const situationMaterial = roundTextMaterial("situation", "本轮情况", situation);
+    const situation = [words.text("time", { local, zone }), where,
+      work.origin ? words.text("originPage", { page: work.origin.title ?? work.origin.surface }) : "",
+      pictured.length ? words.text("pictures", { titles: new Intl.ListFormat(words.language).format(pictured.slice(0, 5)) }) : "",
+      knowledgeFact(this.ports, project, offered, words)].filter(Boolean).join("\n");
+    const situationMaterial = roundTextMaterial("situation", words.text("situation"), situation);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
     if (setup) dynamic.push(setup);
@@ -236,10 +235,10 @@ export class AssistantRoundMaterials {
       told.unsettled = unsettled.filter(change => change.state !== "pending").map(change => change.change_id);
     }
     const objects = await this.link.workObjects(work);
-    if (objects.length) dynamic.push(...chunked({ title: "这项工作的对象" }, "objects", describeObjects(objects)));
+    if (objects.length) dynamic.push(...chunked({ title: words.text("objects") }, "objects", describeObjects(objects, words)));
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
     for (const object of objects.filter(item => item.relation === "session" && item.state !== "missing")) {
-      const progress = await this.objectBackground(work, { kind: object.subject.kind, id: object.subject.id });
+      const progress = await this.objectBackground(work, { kind: object.subject.kind, id: object.subject.id }, words);
       if (progress) dynamic.push(...chunked({ title: `专业会话的进展：${object.title}` }, `session-${object.subject.id}`, progress));
     }
     const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
@@ -251,7 +250,7 @@ export class AssistantRoundMaterials {
       // Methods Plugins offer: listed, not loaded. A round that needs one reads it; one the person chose is already here.
       // A manual Skill nobody chose is not listed (the catalog refuses it unnamed); only an auto one is readable by this round.
       // Each catalog row gets a short handle. The Host/Gateway resolves it to the SkillSelection frozen for this round.
-      const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work).catch(() => [] as AssistantMethod[]);
+      const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work.project_ref).catch(() => [] as AssistantMethod[]);
       const chosen = new Set(materials.flatMap(item => item.kind === "method" && item.method ? [methodKey(item.method)] : []));
       const skillRead = skillCatalogActions.readBodies;
       const resourceRead = skillCatalogActions.readResource;
@@ -297,8 +296,8 @@ export class AssistantRoundMaterials {
       // The object the person is on, as its owner has it: where it stands and what it belongs to. The page's claim is
       // only a pointer; this is read again from the owner, so a work started in the plugin continues with its background.
       if (context?.object) {
-        const background = await this.objectBackground(work, context.object);
-        if (background) dynamic.push(...chunked({ title: "当前对象（所有者提供）" }, "object", background));
+        const background = await this.objectBackground(work, context.object, words);
+        if (background) dynamic.push(...chunked({ title: words.text("background") }, "object", background));
       }
       if (context) {
         const page = formatPageContextLines(context);
@@ -338,7 +337,7 @@ export class AssistantRoundMaterials {
   }
 
   /** One object as its owner has it now, with the Goals and other works it belongs to; null when it cannot be read. */
-  private async objectBackground(work: StoredWork, object: { kind: string; id: string; version?: string | number }): Promise<string | null> {
+  private async objectBackground(work: StoredWork, object: { kind: string; id: string; version?: string | number }, words: ReturnType<typeof contextWords>): Promise<string | null> {
     let actions: PersonActions | null = null;
     try { actions = await this.ports.scopeActions?.(work) ?? null; } catch { return null; }
     if (!actions) return null;
@@ -352,7 +351,7 @@ export class AssistantRoundMaterials {
     const context = found && belongsElsewhere(workPartition(work), found) ? null : found;
     if (!context) {
       const moved = await whereNow(work, actions, object);
-      return moved ? `「${moved.title}」已被移到${moved.to.kind === "personal" ? "个人空间" : "项目"}「${moved.to.title}」。这项工作的范围读不到它现在的正文；需要时请用户到那里打开，或把它放回这个项目。` : null;
+      return moved ? words.text("movedBackground", { title: moved.title, place: words.destination(moved.to) }) : null;
     }
     const attached = (await Promise.all((context.attached_to ?? []).slice(0, 5).map(async item => (await read(item.kind, item.id))?.title ?? item.id)));
     const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id).slice(0, 5);
@@ -369,7 +368,7 @@ export class AssistantRoundMaterials {
    * title and the search snippet go, said as such. The person's explicit pick is what lets it in: a source the
    * Assistant's own search could not reach (the local person's clipboard) is carried only this way.
    */
-  async readReferences(work: StoredWork, materials: AssistantMaterial[]): Promise<AssistantMaterial[]> {
+  async readReferences(work: StoredWork, materials: AssistantMaterial[], locale?: string): Promise<AssistantMaterial[]> {
     let actions: PersonActions | null = null;
     try { actions = await this.ports.scopeActions?.(work) ?? null; } catch { actions = null; }
     if (!actions) throw assistantErrors.unsupported("现在读不到引用的内容，请稍后再试或去掉引用");
@@ -384,7 +383,10 @@ export class AssistantRoundMaterials {
         { state: "ok"; subject: { kind: string; id: string }; title: string; revision: string } | { state: "missing" | "unavailable"; reason: string };
       if (opened.state !== "ok") {
         const moved = opened.state === "missing" ? await whereNow(work, actions, material.object) : null;
-        if (moved) throw assistantErrors.invalid(`引用的「${material.title}」已被移到${moved.to.kind === "personal" ? "个人空间" : "项目"}「${moved.to.title}」，这项工作读不到它；去掉引用，或在那里继续`);
+        if (moved) {
+          const words = contextWords(locale);
+          throw assistantErrors.invalid(words.text("movedReference", { title: material.title, place: words.destination(moved.to) }));
+        }
         throw assistantErrors.invalid(`引用的「${material.title}」${opened.state === "missing" ? "已不存在" : "现在读不到"}（${opened.reason}）；去掉它或重新选择后再发`);
       }
       const subject = opened.subject;

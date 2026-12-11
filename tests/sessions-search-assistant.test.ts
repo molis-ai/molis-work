@@ -333,7 +333,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
             },
           ],
         },
-        {},
+        { project_ref: await assistant.service.partitionOf(undefined) },
       ),
     (err: unknown) => err instanceof ActionError && err.code === "assistant.state",
   );
@@ -355,7 +355,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
 
   // 5. Persistent action card from `sessions` surface is refused (`assistant.unsupported`)!
   await assert.rejects(
-    () =>
+    async () =>
       assistant.service.offers.offerFromPage(
         {
           message_id: "msg-sessions-card-1234",
@@ -367,7 +367,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
             input: { query: "test" },
           },
         },
-        {},
+        { project_ref: await assistant.service.partitionOf(undefined) },
       ),
     (err: unknown) => err instanceof ActionError && err.code === "assistant.unsupported",
   );

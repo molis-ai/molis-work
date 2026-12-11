@@ -23,11 +23,11 @@ async function assistantHome(t: { after(fn: () => Promise<void> | void): void })
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   const store = new AssistantStore(db);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const inProject = (projectId: string, title: string) => store.create({ actor_id: ACTOR, title, scope: { kind: "project", project_id: projectId }, origin: null,
+  const inProject = (projectId: string, title: string) => store.create({ actor_id: ACTOR, title, scope: projectId, origin: null,
     project_ref: { project_id: projectId, storage_key: `/homes/${projectId}/molis-work.db` } });
   const gone = inProject("project-gone", "要删除的工作"), archived = inProject("project-gone", "已归档的工作"), kept = inProject("project-kept", "留下的工作");
   store.update(ACTOR, archived.work_id, null, { archived: true });
-  const personal = store.create({ actor_id: ACTOR, title: "个人工作", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const personal = store.create({ actor_id: ACTOR, title: "个人工作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   for (const work of [gone, archived, kept, personal]) {
     store.followUps.save(ACTOR, { followup_id: `fu-${work.work_id}`, work_id: work.work_id, label: "每周回看", text: "回看进度", repeat: "weekly", next_at: new Date(Date.now() + 86_400_000).toISOString(),
       time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() });

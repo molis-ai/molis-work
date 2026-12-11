@@ -8,6 +8,10 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { describeObjects } from "../apps/local-host/dist/assistant/assistant-present.js";
+import { contextWords } from "../apps/local-host/dist/assistant/assistant-context-words.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
 import { grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -32,11 +36,9 @@ test("an Assistant without a personal-space resolver cannot create unbound work"
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   try {
     assert.throws(() => new AssistantService(store, {} as ConstructorParameters<typeof AssistantService>[1], "web-user"), /personalSpace/u);
-    assert.throws(() => store.create({ actor_id: "web-user", title: "个人草稿", scope: { kind: "personal" }, project_ref: board, origin: null }), { code: "assistant.scope" });
-    // @ts-expect-error A caller without the required partition is refused before any work is persisted.
-    assert.throws(() => store.create({ actor_id: "web-user", title: "无归属", scope: { kind: "personal" }, origin: null }), { code: "assistant.scope" });
+    assert.throws(() => store.create({ actor_id: "web-user", title: "个人草稿", scope: PERSONAL_SPACE_PROJECT_ID, project_ref: board, origin: null }), { code: "assistant.scope" });
     assert.deepEqual(store.list("web-user"), []);
-    const work = store.create({ actor_id: "web-user", title: "个人草稿", scope: { kind: "personal" }, project_ref: personal, origin: null });
+    const work = store.create({ actor_id: "web-user", title: "个人草稿", scope: PERSONAL_SPACE_PROJECT_ID, project_ref: personal, origin: null });
     db.prepare("UPDATE assistant_works SET body=json_remove(body, '$.project_ref') WHERE work_id=?").run(work.work_id);
     assert.throws(() => store.get("web-user", work.work_id), { code: "assistant.scope" });
   } finally { db.close(); }
@@ -62,7 +64,7 @@ async function fixture(t: TestContext) {
 
 test("110-1d: personal work asked from a project page, the Home or the personal space runs in the personal space", { timeout: 90_000 }, async t => {
   const { service, store, asked } = await fixture(t);
-  const fromProject = await service.send({ text: "记一下我自己的事", scope: { kind: "personal" }, request_id: "req-personal-0001" }, { project_ref: board });
+  const fromProject = await service.send({ text: "记一下我自己的事", scope: PERSONAL_SPACE_PROJECT_ID, request_id: "req-personal-0001" }, { project_ref: board });
   assert.deepEqual(store.get("web-user", fromProject.work.work_id).project_ref, personal, "the person's own work leaves the project for the personal space");
   assert.equal(asked(), 1);
   const fromHome = await service.send({ text: "今天有什么要办", request_id: "req-personal-0002" }, {});
@@ -70,7 +72,7 @@ test("110-1d: personal work asked from a project page, the Home or the personal 
   assert.deepEqual(store.get("web-user", fromHome.work.work_id).project_ref, personal);
   assert.equal(asked(), 2);
   // On the personal space's own page the page's reference is the partition: nothing else is asked.
-  const here = await service.send({ text: "在个人空间里整理", scope: { kind: "personal" }, request_id: "req-personal-0003" }, { project_ref: personal });
+  const here = await service.send({ text: "在个人空间里整理", scope: PERSONAL_SPACE_PROJECT_ID, request_id: "req-personal-0003" }, { project_ref: personal });
   assert.deepEqual(store.get("web-user", here.work.work_id).project_ref, personal);
   assert.deepEqual(here.work.scope, fromHome.work.scope);
   assert.deepEqual(fromProject.work.scope, fromHome.work.scope);
@@ -99,5 +101,42 @@ test("a plugin in the personal space finds the result of a Home work, while the 
     await grantPartitionFixture(f.host, space, notes.id);
     const result = await clients.get(space.project_id)!.invoke(assistantRelatedAction, object);
     assert.deepEqual(result.works.map(row => [row.work_id, row.relation]), space.project_id === PERSONAL_SPACE_PROJECT_ID ? [[work.work.work_id, "result"]] : []);
+  }
+});
+
+test("Home lists the personal space's plugin roles and capabilities, even when another partition has removed the plugin", async t => {
+  const f = await serveHomeRuntime(t);
+  await f.personal(["todo"]);
+  const other = await f.project("No Todo here", ["todo"]);
+  await f.web.delete(`/api/settings/projects/${other.project_id}/plugins`, { plugin_id: "todo", expected_revision: await projectPluginRevision(f.web, other.project_id) });
+  for (const [prefix, expected] of [["", true], ["/projects/personal", true], [`/projects/${other.project_id}`, false]] as const) {
+    const { methods } = await f.web.get<{ methods: Array<{ kind: string; plugin_id?: string; role_id?: string }> }>(prefix + "/api/assistant/methods");
+    const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string }> }>(prefix + "/api/assistant/capabilities");
+    assert.equal(methods.some(row => row.kind === "role" && row.plugin_id === TODO_PLUGIN_ID && row.role_id === "organizer"), expected, prefix);
+    assert.equal(capabilities.some(row => row.capability_id === todoActions.list.capability_id), expected, prefix);
+  }
+});
+
+test("the round's situation and moved objects use the requested language for both kinds of destination", async t => {
+  const db = new DatabaseSync(":memory:");
+  const store = new AssistantStore(db);
+  const service = new AssistantService(store, { personalSpace: async () => personal, pages: async () => [], timeZone: "UTC",
+    host: async () => { throw new Error("unexpected run"); }, authority: async () => { throw new Error("unexpected round"); } }, "web-user");
+  t.after(() => { service.continuations.close(); db.close(); });
+  const work = store.create({ actor_id: "web-user", title: "Draft", scope: personal.project_id, project_ref: personal, origin: { surface: "notes", title: "Notes" } });
+  for (const [locale, time, origin, place, project] of [
+    ["en", "The local time", "This work started on", "the personal space", "the project “Atlas”"],
+    ["ja", "現在の時刻", "ページから始まりました", "個人スペース", "プロジェクト「Atlas」"],
+    ["zh", "现在是", "页面发起", "个人空间", "项目「Atlas」"],
+  ] as const) {
+    const round: { materials: Array<{ material_id: string; text: string }> } = await service["materials"].roundMaterials(work, [], null, [], [], false, true, locale);
+    const situation = round.materials.find(material => material.material_id === "situation")!.text;
+    for (const expected of [time, origin, place, "Draft", "Notes", "scope=project", "scope=personal"]) assert.ok(situation.includes(expected), situation);
+    const objects = describeObjects((["personal", "project"] as const).map(kind => ({
+      relation: "material", subject: { kind: "note", id: kind }, title: "Draft", state: "moved", moved_to: { kind, title: "Atlas" },
+      recorded_at: work.created_at, recorded_revision: null, current_revision: null,
+    })), contextWords(locale));
+    for (const expected of [place, project]) assert.ok(objects.includes(expected), objects);
+    if (locale === "en") assert.doesNotMatch(situation + objects, /\p{Script=Han}/u);
   }
 });

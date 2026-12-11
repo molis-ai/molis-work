@@ -116,7 +116,7 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home), agentHost, agentReady: async () => {}, projectTitle: async () => "方法实操", pages: async () => [] });
-  const offered = async () => (await service.reads.methods(null, { project_ref: h.reference })).flatMap(item => item.kind === "skill" && item.skill.ref.source.plugin_id === CONTENT_PLUGIN_ID ? [item.skill] : []);
+  const offered = async () => (await service.reads.methods(h.reference)).flatMap(item => item.kind === "skill" && item.skill.ref.source.plugin_id === CONTENT_PLUGIN_ID ? [item.skill] : []);
   try {
     await h.install(contentBundle(packageAuthor()));
     assert.deepEqual(await offered(), [], "installed and off: the person has not turned it on");
@@ -192,10 +192,10 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
       skills: async () => { counts.skills++; return skills; },
       readSkills: async (_project, refs) => { counts.readSkills++; counts.refs += refs.length; return refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })); },
     } }, "web-user");
-  const offered = await service.reads.methods(null);
+  const offered = await service.reads.methods(personalPartition);
   assert.equal(offered.length, 40);
   assert.deepEqual([counts.bind, counts.bound, counts.skills], [1, 20, 1], "one binding read for all 20 roles, one catalog read");
-  const work = store.create({ actor_id: "web-user", title: "计数", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "计数", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const { chosen } = await service["materials"].chosenMethods(work, skills.map((skill, index) => ({ material_id: `m${index}`, kind: "method" as const, title: "方法", explicit: true, method: { kind: "skill" as const, ref: skill.ref } })));
   assert.equal(chosen.length, 20);
   assert.deepEqual([counts.readSkills, counts.refs], [1, 20], "20 chosen Skills are one body read");
@@ -264,7 +264,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
       readSkills: async () => [],
     },
   }, "web-user", () => clock);
-  const work = store.create({ actor_id: "web-user", title: "37 项技能可见性与缓存顺序", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "37 项技能可见性与缓存顺序", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const offered: ActionView[] = [{
     capability_id: "skills.body.read", operation: "query",
     provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, availability: { available: true },
@@ -517,7 +517,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   }, "web-user");
   try {
     // Case A: read every advertised handle from the method chunks that reached the runtime.
-    const workA = store.create({ actor_id: "web-user", scope: { kind: "personal" }, project_ref: personalPartition, title: "超额半静态测试", origin: null });
+    const workA = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "超额半静态测试", origin: null });
     store.saveUndo("web-user", {
       undo_id: "undo-a", work_id: workA.work_id, title: "已撤销的改动", state: "undone",
       created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
@@ -540,7 +540,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
 
     // Case B: every undo is delivered in order, including those in the last chunk.
     currentMethods = [];
-    const workB = store.create({ actor_id: "web-user", scope: { kind: "personal" }, project_ref: personalPartition, title: "超额动态测试", origin: null });
+    const workB = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "超额动态测试", origin: null });
     const longUndoTitle = "undo-detail-".repeat(45);
     for (let idx = 0; idx < 1100; idx++) {
       store.saveUndo("web-user", {
@@ -562,7 +562,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.deepEqual(store.unsettled("web-user", workB.work_id, true).map(change => change.change_id), ["change-pending"]);
 
     // Case C: split attachments and undo notices arrive together.
-    const workC = store.create({ actor_id: "web-user", scope: { kind: "personal" }, project_ref: personalPartition, title: "满额材料测试", origin: null });
+    const workC = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "满额材料测试", origin: null });
     for (let idx = 0; idx < 300; idx++) {
       store.saveUndo("web-user", {
         undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
@@ -599,7 +599,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.deepEqual(round?.materials.map(material => material.material_id), chosen.map(material => material.material_id));
 
     // A long request stays in the conversation and is offered to the model through the round's reader.
-    const workF = store.create({ actor_id: "web-user", scope: { kind: "personal" }, project_ref: personalPartition, title: "长消息", origin: null });
+    const workF = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "长消息", origin: null });
     const words = "字".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars + 1) + "\n🟢末尾";
     const sentF = await service.send({ work_id: workF.work_id, text: words, request_id: "long-words" }, {});
     await until(async () => (await service.read(workF.work_id)).work.state === "completed", "case F");
@@ -609,7 +609,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.ok(view.frozen.text_materials.some(material => material.title === "本轮请求" && material.delivery === "on-demand"));
 
     // RAC-2920: the SDK can refuse a text stage after hand-off but before opening a run.
-    const work = store.create({ actor_id: "web-user", scope: { kind: "personal" }, project_ref: personalPartition, title: "材料暂存", origin: null });
+    const work = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "材料暂存", origin: null });
     const send = { work_id: work.work_id, text: "读取材料", request_id: "refused-text-stage", materials: [
       { material_id: "source", kind: "text" as const, title: "来源", text: "材料正文", explicit: true, object: { kind: "note", id: "source", title: "来源" } },
     ] };

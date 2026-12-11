@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -74,7 +74,7 @@ async function ownerFixture(t: TestContext) {
     const project = options.project === undefined ? f.project : options.project;
     const prefix = project ? `/projects/${project.project_id}` : "";
     const sent = await web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text, request_id: randomUUID(),
-      ...(options.work_id ? { work_id: options.work_id } : { scope: project ? { kind: "project", project_id: project.project_id } : { kind: "personal" } }) });
+      ...(options.work_id ? { work_id: options.work_id } : { scope: project?.project_id ?? PERSONAL_SPACE_PROJECT_ID }) });
     if (options.work_id !== undefined) assert.equal(sent.work.work_id, options.work_id, "the public Send continues the requested Work");
     const decisions = [...(options.decisions ?? [])], decided = new Set<string>();
     let failedRun: AgentRunView | undefined;

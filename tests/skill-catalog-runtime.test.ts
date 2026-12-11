@@ -201,7 +201,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
     return res.body.scenes ?? [];
   };
   const installBundle = async (projectId: string, bundle: unknown) => {
-    const preview = await post<{ preview_id: string; memory_scene_after_restart?: true; skill_scenes?: SkillSceneChoice[]; code?: string }>(`/projects/${projectId}/api/plugin-trust/install/preview`, { bundle });
+    const preview = await post<{ preview_id: string; skill_scenes?: SkillSceneChoice[]; code?: string }>(`/projects/${projectId}/api/plugin-trust/install/preview`, { bundle });
     assert.equal(preview.status, 200, JSON.stringify(preview.body));
     const confirm = await post(`/projects/${projectId}/api/plugin-trust/install/confirm`, { preview_id: preview.body.preview_id, consent: true });
     assert.equal(confirm.status, 200, JSON.stringify(confirm.body));
@@ -215,8 +215,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   // 1. Install a real signed third-party project-scoped sandbox package declaring `memory_scene: "field-notes"`.
   const publisherA = packageAuthor();
   const fieldNotesBundle = codeBundle(publisherA, undefined, { pluginId: "9f39a651-249d-4fcb-9915-0b25dec581b8", name: "Field Notes", memoryScene: "field-notes" });
-  const fieldPreview = await installBundle(projectA.project_id, fieldNotesBundle);
-  assert.equal(fieldPreview.memory_scene_after_restart, true, "preview reports new memory scene after restart and passes output schema");
+  await installBundle(projectA.project_id, fieldNotesBundle);
 
   const scenesA = await skillScenes(projectA.project_id);
   assert.deepEqual(scenesA, [

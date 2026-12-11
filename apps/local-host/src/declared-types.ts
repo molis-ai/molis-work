@@ -1,21 +1,22 @@
+import type { PluginManifestView } from "./effective-plugin-manifests.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ARTIFACT_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
 import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
-import { artifactManifestSource, artifactTypeDeclarationKey, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS, type InstalledArtifactView } from "./artifact-type-registry.js";
+import { artifactManifestSource, artifactTypeDeclarationKey, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS } from "./artifact-type-registry.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 
 type Declares = { artifacts: Pick<PluginManifest["artifacts"], "produces">; process_items?: PluginManifest["process_items"] };
 
 // The supervisors of one project, by its database connection: a project can run more than one (its own plugins, and the installed
 // ones). A write is judged by the project it is written in, never by what other projects have open.
-const projectViews = new WeakMap<object, Set<InstalledArtifactView>>();
+const projectViews = new WeakMap<object, Set<PluginManifestView>>();
 
 /** The project whose database is `db` has this supervisor's installs to answer for. Returns the way to let go of it when the platform closes. */
-export function bindProjectArtifacts(db: object, view: InstalledArtifactView): () => void {
-  const views = projectViews.get(db) ?? new Set<InstalledArtifactView>();
+export function bindProjectArtifacts(db: object, view: PluginManifestView): () => void {
+  const views = projectViews.get(db) ?? new Set<PluginManifestView>();
   projectViews.set(db, views.add(view));
   return () => { views.delete(view); };
 }

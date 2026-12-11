@@ -22,7 +22,7 @@ test("RAC-711 the Host marks each built-in from its own registration: what it br
   assert.deepEqual(market.find(entry => entry.id === "feed")?.companions, ["inbox"]);
 });
 
-test("RAC-711 a running plugin gets the marks only when it is the built-in itself: its UUID with the build's own Manifest", () => {
+test("RAC-711 a running plugin can use a build-owned directory key and its relationships only with the build's own Manifest", () => {
   // Feed is a built-in that brings Inbox along (no built-in is personal since batch 108): the mark a running copy may carry.
   const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "feed")!;
   const manifests = new Map<string, ReturnType<DirectorySource["manifest"]>>([

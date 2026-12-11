@@ -81,12 +81,13 @@ export class PluginRuntime implements PluginRuntimeApi {
       releaseIds?: ReleasePackages;
       /** Told what a start let through but the Host may want on record (D-07); it records and never throws, and nothing waits on it. */
       notice?: (notice: PluginStartNotice) => void;
+      installationChanged?: () => void;
       /** The Host's permission service for the platform services a plugin uses (batch 113 P3). None given (a test's bare Runtime), the installation's grants answer. */
       servicePermits?: PluginServicePermits;
       actions?: PluginRuntimeActions },
   ) {
     if (!options?.owners) throw pluginErrors.state_invalid("Runtime 需要宿主明确给出随构建发布的插件及其主人");
-    this.repository = lifecycleGuarded(repository);
+    this.repository = lifecycleGuarded(repository, options.installationChanged);
     this.startedAt = options.hostStartedAt ?? (options.now?.() ?? new Date()).toISOString();
   }
 

@@ -8,12 +8,7 @@ import { acquireHomeOwner } from "./home-storage-lifetime.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ManagedProjectFiles } from "./managed-project-files.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId } from "./plugin-registry.js";
-import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { hasStoredPackage } from "./installed-release.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
+import { homeProjectPlugins, installedProjectPlugins, pluginChanged } from "./effective-plugin-manifests.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
 import {preflightProjectCatalog,projectPluginRequirements} from './project-catalog-replication.js';
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
@@ -37,7 +32,6 @@ import type {
   AddProjectPluginInput,
   ProjectPluginId,
   ProjectPluginMembership,
-  ProjectPluginRegistry,
   RemoveProjectPluginInput,
   VersionedPartitionPluginMembership, VersionedProjectPluginMembership,
   AddWorkspaceProjectInput,
@@ -151,38 +145,6 @@ async function prepareCatalogStorage(options: MolisWorkProjectCatalogOptions) {
   return { homeDirectory, databasePath, existed, storage };
 }
 
-/**
- * The registry a Home's partitions validate against. Which Plugins a partition may enable comes from what this build ships, not from a list
- * compiled into Projects; there is nothing a partition has on without enabling it (batch 109).
- */
-/**
- * What a partition may enable (`partition_plugins`): the build's plugins, and the packages the Home's one install table holds (batch
- * 109-3), each by its Manifest id. A package enables with it what its verified Manifest marks `enable_with` (V9), the build's under
- * their catalog key and another installed package under its own id; what is not there is left out, as for a built-in.
- */
-function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {
-  const installed = (pluginId: string): PluginManifest | undefined => {
-    if (BUILTIN_PLUGIN_REGISTRY.has(pluginId) || builtinPluginByManifestId(pluginId)) return undefined;
-    return withReadOnlyHomePluginStore(homeDirectory, db => {
-      const record = readPluginRuntimeRecords(db).find(item => item.plugin_id === pluginId && item.state !== "uninstalled" && hasStoredPackage(item));
-      return record ? new PluginPackageStore(homeDirectory).installedManifest(record) : undefined;
-    }) ?? undefined;
-  };
-  const enabledWith = (pluginId: string, only: "all" | "required") => (installed(pluginId)?.dependencies ?? []).flatMap(dependency => {
-    if (!dependency.enable_with || dependency.plugin_uuid === pluginId || (only === "required" && dependency.optional)) return [];
-    const builtin = builtinPluginByManifestId(dependency.plugin_uuid);
-    if (builtin) return [builtin.project_plugin_id];
-    return installed(dependency.plugin_uuid) ? [dependency.plugin_uuid] : [];
-  });
-  return {
-    has: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) || installed(pluginId) !== undefined,
-    initial: projectId => BUILTIN_PLUGIN_REGISTRY.initial?.(projectId) ?? [],
-    companions: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) ? BUILTIN_PLUGIN_REGISTRY.companions(pluginId) : enabledWith(pluginId, "all"),
-    // An optional companion may be removed alone (V10); only what a member cannot work without takes it along.
-    requires: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) ? (BUILTIN_PLUGIN_REGISTRY.requires?.(pluginId) ?? []) : enabledWith(pluginId, "required"),
-  };
-}
-
 /** Local catalog resource lifetime and explicit composition of Project, Session and platform owners. */
 export class MolisWorkProjectCatalog {
   readonly homeDirectory: string;
@@ -247,7 +209,11 @@ export class MolisWorkProjectCatalog {
     this.ensureSyncedProject = this.personalProjects.ensureSyncedProject.bind(this.personalProjects);
     this.stageHiddenProject = this.personalProjects.stageHiddenProject.bind(this.personalProjects);
     this.prepareSyncedProjectRestore = this.personalProjects.prepareSyncedProjectRestore.bind(this.personalProjects);
-    this.projectPluginRequirements=id=>{this.projects.query.getProject(id);return projectPluginRequirements(db,id,p=>BUILTIN_PLUGIN_REGISTRY.has(p));};
+    this.projectPluginRequirements = id => {
+      this.projects.query.getProject(id);
+      const installed = new Set(installedProjectPlugins(homeDirectory).map(plugin => plugin.project_plugin_id));
+      return projectPluginRequirements(db, id, pluginId => installed.has(pluginId));
+    };
     this.projectDeletion = new ManagedProjectDeletion(this.projects, this.projectsDirectory, {
       removeBindings: (projectId, actorId, at) => this.runtimeContexts.removeProjectFacts(projectId, actorId, at),
       removePanels: projectId => this.terminalPanels.deleteForProject(projectId),
@@ -390,7 +356,9 @@ export class MolisWorkProjectCatalog {
   }
   /** Records or clears the person's 「停用」 of one member here; what the partition runs is unchanged, so its reach is not re-read. */
   setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
-    return this.projects.commands.setPartitionPluginDisabled(partitionId, pluginId, actorId, disabled);
+    const changed = this.projects.commands.setPartitionPluginDisabled(partitionId, pluginId, actorId, disabled);
+    if (changed) pluginChanged(this.homeDirectory);
+    return changed;
   }
 
   listProjectPlugins(projectId: string): ProjectPluginId[] {
@@ -548,6 +516,7 @@ function bumpProjectPluginEpoch(catalog: MolisWorkProjectCatalog): void {
 function bumpAnd<T>(catalog: MolisWorkProjectCatalog, run: () => T): T {
   const result = run();
   bumpProjectPluginEpoch(catalog);
+  pluginChanged(catalog.homeDirectory);
   advanceReadCheckGeneration();
   return result;
 }

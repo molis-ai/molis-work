@@ -34,8 +34,8 @@ export function artifactLinkSubjectsPort(client: ActionClient | undefined, decla
   };
 }
 
-function dynamicArtifactLinkKinds(projectId: string): ArtifactLinkKinds {
-  const current = () => artifactLinkKinds(artifactProducerSources(projectId));
+function dynamicArtifactLinkKinds(projectId: string, home?: string): ArtifactLinkKinds {
+  const current = () => artifactLinkKinds(artifactProducerSources(projectId, home));
   return {
     get size() { return current().size; },
     get: key => current().get(key),
@@ -55,7 +55,7 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
   const readPartitionLedgers = <T>(read: (query: ReturnType<typeof createContextLedger>["query"]) => T[]): T[] => {
     const out: T[] = [];
     const seen = new Set<string>();
-    for (const source of artifactProducerSources(runtime.project_id)) {
+    for (const source of artifactProducerSources(runtime.project_id, home)) {
       if (!(source.artifacts?.links?.length)) continue;
       if (seen.has(source.plugin_id)) continue;
       seen.add(source.plugin_id);
@@ -90,7 +90,7 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
 
 export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options: Pick<MolisWorkLocalHostOptions, "homeDirectory" | "workspaceFor" | "prepareDirectory"> & { readonly checkWorkspacePath?: WorkspacePathCheck }, client?: ActionClient): ActionProviderRegistration {
   const home = options.homeDirectory ?? resolveConfiguredHome();
-  const sources = () => artifactProducerSources(runtime.project_id);
+  const sources = () => artifactProducerSources(runtime.project_id, options.homeDirectory);
   // The platform's own provider (PG-077): no plugin id, so no plugin's enablement gates it; the id is the one it was called by as a plugin.
   const provider: ActionProviderRegistration["provider"] = { provider_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, title_text: { owner: "workbench", key: "workbench.provider.artifacts" }, kind: "system", project_id: runtime.project_id };
   return {
@@ -99,7 +99,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
     handlers: createArtifactActionHandlers({
       projectId: runtime.project_id, artifacts: runtime.artifacts,
       ledger: mergedArtifactLedgerQuery(runtime, home),
-      linkKinds: dynamicArtifactLinkKinds(runtime.project_id),
+      linkKinds: dynamicArtifactLinkKinds(runtime.project_id, options.homeDirectory),
       linkSubjects: artifactLinkSubjectsPort(client, () => artifactLinkSubjectActions(sources())),
       typeTitle: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,
       searchableFields: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.searchable_fields,

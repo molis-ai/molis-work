@@ -57,9 +57,9 @@ export interface ArtifactHttpContext {
 /** The platform's own pages and answers use the Workbench's current dictionary. */
 const primitives = { escape: escapeHtml, text: (value: string) => escapeHtml(uiText.text(value)), formatDate: (value: string) => format.date(value, "datetime-with-seconds") };
 
-function continuersFor(version: ArtifactVersionRecord | null, projectId: string) {
+function continuersFor(version: ArtifactVersionRecord | null, projectId: string, home: string) {
   if (!version || version.availability !== "available" || version.lifecycle_state === "archived") return [];
-  const sources = artifactProducerSources(projectId);
+  const sources = artifactProducerSources(projectId, home);
   if (version.artifact_type_id !== IMPORTED_DOCUMENT_TYPE) return artifactContinuers(version, sources);
   const file = importedDocumentFile(version);
   return file ? artifactContinuers(version, sources).filter(item => continuerReadsFile(item, file)) : [];
@@ -251,7 +251,7 @@ export function createLocalArtifactHttp() {
         const reference = { artifact_id: String(body.reference?.artifact_id ?? ""), version: Number(body.reference?.version) };
         const view = await context.actions.invoke(artifactsActions.read, { reference });
         assertSupportedImportVersion(view.selected);
-        const continuer = continuersFor(view.selected, context.projectId).find(item => item.plugin_id === body.plugin_id);
+        const continuer = continuersFor(view.selected, context.projectId, context.homeDirectory).find(item => item.plugin_id === body.plugin_id);
         if (!view.selected || !continuer || !context.ownerActions) throw artifactsErrors.continue_unavailable("这一版不能在这个插件里继续");
         const result = await context.ownerActions(continuer.action.action.permissions).invoke({ ...continuer.action, provider_id: continuer.plugin_id }, { artifact: view.selected }) as ArtifactContinueResult;
         sendLocalWebJson(response, 201, result);
@@ -346,7 +346,7 @@ export function createLocalArtifactHttp() {
       const languagePreview = fragment === "artifact-workbench" && inLanguagePreview();
       const presentation = await ownerPreview(selected, selected ? context.typeFor(selected) : undefined, selected ? words(selected)?.pluginTitle : undefined, context, languagePreview);
       // 「从这一版继续」 (A4b): who declares it for this type; for an imported file, those whose `file` declaration reads it.
-      const continuers = continuersFor(selected, context.projectId).map(item => ({ plugin_id: item.plugin_id, plugin_title: item.plugin_title }));
+      const continuers = continuersFor(selected, context.projectId, context.homeDirectory).map(item => ({ plugin_id: item.plugin_id, plugin_title: item.plugin_title }));
       const links = reference ? await readReferenceSources(context.actions, reference) : undefined;
       const attachTarget = !links
         ? true

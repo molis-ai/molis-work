@@ -6,7 +6,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } f
 import { MEMORY_CONSUMERS, type MemoryClassRestriction, type MemoryPrefs, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { callerClassAllowed, characterOwner, consumerAccess, formationAllowed } from "@molis-ai/molis-work-service-memory";
 import type { MemoryForgettingPhase } from "@molis-ai/molis-work-service-memory";
-import { builtinMemoryScenes, pluginMemoryScene } from "./memory-plugin-scene.js";
+import { memorySceneTaxonomy, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 type Options = NonNullable<PrologueNodeAdapterOptions["memory"]>;
@@ -45,22 +45,26 @@ const ACTIONS = ["read", "write", "approve"] as const;
 const KINDS = ["preference", "convention", "fact", "experience", "habit", "project-decision"] as const;
 
 /** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`); the person's live switches narrow it below. */
-function declaredPolicy(scenes: readonly string[]): Options["policy"] {
+function declaredPolicy(readScenes: () => readonly string[], extractor?: AgentMemoryExtractor): Options["policy"] {
   return {
-  version: 1, preset: "manual",
-  taxonomy: { version: 1,
-    scenes: { values: scenes.map(id => ({ id, label: id })) },
-    kinds: { values: KINDS.map(id => ({ id, label: id })) },
-    lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
-      { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
-  },
-  // The default covers entries whose class no row matches: only the person's management reads and deletes reach them (`judge`).
-  matrix: { default: { actions: ["read", "write"], formation: [] },
-    rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
-      actions: ACTIONS, formation: [], read: { modes: ["explicit", "task", "resident"], visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
-      write: { approval: "person-or-policy", classes: { scenes: [...scenes] } },
-    })),
-  },
+    version: 1, preset: "manual",
+    taxonomy: { version: 1,
+      scenes: { get values() { return readScenes().map(id => ({ id, label: id })); } },
+      kinds: { values: KINDS.map(id => ({ id, label: id })) },
+      lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
+        { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
+    },
+    matrix: { default: { actions: ["read", "write"], formation: [] },
+      // Prologue snapshots these rows and the taxonomy together when it binds an operation or run.
+      get rows() {
+        const scenes = readScenes();
+        return scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
+          actions: ACTIONS, formation: extractor ? ["run-end" as const] : [],
+          read: { modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
+          write: { approval: "person-or-policy" as const, classes: { scenes } },
+        }));
+      },
+    },
   };
 }
 
@@ -90,7 +94,7 @@ function scopedAccess(caller: AgentMemoryCaller, target: Place, operation: Reque
 }
 
 /** The person clearing one Session's memories from its own page: the plan names each entry before any delete. */
-function inspection(caller: AgentMemoryCaller, request: Request, state: State, session: { owner: SessionOwner } | undefined) {
+function inspection(caller: AgentMemoryCaller, request: Request, state: State, session: { owner: SessionOwner } | undefined, home?: string) {
   const binding = caller.memory_session, selection = request.purgeSelection!, owner = session?.owner;
   if (request.operation !== "delete" || !binding || !owner || caller.person !== true || caller.consumer !== "ui" || caller.purpose !== "management" || state.deletion
     || selection.sessionRef.id !== binding.session.session_id || selection.sessionRef.revision !== 1
@@ -98,7 +102,7 @@ function inspection(caller: AgentMemoryCaller, request: Request, state: State, s
   const ownerMatches = binding.target.kind === "assistant"
     ? owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID
     : Boolean(binding.target.plugin_id) && owner.plugin_id === binding.target.plugin_id
-      && pluginMemoryScene(owner.plugin_id, undefined, owner.project_id) === binding.target.kind;
+      && pluginMemoryScene(owner.plugin_id, undefined, owner.project_id, home) === binding.target.kind;
   if (!owner.install_id || owner.actor_id !== caller.actor_id || owner.project_id !== (caller.project_id ?? ASSISTANT_PERSONAL_OWNER) || !ownerMatches) return false;
   if (!request.scopes.every(target => ["user", "project", "character"].includes(target.scope) && scoped(caller, target, state))) return false;
   // The scan that finds the Session's entries names none; every actual delete names the planned ones.
@@ -165,13 +169,13 @@ function bySpace(caller: AgentMemoryCaller, places: readonly Place[], state: Sta
 
 /** SDK authority sees only trusted caller bindings and current owner facts, never model-supplied permissions. */
 export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | undefined, extractor?: AgentMemoryExtractor,
-  scenes: readonly string[] = builtinMemoryScenes()): Options {
-  const POLICY = declaredPolicy(scenes);
+  home?: string): Options {
+  const scenes = () => memorySceneTaxonomy(home);
   const callerAllowed = (caller: AgentMemoryCaller) => caller.actor_id === LOCAL_PERSON_ACTOR_ID
-    && MEMORY_CONSUMERS.some(value => value === caller.consumer) && scenes.some(scene => scene === caller.current_scene)
+    && MEMORY_CONSUMERS.some(value => value === caller.consumer) && caller.current_scene !== undefined && scenes().includes(caller.current_scene)
     && (caller.consumer !== "plugin" || !!caller.plugin_id)
     // A plugin scene is its own plugins': another plugin cannot read or write in it, the person can (BL-b44-coding-scene-enum).
-    && (!isPluginSceneName(caller.current_scene) || pluginMemoryScene(caller.plugin_id, undefined, caller.project_id) === caller.current_scene || caller.person === true)
+    && (!isPluginSceneName(caller.current_scene) || pluginMemoryScene(caller.plugin_id, undefined, caller.project_id, home) === caller.current_scene || caller.person === true)
     && (caller.current_scene !== "assistant" || caller.consumer === "assistant" || caller.person === true);
 
   const currentFacts = (caller: AgentMemoryCaller): State | undefined => {
@@ -193,7 +197,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
   const judge = (caller: AgentMemoryCaller, request: Request, state: State, session?: { owner: SessionOwner }, target?: Target): Omit<Decision, "current"> => {
     const deny = { allowed: false };
     if (request.appId !== APP_ID) return deny;
-    if (request.purgeSelection) return { allowed: inspection(caller, request, state, session) };
+    if (request.purgeSelection) return { allowed: inspection(caller, request, state, session, home) };
     const operation = request.operation, managing = caller.person === true && caller.purpose === "management";
     // An erase (user decision 61), marked by the memory owner's code only, writes its cleaned copy and purges the one memory it replaces
     // (`erase_target`): it reads what that purge clears and deletes that memory, nothing else, only within the caller's own scopes (checked next).
@@ -266,10 +270,9 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
   };
 
   return {
-    policy: extractor ? { ...POLICY, formation: { maxSlots: 144 },
-      // 120 fixed replacement metas can each occupy the SDK's 4 KiB metadata budget, plus 24 creation slots and identities.
-      limits: { maxContentChars: 655360, maxContentNodes: 16384 }, matrix: { ...POLICY.matrix,
-      rows: POLICY.matrix!.rows!.map(row => ({ ...row, formation: ["run-end"] })) } } : POLICY,
+    // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
+    policy: { ...declaredPolicy(scenes, extractor), ...(extractor ? { formation: { maxSlots: 144 },
+      limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) },
     ...(extractor ? { extractor } : {}),
     async authorize(caller, request, session, target) {
       const state = await current(caller);
@@ -300,7 +303,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
         return await current(caller) ? caller : undefined;
       }
       const caller: AgentMemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id,
-        consumer: "agent", current_scene: pluginMemoryScene(owner.plugin_id, undefined, owner.project_id), purpose: "task", session_id: sessionId };
+        consumer: "agent", current_scene: pluginMemoryScene(owner.plugin_id, undefined, owner.project_id, home), purpose: "task", session_id: sessionId };
       return await current(caller) ? caller : undefined;
     },
   };

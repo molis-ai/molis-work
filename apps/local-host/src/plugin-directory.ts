@@ -3,7 +3,8 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { directoryWordResolver, drawRegisteredText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByManifestId } from "./plugin-registry.js";
+import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByManifestId } from "./plugin-registry.js";
+import { projectPluginCatalog } from "./effective-plugin-manifests.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 
 /** What the directory reads of a Runtime's supervisor: which plugins it holds enabled, how each one is doing, and its Manifest. */
@@ -11,7 +12,7 @@ export interface DirectorySource {
   enabledPluginIds(): readonly string[];
   activeInstance?(pluginId: string): PluginActiveInstance | undefined;
   state(pluginId: string): { readonly status: string } | null;
-  manifest(pluginId: string): DirectoryWordSource | undefined;
+  manifest(pluginId: string): (DirectoryWordSource & Pick<PluginManifest, "runtime">) | undefined;
   icons?(pluginId: string): Readonly<Record<string, string>> | undefined;
 }
 
@@ -21,23 +22,29 @@ export interface DirectorySource {
  * refuses to run (blocked) are not in it; one that failed to start still is, because its place in the project stays until it is
  * restarted. Read per page, so the next read after any of those has no entry for it.
  *
- * A built-in is the one the catalog names with the same id and the build's own Manifest (S-75 ①); its entry carries the catalog's project key and is
- * chosen by the project's plugin list. Any other plugin is keyed by its Manifest id and is in the project because it runs there.
- * The key is the Host's to give, never read from the Manifest, and so are a built-in's marks (W5-02 B1): `companions`
- * from the platform's own registration, `home` from that registration's own Manifest (its Runtime is the Home's).
+ * The build's own Manifest keeps its existing project key (S-75). Every plugin's marks come from its
+ * declarations and the installed plugins that can supply its ports, including ones not running here.
  * A platform part the Runtime hosts (Shelf, 44B PR2b) is not in it: the shell frames it from its own surface list in every project.
  */
-export function runningPluginDirectory(source: DirectorySource): PluginDirectoryEntry[] {
-  return source.enabledPluginIds().flatMap(pluginId => {
+export function runningPluginDirectory(source: DirectorySource, home?: string): PluginDirectoryEntry[] {
+  const runningEntries = source.enabledPluginIds().flatMap(pluginId => {
     const state = source.state(pluginId), running = source.activeInstance?.(pluginId)?.source?.();
     const producer = running?.manifest.plugin_uuid === pluginId ? running : null;
     const manifest = producer ? producer.manifest : source.manifest(pluginId);
     if (!manifest || !state || state.status === "blocked" || hostedPart(manifest)) return [];
     const builtin = buildRegistration(manifest);
-    return [{ id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid,
-      chosen: builtin !== undefined, ...(builtin ? builtinMarks(builtin) : {}),
-      ...projectDirectoryWords(manifest, directoryWordResolver(producer ? pluginTextReader(producer.activation) : null), source.icons?.(pluginId)) }];
+    return [{ manifest, producer, builtin, id: builtin?.project_plugin_id ?? manifest.plugin_uuid }];
   });
+  const catalog = new Map(projectPluginCatalog(home).map(entry => [entry.manifest.plugin_uuid, entry]));
+  for (const { manifest, builtin, id } of runningEntries) {
+    // R8, C-10: an unrelated Manifest cannot take the build-owned UUID's project key or relationships.
+    if (builtin || !builtinPluginByManifestId(manifest.plugin_uuid)) catalog.set(manifest.plugin_uuid, { manifest, project_plugin_id: id });
+  }
+  const declarations = [...catalog.values()];
+  return runningEntries.map(({ manifest, producer, builtin, id }) => ({
+    id, plugin_id: manifest.plugin_uuid, chosen: builtin !== undefined, ...pluginDirectoryMarks(id, manifest, declarations),
+    ...projectDirectoryWords(manifest, directoryWordResolver(producer ? pluginTextReader(producer.activation) : null), source.icons?.(manifest.plugin_uuid)),
+  }));
 }
 
 /** The build's registration for this Manifest: its UUID, and the build's own Manifest; another Manifest that takes the UUID is not the built-in. */
@@ -51,25 +58,25 @@ function hostedPart(manifest: { readonly plugin_uuid: string }): boolean {
   return HOST_SURFACE_REGISTRATIONS.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid);
 }
 
-function builtinMarks(builtin: BuiltinPluginEntry): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
-  const companions = BUILTIN_PLUGIN_REGISTRY.companions(builtin.project_plugin_id);
-  const requires = BUILTIN_PLUGIN_REGISTRY.requires?.(builtin.project_plugin_id) ?? companions;
-  return { ...(builtin.manifest.runtime?.scope === "home" ? { home: true as const } : {}),
-    ...(companions.length ? { companions, requires } : {}) };
+export function pluginDirectoryMarks(id: string, manifest: Pick<PluginManifest, "runtime">, catalog: readonly ProjectPluginDeclaration[]): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
+  const companions = projectCompanions(id, catalog, "all");
+  return { ...(manifest.runtime?.scope === "home" ? { home: true as const } : {}),
+    ...(companions.length ? { companions, requires: projectCompanions(id, catalog, "required") } : {}) };
 }
 
 /**
  * The built-ins as the market lists them, with the same marks as a running one: the directory a page is drawn with ends with these, so
  * a built-in no Runtime here runs stays one to add, and the shell reads what it adds along or locks from the Host, never from its own copy.
  */
-export function builtinMarketDirectory(): PluginDirectoryEntry[] {
+export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
+  const catalog = projectPluginCatalog(home);
   return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid,
-    chosen: true, ...builtinMarks(entry), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
+    chosen: true, ...pluginDirectoryMarks(entry.project_plugin_id, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
 /** The directory a Home's pages read (the project list's as well as each project's): the shipped market directory. */
-export function pagePluginDirectory(): PluginDirectoryEntry[] {
-  return builtinMarketDirectory();
+export function pagePluginDirectory(home?: string): PluginDirectoryEntry[] {
+  return builtinMarketDirectory(home);
 }
 
 /** Several Runtimes' entries as one directory: a plugin that runs in more than one is listed once, by its first. */

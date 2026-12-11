@@ -31,7 +31,7 @@ export const SKILL_DRAFT = defineInstructionPrompt({
 /** Settings › 能力包 › a Skill being written › 试用: one entry's replay of the form or the Skill in effect against a known answer. Model only, no tools. */
 export const SKILL_TRIAL = defineInstructionPrompt({
   owner_id: "system:skills", prompt_id: "skills.trial", version: 1, title: "回放技能",
-  purpose: "照技能正文、以助理或 Coding 的身份做一遍已知答案里的任务，只写出结果；没有工具，要用工具的步骤写成「会做」", used_by: [{ key: "workbench.agent-skills-prompt.skills-trial.used-by-1", fallback: "编辑技能时的试用与回放" }],
+  purpose: "照技能正文、以助理或编程代理的身份做一遍已知答案里的任务，只写出结果；没有工具，要用工具的步骤写成「会做」", used_by: [{ key: "workbench.agent-skills-prompt.skills-trial.used-by-1", fallback: "编辑技能时的试用与回放" }],
   ...promptBody("skills.trial"),
 });
 

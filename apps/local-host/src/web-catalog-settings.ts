@@ -69,11 +69,11 @@ async function projectPlatforms(store: Parameters<typeof runningProjectPluginPla
 }
 
 /** The plugins the context project runs, when it is open here; a settings page starts none to list them. */
-async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null) {
+async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null, home?: string) {
   if (!project) return [];
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
     // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its packages'.
-    const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor));
+    const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor, home));
     return [...new Map(entries.map(entry => [entry.id, entry] as const)).values()];
   }).catch(() => []);   // a project that cannot be read now adds no plugin; the Home's and the market's stay
 }
@@ -86,7 +86,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
   connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory }, url }, contextProject }) => ({
-    plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject), pagePluginDirectory()),
+    plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject, homeDirectory), pagePluginDirectory(homeDirectory)),
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
     ...(homeDirectory ? { functions_settings: {

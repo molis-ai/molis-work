@@ -37,7 +37,7 @@ test("A4-M binding: Assistant's own session is single-assignment without freezin
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-assistant-")), file = join(home, "assistant.db");
   let db = new DatabaseSync(file), now = "2026-11-05T00:00:00Z", store = new AssistantStore(db, () => new Date(now));
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const work = store.create({ actor_id: "person", title: "Own Assistant session", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = store.create({ actor_id: "person", title: "Own Assistant session", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   now = "2026-11-05T00:01:00Z";
   const bound = store.update("person", work.work_id, work.revision, { session_id: "canonical-one" });
   now = "2026-11-05T00:02:00Z";
@@ -60,11 +60,12 @@ test("a Home Assistant session writes partition memory in the personal space and
     "/api/assistant/send", { text: "整理个人草稿。", request_id: crypto.randomUUID() });
   assert.deepEqual(work.scope, { kind: "project", project_id: personalPartition.project_id });
   const path = `/api/memory/sessions/assistant/${work.work_id}`;
-  const saved = await f.web.post<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(path + "/items", {
+  const saved = await f.web.post<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(`/projects/${personalPartition.project_id}` + path + "/items", {
     scope: "project", text: "个人空间的草稿按日期归档。", kind: "preference", classification: { scenes: ["assistant"], lifecycle: "session" }, operation_id: crypto.randomUUID(),
   });
   assert.equal(saved.outcome, "written");
   const page = path + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" }));
+  await assert.rejects(f.web.get(page), { code: "memory.scope" }, "the global route cannot bind a partition session");
   const mine = await f.call<{ items: { memory_id: string }[] }>(personalPartition.project_id, page);
   assert.equal(mine.status, 200, JSON.stringify(mine.body));
   assert.ok(mine.body.items.some(row => row.memory_id === saved.memory!.memory_id));

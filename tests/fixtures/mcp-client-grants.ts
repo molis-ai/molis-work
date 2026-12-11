@@ -3,7 +3,7 @@ import { capability, subjectKeyOf, type PermissionScope, type UnifiedPermissionS
 
 /**
  * What a client may call is the Host's permission service's answer (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」): an
- * outside client's switch in a space (`client:use`), and the person's allow or refusal of single actions (`action:<capability_id>`), as
+ * outside client's switch in a space (`client:use`), and the person's allow or refusal of a provider's exact action, as
  * the person's own settings write them. These helpers write the same rows through the running Host's service, so the Host sees them at once.
  */
 type PermissionsHost = { readonly permissions?: { readonly service: UnifiedPermissionService } };
@@ -22,7 +22,8 @@ export async function setClientSwitch(host: PermissionsHost, clientId: string, p
 }
 
 /** An action as the access page names it; `scope` is where it runs (a Home-wide action is allowed at the Home). */
-export interface ClientAction { readonly capability_id: string; readonly action?: { readonly scope?: "home" | "project" } }
+export type ClientAction = { readonly capability_id: string; readonly action?: { readonly scope?: "home" | "project" } }
+  & ({ readonly provider_id: string } | { readonly provider: { readonly provider_id: string } });
 
 /**
  * Allows (or, with `enabled: false`, refuses) single actions of a client, and turns its switch on in `projectId` first (an outside client
@@ -34,7 +35,8 @@ export async function allowClientActions(host: PermissionsHost, clientId: string
   if (projectId && !clientId.startsWith("agent:") && enabled) await setClientSwitch(host, clientId, projectId, true);
   for (const row of actions) {
     const scope: PermissionScope = row.action?.scope === "home" || !projectId ? { kind: "home" } : { kind: "partition", partitionId: projectId };
-    await service.patchToggle(person(projectId), { scope, subjectKey: subject(clientId), capability: capability.action(row.capability_id), enabled });
+    const providerId = "provider_id" in row ? row.provider_id : row.provider.provider_id;
+    await service.patchToggle(person(projectId), { scope, subjectKey: subject(clientId), capability: capability.mcpAction(providerId, row.capability_id), enabled });
   }
 }
 

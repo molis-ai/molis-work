@@ -1456,8 +1456,12 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
     ["an Agent of its own (not the person)", { ...assistant, actor_id: "agent:runtime-1" }],
     ["an MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }],
     ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }],
-    ["a call handed on by a plugin", { ...person, delegated_by: "some-install" }],
+    // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
+    ["a call handed on by a plugin", { ...person, delegated_by: "some-install", delegated_audience: "user", delegated_from_person: true }],
   ] as const) await assert.rejects(client.invoke(caller as ActionCallContext, read, {}), (error: ActionError) => error.code === "actions.forbidden" || error.code === "actions.unavailable", label);
+  // Without the Host's proof of the person's direct entry, the plugin that handed it on answers for the target itself and is refused first.
+  await assert.rejects(client.invoke({ ...person, delegated_by: "some-install" } as ActionCallContext, read, {}), { code: "actions.plugin_permission" },
+    "a call handed on by a plugin without the person's entry proof");
 });
 
 test("UPP-06 S-partition-isolation AP-01 partitionOverviewLibraries, attentionOverviewLibrary, and overview index reject symlink escapes across partitions", async () => withPartitions(async (home, a, b) => {

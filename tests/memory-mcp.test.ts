@@ -116,7 +116,7 @@ test("an external MCP client reads memory only through the person's grant for me
   await record(true);
   assert.equal((await recalled(codex, "周报 风险")).items.length, 2, "turning it on again restores it");
   // The person turns memory.recall alone off for this client (an explicit deny, kept at the Home where the action works): it beats the switch.
-  const recall = { capability_id: memoryActions.recall.capability_id, action: { scope: "home" as const } };
+  const recall = { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID, action: { scope: "home" as const } };
   await allowClientActions(host, "runtime:codex", projectId, [recall], false);
   await takenAway("memory.recall turned off");
   await allowClientActions(host, "runtime:codex", projectId, [recall]);

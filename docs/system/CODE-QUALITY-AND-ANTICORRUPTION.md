@@ -27,6 +27,7 @@
 | **`#90` & `D6`（本机保存不阻断）** | 仅「授予权限」（含凭据落在哪条连接上：服务连接的换密钥、OAuth 授权与本机 MCP 接入只在所读连接的 `updated_at` 未变时写入，免得凭据落到已删除、已改指别的站点或已换过密钥的连接上，守 `C-02`/`C-11`）与「验收决定」核精确版本；其余本机并发保存一律成功（可合并则三方合并，不可合并则两版都留 + 一键撤销），等待模型/外部服务后先过 `beforeEffect()` 守 `C-09`（[口径二十八 D6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#38` & `D5`（关联仓库凭据文件）** | 关联项目目录内的真实 `.env`、私钥与 `~/.ssh` 对 AI、工作流、插件与外部 MCP 一律以 `C-03` 拒绝；本人亲手打开照常（[口径二十八 D5](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#122` & `D4`（个人空间未勾选对 AI 例外）** | 个人空间跨空间勾选未开时，助理、工作流与外部 MCP 工具仍可按既有权限读个人空间资产，只拦插件调用方（[口径二十八 D4](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
+| **决定 88 D15（安全测试重跑）** | 用户 2026-12-10 裁定：凡 S-* 记录点名的测试一律不重跑。两个测试列及 `security-invariants-*` 文件均适用，CI 首次失败即计失败。 |
 | **`#127` & `D17`（页面插件框区无上限）** | 页面不设插件框区数量上限、只挂可见框区，并移除 `KEPT_PANE_FRAMES` 不回收隐藏插件框（[口径二十八 D17](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#129`（生效中判断规则例外）** | 普遍不拒存未完成草稿，但**已生效的判断规则**改成未填完时仍拒存；持管理许可的插件可新建/修改/停用，删除仅限本人界面（[§5.9 #129](../../specs/slimming-and-unified-permissions/spec.md)）。 |
 | **决定 84 ⑧（密钥与服务地址绑定）** | 仅本人亲手修改服务地址放行；AI 或插件修改已绑定密钥的服务地址一律拒绝（守 `C-02`，[§5.9 决定 84 ⑧](../../specs/slimming-and-unified-permissions/spec.md)）。 |

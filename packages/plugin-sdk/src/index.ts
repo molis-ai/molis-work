@@ -154,6 +154,7 @@ export function definePlugin(definition: PluginDefinition): PluginDefinition {
 export function definePollingIntegrationPlugin(input: {
   manifest: PluginManifest;
   createProvider(context: PluginStartContext, binding: IntegrationBinding): IntegrationProviderPort;
+  web_search?: import("@molis-ai/molis-work-contracts/platform/plugin").PluginIntegrationContribution["web_search"];
   /** How a source's account reads after a pull (the cursor it left); `null` keeps the source's label and configuration as they are. */
   presentAccount?(cursor: unknown, currentAccountLabel: string | null, binding: IntegrationBinding): IntegrationAccountPresentation | null;
   presentSource?(id: string, input: SourcePresentationInput): SourcePresentation | Promise<SourcePresentation>;
@@ -167,6 +168,7 @@ export function definePollingIntegrationPlugin(input: {
     async start(context) {
       return {
         kind: "integration",
+        ...(input.web_search ? { web_search: input.web_search } : {}),
         ...(input.presentSource ? { presentSource: input.presentSource } : {}),
         bind(binding) {
           const provider = input.createProvider(context, binding);

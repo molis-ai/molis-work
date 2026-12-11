@@ -24,20 +24,16 @@ export interface WebQueryRun {
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/**
- * The query as it is searched: as written, only trimmed (decision 91). At least two characters, as `web_search.query@1` asks; how long
- * a query may be is the search service's own declared limit (`max_query_characters`), refused by name in `runWebSearch`.
- */
+/** The provider receives the query exactly as the person wrote it. */
 export function webQuery(value: string): string {
-  const query = value.trim();
-  if (Array.from(query).length < 2) throw new ActionError("actions.input_invalid", "网页查询至少需要 2 个字符");
-  return query;
+  if (!value.trim()) throw new ActionError("actions.input_invalid", "请输入网页查询的搜索词");
+  return value;
 }
 
 /** The fingerprint of the pull the request would make, with nothing fetched or written: the query and how many pages the plugin asked to be read. */
 export function webQueryFingerprint(request: WebQueryRequest): string {
   // The intent's identity folds spaces, as the Feed does, so the same search spaced differently is one pull; the search itself sends the query as written.
-  return `sha256:${sha256(JSON.stringify({ kind: "web_query", query: webQuery(request.query).replace(/\s+/gu, " "), read_pages: request.read_pages }))}`;
+  return `sha256:${sha256(JSON.stringify({ kind: "web_query", query: webQuery(request.query).trim().replace(/\s+/gu, " "), read_pages: request.read_pages }))}`;
 }
 
 /** Only what the search service itself refused (its default source unusable, its key refused, not reached) ends the pull as failed. */
@@ -49,12 +45,13 @@ const pageRefusal = (error: unknown): error is ActionError => error instanceof A
 
 export async function pullWebQuery(home: string, request: WebQueryRequest, run: WebQueryRun, ports: {
   readonly content: EvidenceContentStore;
+  readonly partitionId?: string;
 }): Promise<SourcePullResult> {
   const query = webQuery(request.query);
   const base = { operation_id: request.operation_id, intent_fingerprint: webQueryFingerprint(request), http_receipt: null, warnings: [] };
   let found: WebSearchQueryResponse;
   try {
-    found = await runWebSearch(home, { query, count: request.read_pages }, { signal: run.signal, audience: "plugin", beforeEffect: () => run.beforeEffect() });
+    found = await runWebSearch(home, { query, count: request.read_pages }, { partitionId: ports.partitionId, signal: run.signal, audience: "plugin", beforeEffect: () => run.beforeEffect() });
   } catch (error) {
     run.current();
     if (!searchRefusal(error)) throw error;

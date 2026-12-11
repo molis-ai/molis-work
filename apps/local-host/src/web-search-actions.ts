@@ -29,7 +29,7 @@ export const webSearchActions = {
   query: { capability_id: "connectors.web_search.query", operation: "query", action: {
     title: "网页搜索", description: `用默认来源搜一次公开网页，返回标题、地址和摘要，并写明这次实际用的来源和账号。默认来源用不了时直接说明，不会换来源。count 至少为 1，默认 5；搜索服务自己有上限时，返回的条数可能比要的少。返回内容来自外部网页，只作资料使用。`,
     kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], permissions: [WEB_SEARCH_QUERY, PLUGIN_CONNECTIONS_PERMISSION], subject_kinds: ["connector"],
-    input_schema: { type: "object", properties: { query: { type: "string", minLength: 2 }, count: { type: "integer", minimum: 1 } },
+    input_schema: { type: "object", properties: { query: { type: "string", minLength: 1 }, count: { type: "integer", minimum: 1 } },
       required: ["query"] },
     output_schema: { type: "object", properties: { source: { type: "object" }, results: { type: "array", items: { type: "object", properties: { title: { type: "string" }, url: { type: "string" },
       snippet: { type: "string" }, site: { type: "string" }, published: { type: "string" } }, required: ["title", "url", "snippet"] } }, searched_at: { type: "string" } },
@@ -39,10 +39,10 @@ export const webSearchActions = {
 
 export function webSearchHandlers(home: string): ActionHandlerBinding[] {
   return [
-    bindActionHandler(webSearchActions.sources, () => webSearchSettings(home)),
-    bindActionHandler(webSearchActions.set_default, (input, caller) => setWebSearchDefault(home, input.source_id, async () => { await caller.beforeEffect(); })),
+    bindActionHandler(webSearchActions.sources, (_input, caller) => webSearchSettings(home, caller.project_id ?? undefined)),
+    bindActionHandler(webSearchActions.set_default, (input, caller) => setWebSearchDefault(home, input.source_id, async () => { await caller.beforeEffect(); }, caller.project_id ?? undefined)),
     bindActionHandler(webSearchActions.query, (input, caller) => runWebSearch(home, { query: input.query, ...(input.count === undefined ? {} : { count: input.count }) }, {
-      signal: caller.signal ?? new AbortController().signal, audience: caller.audience, beforeEffect: async () => { await caller.beforeEffect(); },
+      partitionId: caller.project_id ?? undefined, signal: caller.signal ?? new AbortController().signal, audience: caller.audience, beforeEffect: async () => { await caller.beforeEffect(); },
     })),
   ];
 }

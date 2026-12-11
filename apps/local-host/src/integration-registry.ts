@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { IntegrationDriverDefinition } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { IntegrationDriverDefinition, WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { PluginContribution, PluginDefinition, PluginIntegrationContribution, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import {
   connectorRequestServiceFrom,
   type ConnectorRequestService,
@@ -24,14 +24,17 @@ import { builtinIntegrationDrivers } from "./builtin-drivers.js";
 import type { ConnectorConnectionDeclarer } from "./connectors/store.js";
 import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { BUILTIN_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
+import { anonymousWebSearch } from "./anysearch-web-search.js";
+import { homeKey, homePermissionServiceFor, recordHomeEnabledConsent, servicePermission } from "./permission-host.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { hostLog } from "./host-log.js";
 import { integrationCodeDefinition } from "./installed-code-definition.js";
+import { readShippedIntegrations, shippedIntegrationManifests, type ShippedIntegrationRecord } from "./shipped-integrations.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,
   IntegrationDeclarations,
   assertConnectorText,
   builtinConnectorText,
-  type ConnectorGuide,
   type ConnectorWordReader,
   type IntegrationDeclarationsView,
   type RegisteredConnectionService,
@@ -66,12 +69,18 @@ interface EnabledDriver {
   readonly install_id: string;
   readonly installation_generation: string;
   readonly sandboxed: boolean;
-  /** Whether the driver holds `permission` while enabled: the permissions its Manifest declares (install means grant). */
-  granted(permission: string): boolean;
+  readonly grants: readonly string[];
+  /** The installation's live grant in the partition which owns this call. */
+  granted(permission: string, partitionId?: string): boolean;
   /** Current started contribution, or `null` if not started yet or already stopped. */
   currentContribution(): PluginIntegrationContribution | null;
-  /** Starts the driver if lazy-pending, returning its live contribution. */
+  /** Starts the driver if lazy-pending, returning its live contribution. Starting it reads no account and opens no Home permission store. */
   ensureContribution(): Promise<PluginIntegrationContribution>;
+  /**
+   * Records the Home's enabled consent for this shipped driver once, before anything of it can reach an account (a source bound, a
+   * search resolved). A pure presentation never calls it, so it needs no Home (RAC-2507).
+   */
+  consent(): Promise<void>;
   end(): Promise<void>;
 }
 
@@ -135,13 +144,21 @@ interface IntegrationDriver {
  */
 export type ReservedIntegrationDeclarations = Pick<IntegrationDeclarations, "has" | "assertFree">;
 
+/** A search source advertised by this registry. Account sources use a call-scoped handle to the selected connection. */
+export interface RegisteredWebSearch {
+  readonly id: string;
+  readonly title: string;
+  readonly account?: SourceAccountScope;
+  resolve(): Promise<WebSearchDriver>;
+}
+
 export class IntegrationRegistry {
   private readonly declarations: IntegrationDeclarations;
   private readonly reserved?: ReservedIntegrationDeclarations;
   private readonly drivers = new Map<string, IntegrationDriver>();
   private tail: Promise<unknown> = Promise.resolve();
 
-  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[]; reserved?: ReservedIntegrationDeclarations } = {}) {
+  constructor(private readonly options: { home?: string; platform?: readonly PluginConnectionServiceDeclaration[]; reserved?: ReservedIntegrationDeclarations } = {}) {
     this.declarations = new IntegrationDeclarations(options.platform);
     this.reserved = options.reserved;
   }
@@ -295,8 +312,8 @@ export class IntegrationRegistry {
     const driver = this.drivers.get(entry.plugin_id);
     if (!driver) return undefined;
     const instance = driver.instances && (partitionId !== undefined ? driver.instances.get(partitionId) : [...driver.instances.values()].find(item => item.live()));
-    const live = () => this.drivers.get(entry.plugin_id) === driver && (driver.enabled !== undefined || (instance !== undefined && instance.live()));
-    const granted = (permission: string) => driver.enabled ? driver.enabled.granted(permission) : live() && instance!.granted(permission);
+    const live = () => this.drivers.get(entry.plugin_id) === driver && (driver.enabled !== undefined || (instance !== undefined && instance.live() && (partitionId === undefined || driver.instances?.get(partitionId) === instance)));
+    const granted = (permission: string) => live() && (driver.enabled ? driver.enabled.granted(permission, partitionId) : instance!.granted(permission));
     const ownService = service?.owner === entry.plugin_id ? service.declaration : undefined;
     const origins = ownService?.origins;
     const requestService = ownService ? connectorRequestServiceFrom(ownService) : undefined;
@@ -310,6 +327,39 @@ export class IntegrationRegistry {
       live,
       granted,
     };
+  }
+
+  /** A registered Home driver can use the account service only if it declared it. Installed packages have partition supervisors. */
+  bundledAccountEnabled(pluginId: string): boolean {
+    return this.drivers.get(pluginId)?.enabled?.grants.includes(PLUGIN_CONNECTIONS_PERMISSION) === true;
+  }
+
+  webSearchProviders(partitionId?: string): RegisteredWebSearch[] {
+    const providers: RegisteredWebSearch[] = [anonymousWebSearch];
+    for (const { declaration, plugin_id } of this.listIntegrations("web_search")) {
+      const id = declaration.integration_id;
+      const service = this.connectionService(declaration.service_id);
+      const driver = this.drivers.get(plugin_id);
+      const partition = driver?.instances ? partitionId ?? PERSONAL_SPACE_PROJECT_ID : partitionId;
+      const account = this.sourceAccount(id, partition);
+      if (!driver || !service || !account?.live()) continue;
+      const implementation = (entry: PluginContribution | null) => {
+        const searches = entry?.kind === "integration" ? entry.web_search : undefined;
+        const search = searches && Object.hasOwn(searches, id) ? searches[id] : undefined;
+        return typeof search?.search === "function" ? search : undefined;
+      };
+      if (driver.instances && !implementation(driver.currentContribution(partition))) continue;
+      providers.push({
+        id: declaration.service_id, title: service.word(service.declaration.title), account,
+        async resolve() {
+          await driver.enabled?.consent();
+          const search = implementation(await driver.ensureContribution(partition));
+          if (!account.live() || !search) throw pluginErrors.integration_unavailable(`集成 ${id} 的网页搜索不可用`);
+          return search;
+        },
+      });
+    }
+    return providers;
   }
 
   connectionServices(): readonly RegisteredConnectionService[] {
@@ -385,6 +435,7 @@ export class IntegrationRegistry {
     };
     // Captured synchronously before any await or contribution recovery: even a failure belongs to this producer instance (RAC-2615).
     retain?.(current);
+    await driver?.enabled?.consent();
     if (!contribution && driver) {
       contribution = await driver.ensureContribution(targetPartition);
     }
@@ -403,7 +454,7 @@ export class IntegrationRegistry {
     this.declarations.assertFree(manifest);
     const source = builtinConnectorText(manifest, definition.connectionText);
     assertConnectorText(manifest, source);
-    const enabled = await createEnabledDriver(definition, manifest);
+    const enabled = await createEnabledDriver(definition, manifest, this.options.home);
     this.declarations.declare(manifest, source);
     this.drivers.set(manifest.plugin_uuid, {
       enabled,
@@ -425,7 +476,7 @@ export class IntegrationRegistry {
  * Starts an integration driver under the unified lifecycle: confined ExtensionHost drivers (`execution: "sandbox"`) start lazily
  * on first `bind()` / `presentSource()` so listing services spawns zero workers; in-process test fixtures start eagerly.
  */
-async function createEnabledDriver(definition: PluginDefinition, manifest: PluginManifest): Promise<EnabledDriver> {
+async function createEnabledDriver(definition: PluginDefinition, manifest: PluginManifest, home?: string): Promise<EnabledDriver> {
   const install_id = installIdentity(manifest), installation_generation = randomUUID();
   const grants = Object.freeze(manifest.permissions.map(permission => permission.permission));
   const sandboxed = definition.execution === "sandbox";
@@ -433,11 +484,14 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
   let contribution: PluginIntegrationContribution | null = null;
   let starting: Promise<PluginIntegrationContribution> | null = null;
 
+  const record = { plugin_id: manifest.plugin_uuid, grants };
+  const granted = (permission: string, partitionId?: string) => live && grants.includes(permission)
+    && (home ? servicePermission(() => homePermissionServiceFor(home), partitionId ?? null)(record, permission) : !sandboxed);
   const context: PluginStartContext = Object.freeze({
     install_id, installation_generation, plugin_id: manifest.plugin_uuid, deployment: "local", grants,
     provider_id: resolveActionProviderId({ plugin_id: manifest.plugin_uuid }),
     requireGrant(permission: string) {
-      if (!live || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+      if (!granted(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     },
   });
 
@@ -468,6 +522,13 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     }
   };
 
+  let consented: Promise<void> | null = null;
+  const consent = (): Promise<void> => {
+    if (!home) return Promise.resolve();
+    consented ??= recordHomeEnabledConsent(homePermissionServiceFor(home), [manifest]).catch(error => { consented = null; throw error; });
+    return consented;
+  };
+
   const ensureContribution = async (): Promise<PluginIntegrationContribution> => {
     if (!live) throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
     if (contribution) return contribution;
@@ -488,9 +549,11 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     install_id,
     installation_generation,
     sandboxed,
-    granted: permission => live && grants.includes(permission),
+    grants,
+    granted,
     currentContribution: () => (live ? contribution : null),
     ensureContribution,
+    consent,
     async end() {
       live = false;
       const inFlight = starting;
@@ -502,28 +565,7 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
   };
 }
 
-/** Static Manifest + locale + guide metadata built by `scripts/build-builtin-plugins.mjs` into `dist/builtin-plugins/integrations/manifests.json`. */
-interface ShippedIntegrationRecord {
-  readonly plugin_uuid: string;
-  readonly manifest: PluginManifest;
-  readonly locales: Readonly<Record<string, string>>;
-  readonly guides: Readonly<Record<string, readonly ConnectorGuide[]>>;
-}
-
-let cachedShipped: readonly ShippedIntegrationRecord[] | undefined;
-
-function readShippedIntegrations(): readonly ShippedIntegrationRecord[] {
-  if (!cachedShipped) {
-    const file = join(BUILTIN_PLUGINS_DIRECTORY, "integrations", "manifests.json");
-    cachedShipped = JSON.parse(readFileSync(file, "utf8")) as ShippedIntegrationRecord[];
-  }
-  return cachedShipped;
-}
-
-/** The Manifests of every official integration bundled into this build, read from `manifests.json` with zero worker spawns. */
-export function shippedIntegrationManifests(): readonly PluginManifest[] {
-  return readShippedIntegrations().map(entry => entry.manifest);
-}
+export { shippedIntegrationManifests };
 
 function shippedConnectionText(entry: ShippedIntegrationRecord) {
   return {
@@ -572,9 +614,9 @@ export function builtinIntegrationDeclarations(): IntegrationDeclarationsView {
 }
 
 /** Keep successful enables in their original registry. Concurrent callers join one pass over the remaining drivers. */
-function homeRegistry(definitions: IntegrationDriverDefinition[]) {
+function homeRegistry(definitions: IntegrationDriverDefinition[], home?: string) {
   const registry = new IntegrationRegistry({
-    platform: HOST_CORE_CONNECTION_SERVICES,
+    home, platform: HOST_CORE_CONNECTION_SERVICES,
     reserved: builtinIntegrationDeclarationsStore(),
   });
   let pending = definitions;
@@ -600,10 +642,10 @@ function homeRegistry(definitions: IntegrationDriverDefinition[]) {
 
 const registries = new Map<string, ReturnType<typeof homeRegistry>>();
 
-export const existingIntegrationRegistry = (home: string): Promise<IntegrationRegistry> | undefined => registries.get(home)?.existing();
+export const existingIntegrationRegistry = (home: string): Promise<IntegrationRegistry> | undefined => registries.get(homeKey(home))?.existing();
 
 /** Synchronous lookup of a Home's already-initialized integration registry, when present. */
-export const syncIntegrationRegistry = (home?: string): IntegrationRegistry | undefined => (home ? registries.get(home)?.registry : undefined);
+export const syncIntegrationRegistry = (home?: string): IntegrationRegistry | undefined => (home ? registries.get(homeKey(home))?.registry : undefined);
 
 /** Resolves a service's Manifest-declared outbound request profile from the Home's live registry (including attached packages) or shipped Manifests. */
 export function declaredRequestService(serviceId: string, home?: string): ConnectorRequestService | undefined {
@@ -618,15 +660,15 @@ export function declaredAccountOrigins(serviceId: string, home?: string): readon
 
 /** The Home's registry. Every shipped official integration runs inside the confined ExtensionHost (`execution: "sandbox"`). A test provider gets a private registry. */
 export async function homeIntegrationRegistry(home: string, providerFactory?: IntegrationProviderFactory, now?: () => Date): Promise<IntegrationRegistry> {
-  let entry = registries.get(home);
+  let entry = registries.get(homeKey(home));
   if (inLanguagePreview()) {
     if (!entry) throw languagePreviewUnavailable();
     return entry.existing();
   }
   if (!entry || providerFactory) {
     builtinIntegrationDeclarations();
-    entry = homeRegistry(shippedIntegrationDefinitions(home, providerFactory, now));
-    if (!providerFactory) registries.set(home, entry);
+    entry = homeRegistry(shippedIntegrationDefinitions(home, providerFactory, now), providerFactory ? undefined : home);
+    if (!providerFactory) registries.set(homeKey(home), entry);
   }
   return entry.load();
 }

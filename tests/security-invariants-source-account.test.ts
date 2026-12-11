@@ -10,12 +10,14 @@ import { randomUUID } from "node:crypto";
 import type { IntegrationProviderPort, PluginContribution, PluginDefinition, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding, PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, sourceAccountRequests, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { closeHomeExtensionHost, createHostPermissions, sourceAccountClientFor, createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, sourceAccountRequests, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { definePollingIntegrationPlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { connectorControl } from "./fixtures/connector-control.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
 // S-95 (C7): an installed integration package's source reaches the account the person chose for it only through the call's own
@@ -401,6 +403,52 @@ test("S-95 C7: credential and cookie headers written by the package are refused;
   const { value } = await f.within(account => account.request({ url: `${ORIGIN}/feed`, record_key: "src-2", signal: own.signal } as never));
   assert.equal(value?.status, 200);
   assert.equal(f.seen[0]?.authorization, `Bearer ${BEARER}`);
+});
+
+test("S-15 S-95: withdrawing a bundled source's account permission stops its in-flight request and its next send only in that partition", async t => {
+  const home = await mkdtemp(join(tmpdir(), "bundled-source-permissions-"));
+  const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
+  t.after(async () => { await closeHomeExtensionHost(home); permissions.close(); await rm(home, { recursive: true, force: true }); });
+  const registry = await homeIntegrationRegistry(home);
+  const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "My account", token: "fixture-github" }));
+  const pluginId = registry.integration("github")!.plugin_id;
+  const subjectKey = `plugin:${pluginId}`, capability = "service:connections:use";
+  await permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: null },
+    { scope: { kind: "home" }, subjectKey, capability, enabled: true });
+  const noAccount = registry.connectionService("loom")!.owner;
+  for (const [plugin, asked] of [[pluginId, "action:unrelated"], [noAccount, capability]] as const) {
+    const decision = permissions.service.check({ scope: { kind: "partition", partitionId: PROJECT }, subject: { kind: "plugin", pluginUuid: plugin },
+      caller: { principal: { kind: "plugin", plugin_uuid: plugin }, project_id: PROJECT }, capability: asked, effect: "read" });
+    assert.equal(decision.verdict, "deny");
+    assert.equal(decision.floorId, "C-09");
+  }
+  const client = (partitionId: string) => sourceAccountClientFor(home, registry, "github", connection.connection_id, connectorControl(), { partitionId });
+  const account = client(PROJECT), other = client("p-2"), request = { url: "https://api.github.com/user" };
+  const waiting = Promise.withResolvers<void>(), upstream = Promise.withResolvers<Response>();
+  let hold = false, dispatched: AbortSignal | undefined;
+  const sent = oauthNetwork(t, (_url, init) => {
+    assert.equal(init.headers.authorization, "Bearer fixture-github");
+    if (!hold) return Response.json({ login: "owner" });
+    dispatched = init.signal;
+    waiting.resolve();
+    return upstream.promise;
+  });
+  assert.equal((await account.request(request)).status, 200);
+  hold = true;
+  const pending = account.request(request);
+  try {
+    await Promise.race([waiting.promise, pending.then(() => assert.fail("expected a pending request"))]);
+    await permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: PROJECT }, {
+      scope: { kind: "partition", partitionId: PROJECT }, subjectKey, capability, enabled: false,
+    });
+    await assert.rejects(pending, { code: "actions.forbidden" });
+    assert.equal(dispatched?.aborted, true);
+    await assert.rejects(account.request(request), { code: "actions.forbidden" });
+    assert.equal(sent.length, 2);
+    hold = false;
+    assert.equal((await other.request(request)).status, 200);
+    assert.equal(sent.length, 3);
+  } finally { upstream.resolve(Response.json({ login: "old reply" })); }
 });
 
 test("S-95 C7 B27-PERM-01: a package whose installation does not hold connections:use is refused (actions.forbidden naming the permission) and nothing is sent", { timeout: 60_000 }, async t => {

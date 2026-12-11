@@ -11,7 +11,7 @@ import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { homeAgentDefinitions, MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallRecords, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 
 const [phase, home, givenProject] = process.argv.slice(2);
-const PLUGIN_ID = "5e20f0a3-18e4-472d-bdea-d804c0e6c437", KEY = "probe";
+const PLUGIN_ID = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
 const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
 const token = randomUUID();
 // The probe exercises the plugin lifecycle within this explicitly selected Home.
@@ -55,7 +55,9 @@ try {
 
   if (phase === "first") {
     out.before_enable = { discovered: await discovered(), route: (await request(`${routes}/notes`)).status };
-    out.enable = (await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: KEY, expected_revision: await revision(projectId) })).status;
+    const enable = await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: PLUGIN_ID, expected_revision: await revision(projectId) });
+    if (enable.status !== 200) throw new Error(`Probe enable returned ${enable.status}: ${JSON.stringify(enable.body)}`);
+    out.enable = enable.status;
     out.installation = await installation();
     out.discovered = await discovered();
     const first = await request(`${routes}/notes`, "POST", { title: "first probe note" });
@@ -84,11 +86,11 @@ try {
     out.installation = await installation();
     out.methods_after_upgrade = methods();
 
-    const disable = await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "DELETE", { plugin_id: KEY, expected_revision: await revision(projectId) });
+    const disable = await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "DELETE", { plugin_id: PLUGIN_ID, expected_revision: await revision(projectId) });
     out.disable = disable.status === 200 ? 200 : disable;
     const disabled = await request(`${routes}/notes`);
     out.disabled = { route: disabled.status, code: disabled.body.code ?? null, discovered: await discovered(), methods: methods(), state: (await installation())?.state };
-    out.reenable = (await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: KEY, expected_revision: await revision(projectId) })).status;
+    out.reenable = (await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: PLUGIN_ID, expected_revision: await revision(projectId) })).status;
     out.reenabled = { notes: (await request(`${routes}/notes`)).body.notes?.map(note => note.title), state: (await installation())?.state };
 
     // Revoke: with the write permission switched off by the person in the permission service (perm-11b), the probe does not start.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantStore, hostWorkTitler, renameWork, titleWork, type DraftedWorkTitle } from "@molis-ai/molis-work-app-local-host";
+import { personalPartition } from "./fixtures/assistant-partition.js";
 
 /**
  * The automatic title of an Assistant work (`assistant.work-title`, CODE-QUALITY §8 R3, decisions 70 and 91): the model answers a
@@ -38,7 +39,7 @@ test("A3: an answer that is not the asked-for structure is kept as the title and
 
 test("A3: a kept title is stored with its mark beside it, and the person's rename clears the mark", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const work = store.create({ actor_id: "web-user", title: "写一个加法函数", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "写一个加法函数", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const written = Promise.withResolvers<void>();
   const drafted: DraftedWorkTitle = { title: "Here is a title:\n加法函数", kept: "structure_invalid" };
   const watched = { get: store.get.bind(store), update: (...args: Parameters<AssistantStore["update"]>) => { const saved = store.update(...args); written.resolve(); return saved; } };

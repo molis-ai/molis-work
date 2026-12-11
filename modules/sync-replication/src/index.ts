@@ -94,7 +94,7 @@ function inspectWire(replica:SyncReplicaAdapter & Partial<Pick<SqliteReplica,'in
     // After a lost POST receipt the owner compares its frozen value with the event.
     // A codec can change that representation. The decoded receive repeats the exact comparison.
     if(codec && error && typeof error==='object' && 'code' in error
-      && error.code==='storage.sync_invalid' && itemFailureKey(error)===wire.key)return undefined;
+      && error.code==='sync_journal.sync_invalid' && itemFailureKey(error)===wire.key)return undefined;
     throw error;
   }
 }
@@ -483,8 +483,8 @@ export class PersonalSync {
         // Receipts settle frozen prefixes, but every remote event is still consumed in log order.
       }
       check();registration.withReplica(r=>r.maintain?.());check();
-      if(!drained)errors.push({collection:registration.title,code:'sync.round_incomplete'});
-      if(quotaFull&&registration.withReplica(r=>r.counts().pending)>0)errors.push({collection:registration.title,code:'sync.quota_full'});
+      if(!drained)errors.push({collection:registration.title,namespace,code:'sync.round_incomplete'});
+      if(quotaFull&&registration.withReplica(r=>r.counts().pending)>0)errors.push({collection:registration.title,namespace,code:'sync.quota_full'});
       const failed=failures.summary(namespace);
       if(failed.count)errors.push({collection:registration.title,namespace,code:'sync.items_need_attention',details:failed});
       } catch(error) {

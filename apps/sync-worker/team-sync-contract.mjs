@@ -60,6 +60,8 @@ export async function teamSyncContract(t, cloudFixture) {
   async function ok(request){const res=await request;const data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;}
   async function error(request,status,code){const res=await request;assert.equal(res.status,status);assert.deepEqual(await res.json(),{error:code});}
   const policy={spaceId:space('t'),revision:0,selections:[selection]};
+  await error(call('/v1/policy',policy,'PUT'),403,'TEAM_POLICY_DENIED');
+  role='ADMIN';
   await error(call('/v1/policy',{...policy,selections:[{...selection,collection_id:'appearance'}]},'PUT'),403,'TEAM_PERSONAL_ASSET');
   await ok(call('/v1/policy',policy,'PUT'));
   const value={format:1,spaceId:space('t'),project:{id:'p',title:'P',created_at:new Date(0).toISOString(),updated_at:new Date(0).toISOString()},plugins:[]};
@@ -79,6 +81,7 @@ export async function teamSyncContract(t, cloudFixture) {
   });
   assert.equal((await ok(call('/v1/quota'))).usedBytes,0);
   await error(call('/v1/blobs/reserve',{namespace}),403,'TEAM_PERSONAL_ASSET');
+  role='MEMBER';
   const {revision}=await ok(call('/v1/changes',write));
   const read='/v1/changes?'+new URLSearchParams({namespace,after:'0'});
   assert.equal((await ok(call(read,undefined,'GET','t','bob'))).events[0].key,'p');

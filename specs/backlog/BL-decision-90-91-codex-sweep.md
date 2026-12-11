@@ -30,8 +30,7 @@
 
 5. 项目自动化建议（`apps/local-host/src/automation-recommender/scan.ts:135`）：**交给模型判断**。不再按项目 AGENTS.md / CLAUDE.md 里出现的词认「已配置」；把这两个文件的正文作为证据交给模型，由模型给结构化结果判断哪些已经有了。同步修改 `specs/automation-recommender/spec.md` §7，允许这两个说明文件的正文进模型证据。
 
-待裁定（修复中新发现）：
-- `packages/plugin-sdk/src/prompt-commands.ts:24`：命令文件正文 64 KiB 上限写在安全不变量 `docs/system/security-invariants/S-prompt-commands.md`，改动需用户授权。
+6. 命令文件 64 KB（`packages/plugin-sdk/src/prompt-commands.ts:24`，安全不变量 `S-prompt-commands`）：**保留**，登记进 CQ §4 上限表；列表里已明确显示「太大、读不了」。
 
 ## 逐条记录
 

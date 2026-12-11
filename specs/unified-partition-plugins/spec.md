@@ -113,7 +113,7 @@
 | 保护 | 改名、删除、回收已拒（`project-catalog.ts:446-452`、`project-deletion-service.ts:45,121`、`project-sync-admission.ts:9`） | 加：团队共享拒绝；卸载确认不计入；统一写成一条安全不变量（`S-personal-partition-reserved`）。个人空间仍是 `catalog.db` 里的一行（`partition_plugins` 外键要它），目录表照 W5-17 只存 id 不存路径（`project-paths.ts:7-16`），路径只由 `partitionRoot()` 算 |
 | 一个算路径的地方 | 项目主库与库名目录的路径散写在快照策略（`home-store-snapshot.ts:51-62`、`home-snapshot-inventory.ts:108` 遇未登记的 SQLite 直接拒绝快照）、恢复（`home-restore-projects.ts:39-55` 要求每行目录都有 `projects/<id>/molis-work.db`）、升级枚举（`platform-upgrade-stores.ts:49,57-59`）、已装库升级（`installed-database-upgrade.ts:57`）、成果行连接（`plugin-artifact-row-library.ts:42-46`）、卸载清理 | 全部改成只经 `partitionRoot()` 与分区库登记求路径；加「个人空间 + 独立库」的快照与恢复往返测试 |
 | 到期的工作 | 今天 Home 插件常驻，Todo 提醒（`todo.reminders`，`plugins/native/todo/src/plugin.ts:57`）、Jelly 日程、Images 后台队列都由常驻实例跑；调度器只在项目主库里有到期项时唤醒项目（`web-project-schedulers.ts:39-66`） | 平台在 Home 层保留一张**到期登记**：分区实例把「某时刻要做的事」登记给平台调度器（`horizontal/scheduler`），到点只唤醒那个分区的那个插件实例，不起整套监督器；登记随禁用、卸载、删分区清除 |
-| 同构项 | 成果库、过程项、终端、认可、事件、调度、目录都已按项目（`project-host.ts:255,317`、`project-catalog.ts:259`、`project-plugins.ts:174,192`）；已实核 `system-materials-actions.ts` 已按分区，但 `material-original-files.ts:19-48` 与 `material-attachments.ts:24-49` 仍用 `project_id = ""` | 将 `material-original-files.ts` 与 `material-attachments.ts` 改为全分区存储（含 `personal`），清零 `project_id = ""`；**个人空间保留右栏「讨论 / IM」作成员只有本人的群聊（与项目讨论同一套 IM，V12）（R21）；自写 Skill 保持双层——个人全局技能（Home 层，个人空间直接读写不建第二套）+ 项目专属分区技能（R22）** |
+| 同构项 | 成果库、过程项、终端、认可、事件、调度、目录都已按项目（`project-host.ts:255,317`、`project-catalog.ts:259`、`project-plugins.ts:174,192`）；已实核 `system-materials-actions.ts` 已按分区，但 `material-original-files.ts:19-48` 与 `material-attachments.ts:24-49` 仍用 `project_id = ""` | 将 `material-original-files.ts` 与 `material-attachments.ts` 改为全分区存储（含 `personal`），清零 `project_id = ""`；**个人空间保留右栏「讨论 / IM」作成员只有本人的群聊（与项目讨论同一套 IM，V12）（R21）；自写 Skill 保持双层——个人全局技能（Home 层，技能启用设置按 §15 的 2026-12-11 裁定分层）+ 项目专属分区技能（R22）** |
 | 平台导航 | 成果库要项目上下文（`artifact-library-http.ts`）；外部会话两级都有（`web-catalog-routes.ts:105`、`web-project-platform-routes.ts:278`） | 个人空间下「成果」读写个人空间成果库；「外部会话」只列未归入任何项目或个人空间的会话 |
 | 首屏 | 空 Home 走 `/onboarding`，选「空白开始」再进 `/projects/personal/` | 空 Home 直接进个人空间，引导是第一张卡（U11） |
 | 初始启用哪些插件 | 个人插件处处开着；新项目只有 Schedule（`default_enabled`，`plugin-registry.ts:224`） | **按用户选的场景初始化**（V6）：引导与新建项目时挑场景包或说出目的、助理推荐一到三套，采用时启用场景声明的插件（[onboarding-coverage](../onboarding-coverage/spec.md) §3.8、§3.8.1，ONB-50～56；采用路径见 [scene-and-page-contract](../scene-and-page-contract/spec.md) 第 7 节）。平台不写默认名单；空白开始只有声明了 `default_enabled` 的插件（今天只有 Schedule；Shelf 已是纯平台 `system.shelf` 不计入插件列表）。助理可以帮你配置：它提出「给这个分区加/去掉这些插件」，以采用预览的形式给你确认后执行。启用与移除统一走平台动作 `partitions.plugins.set@1`（即 scene-and-page-contract P-3a 计划的 `projects.plugins.set@1`，扩到个人空间，归 `modules/projects`，带成员 revision）；场景包种类与各场景开哪些插件归 onboarding-coverage 与第 52 批，不在本需求里定 |
@@ -634,7 +634,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | R19 | 设置里有按分区、按插件的占用页；被覆盖的版本可在副本历史里删 | §6.4 |
 | R20 | 离线快照与恢复按分区枚举（`listPartitions`），个人空间必在其中 | §4.1 |
 | R21 | 个人空间保留右栏「讨论 / IM」：它就是成员只有本人的群聊，与项目讨论同一套 IM 逻辑，不另做「自对话」特例（V12） | §4.1、§15.1 |
-| R22 | 自写 Skill（`my-skills`）保持双层：个人全局技能（Home 层，全分区可用；个人空间直接读写，不另建第二套）+ 项目专属分区技能。**项目 AI 也能用你的个人全局技能**（V13，用户定）；以后项目共享给别人时，项目 AI 替别人做事也可能用到它们——第 SRV-6 批（团队）落地前要在共享确认里写明「项目 AI 会用到你的个人技能」 | §4.1 |
+| R22 | 自写 Skill（`my-skills`）保持双层：个人全局技能（Home 层，全分区可用；用户 2026-12-11 裁定，推翻 R22 对技能设置的规定：个人空间先读本分区设置，缺行再读本人层，使用记在实际调用分区）+ 项目专属分区技能。**项目 AI 也能用你的个人全局技能**（V13，用户定）；以后项目共享给别人时，项目 AI 替别人做事也可能用到它们——第 SRV-6 批（团队）落地前要在共享确认里写明「项目 AI 会用到你的个人技能」 | §4.1 |
 
 ## 16. 修订记录
 

@@ -97,6 +97,8 @@
     "shelf.preview.done-editing": "編集を完了",
     "shelf.preview.download-file": "ファイルをダウンロード",
     "shelf.preview.edit-copy": "コピーを編集",
+    "shelf.subject.copy-missing": "コピーのファイルが見つかりません。以下は保存済みのプレビューです。",
+    "shelf.edit.json-buffer-limit": "編集を保存するには、本文を含む JSON がローカルのリクエストバッファー（{bytes} バイト）に収まる必要があります。",
     "shelf.preview.empty-file": "このファイルは空です。",
     "shelf.preview.material": "資料",
     "shelf.preview.origin-project-deleted": "プロジェクトは削除済みです",

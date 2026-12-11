@@ -1,4 +1,4 @@
-import type { AgentRunRef, AgentSessionRef } from "../services/agent-host.js";
+import type { AgentRunRef, AgentRunView, AgentSessionRef } from "../services/agent-host.js";
 import type { AgentPendingQuestion } from "../services/agent-interaction.js";
 
 /** One awaited run of a role declared by this plugin. Identity and workspace paths come from the Host. */
@@ -21,7 +21,9 @@ export interface PluginAgentRunInput {
 export type PluginAgentRunResult = {
   session: AgentSessionRef;
   run: AgentRunRef;
-} & ({ phase: "completed"; text: string; report?: unknown } | { phase: "awaiting-input"; questions: readonly AgentPendingQuestion[] } | { phase: "awaiting-review" });
+} & ({ phase: "completed"; text: string; report?: unknown; submitted_result?: AgentRunView["submitted_result"] }
+  | { phase: "awaiting-input"; questions: readonly AgentPendingQuestion[] }
+  | { phase: "awaiting-review" });
 
 /** Requires agent:run, a declared role and an active concurrent command or retained background job. */
 export interface PluginAgentClient {

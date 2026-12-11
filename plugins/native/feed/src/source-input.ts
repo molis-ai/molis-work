@@ -8,12 +8,11 @@ export function normalizeIdempotencyKey(value: string): string {
   return key;
 }
 
-/** The query as the person typed it, only its leading/trailing whitespace trimmed (decision 91); its length is counted as the platform searches it, spaces folded. */
+/** The query as the person typed it, only its leading/trailing whitespace trimmed (decision 91). */
 export function checkedQuery(value: string): string {
   const query = value.trim();
-  const length = Array.from(query.replace(/\s+/gu, " ")).length;
-  if (length === 0 || length > 500) {
-    throw feedErrors.source_query_invalid("网页查询需要 1–500 个字符");
+  if (!query) {
+    throw feedErrors.source_query_invalid("网页查询至少需要 1 个字符");
   }
   return query;
 }

@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { PTY_MESSAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { MolisWorkPtyHost, type PtySpawnRequest } from "@molis-ai/molis-work-service-runtime-host";
 import { resolveConfiguredHome } from "./product-home.js";
 import { pageTerminalOwnership, type PageTerminalAccess } from "./pty-page-access.js";
@@ -149,7 +150,7 @@ export function attachMolisWorkPtySocket(
     },
   });
   ptyActiveCounters.set(host, () => activePanels.size);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: PTY_MESSAGE_MAX_BYTES });
 
   server.on("upgrade", (request, socket, head) => upgradeTerminal(wss, request, socket, head));
 
@@ -170,6 +171,8 @@ export function attachMolisWorkPtySocket(
     };
     let pageAccess: PageTerminalAccess | undefined;
     let receiving = Promise.resolve();
+    // The receiver closes with 1009 on an oversized message; the client displays the byte limit.
+    ws.on("error", () => ws.close());
     ws.on("close", () => { sockets.delete(ws); pageSockets.delete(ws); });
     const receive = async (raw: RawData) => {
       try {
@@ -199,7 +202,7 @@ export function attachMolisWorkPtySocket(
         const refuse = (text: string) => Object.assign(new ActionError("actions.input_invalid", text), { panelId: message.panelId });
         if (message.type === "spawn" && (message.attachOnly !== true || Object.keys(message).some(key => !["type", "panelId", "attachOnly", "cols", "rows"].includes(key))))
           throw refuse("只能连接已经创建的终端");
-        if (message.type === "write" && (typeof message.data !== "string" || message.data.length > 65536)) throw refuse("终端输入无效");
+        if (message.type === "write" && typeof message.data !== "string") throw refuse("终端输入无效");
         if (message.type === "spawn" && [message.cols, message.rows].some(value => value !== undefined && (!Number.isInteger(value) || value < 1 || value > 1000))) throw refuse("终端尺寸无效");
         if (message.type === "resize" && [message.cols, message.rows].some(value => !Number.isInteger(value) || value < 1 || value > 1000)) throw refuse("终端尺寸无效");
         if (pageAccess) {
@@ -225,7 +228,7 @@ export function attachMolisWorkPtySocket(
         }
         if (message.type === "write") {
           try {
-            host.write(message.panelId, message.data ?? "");
+            host.write(message.panelId, message.data);
           } catch (error) {
             sendError(error, "common.error.internal", message.panelId);
           }

@@ -1,3 +1,5 @@
+import { sendTerminalMessage, terminalMessageTooLarge } from "./message.js";
+
 export type PtyServerMessage =
   | { type: "ready" }
   | { type: "spawned"; panelId?: string; attached?: boolean; started?: boolean; replay?: string }
@@ -61,7 +63,7 @@ export function createTerminalConnection(options: TerminalConnectionOptions) {
         options.onMessage(value);
       });
       ws.addEventListener("error", () => fail(new Error(options.text("workbench.connection.could-not-connect-terminal"))));
-      ws.addEventListener("close", () => {
+      ws.addEventListener("close", event => {
         if (socket === ws) socket = null;
         socketReady = null;
         if (!settled) {
@@ -69,6 +71,7 @@ export function createTerminalConnection(options: TerminalConnectionOptions) {
           return;
         }
         options.onDisconnected(new Error(options.text("workbench.connection.terminal-connection-dropped")));
+        if (event.code === 1009) options.onMessage({ type: "error", message: terminalMessageTooLarge() });
         scheduleReconnect();
       });
     });
@@ -77,7 +80,7 @@ export function createTerminalConnection(options: TerminalConnectionOptions) {
 
   const sendPty = async (message: Record<string, unknown>) => {
     const ws = await connectPty();
-    ws.send(JSON.stringify(message));
+    sendTerminalMessage(ws, message);
   };
 
   const scheduleReconnect = () => {

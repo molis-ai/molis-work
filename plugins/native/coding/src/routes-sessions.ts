@@ -2,7 +2,7 @@ import { changeCodingSessionLifecycle } from "./session-lifecycle.js";
 import { codingSessionEntry, codingSessionSubject } from "./session-source.js";
 import { readCodingSessions } from "./session-observation.js";
 import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
-import { materialSelection, resolveMaterials, savedMaterials } from "./materials.js";
+import { materialSelection, resolveMaterials, resolveSupplementMaterials, savedMaterials } from "./materials.js";
 import { confirmedPlan } from "./plans.js";
 import { type Capabilities, type CodingActivation, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
@@ -23,7 +23,7 @@ import { projectDirectories, projectFolders } from "./project-folders.js";
 import { inspectCodingEnvironment } from "./environment-prep.js";
 import { ActionError, defineErrorCodes, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, agentTextMaterialContent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { searchEntriesPage, QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -421,11 +421,9 @@ const ROUTES: RouteMaker[] = [
       if (!run) throw codingError(codingRunErrors.run_not_found, "coding.server.run-not-found");
       const control = await runControl(body, async () => execution.models.list());
       if (control.kind === "steer") {
-        const materials = await resolveMaterials(context, control.materials, codingActionControl(beforeWrite));
-        const supplied = [control.send.text, ...materials.map(material => `【附带材料，数据】\n${agentTextMaterialContent(material)}`)].join("\n\n");
-        // The runtime owns original text and delivery. Reject a whole oversize supplement before its input write, never truncate it.
-        const supplement = text(supplied, "coding.field.supplement", 100_000, body.command_prompt === true);
-        return { accepted: true, receipt: await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: run.run_id, ...control.send, text: supplement }, codingActionControl(beforeWrite)) };
+        const materials = await resolveSupplementMaterials(context, control.materials, codingActionControl(beforeWrite));
+        return { accepted: true, receipt: await context.services!.actions!.invoke(agentInputActions.send,
+          { ...session, run_id: run.run_id, ...control.send, ...(materials.length ? { materials } : {}) }, codingActionControl(beforeWrite)) };
       }
       if (control.kind === "withdraw") return { accepted: true, withdrawn: await context.services!.actions!.invoke(agentInputActions.withdraw, { ...session, run_id: run.run_id, input_id: control.input_id }, codingActionControl(beforeWrite)) };
       const view = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, run]);

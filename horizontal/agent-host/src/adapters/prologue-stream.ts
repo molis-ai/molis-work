@@ -313,8 +313,6 @@ function closeSleep(state: PrologueStreamState): void {
   if (asleep) Object.assign(asleep, { state: "completed", summary: "这一轮在等待中结束" });
 }
 
-/** Marks one activity as a desktop step. Stripped before the person reads the target. */
-const DESKTOP_STEP = "\u0000desktop";
 const desktopSurfaces = new WeakMap<PrologueStreamState, Set<string>>();
 const desktopObservations = new WeakMap<PrologueStreamState, Set<string>>();
 
@@ -374,7 +372,8 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   state.activity.push({
     call_id: call.id,
     name: call.name,
-    target: desktopCall(state, call.name, call.input) ? DESKTOP_STEP : named,
+    target: named,
+    ...(desktopCall(state, call.name, call.input) ? { surface: "desktop" as const } : {}),
     state: "started",
     summary: call.name,
     at,
@@ -390,7 +389,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   if (event.name === SUBMIT_RESULT_TOOL && state.submission?.call_id === event.callId)
     state.submission.accepted = event.outcome === "returned" && !event.errorCode;
   const listed = event.name === "surface-list" && rememberDesktopSurfaces(state, event.text);
-  if (event.name === "surface-observe" && prior.target === DESKTOP_STEP) rememberDesktopObservation(state, event.text);
+  if (event.name === "surface-observe" && prior.surface === "desktop") rememberDesktopObservation(state, event.text);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
   if (state.skill_read_calls.delete(event.callId) && event.outcome === "returned") rememberSkillReads(state.skill_reads, event.text);
   const materialId = state.material_reads?.finish(event.callId, event.text, event.outcome === "returned" && !event.errorCode);
@@ -410,7 +409,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
     output: event.text.slice(0, 16_384),
     output_truncated: event.text.length > 16_384,
     at,
-    ...(listed ? { target: DESKTOP_STEP } : {}),
+    ...(listed ? { surface: "desktop" as const } : {}),
   };
   return true;
 }

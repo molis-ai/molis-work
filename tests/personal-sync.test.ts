@@ -15,13 +15,13 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import { namespacedReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 
-import {PersonalSync,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
+import {PersonalSync,PROJECT_SECTIONS_INLINE_ENCODING,receiveProjectSections,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {pluginSyncNamespace} from '@molis-ai/molis-work-app-local-host';
 import {pagesManifest} from '@molis-ai/molis-work-plugin-pages';
 
-import {artifactSyncSelection,createPersonalArtifactRegistration} from '@molis-ai/molis-work-app-local-host';
+import {artifactSyncSelection,createPersonalArtifactRegistration,createProjectChunkedContent,createProjectEvidenceContent} from '@molis-ai/molis-work-app-local-host';
 import {LocalProjectDatabase} from '@molis-ai/molis-work-app-local-host';
 import {ArtifactsModule,createArtifactReplication} from '@molis-ai/molis-work-module-artifacts';
 
@@ -30,6 +30,30 @@ import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 const body=(text:string)=>({type:'doc' as const,content:[{type:'paragraph',content:[{type:'text',text}]}]});
+
+test('Decision 91: project section codecs and their receiver preserve the full name', async t => {
+  const f = fixture(t), projectId = 'project-title', spaceId = f.space.spaceId;
+  const key = JSON.stringify([projectId, 'test-section', projectId]);
+  const title = 'Project  name\r\n'.repeat(5_000) + 'Last line 🟢';
+  const envelope = { ...PROJECT_SECTIONS_INLINE_ENCODING, spaceId, project: { id: projectId, title }, facts: {} };
+  const check = () => {};
+  const codePaths = [
+    { codec: createProjectChunkedContent(spaceId, () => projectId, check), input: { ...envelope, journal: {} } },
+    { codec: createProjectEvidenceContent(f.homes[0], [], 'test-section', spaceId, check), input: envelope },
+  ];
+  for (const { codec, input } of codePaths) {
+    const encoded = codec.encode(key, input);
+    assert.ok(encoded.blobs.length > 0, 'the original uses the chunked transport');
+    const restored = await codec.decode(key, encoded.value, async ref => {
+      const part = encoded.blobs.find(blob => blob.digest === ref.digest);
+      assert.ok(part);
+      return part.bytes;
+    });
+    const refuse = () => assert.fail('a local project name must pass the section receiver');
+    const received = receiveProjectSections(restored, [], { spaceId, projectId }, { invalid: refuse, mismatch: refuse });
+    assert.ok(received.title === title, 'the name survives transfer and owner validation');
+  }
+});
 
 test('PERSAF-02 per-document replication works beyond the project snapshot limit and leaves unrelated editor versions untouched',async t=>{
   const f=fixture(t);const ids=f.withStore(0,s=>Array.from({length:170},(_,i)=>s.create({title:'Document '+i,body:body('x'.repeat(100000))}).id));
@@ -59,11 +83,12 @@ for(const concurrent of [false,true])test('PCSYNC-10 full quota keeps uploads qu
 
 for (const reserved of [false, true]) test('Host binding receives Pages in '+(reserved?'the reserved personal partition':'a managed project'),{timeout:30000},async t=>{
   const f=fixture(t);
+  const name='跨设备项目\r\n  '.repeat(60)+'末行';
   const previous=process.env.MOLIS_WORK_SYNC_LOCAL;process.env.MOLIS_WORK_SYNC_LOCAL='1';
   t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previous;});
   t.mock.method(globalThis,'fetch',f.transport);
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async catalog=>{
-    const p=reserved ? await catalog.ensurePersonalSpace('alice') : await catalog.createProject({display_name:'跨设备项目',actor_id:'alice'});
+    const p=reserved ? await catalog.ensurePersonalSpace('alice') : await catalog.createProject({display_name:name,actor_id:'alice'});
     catalog.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});return p;
   });
   const page=f.withStore(0,s=>s.create({title:'完整正文',body:body('Shared content')}),project.project_id);
@@ -78,7 +103,7 @@ for (const reserved of [false, true]) test('Host binding receives Pages in '+(re
   await b.run();assert.equal(b.status().error,null);
   assert.equal(f.withStore(1,s=>s.get(page.id).title,project.project_id),'完整正文');
   await runtimes[1]!.withCatalog({homeDirectory:f.homes[1]},catalog=>{
-    assert.equal(catalog.listPartitions().find(p=>p.project_id===project.project_id)?.display_name,reserved?'个人空间':'跨设备项目');
+    assert.equal(catalog.listPartitions().find(p=>p.project_id===project.project_id)?.display_name,reserved?'个人空间':name);
     assert.ok(catalog.listPartitions().some(row=>row.project_id===project.project_id),'synchronization retains the explicit destination project');
   });
   assert.deepEqual(b.status().unavailable,[],'the explicitly opened project retains its installed Pages owner');
@@ -210,7 +235,11 @@ test('T5 Artifact Host exposes the selected project journal through bounded conf
 
 test('S-140 PCSYNC-14 Host refuses malformed fixed content and never creates the target project; valid content waits for the catalog',async t=>{
   const f=fixture(t),check=()=>{};
-  const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},c=>c.createProject({display_name:'Validated before creation',actor_id:'alice'}));
+  const title = 'Validated  before creation\n'.repeat(20) + 'Last detail';
+  const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async c=>{
+    const created = await c.createProject({display_name:'Validated before creation',actor_id:'alice'});
+    return c.renameProject(created.project_id,title,'alice');
+  });
   const source=new LocalProjectDatabase(project.database_path);t.after(()=>source.close());
   new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}).commands.registerVersion({
     project_id:project.project_id,artifact_id:'fixed-report',version:1,actor_id:'alice',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,
@@ -230,6 +259,8 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content and never creates the
   assert.deepEqual(await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects()),[],'only the catalog collection creates a partition');
   await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check));
   await target.prepare!(event);
+  const projects = await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects());
+  assert.deepEqual(projects.map(project => project.display_name),[title],'the catalog keeps the complete project name after fixed content is prepared');
 });
 
 test('P1-09 data-11 & data-12: personal artifact replica preserves unknown fields via replica_extras and resolves conflicts via remote replace', async t => {

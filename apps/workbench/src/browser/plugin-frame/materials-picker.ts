@@ -11,7 +11,7 @@ const shaped = (value: unknown): value is Item => {
   if (!value || typeof value !== "object") return false;
   const { ref, title } = value as { ref?: { subject?: { kind?: unknown; id?: unknown }; pin?: { mode?: unknown } }; title?: unknown };
   try {
-    return typeof title === "string" && title.length <= 1000 && typeof ref?.subject?.kind === "string" && typeof ref.subject.id === "string"
+    return typeof title === "string" && typeof ref?.subject?.kind === "string" && typeof ref.subject.id === "string"
       && typeof ref.pin?.mode === "string" && JSON.stringify(ref).length <= 4000;
   } catch { return false; }
 };

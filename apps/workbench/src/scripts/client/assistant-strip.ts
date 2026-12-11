@@ -33,7 +33,7 @@ export const ASSISTANT_STRIP_PART = String.raw`  /* 概况: the work's state and
       || node.querySelector("button:not([disabled]):not(.assistant-code-copy):not(.assistant-code-more), input, select, textarea"))?.focus({ preventScroll: true });
   };
   // Something in this work waits on the person; what to press is in the row above the input.
-  const waitsOn = (work) => Boolean(work && view && view.work.work_id === work.work_id && view.next_html && (WAITING.has(work.state) || view.next_html.includes("data-waiting")));
+  const waitsOn = (work) => Boolean(work && view && view.work.work_id === work.work_id && view.next_html && (WAITING.has(work.state) || view.has_waiting_step));
   const strip = island.querySelector("[data-assistant-strip]");
   /* With the side pane out of sight (a narrow panel's closed drawer, or folded away), the conversation's top line
      carries what the summary would when there is something to do: the state, the one next step, pause, resume or stop. */

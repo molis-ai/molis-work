@@ -44,7 +44,7 @@ export function createWorkbenchOnboardingRenderer(primitives: OnboardingRenderPr
   if (options.mode === "scene") {
     const { start, ...content } = renderSceneOnboardingContent(options, primitives);
     return shell.document({ ...content, screen: "onboard", controlToken: options.controlToken ?? "",
-      titlebar: shell.titlebar({}), bar: shell.bar({ kind: "onboard", start }) });
+      titlebar: {}, bar: shell.bar({ kind: "onboard", start }) });
   }
   if (options.mode === "update") {
     // After an update: what is new, in the arrival frame, with one way on.
@@ -61,7 +61,7 @@ export function createWorkbenchOnboardingRenderer(primitives: OnboardingRenderPr
     });
     return shell.document({
       title: uiText.text("workbench.onboarding-renderer.molis-work-has-been-updated"), screen: "update", controlToken: options.controlToken ?? "",
-      bodyAttrs: ` data-onboarding-mode="update"`, titlebar: shell.titlebar({ tools: false }), stage, bar,
+      bodyAttrs: ` data-onboarding-mode="update"`, titlebar: { tools: false }, stage, bar,
       scripts: `${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${ARRIVAL_MOTION_CLIENT_SCRIPT}${ONBOARDING_DISMISS_CLIENT_SCRIPT}
 (() => { const mark = document.querySelector('.arrival-titlebar [data-wordmark]'); window.molisArrival?.settleWordmark(mark); })();`,
     });

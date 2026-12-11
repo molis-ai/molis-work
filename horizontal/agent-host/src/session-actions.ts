@@ -4,10 +4,11 @@ import { checkOrigin } from "./input-origin.js";
 import { ActionError, exactBoundActionView, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentOfferActions, type AgentActionClient, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, agentOfferActions, type AgentActionClient, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { trustedSupplementInput } from "./original-inputs.js";
+import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue-adapter-capabilities.js";
 
 type Call = { invocation: HostCapabilityInvocation };
 /** The registration helper, for actions only: each of these is in the action directory, never a typed-only capability. */
@@ -78,8 +79,10 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const session = await ports.requireRun(call, { runtime_id, session_id }, run);
       const adapter = ports.adapter(call, runtime_id);
       if (!adapter.inputs) throw agentErrors.capability_unavailable("当前运行时不能向一轮补充要求");
+      const canReadOriginal = runtime_id === PROLOGUE_RUNTIME_ID && offered?.use === "supplement" && send.text.length > AGENT_TEXT_MATERIAL_CHARS
+        && (await adapter.read(run)).frozen.workspace !== "none";
       await fresh(call);
-      return adapter.inputs.send(run, trustedSupplementInput(send, offered, session.owner.install_id), () => call.invocation.assertAuthorityCurrent());
+      return adapter.inputs.send(run, trustedSupplementInput(send, offered, session.owner.install_id, canReadOriginal), () => call.invocation.assertAuthorityCurrent());
     }),
     // Taking a supplement back: the round, or the session, still holds it and the model has not seen it.
     register(agentInputActions.withdraw, async (call, input) => {

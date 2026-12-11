@@ -23,19 +23,21 @@ export function readPromptCommand(file: { readonly location: PromptCommandLocati
   const place = { name, location: file.location, path: file.path };
   if (file.bytes > PROMPT_COMMAND_LIMITS.bytes) return { ...place, unreadable: "too-large" };
   if (file.text === null || file.text.includes("\u0000")) return { ...place, unreadable: "not-text" };
-  const source = file.text.replace(/^﻿/u, "").replace(/\r\n?/gu, "\n");
+  const source = file.text.replace(/^\uFEFF/u, "");
   let body = source, fields: Record<string, string> = {};
-  if (source.startsWith("---\n") || source === "---") {
-    const end = source.indexOf("\n---", 3);
-    if (end < 0 || (source[end + 4] !== undefined && source[end + 4] !== "\n")) return { ...place, unreadable: "front-matter" };
-    fields = Object.fromEntries(source.slice(4, end).split("\n").flatMap(line => {
+  const opening = /^---(?:\r\n|[\r\n]|$)/u.exec(source);
+  if (opening) {
+    const afterOpening = source.slice(opening[0].length);
+    const closing = /^---(?:\r\n|[\r\n]|$)/mu.exec(afterOpening);
+    if (!closing) return { ...place, unreadable: "front-matter" };
+    fields = Object.fromEntries(afterOpening.slice(0, closing.index).split(/\r\n|[\r\n]/u).flatMap(line => {
       const at = line.indexOf(":");
       return at > 0 ? [[line.slice(0, at).trim().toLowerCase(), line.slice(at + 1).trim().replace(/^(["'])(.*)\1$/u, "$2")]] : [];
     }));
-    body = source.slice(end + 4).replace(/^\n/u, "");
+    body = afterOpening.slice(closing.index + closing[0].length);
   }
   const takes = body.includes(ARGUMENTS);
-  const first = body.split("\n").map(line => line.replace(/^#+\s*/u, "").trim()).find(Boolean) ?? name;
+  const first = body.split(/\r\n|[\r\n]/u).map(line => line.replace(/^#+\s*/u, "").trim()).find(Boolean) ?? name;
   // The front matter's words are the author's and are kept whole; a menu that has less room shortens them only where it draws them.
   const description = fields.description || first;
   const hint = fields["argument-hint"] || null;

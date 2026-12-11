@@ -39,7 +39,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const typedAddress = "https://github.com/molis-ai/research-notes/";
     const addressed = (await actions.invoke(s.register, { kind: "research_library", repository: typedAddress, research_source: "notes" })).source as unknown as { config: Record<string, unknown> };
     assert.deepEqual([addressed.config.repository_input, addressed.config.repository], [typedAddress, "molis-ai/research-notes"]);
-    const query = "AI   agent\n news 😀";
+    const query = "AI   agent\n news 😀 ".repeat(40) + "最后";
     const queried = (await actions.invoke(s.register, { kind: "web_query", query: `  ${query}  ` })).source as unknown as { name: string; config: Record<string, unknown> };
     assert.deepEqual([queried.config.query, queried.name], [query, `网页查询：${query}`]);
     const typedFeed = "https://EXAMPLE.com/typed-feed.xml";

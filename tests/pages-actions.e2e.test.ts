@@ -52,12 +52,11 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     await waitFor(`(${parent})?.unsaved===true && (${parent})?.object?.id===${JSON.stringify(a.id)}`);
     const context = await evaluate<{ plugin_id: string; surface_title: string; object: { kind: string; id: string; version: number; title: string }; unsaved: boolean; draft_text: string }>(parent);
     const raw = await pages.evaluate<string>("document.querySelector('[data-pages=workbench]').getAttribute('data-assistant-context')");
-    assert.ok(raw.length < 32000);assert.ok(context.draft_text.length < 20000);assert.ok(long.startsWith(context.draft_text));
+    assert.equal(JSON.parse(raw).draft_text, long);
+    assert.equal(context.draft_text, long);
     assert.deepEqual({ ...context, draft_text: undefined }, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: "Pages", object: { kind: "pages_document", id: a.id, title: a.title, version: a.version }, unsaved: true, draft_text: undefined });
     assert.deepEqual(await pages.evaluate(child), context, "the actual child publication survives the unchanged parent path");
-    assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent.length"), 44000, "only the excerpt shrinks, never the editor document");
-    const oldSize = JSON.stringify({ ...context, draft_text: long.slice(0, 20000) }).length;
-    assert.ok(oldSize >= 32000, "the former raw slice exceeded this same real parent's gate");
+    assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent.length"), 44000, "publishing context does not rewrite the editor");
     const short = '短稿"\\😀';await edit(short);
     await waitFor(`(${parent})?.draft_text===${JSON.stringify(short)}`);
     assert.equal(await pages.evaluate(`(${child}).draft_text`), short);
@@ -111,7 +110,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     await waitFor(`(${parent})?.object?.id===${JSON.stringify(waiting.id)}`);
     assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent"), "读取完成才显示的正文");
     assert.deepEqual(await evaluate("pageSelectionRequests"), [["GET", `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${waiting.id}`]], "opening the page reads it once and saves neither document");
-    t.diagnostic(JSON.stringify({ originalDraftLength: long.length, oldSerializedLength: oldSize, retainedSerializedLength: raw.length, retainedExcerptLength: context.draft_text.length, originalVersion: a.version, savedVersion, parentId: a.id, homeDirectory }));
+    t.diagnostic(JSON.stringify({ originalDraftLength: long.length, serializedLength: raw.length, handedOffDraftLength: context.draft_text.length, originalVersion: a.version, savedVersion, parentId: a.id, homeDirectory }));
   } finally { await evaluate("window.releasePendingPage?.(); window.restoreBudgetFetch()"); }
 });
 

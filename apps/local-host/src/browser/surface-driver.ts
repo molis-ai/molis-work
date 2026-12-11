@@ -45,6 +45,12 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
     async observe(kind, context, expected) {
       const round = await forExpected(context, expected), bytes = await observeBrowserSurface(round, kind, expected); requireSynchronous(expected.assertCurrent()); round.assertCurrent(); return bytes;
     },
+    async readObservationText(id, offset, length, context) {
+      const round = active;
+      if (round?.context !== context) throw browserErrors.load_failed("That browser observation is unavailable. Observe the page again.");
+      await round.ready();
+      return round.readObservationText(id, offset, length);
+    },
     async perform(action, context, expected) { const round = await forExpected(context, expected); await round.input(() => performBrowserSurface(round, action, expected)); },
     async describeNode(node, context, expected) {
       const round = await forExpected(context, expected), session = await round.session(expected), target = await round.nodes.resolve(node, session.assertCurrent);

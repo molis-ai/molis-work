@@ -703,8 +703,11 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const excerpt = JSON.stringify(sent)?.slice(0, 160) ?? "undefined";
     const message = error instanceof Error ? error.message : String(error);
     // The value at the place the contract names: the excerpt alone may stop before it, and the model then blames the transport.
-    const at = /(?:^|[\s：:])(\/[\w/-]+)/.exec(message)?.[1];
-    const found = at ? at.split("/").slice(1).reduce<unknown>((inner, key) => inner && typeof inner === "object" ? (inner as Record<string, unknown>)[key] : undefined, sent) : undefined;
+    const at = error instanceof ActionError && error.code === "actions.input_invalid" ? error.details?.instance_path : undefined;
+    const found = typeof at === "string" && at.startsWith("/") ? at.split("/").slice(1).reduce<unknown>((inner, segment) => {
+      const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
+      return inner && typeof inner === "object" && Object.hasOwn(inner, key) ? (inner as Record<string, unknown>)[key] : undefined;
+    }, sent) : undefined;
     const named = at && found !== undefined ? ` At ${at} you sent ${Array.isArray(found) ? "an array" : typeof found === "string" ? "the text" : typeof found} ${JSON.stringify(found)?.slice(0, 120)}.` : "";
     return refusal(error instanceof ActionError ? error.code : "actions.input_invalid",
       `${INVALID_INPUT}${message}.${named} (you sent ${kind}: ${excerpt}). The input must be a JSON value matching this schema: ${JSON.stringify(view.action.input_schema).slice(0, 2000)}`);

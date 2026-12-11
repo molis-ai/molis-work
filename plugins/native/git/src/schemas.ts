@@ -16,7 +16,7 @@ export const gitOperation = { oneOf: [
   object({ action: { const: "pr-create" }, base: limited(200), title: text, body: text, draft: boolean }),
   object({ action: { const: "merge" }, branch: limited(200) }),
   object({ action: { const: "pull" } }),
-  object({ action: { const: "resolve" }, path: limited(1000), content: limited(1024 * 1024) }),
+  object({ action: { const: "resolve" }, path: limited(1000), content: text }),
   object({ action: { const: "merge-abort" } }),
 ] };
 /** What became of one Git operation (`GitOperationRecord`). */

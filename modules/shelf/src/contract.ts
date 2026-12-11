@@ -5,6 +5,9 @@ import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/obje
 import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 
+// L5-16: the Host parses Shelf's complete JSON write request in memory.
+export const SHELF_WRITE_BODY_BYTES = 3_000_000;
+
 /** Execution authority is supplied by the Host, never by a serialized Shelf request. */
 /** The result of fetching a website. Only the item is stored in the shelf catalog. */
 export interface ShelfWebsiteReceipt { item: ShelfItemRecord; status?: number }
@@ -92,7 +95,7 @@ export const SHELF_ADMIT_ACTION: ActionDefinition<ShelfAdmitActionInput, { item:
     input_schema: {
       type: "object",
       properties: {
-        text: { type: "string", maxLength: 2_000_000, title: "文字" }, title: { type: "string", title: "标题" },
+        text: { type: "string", title: "文字", description: "单次文字缓冲上限为 2,000,000 字符，超出时明确拒绝" }, title: { type: "string", title: "标题" },
         filename: { type: "string", maxLength: 500, title: "文件名" }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "文件内容（Base64）" }, mime: { type: "string", maxLength: 200, title: "文件类型" },
         sensitive: { type: "boolean", title: "敏感文件标记" },
         reference_only: { type: "boolean", title: "仅保存引用" },

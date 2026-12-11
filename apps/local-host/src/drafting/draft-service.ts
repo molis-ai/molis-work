@@ -8,15 +8,15 @@ import { fillableFields, materialValue, requiredFields, type Fillable } from "./
 
 /**
  * Drafting a creation entry's input (quick-create §5, context-program §6): the destination's own input schema is the form,
- * the passage or sentence is the material, and one structured model request fills the text and date fields. It opens no Agent
- * round, carries no tool, and writes no record. Nothing here can lose the person's words: whatever a model does, the draft
+ * the passage or sentence is the material, and a structured model request fills the text and date fields. Its only tool reads
+ * the caller's on-demand materials. Drafting writes no record. Nothing here can lose the person's words: whatever a model does, the draft
  * keeps them, and a model that is absent or failing only means the draft is what needs no model. Nor does it lose the model's
  * answer once it came back (decision 70): a value the destination's schema does not take is kept in its field and named for
  * the person to fix, never dropped with the rest.
  */
 
 export interface DraftModel {
-  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured">>
+  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured" | "onContextOverflow">>
     & { readonly timeoutMs: "until-cancelled"; readonly maxOutputTokens: "model-window"; readonly signal: AbortSignal }):
   Promise<{ readonly structured?: unknown; readonly value?: string; readonly configuredModel?: string }>;
 }
@@ -97,13 +97,13 @@ type Filled = { readonly values: Record<string, unknown>; readonly unfit: readon
 
 async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPorts, signal: AbortSignal): Promise<Filled> {
   if (!ports.generate) return { failed: "unconfigured", notes: [] };
-  const { data, notes } = draftData(input.target, input.material, ports.today(), ports.screen);
+  const { data, notes, onContextOverflow } = draftData(input.target, fields.request, input.material, ports.today(), ports.screen);
   let returned: { readonly structured?: unknown; readonly value?: string } | undefined, model: string | undefined;
   try {
     // No drafting clock and no drafting number on the reply (SUP-06): the wait ends when the model answers or the person moves on
     // (the signal), and the reply may be as long as the selected model's window allows.
     const result = await ports.generate(data, { system: ports.instruction(), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
-      structured: { name: "intake_draft", schema: fields.request as never }, signal });
+      structured: { name: "intake_draft", schema: fields.request as never }, onContextOverflow, signal });
     returned = result; model = result.configuredModel;
   } catch (error) {
     // The person moved on: nobody waits for this draft, and nothing is returned for it.

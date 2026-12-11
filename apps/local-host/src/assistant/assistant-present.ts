@@ -6,7 +6,7 @@ import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolAct
 import { failedStep } from "./activity-failure.js";
 import type { AssistantActivity, AssistantRecovery, AssistantWorkState, AssistantWorkObject, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
-import { desktopVerb, shownActivityTarget } from "./desktop-activity.js";
+import { desktopVerb } from "./desktop-activity.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "../ui-error-words.js";
 import { listJoin } from "../web-locale.js";
 
@@ -200,8 +200,8 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
       || item.name === "session-send" || item.name.startsWith("board-")) return [];
     const verb = desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
-    const named = titles?.get(shownActivityTarget(item.target));
-    const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : shownActivityTarget(item.target);
+    const named = titles?.get(item.target);
+    const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
     const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
     const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;

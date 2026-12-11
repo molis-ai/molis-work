@@ -246,7 +246,7 @@ export class PersonalSync {
     if(this.options.subscribeChanges&&(!this.hintLifetime||this.hintLifetime.aborted)){
       const signal=AbortSignal.any([this.options.authority.signal,this.controller.signal]);
       this.hintLifetime=signal;
-      this.options.subscribeChanges(signal,()=>{if(!signal.aborted)this.scheduler.notifyLocalChange();});
+      this.options.subscribeChanges(signal,()=>{if(!signal.aborted)this.scheduler.notifyLocalChange(250);});
     }
   }
   notifyLocalChange(){

@@ -32,7 +32,7 @@ import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provid
 import { currentLocale, htmlLang } from "../web-locale.js";
 import { assertInstalledCredentialVault, OAUTH_CALLBACK } from "./install-auth.js";
 import type { LocalMcpLaunch, LocalMcpSetup, McpSourceCheck } from "./mcp-transport.js";
-import { type ConnectorAuthorizationSession, type ConnectorProtocolConfiguration, type ConnectorWordReader, connectorProtocolSecrets, hasConnectorsStore, inConnectorTransaction, invalidateConnectorRequests, literalConnectorWord, normalizeConnectorTokenInput, readConnectorsStore, rememberVerifiedAccount, tokenEndpointRefused, withConnectorConnections, withConnectorProtocols, withConnectorsStore } from "./store.js";
+import { type ConnectorAuthorizationSession, type ConnectorProtocolConfiguration, type ConnectorWordReader, connectorProtocolSecrets, hasConnectorsStore, inConnectorTransaction, invalidateConnectorRequests, literalConnectorWord, normalizeConnectorTokenInput, readConnectorsStore, rememberVerifiedAccount, tokenEndpointRefused, withConnectorConnections, withConnectorProtocols, withConnectorRequest, withConnectorsStore } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // connector-authorization-presentation.ts
@@ -100,23 +100,29 @@ const hash = (state: string) => createHash("sha256").update(state).digest("hex")
  */
 const told = (home: string, changed: number | bigint) => { if (Number(changed) > 0) platformChanged(home, "connections"); };
 /** Public status and cancellation authority, separate from the one-use OAuth state and credentials. */
-export function beginConnectorAuthorization(home: string, state: string, connectionId: string, serviceId: string, now = Date.now(), preparedId?: string) {
+export function beginConnectorAuthorization(home: string, state: string, connectionId: string, serviceId: string, now = Date.now(), preparedId?: string, supersedePending = false) {
   expireConnectorAuthorizations(home, now);
-  const id = withConnectorsStore(home, db => {
-    const expired = db.prepare("DELETE FROM connector_authorization_results WHERE setup_json IS NULL AND expires_at < ? RETURNING id").all(now - TTL) as Array<{ id: string }>;
-    for (const row of expired) clearConnectorAuthorizationPresentation(home, row.id);
+  const id = preparedId ?? randomUUID();
+  const { expired, superseded } = withConnectorsStore(home, db => inConnectorTransaction(db, () => {
+    const expired = db.prepare("DELETE FROM connector_authorization_results WHERE setup_json IS NULL AND expires_at < ? RETURNING id").all(now - TTL);
     if (preparedId) {
-      // A CLI check runs on the person's machine and keeps the request's original lifetime, so a failed check can be retried within it
-      // and no attempt ever extends it; other methods wait for a one-use callback and get the protocol window.
+      // A CLI retry keeps its original lifetime. Claiming a prepared request must succeed before it can supersede another one.
       const updated = db.prepare("UPDATE connector_authorization_results SET state_hash=?, connection_id=?, status='pending', expires_at=CASE WHEN json_extract(setup_json,'$.method')='cli' THEN expires_at ELSE ? END WHERE id=? AND service_id=? AND status='prepared' AND expires_at>=?")
-        .run(hash(state), connectionId, now + TTL, preparedId, serviceId, now);
+        .run(hash(state), connectionId, now + TTL, id, serviceId, now);
       if (!updated.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已开始、取消或过期，请查看当前状态");
-      return preparedId;
+    } else {
+      db.prepare("INSERT INTO connector_authorization_results (id,state_hash,connection_id,service_id,status,expires_at) VALUES (?, ?, ?, ?, 'pending', ?)").run(id, hash(state), connectionId, serviceId, now + TTL);
     }
-    const id = randomUUID();
-    db.prepare("INSERT INTO connector_authorization_results (id,state_hash,connection_id,service_id,status,expires_at) VALUES (?, ?, ?, ?, 'pending', ?)").run(id, hash(state), connectionId, serviceId, now + TTL);
-    return id;
-  });
+    const superseded = supersedePending ? db.prepare("UPDATE connector_authorization_results SET status='failed' WHERE connection_id=? AND service_id=? AND id<>? AND status='pending' RETURNING id")
+      .all(connectionId, serviceId, id) : [];
+    return { expired: expired as Array<{ id: string }>, superseded: superseded as Array<{ id: string }> };
+  }));
+  for (const row of expired) clearConnectorAuthorizationPresentation(home, row.id);
+  for (const row of superseded) {
+    invalidateConnectorRequests(home, row.id);
+    clearConnectorAuthorizationPresentation(home, row.id);
+  }
+  told(home, superseded.length);
   bindConnectorAuthorizationProtocol(home, id, state, serviceId);
   return id;
 }
@@ -148,12 +154,18 @@ export function finishConnectorAuthorization(home: string, state: string, status
   }
   told(home, rows.length);
 }
-/** Checked again at each staged credential write and immediately before activation. */
-export function connectorAuthorizationPending(home: string, state: string, now = Date.now()): boolean {
-  return readConnectorsStore(home, false, db => Boolean(db.prepare("SELECT 1 FROM connector_authorization_results WHERE state_hash=? AND status='pending' AND expires_at>=?").get(hash(state), now)));
+function pendingAuthorizationId(home: string, state: string, now: number): string | undefined {
+  return readConnectorsStore(home, undefined, db => (db.prepare("SELECT id FROM connector_authorization_results WHERE state_hash=? AND status='pending' AND expires_at>=?")
+    .get(hash(state), now) as { id: string } | undefined)?.id);
 }
-export function assertConnectorAuthorizationPending(home: string, state: string): void {
-  if (!connectorAuthorizationPending(home, state)) throw connectorErrors["connector.connection.invalid"]("授权已取消、过期或结束，请重新连接");
+export function connectorAuthorizationPending(home: string, state: string, now = Date.now()): boolean {
+  return pendingAuthorizationId(home, state, now) !== undefined;
+}
+/** The receipt owns in-flight requests. Check it again at every dispatch and immediately before activation. */
+export function assertConnectorAuthorizationPending(home: string, state: string): string {
+  const id = pendingAuthorizationId(home, state, Date.now());
+  if (!id) throw connectorErrors["connector.connection.invalid"]("授权已取消、过期或结束，请重新连接");
+  return id;
 }
 /** A cancellation is accepted only while the owner has not committed. Never undo an established connection. */
 export function cancelConnectorAuthorization(home: string, id: string, expectedStatus?: "prepared") {
@@ -906,7 +918,7 @@ export function publicOAuthFetch(checks: OAuthSendChecks, network: OAuthNetwork 
     const response = await sendPublicHttps({
       url, method: init.method ?? "GET", headers: Object.fromEntries(new Headers(init.headers).entries()),
       ...(typeof init.body === "string" ? { body: init.body } : {}),
-      signal: init.signal ?? AbortSignal.timeout(25_000),
+      signal: init.signal ?? AbortSignal.any([]),
       ...(checks.beforeEffect ? { beforeEffect: () => checks.beforeEffect!() } : {}),
       current: () => checks.current(),
       redirect: "manual",
@@ -1293,6 +1305,12 @@ export async function assertStillDeclared(config: OAuthSource, owners: OAuthOwne
 function assertInstalledOAuthCurrent(home: string, config: OAuthSource): void {
   if (config.declarer) assertOAuthSource(config, syncIntegrationRegistry(home)?.oauthOwner(config.serviceId, config.grant));
 }
+function pendingOAuthChecks(home: string, state: string, config: OAuthSource, owners: OAuthOwners): OAuthSendChecks {
+  return { beforeEffect: () => assertStillDeclared(config, owners), current: () => {
+    assertConnectorAuthorizationPending(home, state);
+    assertInstalledOAuthCurrent(home, config);
+  } };
+}
 export class ApiOAuthError extends Error {
   /** `refused`: the token endpoint said no (`tokenEndpointRefused`), not a network failure or a 5xx. `status`: the service's HTTP answer. */
   constructor(message: string, readonly serviceId?: string, readonly refused = false, readonly status?: number) { super(message); }
@@ -1309,7 +1327,7 @@ export function localOrigin(raw: string): string {
 }
 /** A JSON answer the service did not refuse: a 2xx whose object, if it is one, carries no `error`, `ok: false` or non-zero `code`. */
 export async function answer(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<{ body: unknown }> {
-  const response = await fetchImpl(url, { ...init, redirect: "error", signal: AbortSignal.any([AbortSignal.timeout(25_000), ...(init.signal ? [init.signal] : [])]) });
+  const response = await fetchImpl(url, { ...init, redirect: "error" });
   let body: unknown;
   try { body = await response.json(); } catch { body = undefined; }
   const json = object(body);
@@ -1328,6 +1346,17 @@ async function described(fetchImpl: typeof fetch, request: OAuthRequestDescripti
 /** The flow's own sender unless a test brings one: `sendPublicHttps` with the checks of this step. */
 export function sender(fetchImpl: typeof fetch | undefined, checks: OAuthSendChecks, network?: OAuthNetwork): typeof fetch {
   return fetchImpl ?? publicOAuthFetch(checks, network);
+}
+
+/** All requests in this step belong to the authorization receipt, including the response body and any account lookups. */
+function withAuthorizationSender<T>(home: string, id: string, fetchImpl: typeof fetch | undefined, checks: OAuthSendChecks,
+  run: (send: typeof fetch) => Promise<T>): Promise<T> {
+  const send = sender(fetchImpl, checks);
+  return withConnectorRequest(home, id, undefined, signal => run((url, init) => {
+    signal.throwIfAborted();
+    checks.current();
+    return send(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+  }));
 }
 const queues = new Map<string, Promise<unknown>>();
 export async function serialized<T>(home: string, id: string, run: () => Promise<T>): Promise<T> {
@@ -1425,15 +1454,19 @@ export async function startApiOAuth(home: string, input: {
     plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, installation_generation: owner!.installation_generation },
     fingerprint: methodFingerprint(owner!), ...(method.issuer ? { issuer: method.issuer } : {}) };
   const secrets = connectorProtocolSecrets(home, sessionId);
-  secrets.put("client", JSON.stringify({ clientSecret: input.clientSecret?.trim() ?? "" }));
   const verifier = randomBytes(32).toString("base64url");
-  secrets.put("verifier", verifier);
+  const codeChallenge = createHash("sha256").update(verifier).digest("base64url");
   const state = withConnectorProtocols(home, store => store.begin(origin, configuration));
-  const authorizationId = beginConnectorAuthorization(home, state, connectionId, input.serviceId, Date.now(), input.setupId);
-  if (brokerOrigin) {
-    try {
-      const result = await jsonRequest(sender(fetchImpl, { current: () => assertConnectorAuthorizationPending(home, state) }), `${brokerOrigin}/start`, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ service_id: input.serviceId, return_uri: redirectUri, state, code_challenge: createHash("sha256").update(verifier).digest("base64url") }) });
+  try {
+    secrets.put("client", JSON.stringify({ clientSecret: input.clientSecret?.trim() ?? "" }));
+    secrets.put("verifier", verifier);
+    const authorizationId = beginConnectorAuthorization(home, state, connectionId, input.serviceId, Date.now(), input.setupId, Boolean(input.connectionId));
+    let href: string;
+    if (brokerOrigin) {
+      const result = await withAuthorizationSender(home, authorizationId, fetchImpl, { current: () => assertConnectorAuthorizationPending(home, state) }, send =>
+        jsonRequest(send, `${brokerOrigin}/start`, { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ service_id: input.serviceId, return_uri: redirectUri, state, code_challenge: codeChallenge }) }));
+      assertConnectorAuthorizationPending(home, state);
       const authorize = new URL(text(result.authorization_url));
       if (authorize.protocol !== "https:" || authorize.username || authorize.password || !text(result.client_id)) throw new ApiOAuthError("产品授权服务返回无效配置");
       configuration.clientId = text(result.client_id);
@@ -1441,19 +1474,18 @@ export async function startApiOAuth(home: string, input: {
       configuration.settings = Object.fromEntries(Object.entries(object(result.settings)).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
       settingsOf(input.serviceId, method, configuration.settings, owner?.word);
       withConnectorProtocols(home, store => store.update(state, configuration));
-      saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: authorize.href });
-      beginOAuthReturn(home, input.returnTo, state);
-      return { authorization_id: authorizationId, connection_id: connectionId, authorization_url: authorize.href, redirect_uri: redirectUri, manual_callback: false };
-    } catch (error) { finishConnectorAuthorization(home, state, "failed"); withConnectorProtocols(home, store => store.discard(state)); secrets.clear(); throw error; }
+      href = authorize.href;
+    } else {
+      href = declared(() => oauthAuthorizationUrl(method, resolved!, { clientId: configuration.clientId, redirectUri, state, codeChallenge }), input.serviceId);
+    }
+    saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: href });
+    beginOAuthReturn(home, input.returnTo, state);
+    return { authorization_id: authorizationId, connection_id: connectionId, authorization_url: href, redirect_uri: redirectUri, manual_callback: !brokerOrigin && !local };
+  } catch (error) {
+    finishConnectorAuthorization(home, state, "failed");
+    withConnectorProtocols(home, store => store.discard(state)); secrets.clear();
+    throw error;
   }
-  let href: string;
-  try {
-    href = declared(() => oauthAuthorizationUrl(method, resolved!, { clientId: configuration.clientId, redirectUri, state,
-      codeChallenge: createHash("sha256").update(verifier).digest("base64url") }), input.serviceId);
-  } catch (error) { finishConnectorAuthorization(home, state, "failed"); withConnectorProtocols(home, store => store.discard(state)); secrets.clear(); throw error; }
-  saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: href });
-  beginOAuthReturn(home, input.returnTo, state);
-  return { authorization_id: authorizationId, connection_id: connectionId, authorization_url: href, redirect_uri: redirectUri, manual_callback: !local };
 }
 async function exchange(home: string, config: OAuthConfiguration, method: PluginOAuthMethodDeclaration, input: { code?: string; refreshToken?: string },
   fetchImpl: typeof fetch, word?: ConnectorWordReader): Promise<ApiOAuthJson> {
@@ -1542,19 +1574,18 @@ export async function completeApiOAuth(home: string, input: { origin: string; st
     await assertStillDeclared(config, owners);
     return await serialized(home, config.connectionId, async () => {
       await assertStillDeclared(config, owners);
-      assertConnectorAuthorizationPending(home, state);
       const owner = await owners(config.serviceId, config.grant), method = declaredMethod(owner, config.serviceId);
-      // Each request checks once more after its address resolves, right before it connects (S-10, S-101).
-      const send = sender(fetchImpl, { beforeEffect: () => assertStillDeclared(config, owners), current: () => {
-        assertConnectorAuthorizationPending(home, state);
-        assertInstalledOAuthCurrent(home, config);
-      } });
-      const tokens = await exchange(home, config, method, { code }, send, owner?.word);
-      return await commitApiOAuth(home, state, config, method, tokens, send, owners, staged!, owner?.word);
+      const id = assertConnectorAuthorizationPending(home, state);
+      return withAuthorizationSender(home, id, fetchImpl, pendingOAuthChecks(home, state, config, owners), async send => {
+        const tokens = await exchange(home, config, method, { code }, send, owner?.word);
+        return commitApiOAuth(home, state, config, method, tokens, send, owners, staged!, owner?.word);
+      });
     });
   } catch (refused) {
+    const message = refused instanceof ApiOAuthError ? refused.message : connectorAuthorizationPending(home, state)
+      ? "授权未完成，请检查应用配置与权限后重试" : "授权未完成，接入请求已变更、取消或过期，请重新连接";
     ended(config);
-    const failure = new ApiOAuthError(refused instanceof ApiOAuthError ? refused.message : "授权未完成，请检查应用配置与权限后重试", config.serviceId);
+    const failure = new ApiOAuthError(message, config.serviceId);
     failure.returnTo = config.returnTo;
     throw failure;
   } finally {
@@ -1706,7 +1737,12 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
       if (owner?.installation_generation !== read.owner.installation_generation) throw new ApiOAuthError("声明这个服务的插件在刷新期间已变更");
     }
   } };
-  const send: typeof fetch = fetchImpl ? async (input, init) => { await checks.beforeEffect(); checks.current(); return fetchImpl(input, init); } : sender(undefined, checks, network);
+  const transport = sender(fetchImpl, checks, network);
+  const send: typeof fetch = async (input, init) => {
+    if (fetchImpl) { await checks.beforeEffect(); checks.current(); }
+    // RAC-2538: once sent, a rotating refresh has its own transport deadline even if all its participants leave.
+    return transport(input, { ...init, signal: AbortSignal.timeout(25_000) });
+  };
   const sentRefreshToken = secrets.get("oauth")!;
   const json = await exchange(home, config, method, { refreshToken: sentRefreshToken }, send, read.owner.word);
   const next = text(json.access_token);
@@ -1809,7 +1845,7 @@ function deviceMethod(method: PluginOAuthMethodDeclaration, serviceId: string): 
 }
 
 /** Starts a device authorization: asks the service for a code, keeps the device code, hands the page what the person needs. */
-export async function startDeviceOAuth(home: string, input: { serviceId: string; displayName: string; origin: string; clientId?: string; connectionId?: string; setupId?: string },
+export async function startDeviceOAuth(home: string, input: { serviceId: string; displayName: string; origin: string; clientId?: string; connectionId?: string; setupId?: string; signal?: AbortSignal },
   fetchImpl?: typeof fetch, owners: OAuthOwners = registryOwners(home)) {
   const origin = localOrigin(input.origin);
   const setup = { service_id: input.serviceId, method: "oauth" as const, connection_id: input.connectionId };
@@ -1844,11 +1880,15 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
     checkConnectorSetupSubmission(home, input.setupId, setup);
     assertInstalledOAuthCurrent(home, source);
   } });
+  const sessionId = randomUUID();
   let started: ApiOAuthJson;
   try {
-    const response = await send(request.url, { method: request.method, headers: request.headers, body: request.body, redirect: "error", signal: AbortSignal.timeout(25_000) });
-    started = object(await response.json().catch(() => undefined));
-    if (!response.ok || started.error) throw new ApiOAuthError("授权服务拒绝了设备授权请求");
+    started = await withConnectorRequest(home, input.setupId ?? sessionId, input.signal, async signal => {
+      const response = await send(request.url, { method: request.method, headers: request.headers, body: request.body, redirect: "error", signal });
+      const result = object(await response.json().catch(() => undefined));
+      if (!response.ok || result.error) throw new ApiOAuthError("授权服务拒绝了设备授权请求");
+      return result;
+    });
   } catch { throw new ApiOAuthError("无法开始设备授权，请检查应用配置或稍后重试", input.serviceId); }
   assertInstalledOAuthCurrent(home, source);
   // A cancelled preparation cannot be claimed after the service's answer returns.
@@ -1858,7 +1898,6 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   const verification = verificationAddress(started.verification_uri, request.url);
   const complete = started.verification_uri_complete === undefined ? undefined : verificationAddress(started.verification_uri_complete, request.url);
   const interval = seconds(started.interval, MIN_INTERVAL_SECONDS, MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS);
-  const sessionId = randomUUID();
   const configuration: DeviceConfiguration = { protocol: "oauth", connectionId: input.connectionId ?? randomUUID(), sessionId,
     clientSource: input.clientId?.trim() ? "custom" : "product", displayName: input.displayName.trim(), clientId, redirectUri: "", settings: {},
     context: { auth_method: "oauth", client_id: clientId }, ...(previousRevision ? { previousRevision } : {}),
@@ -1869,7 +1908,7 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   try {
     secrets.put("client", JSON.stringify({ clientSecret: "" }));
     secrets.put("device", deviceCode);
-    const authorizationId = beginConnectorAuthorization(home, state, configuration.connectionId, input.serviceId, Date.now(), input.setupId);
+    const authorizationId = beginConnectorAuthorization(home, state, configuration.connectionId, input.serviceId, Date.now(), input.setupId, Boolean(input.connectionId));
     saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: complete ?? verification, user_code: userCode, device_state: state, origin });
     return { state, authorization_id: authorizationId, connection_id: configuration.connectionId, user_code: userCode, verification_uri: complete ?? verification,
       expires_in: seconds(started.expires_in, MAX_EXPIRES_SECONDS, 1, MAX_EXPIRES_SECONDS), interval };
@@ -1905,7 +1944,7 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
       return await serialized(home, first.connectionId, async () => {
         if (input.signal?.aborted) return { status: "pending" as const };
         const config = read();
-        assertConnectorAuthorizationPending(home, state);
+        const authorizationId = assertConnectorAuthorizationPending(home, state);
         ownsSession = true;
         if (Date.now() < config.nextPollAt) return { status: "pending" as const };
         const later = () => {
@@ -1924,15 +1963,14 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
         if (!deviceCode) throw new ApiOAuthError("设备授权已失效，请重新开始", config.serviceId);
         // A token the service hands over is claimed once: the vault that keeps it is asked before the poll goes.
         assertSecretStoreWritable(home);
-        const send = sender(fetchImpl, { beforeEffect: () => assertStillDeclared(config, owners), current: () => {
-          assertConnectorAuthorizationPending(home, state);
-          assertInstalledOAuthCurrent(home, config);
-        } });
+        const checks = pendingOAuthChecks(home, state, config, owners);
         const request = declared(() => oauthTokenRequest(method, settingsOf(config.serviceId, method, config.settings, owner?.word), { clientId: config.clientId, clientSecret: "", redirectUri: "", deviceCode }), config.serviceId);
         let tokens: ApiOAuthJson;
         try {
-          const response = await send(request.url, { method: request.method, headers: request.headers, body: request.body, redirect: "error", signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000) });
-          tokens = object(await response.json().catch(() => undefined));
+          tokens = await withAuthorizationSender(home, authorizationId, fetchImpl, checks, async send => {
+            const response = await send(request.url, { method: request.method, headers: request.headers, body: request.body, redirect: "error", signal: input.signal });
+            return object(await response.json().catch(() => undefined));
+          });
         } catch (error) {
           // The checks that run around the request refuse with the flow's own errors; anything else is the network.
           if (error instanceof ApiOAuthError || error instanceof ActionError) throw error;
@@ -1951,7 +1989,8 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
         }
         // The token is claimed once: a second poll finds the record taken.
         withConnectorProtocols(home, store => store.consume(state, origin, Date.now(), "device")); terminal = true;
-        const result = await commitApiOAuth(home, state, config, method, tokens, send, owners, secrets, owner?.word);
+        const result = await withAuthorizationSender(home, authorizationId, fetchImpl, checks, send =>
+          commitApiOAuth(home, state, config, method, tokens, send, owners, secrets, owner?.word));
         return { status: "authorized" as const, connection_id: result.connection.connection_id };
       });
     } catch (error) {
@@ -2160,7 +2199,7 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
   assertMcpActivationSource(completion, mcpCheck);
   const register = () => withConnectorConnections(home, store => {
     const saved = save(store);
-    if (tenantOrigin) store.assertTarget(saved.connection_id, saved.service_id, tenantOrigin);
+    if (completion.kind === "token" && tenantOrigin) store.assertTarget(saved.connection_id, saved.service_id, tenantOrigin);
     return saved;
   });
   const row = completion.kind === "oauth" || completion.kind === "mcp" ? saveAuthorizedConnection(completion) : register();
@@ -2176,11 +2215,8 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
       const write = ([ref, value]: readonly [string, string | null]) => value === null ? vault.delete(ref) : vault.put(ref, value);
       try {
         entries.forEach(write);
-        return withConnectorsStore(home, db => inConnectorTransaction(db, () => {
-          const saved = register();
-          if (authorized.protocol) withConnectorProtocols(home, store => store.save(authorized.protocol!));
-          return saved;
-        }));
+        // The store commits the account, pins and protocol together before notifying observers on other database connections.
+        return register();
       } catch (error) {
         rollbackPreservingError(error, () => previous.forEach(write));
         throw error;
@@ -2188,8 +2224,8 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
     });
   }
   function save(store: ConnectorConnectionStore) {
-    if (completion.kind === "oauth") return store.upsertOAuth(completion.input, completion.declarer);
-    if (completion.kind === "mcp") return store.saveProtocol(completion.input, completion.declarer);
+    if (completion.kind === "oauth") return store.upsertOAuth(completion.input, completion.declarer, completion.protocol, tenantOrigin);
+    if (completion.kind === "mcp") return store.saveProtocol(completion.input, completion.declarer, completion.protocol);
     if (completion.kind === "cli") return store.saveCli({ ...completion.input, expectedRevisions: new Map(completion.revisions) });
     // A package's service: the connection and its pin to the package that declared the service are written together (T-134). A new token for
     // a connection that is already made (`target`) never moves the pin.

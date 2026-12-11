@@ -15,6 +15,7 @@ import {
   PluginInstallService,
   PluginPackageStore,
   pluginInstallActions,
+  resolveApiOAuthToken,
   startApiOAuth,
   withConnectorConnections,
   withConnectorProtocols,
@@ -27,6 +28,7 @@ import type { PluginAuthMethodDeclaration } from "@molis-ai/molis-work-contracts
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
+import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
 import { createConnectorMcpHost } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { controlConnectorConnection } from "../apps/local-host/dist/connectors/actions.js";
 import { pinnedToAnother } from "../apps/local-host/dist/connectors/access.js";
@@ -208,31 +210,32 @@ test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, r
   } finally { h.close(); }
 });
 
-test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the connection's queue: one queued behind another sends nothing once its plugin changed", async () => {
+test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the connection's queue: one queued behind a refresh sends nothing once its plugin changed", async () => {
   const h = harness();
   try {
     const owner = h.declared.owner!;
     const tokens = () => h.sent.filter(entry => entry.url.includes("oauth_token")).length;
-    for (const [why, changed] of [["disabled", undefined], ["another install", { ...owner, install_id: "install-2" }], ["method changed", { ...owner, method: flow({ scopes: ["default"] }) }]] as const) {
+    for (const [why, changed] of [["disabled", undefined], ["another install", { ...owner, install_id: "install-2" }], ["method changed", { ...owner, method: flow({ token_url: "https://app.asana.com/-/changed" }) }]] as const) {
       h.declared.owner = owner;
       const seed = await h.start();
       await h.complete({ origin, state: h.stateOf(seed), code: "code" });
       const revision = withConnectorConnections(h.directory, store => store.require(seed.connection_id)).updated_at;
       const protocol = JSON.stringify(withConnectorProtocols(h.directory, store => store.get(seed.connection_id)));
-      const ahead = await h.start({ connectionId: seed.connection_id, clientId: "" }), queued = await h.start({ connectionId: seed.connection_id, clientId: "" });
+      const queued = await h.start({ connectionId: seed.connection_id, clientId: "" });
       const queuedStage = h.stageOf(h.stateOf(queued));
       let release!: () => void;
       let entered!: () => void;
       const out = new Promise<void>(resolve => { entered = resolve; });
-      const first = h.complete({ origin, state: h.stateOf(ahead), code: "code" }, h.transport("work", async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); }));
+      const first = resolveApiOAuthToken(h.directory, seed.connection_id, connectorControl(), true,
+        h.transport("work", async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); }), async () => h.declared.owner);
       await out;
       const second = h.complete({ origin, state: h.stateOf(queued), code: "code" }, h.transport("work"));
-      // The queued callback has passed its first check and waits behind the one whose token request is out.
+      // The queued callback has passed its first check and waits behind the refresh that already sent its token request.
       await nextTurn();
       const sent = tokens();
       h.declared.owner = changed;
       release();
-      await assert.rejects(first, /停用或变更|授权方式/u, why);
+      await assert.rejects(first, /停用|重装|变更/u, why);
       await assert.rejects(second, /停用或变更|授权方式/u, why);
       assert.equal(tokens(), sent, `${why}: the queued callback sends no token request`);
       assert.equal(connectorAuthorizationStatus(h.directory, queued.authorization_id)?.status, "failed", why);
@@ -241,6 +244,57 @@ test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the c
       assert.equal(JSON.stringify(withConnectorProtocols(h.directory, store => store.get(seed.connection_id))), protocol, why);
       assert.equal(connectorProtocolSecrets(h.directory, seed.connection_id).get("access"), "access-work", `${why}: the committed access token stays`);
     }
+  } finally { h.close(); }
+});
+
+test("S-101 a new reauthorization fails only the previous attempt for that connection and clears its staged credentials", async () => {
+  const h = harness();
+  try {
+    const first = await h.start(), other = await h.start();
+    await h.complete({ origin, state: h.stateOf(first), code: "code" });
+    await h.complete({ origin, state: h.stateOf(other), code: "code" });
+    const stale = await h.start({ connectionId: first.connection_id });
+    const stage = h.stageOf(h.stateOf(stale));
+    const independent = await h.start({ connectionId: other.connection_id });
+    const newer = await h.start({ connectionId: first.connection_id });
+    assert.equal(connectorAuthorizationStatus(h.directory, stale.authorization_id)?.status, "failed");
+    assert.equal(connectorProtocolSecrets(h.directory, stage).get("client"), null);
+    assert.equal(connectorProtocolSecrets(h.directory, stage).get("verifier"), null);
+    await h.ended(h.stateOf(stale));
+    for (const live of [independent, newer]) {
+      assert.equal(connectorAuthorizationStatus(h.directory, live.authorization_id)?.status, "pending");
+      await h.complete({ origin, state: h.stateOf(live), code: "code" });
+      assert.equal(connectorAuthorizationStatus(h.directory, live.authorization_id)?.status, "connected");
+    }
+  } finally { h.close(); }
+});
+
+test("S-101 a refused protocol write rolls back the reauthorization and preserves the current credentials", async () => {
+  const h = harness();
+  try {
+    const first = await h.start();
+    const complete = (state: string) => h.complete({ origin, state, code: "code" });
+    await complete(h.stateOf(first));
+    const id = first.connection_id;
+    const read = () => ({
+      connection: withConnectorConnections(h.directory, store => store.require(id)),
+      protocol: withConnectorProtocols(h.directory, store => store.get(id)),
+      client: connectorProtocolSecrets(h.directory, id).get("client"),
+    });
+    const before = read();
+    const replace = () => h.start({ connectionId: id, displayName: "Renamed", clientSecret: "replacement-app-secret" });
+    const attempt = await replace();
+    withConnectorsStore(h.directory, db => db.exec("CREATE TRIGGER refuse_protocol BEFORE UPDATE ON connector_protocols BEGIN SELECT RAISE(ABORT, 'protocol write refused'); END"));
+    await assert.rejects(complete(h.stateOf(attempt)), /授权未完成/u);
+    assert.equal(connectorAuthorizationStatus(h.directory, attempt.authorization_id)?.status, "failed");
+    assert.deepEqual(read(), before);
+    withConnectorsStore(h.directory, db => db.exec("DROP TRIGGER refuse_protocol"));
+    const retry = await replace();
+    await complete(h.stateOf(retry));
+    assert.equal(connectorAuthorizationStatus(h.directory, retry.authorization_id)?.status, "connected");
+    const after = read();
+    assert.equal(after.connection.display_name, "Renamed");
+    assert.equal(JSON.parse(after.client!).clientSecret, "replacement-app-secret");
   } finally { h.close(); }
 });
 
@@ -269,9 +323,7 @@ test("S-101 RAC-1084 rule 8: a reauthorization whose connection changed meanwhil
     const access = () => connectorProtocolSecrets(h.directory, first.connection_id).get("access");
     const protocol = () => JSON.stringify(withConnectorProtocols(h.directory, store => store.get(first.connection_id)));
     const stale = await h.start({ connectionId: first.connection_id, clientId: "" });
-    const fresh = await h.start({ connectionId: first.connection_id, clientId: "" });
-    await new Promise(resolve => setTimeout(resolve, 5));
-    await h.complete({ origin, state: h.stateOf(fresh), code: "code" }, h.transport("work"));
+    withConnectorConnections(h.directory, store => store.rename(first.connection_id, "Renamed during consent"));
     const [revision, kept, config] = [withConnectorConnections(h.directory, store => store.require(first.connection_id)).updated_at, access(), protocol()];
     const before = h.sent.length;
     await assert.rejects(h.complete({ origin, state: h.stateOf(stale), code: "code" }, h.transport("work")), /已变更/u);

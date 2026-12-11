@@ -21,8 +21,8 @@ export const unconstrainedTextQuestions: HookHandler = context => {
 
 /** Historical questions remain readable, but only their live owner can accept answers. */
 export function questionUnavailable(pending: { state: string }, live: boolean) {
-  return pending.state !== "open" ? "这条问题已经结束，不能再次回答"
-    : !live ? "原执行者已经停止或离线，不能通过回答重新启动" : undefined;
+  return pending.state !== "open" ? "closed"
+    : !live ? "offline" : undefined;
 }
 
 /** A malformed question or confirmation may be corrected once. Stop at the second failed receipt,

@@ -1482,7 +1482,6 @@
     "coding.server.coop-action": "この連携操作には対応していません。",
     "coding.server.delegation-changed": "連携の状態が直前に変更されました。更新してからもう一度お試しください。",
     "coding.server.delegation-ended": "この委任はすでに終了しています（{state}）。今回の操作は記録のみ行われ、結果は変更されません。",
-    "coding.server.delegation-hops": "委任の引き継ぎは最大 {max} 階層までです。このセッションはすでに {hops} 階層目の委任です。",
     "coding.server.delegation-missing": "この委任が見つかりません。",
     "coding.server.delegation-not-waiting": "この委任は現在「{state}」のため、あらためて受諾する必要はありません。",
     "coding.server.deliver-kind": "納品するレポートまたは固定変更を選択してください。",

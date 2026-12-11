@@ -1,3 +1,4 @@
+import { CONTEXT_ONBOARDING_SESSIONS_PART } from "../apps/workbench/dist/scripts/context-onboarding-sessions.js";
 import { onboardingProposal } from "./fixtures/onboarding-model.js";
 // Batch 35 item 1 (SRB-09, specs/sessions-rebuild/spec.md; contract design §7.4 and §12 row 16): onboarding brings existing work in AI
 // tools into a project. The round reads the sessions filed to an existing project as that project's AI, so the project's AI read permit
@@ -234,18 +235,18 @@ test("SRB-09 the reader is the project's AI: refused on a real Host while the pe
   const { reference } = await project("外部会话的项目");
   const ai = () => bindLocalWebProjectAiActions(host, reference, [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION]);
   await assert.rejects(ai().invoke(sessionsActions.list, { view: "project" }), (error: unknown) => error instanceof ActionError && error.code === "sessions.project_ai_read_off");
-  await assert.rejects(ai().invoke(sessionsActions.projectAiReadSet, { allowed: true, expected_revision: 0 }), (error: unknown) => error instanceof ActionError);
+  await assert.rejects(ai().invoke(sessionsActions.projectAiReadSet, { allowed: true }), (error: unknown) => error instanceof ActionError);
   await assert.rejects(ai().invoke(sessionsActions.list, { view: "all" }), (error: unknown) => error instanceof ActionError, "never the person's wider view");
   const person = bindLocalWebActions(host, reference, [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION, "sessions:manage"]);
-  const allowed = await person.invoke(sessionsActions.projectAiReadSet, { allowed: true, expected_revision: 0 });
+  const allowed = await person.invoke(sessionsActions.projectAiReadSet, { allowed: true });
   assert.equal(allowed.allowed, true);
   const listed = await ai().invoke(sessionsActions.list, { view: "project" });
   assert.deepEqual(listed.sessions, [], "with the permit on, the AI reads the project's (here none)");
   assert.equal(listed.unfiled_count, null, "and is told nothing that is the person's alone");
   const authorized = await ai().invoke(sessionsActions.historyAuthorize, { session_keys: [] });
-  const revoked = await person.invoke(sessionsActions.projectAiReadSet, { allowed: false, expected_revision: allowed.revision });
+  const revoked = await person.invoke(sessionsActions.projectAiReadSet, { allowed: false });
   await assert.rejects(ai().invoke(sessionsActions.historyAuthorize, { session_keys: [] }), { code: "sessions.project_ai_read_off" });
-  await person.invoke(sessionsActions.projectAiReadSet, { allowed: true, expected_revision: revoked.revision });
+  await person.invoke(sessionsActions.projectAiReadSet, { allowed: true });
   assert.notEqual((await ai().invoke(sessionsActions.historyAuthorize, { session_keys: [] })).revision, authorized.revision);
 });
 
@@ -302,7 +303,7 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
     enabled: true, api_key: "fixture-key", models: [{ model_id: "fixture", enabled: true }] });
 
   const permit = `/projects/${alpha.project_id}/api/sessions/project-ai-read`;
-  const allowed = await api(permit, { allowed: true, expected_revision: 0 });
+  await api(permit, { allowed: true });
   const prefix = "/api/onboarding/context", id = randomUUID(), betaId = randomUUID();
   await api(prefix, { id, project_id: alpha.project_id });
   await api(prefix, { id: betaId, project_id: beta.project_id });
@@ -312,8 +313,8 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   await entered.promise;
   clearTimeout(timeout);
   assert.ok(model.bodies.some(body => body.includes(marker)), "the permitted round actually dispatched the material through Prologue");
-  const off = await api(permit, { allowed: false, expected_revision: allowed.revision });
-  const on = await api(permit, { allowed: true, expected_revision: off.revision });
+  await api(permit, { allowed: false });
+  await api(permit, { allowed: true });
   release.resolve();
   const refused = await waitContextJourney(env.home, id);
   assert.equal(refused.phase, "failed");
@@ -324,8 +325,24 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   assert.match(original.text, /B35 real fixture conversation/);
   assert.equal((await api(`${prefix}/${betaId}`)).phase, "selecting");
   const calls = model.requests.length;
-  await api(permit, { allowed: false, expected_revision: on.revision });
+  await api(permit, { allowed: false });
   await api(`${prefix}/${id}/start`, {});
   assert.equal((await waitContextJourney(env.home, id)).phase, "failed");
   assert.equal(model.requests.length, calls, "the retry cannot send cached raw history while permission is off");
+});
+
+test("the onboarding permit button sends only the person's choice and rereads the project scope", async () => {
+  const requests: Array<{ path: string; body?: unknown }> = [];
+  const api = async (path: string, body?: unknown) => {
+    requests.push({ path, body });
+    return { project_ai_reads: [{ current: true, revision: 9, allowed: false }] };
+  };
+  const act = new Function("api", "location", "journey", "render", "source", "keepFailure",
+    "let busy, error;" + CONTEXT_ONBOARDING_SESSIONS_PART + "return async () => { await refreshSessions(); return sessionsAct({ dataset: { action: 'sessions-permit' } }); };"
+  )(api, { search: "" }, { project_id: "here", existing: true }, () => {}, () => null, String);
+  assert.equal(await act(), true);
+  const scope = "/projects/here/api/sessions/scope?counts=1";
+  assert.deepEqual(requests, [
+    { path: scope, body: undefined }, { path: "/projects/here/api/sessions/project-ai-read", body: { allowed: true } }, { path: scope, body: undefined },
+  ]);
 });

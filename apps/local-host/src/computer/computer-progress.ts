@@ -52,6 +52,8 @@ export class StepProgress {
   /** What the last step left, until the next look tells the model. */
   private untold: StepOutcome | null = null;
 
+  get unchangedRepeats(): number { return this.unchangedAttempts; }
+
   reset(): void {
     this.lastTreeHash = null;
     this.lastAction = null;

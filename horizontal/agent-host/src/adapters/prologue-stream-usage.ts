@@ -47,8 +47,8 @@ export function updateUsage(state: PrologueStreamState): void {
     },
     ...(cost.value === undefined ? {} : { cost_usd: cost.value }),
     coverage: { input: input.coverage, output: output.coverage, cached_input: read.coverage, cache_creation: write.coverage, cost_usd: cost.coverage },
-    ...(unknown ? { unavailable_reason: "部分调用用量未知，已知小计不代表完整用量" }
-      : estimated ? { unavailable_reason: "用量含保守估算，不全是服务方报的数" } : {}),
+    ...(unknown ? { unavailable_reason: "partial" }
+      : estimated ? { unavailable_reason: "estimated" } : {}),
   };
 }
 

@@ -206,7 +206,7 @@ export class ModelProviderStore {
       throw modelProviderErrors.invalid("Base URL 必须使用 HTTPS 或本机 HTTP，不能包含密码、查询参数或片段");
     }
     if (input.models !== undefined && (input.models.length > 200 || input.models.some((model) =>
-      typeof model.model_id !== "string" || !model.model_id.trim() || model.model_id.length > 200
+      typeof model.model_id !== "string" || !model.model_id.trim()
       || typeof model.enabled !== "boolean"
       || (model.context_tokens !== undefined && (!Number.isSafeInteger(model.context_tokens) || model.context_tokens <= 0)))
       || new Set(input.models.map((model) => model.model_id)).size !== input.models.length)) {

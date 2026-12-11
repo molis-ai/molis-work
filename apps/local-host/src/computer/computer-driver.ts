@@ -100,6 +100,7 @@ export interface DeskContext {
   readiness(context: HostSurfaceContext): Promise<{ refusal: HostSurfaceRefusal; detail: string } | null>;
   mark(summary: string, point: { x: number; y: number } | null): void;
   activity(): ComputerActivity | null;
+  noteRepeats?(count: number): void;
   recordStep(step: Parameters<ComputerRecords["step"]>[1], png?: Uint8Array): void;
   emitFrame(png: Buffer): void;
   rememberProduced(png: Buffer): void;
@@ -341,6 +342,7 @@ export class ComputerDriver {
     this.observedAt = this.now();
     // A step's receipt reaches the model only as a picture, so what the last step left is said on this look.
     const lastStep = this.progress.seen(base);
+    this.ctx.noteRepeats?.(this.progress.unchangedRepeats);
     this.ctx.recordStep({ kind: "look", app: this.appRef(), summary: `查看「${target.name}」的窗口（${state.window.title || "无标题"}）` }, png);
     return new TextEncoder().encode(text + lastStep);
   }
@@ -426,6 +428,7 @@ export class ComputerDriver {
     let note = "";
     if (step) note = this.progress.after({ action, signature: step.signature, beforeHash: step.beforeHash, afterHash: treeHash(rendered.text) });
     else this.progress.seen(rendered.text);
+    this.ctx.noteRepeats?.(this.progress.unchangedRepeats);
     const reason = modelImageReason(tree.nodes, rendered.cut);
     const modelImage = step ? await modelPicture(this.ctx, state, action, png, reason !== null) : png;
     return { tree: rendered.text + note, ...(reason && modelImage ? { model_image: modelImage, image_reason: reason } : {}) };

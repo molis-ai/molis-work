@@ -48,7 +48,12 @@ for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"]
       const job = (await store.snapshot()).running_jobs[0]!; assert.ok(job);
       const fast = await service.invoke(caller, a.admit, { text: "Another material while parsing", title: "fast" });
       assert.equal(fast.item.kind, "markdown");
-      if (stop === "cancel") controller.abort();
+      if (stop === "cancel") {
+        await store.hide(item.item_id);
+        assert.equal(store.readFile(item.item_id).item.hidden, true);
+        await assert.rejects(store.deleteCopy(item.item_id), { code: "shelf.busy" });
+        controller.abort();
+      }
       if (stop === "revoke") allowed = false;
       if (stop === "withdraw") dispose();
       if (stop === "copy-change") await writeFile(copy, createExtractablePdf("Edited while reading"));

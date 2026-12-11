@@ -143,7 +143,7 @@ test("发给页面的轮次：工具输出只带时间线会显示的行，并�
 test("会话用量合计：已知部分相加，用量不完整的轮次单独计数；费用未知时不写 0", () => {
   const total = codingSessionUsage([
     { tokens: { input: 1000, output: 10, cached_input: 200 } },
-    { tokens: { input: 500, output: 5 }, unavailable_reason: "部分调用用量未知" },
+    { tokens: { input: 500, output: 5 }, unavailable_reason: "partial" },
   ] as never);
   assert.deepEqual(total, { rounds: 2, tokens: { input: 1500, output: 15, cached_input: 200 }, uncertain_rounds: 1 });
   assert.equal("cost_usd" in total, false);

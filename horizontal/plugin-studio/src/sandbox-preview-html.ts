@@ -17,7 +17,7 @@ export interface SandboxPreviewSrcdocOptions {
   readonly buildUuid: string;
   readonly pluginUuid: string;
   readonly nonce: string;
-  readonly lang?: string;
+  readonly lang: string;
 }
 
 
@@ -43,7 +43,7 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
     "form-action 'none'",
     "base-uri 'none'",
   ].join("; ");
-  const lang = escapeHtml(options.lang || "zh-CN");
+  const lang = escapeHtml(options.lang);
   const boot = {
     challenge: options.challenge,
     clientUrl: fullClient.href,

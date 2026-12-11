@@ -203,6 +203,16 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   assert.match(material, /未完成计划步骤：「补齐回归用例」/);
 });
 
+test("Coding explains a runtime permission denial from its code across languages", () => {
+  const packs = chinesePagePacks("coding");
+  withPagePacks("zh", packs, () => {
+    const text = pageTextForPacks("zh", packs);
+    const timeline = createCodingTimeline(codingTimelineWords(text));
+    assert.equal(timeline.explainFailure("許可されていません", "EFFECT_NOT_AUTHORIZED")?.title, text("coding.failure.not-authorized"));
+    assert.equal(timeline.explainFailure("The document mentions EFFECT_NOT_AUTHORIZED"), null);
+  });
+});
+
 test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unknown command ends, and pre-existing failures", () => {
   const packs = chinesePagePacks("coding");
   withPagePacks("zh", packs, () => {
@@ -326,14 +336,14 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     assert.match(beforeHtml, /前 12,000 字/);
     const afterHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ name: "knowledge.read@1", target: "art-pdf", state: "completed" }],
+      activity: [{ name: "knowledge.read@1", read_material_id: "mat-pdf", state: "completed" }],
     });
     assert.match(afterHtml, /已接着读/);
-    const productionToolHtml = buildRoundMaterialsHtml({
+    const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
       activity: [{ name: "molis-action-gateway-0123456789ab", target: "art-pdf", state: "completed" }],
     });
-    assert.match(productionToolHtml, /已接着读/, "the real molis-action-* tool name is recognized, not only the synthetic test name");
+    assert.equal(unrelatedToolHtml, beforeHtml, "mentioning an artifact without a completed material read leaves it unread");
   });
 });
 
@@ -408,7 +418,7 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     assert.match(missingEnvHtml, /DATABASE_URL/);
     assert.match(missingEnvHtml, /STRIPE_SECRET_KEY/);
 
-    // wasMaterialContinuedRead must NOT match workspace `read` tool or 2-char short titles, only knowledge/materials actions.
+    // Receipt text can mention the exact material without the tool having read it.
     const frozenShort = {
       model_id: "m",
       role_id: "reader",
@@ -423,13 +433,13 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     };
     const workspaceReadHtml = buildRoundMaterialsHtml({
       frozen: frozenShort,
-      activity: [{ name: "read", target: "src/go.ts", output: "package go", state: "completed" }],
+      activity: [{ name: "read-capability", target: "knowledge.read", output: "page:p-short@rev1: go", state: "completed" }],
     });
     assert.doesNotMatch(workspaceReadHtml, /已接着读/, "workspace read tool and 2-char title must not false-positive continued read");
 
     const gatewayReadHtml = buildRoundMaterialsHtml({
       frozen: frozenShort,
-      activity: [{ name: "read-capability", target: "knowledge.read", output: "{\"subject\":{\"kind\":\"page\",\"id\":\"p-short\"}}", state: "completed" }],
+      activity: [{ name: "read-capability", read_material_id: frozenShort.text_materials[0]!.material_id, state: "completed" }],
     });
     assert.match(gatewayReadHtml, /已接着读/, "gateway read-capability matching subject id marks continued read");
   });

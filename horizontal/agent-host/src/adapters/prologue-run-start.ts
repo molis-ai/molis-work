@@ -179,7 +179,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
 
   if (started.instructions) frozen.instructions = structuredClone(started.instructions);
   if (started.code_intelligence) frozen.code_intelligence = structuredClone(started.code_intelligence);
-  const state = runStreamState(promptIncludesCache(model.protocol), started);
+  const state = runStreamState(promptIncludesCache(model.protocol), started, frozen);
   const ref: AgentRunRef = {
     run_id: started.run.ref.id,
     session_id: request.session.session_id,

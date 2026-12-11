@@ -33,6 +33,15 @@ export function pageNotices(errorBox: HTMLElement) {
 
 /** Today's allowance; the confirm button shows only once organizing stopped at it. */
 export function drawQuota(root: HTMLElement, quota: KnowledgeQuota, waiting: boolean): void {
+  const bar = root.querySelector<HTMLElement>(".knowledge-quota-bar")!;
+  bar.hidden = quota.limit_pieces === null || quota.limit_chars === null;
+  if (quota.limit_pieces === null || quota.limit_chars === null) {
+    root.querySelector("[data-knowledge-quota-text]")!.textContent = uiText.text("workbench.knowledge.organized-usage", {
+      pieces: quota.used_pieces, chars: count(quota.used_chars) });
+    root.querySelector<HTMLElement>("[data-knowledge-quota-note]")!.hidden = true;
+    root.querySelector<HTMLElement>("[data-knowledge-confirm]")!.hidden = true;
+    return;
+  }
   const share = Math.min(100, Math.round(100 * Math.max(quota.used_pieces / Math.max(1, quota.limit_pieces), quota.used_chars / Math.max(1, quota.limit_chars))));
   root.querySelector("[data-knowledge-quota-text]")!.textContent = uiText.text("workbench.settings-parts.pieces-piece-limit-pieces-organized-chars-char-limit", {
     pieces: quota.used_pieces, pieceLimit: quota.limit_pieces, chars: count(quota.used_chars), charLimit: count(quota.limit_chars) });

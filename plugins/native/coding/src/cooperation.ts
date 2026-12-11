@@ -7,13 +7,11 @@
  * - A delivery hands a finished, fixed output back; the session that asked decides whether to take it.
  *
  * Received is not delivered, delivered is not accepted, accepted is not done: each step has its own receipt and none
- * is skipped. A reply that arrives after the delegation has ended is recorded and changes nothing. Hops are capped so
- * two sessions cannot hand the same work back and forth. The model is given none of this; it is the people's.
+ * is skipped. A reply that arrives after the delegation has ended is recorded and changes nothing. Each delegation creates a new session and records its hop count. The model is given none of this; it is the people's.
  */
 
 export type DelegationState = "received" | "delivered" | "accepted" | "committing" | "completed" | "rejected" | "cancelled" | "failed";
 export const DELEGATION_ENDED: readonly DelegationState[] = ["completed", "rejected", "cancelled", "failed"];
-export const MAX_DELEGATION_HOPS = 3;
 /** Each state's stable key; the words are in Coding's dictionary, in the language of the page that asked. */
 export const DELEGATION_STATE_KEY: Record<DelegationState, string> = {
   received: "coding.delegation-state.received", delivered: "coding.delegation-state.delivered", accepted: "coding.delegation-state.accepted",

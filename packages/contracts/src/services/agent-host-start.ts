@@ -137,11 +137,13 @@ export interface AgentImageMaterial {
 
 /** Default SDK inline budget including the source header (R8, §9 Q1). Long originals can travel by reference. */
 export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChars;
+/** R8 protocol catalog: maximum size of the round text reader's material identifier. */
+export const AGENT_TEXT_MATERIAL_ID_CHARS = 240;
 
 /** Metadata and verbatim body share one data resource, never a role/system prompt. */
 export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
-  if (!material || typeof material.title !== "string" || (!material.read_by_range && material.title.length > 2000) || !okStr(material.material_id, 240) || typeof material.text !== "string") {
+  if (!material || typeof material.title !== "string" || (!material.read_by_range && material.title.length > 2000) || !okStr(material.material_id, AGENT_TEXT_MATERIAL_ID_CHARS) || typeof material.text !== "string") {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
   const sourced = "source_artifact_id" in material || "source_version" in material;

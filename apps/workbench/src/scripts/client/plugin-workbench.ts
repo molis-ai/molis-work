@@ -21,7 +21,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   // The market entry is the button at the head of the switcher, in the bar's Dock menu; its count lights the switcher's dot too.
   const marketLink = document.querySelector('[data-global-menu] [data-plugin-id="market"]');
   const updateCount = marketLink?.querySelector("[data-market-update-count]");
-  let projects = null, updates = [], marketRequest = null, updatesRequest = null, pending = false, marketDirty = true, marketRevision = 0;
+  let projects = null, updates = null, marketRequest = null, updatesRequest = null, pending = false, marketDirty = true, marketRevision = 0;
   let conflictIntent = "";
   // What a market card brings or takes, from the Host's own marks on the cards (W5-02 B1): the same data the Projects service applies.
   const listOf = (value) => (value || "").split(" ").filter(Boolean);
@@ -33,13 +33,14 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   // One sentence with the names filled in; no sentence when the list is empty (so a button has no empty title).
   const relation = (ids, template) => ids.length ? globalThis.t.text(template, { list: ids.map(marketName).join(globalThis.t.text("common.list.separator")) }) : "";
   const paintUpdateCount = () => {
+    const count = updates?.length ?? 0;
     if (updateCount) {
-      updateCount.hidden = updates.length === 0;
-      updateCount.textContent = updates.length ? String(updates.length) : "";
-      updateCount.closest(".plugin-picker")?.toggleAttribute("data-market-updates", updates.length > 0);
+      updateCount.hidden = count === 0;
+      updateCount.textContent = count ? String(count) : "";
+      updateCount.closest(".plugin-picker")?.toggleAttribute("data-market-updates", count > 0);
     }
-    if (marketLink) marketLink.setAttribute("aria-label", updates.length
-      ? globalThis.t.text("workbench.plugin-workbench.plugin-market-updates", { n: updates.length })
+    if (marketLink) marketLink.setAttribute("aria-label", count
+      ? globalThis.t.text("workbench.plugin-workbench.plugin-market-updates", { n: count })
       : globalThis.t.text("workbench.plugin-workbench.plugin-market"));
   };
   const refreshUpdates = () => {
@@ -47,8 +48,11 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     updatesRequest = (async () => {
       try {
         if (!projectId) { updates = []; return; }
-        updates=(await molisWorkRequest(route("/api/plugins/runtime/updates"),{fallback:globalThis.t.text("workbench.plugin-workbench.could-not-check-plugin-updates")})).updates||[];
-      } catch { updates = []; }
+        const response = await molisWorkRequest(route("/api/plugins/runtime/updates"),{fallback:globalThis.t.text("workbench.plugin-workbench.could-not-check-plugin-updates")});
+        if (!Array.isArray(response.updates)) throw new Error(globalThis.t.text("workbench.plugin-workbench.could-not-check-plugin-updates"));
+        updates = response.updates;
+      }
+      catch (error) { updates = null; throw error; }
       finally { paintUpdateCount(); }
     })().finally(() => { updatesRequest = null; });
     return updatesRequest;
@@ -142,7 +146,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
         : [relation(needs.filter(id => !addedIds.includes(id)), "workbench.plugin-workbench.also-adds-list"),
           relation(neededBy.filter(id => !addedIds.includes(id)), "workbench.plugin-workbench.plugins-that-depend-not-added-list")].filter(Boolean).join(" · ");
       if (title) button.title = title; else button.removeAttribute("title");
-      const update = added && currentProject ? updates.find(item => item.project_plugin_id === card.dataset.marketPlugin && item.plugin_id === card.dataset.marketRuntimeId) : null;
+      const update = added && currentProject ? updates?.find(item => item.project_plugin_id === card.dataset.marketPlugin && item.plugin_id === card.dataset.marketRuntimeId) : null;
       const upgradeButton = card.querySelector("[data-market-upgrade]");
       upgradeButton.dataset.marketUpgrade = update?.plugin_id || "";
       upgradeButton.hidden = !update;
@@ -170,7 +174,8 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     marketRequest = (async () => {
       try {
         const latest=(await molisWorkRequest("/api/settings/project-plugins",{fallback:globalThis.t.text("workbench.plugin-workbench.could-not-load-project-plugins")})).projects;
-        await refreshUpdates();
+        let updateError;
+        try { await refreshUpdates(); } catch (error) { updateError = error; }
         if (revision !== marketRevision) return;
         projects = latest; marketDirty = false;
         selector.replaceChildren(...projects.map(project => new Option(project.display_name, project.project_id)));
@@ -179,6 +184,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
         selector.disabled = !projects.length;
         status.textContent = conflictIntent ? readText("workbench.plugin-workbench.review-the-current-plugins-before-trying-again-intent", { intent: conflictIntent })
           : projects.length ? "" : readText("workbench.plugin-workbench.create-project-before-adding-plugins");
+        if (updateError) { molisWorkRequest.show(status, updateError); retry.hidden = false; }
         filter();
       } catch (error) { if (revision === marketRevision) { molisWorkRequest.show(status,error); retry.hidden = false; } }
     })().finally(() => {
@@ -249,7 +255,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
       status.textContent = globalThis.t.text("workbench.plugin-workbench.upgrading-plugin");
       try {
         await molisWorkRequest(route("/api/plugins/"+encodeURIComponent(pluginId)+"/upgrade"),{body:{},fallback:globalThis.t.text("workbench.plugin-workbench.plugin-upgrade-failed")});
-        updates = updates.filter(item => item.plugin_id !== pluginId);
+        updates = updates?.filter(item => item.plugin_id !== pluginId);
         status.textContent = globalThis.t.text("workbench.plugin-workbench.upgraded");
         filter();
       } catch (error) { molisWorkRequest.show(status,error); }
@@ -468,7 +474,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     if (!inArtifactStage(path)) return;
     void loadArtifacts(path);
   });
-  void refreshUpdates();
+  void refreshUpdates().catch(error => { molisWorkRequest.show(status, error); retry.hidden = false; });
   // Opening the library reads its last place only after the opening that showed it: a restore names its version in the same turn, and that read wins.
   return { open: surface => { if (surface === "market") void loadMarket(); if (surface === "artifacts" && !artifactRequest) setTimeout(() => { if (!artifactRequest) void loadArtifacts(); }, 0); } };
 }`;

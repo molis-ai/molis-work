@@ -349,7 +349,7 @@ export class PrologueRunStore {
         prompt: question.why,
         options: [],
         allows_free_text: question.kind === "text",
-        ...(this.#runtime.readPendingQuestion ? { answerable: false, unavailable_reason: "正在读取原问题" } : {}),
+        ...(this.#runtime.readPendingQuestion ? { answerable: false, unavailable_code: "loading" as const } : {}),
       })),
       stop_reason: stopReason, stop_category: stopCategory, ...(record.state.ended_without_acting ? { ended_without_acting: true as const } : {}), stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
       ...(stampTerminal && executionEnded && record.view.ended_at === null

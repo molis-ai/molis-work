@@ -163,7 +163,7 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   const alphaPermit0 = scope1.project_ai_reads.find((r) => r.project.project_id === alpha.project_id)!;
   await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${alpha.project_id}/api/sessions/project-ai-read`,
-    { allowed: true, expected_revision: alphaPermit0.revision },
+    { allowed: true },
   );
   const ready2 = await home.web.get<SessionsListReadiness>(`/projects/${alpha.project_id}/api/sessions/readiness`);
   assert.deepEqual(ready2, { ready: true, has_allowed_source: true, project_ai_read_allowed: true, next_step: null });
@@ -194,7 +194,6 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   const filed = await home.web.post<{ attribution_revision: number }>("/api/sessions/attribution", {
     session_key: unfiledRow.session_key,
     decision: { kind: "project", project_id: beta.project_id },
-    expected_revision: (unfiledRow as { attribution_revision: number }).attribution_revision,
   });
   assert.equal(filed.attribution_revision, 1);
   const betaList = await home.web.get<ExternalSessionListOutput>(`/projects/${beta.project_id}/api/sessions/list?view=project`);
@@ -205,12 +204,12 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   const betaPermitRow = scope1.project_ai_reads.find((r) => r.project.project_id === beta.project_id)!;
   const toggledOn = await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${beta.project_id}/api/sessions/project-ai-read`,
-    { allowed: true, expected_revision: betaPermitRow.revision },
+    { allowed: true },
   );
   assert.equal(toggledOn.allowed, true);
   const toggledOff = await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${beta.project_id}/api/sessions/project-ai-read`,
-    { allowed: false, expected_revision: betaPermitRow.revision },
+    { allowed: false },
   );
   assert.equal(toggledOff.allowed, false);
   const toggledBackOn = await home.web.post<ExternalSessionProjectAiRead>(

@@ -1258,11 +1258,11 @@ export function nextRun(previous: ConnectorCallObservation | undefined, revision
 export const inRun = (observation: ConnectorCallObservation | undefined, revision: string): boolean =>
   observation?.revision === revision && Boolean(observation.failures);
 
-/** At least ten minutes between the first and the latest failure of a service that could not be reached. */
+/** R8 product preset (ASC-58 §13.2 ⑫): at least ten minutes between the first and the latest failure of a service that could not be reached. */
 const UNAVAILABLE_SPAN_MS = 10 * 60 * 1000;
 
 /**
- * When the person is told: logging in again at once, a refused key or permission twice in a row, a service that could not be reached
+ * R8 product preset (ASC-58 §13.2 ⑫). When the person is told: logging in again at once, a refused key or permission twice in a row, a service that could not be reached
  * three times in a row over at least ten minutes (each read already resent twice, so one short break never gets here).
  */
 export function remindable(run: RunFields, at: string): boolean {

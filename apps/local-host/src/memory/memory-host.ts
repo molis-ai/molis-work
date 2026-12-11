@@ -382,7 +382,7 @@ function projectSessionPluginTitles(localHost: MolisWorkLocalHost, caller: Actio
  * invoked with the local person's own context in this page's scope (the project page reaches that project's memories).
  */
 export async function handleMemoryHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef?: LocalHostProjectReference; personalSpace?(): Promise<LocalHostProjectReference>; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
+  ports: { localHost: MolisWorkLocalHost; projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
   const abort = new AbortController();
   let releaseSession: (() => void) | undefined;
   const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "调用已取消")); };
@@ -391,8 +391,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
     async handle({ method, pathname, body: rawBody }) {
       if (!memoryHostFor(ports.localHost)) return { status: 503, body: { error: "记忆服务还没有就绪，请稍后再试", code: "memory.unavailable" } };
       let parts = pathname.slice("/api/memory/".length).split("/").map(decodeURIComponent);
-      // Home's own Assistant-session page manages that session in the personal space. Global settings keep the person layer.
-      const projectRef = ports.projectRef ?? (parts[0] === "sessions" && parts[1] === "assistant" ? await ports.personalSpace?.() : undefined);
+      const { projectRef } = ports;
       const client = projectRef ? ports.localHost.actionClient(projectRef) : ports.localHost.homeActionClient();
       const { body, operation_id } = memoryCommandBody(rawBody);
       // N42: one person context serves this whole request, prepared when the route first really calls an action; a path this

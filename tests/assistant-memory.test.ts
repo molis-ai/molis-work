@@ -36,7 +36,7 @@ function sendAsPerson(service: AssistantService, input: Parameters<AssistantServ
 /** These semantic-tool cases use real accepted Runtime originals, not display-row text as source proof. */
 async function originalWork(memory: MemoryService, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, store: AssistantStore, title: string, text: string, existing?: ReturnType<AssistantStore["create"]>) {
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
-  let work = existing ?? store.create({ actor_id: owner.actor_id, title, scope: { kind: "project", project_id: owner.project_id }, origin: null, project_ref: { project_id: owner.project_id, storage_key: "memory:a" } });
+  let work = existing ?? store.create({ actor_id: owner.actor_id, title, scope: owner.project_id, origin: null, project_ref: { project_id: owner.project_id, storage_key: "memory:a" } });
   const session = work.session_id ? (await adapter.readSession({ session_id: work.session_id, runtime_id: adapter.descriptor.runtime_id })).session
     : await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title });
   work = store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });

@@ -33,7 +33,7 @@ async function rig(t: TestContext, name: string) {
   // The start itself: a round asks for its authority with the reply language and Skills (a read of the work's titles asks with
   // the work alone), so a start that got this far is one the gate let through.
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async (...asked: unknown[]) => { if (asked.length >= 3) starts++; throw Object.assign(new Error("fixture: no round"), { code: "fixture.no_round" }); } }, "user");
-  const work = store.update("user", store.create({ actor_id: "user", title: "整理周报", scope: { kind: "personal" }, project_ref: personalPartition, origin: null }).work_id, null, { session_id: "owned-session" });
+  const work = store.update("user", store.create({ actor_id: "user", title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }).work_id, null, { session_id: "owned-session" });
   let key = "k1";
   // The wait ends once the test asks: attaching first finds nothing to take up.
   let ended = false;
@@ -123,7 +123,7 @@ test("PWA-156 每步先问我: the person's own word and a stop take the ask bac
 
 test("PWA-156 每步先问我 is refused where the Assistant does not carry the steps, and an answer for another id is not the ask's", { timeout: 30_000 }, async t => {
   const { service, store, work, ask } = await rig(t, "refused");
-  const plugin = store.create({ actor_id: "user", title: "Coding 会话", scope: { kind: "personal" }, project_ref: personalPartition, origin: null, executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding", session_id: "s" } });
+  const plugin = store.create({ actor_id: "user", title: "Coding 会话", scope: personalPartition.project_id, project_ref: personalPartition, origin: null, executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding", session_id: "s" } });
   await assert.rejects(service.continuations.stepGate.set(plugin.work_id, true), /别的执行方/, "a work a plugin carries has its own steps");
   assert.equal(store.get("user", plugin.work_id).ask_each_step, undefined, "and nothing was written");
   await assert.rejects(service.continuations.stepGate.set(work.work_id, "yes"), /开还是关/, "the switch is a yes or a no");

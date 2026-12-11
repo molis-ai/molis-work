@@ -252,7 +252,7 @@ test("C1 same text kept personally and in the project is listed by its actual sc
       selector: { consumer: "assistant", current_scene: "assistant", kind: "fact" }, read: "explicit-only", form: "inherit",
     }] } });
   }
-  const sent = await f.web.post<AssistantSendResult>(`/projects/${f.project.project_id}/api/assistant/send`, { scope: { kind: "project", project_id: f.project.project_id }, text: "查看已保存资料，并仅忘掉项目那条", request_id: randomUUID() });
+  const sent = await f.web.post<AssistantSendResult>(`/projects/${f.project.project_id}/api/assistant/send`, { scope: f.project.project_id, text: "查看已保存资料，并仅忘掉项目那条", request_id: randomUUID() });
   const view = await f.ended({ session_id: sent.work.session_id!, run_id: sent.run_id! });
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 3);
   assert.equal((await manager.invoke(memoryActions.list, { scope: "personal" })).items.find(entry => entry.text === text)?.state, "active");

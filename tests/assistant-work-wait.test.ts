@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -32,7 +33,7 @@ test("Assistant work updates flow over /api/events SSE (`assistant` topic), reti
   // Start a live Assistant work through the real HTTP door.
   const sentRes = await env.request("/api/assistant/send", {
     method: "POST",
-    body: { text: "整理一下会议纪要", scope: { kind: "personal" }, request_id: randomUUID() },
+    body: { text: "整理一下会议纪要", scope: PERSONAL_SPACE_PROJECT_ID, request_id: randomUUID() },
   });
   assert.equal(sentRes.status, 200);
   const sent = await sentRes.json() as { work: { work_id: string } };

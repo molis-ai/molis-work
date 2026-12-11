@@ -102,7 +102,7 @@ const objectChoice = (id: string): AgentDelegationActionChoice =>
   ({ kind: "objects", action: update, operations: [{ key: "edit", targets: [{ key: "document", ids: [id] }] }] });
 
 function createWork(f: Awaited<ReturnType<typeof fixture>>, title: string) {
-  return f.store.create({ actor_id: person, title, scope: { kind: "project", project_id: f.projectId }, origin: null, project_ref: f.reference });
+  return f.store.create({ actor_id: person, title, scope: f.projectId, origin: null, project_ref: f.reference });
 }
 
 async function grantWork(f: Pick<Awaited<ReturnType<typeof fixture>>, "person">, workId: string, ids: readonly string[]) {

@@ -1,4 +1,3 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalAccessAttention } from "./personal-access-http.js";
 import { handlePluginPageHttp } from "./plugin-page-http.js";
 import { handleDirectoryGrantHttp } from "./plugin-directory-http.js";
@@ -11,6 +10,10 @@ import { projectOrNull } from "./catalog-lookup.js";
 import { assistantNotices, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { installedPagesPort } from "./assistant/assistant-pages.js";
 import { handleAttentionHttp } from "./attention-http.js";
+import { validSelectorId } from "./memory/memory-session-binding.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
+import { webManagementAuthenticated } from "./web-sessions.js";
+import { refuseLocalWebRequest } from "./web-http.js";
 import { handleMemoryHttp } from "./memory/memory-host.js";
 import { handleUnscopedAgentReviews } from "./agent-review-http.js";
 import { computerHolderFor } from "./computer/computer-surfaces.js";
@@ -40,10 +43,24 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "plugin-permissions", handle: handlePluginPermissionSettingsHttp },
   { id: "authorization-management", handle: handleAuthorizationManagementHttp },
   { id: "personal-cross-space", handle: handlePersonalCrossSpaceHttp },
+  { id: "assistant-session-memory-settings", handle: ({ request, response, url, assistant, serverOptions }) => {
+    if (request.method !== "GET" || url.pathname !== "/settings/memory" || !assistant) return false;
+    const params = url.searchParams, kinds = params.getAll("memory_session_kind"), ids = params.getAll("memory_session_id");
+    const [id] = ids;
+    if (kinds.length !== 1 || kinds[0] !== "assistant" || ids.length !== 1 || !validSelectorId(id)
+      || params.has("memory_session_plugin") || params.has("memory_session_provider")) return false;
+    if (pluginPageRequest(request) || !webManagementAuthenticated(request)) { refuseLocalWebRequest(response); return true; }
+    serverOptions.assertAccountCurrent?.();
+    const { project_ref } = assistantServiceFor(assistant).service.memorySessionBinding(id);
+    const selection = new URLSearchParams({ memory_session_kind: "assistant", memory_session_id: id });
+    response.writeHead(302, { location: `/projects/${encodeURIComponent(project_ref.project_id)}/settings/memory?${selection}`, "cache-control": "no-store" });
+    response.end();
+    return true;
+  } },
   // Personal memories are managed from the global settings, outside any project.
   { id: "memory", handle: async ({ request, response, url, serverOptions, localHost, assistant }) =>
     Boolean(serverOptions.homeDirectory) && url.pathname.startsWith("/api/memory/") && await handleMemoryHttp(request, response, url,
-      { localHost, ...(assistant ? { personalSpace: () => assistant.projectReference(PERSONAL_SPACE_PROJECT_ID), assistantBinding: id => assistantServiceFor(assistant).service.memorySessionBinding(id) } : {}) }) },
+      { localHost, ...(assistant ? { assistantBinding: id => assistantServiceFor(assistant).service.memorySessionBinding(id) } : {}) }) },
   { id: "assistant", handle: async ({ request, response, url, assistant, serverOptions }) =>
     Boolean(assistant) && url.pathname.startsWith("/api/assistant/") && await handleAssistantHttp(request, response, url, assistant!, serverOptions.assertAccountCurrent) },
   { id: "attention", handle: async ({ request, response, url, assistant, localHost }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,

@@ -57,7 +57,7 @@ export class AssistantThreads {
       await caller.beforeEffect();
     }
     if (!work) work = this.store.create({ actor_id: this.ports.actorId, title: `${context.title} · 评论`,
-      scope: { kind: "project", project_id: project.project_id }, project_ref: project, origin: { surface: "discussion", plugin_id: input.target.provider_id, title: context.title } });
+      scope: project.project_id, project_ref: project, origin: { surface: "discussion", plugin_id: input.target.provider_id, title: context.title } });
     if (work.archived || work.session_id) {
       await this.service.archive(work.work_id, false, { beforeEffect: () => caller.beforeEffect(),
         assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成"); } });

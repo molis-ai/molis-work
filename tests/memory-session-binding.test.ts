@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantStore, DEMO_PROJECT_ID, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -37,7 +39,7 @@ test("A4-M binding: Assistant's own session is single-assignment without freezin
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-assistant-")), file = join(home, "assistant.db");
   let db = new DatabaseSync(file), now = "2026-11-05T00:00:00Z", store = new AssistantStore(db, () => new Date(now));
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const work = store.create({ actor_id: "person", title: "Own Assistant session", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = store.create({ actor_id: "person", title: "Own Assistant session", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   now = "2026-11-05T00:01:00Z";
   const bound = store.update("person", work.work_id, work.revision, { session_id: "canonical-one" });
   now = "2026-11-05T00:02:00Z";
@@ -52,6 +54,29 @@ test("A4-M binding: Assistant's own session is single-assignment without freezin
   assert.deepEqual(store.get("person", work.work_id), executor);
 });
 
+test("global Assistant memory settings redirect only the person's work to its stored partition", async t => {
+  const f = await serveHomeRuntime(t), personal = await f.personal(), project = await f.project("Atlas");
+  const store = f.host.assistantStore!();
+  const get = (id: string, credential = f.token) => fetch(f.origin + "/settings/memory?" + new URLSearchParams({
+    memory_session_kind: "assistant", memory_session_id: id, project: "ignored",
+  }), { redirect: "manual", headers: { "x-molis-work-control-token": credential } });
+  for (const space of [personal, project]) {
+    const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, scope: space.project_id, project_ref: space.reference, title: "Draft", origin: null });
+    const response = await get(work.work_id);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), `/projects/${space.project_id}/settings/memory?memory_session_kind=assistant&memory_session_id=${work.work_id}`);
+    const refused = await get(work.work_id, "invalid");
+    assert.equal(refused.status, 403);
+    assert.equal(refused.headers.get("location"), null);
+  }
+  const other = store.create({ actor_id: "another-person", scope: project.project_id, project_ref: project.reference, title: "Private", origin: null });
+  for (const id of [other.work_id, "missing-work"]) {
+    const response = await get(id);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("location"), null);
+  }
+});
+
 test("a Home Assistant session writes partition memory in the personal space and an ordinary project cannot read it", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js");
   const { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
@@ -60,11 +85,12 @@ test("a Home Assistant session writes partition memory in the personal space and
     "/api/assistant/send", { text: "整理个人草稿。", request_id: crypto.randomUUID() });
   assert.deepEqual(work.scope, { kind: "project", project_id: personalPartition.project_id });
   const path = `/api/memory/sessions/assistant/${work.work_id}`;
-  const saved = await f.web.post<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(path + "/items", {
+  const saved = await f.web.post<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(`/projects/${personalPartition.project_id}` + path + "/items", {
     scope: "project", text: "个人空间的草稿按日期归档。", kind: "preference", classification: { scenes: ["assistant"], lifecycle: "session" }, operation_id: crypto.randomUUID(),
   });
   assert.equal(saved.outcome, "written");
   const page = path + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" }));
+  await assert.rejects(f.web.get(page), { code: "memory.scope" }, "the global route cannot bind a partition session");
   const mine = await f.call<{ items: { memory_id: string }[] }>(personalPartition.project_id, page);
   assert.equal(mine.status, 200, JSON.stringify(mine.body));
   assert.ok(mine.body.items.some(row => row.memory_id === saved.memory!.memory_id));

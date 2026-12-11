@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -25,7 +26,7 @@ export async function sendBrowser(t: TestContext, modelAvailable = true, project
 
 export async function seedWork(browser: SendBrowser, text: string, kind: "project" | "personal" = "project") {
   const route = kind === "project" ? `/projects/${browser.projectId}/api/assistant/send` : "/api/assistant/send";
-  const scope = kind === "project" ? { kind, project_id: browser.projectId } : { kind };
+  const scope = kind === "project" ? browser.projectId : PERSONAL_SPACE_PROJECT_ID;
   const result = await browser.evaluate<AssistantSendResult | { error: string; code: string; details?: { work?: AssistantWorkView["work"] } }>(`fetch(${JSON.stringify(route)}, {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ text: ${JSON.stringify(text)}, request_id: crypto.randomUUID(), scope: ${JSON.stringify(scope)} })
   }).then(r => r.json())`);

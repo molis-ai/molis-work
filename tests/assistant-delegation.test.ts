@@ -51,7 +51,7 @@ test("P1FX3-02 stopping the parent as the child settles still withdraws that chi
   const service = new AssistantService(store, { personalSpace, host: async () => host, pages: async () => [],
     authority: async () => assert.fail("unexpected dispatch"), projectTitle: async () => "" }, "person");
   t.after(() => { service.continuations.close(); db.close(); });
-  const base = { actor_id: "person", scope: { kind: "personal" as const }, project_ref: personalPartition, origin: null };
+  const base = { actor_id: "person", scope: personalPartition.project_id, project_ref: personalPartition, origin: null };
   const work = store.create({ ...base, title: "Parent" });
   const parent = store.update("person", work.work_id, null, { session_id: "parent-session", taskboard_id: "board" });
   const child = store.create({ ...base, title: "Child", delegated_by: { taskboard_id: "board", node_id: "child", title: "Parent", acceptance: "Draft" } });
@@ -98,7 +98,7 @@ test("P1AH4-01 stopping the parent during a board read creates and dispatches no
   host.register(adapter);
   const service = new AssistantService(store, { personalSpace, host: async () => host, pages: async () => [],
     authority: async () => assert.fail("a child reached dispatch"), projectTitle: async () => "" }, "person");
-  const work = store.create({ actor_id: "person", scope: { kind: "personal" }, project_ref: personalPartition, title: "Parent", origin: null });
+  const work = store.create({ actor_id: "person", scope: personalPartition.project_id, project_ref: personalPartition, title: "Parent", origin: null });
   const parent = store.update("person", work.work_id, null, { session_id: "parent-session", taskboard_id: "parent-board" });
   const create = t.mock.method(store, "create"), start = t.mock.method(host, "start");
   const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -270,7 +270,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     assert.doesNotMatch(requests[0]!.system, delegatedLayer, "the person's own work runs as the Assistant");
     assert.match(requests[0]!.system, /## 分工[\s\S]*## 长期内容/, "with its own layer on delegating and memory");
     // A sub-task as works were handed out before the delegated role existed: its session was opened under the Assistant's role.
-    const child = store.create({ actor_id: "web-user", title: "早先的子任务", scope: parent.work.scope, origin: { surface: "assistant", title: `「${parent.work.title}」委托` }, project_ref: project,
+    const child = store.create({ actor_id: "web-user", title: "早先的子任务", scope: parent.work.scope.project_id, origin: { surface: "assistant", title: `「${parent.work.title}」委托` }, project_ref: project,
       delegated_by: { taskboard_id: store.get("web-user", parent.work.work_id).taskboard_id!, node_id: "p-earlier", title: parent.work.title, acceptance: "一段话" } });
     const session = await host.createSession("prologue", { project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: "web-user",
       title: child.title, workspace: "business", role_id: "assistant" }, await assistantRoundActions(local, child, () => new Set()));
@@ -474,7 +474,7 @@ test("a sub-task the person put away still counts for the work that handed it ou
     // some put away, a seventh still starts.
     const made = [childId];
     for (let index = 0; index < 5; index++) {
-      const extra = f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: { kind: "project", project_id: "board" }, origin: null, project_ref: f.project,
+      const extra = f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: "board", origin: null, project_ref: f.project,
         delegated_by: { taskboard_id: f.store.get("web-user", sent.work.work_id).taskboard_id!, node_id: `p-extra-${index}`, title: sent.work.title, acceptance: "完成" } });
       made.push(extra.work_id);
     }
@@ -517,7 +517,7 @@ test("W2-18-A4-LIMITS-01 five sub-tasks still going leave no room for another on
     for (let index = 0; index < 5; index++) {
       const node_id = `p-going-${index}`;
       await works.add({ taskboard_id: parent.taskboard_id!, node_id, session_id: parent.session_id!, title: `子任务 ${index}` });
-      f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: { kind: "project", project_id: "board" }, origin: null, project_ref: f.project,
+      f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: "board", origin: null, project_ref: f.project,
         delegated_by: { taskboard_id: parent.taskboard_id!, node_id, title: parent.title, acceptance: "完成" } });
     }
     await assert.rejects(f.service.delegation(f.store.get("web-user", sent.work.work_id))!.start({ title: "第五个", brief: "再来一个。", acceptance: "完成" }),
@@ -870,7 +870,7 @@ test("SAI-05/08: an admitted stop fences new input; its replay cannot stop a new
     assert.equal((await f.adapter.read(now.run)).phase, "running");
     assert.equal(f.store.get("web-user", child.work_id).continuation_hold, undefined);
     assert.equal((await f.service.checkSubtaskRequest(child.work_id, "sai-stale-stop")).state, "applied");
-    for (let i = 0; i < 501; i++) f.store.create({ actor_id: "web-user", title: `Later ${i}`, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+    for (let i = 0; i < 501; i++) f.store.create({ actor_id: "web-user", title: `Later ${i}`, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     assert.equal((await f.service.readSubtask(child.work_id)).binding!.parent_work_id, parent.work.work_id, "original parent lookup is not a recent-Work window");
     await f.service.control(child.work_id, { kind: "stop", request_id: "sai-current-stop", subtask: now });
   } finally { first.resolve(); second.resolve(); release.resolve(); await f.close(); }
@@ -906,7 +906,7 @@ test("SAI-01/02/04/09: the actual Assistant business role dispatches SDK childre
     assert.deepEqual(await f.service.sdkSubtasks.check(parent.work.work_id, child.parent_run.run_id, child.subagent_id, command.request_id), result);
     assert.deepEqual(await f.service.sdkSubtasks.command(parent.work.work_id, child.parent_run.run_id, child.subagent_id, command, caller), result);
     assert.equal(childBodies.length, 2);
-    const other = f.store.create({ actor_id: "web-user", title: "Other", scope: { kind: "project", project_id: "board" }, project_ref: f.project, origin: null });
+    const other = f.store.create({ actor_id: "web-user", title: "Other", scope: "board", project_ref: f.project, origin: null });
     await assert.rejects(f.service.sdkSubtasks.read(other.work_id, child.parent_run.run_id, child.subagent_id), /原助理会话/);
     // A parent that ended before its background child reported goes on once the runtime wakes it (the wait fails "back with you
     // unfinished" and continues anyway): let that round finish before putting the work away.

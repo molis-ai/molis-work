@@ -64,7 +64,7 @@ async function learnedAutomatic(home: string, env: Awaited<ReturnType<typeof ope
   try {
     for (let index = 0; index < 2; index++) {
       const session = await env.adapter.createSession({ ...owner, workspace: "none", title: "原始约定", role_id: "assistant" });
-      const work = store.create({ actor_id: owner.actor_id, title: "原始约定", scope: { kind: "project", project_id: owner.project_id },
+      const work = store.create({ actor_id: owner.actor_id, title: "原始约定", scope: owner.project_id,
         project_ref: { project_id: owner.project_id, storage_key: project.database_path }, origin: null });
       store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
       const original_input = { input_id: crypto.randomUUID(), text: automatic.text, written_by: "person" as const, occurred_at: new Date().toISOString() };

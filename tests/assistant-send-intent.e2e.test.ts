@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -184,7 +185,7 @@ test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope
     const first = await barrier.next();
     const body = JSON.parse(first.request.postData!);
     assert.equal(new URL(first.request.url).pathname, `/projects/${browser.projectId}/api/assistant/send`);
-    assert.deepEqual(body.scope, { kind: "project", project_id: browser.projectId });
+    assert.equal(body.scope, browser.projectId);
     assert.deepEqual(body.materials.map((item: { title: string }) => item.title), ["项目 A 的材料"]);
     assert.equal(first.responseStatusCode, 200, "the Host committed before the response is lost");
     const created = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)");
@@ -211,7 +212,7 @@ test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope
     const personal = await barrier.next(), personalBody = JSON.parse(personal.request.postData!);
     assert.notEqual(personalBody.request_id, body.request_id);
     assert.equal(new URL(personal.request.url).pathname, "/api/assistant/send");
-    assert.deepEqual(personalBody.scope, { kind: "personal" });
+    assert.equal(personalBody.scope, PERSONAL_SPACE_PROJECT_ID);
     assert.deepEqual(personalBody.materials.map((item: { title: string }) => item.title), ["后来选择的材料"]);
     await barrier.release(personal);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
@@ -303,7 +304,7 @@ test("B10-R3: after reload a new work changed to personal cannot replay the proj
   try {
     await browser.click("[data-assistant-composer] [data-composer-send]");
     const first = await barrier.next(), original = JSON.parse(first.request.postData!);
-    assert.deepEqual(original.scope, { kind: "project", project_id: browser.projectId });
+    assert.equal(original.scope, browser.projectId);
     await barrier.drop(first);
     await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
     await browser.reloadPage();
@@ -315,11 +316,11 @@ test("B10-R3: after reload a new work changed to personal cannot replay the proj
     await browser.click("[data-assistant-composer] [data-composer-send]");
     const next = await barrier.next(), body = JSON.parse(next.request.postData!);
     assert.equal(next.request.url, first.request.url, "this regression changes scope on the same project page and route");
-    assert.deepEqual(body.scope, { kind: "personal" }); assert.notEqual(body.request_id, original.request_id);
+    assert.equal(body.scope, PERSONAL_SPACE_PROJECT_ID); assert.notEqual(body.request_id, original.request_id);
     await barrier.release(next);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
     const current = await browser.evaluate<string>(CURRENT_WORK);
-    assert.deepEqual((await readWork(browser, current)).work.scope, { kind: "personal" });
+    assert.deepEqual((await readWork(browser, current)).work.scope, { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID });
   } finally { await barrier.close(); }
 });
 
@@ -688,7 +689,7 @@ test("PWA-130: viewing a background task's progress does not change where the co
   const browser = await sendBrowser(t, true, ["pages"], behavior, chrome); if (!browser) return;
   const { projectId } = browser;
   const post = (body: object) => browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/send`)}, { method: 'POST', headers: molisWorkControlHeaders(),
-    body: JSON.stringify(${JSON.stringify({ ...body, scope: { kind: "project", project_id: projectId } })}) }).then(r => r.json())`);
+    body: JSON.stringify(${JSON.stringify({ ...body, scope: projectId })}) }).then(r => r.json())`);
   const greeting = "你好";
   const talk = (await post({ text: greeting, request_id: crypto.randomUUID() })).work.work_id;
   // The fixture model uses each request as its title. Wait for that title before checking the recipient displayed by the composer.

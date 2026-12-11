@@ -148,8 +148,7 @@ test("MEM-35 production source assembly checks the current Coding installation w
   const candidate = await propose();
   assert.deepEqual(candidate.sources, [{ ...sources[0], speaker: { kind: "person", id: owner.actor_id }, derivation: "original",
     occurred_at_ms: Date.parse(view.original_input!.occurred_at) }]);
-  // Batch 109-3: Coding's installation is the Home's one install row, and its lifecycle in this project is the partition instance's; the
-  // source read checks that instance's current record (memory-runtime `sourceSessionAllowed`), so the case changes the record it reads.
+  // Change the partition's installation record directly so a restart or repair during the proposal is observable.
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
   const platform = await f.host.withProject(reference, runtime => runningPluginPlatform(runtime.store, owner.project_id, owner.plugin_id));
   assert.ok(platform, "Coding runs in its project's partition");
@@ -165,7 +164,6 @@ test("MEM-35 production source assembly checks the current Coding installation w
       assert.deepEqual(installs.get(owner.install_id), stopped, "a source read cannot repair grants or restart an installation");
       assert.deepEqual((await person.candidates.list("project", owner.project_id)).map(item => item.candidate_id), [candidate.candidate_id]);
     }
-    installs.save(original);
     const grant = (allowed: boolean) => f.call(owner.project_id, "/api/memory/prefs", { scope: "project",
       prefs: { plugins: { [owner.plugin_id]: { allowed, kinds: ["convention"] } } } });
     assert.equal((await grant(false)).status, 200);

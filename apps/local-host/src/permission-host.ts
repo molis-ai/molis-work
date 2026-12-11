@@ -527,23 +527,20 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     // Every platform service the action names is asked of each plugin the call passes through (C-09, C-11; 统筹 12-05 security review).
     // The person's act in a trusted Host entry uses their authority. Any other call needs each intermediary's own live service grants.
     const askedOf = [...new Set([...(plugin !== undefined && !own ? [plugin] : []), ...(pageOutsideProvider ? [pageOutsideProvider] : []), ...through])];
-    const personsCall = principal?.kind === "human" && pagePlugin === undefined && caller.scene_binding === undefined;
-    const personsOwnAct = personsCall && caller.delegated_from_person === true;
+    const personsOwnAct = principal?.kind === "human" && pagePlugin === undefined && caller.scene_binding === undefined
+      && caller.delegated_from_person === true;
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);
       if (effect === undefined) continue;
       if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
         : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
-    // Explicit plugin permissions (Decision 87 A2 / U-01) apply even when the person initiated the call. Any other call also needs a live
-    // decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11), with two bounds:
-    // - The person's call a plugin's code handed on without the Host's proof of a direct entry (a self-call, retained work) stays the
-    //   person's: it does not borrow their services (above), and the plugins it passed through are not asked for the target, so what the
-    //   target's owner refuses a handed-on call is what the caller meets (S-acceptance-person-decides, S-partition-isolation, C-03).
-    // - A plugin's own call (S-43) is a new call of the target: the plugins whose calls it was made inside answer for the services it would
-    //   spend (above), not for the target, which is judged for the calling plugin and any plugin that handed it on (S-73 PW-4).
+    // Explicit plugin permissions (Decision 87 A2 / U-01) apply even when the person initiated the call. Every other delegation also
+    // needs a live decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11). A plugin's own call (S-43)
+    // is a new call of the target: the plugins whose calls it was made inside answer for the services it would spend (above), not for
+    // the target, which is judged for the calling plugin and any plugin that handed it on (S-73 PW-4).
     const requiredPermissions = definition.action.explicit_plugin_permissions?.length ? definition.action.explicit_plugin_permissions : undefined;
-    if (personsCall && !requiredPermissions) return true;
+    if (personsOwnAct && !requiredPermissions) return true;
     const enclosingOnly = new Set((caller.enclosing_plugins ?? []).filter(id => id !== caller.delegated_by && id !== pageOutsideProvider));
     const judged = plugin !== undefined && !requiredPermissions ? askedOf.filter(pluginUuid => !enclosingOnly.has(pluginUuid)) : askedOf;
     if (judged.length === 0) return true;

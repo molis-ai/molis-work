@@ -52,12 +52,16 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   for (const [name, caller] of Object.entries({
     agent: agent(a.project_id), "the Assistant's own round": agent(a.project_id, { skill_round: { consumer: "assistant" } as ActionCallContext["skill_round"] }),
     workflow: person(a.project_id, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }), mcp: person(a.project_id, { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), plugin: person(a.project_id, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } }),
-    "handed on by a plugin": person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "agent" }),
+    // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
+    "handed on by a plugin": person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "user", delegated_from_person: true }),
     "a plugin's caller": person(a.project_id, { calling_plugin_uuid: "bcc39075-2153-4938-be45-33b3797f1114" }),
     "person bypassing protected trusted-decision entry": person(a.project_id, { user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
   })) {
     await assert.rejects(call(caller, acceptanceActions.decide, selection), REFUSED, name);
   }
+  // Without the Host's proof of the person's direct entry, the plugin that handed it on answers for the target itself and is refused first.
+  await assert.rejects(call(person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "agent" }), acceptanceActions.decide, selection),
+    code("actions.plugin_permission"), "handed on by a plugin without the person's entry proof");
   await assert.rejects(call(person(a.project_id, { permissions: [ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION] }), acceptanceActions.decide, selection), code("actions.forbidden"), "the person without the permission");
   const untouched = await read();
   assert.deepEqual(untouched.requirements.map(one => [one.person, one.decision]), [["pending", null], ["pending", null]], "no refused call left a decision");

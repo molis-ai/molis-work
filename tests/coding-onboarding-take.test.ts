@@ -10,7 +10,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 
 /**
  * BCD-18 (batch12-design §7.4): Coding's declared take action. Only the person calls it; it takes the folder only when it is the
@@ -28,7 +28,7 @@ test("BCD-18 Coding's onboarding take is the person's alone, takes only the proj
   catalog.close();
   // The person turned Coding on (batch 113 P3): its vcs:run is agreed as that enable records it, which writing the catalog directly does
   // not, or Coding does not start.
-  await recordShippedEnabledConsentAtHome(home, project.project_id, ["coding"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["coding"]);
   assert.equal(output.canonical_path, await realpath(folder));
   const workspace = { workspace_id: output.workspace_id, canonical_path: output.canonical_path, realpath_verified: true as const, display_name: "my-app" };
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspaceFor: async () => workspace, workspacesFor: async () => [workspace] });

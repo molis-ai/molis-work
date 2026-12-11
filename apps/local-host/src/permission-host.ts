@@ -15,7 +15,7 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
-import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
+import { installedPluginDeclarations, projectKeyOf } from "./effective-plugin-manifests.js";
 import { spaceOf } from "./personal-space.js";
 import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
@@ -239,7 +239,7 @@ function isPlainRealPath(path: string): boolean {
  * grant of a plugin the person revokes ends the calls that plugin has under way at once, in every project (C-09); its next calls are checked anew.
  */
 export interface HostPermissions {
-  readonly service: UnifiedPermissionService;
+  readonly service: LocalPermissionService;
   /** The stored service allows on `service` (terminal, local tools): the Host's plugin services are given it through the Home they run in. */
   readonly storedAllows: StoredServiceAllows;
   /** Stops hearing Home releases; the Host calls it when it closes. */
@@ -573,34 +573,32 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
   };
 }
 
-/**
- * The person's agreement when they install, enable or add a plugin in a space (install means grant, user decision 2026-11-28), kept as lasting
- * allows under the plugin's UUID: its own use of this computer's files or network (Manifest `local_access`, spec §3.4) in the Home scope, and
- * each platform service of `needsStoredAllow` its Manifest declares, the ones that run a command or a local tool or send out (batch 113 P3).
- * A service that reaches this computer itself is kept in the Home scope, any other in the space; for a Home-level plugin (`partitionId` null:
- * it runs in the Home and serves every space) every item is kept in the Home scope, where its Runtime asks. Only an item with no record yet is
- * written: an item the person turned off keeps its deny, and an allow it already has stays as it is, so enabling again neither asks again nor
- * turns a revocation back on.
- */
-export async function recordInstallConsent(service: UnifiedPermissionService, manifest: Pick<PluginManifest, "plugin_uuid" | "permissions"> & Partial<Pick<PluginManifest, "local_access" | "supersedes">>,
-  partitionId: string | null, caller: PermissionCaller, needsStoredAllow: readonly string[] = HELD_SERVICES): Promise<void> {
-  const home: PermissionScope = { kind: "home" }, space: PermissionScope = partitionId === null ? home : { kind: "partition", partitionId: spaceOf(partitionId) };
-  const subjectKey = pluginSubjectKey(manifest.plugin_uuid), declared = manifest.local_access;
-  const items: Array<readonly [PermissionScope, string]> = [
-    ...(declared?.files ? [[home, capability.localFiles] as const] : []),
-    ...(declared?.network ? [[home, capability.localNetwork] as const] : []),
-    ...(manifest.supersedes && isPluginUuid(manifest.supersedes) && manifest.supersedes !== manifest.plugin_uuid
-      ? [[space, capability.readPredecessor(manifest.supersedes)] as const] : []),
-    ...[...new Set(manifest.permissions.map(entry => entry.permission))].filter(permission => needsStoredAllow.includes(permission))
-      .map(permission => [THIS_COMPUTER_SERVICES.includes(permission) ? home : space, capability.service(permission)] as const),
-  ];
-  // The ledger is read as the person whose agreement this records: only the person reads the permission list (C-11).
-  const reader: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", permissions: [] };
-  for (const [scope, item] of items) {
-    const held = await service.listGrants(reader, { scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: item }, { page_size: 10 });
-    if (held.items.some(row => row.capability === item)) continue;
-    await service.recordActionGrant(caller, { scope, subjectKey, capability: item, source: "install_consent" });
+type ConsentManifest = Pick<PluginManifest, "plugin_uuid" | "permissions" | "local_access" | "supersedes">;
+
+const consentScope = (partitionId: string | null): PermissionScope => partitionId === null
+  ? { kind: "home" } : { kind: "partition", partitionId: spaceOf(partitionId) };
+
+/** Writes only missing decisions, together and without yielding between checking the installation and recording consent (C-09, C-11). */
+function recordConfirmedConsent(service: LocalPermissionService, caller: PermissionCaller, manifest: ConsentManifest,
+  grants: readonly string[], scope: PermissionScope, computerScope: PermissionScope): void {
+  const items: Array<readonly [PermissionScope, string]> = [];
+  if (manifest.local_access?.files) items.push([computerScope, capability.localFiles]);
+  if (manifest.local_access?.network) items.push([computerScope, capability.localNetwork]);
+  if (manifest.supersedes && isPluginUuid(manifest.supersedes) && manifest.supersedes !== manifest.plugin_uuid) {
+    items.push([scope, capability.readPredecessor(manifest.supersedes)]);
   }
+  for (const permission of grants) {
+    if (HELD_SERVICES.includes(permission)) items.push([THIS_COMPUTER_SERVICES.includes(permission) ? computerScope : scope, capability.service(permission)]);
+  }
+  const subjectKey = pluginSubjectKey(manifest.plugin_uuid);
+  service.applySync(caller, items.map(([target, item]) => ({ kind: "store", ifAbsent: true,
+    input: { scope: target, subjectKey, capability: item, source: "install_consent", origin: "action_as_grant" } })));
+}
+
+/** The confirmed install sheet covers the whole manifest. Its machine-wide items are agreed for the Home at install. */
+export async function recordInstallConsent(service: LocalPermissionService, manifest: ConsentManifest,
+  partitionId: string | null, caller: PermissionCaller): Promise<void> {
+  recordConfirmedConsent(service, caller, manifest, manifest.permissions.map(item => item.permission), consentScope(partitionId), { kind: "home" });
 }
 
 const PREDECESSOR_CAPABILITY_PREFIX = "plugin:read-predecessor:";
@@ -696,42 +694,20 @@ export async function inheritPredecessorGrants(service: UnifiedPermissionService
   return copied;
 }
 
-/**
- * The person's agreement to the shipped plugins a step only they or trusted setup reach turned on in a space (决定 70 行为即授权, batch 113
- * P3, 统筹 12-05 ruling, not the user's words): each by its registered Manifest, through `recordInstallConsent`, so only what has no record yet
- * is written and an allow or refusal already there stays (C-09). A key that names no shipped plugin records nothing.
- */
-export async function recordShippedEnabledConsent(service: UnifiedPermissionService, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
-  const caller: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: partitionId };
-  for (const key of pluginKeys) {
-    const manifest = (builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key))?.manifest;
-    if (manifest) await recordInstallConsent(service, manifest, partitionId, caller);
+/** Q3: an explicit enable agrees only in the caller's space, up to the current installation's confirmed permissions. */
+export function recordEnabledPluginConsent(service: LocalPermissionService, home: string | undefined, caller: PermissionCaller,
+  pluginKeys: readonly string[]): void {
+  if (!pluginKeys.length) return;
+  const enabled = new Set(pluginKeys), scope = consentScope(caller.project_id);
+  for (const { plugin_id, manifest, confirmedGrants } of installedPluginDeclarations(home)) {
+    if (manifest && confirmedGrants && (enabled.has(plugin_id) || enabled.has(projectKeyOf(manifest)))) {
+      recordConfirmedConsent(service, caller, manifest, confirmedGrants, scope, scope);
+    }
   }
 }
 
-/**
- * The Home's enable step for its Home-level plugins (口径（二十四）: what a plugin agreed to at install is recorded by one general step; a shipped
- * plugin's is recorded by the step that turns it on): a Home plugin the Home starts for the first time, a shipped one included, is the person's
- * agreement to what its Manifest declares that runs a command or sends out, kept in the Home scope through `recordInstallConsent`. Every
- * Home-level plugin is recorded the same way, by its own Manifest; only items with no record yet are written, so one the person turned off stays
- * off (C-09). Only the Host's own Home start calls this: no action, page or MCP tool reaches it.
- */
-export async function recordHomeEnabledConsent(service: UnifiedPermissionService, manifests: readonly PluginManifest[]): Promise<void> {
-  const caller: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
-  for (const manifest of manifests) await recordInstallConsent(service, manifest, null, caller);
-}
-
-/**
- * The same, for an entry that runs with no Host of this Home in its process: the command line making or rebuilding the sample project when no
- * Molis Work is running (`molis-work demo … --confirm`, whose running-Host path goes through the settings entry instead). The Home's permission
- * library is opened for this write and let go; the next Host reads it when it starts.
- */
-export async function recordShippedEnabledConsentAtHome(home: string, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
-  const live = activePermissionService(home);
-  if (live) {
-    await recordShippedEnabledConsent(live, partitionId, pluginKeys);
-    return;
-  }
-  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }), { register: false });
-  try { await recordShippedEnabledConsent(permissions.service, partitionId, pluginKeys); } finally { permissions.close(); }
+/** The person's sample project or a trusted setup can enable members before a Host has opened this Home. */
+export async function recordProjectEnabledConsentAtHome(home: string, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
+  recordEnabledPluginConsent(homePermissionServiceFor(home), home,
+    { principal: { kind: "human", entry: "workbench" }, project_id: partitionId }, pluginKeys);
 }

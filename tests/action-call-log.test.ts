@@ -8,9 +8,8 @@ import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalHost, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { expectingRefusal, recordedCallId, refusalExpected, withCallId, type CallContext } from "@molis-ai/molis-work-kernel";
-import { feedQueryActions as q, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, feedQueryActions as q, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { ActionCallLog } from "../apps/local-host/dist/action-call-log.js";
 
 import { hostOwnCall } from "./fixtures/principals.js";
@@ -35,7 +34,7 @@ test("commands that ran are recorded with caller, outcome and diagnostic id, suc
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {
     const secret = "只在输入里出现的检索词";
@@ -125,7 +124,7 @@ test("PREP-108-01/03: a command cancelled, revoked or disabled before its handle
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: () => availability, onRuntimeOpen: () => { opened++; } });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   const client = host.actionClient(reference);
   const register = { kind: "web_query" as const, query: "拒绝之前不会登记", name: "处理器之前被拒的记录测试" };
   // The operation the caller is in: after a refusal, its number is one a person can look up.
@@ -230,7 +229,7 @@ test("a 「未执行」 row keeps who, what, the outcome and the error code and 
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: () => ({ available: false, code: "test.paused", reason }) });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   try {
     const secret = "只在输入里出现的口令";
     // The caller is told why; the record is not.

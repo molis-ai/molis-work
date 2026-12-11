@@ -5,11 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 
 const PROJECT = "project-feed-sources";
 
@@ -19,7 +18,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   const client = host.actionClient(reference);
   const actions = bindActionClient(client, () => caller);
   try {

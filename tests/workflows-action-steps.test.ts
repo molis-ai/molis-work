@@ -13,7 +13,6 @@ import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { SCHEDULE_ACTION_PERMISSIONS, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
@@ -93,7 +92,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   await runtime.start(installed.install_id);
 
   const caller = { actor_id: "web-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
-    permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, ...SCHEDULE_ACTION_PERMISSIONS, "tickets:write"] };
+    permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, ...SCHEDULE_ACTION_PERMISSIONS, "tickets:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {
     const offered = await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }));

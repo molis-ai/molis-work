@@ -11,7 +11,7 @@ import { WebSocket, type RawData } from "ws";
 
 
 import { createServer } from "node:http";
-import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, recordShippedEnabledConsentAtHome, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
+import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
@@ -370,7 +370,7 @@ async function catalogFixture() {
     });
     // Goals, Feed and Inbox actions honor the project's enabled plugins; these journeys use them, so the project enables and consents to them.
     for (const plugin_id of ["goals", "feed", "inbox"]) if (!catalog.listProjectPlugins(created.project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test-user" });
-    await recordShippedEnabledConsentAtHome(homeDirectory, created.project_id, catalog.listProjectPlugins(created.project_id));
+    await recordProjectEnabledConsentAtHome(homeDirectory, created.project_id, catalog.listProjectPlugins(created.project_id));
     const project = catalog.getProject(created.project_id);
     return { homeDirectory, project };
   } finally {
@@ -1365,7 +1365,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     if (!inboxCatalog.listProjectPlugins(fixture.project.project_id).includes("inbox")) {
       inboxCatalog.addProjectPlugin({ project_id: fixture.project.project_id, plugin_id: "inbox", actor_id: "test-user" });
     }
-    await recordShippedEnabledConsentAtHome(fixture.homeDirectory, fixture.project.project_id, inboxCatalog.listProjectPlugins(fixture.project.project_id));
+    await recordProjectEnabledConsentAtHome(fixture.homeDirectory, fixture.project.project_id, inboxCatalog.listProjectPlugins(fixture.project.project_id));
   }
   finally { inboxCatalog.close(); }
   const itemId = "inbox-restart-test";

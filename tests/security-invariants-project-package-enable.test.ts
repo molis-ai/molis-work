@@ -6,11 +6,16 @@ import { ActionError, type ActionCallContext, type ActionDefinition, type Action
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { person, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_PLUGIN_ID, packageAuthor, methodBundle, codeBundle } from "./fixtures/code-package.js";
+import { person, ref, SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, methodBundle, codeBundle } from "./fixtures/code-package.js";
 import { installedPackageHost, sandboxTimeout, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
 
 const target = { plugin_id: PACKAGE_PLUGIN_ID };
@@ -44,6 +49,90 @@ function projectPackage(f: Awaited<ReturnType<typeof serveHomeRuntime>>, project
     enable: (input: unknown, control?: Partial<ActionCallContext>) => client.invoke({ ...caller, ...control }, ref(pluginControlActions.enable), input),
   };
 }
+
+test("A3 S-15 S-84 enabling in an unopened project grants only the confirmed installation there and preserves its denials", sandboxTimeout, async t => {
+  const opened = new Set<string>();
+  const f = await serveHomeRuntime(t, { onRuntimeOpen: project => { opened.add(project.project_id); } });
+  const a = await f.project("Install here"), b = await f.project("Enable here"), c = await f.project("No enable here");
+  const source = projectPackage(f, a), service = f.host.permissions!.service;
+  const scope = { kind: "partition", partitionId: b.project_id } as const;
+  const subjectKey = pluginSubjectKey(PACKAGE_PLUGIN_ID);
+  const rows = (project: string | null, id = PACKAGE_PLUGIN_ID) => service.listGrantsSync({
+    scopeKey: permissionScopeKey(project === null ? { kind: "home" } : { kind: "partition", partitionId: project }), subjectKey: pluginSubjectKey(id),
+  });
+  const bundle = (id: string, permissions: string[]) => codeBundle(packageAuthor(), (_files, manifest) => ({
+    ...manifest, permissions: [...manifest.permissions, ...permissions.map(permission => ({ permission, reason: permission }))],
+  }), { pluginId: id });
+  const confirmed = ["terminal:run", "connections:use", "local-tools:read"];
+  await source.install(bundle(PACKAGE_PLUGIN_ID, confirmed));
+  const preview = (id: string, permissions: string[]) =>
+    source.client.invoke(source.caller, ref(pluginInstallActions.preview), { bundle: bundle(id, permissions) });
+  // An unconfirmed upgrade of the same UUID and a preview of another UUID are both outside this installation.
+  const upgrade = await preview(PACKAGE_PLUGIN_ID, [...confirmed, "vcs:run"]) as { preview_id: string };
+  await preview(SECOND_PLUGIN_ID, confirmed);
+  await assert.rejects(addProjectPlugin(f.web, b.project_id, SECOND_PLUGIN_ID), { code: "catalog.plugin_not_found" });
+  await f.host.recordPersonEnabledConsent(b.project_id, [SECOND_PLUGIN_ID]);
+  assert.deepEqual(rows(b.project_id, SECOND_PLUGIN_ID), []);
+  assert.deepEqual(rows(b.project_id), []);
+  const deniedItem = capability.service("connections:use"), reader = { ...person(b.project_id), locale: "ja" as const };
+  // Give the exact decision an entire page of earlier, similarly named neighbors.
+  service.applySync(reader, Array.from({ length: 24 }, (_, index) => ({
+    kind: "store", grantId: `!neighbor-${index}`,
+    input: { scope, subjectKey, capability: `${deniedItem}:fixture-${index}`, origin: "explicit_grant" },
+  })));
+  await service.patchToggle(reader, { scope, subjectKey, capability: deniedItem, enabled: false });
+  const prior = rows(b.project_id), priorIds = new Set(prior.map(row => row.grantId));
+  const page = await service.listGrants(reader, { scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: deniedItem }, { page_size: 8 });
+  assert.ok(page.next_cursor);
+  assert.ok(page.items.every(row => row.capability !== deniedItem));
+  const homeBefore = rows(null), aBefore = rows(a.project_id);
+
+  assert.ok((await addProjectPlugin(f.web, b.project_id, PACKAGE_PLUGIN_ID)).includes(PACKAGE_PLUGIN_ID));
+  assert.equal(opened.has(b.project_id), false);
+  const inB = rows(b.project_id);
+  assert.deepEqual(inB.filter(row => priorIds.has(row.grantId)), prior);
+  assert.deepEqual(inB.filter(row => !priorIds.has(row.grantId)).map(row => [row.capability, row.effect]).sort(),
+    [[capability.service("local-tools:read"), "allow"], [capability.service("terminal:run"), "allow"]]);
+  assert.deepEqual(rows(c.project_id), []);
+  assert.deepEqual(rows(null), homeBefore);
+  assert.deepEqual(rows(a.project_id), aBefore);
+  assert.deepEqual(rows(b.project_id, SECOND_PLUGIN_ID), []);
+
+  const owner = await f.host.localPersonContext(b.reference);
+  const list = { capability_id: PACKAGE_ACTIONS.list, provider_id: PACKAGE_PLUGIN_ID };
+  assert.deepEqual(await f.host.actionClient(b.reference).invoke(owner, list, {}), []);
+  const use = (permission: string, effect: "exec" | "external_send") => service.check({ scope,
+    subject: { kind: "plugin", pluginUuid: PACKAGE_PLUGIN_ID }, caller: { principal: { kind: "plugin", plugin_uuid: PACKAGE_PLUGIN_ID },
+      project_id: b.project_id }, capability: capability.service(permission), effect });
+  assert.equal(use("terminal:run", "exec").verdict, "allow");
+  assert.equal(use("connections:use", "external_send").verdict, "deny");
+  assert.equal(use("vcs:run", "exec").verdict, "deny");
+  assert.ok(!owner.allowed_actions?.some(action => action.provider_id === SECOND_PLUGIN_ID));
+
+  await source.client.invoke(source.caller, ref(pluginInstallActions.confirm), { preview_id: upgrade.preview_id, consent: true });
+  const installedInB = projectPackage(f, b);
+  await installedInB.disable();
+  const selected = projectInstallation(await installedInB.row());
+  assert.ok(!rows(b.project_id).some(row => row.capability === capability.service("vcs:run")));
+  await installedInB.enable({ ...target, expected_installation: selected });
+  assert.equal(use("vcs:run", "exec").verdict, "allow");
+  assert.equal(use("connections:use", "external_send").verdict, "deny");
+  assert.throws(() => owner.assert_authority_current!(list), { code: "actions.forbidden" });
+});
+
+test("A3 S-15 enabling a build-confirmed plugin records its machine service only in the selected project", sandboxTimeout, async t => {
+  const opened = new Set<string>();
+  const f = await serveHomeRuntime(t, { onRuntimeOpen: project => { opened.add(project.project_id); } });
+  const b = await f.project("Enable a bundled plugin");
+  const service = f.host.permissions!.service, subjectKey = pluginSubjectKey(codingManifest.plugin_uuid);
+  const item = capability.service(PROMPT_COMMANDS_READ_PERMISSION);
+  const decisions = () => service.listGrantsSync({ subjectKey, capabilityPrefix: item })
+    .filter(row => row.capability === item).map(row => [row.scope, row.effect]);
+  assert.deepEqual(decisions(), []);
+  await addProjectPlugin(f.web, b.project_id, "coding");
+  assert.equal(opened.has(b.project_id), false);
+  assert.deepEqual(decisions(), [[{ kind: "partition", partitionId: b.project_id }, "allow"]]);
+});
 
 test("S-84 SCS-08 project enable requires the displayed disabled installation even across projects", sandboxTimeout, async t => {
   // Batch 109-3: a signed package is installed once in the Home's one install table and runs in each partition that enables it, so both projects

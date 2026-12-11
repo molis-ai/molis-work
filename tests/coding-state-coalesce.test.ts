@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { agentHostCapabilities as agent, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -20,7 +20,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
   const enabledPlugins = catalog.listProjectPlugins(project.project_id);
   catalog.close();
-  await recordShippedEnabledConsentAtHome(root, project.project_id, enabledPlugins);
+  await recordProjectEnabledConsentAtHome(root, project.project_id, enabledPlugins);
   const projectId = project.project_id, dbPath = project.database_path;
   await seedConfiguredModels(root); seedDemoBoard(dbPath, projectId); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, projectId);

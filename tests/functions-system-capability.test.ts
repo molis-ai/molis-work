@@ -16,11 +16,11 @@ import {
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
-import { installHostUiText, liveHostJudgmentRuleAuthoringCatalog, recordShippedEnabledConsentAtHome, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID, defineSubjectOffersAction, type ActionProvider, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { installHostUiText, liveHostJudgmentRuleAuthoringCatalog, recordProjectEnabledConsentAtHome, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { defineSubjectOffersAction, type ActionProvider, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
 
@@ -362,7 +362,7 @@ test("home dock HTTP binds a published function at the scene without executing w
   catalog.close();
   // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
   // enable records it, which writing the catalog directly does not, or the plugin does not start.
-  await recordShippedEnabledConsentAtHome(homeDirectory, created.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(homeDirectory, created.project_id, ["feed", "inbox"]);
   const localHost = new MolisWorkLocalHost({ homeDirectory, functions: { env: { TYPESAFE_API_KEY: "fixture-only" } } });
   const server = createMolisWorkWebServer({ homeDirectory, localHost, controlToken: token });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -407,8 +407,9 @@ test("home dock HTTP binds a published function at the scene without executing w
   assert.doesNotMatch(page, /"inbox_judgment"/, "QEA-94 Goals bootstrap does not carry an unused Inbox summary");
   assert.doesNotMatch(page, /"home_dock_functions"/);
   const now = new Date();
-  const eventResult = await localHost.actionClient(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })).invoke(
-    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LOCAL_OWNER_PERMISSIONS },
+  const projectRef = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
+  const eventResult = await localHost.actionClient(projectRef).invoke(
+    await localHost.localPersonContext(projectRef),
     { capability_id: "home.events.read" }, {
       from: new Date(now.getTime() - 86400000).toISOString(), to: new Date(now.getTime() + 86400000).toISOString(), now: now.toISOString(),
     }) as { events: Array<{ suggested_behavior_ids: string[] }> };

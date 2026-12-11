@@ -5,7 +5,7 @@ import type { TestContext } from 'node:test';
 import { acquireStorageOwner, homeSqlitePath, initializeMemoryForgetting, MEMORY_LEDGER_STORE, openMemoryLedger } from '@molis-ai/molis-work-storage';
 import { defaultPrefs } from '@molis-ai/molis-work-service-memory';
 import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
-import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference, createPersonalSync, bindPersonalSpaceAuthority, personalRuntimeSyncAuthority, recordShippedEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference, createPersonalSync, bindPersonalSpaceAuthority, personalRuntimeSyncAuthority, recordProjectEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
 import { personalSyncFixture } from './personal-sync-coordinator.js';
@@ -41,7 +41,7 @@ export async function syncOwnerPair(t: TestContext, plugins: readonly string[], 
     });
     // The person turned these plugins on (batch 113 P3): what runs a program or sends out (Coding's vcs:run among them) is agreed as their
     // enable records it, which writing the catalog directly does not, or such a plugin does not start.
-    for (const project of projects) await recordShippedEnabledConsentAtHome(home, project.project_id, plugins);
+    for (const project of projects) await recordProjectEnabledConsentAtHome(home, project.project_id, plugins);
   }
   const open = async (home: string) => {
     const runtime = await runtimePersonalSync(home, f.space);

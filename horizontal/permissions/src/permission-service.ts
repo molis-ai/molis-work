@@ -147,7 +147,7 @@ export interface CopyGrantsOptions {
 export type PermissionSyncOp =
   | { readonly kind: "toggle"; readonly input: Parameters<UnifiedPermissionService["patchToggle"]>[1] }
   | { readonly kind: "revoke"; readonly grantId: string }
-  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect?: "allow" | "deny"; readonly grantId?: string; readonly liftsDeny?: boolean };
+  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect?: "allow" | "deny"; readonly grantId?: string; readonly liftsDeny?: boolean; readonly ifAbsent?: boolean };
 
 export type LocalPermissionService = UnifiedPermissionService & {
   copyGrantsFrom(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: CopyGrantsOptions): Promise<number>;
@@ -413,8 +413,13 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       write(db => {
         for (const op of dbOps) {
           if (op.kind === "toggle") applyToggleInTx(db, op.input);
-          else if (op.kind === "store") store(db, op.input, op.effect ?? op.input.effect ?? "allow", op.liftsDeny, op.grantId);
-          else applyRevokeInTx(db, op.grantId);
+          else if (op.kind === "store") {
+            const { scope, subjectKey, capability } = op.input;
+            // C-09: an install or enable preserves either decision, including one just committed by another Home writer.
+            if (op.ifAbsent && db.prepare("SELECT 1 FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
+              .get(permissionScopeKey(scope), subjectKey, capability)) continue;
+            store(db, op.input, op.effect ?? op.input.effect ?? "allow", op.liftsDeny, op.grantId);
+          } else applyRevokeInTx(db, op.grantId);
         }
       });
     }

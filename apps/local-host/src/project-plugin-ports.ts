@@ -22,7 +22,7 @@ import { hostLog } from "./host-log.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { ShelfPart } from "./shelf-part.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { holdsInstalledEdition, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 import { perPartitionPlugins } from "./partition-plugin-host.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
 import type { PartitionMembers } from "./installed-plugin-host.js";
@@ -273,10 +273,17 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       if (!release) throw pluginErrors.state_invalid("这个项目里没有从包装进来的这个插件");
       await installed.lifecycle(action, release, { enable: { installation, beforeEffect: caller.beforeEffect, assertCurrent: current } });
       await caller.beforeEffect();
-      if (current().state !== "running") throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
+      const assertRunning = () => {
+        const running = current();
+        if (running.state !== "running" || !holdsInstalledEdition(running, installation))
+          throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
+      };
+      assertRunning();
       // Running again here: the person's 「停用」 no longer holds it off after a restart.
       await remember?.(pluginId, false);
       installed.noteSwitchedOff(pluginId, false);
+      assertRunning();
+      source.localHost?.recordEnabledConsent(caller, [pluginId]);
       return controlOutcome("running");
     }
     // Taken off from its trusted row alone (BL-915): its package, gone or altered as it may be, is not read.

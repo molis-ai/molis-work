@@ -34,7 +34,7 @@ export interface SyncDocumentStorage {
   compareAndSetChecked?(expected:string|null,value:string,validate:()=>void):boolean;
   withReadLock?<R>(read:(current:string|null)=>R):R;
 }
-/** Business codec of a platform-owned Home document. The path and permissions are taken from its manifest. */
+/** Business codec of a platform-owned Home document. The manifest names the top-level owner file and permissions; registration grants no sync or execution authority. Partition collections use the runtime or passive adapter. */
 export interface HostSyncDocument {
   readonly content?: (context: {spaceId: string; authorize(): void}) => SyncContentCodec;
   open(root: string, context: {spaceId: string; storage: SyncDocumentStorage; authorize(): void}): SyncReplicaAdapter;

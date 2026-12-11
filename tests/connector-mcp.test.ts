@@ -26,7 +26,8 @@ import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-cata
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
 import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connectors/oauth.js";
 import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
-import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, isMcpToolCapability, OUTBOUND_MCP_HOME_TABLES, readConnectorMcpSeen, type ConnectorMcpTool } from "../apps/local-host/dist/connectors/outbound-mcp.js";
+import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, isMcpToolCapability, readConnectorMcpSeen, type ConnectorMcpTool } from "../apps/local-host/dist/connectors/outbound-mcp.js";
+import { OUTBOUND_MCP_HOME_TABLES } from "../apps/local-host/dist/home-table-schemas.js";
 import { withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
 import { MCP_LISTING_MAX_AGE_MS, createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { withConnectorObservations } from "../apps/local-host/dist/connectors/store.js";

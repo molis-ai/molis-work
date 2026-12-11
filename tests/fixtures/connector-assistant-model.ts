@@ -18,7 +18,7 @@ type ScriptedModelOptions = { includeMemoryExtract?: boolean; retainToolText?: s
 const compactionPrompts = ["assistant-compaction.md", "assistant-compaction.en.md"].map(file =>
   readFileSync(new URL(`../../apps/local-host/prompts/${file}`, import.meta.url), "utf8").trim());
 
-function compactionAnswer({ system, messages }: { system?: unknown; messages?: unknown }, retainToolText?: string): string | undefined {
+export function compactionAnswer({ system, messages }: { system?: unknown; messages?: unknown }, retainToolText?: string): string | undefined {
   const texts = typeof system === "string" ? [system] : Array.isArray(system) ? system.map(block => block?.text) : [];
   if (!texts.some(text => typeof text === "string" && compactionPrompts.some(prompt => text.includes(prompt)))) return undefined;
   const content = Array.isArray(messages) ? messages.find(message => message.role === "user")?.content : undefined;

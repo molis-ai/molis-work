@@ -1,4 +1,5 @@
-import { homeSqlitePath, MEMORY_LEDGER_STORE } from '@molis-ai/molis-work-storage';
+import { homeSqlitePath } from '@molis-ai/molis-work-storage';
+import { MEMORY_LEDGER_STORE } from '@molis-ai/molis-work-service-memory';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";

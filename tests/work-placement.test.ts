@@ -127,6 +127,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   /** Once the lease throws, opening a partition throws too, as the Host's call ports do. Undo uses `revert`, which does not. */
   deadLease?: boolean;
   surfaceSource?: PlacedObject;
+  beforeRead?: () => Promise<void>;
 }) {
   const actions = new ActionService();
   const notes = new Map<string, Note>();
@@ -160,6 +161,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   const removed = new Set<string>();
   let dead = false;
   const open = async (projectId: string) => {
+    await hooks?.beforeRead?.();
     if (removed.has(projectId)) throw new ActionError("placement.project_missing", "找不到这个项目");
     return { client: actions, caller: owner(projectId) };
   };
@@ -172,7 +174,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
     ...(hooks?.deadLease ? { revert: (projectId: string) => open(projectId) } : {}),
     titles: { get: (kind, id) => titles.get(kind + ":" + id) ?? null, set: (kind, id, title) => { titles.set(kind + ":" + id, title); } },
   });
-  return { actions, notes, service, ledger, titles, removeProject: (id: string) => removed.add(id), deleteClip: (id: string) => { clips = new Map([...clips].filter(([key]) => key !== id)); } };
+  return { actions, notes, service, ledger, db, titles, removeProject: (id: string) => removed.add(id), deleteClip: (id: string) => { clips = new Map([...clips].filter(([key]) => key !== id)); } };
 }
 
 test("placement protocol: shipped plugins declare their carry parts (export, put, remove) for the person only", () => {
@@ -618,4 +620,32 @@ test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in 
     process.off("unhandledRejection", onUnhandled);
     await host.close();
   }
+});
+
+test("related limits outstanding reads and preserves code-unit time order and ledger order for equal times", async t => {
+  let pause = false;
+  const gates: Array<() => void> = [];
+  const f = fixture(undefined, { beforeRead: async () => {
+    if (pause) await new Promise<void>(release => { gates.push(release); });
+  } });
+  t.after(() => f.db.close());
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  for (const id of ids) {
+    f.notes.set(id, { id, project: "personal", title: id, body: "", version: 1 });
+    await f.service.link({ kind: "note", id, project_id: "personal" }, "q4");
+  }
+  // Lowercase t sorts after uppercase T by code unit. The remaining five have precisely equal times.
+  f.db.prepare("UPDATE context_edges SET recorded_at = CASE json_extract(source_json,'$.id') WHEN 'f' THEN ? ELSE ? END WHERE relation_type = 'placement.used_in'")
+    .run("2026-09-01t00:00:00Z", "2026-09-01T00:00:00Z");
+  pause = true;
+  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+  const result = f.service.related("q4");
+  await turn();
+  assert.equal(gates.length, 4, "four reads start while every one is held");
+  gates[3]!(); await turn();
+  assert.equal(gates.length, 5, "one completed read admits one more");
+  gates[4]!(); await turn();
+  assert.equal(gates.length, 6);
+  for (const index of [5, 2, 1, 0]) gates[index]!();
+  assert.deepEqual((await result).map(item => item.object.id), ["f", "a", "b", "c", "d", "e"]);
 });

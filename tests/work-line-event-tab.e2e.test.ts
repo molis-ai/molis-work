@@ -312,7 +312,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
   await waitFor("window.__sent.length > 0");
   const [sent] = await evaluate<Array<{ text: string; for_event?: unknown; scope?: unknown; work_id?: string }>>("window.__sent");
-  assert.deepEqual([sent!.text, sent!.for_event, sent!.work_id, sent!.scope], ["先问预算", subject, undefined, { kind: "project", project_id: projectId }]);
+  assert.deepEqual([sent!.text, sent!.for_event, sent!.work_id, sent!.scope], ["先问预算", subject, undefined, projectId]);
   const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.items)`;
   const made = await waitForWorks(evaluate, works, list => list.some(work => (work.serves || []).some(one => one.id === item.id)), 15_000);
   assert.deepEqual(made.map(work => work.serves), [[subject]], "one work, done for the event");

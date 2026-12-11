@@ -67,11 +67,13 @@ test('S-sync-enablement-own-choice refuses a foreign account space, a malformed 
 
 test('S-sync-enablement-own-choice a record for a partition not here yet waits and never creates it; once the catalog brings it, the record applies',t=>{
   const f=moduleFixture(t),key=partitionEnablementKey('project-late',PAGES);
-  assert.throws(()=>f.owner.apply(key,entry('project-late',PAGES,true)),{code:'catalog.sync_enablement_waiting'});
+  assert.throws(()=>f.owner.apply(key,entry('project-late',PAGES,true)),{code:'catalog.sync_enablement_waiting',kind:'unavailable',details:{sync_waiting:true}});
   assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM projects WHERE project_id=?').get('project-late').n,0,'no partition is created');
   assert.deepEqual(f.members('project-late'),[]);assert.equal(f.owner.read(key),null);
-  f.create('project-late');f.drain();
   f.replica.receive({key,operationId:'remote:1',base:null,revision:1,value:entry('project-late',PAGES,true)});
+  assert.deepEqual(f.replica.conflicts(),[{key,reason:'catalog.sync_enablement_waiting',waiting:true}]);
+  f.create('project-late');f.drain();f.replica.retryWaiting!();
+  assert.deepEqual(f.replica.conflicts(),[]);
   assert.deepEqual(f.members('project-late').map((m:{plugin_id:string})=>m.plugin_id),[GOALS,PAGES].sort());assert.equal(f.replica.counts().pending,0,'passive apply never echoes');
 });
 
@@ -101,7 +103,10 @@ test('S-sync-enablement-own-choice Host: personal space included, other accounts
   assert.throws(()=>createPersonalEnablementRegistration(home,'personal:bob','bob',()=>{},withMolisWorkProjectCatalog),{code:'actions.forbidden'});
   await withMolisWorkProjectCatalog({homeDirectory:local},()=>{});
   assert.throws(()=>createPersonalEnablementRegistration(local,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog),{code:'actions.forbidden'});
-  await assert.rejects(async()=>registration.prepare({key:partitionEnablementKey('project-absent',FEED),value:entry('project-absent',FEED,true,later,f.space.spaceId)} as never),{code:'catalog.sync_enablement_waiting'});
+  await assert.rejects(async()=>registration.prepare({key:partitionEnablementKey('project-absent',FEED),value:entry('project-absent',FEED,true,later,f.space.spaceId)} as never),{code:'catalog.sync_enablement_waiting',kind:'unavailable',details:{sync_waiting:true}});
+  const unavailable=createPersonalEnablementRegistration(home,f.space.spaceId,'alice',()=>{},async()=>{throw new Error('catalog closed');});
+  await unavailable.refresh();
+  assert.throws(()=>unavailable.withReplica(r=>r.counts()),{name:'ActionError',code:'catalog.sync_enablement_unavailable',kind:'unavailable'});
   await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.throws(()=>c.getProject('project-absent'),{code:'catalog.project_not_found'}));
 });
 

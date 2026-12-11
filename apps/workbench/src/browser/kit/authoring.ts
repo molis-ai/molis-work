@@ -24,8 +24,8 @@ const lineCount = (text: string) => text ? text.split("\n").length : 0;
 const settingsPath = (project: string, path: string) => (project ? `/projects/${encodeURIComponent(project)}` : "") + `/api/skills/${path}`;
 const writingPath = (project: string, path: string) => `/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/authored/${path}`;
 export const readSource = (project: string, skill: SkillCatalogEntry) => page.molisWorkRequest<SkillAuthoredSource>(settingsPath(project, "source"), { body: { ref: skill.ref } });
-/** A Skill's state is kept per place it is used in: `scope` is that place (by default where its pack is installed). */
-export const setState = (project: string, skill: SkillCatalogEntry, state: SkillCatalogEntry["state"], scope: SkillCatalogEntry["pack"]["scope"] = skill.pack.scope) =>
+/** A Skill's state is kept per place it is used in: `scope` is that place (by default the layer of the open settings page). */
+export const setState = (project: string, skill: SkillCatalogEntry, state: SkillCatalogEntry["state"], scope: SkillCatalogEntry["pack"]["scope"] = project ? "project" : "home") =>
   page.molisWorkRequest<SkillCatalogEntry>(settingsPath(project, "set"), { body: { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state } });
 export const removeSkill = (project: string, skill: SkillCatalogEntry) =>
   page.molisWorkRequest<{ remaining: number }>(writingPath(project, "remove"), { body: { scope: skill.pack.scope, skill_id: skill.ref.skill_id } });

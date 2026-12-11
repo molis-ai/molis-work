@@ -58,7 +58,7 @@ test('S-116 PCSYNC-22/23 Coding saved metadata and complete plans travel through
  assert.equal(f.replicas[1]!.next(),null);assert.deepEqual(f.replicas[1]!.conflicts(),[]);
  (await f.stores[0]!.setSteps(noEffect,'session',{mine:1,subtasks:0,unowned:0}));(await f.stores[0]!.setBackground(noEffect,'session',[]));
  (await f.stores[0]!.setState(noEffect,p,'session','done','2026-10-19T00:03:00Z'));
- assert.throws(()=>f.replicas[0]!.next(),{code:'storage.sync_busy'},'a terminal SDK transition stays pending until its complete history is captured; private cache polling alone adds no portable body');
+ assert.throws(()=>f.replicas[0]!.next(),{code:'sync_journal.sync_busy',kind:'conflict'},'a terminal SDK transition stays pending until its complete history is captured; private cache polling alone adds no portable body');
 });
 
 test('S-116 PCSYNC-12/22 saved input clocks advance monotonically after adoption and accepted runs never clear newer typing',async t=>{

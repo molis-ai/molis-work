@@ -3,8 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MemoryService, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, type MemoryBackendPort, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 
 test("MEM-14 Run recipes use live switches without reading bodies, automatically pinning kinds or recording use", async t => {
   const home = await mkdtemp(join(tmpdir(), "memory-run-recipe-"));

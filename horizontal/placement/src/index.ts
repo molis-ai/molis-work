@@ -1,5 +1,6 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import {
-  ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, PERSONAL_SPACE_PROJECT_ID, platformErrorKind,
+  ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, platformErrorKind,
   type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionView, type PlacementRelationCandidates, type PlacementRelationResult,
   type PlacementExport, type PlacementRelationRole, type PlacementRemoved, type PlacementResult,
   type WorkflowItemRef,
@@ -100,7 +101,7 @@ export class PlacementService {
    */
   async related(projectId: string): Promise<PlacementRelatedItem[]> {
     const spaces = await this.ports.spaces();
-    const links = this.ports.ledger.query.list(ACCESS, { type: TYPES.used, target: projectRef(projectId) }).filter(edge => edge.target.id === projectId);
+    const links = this.ports.ledger.query.list(ACCESS, { type: TYPES.used, target: projectRef(projectId) });
     const items = await mapBounded(links, RELATED_READS, async edge => {
       const object = this.placed(edge.source);
       if (!object) return null;

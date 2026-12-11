@@ -216,3 +216,32 @@ test("101-1: assistant-island routes problem actions by action_kind and translat
   assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "等你");
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Waiting on you");
 });
+
+test("slash catalogs follow the new work selection or saved work and discard replies from the previous partition", async () => {
+  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
+  const selection = script.slice(script.indexOf("  const personalSpaceId ="), script.indexOf("  const executorOffer ="));
+  const catalog = script.slice(script.indexOf("  let catalog ="), script.indexOf('  compose.addEventListener("focusin"'));
+  const pending: Array<{ route: string; resolve(value: unknown): void }> = [];
+  const menu = new Function("api", `let project = null, nextScope = "personal", curEvent = null, work = null;
+    const getWork = () => work, input = { value: "" }, document = {}, json = JSON.stringify;
+    ${selection}
+    ${catalog}
+    return { readCatalog, rows: () => catalogReady() ? rows : null, page: id => project = { id }, select: id => nextScope = id,
+      openWork: id => work = { scope: { kind: "project", project_id: id } } };`)(
+    (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })));
+  const checkRequests = (partition: string) => {
+    const pair = pending.splice(0);
+    assert.deepEqual(pair.map(request => request.route), ["capabilities", "methods"].map(name => `/projects/${partition}/api/assistant/${name}`));
+    return () => { pair[0]!.resolve({ capabilities: [{ title: partition, enabled: true }] }); pair[1]!.resolve({ methods: [{ name: partition }] }); };
+  };
+  const home = menu.readCatalog(); checkRequests("personal")(); await home;
+  menu.page("board");
+  assert.equal(menu.rows().methods[0].name, "personal");
+  menu.select("project");
+  assert.equal(menu.rows(), null);
+  const board = menu.readCatalog(), finishBoard = checkRequests("board");
+  menu.openWork("saved");
+  const saved = menu.readCatalog(); checkRequests("saved")(); await saved;
+  finishBoard(); await board;
+  assert.deepEqual(menu.rows(), { capabilities: [{ title: "saved", enabled: true }], methods: [{ name: "saved" }] });
+});

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -16,7 +16,7 @@ import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
-import { toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { compactionAnswer, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 // These are engineering checks of the existing public owners, grants, reviews and final SDK requests.
@@ -47,7 +47,7 @@ const proposeInput = (key: string) => ({ action: "add" as const, kind: "constrai
 async function ownerFixture(t: TestContext) {
   const script: ModelStep[] = [], seen: ModelRequest[] = [];
   const f = await codingProductHost(t, async given => {
-    const request = given as ModelRequest, review = endingReviewAnswer(request, () => []);
+    const request = given as ModelRequest, review = compactionAnswer(request) ?? endingReviewAnswer(request, () => []);
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
     const selection = memorySelectionAnswer(request);
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
@@ -77,7 +77,7 @@ async function ownerFixture(t: TestContext) {
     const project = options.project === undefined ? f.project : options.project;
     const prefix = project ? `/projects/${project.project_id}` : "";
     const sent = await web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text, request_id: randomUUID(),
-      ...(options.work_id ? { work_id: options.work_id } : { scope: project ? { kind: "project", project_id: project.project_id } : { kind: "personal" } }) });
+      ...(options.work_id ? { work_id: options.work_id } : { scope: project?.project_id ?? PERSONAL_SPACE_PROJECT_ID }) });
     if (options.work_id !== undefined) assert.equal(sent.work.work_id, options.work_id, "the public Send continues the requested Work");
     const decisions = [...(options.decisions ?? [])], decided = new Set<string>();
     let failedRun: AgentRunView | undefined;
@@ -212,7 +212,7 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     const skillWrite = /skill.*(create|update|save)|method.*(create|update)|^skills\.(authored|cases|trials|sources|lineage)\./i;
     assert.ok(!catalog.capabilities.some(item => skillWrite.test(item.capability_id)), "the Assistant writes no Skill, known answer or method");
     const mixed = await f.assistant(original, [
-      () => ({ name: "find-capabilities", input: { query: "Goals 长期说明" } }),
+      () => ({ name: "find-capabilities", input: { page_size: 8 } }),
       () => guidanceCall("projects.guidance.read", {}),
       // The message mixes four things and asks to keep none of them, so the Assistant suggests the preference rather than keeping it: a
       // `remember` of a line found in the person's message keeps that whole message as theirs (spoken.ts, decisions 90/91, #2798).
@@ -220,13 +220,14 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
       request => { assert.equal(toolField(request.messages, "memory_id"), undefined, "nothing was kept"); assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return proposeCall(input); },
       request => {
         assert.equal(typeof toolField(request.messages, "proposal_id"), "string", "the rule waits as a proposal");
-        return { name: "find-capabilities", input: { query: "Skill" } };
+        return { name: "find-capabilities", input: { page_size: 8 } };
       },
       request => {
         assert.equal(typeof toolField(request.messages, "found"), "number", "the Skill query really returned a directory result");
         const capabilities = toolField(request.messages, "capabilities");
         // No Skill write may be found (S-skill-authoring).
-        if (Array.isArray(capabilities)) assert.ok(capabilities.every(item => !skillWrite.test(String(item.capability_id))));
+        assert.ok(Array.isArray(capabilities));
+        assert.ok(capabilities.every(item => !skillWrite.test(String(item.capability_id))));
         return "偏好待你认可；项目规则已提议，等你在项目说明页确认；方法未保存（没有创作能力）；今天的要求只留本次会话。";
       },
     ]);

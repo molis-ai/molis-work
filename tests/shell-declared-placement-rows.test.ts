@@ -1,4 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { runInNewContext } from "node:vm";
+import { PLACEMENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/placement.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 // W5-06 remainder, slice 1 (BL-387): what a project can make new for a Goal and how its home starts are the enabled plugins' declared
 // `creates` and `start`, written into the page by the Host's render; the page scripts keep no list by plugin.
 import assert from "node:assert/strict";
@@ -144,4 +147,17 @@ test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real 
     assert.deepEqual(creates(empty), []);
     assert.doesNotMatch(empty, /<[^>]+\b(?:data-work-surface="goals"|data-goal-inputs\b)/u);
   });
+});
+
+test("placement opens local items in place and carries a foreign record to the target partition", () => {
+  const destinations: string[] = [], local: string[][] = [];
+  const document = { body: { dataset: { projectId: "p1" }, append() {} }, querySelector() { return null; }, getElementById() { return null; },
+    addEventListener() {}, createElement() { return { setAttribute() {} }; } };
+  const mount = runInNewContext(PLACEMENT_FACTORY_SCRIPT, { document, window: { addEventListener() {} }, MutationObserver: class { observe() {} },
+    URL, location: { origin: "http://localhost", assign: (url: string) => destinations.push(url) }, requestAnimationFrame() {} });
+  const placement = mount({ itemTabs: ["artifacts"], openItem: (...args: string[]) => local.push(args), openPluginRecord: (...args: string[]) => local.push(args) });
+  placement.openObject({ project_id: "p1", surface: "artifacts", id: "v1" }, "Pinned");
+  placement.openObject({ project_id: PERSONAL_SPACE_PROJECT_ID, surface: "artifacts", id: "v2" }, "Pinned copy");
+  assert.deepEqual(local, [["artifacts", "v1", "Pinned"]]);
+  assert.deepEqual(destinations, ["/projects/personal/?openPlugin=artifacts&openItem=v2&openTitle=Pinned+copy"]);
 });

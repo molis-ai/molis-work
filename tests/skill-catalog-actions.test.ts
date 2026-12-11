@@ -112,8 +112,8 @@ test("SKC-05: settings.set changes one Skill to one of three states from the rev
   for (const [what, input] of refused) await assert.rejects(service.invoke(person, reference(skillCatalogActions.setState), input), invalid, `accepted ${what}`);
   assert.deepEqual(calls, []);
   await service.invoke(person, reference(skillCatalogActions.setState), { scope: setInput.scope, install_id: setInput.install_id, skill_id: setInput.skill_id, state: setInput.state });
-  for (const state of ["off", "auto", "manual"]) await service.invoke(person, reference(skillCatalogActions.setState), { ...setInput, state, scope: "home" });
-  assert.equal(calls.length, 4);
+  for (const state of ["off", "auto", "manual", "inherit"]) await service.invoke(person, reference(skillCatalogActions.setState), { ...setInput, state, scope: "home" });
+  assert.equal(calls.length, 5);
   // A project, a scope reference or an actor named in the input is dropped (W1-b): the change reaches the owner as the declared one.
   for (const extra of [{ project_id: "other" }, { scope_ref: "other" }, { actor_id: "someone-else" }]) {
     await service.invoke(person, reference(skillCatalogActions.setState), { ...setInput, ...extra });

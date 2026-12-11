@@ -39,5 +39,5 @@ export function registeredNativePlugin(
   const definition = registerHostCode(builtinCodeDefinition(manifest, { host }));
   const read = registeredPluginLocaleFiles(entry.package_name, manifest);
   const reader = pluginLocaleReader(manifest, read);
-  return { definition, localePacks: (current: PluginDefinition) => definitionOrigin(current) === definition ? reader : null };
+  return { definition, preparePartitionSync: definition.preparePartitionSync, localePacks: (current: PluginDefinition) => definitionOrigin(current) === definition ? reader : null };
 }

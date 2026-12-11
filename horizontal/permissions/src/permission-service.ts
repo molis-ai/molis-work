@@ -1,16 +1,16 @@
-import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
+  capability as capabilities, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, subjectKeyOf,
   type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
   type PermissionCheckRequest, type PermissionDecision,
   type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { homeTransaction, readSqliteKeysetPage, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { compareCodeUnits, pageCaller, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { evaluatePermission, spaceSubjectKey, THIS_COMPUTER_SERVICES, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
 import { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 
@@ -41,9 +41,10 @@ interface Row {
   grant_id: string; scope_key: string; subject_key: string; capability: string; effect: "allow" | "deny";
   origin: "action_as_grant" | "explicit_grant"; source: string | null; subject_label_json: string | null; coverage_json: string | null; created_at: string;
 }
+type RevokedGrant = Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">;
 interface Slot { allow?: Row; deny?: Row }
 interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly callId: string }
-interface ConversationGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly conversationId: string }
+interface ConversationGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly conversationId: string; readonly createdAt: string }
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
 const isLocalAccess = (capability: string) => capability.startsWith("local:");
@@ -129,7 +130,7 @@ function scopeOf(key: string): PermissionScope {
 
 function record(row: Row): PermissionGrantRecord {
   return {
-    grantId: row.grant_id, scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, effect: row.effect,
+    lifespan: "permanent", grantId: row.grant_id, scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, effect: row.effect,
     origin: row.origin, createdAt: row.created_at,
     ...(row.source === null ? {} : { source: row.source as PermissionGrantRecord["source"] & string }),
     ...(row.subject_label_json === null ? {} : { subjectLabel: JSON.parse(row.subject_label_json) }),
@@ -215,7 +216,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
    * Tells every listener about every revoked row. The revocation is already committed, so one listener's failure must not keep the others or
    * the later rows from hearing it (an in-flight call's abort may be among them, C-09); each failure is reported once all are told.
    */
-  function emit(rows: readonly Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">[], pending?: Promise<void>[]) {
+  function emit(rows: readonly RevokedGrant[], pending?: Promise<void>[]) {
     if (rows.length > 0) {
       revocationSeq += 1;
       for (const row of rows) lastRevokedAt.set(keyOf(row.scope_key, row.subject_key, row.capability), revocationSeq);
@@ -237,7 +238,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     }
   }
   /** The allows the open write takes away; they are told once it commits, never before (a rolled-back revocation revoked nothing). */
-  let revoking: Row[] | undefined;
+  let revoking: RevokedGrant[] | undefined;
   /** Deletes a stored row; an allow going away is a revocation, heard as soon as the write commits. */
   function remove(db: DatabaseSync, row: Row) {
     if (!revoking) throw new Error("permission_grants is changed only inside a write");
@@ -245,16 +246,14 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     forget(row);
     if (row.effect === "allow") revoking.push(row);
   }
-  /** Drops the conversation answers on one key; they are revocations, told with the write's other ones (C-09). */
-  function dropConversations(scopeKey: string, subjectKey: string, capability: string): Array<Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">> {
-    const dropped: Array<Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">> = [];
-    for (const [grantId, grant] of conversationGrants) {
-      if (grant.scopeKey !== scopeKey || grant.subjectKey !== subjectKey || grant.capability !== capability) continue;
-      conversationGrants.delete(grantId);
-      conversationIndex.delete(conversationKey(keyOf(scopeKey, subjectKey, capability), grant.conversationId));
-      dropped.push({ scope_key: scopeKey, subject_key: subjectKey, capability, grant_id: grantId });
+  /** Remove session allows only after the durable decision commits; a failed card answer keeps the previous permissions. */
+  function stageConversationRevocations(scopeKey: string, subjectKey: string, capability: string) {
+    for (const grant of conversationGrants.values()) {
+      if (grant.scopeKey === scopeKey && grant.subjectKey === subjectKey && grant.capability === capability
+        && !revoking!.some(row => row.grant_id === grant.grantId)) {
+        revoking!.push({ scope_key: scopeKey, subject_key: subjectKey, capability, grant_id: grant.grantId });
+      }
     }
-    return dropped;
   }
   /** Takes one conversation answer away by its id; the caller tells the revocation. */
   function forgetConversation(grantId: string): ConversationGrant | undefined {
@@ -268,7 +267,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     if (effect === "allow" && input.subjectKey === SYSTEM_SUBJECT) throw forbidden("C-11", `${input.subjectKey} 不能持有长期授权，只能放行这一次`);
     const scopeKey = permissionScopeKey(input.scope), slot = index.get(keyOf(scopeKey, input.subjectKey, input.capability));
     // A lasting deny ends every conversation answer on the same key: the person's "no" outranks what they allowed for one conversation.
-    if (effect === "deny") revoking?.push(...dropConversations(scopeKey, input.subjectKey, input.capability) as Row[]);
+    if (effect === "deny") stageConversationRevocations(scopeKey, input.subjectKey, input.capability);
     const opposite = slot?.[effect === "allow" ? "deny" : "allow"];
     // Remove opposite before inserting so an allow→deny transition that preserves the same grant_id (e.g. consent revoke) has no PK collision;
     // `onRevoked` still fires only after COMMIT.
@@ -309,7 +308,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
    * the library on next use: an allow it added is never seen, a row it removed comes back. Revocations are told only after the commit.
    */
   const write = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>, pending?: Promise<void>[]): T => {
-    const revoked: Row[] = [];
+    const revoked: RevokedGrant[] = [];
     revoking = revoked;
     let result: T;
     try {
@@ -321,6 +320,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     } finally {
       revoking = undefined;
     }
+    for (const row of revoked) forgetConversation(row.grant_id);
     emit(revoked, pending);
     return result;
   };
@@ -379,7 +379,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     if (input.lifespan === "conversation") {
       // Only the personal-space card's answer for an outside client's switch (S-mcp-personal-binding) lasts a conversation; a "no" is lasting.
       if (effect === "deny") throw new ActionError("actions.input_invalid", "仅这次对话的只有允许，拒绝要长期记下");
-      if (input.capability !== capabilities.clientUse || !input.subjectKey.startsWith("mcp_client:")
+      if (input.capability !== capabilities.clientUse || !input.subjectKey.startsWith("mcp_client:") || !isExternalRuntimeClient(input.subjectKey.slice("mcp_client:".length))
         || input.scope.kind !== "partition" || input.scope.partitionId !== PERSONAL_SPACE_PROJECT_ID) {
         throw new ActionError("actions.input_invalid", "只有外部工具在个人空间的开关能按这次对话放行");
       }
@@ -388,7 +388,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       const existing = conversationIndex.get(key);
       if (existing) return { grantId: existing, lifespan };
       const grantId = randomUUID();
-      conversationGrants.set(grantId, { grantId, scopeKey, subjectKey: input.subjectKey, capability: input.capability, conversationId: input.conversation_id });
+      conversationGrants.set(grantId, { grantId, scopeKey, subjectKey: input.subjectKey, capability: input.capability, conversationId: input.conversation_id, createdAt: now().toISOString() });
       conversationIndex.set(key, grantId);
       return { grantId, lifespan };
     }
@@ -415,7 +415,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     }
     const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
     // Turning a switch off ends the conversation answers on it as well (S-mcp-personal-binding).
-    revoking!.push(...dropConversations(permissionScopeKey(input.scope), input.subjectKey, input.capability) as Row[]);
+    stageConversationRevocations(permissionScopeKey(input.scope), input.subjectKey, input.capability);
     // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
     // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
     // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
@@ -622,9 +622,22 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       if (query.subjectKey !== undefined) filter("subject_key = ?", query.subjectKey);
       if (query.capabilityPrefix !== undefined) filter("substr(capability, 1, length(?)) = ?", query.capabilityPrefix, query.capabilityPrefix);
       if (query.effect !== undefined) filter("effect = ?", query.effect);
-      const result = readSqliteKeysetPage(db, { ...page, page_size: page?.page_size ?? Number.MAX_SAFE_INTEGER },
-        `SELECT * FROM permission_grants WHERE ${where.join(" AND ") || "1"}`, values, ["created_at", "grant_id"], pageCaller(caller));
-      return { ...result, items: result.items.map(raw => record(rowOf(raw))) };
+      const size = pageSize(page?.page_size, Number.MAX_SAFE_INTEGER);
+      const cursor = pageCursor(["text", "text"], pageCaller(caller), ["permission-grants", ...where, ...values]);
+      const after = cursor.decode(page?.cursor);
+      if (after) filter("(created_at, grant_id) > (?, ?)", ...after);
+      const rows = db.prepare(`SELECT * FROM permission_grants WHERE ${where.join(" AND ") || "1"} ORDER BY created_at, grant_id LIMIT ?`)
+        .all(...values, BigInt(size) + 1n).map(raw => record(rowOf(raw)));
+      // Both sources share the creation-time/id cursor. Fetch at most one page from the lasting table even with active sessions.
+      for (const grant of conversationGrants.values()) {
+        if ((query.scopeKey !== undefined && query.scopeKey !== grant.scopeKey) || (query.subjectKey !== undefined && query.subjectKey !== grant.subjectKey)
+          || (query.capabilityPrefix !== undefined && !grant.capability.startsWith(query.capabilityPrefix)) || query.effect === "deny") continue;
+        if (after && (grant.createdAt < after[0] || (grant.createdAt === after[0] && grant.grantId <= after[1]))) continue;
+        rows.push({ lifespan: "conversation", conversationId: grant.conversationId, grantId: grant.grantId, createdAt: grant.createdAt,
+          scope: scopeOf(grant.scopeKey), subjectKey: grant.subjectKey, capability: grant.capability, origin: "explicit_grant", effect: "allow", source: "approval_card" });
+      }
+      if (conversationGrants.size) rows.sort((a, b) => compareCodeUnits(a.createdAt, b.createdAt) || compareCodeUnits(a.grantId, b.grantId));
+      return finishCursorPage(rows, size, row => cursor.encode(row.createdAt, row.grantId));
     }),
   };
   return service;

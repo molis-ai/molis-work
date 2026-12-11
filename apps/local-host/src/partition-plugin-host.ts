@@ -24,7 +24,7 @@ import {
   markPartitionChanged, partitionIdsOnDisk, partitionOverviewLibraries, PartitionPlatformServices, registerPartitionDue, type OverviewInstallation,
 } from "./partition-platform-services.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
-import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
+import type { PartitionPluginEntry, PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 import { partitionPluginMembers, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -250,8 +250,8 @@ export class PartitionPluginHost {
   services: PartitionPlatformServices | undefined;
   closed = false;
   /** Single unified per-partition declaration table: built-ins, fixtures, and available Home-installed external code packages (`P0-1 / host-01`). */
-  private readonly entries = new Map<string, PluginPlatformEntry>();
-  /** IDs explicitly declared via `declare()` (built-ins and Host fixtures), offered in each partition and protected from installed-package sync. */
+  private readonly entries = new Map<string, PartitionPluginEntry>();
+  /** IDs explicitly declared via `declare()` (built-ins and Host fixtures), kept separate only so installed-package sync never overwrites or evicts them. */
   private readonly declaredIds = new Set<string>();
   /** Only fixtures the Host explicitly admitted can run without a partition membership. */
   private readonly fixtureIds = new Set<string>();
@@ -295,7 +295,7 @@ export class PartitionPluginHost {
   }
 
   /** The plugins this Host runs per partition, as the project's start reads them (scope and trust already applied). */
-  declare(entries: readonly PluginPlatformEntry[], fixtures: readonly PluginPlatformEntry[] = []): void {
+  declare(entries: readonly PartitionPluginEntry[], fixtures: readonly PartitionPluginEntry[] = []): void {
     for (const entry of fixtures) this.fixtureIds.add(entry.definition.manifest.plugin_uuid);
     for (const entry of entries) {
       const id = entry.definition.manifest.plugin_uuid;
@@ -330,15 +330,9 @@ export class PartitionPluginHost {
   }
 
   /** Resolves any per-partition plugin entry (built-in, fixture, or installed external code package) from the unified `this.entries` table. */
-  private entryOf(pluginId: string): PluginPlatformEntry | undefined {
+  private entryOf(pluginId: string): PartitionPluginEntry | undefined {
     this.syncInstalledEntries();
     return this.entries.get(pluginId);
-  }
-
-  async prepareSyncOwner(pluginId: string): Promise<void> {
-    const definition = this.entryOf(pluginId)?.definition as (PluginPlatformEntry["definition"] & { preparePartitionSync?: () => Promise<void> }) | undefined;
-    if (!definition) return;
-    await definition.preparePartitionSync?.();
   }
 
   syncOwner(pluginId: string) {
@@ -347,7 +341,7 @@ export class PartitionPluginHost {
     const definition = entry.definition;
     if (!definition.manifest.sync?.collections.some(collection => servesSyncCollection(collection, "passive"))) return null;
     const installId = installIdentity(definition.manifest);
-    return { definition, installId,
+    return { definition, installId, preparePartitionSync: entry.preparePartitionSync,
       readLocalePacks: () => entry.localePacks?.(definition) ?? installedLocalePacks(definition) ?? registeredBuiltinText(definition.manifest),
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }

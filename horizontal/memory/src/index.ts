@@ -14,3 +14,6 @@ export { callerClassAllowed, memoryClassReadAllowed, memoryClassReadPossible, me
 export { savePreferenceLayer } from "./preference-layers.js";
 export { MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memorySettingOwner } from "./preference-settings.js";
 export { decodePreferenceSetting } from "./preference-setting-value.js";
+export { parseMemoryForgetting, serializeMemoryForgetting, mergeMemoryForgetting, inspectMemoryForgetting,
+  initializeMemoryForgetting, openMemoryForgetting, MEMORY_FORGETTING_HOME_STORE } from "./storage/memory-forgetting.js";
+export { openMemoryLedger, hasMemoryLedger, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE, MEMORY_LEDGER_HOME_TABLES } from "./storage/memory-ledger.js";

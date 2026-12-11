@@ -24,9 +24,9 @@ import {
   registerHomeTables,
   withHomeDatabase,
   withHomeTransaction,
-  type HomeTables,
 } from "@molis-ai/molis-work-storage";
 import { hostLog } from "../host-log.js";
+import { OUTBOUND_MCP_HOME_TABLES } from "../home-table-schemas.js";
 import { CONNECTOR_MCP_PROVIDER_PREFIX, connectorMcpProviderId } from "../local-provider-permissions.js";
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "../project-host.js";
 import { observeConnectionCall, observeConnectorCall } from "./store.js";
@@ -182,34 +182,6 @@ export function createRegistrationSet() {
 // ---------------------------------------------------------------------------
 
 export type OutboundMcpStateKind = "connector_seen" | "external_seen";
-
-const OUTBOUND_MCP_SCHEMA = `
-  CREATE TABLE IF NOT EXISTS outbound_mcp_state (
-    kind TEXT NOT NULL CHECK (kind IN ('connector_seen', 'external_seen')),
-    scope_key TEXT NOT NULL,
-    project_id TEXT,
-    payload_json TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (kind, scope_key)
-  );
-  CREATE INDEX IF NOT EXISTS idx_outbound_mcp_state_project
-    ON outbound_mcp_state (project_id)
-    WHERE project_id IS NOT NULL;
-`;
-
-/** Unified outbound MCP discovery cache in `home/home.db` (`SLIM-09`). */
-export const OUTBOUND_MCP_HOME_TABLES: HomeTables = {
-  block: "home",
-  owner: "apps/local-host",
-  schema: OUTBOUND_MCP_SCHEMA,
-  forgetProject: {
-    id: "outbound-mcp",
-    label: null,
-    forget(db, projectId) {
-      db.prepare("DELETE FROM outbound_mcp_state WHERE project_id = ?").run(projectId);
-    },
-  },
-};
 
 interface OutboundMcpStateRow {
   readonly scope_key: string;

@@ -1,5 +1,4 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
@@ -10,10 +9,11 @@ import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/p
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
 import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { syncIntegrationRegistry } from "./integration-registry.js";
+import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
+import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
@@ -381,7 +381,9 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     activeHomePermissions.set(key, service);
     standaloneHomePermissions.get(key)?.invalidate();
   }
+  const personalRequests = createPersonalAccessRequests();
   const close = () => {
+    personalRequests.close();
     if (registered && key && activeHomePermissions.get(key) === service) {
       activeHomePermissions.delete(key);
       standaloneHomePermissions.get(key)?.invalidate();
@@ -395,7 +397,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     stop = undefined;
     memory?.close();
   };
-  return { service, storedAllows, personalRequests: createPersonalAccessRequests(), close };
+  return { service, storedAllows, personalRequests, close };
 }
 
 /**

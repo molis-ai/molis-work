@@ -6,8 +6,9 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryBackendPort, type MemoryCaller,
+  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { observeMemoryBackend } from "./fixtures/memory-service-home.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

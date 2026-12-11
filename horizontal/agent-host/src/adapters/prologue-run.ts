@@ -12,7 +12,8 @@ import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session
 import { recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
+import { isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -452,6 +453,15 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
   };
 }
 
+/**
+ * What the opening recall searches by: the person's task alone. Left out, the SDK searches by every opening message joined, and the
+ * round's own words (reply language, plan progress) fill its keyword limit first. Only the search is bounded, never what the model is given.
+ */
+function recallText(task: string): { taskText?: string } {
+  const text = cutHead(task.trim(), MEMORY_TASK_TEXT_MAX_CHARS);
+  return text ? { taskText: text } : {};
+}
+
 /** What the SDK is asked to start: the session, workspace, history, children, context, compaction, model and agent. */
 function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
   readonly reader?: ReturnType<typeof roundTextReader>;
@@ -539,6 +549,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
           ...(input.memory.facts.object_kinds ? { objectKinds: input.memory.facts.object_kinds } : {}),
           ...(input.memory.facts.objects ? { objects: input.memory.facts.objects.map(obj => ({ plugin: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}) } } : {}),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
+        ...(input.memory.task && !input.memory.skip ? recallText(input.task) : {}),
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
         budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).

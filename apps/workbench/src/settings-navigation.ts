@@ -129,9 +129,9 @@ function renderSettingsNavigation(
   const href = (path: string) => settingsContextHref(path, project);
   const current = (section: SettingsNavigationActive) => active === section ? ' aria-current="page"' : "";
   const projectHome = project ? `/projects/${encodeURIComponent(project.project_id)}/` : "/";
-  const projectSettingsHref = project ? `/projects/${encodeURIComponent(project.project_id)}/settings` : "";
+  const projectSettingsHref = project ? `/projects/${encodeURIComponent(project.project_id)}/settings${active === "kit" ? "/kit" : ""}` : "";
   const scopeSwitch = project
-    ? `<div class="mw-toggle-group settings-scope-switch" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><a class="mw-toggle is-current" href="${href("/settings/appearance")}" aria-current="true">${uiText("workbench.settings-navigation.scope-global")}</a><a class="mw-toggle" href="${projectSettingsHref}">${uiText("workbench.settings-navigation.scope-project")}</a></div>`
+    ? `<div class="mw-toggle-group settings-scope-switch" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><a class="mw-toggle is-current" href="${href(active === "kit" ? "/settings/kit" : "/settings/appearance")}" aria-current="true">${uiText("workbench.settings-navigation.scope-global")}</a><a class="mw-toggle" href="${projectSettingsHref}">${uiText("workbench.settings-navigation.scope-project")}</a></div>`
     : "";
   return `<nav class="settings-navigation settings-navigation--codex" aria-label="${uiText("workbench.settings-navigation.system-settings")}">
     <a class="settings-nav-back" href="${href(projectHome)}">${icon("arrow")} ${uiText("workbench.settings-navigation.return-project")}</a>
@@ -152,10 +152,10 @@ function renderProjectSettingsNavigation(
 ): string {
   const routePrefix = `/projects/${encodeURIComponent(project.project_id)}`;
   const current = (section: ProjectSettingsPage) => active === section ? ' aria-current="page"' : "";
-  const globalSettingsHref = settingsContextHref("/settings/appearance", project);
+  const globalSettingsHref = settingsContextHref(active === "kit" ? "/settings/kit" : "/settings/appearance", project);
   return `<nav class="settings-navigation settings-navigation--codex project-settings-navigation" aria-label="${uiText("workbench.settings-navigation.project-settings")}">
     <a class="settings-nav-back" href="${routePrefix}/">${icon("arrow")} ${uiText("workbench.settings-navigation.back-workbench")}</a>
-    <div class="mw-toggle-group settings-scope-switch" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><a class="mw-toggle" href="${globalSettingsHref}">${uiText("workbench.settings-navigation.scope-global")}</a><a class="mw-toggle is-current" href="${routePrefix}/settings" aria-current="true">${uiText("workbench.settings-navigation.scope-project")}</a></div>
+    <div class="mw-toggle-group settings-scope-switch" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><a class="mw-toggle" href="${globalSettingsHref}">${uiText("workbench.settings-navigation.scope-global")}</a><a class="mw-toggle is-current" href="${routePrefix}/settings${active === "kit" ? "/kit" : ""}" aria-current="true">${uiText("workbench.settings-navigation.scope-project")}</a></div>
     <div class="settings-project-identity"><strong title="${escapeHtml(project.display_name)}">${escapeHtml(project.display_name)}</strong><span>${uiText("workbench.settings-navigation.project-settings")}</span></div>
     <div class="settings-nav-filter"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
     <div class="settings-nav-body">

@@ -1,5 +1,7 @@
-import { SQLITE_BUSY_TIMEOUT_MS } from "../sqlite-defaults.js";
-import { rollbackPreservingError } from "../transaction-errors.js";
+import {
+  SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHomeBlockDatabase, openHomeSqliteFile, readDatabaseSpace, readSnapshotFile, readStorageSpace,
+  rollbackPreservingError, snapshotFileStat, type HomeTables, type SqliteBaseline, type StorageOwner,
+} from "@molis-ai/molis-work-storage";
 import type {
   MemoryCandidateRecord,
   MemoryChangeRecord,
@@ -15,15 +17,10 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { inspectMemoryForgetting, openMemoryForgetting } from "./memory-forgetting.js";
-import { readSnapshotFile, snapshotFileStat } from "../snapshot-files.js";
-import { openHomeBlockDatabase, type HomeTables } from "../home-database.js";
-import { readDatabaseSpace, readStorageSpace } from "../space.js";
-import { homeSqlitePath } from "../home-sqlite.js";
 import { isDeepStrictEqual } from "node:util";
 import { createMemoryLedgerRetention } from "./memory-ledger-retention.js";
-import type { SqliteBaseline } from "../sqlite-baseline.js";
 
 /**
  * The Host's memory ledger (specs/archive/memory-system §5.1): what the platform knows around Prologue memory entries —
@@ -74,7 +71,7 @@ export const MEMORY_LEDGER_BASELINE: SqliteBaseline = { version: 1, schema: MEMO
 
 export const MEMORY_LEDGER_HOME_TABLES: HomeTables = {
   block: "home",
-  owner: "packages/storage",
+  owner: "horizontal/memory",
   schema: MEMORY_LEDGER_SCHEMA,
   forgetProject: {
     id: "memory",
@@ -130,7 +127,7 @@ export function inspectMemoryLedgerSnapshot<T>(homeDirectory: string, read: (db:
         Reflect.get(current, key) === Reflect.get(original, key)) : !current;
     });
     if (!unchanged()) throw inspectionErrors.changed("只读检查期间记忆账本已变化");
-    db = new DatabaseSync(join(stage, "memory.db"), { readOnly: true });
+    db = openHomeSqliteFile(join(stage, "memory.db"), { readOnly: true });
     const databaseSpace = readDatabaseSpace(db), homeSpace = readStorageSpace(homeDirectory);
     if (homeSpace && !isDeepStrictEqual(databaseSpace, homeSpace)) throw inspectionErrors.invalid("记忆账本的空间归属与 Home 不同");
     if (db.prepare("PRAGMA integrity_check").all().some(row => Object.values(row).some(value => value !== "ok"))
@@ -160,7 +157,7 @@ function preferenceRecords(db: DatabaseSync): Pick<MemoryLedgerPort, "prefs" | "
   };
 }
 
-export function openMemoryLedger(options: { homeDirectory: string; storageOwner?: import("./storage-owner.js").StorageOwner }): MemoryLedgerPort {
+export function openMemoryLedger(options: { homeDirectory: string; storageOwner?: StorageOwner }): MemoryLedgerPort {
   const db = openHomeBlockDatabase(options.homeDirectory, MEMORY_LEDGER_HOME_TABLES);
   let depth = 0, closed = false;
   // Only receipt batches in the current transaction; cleared on either commit or rollback.

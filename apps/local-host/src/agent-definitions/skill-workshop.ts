@@ -79,7 +79,7 @@ export class SkillWorkshop {
 
   private get store() { return this.ports.cases; }
 
-  /** The scopes a call sees: the global personal layer (`home`), plus its project when it is a real project (R22: personal space has no project layer). */
+  /** The authored packages visible to the workshop. Known answers belong to their package, independently of scoped enablement. */
   private scopes(caller: ActionCallContext): string[] {
     return caller.project_id && caller.project_id !== PERSONAL_SPACE_PROJECT_ID ? ["home", caller.project_id] : ["home"];
   }

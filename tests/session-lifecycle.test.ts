@@ -1,3 +1,4 @@
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -56,7 +57,7 @@ test("MEM-V0-A4-L Assistant draft archive and restore never initialize a Runtime
   const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => { calls++; throw new Error("draft has no Runtime"); },
     authority: async () => { throw new Error("draft has no authority request"); } }, LOCAL_PERSON_ACTOR_ID);
   t.after(() => service.continuations.close());
-  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "尚未发送的草稿", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "尚未发送的草稿", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   assert.equal((await service.archive(work.work_id, true)).archived, true);
   assert.equal((await service.archive(work.work_id, false)).archived, false);
   assert.equal(store.get(LOCAL_PERSON_ACTOR_ID, work.work_id).session_id, null);
@@ -357,6 +358,8 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   const f = await codingProductHost(t, request => {
     const given = request as Request, review = endingReviewAnswer(given, () => []);
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const selection = memorySelectionAnswer(given);
+    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(given);
     if (seen.length === 1) {
       const tool = given.tools?.find(item => item.name.startsWith("molis-action-") && item.description?.includes(memoryActions.list.action.title));

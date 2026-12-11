@@ -10,6 +10,7 @@ import {
   EXTERNAL_MCP_PERMISSION,
   HOME_ACTION_PERMISSIONS,
   HOME_PROVIDER_ID,
+  HOST_PROVIDER_ID,
   PLUGIN_INSTALL_PERMISSIONS,
   PLUGIN_INSTALL_PROVIDER_ID,
   WEB_SEARCH_MANAGE,
@@ -24,7 +25,6 @@ import { projectRuntimeSettingOwner, runtimeSettingsActions } from "./project-ru
 import { materialOriginActions, materialRecentActions, partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, PROJECT_GUIDANCE_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { HOST_PROVIDER_ID } from "./local-host.js";
 import { SEARCH_PERMISSIONS, SEARCH_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/search";
 import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/mainline";

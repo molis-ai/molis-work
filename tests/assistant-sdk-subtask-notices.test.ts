@@ -24,10 +24,10 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
     reviewQueue: queue, modelConfiguration: async () => null, resolveCredential: () => { throw new Error("notice cannot invoke a model"); } });
   t.after(() => adapter.close()); host.register(adapter);
   const session = await adapter.createSession({ ...owner, title: "Original parent", workspace: "business", role_id: "assistant" });
-  const parent = store.create({ actor_id: "web-user", title: "Original parent", scope: { kind: "project", project_id: "p" }, origin: null,
+  const parent = store.create({ actor_id: "web-user", title: "Original parent", scope: "p", origin: null,
     project_ref: { project_id: "p", storage_key: "memory:p" } });
   store.update("web-user", parent.work_id, null, { session_id: session.session_id });
-  for (let i = 0; i < 51; i++) store.create({ actor_id: "web-user", title: `Newer ${i}`, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  for (let i = 0; i < 51; i++) store.create({ actor_id: "web-user", title: `Newer ${i}`, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const firstPage = store.workPage("web-user", {});
   assert.ok(firstPage.next_cursor);
   assert.equal(firstPage.items.some(work => work.work_id === parent.work_id), false);

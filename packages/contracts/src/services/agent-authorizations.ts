@@ -17,7 +17,7 @@ export interface AuthorizationEntry extends AuthorizationKey {
   readonly actor: string;
   readonly scope: readonly string[];
   readonly mode: AgentDelegationMode;
-  readonly lifetime: "work" | "ongoing";
+  readonly lifetime: "work" | "ongoing" | "conversation";
   readonly expires_at: string | null;
   readonly status: AuthorizationStatus;
   readonly source: ReviewDecisionSource | null;

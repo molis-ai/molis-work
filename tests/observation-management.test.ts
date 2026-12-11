@@ -1,4 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { CLEANUP_BATCH_ROWS, enforceDiskCap, measureStoredBytes } from "../horizontal/observation/dist/cleanup.js";
+import { readStoredSettings } from "../horizontal/observation/dist/management-state.js";
+import { RECORD_ROW_BYTES_SQL } from "../horizontal/observation/dist/queries.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -957,3 +960,41 @@ test("M11-05: changing the period sweeps after the setting commits, one batch at
   const stretches = readCoverageGaps(f.db()).filter(gap => gap.state === "expired" && gap.reason === "retention_expired");
   assert.ok(stretches.length >= 3, `each batch commits with its own expired stretch (${stretches.length})`);
 });
+
+for (const reason of ["manual_cleanup", "disk_cap"] as const) {
+  test(`M11-05 ${reason} crosses a full batch, keeps held data and charges shared evidence once`, async t => {
+    const f = createFixture(t);
+    await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, { facts: [{
+      fact: "notes.old_entry", outcome: "succeeded", evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "Shared across both batches" } }],
+    }] });
+    f.layer.flush();
+    const db = f.db();
+    const seed = db.prepare("SELECT seq, record_id FROM records WHERE fact = 'notes.old_entry'").get()!;
+    const columns = db.prepare("PRAGMA table_info(records)").all().map(row => String(row.name)).filter(name => name !== "seq");
+    const copy = columns.map(name => name === "record_id" ? "record_id || '-' || n" : name).join(", ");
+    const count = CLEANUP_BATCH_ROWS + 3;
+    db.prepare(`WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < ?)
+      INSERT INTO records (${columns.join(", ")}) SELECT ${copy} FROM records, k WHERE seq = ? ORDER BY n`).run(count, seed.seq!);
+    const id = (n: number) => seed.record_id + "-" + n;
+    const seqOf = (n: number) => db.prepare("SELECT seq FROM records WHERE record_id = ?").get(id(n))!.seq!;
+    db.prepare("INSERT INTO record_evidence SELECT ?, digest FROM record_evidence WHERE seq = ?").run(seqOf(count - 1), seed.seq!);
+    db.exec("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at) VALUES ('h','evaluation','sample','p1','now','now')");
+    db.prepare("INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES ('h', ?, ?)").run(id(1), seqOf(1));
+    // The last row is a different kind. Keep it in the manual filter and just inside the disk budget.
+    db.prepare("UPDATE records SET fact = 'present.latest' WHERE seq = ?").run(seqOf(count));
+    const before = measureStoredBytes(db);
+    const now = new Date("2026-11-15T00:00:00Z");
+    const cap = Number(db.prepare(`SELECT sum(${RECORD_ROW_BYTES_SQL}) AS bytes FROM records WHERE seq IN (?, ?)`).get(seqOf(1), seqOf(count))!.bytes);
+    const result = reason === "disk_cap" ? enforceDiskCap(db, cap, now).result
+      : await f.service.invoke(person(), observationActions.cleanupApply, { time_range: "custom", before: now.toISOString(), kinds: ["content"] });
+    assert.ok(result);
+    assert.equal(result.deleted_records, count - 1);
+    assert.equal(result.deleted_snapshots, 1);
+    assert.equal(result.freed_bytes, before - measureStoredBytes(db));
+    assert.equal(measureStoredBytes(db), cap);
+    assert.deepEqual(db.prepare("SELECT record_id FROM records ORDER BY seq").all().map(row => row.record_id), [id(1), id(count)]);
+    assert.deepEqual(db.prepare("SELECT count FROM coverage_gaps WHERE reason = ? ORDER BY rowid").all(reason).map(row => row.count),
+      [CLEANUP_BATCH_ROWS, count - 1 - CLEANUP_BATCH_ROWS]);
+    assert.equal(readStoredSettings(db).last_cleanup?.deleted_records, result.deleted_records);
+  });
+}

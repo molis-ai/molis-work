@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 /**
  * Where things are (specs/archive/work-placement §4, §7.3): the placement bar beside an open object, its panel (location, who can
  * see it, linked work; use in a project, move, copy), the “存到…” labels on create entries, and the completion card a
@@ -14,8 +15,9 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const readRecordRows = (doc = document) => [...new Set([...PLATFORM_SEARCH_ROWS, ...JSON.parse(doc?.querySelector("script[data-plugin-directory]")?.textContent || "[]").filter((entry) => entry.search_row).map((entry) => entry.id)])];
   let RECORD_ROWS = readRecordRows();
   document.addEventListener("molis-work:plugins-changed", (event) => { RECORD_ROWS = readRecordRows(event.detail?.next || document); });
+  const personalProjectId = ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)};
   const here = () => document.body.dataset.projectId || null;
-  const hereTitle = () => here() === "personal" ? readText("workbench.placement.personal-space") : (host.projectTitle ? readText("workbench.placement.project-name", { name: host.projectTitle }) : readText("workbench.placement.current-project"));
+  const hereTitle = () => here() === personalProjectId ? readText("workbench.placement.personal-space") : (host.projectTitle ? readText("workbench.placement.project-name", { name: host.projectTitle }) : readText("workbench.placement.current-project"));
   const node = (tag, text, className) => { const value = document.createElement(tag); if (text !== undefined && text !== null) value.textContent = text; if (className) value.className = className; return value; };
   // A name that may be long: the row shortens it on screen only, and hovering shows it whole.
   const titled = (tag, text) => { const value = node(tag, text); value.title = text || ""; return value; };
@@ -46,7 +48,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const invalidate = () => { cache.clear(); relatedAt = 0; document.querySelectorAll("[data-placement-slot]").forEach((slot) => { delete slot.dataset.placementPainted; }); };
 
   /* ---- The personal space is not a project: its home says so ---- */
-  if (here() === "personal") {
+  if (here() === personalProjectId) {
     const homeLabel = readText("workbench.placement.personal-home");
     document.querySelectorAll('[data-work-surface="home"]').forEach((surface) => { surface.dataset.workSurfaceLabel = homeLabel; surface.setAttribute("aria-label", readText("workbench.placement.personal-space") + " · " + homeLabel); });
     let previousHomeLabel = "";
@@ -65,9 +67,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const openObject = (open, title) => {
     if (!open) return;
     const byRow = !ITEM_TABS.includes(open.surface) && RECORD_ROWS.includes(open.surface);
-    // Opened in place: an object of this partition, or Home-level content (project_id null: Shelf, the 成果库), which is in no
-    // partition and opens wherever the person is (batch 110).
-    if ((open.project_id || null) === here() || open.project_id === null) {
+    if (open.project_id === here()) {
       if (byRow && openPluginRecord) openPluginRecord(open.surface, open.id); else openItem(open.surface, open.id, title || "");
       return;
     }
@@ -191,7 +191,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     if (detail.note && detail.verb !== "versioned") lines.push(detail.note);
     const actions = [];
     // A version just pinned opens in the 成果库, not the object it was pinned from (artifact-positioning walkthrough).
-    const open = detail.open || (detail.verb === "versioned" && detail.artifact ? { surface: "artifacts", id: "/artifacts/" + encodeURIComponent(detail.artifact.artifact_id) + "/versions/" + detail.artifact.version, project_id: null } : null);
+    const open = detail.open || (detail.verb === "versioned" && detail.artifact ? { surface: "artifacts", id: "/artifacts/" + encodeURIComponent(detail.artifact.artifact_id) + "/versions/" + detail.artifact.version, project_id: here() } : null);
     if (open) actions.push({ label: readText("common.control.open"), primary: true, run: () => openObject(open, title) });
     else if (view && view.open && detail.verb !== "created") actions.push({ label: readText("common.control.open"), primary: true, run: () => openObject(view.open, title) });
     if (detail.verb !== "versioned") actions.push(...followUps(view));
@@ -244,9 +244,9 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     if (!surface) return null;
     try { return JSON.parse(surface.getAttribute("data-assistant-context") || "null"); } catch { return null; }
   };
-  const objectOf = (_slot, context) => context && context.object && context.object.id && here() ? { kind: context.object.kind, id: context.object.id, project_id: here() } : null;
+  const objectOf = (context) => context && context.object && context.object.id && here() ? { kind: context.object.kind, id: context.object.id, project_id: here() } : null;
   const paintBar = async (slot) => {
-    const context = contextOf(slot), object = objectOf(slot, context);
+    const context = contextOf(slot), object = objectOf(context);
     const signature = object ? keyOf(object) + ":" + (context.object.version || "") + ":" + (context.unsaved ? 1 : 0) : "";
     if (slot.dataset.placementPainted === signature) return;
     slot.dataset.placementPainted = signature;
@@ -352,7 +352,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
       action("move", readText("workbench.placement.move"), () => moveOrCopy(view, "move"), view.can.move, readText("workbench.placement.items-plugin-can-t-be-moved-yet"));
       action("copy", readText("workbench.placement.copy"), () => moveOrCopy(view, "copy"), view.can.copy, readText("workbench.placement.items-plugin-can-t-be-copied-elsewhere-yet"));
       action("attach", readText("workbench.placement.attach-to"), () => bindToTarget(view), Boolean(view.object.project_id || here()), readText("workbench.placement.open-project-personal-space-first"));
-      if (here() && here() !== "personal") {
+      if (here() && here() !== personalProjectId) {
         action("put-in-item", readText("workbench.placement.put-in-item"), () => {
           document.dispatchEvent(new CustomEvent("molis-work:work-item-hold-open", { detail: { subject: { kind: view.object.kind, id: view.object.id }, title: view.title, mode: "hold" } }));
         }, true, "");
@@ -544,7 +544,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
         if (!lifetime.signal.aborted) card(readText("workbench.placement.couldn-t-read-targets"), error, [], "error");
       } finally { more.disabled = false; more.hidden = !continuations.length; }
     };
-    const where = home === "personal" ? readText("workbench.placement.personal-space") : readText("workbench.placement.project");
+    const where = home === personalProjectId ? readText("workbench.placement.personal-space") : readText("workbench.placement.project");
     const chooser = dialog(readText("workbench.placement.link-title-to", { title: view.title }), readText("workbench.placement.listed-as-input-stays-place", { place: view.location ? view.location.title : where }), [...rows, inputMode()], readText("workbench.placement.link"), async (data) => {
       const target = found.find((entry) => key(entry) === String(data.get("target") || ""));
       if (!target) throw new Error(readText("workbench.placement.choose-one-first"));
@@ -727,7 +727,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   /* ---- Project home: what from elsewhere is used here ---- */
   const paintRelated = async (attempt = 0) => {
     const box = document.querySelector("[data-placement-related]");
-    if (!box || !here() || here() === "personal") return;
+    if (!box || !here() || here() === personalProjectId) return;
     relatedAt = Date.now();
     let items = [];
     try { items = (await api("related?project_id=" + encodeURIComponent(here()))).items || []; }

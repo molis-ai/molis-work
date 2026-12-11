@@ -28,7 +28,7 @@ export interface PluginEvidenceRelease {
 }
 
 /**
- * The platform's evidence ledger (`horizontal/evidence`) as one plugin instance reaches it, given with `evidence:collect` to a plugin the Host
+ * The platform's evidence ledger (`packages/storage`) as one plugin instance reaches it, given with `evidence:collect` to a plugin the Host
  * runs itself. A hold is keyed by the plugin's own `holder_key` (its object, e.g. a source); the partition and the installation are the Host's
  * stamp from the trusted context, so an instance reaches only its own holds. A body is deleted only when no partition and no installation
  * holds it any more, whoever asks.

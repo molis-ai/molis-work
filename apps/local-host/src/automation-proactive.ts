@@ -94,7 +94,7 @@ export async function offerProjectAutomation(home: string, subject: Subject, rep
     choices: { adopt: choices, never: choices },
   };
   const title = uiText.text("workbench.automation-adoption.work-title");
-  const placed = await hooks.place({ key: `automation:${subject.project}`, work_title: title, scope: { kind: "project", project_id: subject.project },
+  const placed = await hooks.place({ key: `automation:${subject.project}`, work_title: title, scope: subject.project,
     source: { surface: AUTOMATION_OFFER_SURFACE, title: uiText.text("workbench.automation-adoption.source") }, card }, assertCurrent);
   changeOfferRecord(home, subject, current => ({ result: undefined, next: { ...current, told: [...new Set([...current.told, ...chosen.map(row => row.id)])],
     offered: chosen.map(row => offered(row)!), looked_at: now.toISOString() } }), assertCurrent);

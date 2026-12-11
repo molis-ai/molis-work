@@ -22,6 +22,8 @@ const hostCatalogErrors = defineErrorCodes("catalog", {
   project_terminal_live: "conflict",
   project_task_live: "conflict",
   deletion_idempotency_conflict: "invalid",
+  sync_catalog_unavailable: "unavailable",
+  sync_enablement_unavailable: "unavailable",
   personal_deletion_unavailable: "unavailable",
 });
 export const catalogErrors = {

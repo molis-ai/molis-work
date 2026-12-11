@@ -175,9 +175,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     localWebActionContext(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS, decision?.signal, decision));
   const definitions = () => agentDefinitionsFor(ports.homeDirectory, builtinRegistrations);
   // The shared Skill catalog, read as the person for an Assistant round: the Host's own entry freezes what the person named (§2.3).
-  const skillReader = async (reference: LocalHostProjectReference | undefined, named: readonly SkillSelection[]) => {
+  const skillReader = async (reference: LocalHostProjectReference, named: readonly SkillSelection[]) => {
     const caller: ActionCallContext = { ...await personContext(reference), skill_round: { consumer: "assistant", named } };
-    return bindActionClient(reference ? ports.localHost.actionClient(reference) : ports.localHost.homeActionClient(), () => caller);
+    return bindActionClient(ports.localHost.actionClient(reference), () => caller);
   };
   let progressTimer: ReturnType<typeof setTimeout> | undefined;
   let progressClosed = false;
@@ -235,9 +235,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     methods: {
       roles: async project => {
         // One read of each record source for every role offered (09 §3.4), never one per role.
-        const projectRows = project ? await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
+        const projectRows = await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db));
         const homeRows = () => [...(ports.localHost.shelf?.records() ?? [])];
-        return scopedRoles(project?.project_id ?? null, projectRows, homeRows, definitions().offeredRoles(),
+        return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(),
           () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
       },
       readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId, modelRoundLocale(ports.homeDirectory)),
@@ -249,7 +249,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // The person's own actions in the work's project, as the page there would use them. A dispatch, a follow-up's round among them,
     // binds the person's client anew when it acts, never the snapshot the reads share: what was granted or withdrawn by then counts.
     personActions: async (work, use, handed, executorPluginId) => {
-      if (!work.project_ref) throw assistantErrors.scope("执行方需要这项工作的分区");
       if (handed?.original || handed?.skills?.length) {
         if (!executorPluginId) throw assistantErrors.scope("交给执行方的内容没有明确的执行方");
         return executorInputActions(ports.localHost, work.project_ref, LOCAL_OWNER_PERMISSIONS, handed, executorPluginId);
@@ -339,7 +338,7 @@ const ofSdkReview = { ...ofSdkSubtask, properties: { ...ofSdkSubtask.properties,
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: {
   decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, subtask: body,
 }, required: ["decision", "version"] } } } as const;
-const scoped = (entry: AssistantPageEntry) => entry.ports.projectRef ? { project_ref: entry.ports.projectRef } : {};
+const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {
   const control = assistantPermissionCaller(caller, entry.page);
   // The click speaks for its own page. The adoption checks this partition against the stored work before any effect.
@@ -355,10 +354,10 @@ const of = (entry: AssistantPageEntry) => assistantServiceFor(entry.ports);
 
 /** The Assistant panel's writes (CALL-CHAINS §10.1.1): each the same call of its owner the route made before, now an action only this panel's door reaches. */
 export const assistantPanelActions = {
-  send: panel("send", "local_write", "发送一条输入", ofPanel, (entry, { body }, caller) => {
+  send: panel("send", "local_write", "发送一条输入", ofPanel, async (entry, { body }, caller) => {
     checkSendRequest(body);
     const control = assistantPermissionCaller(caller, entry.page);
-    return of(entry).service.send(pageBody<AssistantSendInput>(body), { ...entry.language(), ...scoped(entry),
+    return of(entry).service.send(pageBody<AssistantSendInput>(body), { ...entry.language(), project_ref: await pagePartition(entry),
       beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent,
       ...(!body.written_by && body.reask === undefined && typeof body.text === "string" && typeof body.request_id === "string" ? { original_input: {
         input_id: body.request_id, text: body.text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID,
@@ -383,7 +382,10 @@ export const assistantPanelActions = {
         beforeEffect: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); }, assertCurrent: () => { assistantPermissionCaller(caller, entry.page).assertCurrent(); },
       }),
   })),
-  cards: panel("cards", "local_write", "放下页面准备的操作卡", ofPanel, (entry, { body }) => of(entry).service.offers.offerFromPage(pageBody<AssistantPageCardInput>(body), scoped(entry))),
+  cards: panel("cards", "local_write", "放下页面准备的操作卡", ofPanel, async (entry, { body }) => {
+    checkPageScope(body.scope);
+    return of(entry).service.offers.offerFromPage(pageBody<AssistantPageCardInput>(body), { project_ref: await pagePartition(entry) });
+  }),
   attachments: panel("attachments", "local_write", "读出带来的文档", ofPanel,
     async (entry, { body }, caller) => {
       // Read first, kept only if the page and the person's grant are still current (the platform's attachment write runs `beforeEffect` last).
@@ -409,7 +411,7 @@ export const assistantPanelActions = {
   takeBack: panel("works.take_back", "local_write", "收回委托的子任务", ofWork,
     (entry, input, caller) => of(entry).service.takeBack(input.work_id, assistantPermissionCaller(caller, entry.page))),
   undo: panel("works.undo", "local_write", "撤销一项已做的操作", ofItem,
-    (entry, input, caller) => of(entry).service.outcomes.undo(input.work_id, input.item, cardDecision(entry, caller))),
+    async (entry, input, caller) => of(entry).service.outcomes.undo(input.work_id, input.item, cardDecision(entry, caller))),
   askEachStep: panel("works.ask_each_step", "local_write", "设定每步先问我", ofWork,
     async (entry, input) => { await of(entry).service.continuations.stepGate.set(input.work_id, input.body.on); return of(entry).service.read(input.work_id); }),
   results: panel("works.results", "local_write", "交回页面里的结果", ofWork, (entry, input) => of(entry).service.outcomes.receiveResult(input.work_id, input.body)),
@@ -439,13 +441,13 @@ export const assistantPanelActions = {
   questionDraft: panel("works.question_draft", "local_write", "保存问题的草稿", ofWork, (entry, input) => ({ ok: true,
     ...questionDrafts(of(entry).store).save(input.work_id, String(input.body.pending_id ?? ""), input.body.values, input.body.draft_revision) }), false, true),
   runCard: panel("works.cards.run", "local_write", "执行一张操作卡", ofItem,
-    (entry, input, caller) => of(entry).service.offers.runCard(input.work_id, input.item, { revision: Number(input.body.revision), values: input.body.values }, cardDecision(entry, caller))),
+    async (entry, input, caller) => of(entry).service.offers.runCard(input.work_id, input.item, { revision: Number(input.body.revision), values: input.body.values }, cardDecision(entry, caller))),
   dismissCard: panel("works.cards.dismiss", "local_write", "收起一张操作卡", ofItem, (entry, input) => of(entry).service.offers.dismissCard(input.work_id, input.item)),
-  redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, (entry, input, caller) => {
+  redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.
     const card = of(entry).service.offers.card(input.work_id, input.item);
     return of(entry).service.send({ work_id: input.work_id, request_id: randomUUID(), text: uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest",
-      { title: card.title, why: card.outcome ? say.text(card.outcome) : uiText.text("workbench.assistant-http.data-changed-after-was-suggested") }) }, { ...entry.language(), ...scoped(entry) }, "page",
+      { title: card.title, why: card.outcome ? say.text(card.outcome) : uiText.text("workbench.assistant-http.data-changed-after-was-suggested") }) }, { ...entry.language(), project_ref: await pagePartition(entry) }, "page",
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
 };
@@ -502,9 +504,10 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
   return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: url.pathname.endsWith("/api/assistant/attachments") ? 11_500_000 : 400_000,
     async handle({ method, pathname, body }) {
       const { service, store, surroundings } = assistantServiceFor(ports);
+      const pagePartition = () => service.partitionOf(ports.projectRef);
       const parts = pathname.slice("/api/assistant/".length).split("/").map(decodeURIComponent);
       if (parts.length === 3 && parts[0] === "works" && parts[2] === "permission") {
-        return workPermissionHttp(parts[1]!, method, method === "GET" ? url.searchParams : body, ports, store, policyControl);
+        return workPermissionHttp(parts[1]!, method, method === "GET" ? url.searchParams : body, { ...ports, projectRef: await pagePartition() }, store, policyControl);
       }
       if (parts.length === 1 && parts[0] === "preferences") {
         policyControl.assertCurrent();
@@ -529,23 +532,23 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
         if (!kind || !id) throw assistantErrors.invalid("需要对象种类与标识");
         // The personal Assistant panel on Home shows the objects of the personal space.
-        return { status: 200, body: await relatedWorks(relatedSource(service), ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID, { kind, id }) };
+        return { status: 200, body: await relatedWorks(relatedSource(service), (await pagePartition()).project_id, { kind, id }) };
       }
       // Characters the person may choose here: for a work (its own project), or for a new work on this page.
       if (method === "GET" && parts.length === 1 && parts[0] === "characters") {
         const work = url.searchParams.get("work") ?? undefined;
-        return { status: 200, body: { catalog: await service.characters(work, ports.projectRef ? { project_ref: ports.projectRef } : {}) } };
+        return { status: 200, body: { catalog: await service.characters(work, ports.projectRef) } };
       }
       // The plugins that can carry a work here: the person picks one for a new work, or hands an open one over.
       if (method === "GET" && parts.length === 1 && parts[0] === "executors") {
-        return { status: 200, body: { executors: await service.dispatcher.executors(ports.projectRef ? { project_ref: ports.projectRef } : {}) } };
+        return { status: 200, body: { executors: await service.dispatcher.executors(await pagePartition()) } };
       }
       // The panel's own writes (send, a card a page prepared, an attachment, notices, a follow-up) are actions behind its door (B9).
       if (method === "POST" && parts[0] !== "works") { const written = await panelWrite(parts, body, ports, request, response, requestControl.assertCurrent); if (written) return { status: 200, body: written.result }; }
       if (method === "GET" && parts.length === 2 && parts[0] === "requests") return { status: 200, body: store.requests.read(WEB_ACTOR, parts[1]!) };
       // What the Assistant may use here, and what the person switched off for it.
       if (method === "GET" && parts.length === 1 && parts[0] === "capabilities") {
-        return { status: 200, body: { capabilities: await assistantActionPolicies(ports.localHost, store, ports.projectRef) } };
+        return { status: 200, body: { capabilities: await assistantActionPolicies(ports.localHost, store, await pagePartition()) } };
       }
       // The runtime's assembly and the latest rounds with their exact identities (developer diagnostics).
       if (method === "GET" && parts.length === 1 && parts[0] === "diagnostics") return { status: 200, body: await service.reads.diagnostics() };
@@ -563,14 +566,14 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
           || typeof provider_id !== "string" || !provider_id || typeof expected !== "string" || !/^[0-9a-f]{64}$/.test(expected)
           || (enabled !== undefined && typeof enabled !== "boolean") || (confirm_always !== undefined && typeof confirm_always !== "boolean")
           || (enabled === undefined && confirm_always === undefined)) throw assistantErrors.invalid("需要当前能力标识和授权版本");
-        const current = await changeAssistantActionPolicy(ports.localHost, store, ports.projectRef, { capability_id, provider_id }, { expected, enabled, confirm_always }, policyControl);
+        const current = await changeAssistantActionPolicy(ports.localHost, store, await pagePartition(), { capability_id, provider_id }, { expected, enabled, confirm_always }, policyControl);
         return { status: 200, body: { ok: true, ...current } };
       }
       if (method === "GET" && parts.length === 1 && parts[0] === "notices") return { status: 200, body: { notices: await assistantNotices(ports, url.searchParams.get("surface") || null) } };
       // Methods Plugins offer that this scope can use (for “/”).
-      if (method === "GET" && parts.length === 1 && parts[0] === "methods") return { status: 200, body: { methods: await service.reads.methods(null, ports.projectRef ? { project_ref: ports.projectRef } : {}) } };
+      if (method === "GET" && parts.length === 1 && parts[0] === "methods") return { status: 200, body: { methods: await service.reads.methods(await pagePartition()) } };
       // Which object kind each surface's tab items are, and each kind's icon, from the plugins' search source declarations.
-      if (method === "GET" && parts.length === 1 && parts[0] === "surface-kinds") return { status: 200, body: await service.reads.surfaceKinds(ports.projectRef ? { project_ref: ports.projectRef } : {}) };
+      if (method === "GET" && parts.length === 1 && parts[0] === "surface-kinds") return { status: 200, body: await service.reads.surfaceKinds(await pagePartition()) };
       // What the Assistant's own rounds used today, and the person's daily cap.
       if (method === "GET" && parts.length === 1 && parts[0] === "usage") return { status: 200, body: { today: await service.usage.today() } };
       // What the person asked the Assistant to keep: personal, and this project's when on a project's page.
@@ -702,7 +705,7 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
   const input = { run_id: String(body.run_id ?? ""), pending_id: String(body.pending_id ?? ""),
     ...(body.pending_revision !== undefined ? { pending_revision: Number(body.pending_revision) } : {}), ...(typeof body.text === "string" ? { text: body.text } : {}),
     ...(Array.isArray(body.answers) ? { answers: pageBody<Pick<Parameters<typeof service.outcomes.answer>[1], "answers">>(body).answers } : {}), ...answer };
-  const authority = { ...entry.language(), ...(entry.ports.projectRef ? { project_ref: entry.ports.projectRef } : {}),
+  const authority = { ...entry.language(), project_ref: await service.partitionOf(entry.ports.projectRef),
     beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, allowConnectionChoice: !entry.page };
   const draft = questionDrafts(store).read(workId)[input.pending_id];
   const submittedDraft = draft && isDeepStrictEqual(questionAnswer(draft), { ...(input.text === undefined ? {} : { text: input.text }), ...(input.answers === undefined ? {} : { answers: input.answers }) }) ? draft : undefined;
@@ -735,8 +738,14 @@ async function settleMemoryCandidate(ports: AssistantHttpPorts, candidate_id: st
   return { candidate: assistantCandidate(settled.candidate) };
 }
 
+function checkPageScope(scope: unknown): void {
+  if (scope !== undefined && typeof scope !== "string") throw assistantErrors.scope(uiText.text("workbench.assistant-http.invalid-work-scope"), undefined,
+    { key: "workbench.assistant-http.invalid-work-scope" });
+}
+
 /** The Send HTTP input, before invoking its owner. */
 function checkSendRequest(body: Record<string, unknown>): void {
+        checkPageScope(body.scope);
         // A page marks the words it wrote itself ("page"); the marks of the Host's and the Assistant's own rounds are set in code and cannot be claimed from outside.
         if (body.written_by !== undefined && body.written_by !== "page") throw assistantErrors.invalid("written_by 只能是 page");
         if (body.target !== undefined && body.target !== "answer" && body.target !== "steer") throw assistantErrors.invalid("target 只能是 answer 或 steer");

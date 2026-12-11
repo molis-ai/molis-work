@@ -1030,6 +1030,21 @@ test("SEC: Seatbelt denies sibling account data, root MCP credentials, and neste
 
 const linuxOnly = { skip: process.platform !== "linux" && "Linux bwrap only" };
 
+test("SEC: an installed release inside the installation root starts on the Host's own two code directories, and nothing beside them", () => {
+  // As installed: the running Host's `dist` lies inside the root that also holds the Home's data and the account spaces.
+  const dist = dirname(EXTENSION_HOST_DIRECTORY.replace(/\/$/u, "")), installation = dirname(dist);
+  const shipped = extensionHostCodeRoots(installation).slice(0, 2).map(root => root.replace(/\/$/u, ""));
+  const refused = { code: "extension_host.code_root_refused" };
+  for (const home of [installation, join(installation, "spaces", "account")]) {
+    const forbidden = { home, allowedInHome: [join(home, "plugin-packages")] };
+    assert.equal(installationDataRoot(home), installation);
+    assert.deepEqual(assertCodeRoots(shipped, forbidden), shipped);
+    for (const path of [installation, dist, join(dist, "extension-host"), join(shipped[0]!, "inner"), join(installation, "config")]) {
+      assert.throws(() => assertCodeRoots([path], forbidden), refused, path);
+    }
+  }
+});
+
 test("SEC: account code roots and Linux mounts protect the installation and linked project credentials", async t => {
   const fixture = await extensionHostFileFixture(t);
   const code = join(fixture.account, "plugin-packages");

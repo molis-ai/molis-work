@@ -79,6 +79,11 @@ export interface PluginPlatformEntry extends PluginSupervisorEntry {
   readonly localePacks?: PluginHostExecutorOptions["localePacks"];
 }
 
+/** An entry in the partition directory, also usable before any partition instance has started. */
+export interface PartitionPluginEntry extends PluginPlatformEntry {
+  preparePartitionSync(): Promise<void>;
+}
+
 export interface PluginPlatformOptions {
   project_id: string;
   actor_id: string;

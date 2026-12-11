@@ -95,7 +95,7 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
 
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: LocalPermissionService): PluginInstallService {
   const packages = new PluginPackageStore(home);
-  return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages,
+  return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map([...homeAgentDefinitions(home).skills.effectiveSettings(scope).values()].filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages,
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),
     predecessorInfo: async (manifest, projectId) => {
       const oldUuid = manifest.supersedes!;

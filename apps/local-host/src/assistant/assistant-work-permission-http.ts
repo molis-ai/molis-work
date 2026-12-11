@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, type AgentActionReviewControl, type AgentDelegationActionChoice, type AgentDelegationGrantInput, type AgentDelegationProposal } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { entryUserAction } from "../entry-user-action.js";
@@ -12,7 +12,7 @@ import type { AssistantStore } from "./assistant-store.js";
 
 /** This settings entry uses the original work and live review. The browser never sends business parameters back as authority. */
 export async function workPermissionHttp(workId: string, method: "GET" | "POST", source: URLSearchParams | Record<string, unknown>,
-  ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }, owner: AssistantStore, control: AgentActionReviewControl): Promise<NativePluginJsonResult> {
+  ports: AssistantHttpPorts & { projectRef: LocalHostProjectReference }, owner: AssistantStore, control: AgentActionReviewControl): Promise<NativePluginJsonResult> {
   control.assertCurrent();
   const fields = source instanceof URLSearchParams ? Object.fromEntries(source) : source;
   const { lifetime = "work", review_id, version, mode, expected_version, candidate_digest, selected } = fields;
@@ -27,7 +27,7 @@ export async function workPermissionHttp(workId: string, method: "GET" | "POST",
   }
   const work = owner.get(LOCAL_PERSON_ACTOR_ID, workId);
   // From the work's own partition; a Home page speaks for the person, so it may manage personal work (which runs in the personal space).
-  if (ports.projectRef ? ports.projectRef.project_id !== workPartition(work) : workPartition(work) !== PERSONAL_SPACE_PROJECT_ID) throw assistantErrors.scope("请从这项工作所在的项目管理权限");
+  if (ports.projectRef.project_id !== workPartition(work)) throw assistantErrors.scope("请从这项工作所在的项目管理权限");
   await ports.agentReady(); control.assertCurrent();
   const reviewChoice = () => {
     if (typeof review_id !== "string" || typeof version !== "string") return undefined;

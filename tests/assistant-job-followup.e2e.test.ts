@@ -18,7 +18,7 @@ test("the person stops a job's open-ended follow-up from its card after the work
   const session = await adapter.createSession({ project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "fixture", title: "Research", workspace: "business", role_id: "assistant" });
   const store = home.host.assistantStore!();
-  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "Research", scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference, origin: null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "Research", scope: project.project_id, project_ref: project.reference, origin: null });
   const { taskboard_id } = await boards.open({ session_id: session.session_id, title: work.title });
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { taskboard_id, session_id: session.session_id });
   const { node_id } = await boards.follow({ taskboard_id, key: `${work.work_id}.0123456789abcdef`, job_id: "research", title: "Research results",

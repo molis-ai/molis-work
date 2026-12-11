@@ -7,8 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryService, memoryErrors } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { MemoryService, memoryErrors, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { testProjectReference, openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
@@ -156,7 +156,7 @@ test("Assistant memory tools keep Memory's forbidden and pending-limit kinds wit
     const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: agent.agentHost,
       agentReady: () => agent.ready, projectTitle: async () => null, pages: async () => ["home"] });
     const project = await home.createProject("记忆错误分类");
-    const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "写周报", scope: { kind: "project", project_id: project.project_id }, origin: null, project_ref: project.reference });
+    const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "写周报", scope: project.project_id, origin: null, project_ref: project.reference });
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true };
     memory.savePrefs(person, "personal", { learn_from_work: true });
     memory.savePrefs(person, "project", { learn_from_work: false });

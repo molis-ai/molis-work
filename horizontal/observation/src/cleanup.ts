@@ -12,7 +12,7 @@ import { classifyRecordKind } from "./classification.js";
 import { observationErrors } from "./errors.js";
 import { collectUnreferenced } from "./evidence.js";
 import { readStoredSettings, retentionDaysOf, writeStoredSettings } from "./management-state.js";
-import { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL, parseQueryTimestamp, rowsAs } from "./queries.js";
+import { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL, parseQueryTimestamp } from "./queries.js";
 
 export { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL };
 
@@ -78,6 +78,7 @@ function resolveCleanupScope(input: ObservationCleanupScopeInput, now: Date): Re
  * Clean-up works in SQL over a temporary pick of `seq`s (2026-12-02 audit M11-05/M11-06): records are streamed, never the whole
  * register held in memory, and the retention sweep deletes at most `CLEANUP_BATCH_ROWS` records per transaction.
  */
+// L5-15: bound the SQL work per batch for retention, manual cleanup and disk eviction.
 export const CLEANUP_BATCH_ROWS = 500;
 
 const PICK = "temp.observation_cleanup_pick";
@@ -122,8 +123,9 @@ function kindOf(row: ClassifiedRow, flowOwners?: ReadonlySet<string>): Observati
   }, flowOwners);
 }
 
-const CLASSIFIED_COLUMNS = `seq, owner_kind, owner_id, fact, entry, audience, source_class, provider_id,
-  json_extract(detail, '$.operation') AS operation, ${ACTIVE_HOLD_SQL} AS held`;
+const CLASSIFIED_FIELDS = `seq, owner_kind, owner_id, fact, entry, audience, source_class, provider_id,
+  json_extract(detail, '$.operation') AS operation`;
+const CLASSIFIED_COLUMNS = `${CLASSIFIED_FIELDS}, ${ACTIVE_HOLD_SQL} AS held`;
 
 interface ClassifiedRow {
   readonly seq: number;
@@ -140,39 +142,38 @@ interface ClassifiedRow {
 
 /**
  * Put the records the scope matches and no active hold keeps into the pick (inside the caller's write transaction). With every kind it
- * is one statement; a kind subset is classified row by row while streaming. Stops after `limit` picked records and says whether more match.
+ * is one statement; a kind subset is classified row by row while streaming. Stops after a batch of picked records and says whether more match.
  */
 function pickMatching(
   db: DatabaseSync,
   resolved: ResolvedCleanupScope,
   nowIso: string,
-  options: { readonly flowOwners?: ReadonlySet<string>; readonly limit?: number } = {},
+  options: { readonly flowOwners?: ReadonlySet<string>; readonly after?: number } = {},
 ): { readonly more: boolean } {
   resetPick(db);
-  if (resolved.kinds.length === 0) return { more: false };
+  if (!resolved.kinds.length) return { more: false };
   const scope = scopeWhere(resolved);
-  const limit = options.limit ?? Number.POSITIVE_INFINITY;
-
+  const where = `seq > ? AND ${scope.sql} AND NOT ${ACTIVE_HOLD_SQL}`;
+  const params = [options.after ?? 0, ...scope.params, nowIso];
   if (resolved.kinds.length === OBSERVATION_RECORD_KINDS.length) {
-    const bounded = Number.isFinite(limit);
-    const picked = Number(db.prepare(`INSERT INTO ${PICK} (seq) SELECT seq FROM records WHERE ${scope.sql} AND NOT ${ACTIVE_HOLD_SQL} ORDER BY seq LIMIT ?`)
-      .run(...scope.params, nowIso, bounded ? limit + 1 : -1).changes);
-    if (!bounded || picked <= limit) return { more: false };
+    const picked = Number(db.prepare(`INSERT INTO ${PICK} (seq) SELECT seq FROM records WHERE ${where} ORDER BY seq LIMIT ?`)
+      .run(...params, CLEANUP_BATCH_ROWS + 1).changes);
+    if (picked <= CLEANUP_BATCH_ROWS) return { more: false };
     db.prepare(`DELETE FROM ${PICK} WHERE seq = (SELECT MAX(seq) FROM ${PICK})`).run();
     return { more: true };
   }
 
-  const kindSet = new Set<ObservationRecordKind>(resolved.kinds);
-  const pick = db.prepare(`INSERT INTO ${PICK} (seq) VALUES (?)`);
-  let picked = 0;
-  for (const raw of db.prepare(`SELECT ${CLASSIFIED_COLUMNS} FROM records WHERE ${scope.sql} ORDER BY seq`).iterate(nowIso, ...scope.params)) {
+  const kinds = new Set(resolved.kinds);
+  const selected: number[] = [];
+  let more = false;
+  for (const raw of db.prepare(`SELECT ${CLASSIFIED_FIELDS} FROM records WHERE ${where} ORDER BY seq`).iterate(...params)) {
     const row = raw as unknown as ClassifiedRow;
-    if (row.held || !kindSet.has(kindOf(row, options.flowOwners))) continue;
-    if (picked === limit) return { more: true };
-    pick.run(row.seq);
-    picked += 1;
+    if (!kinds.has(kindOf(row, options.flowOwners))) continue;
+    if (selected.length === CLEANUP_BATCH_ROWS) { more = true; break; }
+    selected.push(row.seq);
   }
-  return { more: false };
+  db.prepare(`INSERT INTO ${PICK} (seq) SELECT value FROM json_each(?)`).run(JSON.stringify(selected));
+  return { more };
 }
 
 /**
@@ -301,31 +302,44 @@ function deletePicked(db: DatabaseSync, options: CleanupOptions): ObservationCle
     "INSERT INTO coverage_gaps (owner, fact, entry, project_id, state, started_at, ended_at, count, reason) VALUES ('observation', '*', ?, ?, 'expired', ?, ?, ?, ?)",
   ).run(options.entry, options.project_id, stretch.started_at, stretch.ended_at, picked.count, options.reason);
 
-  const currentSettings = readStoredSettings(db);
-  writeStoredSettings(db, {
-    ...currentSettings,
-    last_cleanup: { at: options.cleaned_at, deleted_records: picked.count, freed_bytes },
-  });
   db.prepare(`DELETE FROM ${PICK}`).run();
   return { deleted_records: picked.count, deleted_snapshots, freed_bytes, gap_recorded: true, cleaned_at: options.cleaned_at };
+}
+
+/** Keep the operation total (including a committed prefix if a later batch fails). */
+function recordCleanup(db: DatabaseSync, total: ObservationCleanupResult | null, step: ObservationCleanupResult): ObservationCleanupResult {
+  if (!step.deleted_records) return total ?? step;
+  const result = { ...step, deleted_records: (total?.deleted_records ?? 0) + step.deleted_records,
+    deleted_snapshots: (total?.deleted_snapshots ?? 0) + step.deleted_snapshots, freed_bytes: (total?.freed_bytes ?? 0) + step.freed_bytes };
+  writeStoredSettings(db, { ...readStoredSettings(db),
+    last_cleanup: { at: result.cleaned_at, deleted_records: result.deleted_records, freed_bytes: result.freed_bytes } });
+  return result;
 }
 
 export function applyCleanup(db: DatabaseSync, input: ObservationCleanupScopeInput, now: Date, flowOwners?: ReadonlySet<string>): ObservationCleanupResult {
   const resolved = resolveCleanupScope(input, now);
   const cleaned_at = now.toISOString();
-  return inTransaction(db, () => {
-    pickMatching(db, resolved, cleaned_at, flowOwners ? { flowOwners } : {});
-    return deletePicked(db, {
-      project_id: input.project_id ?? "",
-      stretch: picked => ({
-        started_at: resolved.resolved_since ?? (picked.earliest !== null && picked.earliest < resolved.resolved_until ? picked.earliest : resolved.resolved_until),
-        ended_at: resolved.resolved_until,
-      }),
-      reason: "manual_cleanup",
-      entry: "workbench",
-      cleaned_at,
+  let total: ObservationCleanupResult | null = null;
+  let after = 0;
+  let more: boolean;
+  do {
+    const batch = inTransaction(db, () => {
+      const pick = pickMatching(db, resolved, cleaned_at, { after, ...(flowOwners ? { flowOwners } : {}) });
+      if (pick.more) after = (db.prepare(`SELECT MAX(seq) AS last FROM ${PICK}`).get() as { last: number }).last;
+      const result = deletePicked(db, {
+        project_id: input.project_id ?? "",
+        stretch: picked => ({
+          started_at: resolved.resolved_since ?? (picked.earliest !== null && picked.earliest < resolved.resolved_until ? picked.earliest : resolved.resolved_until),
+          ended_at: resolved.resolved_until,
+        }),
+        reason: "manual_cleanup", entry: "workbench", cleaned_at,
+      });
+      return { total: recordCleanup(db, total, result), more: pick.more };
     });
-  });
+    total = batch.total;
+    more = batch.more;
+  } while (more);
+  return total;
 }
 
 /** One retention sweep: what it removed, and whether expired records are left for a later batch. */
@@ -357,7 +371,7 @@ export function sweepExpiredRecords(db: DatabaseSync, now: Date, options: { read
   let more = false;
   for (let batch = 0; batch < batches; batch += 1) {
     const step = inTransaction(db, () => {
-      const picked = pickMatching(db, resolved, nowIso, { limit: CLEANUP_BATCH_ROWS });
+      const picked = pickMatching(db, resolved, nowIso);
       const result = deletePicked(db, {
         project_id: "",
         stretch: measure => ({ started_at: measure.earliest ?? cutoff, ended_at: cutoff }),
@@ -365,17 +379,9 @@ export function sweepExpiredRecords(db: DatabaseSync, now: Date, options: { read
         entry: "host",
         cleaned_at: nowIso,
       });
-      return { result, more: picked.more };
+      return { result: recordCleanup(db, total, result), more: picked.more };
     });
-    if (step.result.deleted_records > 0) {
-      total = total === null ? step.result : {
-        deleted_records: total.deleted_records + step.result.deleted_records,
-        deleted_snapshots: total.deleted_snapshots + step.result.deleted_snapshots,
-        freed_bytes: total.freed_bytes + step.result.freed_bytes,
-        gap_recorded: true,
-        cleaned_at: nowIso,
-      };
-    }
+    if (step.result.deleted_records) total = step.result;
     more = step.more;
     if (!more) break;
   }
@@ -392,7 +398,7 @@ export function measureStoredBytes(db: DatabaseSync): number {
 /**
  * Total observation store disk rolling cap (`L5-15`, Decision 87 `A4-1`): when stored `records` + `evidence_blobs` bytes
  * exceed `maxDiskBytes` (`64 MiB` by default), reclaim any unreferenced snapshots first and then roll off the oldest
- * non-held records (`ORDER BY occurred_at ASC, seq ASC`) in one transaction until stored bytes fit within `maxDiskBytes`
+ * non-held records (`ORDER BY occurred_at ASC, seq ASC`) in bounded batches until stored bytes fit within `maxDiskBytes`
  * (or only active evaluation-held records remain), recording an `expired` coverage gap (`disk_cap`). Records are streamed
  * oldest first and only the snapshots they touch are counted, so nothing reads the whole register into memory.
  */
@@ -409,41 +415,35 @@ export function enforceDiskCap(
   if (totalBytes <= maxDiskBytes) return { result: null, stored_bytes: totalBytes };
 
   const nowIso = now.toISOString();
-  const result = inTransaction(db, () => {
-    resetPick(db);
-    const pick = db.prepare(`INSERT INTO ${PICK} (seq) VALUES (?)`);
-    const links = db.prepare("SELECT digest FROM record_evidence WHERE seq = ?");
-    const references = db.prepare("SELECT COUNT(*) AS n FROM record_evidence WHERE digest = ?");
-    const blobSize = db.prepare(`SELECT ${BLOB_STORED_BYTES_SQL} AS bytes FROM evidence_blobs WHERE digest = ?`);
-    /** References left on the snapshots the picked records touch, and their size. */
-    const touched = new Map<string, { refs: number; bytes: number }>();
-    let remainingBytes = totalBytes;
-    for (const raw of db.prepare(`SELECT seq, ${RECORD_ROW_BYTES_SQL} AS row_bytes FROM records WHERE NOT ${ACTIVE_HOLD_SQL} ORDER BY occurred_at ASC, seq ASC`).iterate(nowIso)) {
-      if (remainingBytes <= maxDiskBytes) break;
-      const row = raw as unknown as { seq: number; row_bytes: number };
-      pick.run(row.seq);
-      remainingBytes -= Number(row.row_bytes);
-      for (const { digest } of rowsAs<{ digest: string }>(links.all(row.seq))) {
-        let blob = touched.get(digest);
-        if (!blob) {
-          blob = {
-            refs: Number((references.get(digest) as { n: number }).n),
-            bytes: Number((blobSize.get(digest) as { bytes: number } | undefined)?.bytes ?? 0),
-          };
-          touched.set(digest, blob);
-        }
-        blob.refs -= 1;
-        if (blob.refs === 0) remainingBytes -= blob.bytes;
-      }
-    }
-    return deletePicked(db, {
-      project_id: "",
-      stretch: picked => ({ started_at: picked.earliest ?? nowIso, ended_at: picked.latest ?? nowIso }),
-      reason: "disk_cap",
-      entry: "host",
-      cleaned_at: nowIso,
+  let total: ObservationCleanupResult | null = null;
+  while (totalBytes > maxDiskBytes) {
+    const step = inTransaction(db, () => {
+      resetPick(db);
+      // Credit a shared snapshot to its final reference only. Pick the shortest oldest-first prefix
+      // that frees the excess, or the whole batch when the store needs another pass.
+      db.prepare(`WITH oldest AS MATERIALIZED (
+          SELECT seq, occurred_at, ${RECORD_ROW_BYTES_SQL} AS bytes FROM records WHERE NOT ${ACTIVE_HOLD_SQL}
+          ORDER BY occurred_at, seq LIMIT ?
+        ), batch AS MATERIALIZED (SELECT *, row_number() OVER (ORDER BY occurred_at, seq) AS pos FROM oldest),
+        released AS (
+          SELECT re.digest, MAX(batch.pos) AS pos FROM batch JOIN record_evidence re USING (seq) GROUP BY re.digest
+          HAVING COUNT(*) = (SELECT COUNT(*) FROM record_evidence other WHERE other.digest = re.digest)
+        ), snapshots AS (
+          SELECT pos, SUM(${BLOB_STORED_BYTES_SQL}) AS bytes FROM released JOIN evidence_blobs USING (digest) GROUP BY pos
+        ), running AS (
+          SELECT seq, COALESCE(SUM(batch.bytes + COALESCE(snapshots.bytes, 0)) OVER
+            (ORDER BY pos ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS freed_before
+          FROM batch LEFT JOIN snapshots USING (pos)
+        ) INSERT INTO ${PICK} (seq) SELECT seq FROM running WHERE freed_before < ?`).run(nowIso, CLEANUP_BATCH_ROWS, totalBytes - maxDiskBytes);
+      const result = deletePicked(db, {
+        project_id: "", stretch: picked => ({ started_at: picked.earliest ?? nowIso, ended_at: picked.latest ?? nowIso }),
+        reason: "disk_cap", entry: "host", cleaned_at: nowIso,
+      });
+      return { freed: result.freed_bytes, total: recordCleanup(db, total, result) };
     });
-  });
-  if (!result.gap_recorded) return { result: null, stored_bytes: totalBytes };
-  return { result, stored_bytes: measureStoredBytes(db) };
+    if (!step.freed) break;
+    total = step.total;
+    totalBytes -= step.freed;
+  }
+  return { result: total, stored_bytes: totalBytes };
 }

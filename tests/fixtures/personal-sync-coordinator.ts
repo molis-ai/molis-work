@@ -1,11 +1,11 @@
-import { defaultPrefs } from '@molis-ai/molis-work-service-memory';
+import { defaultPrefs, initializeMemoryForgetting, openMemoryLedger } from '@molis-ai/molis-work-service-memory';
 import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acquireStorageOwner,ensureStorageSpace,initializeMemoryForgetting,personalStorageSpace,openMemoryLedger } from '@molis-ai/molis-work-storage';
+import { acquireStorageOwner, ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { PersonalSync,syncNamespace,type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncEvent,SyncMutation } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';

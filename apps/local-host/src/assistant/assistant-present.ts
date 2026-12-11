@@ -1,3 +1,4 @@
+import type { contextWords } from "./assistant-context-words.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, classifyPrologueStopReason } from "@molis-ai/molis-work-service-agent-host";
@@ -27,8 +28,6 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
 
 /** Titles of the capabilities a scope offered at its latest round start, to name them in the activity. */
 export type CapabilityTitles = Map<string, { title: string; provider: string }>;
-
-export const RELATION_WORDS: Record<AssistantWorkObject["relation"], string> = { origin: "起点", material: "材料", result: "产出", session: "专业会话" };
 
 /**
  * After the runtime compacts a long work, earlier replies reach the model labelled “[retained assistant …]” or
@@ -75,18 +74,16 @@ export function titleIn(output: unknown, id: string): string | null {
   return null;
 }
 
-export function describeObjects(objects: readonly AssistantWorkObject[]): string {
+export function describeObjects(objects: readonly AssistantWorkObject[], words: ReturnType<typeof contextWords>): string {
   const lines = objects.map(object => {
-    const where = `${object.title}（${object.subject.kind}，标识 ${object.subject.id}）`;
-    const state = object.state === "changed" ? `已被修改：这项工作记下的是版本 ${object.recorded_revision}，现在是版本 ${object.current_revision}`
-      : object.state === "missing" ? "已不存在（被删除或移走）" : object.state === "unavailable" ? "暂时读不到"
-      : object.state === "moved" ? `${object.moved_to ? `已被用户移到${object.moved_to.kind === "personal" ? "个人空间" : "项目"}「${object.moved_to.title}」` : "现在属于别的项目"}，这项工作读不到它的正文`
-      : object.current_revision ? `未变，版本 ${object.current_revision}` : "可用";
-    return `- ${RELATION_WORDS[object.relation]}：${where}——${state}`;
+    const state = object.state === "changed" ? words.text("changed", { recorded: String(object.recorded_revision), current: String(object.current_revision) })
+      : object.state === "missing" || object.state === "unavailable" ? words.text(object.state)
+      : object.state === "moved" ? object.moved_to ? words.text("moved", { place: words.destination(object.moved_to) }) : words.text("movedUnknown")
+      : object.current_revision ? words.text("current", { revision: object.current_revision }) : words.text("available");
+    return words.text("objectLine", { relation: words.text(object.relation), title: object.title, kind: object.subject.kind, id: object.subject.id, state });
   });
-  // What the state lines cannot say: a moved object is still there, where the person may go on or bring it back.
-  const moved = objects.some(object => object.state === "moved") ? ["", "被移走的对象还在它现在的地方：用户可以到那里继续，或把它放回这个项目。"] : [];
-  return [...lines, ...moved].join("\n");
+  if (objects.some(object => object.state === "moved")) lines.push("", words.text("movedAdvice"));
+  return lines.join("\n");
 }
 
 const SIMPLE_STOP_KEYS = {

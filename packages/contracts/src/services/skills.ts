@@ -123,7 +123,9 @@ export interface SkillCatalogEntry {
   excerpt: string;
   pack: { plugin_id: string; title: string; publisher_label: string; authored_here?: true; scope: SkillScope };
   state: SkillState;
-  /** Settings revision; 0 while `off`. */
+  /** The requested layer's own choice, absent when this entry inherits. */
+  local_state?: SkillState;
+  /** Revision of the effective setting, or 0 when the pack default applies. */
   settings_revision: number;
   /** Only while enabled: when it was enabled from `off`, by whom, and in which scope. Switching between `auto` and `manual` keeps it. */
   enabled?: { at: string; by: string; scope: SkillScope };
@@ -249,7 +251,8 @@ export interface SkillSettingsSetRequest {
   scope: SkillScope;
   install_id: string;
   skill_id: string;
-  state: SkillState;
+  /** Undoing a new override removes it, resuming inheritance or the pack default. */
+  state: SkillState | "inherit";
 }
 export interface SkillImportConfirmRequest {
   preview_id: string;
@@ -472,7 +475,7 @@ export const SKILL_CATALOG_ENTRY_SCHEMA: ActionSchema = object({
   connector_categories: { type: "array", items: text }, runs_scripts: { type: "boolean" }, excerpt: { type: "string", maxLength: SKILL_EXCERPT_CHARS },
   pack: object({ plugin_id: text, title: text, publisher_label: text, authored_here: { const: true }, scope },
     ["plugin_id", "title", "publisher_label", "scope"]),
-  state, settings_revision: count, enabled: object({ at: text, by: text, scope }), availability,
+  state, local_state: state, settings_revision: count, enabled: object({ at: text, by: text, scope }), availability,
   last_used: object({ at: text, caller: pickConsumer, run_ref: text }, ["at", "caller"]),
   recent_uses: { type: "object", propertyNames: pickConsumer, additionalProperties: count },
   based_on: object({ source: sourceRef }),
@@ -498,7 +501,7 @@ const person = { kind: "operation" as const, scope: "home" as const, effect: "lo
 
 /**
  * The catalog (§8), registered once by the Host as `system.skills`. The scope comes from the call context: a project when the call has
- * one, with the personal space's Skills; otherwise the personal space. None of these waits for a model, so none is `concurrent`.
+ * one with its personal defaults; otherwise only the person's layer. None of these waits for a model, so none is `concurrent`.
  */
 export const skillCatalogActions = {
   list: { capability_id: "skills.catalog.list", operation: "query", action: { ...reader,
@@ -516,8 +519,9 @@ export const skillCatalogActions = {
     output_schema: object({ ref: SKILL_SELECTION_SCHEMA, path: text, role, media_type: text, bytes: { type: "integer", minimum: 0, maximum: SKILL_RESOURCE_READ_MAX_BYTES },
       sha256: { type: "string", pattern: "^[0-9a-f]{64}$" }, encoding: { enum: ["utf8", "base64"] }, content: text }) } } as ActionDefinition<SkillResourceReadRequest, SkillResourceContent>,
   setState: { capability_id: "skills.settings.set", operation: "command", action: { ...person,
-    title: "设置技能的状态", description: "本人把一个技能在这个项目（scope 为 project）或个人空间（home）里设成关、自动或仅手动，一次改一项，保存即生效；改成关就删掉设置。插件停用、正文或附带文件坏了的技能不能改。",
-    input_schema: inputSchemaFor<SkillSettingsSetRequest>()(object({ scope, install_id: id, skill_id: id, state })),
+    title: "设置技能的状态", description: "Set a Skill for this partition (project) or for the person (home). A partition setting overrides the personal setting. Use inherit to clear this layer’s choice.",
+    description_text: { key: "workbench.skill-catalog.set-state.description" },
+    input_schema: inputSchemaFor<SkillSettingsSetRequest>()(object({ scope, install_id: id, skill_id: id, state: { enum: [...SKILL_STATES, "inherit"] } })),
     output_schema: SKILL_CATALOG_ENTRY_SCHEMA } } as ActionDefinition<SkillSettingsSetRequest, SkillCatalogEntry>,
 };
 

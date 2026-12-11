@@ -70,7 +70,7 @@ const shelfButton = (page: ImagesPage, job: ImageJob, item: GeneratedImage): HTM
       // The card says where the copy went; its 打开 opens it at the receive provider's declared surface. A Shelf entry is Home-level
       // content, not an object placed in a partition, so the card names no placed object.
       window.dispatchEvent(new CustomEvent("molis:placement-result", { detail: { verb: "received", title: kept.name,
-        ...(surface ? { open: { surface, id: kept.item_id, project_id: null } } : {}),
+        ...(surface ? { open: { surface, id: kept.item_id, project_id: page.projectId() } } : {}),
         note: `${uiText.text("images.result.from-source", { source: `${uiText.text("images.page.title")} · ${firstCharacters(job.prompt, 40)}` })} · ${uiText.text("images.result.you-can-use-it-in-a-project")}` } }));
     } catch (error) { page.say(messageOf(error) || uiText.text("images.error.shelf"), true); }
     finally { keep.disabled = false; }

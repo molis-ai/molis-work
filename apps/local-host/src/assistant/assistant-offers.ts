@@ -1,11 +1,11 @@
 import { workPartition } from "./assistant-service-shared.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { randomUUID } from "node:crypto";
 import { exactBoundActionView, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import type { AssistantCard, AssistantContextSnapshot, AssistantPageCardInput, AssistantPreparedCard, AssistantScope } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCard, AssistantContextSnapshot, AssistantPageCardInput, AssistantPreparedCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { cardInputValues, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCardPorts, type ActionCardRefusal } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantCardHtml, cardView } from "./assistant-card-view.js";
@@ -21,9 +21,9 @@ const RUNTIME = "prologue";
 /** The Assistant's codes for the shared card rules' refusals. */
 const REFUSALS: Record<ActionCardRefusal, string> = { revoked: "assistant.action_revoked", invalid: "assistant.invalid", conflict: "assistant.conflict" };
 
-/** Who placed a page's card: the project it was placed from, when there is one. */
+/** The entry partition for this card, including the personal space for a Home entry. */
 interface OfferCaller {
-  project_ref?: LocalHostProjectReference;
+  project_ref: LocalHostProjectReference;
   assertBeforeStart?(): void;
 }
 
@@ -41,7 +41,7 @@ interface OfferPorts {
   authority(work: StoredWork): Promise<AgentStartAuthority>;
   /** The background jobs works follow: a card that starts one shows it running until it ends. */
   readonly jobs: Pick<AssistantJobs, "follow" | "claimForCard" | "linkCard">;
-  createWork(title: string, scope: AssistantScope | undefined, context: AssistantContextSnapshot, caller: OfferCaller): Promise<StoredWork>;
+  createWork(title: string, scope: PartitionId | undefined, context: AssistantContextSnapshot, caller: OfferCaller): Promise<StoredWork>;
   fail(code: string, message: string): Error;
   /** The person's own actions in a work's scope: the only way a card the Host placed for the person runs. */
   personActions?(work: StoredWork, decision?: AssistantPersonDecision): Promise<PersonActions>;
@@ -56,7 +56,7 @@ export interface HostCardInput {
   /** What the work is kept for (one work per key and project): a later card with the same key goes in the same work. */
   key: string;
   work_title: string;
-  scope: AssistantScope;
+  scope: PartitionId;
   source: { surface: string; title?: string };
   card: AssistantPreparedCard;
 }
@@ -144,7 +144,7 @@ export class AssistantOffers {
       work = this.ports.store.get(this.ports.actorId, input.work_id);
       if (work.archived) throw this.ports.fail("assistant.state", "这项工作已归档，不能再放入操作卡");
       // A card placed from Home belongs to the personal-space panel.
-      if (work.scope.project_id !== (caller.project_ref?.project_id ?? PERSONAL_SPACE_PROJECT_ID)) throw this.ports.fail("assistant.scope", "这项工作不在当前项目里");
+      if (work.scope.project_id !== caller.project_ref.project_id) throw this.ports.fail("assistant.scope", "这项工作不在当前项目里");
     } else work = await this.ports.createWork(card.title, input.scope, context, caller);
     if (work.executor.kind === "plugin") throw this.ports.fail("assistant.unsupported", "执行方插件负责的工作不放操作卡，请交给助理或新开一项工作");
     const client = await (await this.ports.authority(work)).actions?.(RUNTIME);
@@ -175,7 +175,7 @@ export class AssistantOffers {
     let work: StoredWork | undefined;
     if (kept) {
       try { work = this.ports.store.get(this.ports.actorId, kept); } catch { work = undefined; }
-      if (work && (work.archived || work.executor.kind === "plugin" || work.scope.project_id !== (input.scope.kind === "project" ? input.scope.project_id : PERSONAL_SPACE_PROJECT_ID))) work = undefined;
+      if (work && (work.archived || work.executor.kind === "plugin" || work.scope.project_id !== input.scope)) work = undefined;
     }
     if (!work) {
       work = await this.ports.createWork(input.work_title, input.scope, { source: input.source, captured_at: this.ports.now().toISOString() }, caller);

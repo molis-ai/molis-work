@@ -23,6 +23,46 @@ const runtime = (runtime_id: string, connection_state: MolisWorkSettingsView["ru
 const page = (view: MolisWorkSettingsView) => runWithLocale("zh", () => renderer.renderMolisWorkSettings(view));
 const documentOf = (html: string) => html.slice(html.indexOf('<div class="settings-content">'), html.indexOf("</main>"));
 
+test("S-mcp-personal-binding the top-level settings page shows the card, refreshes after a refused answer and removes an expired card", async () => {
+  const html = page(settings("authorizations"));
+  const boot = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]).find(script => script.includes("molisWorkPersonalAccessCard"));
+  assert.ok(boot, "the rendered settings page mounts the personal access card");
+  class CardElement {
+    dataset: Record<string, string> = {};
+    open = false; removed = false;
+    click?: (event: { target: CardElement; isTrusted: boolean }) => Promise<void>;
+    constructor(readonly tag: string) {}
+    addEventListener(name: string, listener: NonNullable<CardElement["click"]>) { if (name === "click") this.click = listener; }
+    append() {} setAttribute() {} focus() {}
+    closest() { return this; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    remove() { this.removed = true; }
+  }
+  const nodes: CardElement[] = [];
+  const document = Object.assign(new EventTarget(), { hidden: true, body: new CardElement("body"), querySelector: () => null,
+    createElement(tag: string) { const node = new CardElement(tag); nodes.push(node); return node; } });
+  const window = new EventTarget();
+  const requests: string[] = [];
+  const run = (top: unknown) => vm.runInNewContext(boot, { document, window: Object.assign(window, { top }), Element: CardElement, crypto, CustomEvent,
+    clearTimeout, t: { text: (key: string) => key }, molisWorkRequest: async (path: string) => { requests.push(path); throw new Error("expired"); } });
+  const request = { client_id: "runtime:codex", client_title: "Codex", conversation_id: "settings", asked_at: new Date().toISOString() };
+  const attention = (personal_access: typeof request[]) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { personal_access } }));
+  run({}); attention([request]);
+  assert.equal(nodes.length, 0, "the surrounding page owns the card when settings is in a frame");
+  run(window); attention([request]); attention([request]);
+  const dialogs = nodes.filter(node => node.tag === "dialog");
+  assert.equal(dialogs.length, 1);
+  assert.ok(dialogs[0]!.open);
+  let refreshes = 0;
+  document.addEventListener("molis-work:attention-refresh", () => { refreshes++; });
+  await nodes.find(node => node.tag === "footer")!.click!({ target: nodes.find(node => node.dataset.answer === "conversation")!, isTrusted: true });
+  assert.deepEqual(requests, ["/api/settings/mcp/personal-access"]);
+  assert.equal(refreshes, 1);
+  attention([]);
+  assert.ok(dialogs[0]!.removed);
+});
+
 test("the three rows: names and states are escaped, controls and answers are the caller's (POLISH-30)", () => {
   const row = renderSettingRow({ name: "A <b>", hint: "one & two", control: "<button>x</button>", label: true });
   assert.match(row, /^<label class="mw-setting-row"[^>]*><span class="mw-setting-row__copy"><strong>A &lt;b&gt;<\/strong><span>one &amp; two<\/span><\/span><span class="mw-setting-row__control"><button>x<\/button><\/span><\/label>$/);

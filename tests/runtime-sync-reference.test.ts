@@ -102,10 +102,19 @@ test('B2R-07 a sleeping member partition can read and retry its declared collect
   const project = target.project(), host = existingPartitionPluginHost(target.home)!;
   await target.host.closeProject(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }));
   await host.assembly.stopPlugin(todoManifest.plugin_uuid, project.project_id);
+  const owner = host.syncOwner(todoManifest.plugin_uuid)!;
+  let passiveReads = 0;
+  host.declare([{ preparePartitionSync: owner.preparePartitionSync, definition: {
+    ...owner.definition, syncProjection(id, context) {
+      if (context.projectId === project.project_id) passiveReads++;
+      return owner.definition.syncProjection!(id, context);
+    },
+  } }]);
   const registration = await target.bind(todoManifest.plugin_uuid);
   registration.withReplica(replica => {
     replica.retryWaiting?.();
     assert.deepEqual(replica.recoveries?.(), []);
   });
+  assert.ok(passiveReads > 0, "the closed partition used its own projection");
   assert.equal(host.platform(todoManifest.plugin_uuid, project.project_id), undefined);
 });

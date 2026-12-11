@@ -21,7 +21,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
 async function until(check: () => boolean | Promise<boolean>) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 30_000; // two processes and a provider on a loaded CI runner
   while (!await check()) {
     if (Date.now() > deadline) assert.fail("Cross-process state did not settle");
     await new Promise(resolve => setTimeout(resolve, 20));

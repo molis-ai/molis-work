@@ -934,3 +934,58 @@ test("C-02 ai-04: attribution suggest redacts secrets in the opening messages, t
     }
   });
 });
+
+test("session pages keep a stable sorting key across ties, filters and changes between requests", async () => {
+  await withTempDir("molis-session-pages-", async root => {
+    const home = path.join(root, "home"), user = path.join(root, "user");
+    await mkdir(home); await mkdir(user);
+    const day = "2026-11-01T00:00:00Z";
+    await writeClaudeSession(user, "fixture", "seed", null, "seed", day);
+    const svc = new SessionsService(home, buildTestPorts(home, user, {
+      snapshot: { projects: [], directories: [], bindings: [] }, nowIso: day, searchEvents: 0,
+    }));
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      const db = new DatabaseSync(homeSqlitePath(home, "home"));
+      try {
+        const seed = db.prepare("SELECT location_key FROM external_sessions WHERE native_id = 'seed'").get()!;
+        db.prepare("DELETE FROM external_sessions").run();
+        const insert = db.prepare(`INSERT INTO external_sessions (session_key, native_id, entry_id, location_key, title, seen_via, last_activity_at)
+          VALUES (?, ?, 'claude-code', ?, ?, ?, ?)`);
+        const add = (key: string, title: string, at = day, alias = true) =>
+          insert.run(key, key, seed.location_key!, title, JSON.stringify(alias ? ["codex"] : []), at);
+        add("a", "Élan"); add("b", "other"); add("c", "ÉLAN"); add("d", "élan", day, false); add("e", "Élan", "2026-10-31T00:00:00Z");
+        const keys = (page: Awaited<ReturnType<typeof svc.list>>) => page.sessions.map(row => row.session_key);
+        for (const [filters, expected] of [
+          [{}, ["a", "b", "c", "d", "e"]],
+          [{ query: "éLaN", entry_ids: ["codex"] }, ["a", "c", "e"]],
+        ] as const) {
+          const selection = { view: "all" as const, ...filters, ...("entry_ids" in filters ? { entry_ids: [...filters.entry_ids] } : {}) };
+          const whole = await svc.list(selection, PERSON_CALLER);
+          assert.deepEqual(keys(whole), expected);
+          const collected: string[] = [];
+          let cursor: string | null = null;
+          do {
+            const page = await svc.list({ ...selection, limit: 2, cursor }, PERSON_CALLER);
+            assert.ok(page.sessions.length > 0 && collected.length < expected.length);
+            assert.equal(page.unfiled_count, 5);
+            assert.equal(page.sources.find(source => source.entry_id === "claude-code")?.session_count, 5);
+            collected.push(...keys(page));
+            cursor = page.next_cursor;
+          } while (cursor);
+          assert.deepEqual(collected, keys(whole));
+        }
+        const first = await svc.list({ view: "all", limit: 2 }, PERSON_CALLER);
+        assert.deepEqual(keys(first), ["a", "b"]);
+        db.prepare("DELETE FROM external_sessions WHERE session_key IN ('b','d')").run();
+        add("newest", "new", "2026-11-02T00:00:00Z"); add("bb", "later at same timestamp");
+        const second = await svc.list({ view: "all", limit: 2, cursor: first.next_cursor }, PERSON_CALLER);
+        assert.deepEqual(keys(second), ["bb", "c"]);
+        const last = await svc.list({ view: "all", limit: 2, cursor: second.next_cursor }, PERSON_CALLER);
+        assert.deepEqual(keys(last), ["e"]);
+        assert.equal(last.next_cursor, null);
+      } finally { db.close(); }
+    } finally { await svc.close(); }
+  });
+});

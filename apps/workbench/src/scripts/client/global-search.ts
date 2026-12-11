@@ -1,3 +1,4 @@
+import { searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * Workbench-owned search palette. Content comes from the system search (`search.query` through `/api/search/*`), so it
@@ -5,7 +6,7 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
  * are local shortcuts filtered here.
  */
 import { platformSearchRows } from "../../search-rows.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 
 /** Drop repeated plugin records before the result cap, so a second copy cannot crowd out a different record.
  *  Stringified into the browser factory. Type annotations are erased before that string is sent. */
@@ -117,17 +118,11 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     }
     return groups;
   };
-  // Where an away hit lives, named on its group: the personal space (not on the project list, where it is the person's own), or the project.
-  const placeOf = (hit) => {
-    if (!away(hit) || !hit.project_id) return "";
-    if (hit.project_id === ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}) return home ? "" : globalThis.t.text("workbench.global-search.personal-space");
-    return (remote.projects || []).find((project) => project.project_id === hit.project_id)?.title || globalThis.t.text("workbench.global-search.another-project");
-  };
+  const searchHitCaption = ${searchHitCaption.toString()};
   const remoteGroups = () => {
     const byPlugin = new Map();
     for (const hit of remote.hits) {
-      const place = placeOf(hit);
-      const label = (hit.plugin_title || hit.plugin_id) + (place ? " · " + place : "");
+      const label = searchHitCaption(hit, globalThis.t.text);
       if (!byPlugin.has(label)) byPlugin.set(label, []);
       byPlugin.get(label).push({ kind: "hit", id: hit.subject.id, title: hit.title, plugin: label, hit });
     }

@@ -30,6 +30,8 @@ export const CONTEXT_LEDGER_SCHEMA = `
   );
   CREATE INDEX context_edges_source_idx ON context_edges
     (scope_kind, scope_id, relation_type, json_extract(source_json, '$.module'), json_extract(source_json, '$.id'));
+  CREATE INDEX context_edges_target_idx ON context_edges
+    (scope_kind, scope_id, relation_type, json_extract(target_json, '$.module'), json_extract(target_json, '$.id'), edge_key);
 `;
 
 /** The context ledger's tables in the Home's `home` block (`SLIM-05`): shared by Assistant and Placement under distinct `scope_id`s. */

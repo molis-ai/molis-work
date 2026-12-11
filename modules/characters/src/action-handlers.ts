@@ -8,7 +8,6 @@ import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions
 import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
 import type { CharacterLaunchControl, CharactersImportPorts } from "./imports.js";
 import type { CharactersService } from "./service.js";
-import { projectLayerOf } from "./roles.js";
 import { characterActionUsages } from "./usages.js";
 
 /** The owner's role store, editor authorization and local Agent imports. */
@@ -182,9 +181,8 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
 
 /** Member actions need a partition (a project or the personal space); the 本人级 layer has no members. */
 function requireProject(projectId: string): string {
-  const project = projectLayerOf(projectId);
-  if (!project) throw characterErrors.invalid("成员只能在项目或个人空间里管理");
-  return project;
+  if (!projectId) throw characterErrors.invalid("成员只能在项目或个人空间里管理");
+  return projectId;
 }
 
 /**

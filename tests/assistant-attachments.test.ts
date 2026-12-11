@@ -28,7 +28,7 @@ import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scr
 test("web material source URLs survive round storage independently of localized or misleading text", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); } }, "web-user");
-  const work = store.create({ actor_id: "web-user", title: "Web materials", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "Web materials", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const source = "https://example.test/日本語?part=2";
   const materials = service.materialAccess.checkSend([
     { material_id: "web-en", kind: "text", title: "English", explicit: true, text: "Source: https://other.test/\nWhole page", url: source },
@@ -146,7 +146,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.equal(material.text, undefined, "a picture never travels as text");
 
     // Unknown whether the model sees images: it gets the picture, and is told to say so rather than guess.
-    const sent = await service.send({ text: "图里有什么？", request_id: "image-send-1", scope: { kind: "personal" }, materials: [material] }, {});
+    const sent = await service.send({ text: "图里有什么？", request_id: "image-send-1", scope: personalPartition.project_id, materials: [material] }, {});
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "first round");
     const first = requests.at(-1)!;
     assert.ok(first.includes(bytes), "the model call carries the picture itself");
@@ -204,7 +204,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     const creating = t.mock.method(host, "createSession", async (...args: Parameters<typeof createSession>) => { const made = await createSession(...args); revoked = true; return made; });
     const fence = { assertBeforeStart: () => { if (revoked) throw new ActionError("actions.forbidden", "revoked while the session was made", { kind: "forbidden" }); } };
     const known = new Set((await service.list()).map(item => item.work_id));
-    await assert.rejects(service.send({ text: "新的一件事", request_id: "session-made-1", scope: { kind: "personal" } }, fence), /revoked/);
+    await assert.rejects(service.send({ text: "新的一件事", request_id: "session-made-1", scope: personalPartition.project_id }, fence), /revoked/);
     const made = (await service.list()).find(item => !known.has(item.work_id))?.work_id;
     assert.ok(made, "the refused send's work is there");
     const held = store.get("web-user", made).session_id;
@@ -227,7 +227,7 @@ test("a picture the person brings is kept by the platform's attachments and show
         return made;
       });
       const requestId = `session-moved-${what.replace(/\W+/g, "-")}`;
-      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: { kind: "personal" } }, {}), (error: unknown) => error instanceof ActionError);
+      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: personalPartition.project_id }, {}), (error: unknown) => error instanceof ActionError);
       assert.equal(fresh().session_id, null, `${what}: no session recorded on the work`);
       moving.mock.restore();
     }
@@ -235,7 +235,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     // A reference the Assistant never attached is refused before anything starts.
     vision = undefined;
     const forged = "0".repeat(64);
-    await assert.rejects(service.send({ text: "看这个", request_id: "image-send-4", scope: { kind: "personal" }, materials: [{ ...material,
+    await assert.rejects(service.send({ text: "看这个", request_id: "image-send-4", scope: personalPartition.project_id, materials: [{ ...material,
       image: { ...material.image!, attachment: { subject: { kind: "conversation_attachment", id: `ca_${forged}` }, pin: { mode: "current", read_revision: forged } } } }] }, {}), /已不在了/);
     // Bytes gone from the store: the work says so, and asking for it gives the way out instead of a picture.
     await rm(join(home, "conversation-attachments", "blobs", createHash("sha256").update(image).digest("hex")));

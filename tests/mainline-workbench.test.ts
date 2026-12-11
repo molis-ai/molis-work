@@ -180,7 +180,7 @@ test("MLN-16: an Assistant conversation started in a work item belongs to it, ge
   // A personal work cannot take an item from an ordinary project.
   const beforeForeign = store.list("web-user").length;
   await assert.rejects(
-    service.send({ text: "个人空间发事项", scope: { kind: "personal" }, work_item_id: "item-a", request_id: "req-mln16-personal" }, {}),
+    service.send({ text: "个人空间发事项", scope: personalPartition.project_id, work_item_id: "item-a", request_id: "req-mln16-personal" }, {}),
     (error: unknown) => error instanceof ActionError && error.code === "assistant.not_found",
   );
   assert.equal(store.list("web-user").length, beforeForeign);

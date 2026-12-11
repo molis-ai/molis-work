@@ -12,6 +12,7 @@ import type { ActionDefinition, ActionHandlerBinding, ActionRegistryPort, Action
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { AssistantRuleInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantService } from "./assistant-service.js";
+import { readErrorWord } from "../ui-error-words.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { computerRecordFileSource } from "../computer/computer-record-source.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
@@ -101,7 +102,10 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     } },
     { capability_id: "assistant.methods.read", handle: async (context, input) => {
       const work = callingWork(context);
-      const role = await service().reads.readRole(work ? service().reads.workRecord(work) : null, checkedRoleSelection(input));
+      const assistant = service();
+      const source = work ? assistant.reads.workRecord(work) : { project_ref: await assistant.partitionOf(undefined) };
+      if (!source) throw assistantErrors.not_found(readErrorWord("common.error.not-found"));
+      const role = await assistant.reads.readRole(source, checkedRoleSelection(input));
       await context.beforeEffect(); context.signal?.throwIfAborted(); context.assert_authority_current?.(); role.handoff.assertCurrent();
       return { plugin_id: role.plugin_id, role_id: role.role_id, name: role.name, plugin_title: role.plugin_title, body: role.body, notice: PLUGIN_MATERIAL_NOTICE,
         kind: role.kind, effective: role.effective, user_revision: role.user_revision };

@@ -134,7 +134,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
 test("a round that makes exactly an offered undo's change spends that undo: the panel stops offering a take-back that can only fail", () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
-  const work = store.create({ actor_id: "web-user", title: "今日要闻", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "今日要闻", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const view = (definition: ActionDefinition) => ({ ...definition, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } }) as never;
   service.outcomes.recordResult(work, view(add), { text: "周三前交方案" }, { note: { id: "note-1" } });
   assert.deepEqual(store.undos("web-user", work.work_id).map(undo => undo.state), ["available"]);
@@ -284,7 +284,7 @@ test("F-host-subsystems-02 undo still persists undone after external commit even
     }),
   }, "web-user");
   try {
-    const work = store.create({ actor_id: "web-user", title: "断连撤销", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+    const work = store.create({ actor_id: "web-user", title: "断连撤销", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     const view = { ...add, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never;
     service.outcomes.recordResult(work, view, { text: "只撤销一次" }, { note: { id: "note-disconnect" } });
     const [record] = store.undos("web-user", work.work_id);

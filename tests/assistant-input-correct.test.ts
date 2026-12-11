@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Stage 3b-2a of specs/ai-input-receipts (§4.6, D34): from the Assistant, a supplement its round has not put in the context
@@ -54,7 +55,7 @@ test("RCPT-323: the Assistant takes back a supplement its round has not read, an
   const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
 
-  const started = await service.send({ text: "帮我整理这周的周报", request_id: "request-1", scope: { kind: "personal" } }, {});
+  const started = await service.send({ text: "帮我整理这周的周报", request_id: "request-1", scope: PERSONAL_SPACE_PROJECT_ID }, {});
   const workId = started.work.work_id, runId = started.run_id!;
   await asked.promise;
   assert.equal((await service.read(workId)).queued_inputs, undefined, "RCPT-336 while its round is live, the work's queue is not read");

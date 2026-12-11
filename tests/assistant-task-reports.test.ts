@@ -25,7 +25,7 @@ type StoredWork = ReturnType<AssistantStore["create"]>;
 const P = { project_id: "p", storage_key: "memory:p" }, Q = { project_id: "q", storage_key: "memory:q" };
 /** The conversations the system opens for reports, as the service opens them: a new work in the project, titled by what ended. */
 const opener = (store: AssistantStore, opened: StoredWork[] = []) => async (project: typeof P, title: string) => {
-  const work = store.create({ actor_id: "user", title, scope: { kind: "project", project_id: project.project_id }, project_ref: project, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" } });
+  const work = store.create({ actor_id: "user", title, scope: project.project_id, project_ref: project, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" } });
   opened.push(work);
   return work;
 };
@@ -166,7 +166,7 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
 // Batch 97-1 (specs/post-anticorruption-roadmap/reference/batches/97.md): a round that only reports is no step the work took by itself. It neither
 // counts toward the rounds in a row a work may go on alone under its personal budget nor starts that count again.
 const projectWork = (store: AssistantStore) => {
-  const work = store.create({ actor_id: "user", title: "周报", scope: { kind: "project", project_id: "p" }, project_ref: P, origin: null });
+  const work = store.create({ actor_id: "user", title: "周报", scope: "p", project_ref: P, origin: null });
   return store.update("user", work.work_id, null, { session_id: "s-main" });
 };
 const roundOf = (runId: string, over: Record<string, unknown> = {}) => ({ run_id: runId, text: "t", materials: [], context: null, started_at: new Date().toISOString(), ...over });
@@ -391,7 +391,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
     const oldest = store.create({
       actor_id: "user",
       title: "最早对话",
-      scope: { kind: "project", project_id: "p" },
+      scope: "p",
       project_ref: { project_id: "p", storage_key: "memory:p" },
       origin: null,
     });
@@ -408,7 +408,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
       store.create({
         actor_id: "user",
         title: `对话-${i}`,
-        scope: { kind: "project", project_id: "p" },
+        scope: "p",
         project_ref: { project_id: "p", storage_key: "memory:p" },
         origin: null,
       });
@@ -522,7 +522,7 @@ test("WRB-06 transient failures retry via pending, batches stay bounded, permane
     const pluginWork = store.create({
       actor_id: "user",
       title: "插件工作",
-      scope: { kind: "project", project_id: "p" },
+      scope: "p",
       project_ref: { project_id: "p", storage_key: "memory:p" },
       origin: null,
       executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding", session_id: null },
@@ -647,7 +647,7 @@ test("WRB-08 a report that cannot start leaves its conversation as it was and th
     // the person's own empty conversation and another project's are not used.
     const spoken = await opener(store)(P, "已经汇报过的");
     store.addRound(spoken.work_id, { run_id: "r1", text: "t", materials: [], context: null, started_at: new Date().toISOString(), written_by: "host", report_only: true });
-    store.create({ actor_id: "user", title: "我自己的空对话", scope: { kind: "project", project_id: "p" }, project_ref: P, origin: null });
+    store.create({ actor_id: "user", title: "我自己的空对话", scope: "p", project_ref: P, origin: null });
     const elsewhere = await opener(store)(Q, "别的项目的汇报");
     starts = [];
     assert.equal(await rounds(async work => { starts.push(work.work_id); }).report({ project_id: "p", tasks: [{ row: row({ title: "核对发票", subject: { kind: "demo_task", id: "t2" } }), end: "done" }] }, P), "reported");

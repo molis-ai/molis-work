@@ -18,7 +18,7 @@ const WORKSHOP_ROUTES = new Map<string, ActionDefinition>([
 /** The routes that carry the form or a known answer: a 20,000-char UTF-8 body plus a 20,080-char known answer (~125 KB in CJK). */
 const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/skills/cases/put"]);
 
-/** Both settings scopes invoke the same catalog, through the authenticated person's transport. */
+/** The partition URL (including personal space) supplies the caller's project; the global URL supplies no project. */
 export async function handleSkillSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   host: MolisWorkLocalHost, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/skills/")) return false;

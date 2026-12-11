@@ -7,6 +7,8 @@ import {withPartitionEnablementReplica,partitionEnablementHasProtectedData} from
 import {partitionEnablementSyncSelection,projectCatalogSyncSelection} from './platform-sync-catalog.js';
 import {existingPartitionPluginHost} from './partition-plugin-host.js';
 import {hostLog} from './host-log.js';
+import {catalogErrors} from './project-catalog-contract.js';
+import {partitionEnablementTitle} from './personal-sync-words.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
 
 /**
@@ -32,15 +34,18 @@ export function createPersonalEnablementRegistration(home:string,spaceId:string,
       if(partitionId)await host?.refresh(partitionId);else await host?.refreshOpen();
     }catch(error){hostLog.warn('plugins','partition_refresh_after_enablement_sync_failed',error);}
   };
-  return {selection,title:'各分区启用的插件',dependencies:[projectCatalogSyncSelection],available:()=>available,protection,content:createSyncJsonContent({spaceId,authorize}),
+  return {selection,title:partitionEnablementTitle(),dependencies:[projectCatalogSyncSelection],available:()=>available,protection,content:createSyncJsonContent({spaceId,authorize}),
     locate:key=>{const {partition_id}=parsePartitionEnablementKey(key,options);return '/projects/'+encodeURIComponent(partition_id)+'/settings/plugins';},
     async refresh(){authorize();try{await withCatalog({homeDirectory:home},()=>{});withPartitionEnablementReplica(home,authorize,protection,userId,()=>{});available=true;}catch(error){authorize();const code=error&&typeof error==='object'&&'code' in error?error.code:undefined;const name=sqliteErrorName(error);if(name==='SQLITE_BUSY'||name==='SQLITE_LOCKED'||code==='storage.catalog_probe_busy')throw error;available=false;}},
-    withReplica(run){authorize();if(!available)throw new Error('插件启用清单暂不可用，原件已保留');return withReplica(run);},
+    withReplica(run){authorize();if(!available)throw catalogErrors.sync_enablement_unavailable('catalog.sync_enablement_unavailable');return withReplica(run);},
     async prepare(event){
       const {partition_id}=parsePartitionEnablementKey(event.key,options);if(event.value===null)return;
       validatePortablePartitionEnablement(event.key,event.value,options);
-      const ready=await withCatalog({homeDirectory:home},catalog=>catalog.recycle.isRecycled(partition_id)||catalog.listPartitions().some(p=>p.project_id===partition_id));authorize();
-      if(!ready)throw new ActionError('catalog.sync_enablement_waiting','这个分区还没在这台设备上建好，启用记录等目录同步后再接收',{kind:'unavailable'});
+      try {
+        await withCatalog({homeDirectory:home},catalog=>{authorize();catalog.assertPartitionEnablementReady(partition_id);});
+      } finally {
+        authorize();
+      }
     },
     async withMutation(scope,commit){
       authorize();const result=commit();

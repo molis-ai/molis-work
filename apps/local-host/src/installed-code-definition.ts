@@ -87,7 +87,9 @@ const isPlain = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const at = (root: unknown, path: Path): unknown => path.reduce<unknown>((value, step) => (value as Record<string | number, unknown> | undefined)?.[step], root);
 
-function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionPorts): PluginDefinition & { preparePartitionSync?: () => Promise<void> } {
+type PartitionCodeDefinition = PluginDefinition & Pick<import('./plugin-platform.js').PartitionPluginEntry, 'preparePartitionSync'>;
+
+function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionPorts): PartitionCodeDefinition {
   const { manifest, entry } = spec;
   const about = { plugin_uuid: manifest.plugin_uuid, name: manifest.name };
   // One definition object per release: two releases of one plugin briefly running side by side (an upgrade) are two instances.
@@ -97,6 +99,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   /** What each running instance holds of the Agent declarations, withdrawn when it stops. */
   const held = new WeakMap<Instance, (() => void) | undefined>();
   let latest: PluginDefinition | undefined;
+  const needsPassiveWorker = manifest.sync?.collections.some(c => needsOwnerProjection(c) && servesSyncCollection(c, "passive"));
   let passiveHost: ExtensionHost | undefined;
   const passiveKey = `${own}/partition-sync`;
   let passiveLoaded: PluginDefinition | undefined, passiveLoading: Promise<void> | undefined;
@@ -213,7 +216,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       }))
     : undefined;
 
-  const definition: PluginDefinition & { preparePartitionSync?: () => Promise<void> } = {
+  const definition: PartitionCodeDefinition = {
     manifest,
     execution: 'sandbox',
     ...(spec.packageDigest !== undefined ? { package_digest: spec.packageDigest } : {}),
@@ -225,16 +228,16 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     get instructions() { return latest?.instructions ?? spec.instructions; },
     get agent_skills() { return latest?.agent_skills ?? spec.agent_skills; },
 
-    ...(manifest.sync?.collections.some(c => needsOwnerProjection(c) && servesSyncCollection(c, "passive")) ? {
-      async preparePartitionSync(): Promise<void> {
-        if (passiveLoaded && passiveHost?.running(passiveKey)) return;
-        passiveLoading ??= (async () => {
-          passiveHost ??= await ports.host();
-          if (passiveLoaded && passiveHost.running(passiveKey)) return;
-          passiveLoaded = await passiveHost.load(passiveKey, entry, about, { passive: true });
-        })().finally(() => { passiveLoading = undefined; });
-        return passiveLoading;
-      },
+    async preparePartitionSync() {
+      if (!needsPassiveWorker || (passiveLoaded && passiveHost?.running(passiveKey))) return;
+      passiveLoading ??= (async () => {
+        passiveHost ??= await ports.host();
+        if (passiveLoaded && passiveHost.running(passiveKey)) return;
+        passiveLoaded = await passiveHost.load(passiveKey, entry, about, { passive: true });
+      })().finally(() => { passiveLoading = undefined; });
+      return passiveLoading;
+    },
+    ...(needsPassiveWorker ? {
       syncProjection(id, context) {
         if (!passiveLoaded?.syncProjection || !passiveHost?.running(passiveKey)) throw pluginStopped(manifest.plugin_uuid);
         return passiveLoaded.syncProjection(id, context);
@@ -304,7 +307,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   return definition;
 }
 
-export function codePackageDefinition(release: InstalledRelease, ports: CodeDefinitionPorts): PluginDefinition {
+export function codePackageDefinition(release: InstalledRelease, ports: CodeDefinitionPorts): PartitionCodeDefinition {
   const bodies = packageAgentBodies(release);
   return extensionCodeDefinition({
     manifest: release.packaged.manifest,
@@ -318,7 +321,7 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
  * A shipped built-in plugin definition executed inside the exact same confined `ExtensionHost` process as installed packages (113-5 ②,
  * SLIM-07 / C-10). Its bundle and static pre-start metadata live in `BUILTIN_PLUGINS_DIRECTORY/<plugin_uuid>/`.
  */
-export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefinitionPorts, builtinsDirectory = BUILTIN_PLUGINS_DIRECTORY): PluginDefinition {
+export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefinitionPorts, builtinsDirectory = BUILTIN_PLUGINS_DIRECTORY): PartitionCodeDefinition {
   const directory = join(builtinsDirectory, manifest.plugin_uuid);
   const meta = JSON.parse(readFileSync(join(directory, 'meta.json'), 'utf8')) as BuiltinCodeMeta;
   if (meta.plugin_uuid !== manifest.plugin_uuid) {

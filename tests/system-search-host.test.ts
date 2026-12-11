@@ -73,6 +73,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(await search(refA, "系统级搜索")), ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal"]);
     assert.deepEqual(ids(await search(refA, "法务", { scope: "personal" })), [], "project content is not personal content");
     assert.deepEqual(ids(await search(refB, "预算")).length, 1);
+    assert.deepEqual((await search(refB, "预算")).hits[0]!.partition_label, { kind: "project", partition_id: refB.project_id, title: b.display_name });
     assert.equal((await search(refB, "预算")).hits[0]!.title, "乙项目的预算");
 
     // Personal content: one Cognia material in the personal space, found from either project and from outside any project, never as project content.
@@ -81,6 +82,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     for (const reference of [refA, refB, refSpace]) {
       const found = await search(reference, "鲸落");
       assert.deepEqual(ids(found), ["1057ecf4-58a6-4c70-9d49-8f55c16483f6:cognia_material"]);
+      assert.deepEqual(found.hits[0]!.partition_label, { kind: "personal", partition_id: PERSONAL_SPACE_PROJECT_ID });
       assert.equal(found.hits[0]!.project_id, PERSONAL_SPACE_PROJECT_ID, "the hit names the personal space it is in");
     }
     assert.deepEqual(ids(await search(refA, "鲸落", { scope: "project" })), []);
@@ -96,6 +98,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(shelfHits), ["system.shelf:shelf_clip", "system.shelf:shelf_item"]);
     // W2-18-SHELF-OPEN-01: listing-backed open retains the real clipboard ID, without requiring a subject reader.
     const clipHit = shelfHits.hits.find(hit => hit.subject.kind === "shelf_clip")!;
+    assert.equal(clipHit.partition_label, null);
     const openedClip = await call(refA, searchActions.open, { hit_id: clipHit.hit_id });
     assert.equal(openedClip.state, "ok");
     if (openedClip.state === "ok") assert.deepEqual(openedClip.open, { surface: "shelf", id: clipHit.subject.id });

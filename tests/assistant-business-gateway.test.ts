@@ -976,7 +976,7 @@ test("H1: plugin deadlines are optional, an older work resumes follow-up, and th
     const jobs = jobActions({ value: "running" }).provider;
     f.local.actionRegistry(f.project).registerProvider(jobs);
     const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work", workspace: "business", role_id: "assistant" });
-    const work = f.store.create({ actor_id: "web-user", title: "Work", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
+    const work = f.store.create({ actor_id: "web-user", title: "Work", scope: f.project.project_id, project_ref: f.project, origin: null });
     assert.equal(f.service.notices.hasTimedWork(), false);
     const { taskboard_id } = await f.adapter.collaboration!.boards!.open({ session_id: session.session_id, title: "Work" });
     f.store.update("web-user", work.work_id, null, { taskboard_id, session_id: session.session_id });
@@ -1016,7 +1016,7 @@ test("W2-18-JOB-04: a work that 500 newer works have passed still answers for th
     const ran = await f.service.offers.runCard(sent.work.work_id, withCard.cards[0]!.card_id, { revision: withCard.cards[0]!.revision });
     assert.equal(ran.status, "running");
     await until(() => jobs.looks() > 0, "the owner is asked");
-    for (let i = 0; i < 500; i++) f.store.create({ actor_id: "web-user", title: `后来的工作 ${i}`, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+    for (let i = 0; i < 500; i++) f.store.create({ actor_id: "web-user", title: `后来的工作 ${i}`, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     assert.equal(f.store.list("web-user", { archived: "any", limit: 500 }).some(work => work.work_id === sent.work.work_id), false, "the work is not among the latest 500");
     state.value = "completed";
     const after = await until(async () => { const card = (await f.service.read(sent.work.work_id)).cards.find(one => one.card_id === ran.card_id)!; return card.status !== "running" ? card : undefined; }, "the card settles");
@@ -1807,7 +1807,7 @@ test("W3-A3a: a page's card goes into the named work only when it is the person'
   const card = { title: "记到笔记", summary: "把选中的一句存进项目笔记", reference: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" },
     input: { text: "会后 24 小时内发纪要" }, source_object: { kind: "pages_document", id: "doc-7", version: 3, title: "周会纪要" } };
   const source = { surface: "pages", title: "Pages" };
-  const scope = { kind: "project" as const, project_id: f.project.project_id };
+  const scope = f.project.project_id;
   const work = (actor_id: string, extra: Record<string, unknown> = {}) => f.store.create({ actor_id, title: "进行中的工作", scope, origin: null, project_ref: f.project, ...extra });
   try {
     const mine = work("web-user");
@@ -1815,7 +1815,7 @@ test("W3-A3a: a page's card goes into the named work only when it is the person'
       ["someone else's", work("someone-else").work_id, "assistant.not_found"],
       ["archived", f.store.update("web-user", work("web-user").work_id, null, { archived: true }).work_id, "assistant.state"],
       ["a plugin-carried", work("web-user", { executor: { kind: "plugin", plugin_id: "6cf4632e-98e7-4733-8503-c8effcdc63f2", title: "样例 Agent", session_id: null } }).work_id, "assistant.unsupported"],
-      ["another project's", work("web-user", { scope: { kind: "project", project_id: "elsewhere" }, project_ref: { project_id: "elsewhere", storage_key: "memory:elsewhere" } }).work_id, "assistant.scope"],
+      ["another project's", work("web-user", { scope: "elsewhere", project_ref: { project_id: "elsewhere", storage_key: "memory:elsewhere" } }).work_id, "assistant.scope"],
     ];
     for (const [label, workId, code] of refused) {
       await assert.rejects(f.service.offers.offerFromPage({ message_id: "page-pointer-0001", source, card, work_id: workId }, { project_ref: f.project }),
@@ -1851,7 +1851,7 @@ test("long draft, selection and file remain whole and the business round reads e
     body => { assert.match(JSON.stringify(body.messages), /选区末尾🟢/); return reply(undefined, "已核对。"); },
   ]);
   try {
-    const work = f.store.create({ actor_id: "web-user", title: "长文", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
+    const work = f.store.create({ actor_id: "web-user", title: "长文", scope: f.project.project_id, project_ref: f.project, origin: null });
     assert.equal(f.service.saveDraft(work.work_id, task).draft, task);
     const title = "长标题🟢".repeat(64);
     assert.equal((await f.service.rename(work.work_id, title)).title, title);
@@ -2278,7 +2278,7 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
     const jobs = jobActions({ value: "completed" });
     f.local.actionRegistry(f.project).registerProvider(jobs.provider);
     const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work", workspace: "business", role_id: "assistant" });
-    const work = f.store.create({ actor_id: "web-user", title: "Work", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
+    const work = f.store.create({ actor_id: "web-user", title: "Work", scope: f.project.project_id, project_ref: f.project, origin: null });
     const works = f.adapter.collaboration!.boards!;
     const { taskboard_id } = await works.open({ session_id: session.session_id, title: "Work" });
     f.store.update("web-user", work.work_id, null, { taskboard_id, session_id: session.session_id });
@@ -2375,7 +2375,7 @@ test("assistantRoundActions discoverOne, check and validate_authority avoid full
     ],
   });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const work = store.create({ actor_id: "web-user", title: "Fast lookup", scope: { kind: "project", project_id: project.project_id }, project_ref: project, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "Fast lookup", scope: project.project_id, project_ref: project, origin: null });
   let discoverCalls = 0, inspectActionsCalls = 0;
   const origDiscover = ActionService.prototype.discover;
   const origDiscoverAsync = ActionService.prototype.discoverAsync;

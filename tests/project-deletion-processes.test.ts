@@ -11,7 +11,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-co
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, projectDeletedHooksFor, registerAgentSessionsProjectDeletion, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { homeBusinessTree } from "./fixtures/home-storage-files.js";

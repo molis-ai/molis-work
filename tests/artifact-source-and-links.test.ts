@@ -88,12 +88,16 @@ test("a pinned document shows when the original changed or was deleted, and whic
   // QRF-06: a real ledger row that cannot be decoded must not hide the document or its open action.
   const updateTarget = store.db.prepare("UPDATE context_edges SET target_json = ? WHERE edge_key = 'input-fixture'");
   const { target_json: target } = store.db.prepare("SELECT target_json FROM context_edges WHERE edge_key = 'input-fixture'").get() as { target_json: string };
+  // The ledger's indexes read the JSON, so SQLite refuses such a row: only a damaged file holds one, made here without the index.
+  const { sql: index } = store.db.prepare("SELECT sql FROM sqlite_master WHERE name = 'context_edges_target_idx'").get() as { sql: string };
+  assert.throws(() => updateTarget.run("{"), /malformed JSON/);
+  store.db.exec("DROP INDEX context_edges_target_idx");
   try {
     updateTarget.run("{");
     const partial = await detail(pinned.artifact_id, pinned.version);
     assert.ok(partial.includes(`data-workbench-item-id="${citing.id}"`), "the Pages reference still opens while the ledger fails");
     assert.match(partial, /data-artifact-reference-source="ledger"[^>]*>[\s\S]*?data-artifact-reference-retry/);
-  } finally { updateTarget.run(target); }
+  } finally { updateTarget.run(target); store.db.exec(index); }
   assert.ok((await detail(pinned.artifact_id, pinned.version)).includes(goalLink("PLATFORM", platform)));
 
   // A source key from a previous detail gives no access after the project removes Pages.

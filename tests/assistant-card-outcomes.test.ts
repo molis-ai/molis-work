@@ -113,7 +113,7 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
       (view, input, output) => assistant.outcomes.recordResult(work, view, input, output, origin?.source !== "card")) }, "web-user");
   let assistant = make();
   t.after(async () => { assistant.continuations.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
-  const work = store.create({ actor_id: "web-user", title: "Connect a service", scope: { kind: "project", project_id: project.project_id }, project_ref: project, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "Connect a service", scope: project.project_id, project_ref: project, origin: null });
   const authority = assistantRoundActions(local, work, () => new Set(), undefined, (view, input, output) => assistant.outcomes.recordResult(work, view, input, output));
   const client = await authority.actions!("prologue");
   const reference = { capability_id: action.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" };
@@ -220,7 +220,7 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
   const personPlaced = await assistant.offers.placeForPerson({
     key: "person-card-test",
     work_title: "Person card",
-    scope: { kind: "project", project_id: project.project_id },
+    scope: project.project_id,
     source: { surface: "fixture", title: "Receipts" },
     card: { title: "Person receipt", summary: "Run as person", reference: { capability_id: userAndAgent.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} },
   }, { project_ref: project });

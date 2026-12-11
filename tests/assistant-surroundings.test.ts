@@ -57,7 +57,7 @@ function owners() {
 
 test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's directory, never a credential, and its tools are the session's MCP tools", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports, calls } = owners();
-  const work = store.create({ actor_id: "web-user", title: "改发布脚本", scope: { kind: "project", project_id: "p1" }, scope_title: "发布计划", project_ref: { project_id: "p1", storage_key: ":memory:" }, origin: null,
+  const work = store.create({ actor_id: "web-user", title: "改发布脚本", scope: "p1", scope_title: "发布计划", project_ref: { project_id: "p1", storage_key: ":memory:" }, origin: null,
     executor: { kind: "plugin", plugin_id: EXECUTOR, title: "样例 Agent", session_id: "s-1" } });
   const surroundings = assistantSurroundings(store, ports, "web-user");
   const read = await surroundings(work.work_id);
@@ -79,7 +79,7 @@ test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's direct
 
 test("VUX-08 VUX-09 连接与工具: each connection by its own status, what the Assistant can call by provider, what it cannot with the owner's reason", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports } = owners();
-  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const read = await assistantSurroundings(store, ports, "web-user")(work.work_id);
   assert.deepEqual(read.environment, { scope: { kind: "project", project_id: personalPartition.project_id, title: "发布计划" } });
   assert.deepEqual(read.connections.map(one => [one.title, one.state, one.tools, one.account]), [["GitHub", "connected", "callable", "octo"], ["Notion", "needs-authorization", "none-discovered", null], ["Linear", "off", "callable", null]]);
@@ -88,7 +88,7 @@ test("VUX-08 VUX-09 连接与工具: each connection by its own status, what the
 
 test("VUX-08 VUX-09 a part its owner cannot answer says why and the rest still answer; one answer serves redraws until the work changes", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports, calls, fail } = owners();
-  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const surroundings = assistantSurroundings(store, ports, "web-user");
   fail();
   const read = await surroundings(work.work_id);

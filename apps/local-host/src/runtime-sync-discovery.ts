@@ -1,4 +1,6 @@
+import { SHELF_PLUGIN_ID } from '@molis-ai/molis-work-module-shelf/surface';
 import { pluginTextReader } from '@molis-ai/molis-work-ui-host';
+import { hostLog } from './host-log.js';
 import { cachedSyncCatalog } from './project-sync-catalog.js';
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { needsOwnerProjection, servesSyncCollection } from "./declared-plugin-sync.js";
@@ -38,15 +40,14 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
   const collect = async (platform: SyncPlatform | null, projectId: string | null) => {
     authorize(); if (!platform) return;
     for (const pluginId of platform.supervisor.enabledPluginIds()) {
-      const manifest = platform.supervisor.manifest(pluginId);
-      const collections = manifest?.sync?.collections ?? [];
-      for (const collection of collections) {
-        await isolate(async () => {
+      await isolate(projectId, pluginId, async () => {
+        const manifest = platform.supervisor.manifest(pluginId);
+        for (const collection of manifest?.sync?.collections ?? []) {
           authorize();
           const binding = await bindRuntimeSyncCollection(platform.supervisor, pluginId, collection.id, {
             authorize, record: id => platform.runtime.get(id),
           }, {activeOnly:true});
-          authorize(); if (!binding) return;
+          authorize(); if (!binding) continue;
           const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: binding.collection.id });
           // Every collection lives in that partition's own library (`databases.partition`).
           const rows = grouped.get(key) ?? [];
@@ -55,15 +56,20 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
             return source ? pluginTextReader(source.activation) : null;
           } });
           grouped.set(key, rows);
-        });
-      }
+        }
+      });
     }
   };
-  const isolate = async (run: () => Promise<void>) => {
+  const isolate = async (partition_id: string | null, plugin_id: string | null, run: () => Promise<void>) => {
+    authorize();
     try { await run(); }
-    catch { authorize(); /* A broken local owner remains unavailable. Account revocation must still abort discovery. */ }
+    catch (error) {
+      authorize();
+      hostLog.warn('sync', 'discovery_failed', error, { partition_id, plugin_id,
+        error_code: error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'sync.unavailable' });
+    }
   };
-  await isolate(async () => {
+  await isolate(null, SHELF_PLUGIN_ID, async () => {
     if (!host.shelf) return;
     await host.shelf.ready();
     const shelf = host.shelf;
@@ -77,7 +83,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
   authorize();
   const partitions = existingPartitionPluginHost(home);
   for (const project of [...projects.values()].sort((a,b)=>a.project_id.localeCompare(b.project_id))) {
-    await isolate(async () => {
+    await isolate(project.project_id, null, async () => {
       authorize();
       const current = await withCatalog({ homeDirectory: home }, catalog => activeProjects(catalog).get(project.project_id));
       authorize(); if (!current || current.database_path !== project.database_path) return;
@@ -85,27 +91,31 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
         // A plugin with a library in each partition syncs from its own instance there (batch 107).
         for (const platform of await runningProjectPluginPlatforms(runtime.store, runtime.project_id)) await collect(platform, runtime.project_id);
       });
-      for (const pluginId of partitions?.plugins() ?? []) {
-        const owner = partitions?.syncOwner(pluginId);
-        if (!owner || !host.partitionSyncMember(current.project_id, pluginId)) continue;
-        const missing = (owner.definition.manifest.sync?.collections ?? []).filter(collection => {
-          if (!servesSyncCollection(collection, "passive")) return false;
-          const key = syncNamespace({ plugin_uuid: owner.definition.manifest.plugin_uuid, collection_id: collection.id });
-          return !(grouped.get(key) ?? []).some(row => row.projectId === current.project_id);
+      if (!partitions) return;
+      for (const pluginId of partitions.plugins()) {
+        await isolate(current.project_id, pluginId, async () => {
+          const owner = partitions.syncOwner(pluginId);
+          if (!owner || !host.partitionSyncMember(current.project_id, pluginId)) return;
+          const missing = (owner.definition.manifest.sync?.collections ?? []).filter(collection => {
+            if (!servesSyncCollection(collection, "passive")) return false;
+            const key = syncNamespace({ plugin_uuid: owner.definition.manifest.plugin_uuid, collection_id: collection.id });
+            return !(grouped.get(key) ?? []).some(row => row.projectId === current.project_id);
+          });
+          if (missing.length === 0) return;
+          if (missing.some(needsOwnerProjection)) await owner.preparePartitionSync();
+          authorize();
+          for (const collection of missing) {
+            const binding = passivePartitionSync(home, spaceId, current.project_id, owner, collection, authorize,
+              () => host.partitionSyncMember(current.project_id, pluginId),
+              permission => serviceSwitchedOff(() => host.permissions?.service, pluginId, current.project_id, permission));
+            if (!binding) continue;
+            const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: collection.id });
+            const rows = grouped.get(key) ?? [];
+            if (rows.some(row => row.projectId === current.project_id)) continue;
+            rows.push({ projectId: current.project_id, binding, readLocalePacks: owner.readLocalePacks });
+            grouped.set(key, rows);
+          }
         });
-        if (missing.length === 0) continue;
-        if (missing.some(needsOwnerProjection)) await partitions?.prepareSyncOwner(pluginId);
-        for (const collection of missing) {
-          const binding = passivePartitionSync(home, spaceId, current.project_id, owner, collection, authorize,
-            () => host.partitionSyncMember(current.project_id, pluginId),
-            permission => serviceSwitchedOff(() => host.permissions?.service, pluginId, current.project_id, permission));
-          if (!binding) continue;
-          const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: collection.id });
-          const rows = grouped.get(key) ?? [];
-          if (rows.some(row => row.projectId === current.project_id)) continue;
-          rows.push({ projectId: current.project_id, binding, readLocalePacks: owner.readLocalePacks });
-          grouped.set(key, rows);
-        }
       }
       authorize();
     });

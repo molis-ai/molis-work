@@ -44,13 +44,13 @@ CREATE TABLE character_adoptions (           -- 模板采用回执：同键重�
 - **原件版本。** `content` 是 `CharacterRoleContent`：`title`、`instructions`、`host_tools`、`action_tools?`、`import_snapshot?`（与 `CharacterDraft` 的内容字段同义，`null`／省略／空表各自的意思不变）。草稿仍是可编辑稿，`revision` 照旧做冲突凭据；新建和每次内容有变的保存在同一个事务里写一版。没有任何版本的草稿（升级前就有、或从另一台设备同步来的）在列表里标「还没保存成版本」，保存一次才能被选，不在升级时代为补版本（不新增迁移逻辑）。
 - **成员的两节。** `sections` 是 `{ work_style: Section; capabilities: Section }`，`Section = { mode: "follow" } | { mode: "override"; based_on_original_version; value; acknowledged_original_version }`。`work_style` 的值是 `instructions`；`capabilities` 的值是 `host_tools` 与 `action_tools`。读出的 `original_changed` 是现算的：原件当前版本里这一节与 `acknowledged_original_version` 那版不同。标题始终沿原件。
 - **成员版本。** 一个成员版本与保存时原件的当前版本成对（`original_version`），引用写成 `ProjectCharacterVersionRef`；每次成员保存（覆盖一节、恢复跟随、恢复某个版本、首次加入）都写一版 `member_version`；`revision` 是不透明串（`<member_version>.<随机>`），复用采用时换新串而不加 `member_version`（合同 §3）。「保持本项目的」只改 `acknowledged_original_version` 与 `revision`，不加版本（正文不变）。
-- **采用回执。** `scope` 是 `personal` 或项目 id；`request_digest` 是请求正文的摘要，同键不同内容拒绝（`conflict`），同键同内容重放原回执。
+- **采用回执。** 本人层的 `scope` 用空串 `""`，分区层用分区号（个人空间用 `personal`）；`request_digest` 是请求正文的摘要，同键不同内容拒绝（`conflict`），同键同内容重放原回执。
 - **同步。** 现有的草稿复制（`character_drafts` 的同步触发器）不动；新表在个人同步（服务端批）落地之前只在本机，同主线 §6 的写法。
 - 一张表只由 Characters 读写；表主人登记照 `tooling/gates/table-owners.json` 的现行口径核对（同一个库，不需要新增共写登记）。
 
 ## 3. 动作
 
-新动作在合同里定义一次（`characterRoleActions`，Coding 与第三方插件从那里找），Characters 的提供方绑定（`modules/characters/src/action-bindings.ts`）；本人、项目从调用上下文取。Characters 的提供方按项目注册，个人空间也是一个项目分区，所以全部动作 `scope: "project"`，`projectLayerOf` 把个人空间读成「没有项目层」；已声明的 `roles.read`、`from_template` 由 `home` 改为 `project`（阶段一原位改），受众不变（`user`）。读动作 `audiences: user, agent, workflow, mcp, plugin`；写动作 `user, agent, mcp`（助理和外部 Agent 也能替你改角色，但都经同一组动作和授权）。全部 `permissions: []`：角色是本人自己的设定，归属由提供方的本人核对拦（`actions.owner_mismatch`），不再借 `artifact:read`；只有「存进成果库」和用发布物运行本机 Agent 的几个动作照旧要 `artifact:*`。
+新动作在合同里定义一次（`characterRoleActions`，Coding 与第三方插件从那里找），Characters 的提供方绑定（`modules/characters/src/action-bindings.ts`）；本人、项目从调用上下文取。Characters 的提供方按项目注册，个人空间也是一个项目分区，所以全部动作 `scope: "project"`，成员与分区默认角色按当前分区号读写，个人空间也有自己的成员与默认角色；已声明的 `roles.read`、`from_template` 由 `home` 改为 `project`（阶段一原位改），受众不变（`user`）。读动作 `audiences: user, agent, workflow, mcp, plugin`；写动作 `user, agent, mcp`（助理和外部 Agent 也能替你改角色，但都经同一组动作和授权）。全部 `permissions: []`：角色是本人自己的设定，归属由提供方的本人核对拦（`actions.owner_mismatch`），不再借 `artifact:read`；只有「存进成果库」和用发布物运行本机 Agent 的几个动作照旧要 `artifact:*`。
 
 | 动作 | 输入 → 输出 | 说明 |
 | --- | --- | --- |

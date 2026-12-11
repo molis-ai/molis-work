@@ -1,21 +1,32 @@
-import { createMcpContextPresenter, createMcpRuntimeContextHandlers, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
+import { createMcpContextPresenter, createMcpRuntimeContextHandlers, type McpToolCallContext, type McpResumeSection, type McpRuntimeContextPorts } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, isResumeSummaryAction, type ActionDefinition, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { McpResumeSection, McpRuntimeContextPorts } from "@molis-ai/molis-work-app-mcp";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { requirePersonalConfirmation } from "./mcp-action-client.js";
+import { runtimeConnectionIdentity } from "./mcp-event-identity.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { createPresentationError } from "./mcp-v1-tool.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 
 /** Both embedded and resident MCP use the same conversions and catalog scope. */
-export function localMcpContextTools(ports: Omit<McpRuntimeContextPorts, "createError" | "presentResolution"> & {
+export function localMcpContextTools(host: Pick<MolisWorkLocalHost, "permissions">, ports: Omit<McpRuntimeContextPorts, "createError" | "presentResolution" | "authorizeBinding" | "actorFor"> & {
   contextSignal(): AbortSignal;
-  contextActions(): Promise<BoundActionClient>;
+  contextActions(context: McpToolCallContext): Promise<BoundActionClient>;
 }) {
-  const presentResolution = createMcpContextPresenter({ homeHostUrl, connection: ports.connection, createError: createPresentationError,
-    contextSignal: ports.contextSignal,
-    readGuidance: async () => (await ports.contextActions()).invoke(pinnedProjectGuidanceRead, {}),
-    readResumeSections: async () => readResumeSections(await ports.contextActions()),
+  return createMcpRuntimeContextHandlers({ ...ports, createError: createPresentationError,
+    actorFor: (runtime, call) => runtimeConnectionIdentity(runtime, call).actor_id,
+    authorizeBinding(projectId, runtime, call) {
+      const identity = runtimeConnectionIdentity(runtime, call);
+      requirePersonalConfirmation(host, { actor_id: identity.client_id, project_id: projectId, audience: "mcp", permissions: [],
+        principal: { kind: "mcp_client", client_id: identity.client_id }, ...(identity.runtime_session_id ? { runtime_session_id: identity.runtime_session_id } : {}) });
+    },
+    presentResolution(resolution, runtime, call) {
+      const present = createMcpContextPresenter({ homeHostUrl, connection: ports.connection, createError: createPresentationError, contextSignal: ports.contextSignal,
+        readGuidance: async () => (await ports.contextActions(call)).invoke(pinnedProjectGuidanceRead, {}),
+        readResumeSections: async () => readResumeSections(await ports.contextActions(call)),
+      });
+      return present(resolution, runtime);
+    },
   });
-  return createMcpRuntimeContextHandlers({ ...ports, createError: createPresentationError, presentResolution });
 }
 
 export function lookupContextTool(tools: ReturnType<typeof localMcpContextTools>, name: string):

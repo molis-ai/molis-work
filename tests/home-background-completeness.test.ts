@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, defineBackgroundTasksAction, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -33,7 +34,7 @@ function hostTaskSource(home: TestHome, projects: readonly TestProject[]) {
 
 test("B2R-02 removing one installation while Home attention waits drops only its projected work", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const a = await home.createProject("A", ["coding"]), b = await home.createProject("B", ["coding"]);
+  const a = await home.createProject("A", [builtinPluginUuid("coding")]), b = await home.createProject("B", [builtinPluginUuid("coding")]);
   // Coding keeps its overview rows in its own library in each partition; the Host's client joins them to the partition's overview index.
   for (const project of [a, b]) {
     const library = codingLibrary(home.home, project.project_id);
@@ -50,7 +51,7 @@ test("B2R-02 removing one installation while Home attention waits drops only its
   const pending = home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention");
   try {
     await beforeOverviewResponds(pending, entered.promise, projected);
-    await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: "coding", expected_revision: await projectPluginRevision(home.web, a.project_id) });
+    await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: builtinPluginUuid("coding"), expected_revision: await projectPluginRevision(home.web, a.project_id) });
   } finally { release.resolve(); }
   const tasks = (await pending).background_tasks.tasks;
   assert.deepEqual(tasks.filter(task => task.subject.kind === codingManifest.plugin_uuid).map(task => task.title), ["Projected " + b.project_id]);
@@ -60,7 +61,7 @@ test("B2R-02 removing one installation while Home attention waits drops only its
 test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout evidence until a real read recovers", { timeout: 90_000 }, async t => {
   let denied = "";
   const home = await openTestHome(t, { catalogPolicy: false, host: { overviewProjectAccess: (_caller, id) => id !== denied } });
-  const a = await home.createProject("Alpha", ["images", "coding"]), b = await home.createProject("Beta");
+  const a = await home.createProject("Alpha", ["images", "coding"].map(builtinPluginUuid)), b = await home.createProject("Beta");
   const provider = hostTaskSource(home, [a, b]);
   const read = async () => (await home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention")).background_tasks;
   const secret = "provider-private-error-content";

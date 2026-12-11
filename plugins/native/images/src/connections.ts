@@ -1,3 +1,4 @@
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonSettingDeclaration, PluginPersonSettingsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ImageConnection } from "./contract.js";
@@ -122,7 +123,7 @@ function parse(value: unknown): StoredConnection[] {
   return services.flatMap(item => {
     const row = item as Record<string, unknown>;
     if (!row || typeof row !== "object" || [row.id, row.name, row.base_url, row.model, row.created_at, row.updated_at].some(field => typeof field !== "string")
-      || (row.api_format !== "openai-images" && row.api_format !== "gemini")) return [];
+      || !isImageModelApiFormat(row.api_format)) return [];
     return [{ id: String(row.id), name: String(row.name), api_format: row.api_format, base_url: String(row.base_url), model: String(row.model),
       created_at: String(row.created_at), updated_at: String(row.updated_at) }];
   });

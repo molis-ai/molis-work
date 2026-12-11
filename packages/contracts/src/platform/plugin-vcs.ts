@@ -97,7 +97,7 @@ export interface PluginVcsClient {
   available(program: PluginVcsProgram): Promise<boolean>;
   run(input: PluginVcsRunInput): Promise<PluginVcsRunResult>;
   scratch(): Promise<PluginVcsScratch>;
-  readFile(input: { readonly directory: PluginVcsDirectory; readonly path: string }): Promise<PluginVcsFile>;
+  readFile(input: { readonly directory: PluginVcsDirectory; readonly path: string; readonly max_bytes?: number }): Promise<PluginVcsFile>;
   /**
    * The live index's checksum, to keep with a review document and hand back to `publishIndex`, and whether another Git writer holds its
    * lock (`index.lock`) now: an index being written is no evidence of what it holds.

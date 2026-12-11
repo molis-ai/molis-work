@@ -45,7 +45,7 @@ export interface ContextReference {
   parts?: ContextDocumentPart[];
   /** True when the file had no standard document suffix and was recognized as readable text by its content (ONB-37). */
   recognized_by_content?: boolean;
-  /** True when the summary cited this material's `[S<n>]` label (ONB-38, C3). */
+  /** True when the proposal included this material’s label in `cited` (ONB-38, C3). */
   used_in_summary?: boolean;
   /** True once adoption imported this material into the project (ONB-38). */
   adopted?: boolean;
@@ -120,8 +120,8 @@ export interface ContextJourney {
     /** The drafts the person kept. Kept as given once adoption starts, so a retry adds the same ones (a retry takes no new input). */
     keep?: string[];
     /** The plugin that keeps the materials and the summary as documents: installed in the new project. */
-    documents?: { plugin_id: string; project_plugin_id: string };
-    take?: { plugin_id: string; project_plugin_id: string; code_root: string; default_set?: true };
+    documents?: { plugin_id: string };
+    take?: { plugin_id: string; surface: string; code_root: string; default_set?: true };
   };
   /** What that plugin answered: where the person goes on, and how many of the round's materials went with the folder; `not_taken` when nothing was handed (the plugin gone, the output no longer the folder, or the plugin refused). */
   take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: "unavailable" | "moved" | "refused" };

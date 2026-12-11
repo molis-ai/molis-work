@@ -123,7 +123,7 @@ test("explicit auto admission separates positive, negative and review outcomes a
     await feed.evaluateItems(DEMO_PROJECT_ID, ids);
     assert.equal(feed.listInboxEntries(DEMO_PROJECT_ID).filter(entry => ids.includes(entry.subject_id) && entry.reason === "source_rule").length, 2);
     const snapshot = feed.snapshot(DEMO_PROJECT_ID), context = feedInformationPlanContext({ sources: snapshot.sources, items: snapshot.feed_items,
-      attention_entries: snapshot.attention_entries, titleOf: () => undefined }, DEMO_PROJECT_ID, { prompt: "整理" });
+      attention_entries: snapshot.attention_entries }, DEMO_PROJECT_ID, { prompt: "整理" });
     // An action naming another project's entries is not offered to run; the paid answer is kept and shown (spec slimming §5.4).
     const held = checkedFeedInformationPlan({ message: "ok", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "other-project" })], title: "t", instructions: "i" } }, context);
     assert.equal(held.action, null); assert.match(held.message, /^ok\n\n/);
@@ -272,7 +272,7 @@ test("RAC-2409: the information planner sends feed titles, summaries, source nam
   const request = "整理  一下\n" + "请".repeat(10_000);
   const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: sourceName, enabled: true }],
     items: [{ item_id: "i1", source_id: "s1", title, summary }],
-    attention_entries: [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }], titleOf: () => undefined }, "project-a", { prompt: request });
+    attention_entries: [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] }, "project-a", { prompt: request });
   const shown = feedInformationPlanData(context, request);
   const fenced = extractFencedMaterials(shown);
   assert.ok(fenced, "feed information plan data fences untrusted Feed/Inbox context");
@@ -283,24 +283,24 @@ test("RAC-2409: the information planner sends feed titles, summaries, source nam
   assert.deepEqual(checkedFeedInformationPlan({ message: "ok", action: null }, context).context, { project_id: "project-a", items: 1, inbox: 1 });
 });
 
-test("INFORMATION-PLANNER-SOURCES-LIMIT: the plan describes at most 20 sources in the prompt, so the data stays bounded", () => {
-  // A Home can have many enabled sources; with no count bound the context could outgrow the port's data position. The items and inbox
-  // entries are already capped at 20, and the source list is capped the same way, in the snapshot's own order.
-  const sources = Array.from({ length: 25 }, (_, index) => ({ source_id: `s${index}`, name: `来源 ${index}`, enabled: true }));
-  const context = feedInformationPlanContext({ sources, items: [], attention_entries: [], titleOf: () => undefined }, "project-a", { prompt: "整理" });
-  assert.equal(context.sources.length, 20, "at most 20 sources are described, like items and inbox entries");
-  assert.deepEqual(context.sources.map(source => source.name), Array.from({ length: 20 }, (_, index) => `来源 ${index}`), "the first 20 enabled sources, in the snapshot's order");
+test("The plan can select a source and item beyond the initial page", () => {
+  const sources = Array.from({ length: 45 }, (_, index) => ({ source_id: `s${index}`, name: `Source ${index}`, enabled: true }));
+  const items = sources.map(source => ({ item_id: "item-" + source.source_id, source_id: source.source_id, title: source.name }));
+  const last = items.at(-1)!;
+  const context = feedInformationPlanContext({ sources, items, attention_entries: [] }, "project-a", { prompt: "Plan", selected_item_id: last.item_id });
+  assert.equal(context.selected_item_id, last.item_id);
+  assert.deepEqual(context.sources.map(source => source.source_id), sources.map(source => source.source_id));
 });
 
-test("BL-b44-information-plan-to-feed: an open Inbox entry older than the recent items still gets its own item's title, and a plan is held to this project", t => {
+test("BL-b44-information-plan-to-feed: an open Inbox entry gets its own item's title, and a plan is held to this project", t => {
   feedText(t);
-  const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: "来源", enabled: true }], items: [{ item_id: "new", source_id: "s1", title: "新消息" }],
-    attention_entries: [{ entry_id: "e-old", subject_type: "feed_item", subject_id: "old", status: "in_progress" }, { entry_id: "e-done", subject_type: "feed_item", subject_id: "new", status: "done" }],
-    titleOf: id => id === "old" ? "旧消息" : undefined }, "project-a", { prompt: "整理" });
+  const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: "来源", enabled: true }], items: [{ item_id: "new", source_id: "s1", title: "新消息" }, { item_id: "old", source_id: "s1", title: "旧消息" }],
+    attention_entries: [{ entry_id: "e-old", subject_type: "feed_item", subject_id: "old", status: "in_progress" }, { entry_id: "e-done", subject_type: "feed_item", subject_id: "new", status: "done" }] }, "project-a", { prompt: "整理" });
   const feedKey = (entry_id: string) => attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id });
   assert.deepEqual(context.inbox, [{ entry_key: feedKey("e-old"), item_id: "old", title: "旧消息" }], "only open entries, titled by their own item, named by Inbox's key");
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_keys: ["e-old"], title: "t", instructions: "i" } }, context).action, null, "a bare id is not a key");
-  assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_keys: [feedKey("e-old")], title: "t", instructions: "i" } }, context).action?.kind, "draft_pages");
+  const untitled = { kind: "draft_pages" as const, entry_keys: [feedKey("e-old")], title: "", instructions: "i" };
+  assert.deepEqual(checkedFeedInformationPlan({ message: "m", action: untitled }, context).action, untitled);
   // What is not this project's (a closed entry, a source that is not here) is not offered to run, and what the model said is still shown.
   for (const action of [{ kind: "draft_pages", entry_keys: [feedKey("e-done")], title: "t", instructions: "i" }, { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" },
     { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "", instructions: "i" }] satisfies FeedInformationPlan["action"][]) {
@@ -318,10 +318,14 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
   try {
     const feed = createLocalFeedApplication(store.db);
     let reply: unknown = null;
+    let rawReply = "", lastPrompt = "";
     const checked: unknown[] = [];
     let reachable = true;
     const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
-      model: { availability: () => ({ available: true }), choices: () => [], complete: async () => ({ text: "", value: reply, validateResult() {} }) },
+      model: { availability: () => ({ available: true }), choices: () => [], complete: async prompt => {
+        lastPrompt = modelPromptText(prompt);
+        return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), validateResult() {} };
+      } },
       inboxEntries: async () => [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] as never,
       // As the directory's check does: a target this caller can no longer reach (a withdrawn grant) is refused, then the target's own
       // input schema; nothing run.
@@ -333,7 +337,8 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     });
     const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
     reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "周报", instructions: "按事实整理" } };
-    const offered = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string } | null };
+    const offered = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
+    assert.equal(offered.message, "可以整理");
     assert.equal(offered.action?.kind, "draft_pages");
     // Inbox's generation takes a title of any length (decision 91), so a long one is offered as the model wrote it.
     const longDraft = { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "长🟢".repeat(100) + "结尾", instructions: "按事实整理" };
@@ -344,5 +349,18 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     const held = await handler.handle(caller, { prompt: "整理" }) as { action: unknown; message: string };
     assert.equal(held.action, null); assert.match(held.message, /^可以整理\n\n/);
     assert.equal(checked.length, 3);
+    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/planner", research_source: "queue" }).source;
+    const oldestFirst = Array.from({ length: 225 }, (_, index) => feed.ingestItem({
+      source, externalId: `plan-${index}`, title: `Article ${index}`, summary: "", attention: false,
+      occurredAt: new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString(),
+    }).item.item_id);
+    assert.ok(feed.snapshot(DEMO_PROJECT_ID).next_cursor, "fixture spans multiple Feed pages");
+    rawReply = "A note before the answer.\nThe exact paid response.\n追加の説明。";
+    const incomplete = await handler.handle(caller, { prompt: "整理", selected_item_id: oldestFirst[0] }) as FeedInformationPlan;
+    const modelContext = extractFencedMaterials(lastPrompt)?.data as { selected_item_id: string; items: { id: string; source_id: string }[] };
+    assert.equal(modelContext.selected_item_id, oldestFirst[0]);
+    assert.deepEqual(modelContext.items.filter(item => item.source_id === source.source_id).map(item => item.id), oldestFirst.reverse());
+    assert.ok(incomplete.message.includes(rawReply));
+    assert.equal(incomplete.action, null);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });

@@ -283,7 +283,15 @@ test("S-git-plugin-command-scope ⑤ a parent repository and a .git pointer else
   assert.equal(inDerived.exit_code, 0, inDerived.stderr);
   assert.equal(f.runs(), before + 1);
   // A directory in the namespace whose .git names another repository is not a derived work tree.
-  const namespace = path.dirname((await realpath(f.requests.filter(request => request.purpose === "run").at(-1)!.cwd)));
+  const checkout = await realpath(f.requests.filter(request => request.purpose === "run").at(-1)!.cwd);
+  const sample = "予算\n".repeat(160_000), bytes = Buffer.byteLength(sample);
+  await writeFile(path.join(checkout, "long.txt"), sample);
+  const input = { directory: derived, path: "long.txt" };
+  assert.equal((await f.read.readFile({ ...input, max_bytes: bytes })).text, sample);
+  await assert.rejects(f.read.readFile({ ...input, max_bytes: bytes - 1 }), { code: "vcs.output_too_large" });
+  await writeFile(path.join(checkout, "other.bin"), Buffer.from([0]));
+  await assert.rejects(f.read.readFile({ directory: derived, path: "other.bin" }), { code: "vcs.file_invalid" });
+  const namespace = path.dirname(checkout);
   await mkdir(path.join(namespace, "w2"));
   await writeFile(path.join(namespace, "w2", ".git"), `gitdir: ${path.join(f.root, "projects", "in", ".git")}\n`);
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", derived: "w2" } }), "vcs.parent_repository", "derived .git elsewhere");

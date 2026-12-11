@@ -1,3 +1,5 @@
+import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
+import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
@@ -19,7 +21,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, prologueActionG
 import type { AgentDelegatedWork, AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -42,8 +44,8 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-// The text a part is handed goes whole (decision 91): past one material's size the round splits it into parts; only a Send's total is refused.
-const { material_text_chars: ONE_TEXT, round_materials: MOST_TEXTS, round_text_chars: ALL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
+// A delegated original over the inline budget remains available by reference (decision 91).
+const { materialChars: ONE_TEXT } = DEFAULT_ASSISTANT_BUDGETS;
 const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ONE_TEXT);
 
 test("P1FX3-02 stopping the parent as the child settles still withdraws that child round's pending reviews", async t => {
@@ -184,27 +186,29 @@ test("a work hands an independent part to a work of its own, waits for it, reads
       [["work", null, parentStored.session_id, "running"], [childStored.delegated_by!.node_id, "work", childStored.session_id, "succeeded"]]);
     assert.equal(childStored.taskboard_id, undefined, "a part stands on its delegating work's graph, not one of its own");
     const delegation = service.delegation(store.get("web-user", sent.work.work_id))!;
-    // WG-02: each follow-up is a step of its own under the part, never the ended step reopened; a third is refused.
-    await delegation.follow_up(child.work.work_id, "每条再短一点");
-    await until(async () => (await graph()).every(node => node.node_id === "work" || ["succeeded", "failed", "cancelled"].includes(node.state)), "first follow-up ended");
-    await delegation.follow_up(child.work.work_id, "去掉编号");
-    await until(async () => (await graph()).every(node => node.node_id === "work" || ["succeeded", "failed", "cancelled"].includes(node.state)), "second follow-up ended");
-    // W2-18-A4-LIMITS-01: the limits are the Assistant's own table, in the words the model has always been told.
-    await assert.rejects(delegation.follow_up(child.work.work_id, "再改一次"), (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.kind === "invalid"
-      && error.message === "已经追加过 2 次；仍达不到验收时停止它，并把实际情况告诉用户", "follow-ups are bounded");
+    const followUps = 3, materialsPerSend = 2;
+    store.preferences.set("web-user", "budgets", JSON.stringify({ ...store.preferences.budgets("web-user"), followUps, materialsPerSend }));
+    for (let index = 0; index < followUps; index++) {
+      // Prologue #248 delivers a settled wait to the parent at its next model boundary before it accepts another hand-out.
+      await until(async () => (await graph()).find(node => node.node_id === "work")?.continuation?.state === "started", "parent took up the previous hand-back");
+      await delegation.follow_up(child.work.work_id, `修订第 ${index + 1} 段`);
+      await until(async () => {
+        await service.read(sent.work.work_id);
+        const nodes = await graph();
+        return nodes.every(node => node.node_id === "work" ? node.continuation?.state === "started" : ["succeeded", "failed", "cancelled"].includes(node.state));
+      }, "parent took up the completed follow-up");
+    }
+    // The parent cannot start another follow-up after using its configured allowance.
+    await assert.rejects(delegation.follow_up(child.work.work_id, "再改一次"), (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.kind === "invalid", "follow-ups are bounded");
     // More texts than one Send carries: the part does not start, and the round is told so (nothing is dropped in silence).
-    const many = Array.from({ length: MOST_TEXTS + 1 }, (_, index) => ({ title: `段 ${index + 1}`, text: "x" }));
+    const many = Array.from({ length: materialsPerSend + 1 }, (_, index) => ({ title: `段 ${index + 1}`, text: "x" }));
     await assert.rejects(delegation.start({ title: "太多", brief: "b", acceptance: "a", materials: many }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.message.includes(String(MOST_TEXTS)), "too many texts are refused, not cut");
-    // As much text in all as one Send carries, counting each text as far as it is brought: more is refused, not cut.
-    const heavy = Array.from({ length: Math.ceil(ALL_TEXT / ONE_TEXT) + 1 }, (_, index) => ({ title: `段 ${index + 1}`, text: "x".repeat(ONE_TEXT) }));
-    await assert.rejects(delegation.start({ title: "太长", brief: "b", acceptance: "a", materials: heavy }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.message.includes(String(ALL_TEXT)), "too much text in all is refused, not cut");
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit", "too many texts are refused, not cut");
     // Each follow-up is a step of its own beside the part, named after it: an ended step takes nothing under it.
     const part = childStored.delegated_by!.node_id;
     assert.deepEqual((await graph()).filter(node => node.node_id !== "work").map(node => [node.node_id, node.parent, node.state]),
-      [[part, "work", "succeeded"], [`${part}.f1`, "work", "succeeded"], [`${part}.f2`, "work", "succeeded"]]);
-    assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, 2, "the board counts the follow-ups from the graph");
+      [[part, "work", "succeeded"], ...Array.from({ length: followUps }, (_, i) => [`${part}.f${i + 1}`, "work", "succeeded"])]);
+    assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, followUps, "the board counts the follow-ups from the graph");
     const other = await service.send({ text: "别的事", request_id: "req-delegation-2" }, { project_ref: project });
     await assert.rejects(service.delegation(store.get("web-user", other.work.work_id))!.stop(child.work.work_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.scope" && error.kind === "forbidden");
     assert.equal(service.delegation(store.get("web-user", child.work.work_id)), undefined);
@@ -504,25 +508,25 @@ test("a sub-task the person put away still counts for the work that handed it ou
   } finally { release(); await f.close(); }
 });
 
-// W2-18-A4-LIMITS-01, PWA-131: five parts with a step still going leave no room for a sixth; it is refused, not shown as running.
 // PWA-128: no room for another sub-task is said as refused, not shown as running.
-test("W2-18-A4-LIMITS-01 five sub-tasks still going leave no room for another one", { timeout: 60_000 }, async t => {
+test("W2-18-A4-LIMITS-01 the personal active delegation budget counts only open sub-tasks", { timeout: 60_000 }, async t => {
   const f = await delegationFixture(t, [() => reply({ name: "delegate-work", input: { title: "起草", brief: "起草一段话。", acceptance: "一段话" } }), () => reply(undefined, "已交给子任务。")],
     async () => reply(undefined, "草稿。"));
   try {
     const sent = await f.service.send({ text: "分给子任务起草", request_id: "req-delegation-active" }, { project_ref: f.project });
     await until(async () => { const view = await f.service.read(sent.work.work_id); return view.work.state === "completed" && view.rounds.length === 2 && view.delegated?.[0]?.state === "completed" ? view : undefined; }, "child done, handed back");
     const parent = f.store.get("web-user", sent.work.work_id), works = f.adapter.collaboration!.boards!;
-    // Five parts whose step has not ended (the finished one is not going).
-    for (let index = 0; index < 5; index++) {
+    const activeDelegations = 2;
+    f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), activeDelegations }));
+    for (let index = 0; index < activeDelegations; index++) {
       const node_id = `p-going-${index}`;
       await works.add({ taskboard_id: parent.taskboard_id!, node_id, session_id: parent.session_id!, title: `子任务 ${index}` });
       f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: "board", origin: null, project_ref: f.project,
         delegated_by: { taskboard_id: parent.taskboard_id!, node_id, title: parent.title, acceptance: "完成" } });
     }
-    await assert.rejects(f.service.delegation(f.store.get("web-user", sent.work.work_id))!.start({ title: "第五个", brief: "再来一个。", acceptance: "完成" }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.message === "已有 5 个子任务在办：这一件没有开始。告诉用户它在排队，等其中一个交回后再委托");
-    assert.equal(f.store.delegatedBy("web-user", parent).length, 6, "the refused one left no work behind");
+    await assert.rejects(f.service.delegation(f.store.get("web-user", sent.work.work_id))!.start({ title: "再来一个", brief: "再来一个。", acceptance: "完成" }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
+    assert.equal(f.store.delegatedBy("web-user", parent).length, activeDelegations + 1, "the refused one left no work behind");
   } finally { await f.close(); }
 });
 
@@ -751,6 +755,57 @@ test("W2-18-HANDBACK-CURRENT-03: a hand-back refused after it took the continuat
     assert.equal((await rootOf(f, sent.work.work_id)).continuation?.state, "started", "the person's round took it up");
     assert.equal(parentCalls, 3);
   } finally { finishChild.resolve(); await f.close(); }
+});
+
+test("a long child report reaches the parent with a readable reference bound to its accepted run", { timeout: 60_000 }, async t => {
+  const report = "追加説明\n" + "段落🟢\n".repeat(1_200) + "原稿の終わり";
+  const script = [
+    () => reply({ name: "delegate-work", input: { title: "起草", brief: "写一段。", acceptance: "一段文字" } }),
+    () => reply(undefined, "等待。"),
+  ];
+  const f = await delegationFixture(t, script, async round => reply(undefined, round ? report : "初稿"));
+  try {
+    const parent = await f.service.send({ text: "委托起草", request_id: "long-report-parent" }, { project_ref: f.project });
+    await until(async () => { const view = await f.service.read(parent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "first hand-back");
+    const root = f.store.get("web-user", parent.work.work_id);
+    const child = f.store.delegatedBy("web-user", root)[0]!;
+    const binding = (await f.service.readSubtask(child.work_id)).binding!;
+    const notices: string[] = [];
+    const notify = f.adapter.inputs.notify!.bind(f.adapter.inputs);
+    t.mock.method(f.adapter.inputs as Required<Pick<typeof f.adapter.inputs, "notify">>, "notify", async (...args: Parameters<typeof notify>) => {
+      const receipt = await notify(...args);
+      notices.push(args[0].text);
+      return receipt;
+    });
+    const request_id = "long-report-child", text = "请展开论证。";
+    const continued = await f.service.send({ work_id: child.work_id, request_id, text, subtask: { binding, operation: "continue" } },
+      { project_ref: f.project, original_input: { input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
+    await until(async () => (await f.adapter.read({ session_id: binding.run.session_id, run_id: continued.run_id! })).phase === "completed", "child's final report");
+    f.service.subtaskReports.kick(child.work_id);
+    await f.service.subtaskReports.idle();
+    const range = { work_id: child.work_id, request_id, run_id: continued.run_id!, offset: 0 };
+    const marker = truncateForModel(report, TEXT_READ_UNITS, `check-delegated-work ${JSON.stringify({ report: range })}`);
+    const before = f.parentBodies.length;
+    script[before] = () => reply({ name: "check-delegated-work", input: { report: { ...range, offset: report.length - "原稿の終わり".length } } });
+    await f.service.send({ work_id: root.work_id, text: "核对更新", request_id: "long-report-read" }, { project_ref: f.project });
+    await until(() => f.parentBodies.length >= before + 2, "the parent reads the tail through the report tool");
+    const first = roundParts(f.parentBodies[before]!).data;
+    assert.ok(notices.some(notice => notice.includes(marker)));
+    assert.ok(first.includes(range.run_id) && first.includes("追加説明"));
+    assert.ok(!first.includes("原稿の終わり"));
+    assert.ok(roundParts(f.parentBodies[before + 1]!).data.includes("原稿の終わり"));
+    const read = f.service.delegation(root)!.readReport!;
+    let whole = "", offset: number | null = 0;
+    do {
+      const page = await read({ ...range, offset, length: TEXT_READ_UNITS });
+      whole += page.text;
+      offset = page.next;
+    } while (offset !== null);
+    assert.equal(whole, report);
+    await assert.rejects(read({ ...range, run_id: binding.run.run_id, length: TEXT_READ_UNITS }), { code: "assistant.not_found" });
+    const other = f.store.create({ actor_id: "web-user", title: "他の仕事", scope: root.scope.project_id, project_ref: f.project, origin: null });
+    await assert.rejects(f.service.delegation(other)!.readReport!({ ...range, length: TEXT_READ_UNITS }), { code: "assistant.scope" });
+  } finally { await f.close(); }
 });
 
 test("SAI-03/04/05/07/08/10: Work child input binds the original execution; a lost receipt is queried without resending and a completed continuation replays", { timeout: 60_000 }, async t => {
@@ -1022,7 +1077,7 @@ for (const archived of [false, true]) test(`SAI-06/08/09: Assistant SDK child re
     }, "actual SDK child binding");
     const reviewId = `sai-original-owner-${archived}`;
     f.queue.request({ review_id: reviewId, reference: { owner: { kind: "agent-review", project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, id: reviewId, version: "sai-original-v1" }, project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, run: child.child_run!, kind: "text-edit",
-      document: { kind: "text-edit", target_path: "fixture", exists: false, before_text: "", after_text: "one" }, requested_at: new Date().toISOString() });
+      document: { kind: "text-edit", target_path: "fixture", exists: false, before_text: null, after_text: "one" }, requested_at: new Date().toISOString() });
     let accepted = 0;
     // A delayed original execution owner tests propagation; SDK pending/bridge behavior has separate original-owner tests.
     f.queue.registerDecisionHandler(reviewId, async (_input, commit) => { deciding.resolve(); await releaseDecision.promise; const receipt = await commit(); accepted++; return receipt; });

@@ -1,0 +1,41 @@
+/** R8 product presets (hardcoding remediation §9 Q1). The person's budget starts at the previous operating values. */
+export const DEFAULT_ASSISTANT_BUDGETS = {
+  roundTurns: 60,
+  childTurns: 20,
+  planBaseTurns: 8,
+  planTurnsPerStep: 3,
+  activeDelegations: 5,
+  followUps: 2,
+  autoRounds: 8,
+  materialsPerSend: 20,
+  materialChars: 60_000,
+  materialCharsPerSend: 100_000,
+  backgroundPerSession: 4,
+  eagerToolSchemas: 32,
+  observationLines: 1000,
+  observationBytes: 64 * 1024,
+  imagesPerResponse: 4,
+  untrustedChars: 20_000,
+  instructionChars: 64_000,
+};
+
+export type AssistantBudgets = typeof DEFAULT_ASSISTANT_BUDGETS;
+export const ASSISTANT_BUDGET_SETTING = "assistant.budgets";
+export const assistantBudgetFields = Object.keys(DEFAULT_ASSISTANT_BUDGETS) as (keyof AssistantBudgets)[];
+
+export function budgetMinimum(field: keyof AssistantBudgets): number {
+  return field === "followUps" || field === "autoRounds" || field === "activeDelegations" || field === "planTurnsPerStep" ? 0 : 1;
+}
+
+export const assistantBudgetSchema = {
+  type: "object", additionalProperties: false, required: assistantBudgetFields,
+  properties: Object.fromEntries(assistantBudgetFields.map(field => [field, { type: "integer" as const, minimum: budgetMinimum(field), maximum: Number.MAX_SAFE_INTEGER }])),
+} as const;
+
+export function isAssistantBudget(value: unknown): value is AssistantBudgets {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== assistantBudgetFields.length) return false;
+  return assistantBudgetFields.every(field => {
+    const number = (value as Record<string, unknown>)[field];
+    return typeof number === "number" && Number.isSafeInteger(number) && number >= budgetMinimum(field);
+  });
+}

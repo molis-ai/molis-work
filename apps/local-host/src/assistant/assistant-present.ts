@@ -7,7 +7,6 @@ import { failedStep } from "./activity-failure.js";
 import type { AssistantActivity, AssistantRecovery, AssistantWorkState, AssistantWorkObject, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import { desktopVerb } from "./desktop-activity.js";
-import { ROUND_TURNS } from "./assistant-round-start.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "../ui-error-words.js";
 import { listJoin } from "../web-locale.js";
 
@@ -117,11 +116,12 @@ const SIMPLE_STOP_KEYS = {
  * Why a round stopped, in the person's words. A limit is a boundary the round kept, not a crash: what it did stays,
  * and the person can let it go on. Technical codes stay in diagnostics logs and never leak into user-facing text.
  */
-export function stopInWords(reason: string, known?: AgentStopCategory): string {
+export function stopInWords(reason: string, known?: AgentStopCategory, maxTurns?: number): string {
   // The run says what kind of stop it was when it knows; only a reason the runtime gave as bare text is read for it.
   const category = known ?? classifyPrologueStopReason(reason);
   if (category === "turn-limit") {
-    return readWorkbenchText("workbench.assistant-stop.turn-limit", undefined, [{ name: "count", kind: "number", number: ROUND_TURNS, style: "decimal" }]);
+    if (maxTurns === undefined) return readWorkbenchText("workbench.assistant-stop.turn-budget");
+    return readWorkbenchText("workbench.assistant-stop.turn-limit", undefined, [{ name: "count", kind: "number", number: maxTurns, style: "decimal" }]);
   }
   if (category !== null) return readWorkbenchText(SIMPLE_STOP_KEYS[category]);
   return localizeWebErrorMessage(reason.trim(), "common.error.internal");

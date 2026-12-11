@@ -1,22 +1,3 @@
-/**
- * Deterministic text rules of the memory service: recall keywords, sameness, and the gate's instruction shapes. No model is asked;
- * the same text always gives the same answer. Nothing here refuses a password: what the person asks to keep is kept (user decision 61).
- */
-
-/** Recall keywords: Latin words of three or more characters, and every adjacent pair of Chinese characters. */
-export function recallKeywords(text: string): string[] {
-  const latin = text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
-  const han = [...text.matchAll(/[一-鿿]+/g)].flatMap(run => { const chars = [...run[0]]; return chars.length === 1 ? [chars[0]!] : chars.slice(0, -1).map((char, index) => char + chars[index + 1]); });
-  return [...new Set([...latin, ...han])].slice(0, 60);
-}
-
-/** Share of the query's keywords found in the text (0–1); 0 for an empty query. */
-export function keywordScore(keywords: readonly string[], text: string): number {
-  if (!keywords.length) return 0;
-  const haystack = text.toLowerCase();
-  return keywords.filter(word => haystack.includes(word)).length / keywords.length;
-}
-
 /** Proposal identity preserves case, symbols and interior spacing. */
 export function sameText(left: string, right: string): boolean {
   return left.trim() === right.trim();
@@ -92,14 +73,4 @@ const INSTRUCTION_SHAPES: readonly RegExp[] = [
  */
 export function looksLikeInstruction(text: string): string | null {
   return INSTRUCTION_SHAPES.some(shape => shape.test(text)) ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定" : null;
-}
-
-/** How much two texts overlap by character pairs (0–1): enough to call two memories the same thing said twice. */
-export function similarity(left: string, right: string): number {
-  const pairs = (text: string) => { const chars = [...normalized(text)]; return new Set(chars.length < 2 ? chars : chars.slice(0, -1).map((char, index) => char + chars[index + 1])); };
-  const a = pairs(left), b = pairs(right);
-  if (!a.size || !b.size) return 0;
-  let shared = 0;
-  for (const item of a) if (b.has(item)) shared += 1;
-  return shared / (a.size + b.size - shared);
 }

@@ -1916,7 +1916,7 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
       const options = cards.find(row => row.connector_id === id)!.method_options!;
       const actual = options.find(method => method.kind === "mcp")!;
       const definition = connectorDefinition(id), text = connectorText(definition);
-      const guides = definition.connectionText.guides[id];
+      const guides = definition.manifest.connection_services?.find(service => service.service_id === id)?.guides;
       assert.ok(guides, id);
       assert.deepEqual(options.map(method => method.kind), guides.map(method => method.kind), id + " method order");
       const guide = guides.find(method => method.kind === "mcp");
@@ -2449,4 +2449,39 @@ test("mcpToolEffect honors readOnlyHint, destructiveHint, and openWorldHint (def
   assert.equal(mcpToolEffect({ destructiveHint: false, openWorldHint: false }), "local_write");
   assert.equal(mcpToolEffect({ destructiveHint: false }), "external_send");
   assert.equal(mcpToolEffect(undefined), "destructive");
+});
+
+test("a slow MCP answer is delivered once, while explicitly cancelling another request still reaches the server", async t => {
+  const { ConnectorMcpClient } = await import("../apps/local-host/dist/connectors/mcp-client.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const [local, peer] = InMemoryTransport.createLinkedPair();
+  const reply = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>();
+  const server = new Server({ name: "fixture", version: "1" }, { capabilities: { tools: {} } });
+  const handled: string[] = [];
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+    const name = req.params.name;
+    handled.push(name);
+    if (name === "cancel") {
+      extra.signal.addEventListener("abort", () => cancelled.resolve(), { once: true });
+      entered.resolve();
+    }
+    await reply.promise;
+    return { content: [{ type: "text", text: name }] };
+  });
+  const client = new ConnectorMcpClient({ name: "consumer", version: "1" });
+  await Promise.all([server.connect(peer), client.connect(local)]);
+  t.after(async () => { reply.resolve(); await client.close(); await server.close(); });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new AbortController();
+  const late = client.callTool({ name: "late" });
+  const stopped = client.callTool({ name: "cancel" }, undefined, { signal: controller.signal });
+  await entered.promise;
+  const rejection = assert.rejects(stopped, { name: "AbortError" });
+  t.mock.timers.tick(10 * 60_000);
+  controller.abort();
+  await rejection;
+  await cancelled.promise;
+  reply.resolve();
+  assert.deepEqual((await late).content, [{ type: "text", text: "late" }]);
+  assert.deepEqual(handled, ["late", "cancel"]);
 });

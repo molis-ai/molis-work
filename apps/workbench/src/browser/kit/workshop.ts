@@ -76,12 +76,13 @@ function grid(w: Workshop): string {
   const known = w.cases.find(item => item.case_id === tried.case_id);
   const stale = triedNow(w) ? "" : `<p class="sk-note">${icon("refresh")}<span>${esc(improve("replay-stale"))}</span></p>`;
   const failedNote = cells.some(cell => cell.failed) ? `<p class="sk-note">${icon("info")}<span>${esc(improve("cell-failed-note"))}</span></p>` : "";
+  const judgeAnswer = tried.result.judge_answer === undefined ? "" : renderAlert({ title: improve("verdict-unknown"), body: tried.result.judge_answer, tone: "info", className: "sk-ask-answer" });
   const rows = consumers.map(consumer => ({ entry: entryWord(consumer), icon: consumer === "assistant" ? "message" as const : "package" as const, cells: sides.map((side): ReplayCell => {
     const cell = cells.find(item => item.consumer === consumer && item.side === side);
     return { column: sideWord(w, side), verdict: cell?.verdict ?? "none", mark: verdictMark(cell), differences: cell?.differences ?? [],
       ...(cell && !cell.failed ? { action: button(improve("see-result"), { variant: "link", attrs: act("sk-out", `${consumer}:${side}`) }) } : {}) };
   }) }));
-  return `<div class="sk-replay" data-sk-replay>${stale}${failedNote}${renderReplayGrid({ label: improve("replay-of", { c: known?.title ?? improve("replay-results") }), columns: sides.map(side => sideWord(w, side)), rows })}</div>`;
+  return `<div class="sk-replay" data-sk-replay>${stale}${failedNote}${renderReplayGrid({ label: improve("replay-of", { c: known?.title ?? improve("replay-results") }), columns: sides.map(side => sideWord(w, side)), rows })}${judgeAnswer}</div>`;
 }
 
 function caseForm(w: Workshop): string {

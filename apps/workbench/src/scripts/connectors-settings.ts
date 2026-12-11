@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { createConnectorAuthorizationMonitor } from "./connector-authorization-monitor.js";
 import { connectorSwitchLeft } from "./connector-replacement.js";
 import { isLoopbackHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { PLATFORM_CONNECTION_SERVICE_IDS } from "../settings-connector-guide.js";
 
 /** The service-connection parts' own program (src/browser/connections-page.ts → `molisWorkConnectionItems`), bundled when the package builds. */
 const CONNECTION_PARTS_SCRIPT = readFileSync(new URL("../../dist/connections-page-client.js", import.meta.url), "utf8").trim();
@@ -316,7 +315,6 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         const parts = [...form.querySelectorAll('[data-credential-part]')].map(input => input.value.trim());
         return parts.length ? parts.join(form.dataset.credentialSeparator) : form.querySelector('[data-connector-token]').value.trim();
       };
-      const pluginKeys = new Set(${JSON.stringify(PLATFORM_CONNECTION_SERVICE_IDS)});
       // A key the host checks before it saves it (§13.1, §13.6 ④d): one the check did not pass is not saved and stays in its field. A
       // refused key is said under that field, with the old key still in use when it was a replacement; a rate limit is the service's,
       // and the same key is asked again by itself at the time the service gave, unless the person has typed since.
@@ -360,7 +358,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         clearUnsaved(form); step(form, 'key', 1, 'running'); showState(item, 'running');
         return perform(form.querySelector('button[type=submit]'), result, async () => {
           const token = credentialValue(form);
-          output(result, globalThis.t.text(pluginKeys.has(service) ? "workbench.connectors-settings.saving-key" : "workbench.connectors-settings.checking-key-s-saved-only-once-passes"));
+          output(result, globalThis.t.text(form.hasAttribute('data-platform-key') ? "workbench.connectors-settings.saving-key" : "workbench.connectors-settings.checking-key-s-saved-only-once-passes"));
           const target = form.dataset.savedConnection || box.dataset.setupConnection;
           let saved;
           try {
@@ -375,7 +373,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           form.dataset.savedConnection = saved.connection.connection_id;
           step(form, 'key', 2, 'done');
           await reload(service, { id: saved.connection.connection_id, message: globalThis.t.text(saved.verification ? "workbench.connectors-settings.key-checked-saved"
-            : pluginKeys.has(service) ? "workbench.connectors-settings.key-saved-finish-setting-up-check-where-used" : "workbench.connectors-settings.key-saved-check-where-used") });
+            : form.hasAttribute('data-platform-key') ? "workbench.connectors-settings.key-saved-finish-setting-up-check-where-used" : "workbench.connectors-settings.key-saved-check-where-used") });
           settled();
         }, () => { restoreState(item); step(form, 'key', 0, 'failed'); });
       }));

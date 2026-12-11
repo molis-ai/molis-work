@@ -18,12 +18,13 @@ import { skillErrors,
   type SkillReviseRequest, type SkillScope, type SkillSourceFields, type SkillSourceReadRequest, type SkillSourceRef, type SkillTrial, type SkillTrialCell,
   type SkillTrialConsumer, type SkillTrialRunRequest, type SkillTrialVerdict } from "@molis-ai/molis-work-contracts/services/skills";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
-import { textModelAvailability, textModelRequired, type HostTextCommitResult, type HostTextForCommit } from "../host-complete-text.js";
+import { textModelAvailability, textModelRequired, type HostTextCommitResult, type HostTextForCommit, type HostTextRequestOptions } from "../host-complete-text.js";
 import { observeHostTextUsage } from "../host-text-observation.js";
 import { hostLog } from "../host-log.js";
 import { SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
 import { isOwnSkill, skillFields, type CatalogSkill, type SkillCatalogPorts } from "./skill-catalog.js";
 import { skillCases, type SkillCaseStore } from "./skill-cases.js";
+import { SKILL_REVISE_OUTPUT, type SkillFieldReply } from "./skill-field-reply.js";
 
 export interface SkillWorkshopPorts {
   cases: SkillCaseStore;
@@ -67,13 +68,11 @@ const overall = (cells: readonly SkillTrialCell[]): SkillTrialVerdict => {
   return editing.some(cell => cell.verdict === "differs") ? "differs" : editing.some(cell => cell.verdict !== "match") ? "unknown" : "match";
 };
 
-/** A model's JSON answer, without a code fence it may add anyway; undefined when it is no object. */
-export function parsedJson(answer: string): Record<string, unknown> | undefined {
-  try {
-    const value: unknown = JSON.parse(answer.trim().replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, ""));
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-  } catch { return undefined; }
-}
+interface TrialJudgement { results: Array<{ index: number; verdict: "match" | "differs"; differences: string[] }> }
+const TRIAL_JUDGEMENT_SCHEMA = { type: "object", properties: { results: { type: "array", items: {
+  type: "object", properties: { index: { type: "integer", minimum: 0 }, verdict: { enum: ["match", "differs"] }, differences: { type: "array", items: { type: "string" } } },
+  required: ["index", "verdict", "differences"],
+} } }, required: ["results"] } as const;
 
 export class SkillWorkshop {
   constructor(private readonly ports: SkillWorkshopPorts, private readonly home: string) {}
@@ -151,10 +150,11 @@ export class SkillWorkshop {
       onReceipt: observeHostTextUsage(this.home, caller, SKILL_REVISE.prompt_id) };
     await authority.beforeDispatch();
     const data = fencedMaterials({ skill: input.fields, instruction: asked }, randomBytes(8).toString("hex"));
-    const answer = await complete(this.ports.resolve(instructed(SKILL_REVISE, data)), authority);
+    const answer = await complete(this.ports.resolve(instructed(SKILL_REVISE, data)), { ...authority, structured: SKILL_REVISE_OUTPUT });
     await caller.beforeEffect();
     answer.validateResult();
-    return revisedFields(answer.value, input.fields, appliesTo => skillAudienceActive(appliesTo, scopeScenes));
+    if (answer.structured === undefined) return { ...input.fields, json_invalid: true, answer: answer.value };
+    return revisedFields(answer.structured as SkillFieldReply, input.fields, appliesTo => skillAudienceActive(appliesTo, scopeScenes));
   }
 
   /**
@@ -176,8 +176,8 @@ export class SkillWorkshop {
     const sides: Array<{ side: SkillTrialCell["side"]; fields: SkillAuthoredFields }> = [...live ? [{ side: "live" as const, fields: skillFields(live) }] : [], { side: "editing", fields }];
     const runs = consumersOf(fields.applies_to, scopeScenes).flatMap(consumer => sides.map(side => ({ consumer, ...side })));
     // Each request owns its trial scope, even if another cell fails first.
-    const tryOne = (prompt: InstructedPrompt, beforeDispatch = authority.beforeDispatch) => withObservationSource("trial", () =>
-      complete(this.ports.resolve(prompt), { ...authority, beforeDispatch, onReceipt: observeHostTextUsage(this.home, caller, prompt.instruction.prompt_id) }));
+    const tryOne = (prompt: InstructedPrompt, options?: Pick<HostTextRequestOptions, "structured" | "beforeDispatch">) => withObservationSource("trial", () =>
+      complete(this.ports.resolve(prompt), { ...authority, ...options, onReceipt: observeHostTextUsage(this.home, caller, prompt.instruction.prompt_id) }));
     await authority.beforeDispatch();
     // Every cell is waited for on its own: one that fails or runs out of time does not lose the others' results, which are paid for.
     const settled = await Promise.allSettled(runs.map(run => {
@@ -202,8 +202,8 @@ export class SkillWorkshop {
     const data = fencedMaterials({ expected: known.expected, results: arrived.map(({ output }, index) => ({ index, output })) }, randomBytes(8).toString("hex"));
     let judged: Array<Pick<SkillTrialCell, "verdict" | "differences">>, answer: HostTextCommitResult | undefined;
     try {
-      answer = await tryOne(instructed(SKILL_TRIAL_JUDGE, data), stillCurrent);
-      judged = judgement(answer.value, arrived.length);
+      answer = await tryOne(instructed(SKILL_TRIAL_JUDGE, data), { beforeDispatch: stillCurrent, structured: { name: "skill_trial_judge", schema: TRIAL_JUDGEMENT_SCHEMA } });
+      judged = judgement(answer.structured as TrialJudgement | undefined, arrived.length);
     } catch (error) {
       // The results arrived and are paid for: a judge that failed or ran out of time leaves them unjudged. A cancel or a withdrawal
       // is checked below and still ends the try without them.
@@ -221,7 +221,7 @@ export class SkillWorkshop {
     await caller.beforeEffect();
     await stillCurrent();
     answer?.validateResult();
-    return { cells, verdict: overall(cells) };
+    return { cells, verdict: overall(cells), ...(answer && answer.structured === undefined ? { judge_answer: answer.value } : {}) };
   }
 
   /**
@@ -269,36 +269,22 @@ const roleOf = (consumer: SkillTrialConsumer, scenes: ReadonlyMap<string, Active
 };
 
 /** The judge's answer, one verdict per result; a result it said nothing readable of is `unknown`. */
-function judgement(answer: string, count: number): Array<Pick<SkillTrialCell, "verdict" | "differences">> {
-  const parsed = parsedJson(answer), items = Array.isArray(parsed?.results) ? parsed.results as unknown[] : [];
+function judgement(answer: TrialJudgement | undefined, count: number): Array<Pick<SkillTrialCell, "verdict" | "differences">> {
   return Array.from({ length: count }, (_unused, index) => {
-    const item = items.find(value => (value as { index?: unknown })?.index === index) as { verdict?: unknown; differences?: unknown } | undefined;
-    const verdict = item?.verdict === "match" || item?.verdict === "differs" ? item.verdict : "unknown";
-    const differences = verdict === "differs" && Array.isArray(item?.differences)
-      ? (item.differences as unknown[]).filter((value): value is string => typeof value === "string" && !!value.trim()).map(value => value.trim()) : [];
+    const item = answer?.results.find(value => value.index === index), verdict = item?.verdict ?? "unknown";
+    const differences = item?.verdict === "differs" ? item.differences.map(value => value.trim()).filter(Boolean) : [];
     return { verdict: verdict === "differs" && !differences.length ? "unknown" : verdict, differences };
   });
 }
 
 /**
  * The model's revision, whole: a field it left out or left empty stays as it was, and nothing is cut to the form's limits (saving
- * checks them). An answer that is not the fields as JSON changes no field and is handed back as it came (`json_invalid`).
+ * checks them). An empty when_not_to_use clears that optional field.
  */
-function revisedFields(answer: string, before: SkillAuthoredFields, audienceActive: (appliesTo: unknown) => boolean): SkillFieldsProposal {
-  const parsed = parsedJson(answer);
-  const text = (key: keyof SkillAuthoredFields) => typeof parsed?.[key] === "string" ? (parsed[key] as string).trim() : undefined;
-  const keys = ["name", "description", "when_not_to_use", "applies_to", "body"] as const;
-  if (!keys.some(key => text(key) !== undefined)) return { ...before, json_invalid: true, answer: answer.trim() };
-  const name = text("name"), body = text("body"), applies = text("applies_to"), whenNot = text("when_not_to_use");
-  const proposed = { ...before,
-    name: name ? name.replace(/\s+/gu, " ") : before.name,
-    description: text("description") || before.description,
-    applies_to: audienceActive(applies) ? applies as SkillAppliesTo : before.applies_to,
-    body: body ? body.replace(/\r\n?/gu, "\n") : before.body,
-  };
-  if (whenNot !== undefined) {
-    if (whenNot) proposed.when_not_to_use = whenNot;
-    else delete proposed.when_not_to_use;
-  }
-  return proposed;
+function revisedFields(fields: SkillFieldReply, before: SkillAuthoredFields, audienceActive: (appliesTo: unknown) => boolean): SkillFieldsProposal {
+  const changed = (key: keyof SkillFieldReply) => fields[key] === before[key] ? undefined : fields[key]?.trim();
+  const name = changed("name")?.replace(/\s+/gu, " ") || before.name, description = changed("description") || before.description;
+  const body = changed("body")?.replace(/\r\n?/gu, "\n") || before.body, whenNot = changed("when_not_to_use") ?? before.when_not_to_use;
+  const audience = changed("applies_to"), applies = audience && audienceActive(audience) ? audience : before.applies_to;
+  return { name, description, applies_to: applies, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(before.argument_hint ? { argument_hint: before.argument_hint } : {}) };
 }

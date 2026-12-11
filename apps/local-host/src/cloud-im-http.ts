@@ -1,3 +1,4 @@
+import { IM_HISTORY_PAGE_SIZE } from "./cloud-im-cache.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CloudImClient, cloudImFailure, cloudImStatus } from "./cloud-im-client.js";
@@ -136,11 +137,11 @@ async function roomAction(
     }
     return client.cache((c) => {
       const rows = c.messages(link.room, thread, before);
-      const page = rows.slice(0, 50).reverse();
+      const page = rows.slice(0, IM_HISTORY_PAGE_SIZE).reverse();
       return {
         messages: page.map((m) => message(c, m)),
-        has_more: rows.length >= 50,
-        next_before: page[0]?.sequence ?? null,
+        has_more: rows.length > IM_HISTORY_PAGE_SIZE,
+        next_before: rows.length > IM_HISTORY_PAGE_SIZE ? page[0]!.sequence : null,
       };
     });
   }

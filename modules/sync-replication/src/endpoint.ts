@@ -1,23 +1,26 @@
-import { isLoopbackHostname, loopbackOrigin } from '@molis-ai/molis-work-contracts/platform/loopback';
+import { DEFAULT_LOCAL_SERVICE_PORTS, isLocalServiceOrigin, isLoopbackHostname, loopbackOrigin } from '@molis-ai/molis-work-contracts/platform/loopback';
 import { syncError } from './sync-errors.js';
 
-/** The development sync service on this machine (the sync worker's local port). */
-const LOCAL_SYNC_ORIGIN = loopbackOrigin(8788);
+const defaultLocalOrigin = loopbackOrigin(DEFAULT_LOCAL_SERVICE_PORTS.sync);
 
-/** Only a trusted Host configuration selects a destination; never a browser request. */
-export function validateSyncEndpoint(input:string):string {
-  let url:URL;
-  try{url=new URL(input);}catch{throw syncError('invalid','sync.endpoint_invalid');}
-  const local=url.origin===LOCAL_SYNC_ORIGIN;
-  if(input!==url.origin||url.username||url.password||url.search||url.hash||url.pathname!=='/'
-    ||(!local&&(url.protocol!=='https:'||isLoopbackHostname(url.hostname))))throw syncError('invalid','sync.endpoint_origin_required',{local_host:new URL(LOCAL_SYNC_ORIGIN).host});
-  return url.origin;
+/** S-125: HTTP is allowed only for the one numeric listener selected by trusted Host configuration. */
+export function validateSyncEndpoint(input: string, localOrigin = defaultLocalOrigin): string {
+  if (input === localOrigin && isLocalServiceOrigin(input)) return input;
+  return cloudOrigin(input);
 }
 
-export function resolveSyncEndpoint(config:{origin?:string;local:boolean}):string|null {
-  if(config.origin&&config.local)throw syncError('invalid','sync.endpoint_modes_conflict');
-  if(!config.origin)return config.local?LOCAL_SYNC_ORIGIN:null;
-  const origin=validateSyncEndpoint(config.origin);
-  if(new URL(origin).protocol!=='https:')throw syncError('invalid','sync.endpoint_local_disabled');
+function cloudOrigin(input: string): string {
+  const url = URL.parse(input);
+  if (!url) throw syncError('invalid', 'sync.endpoint_invalid');
+  if (input !== url.origin || url.protocol !== 'https:' || isLoopbackHostname(url.hostname))
+    throw syncError('invalid', 'sync.endpoint_origin_required', {local_host: new URL(defaultLocalOrigin).host});
+  return input;
+}
+
+/** Only a trusted Host configuration selects a destination; never a browser request. */
+export function resolveSyncEndpoint(config: { origin?: string; local: boolean }): string | null {
+  if (!config.local) return config.origin ? cloudOrigin(config.origin) : null;
+  const origin = config.origin ?? defaultLocalOrigin;
+  if (!isLocalServiceOrigin(origin)) throw syncError('invalid', 'sync.endpoint_origin_required', {local_host: new URL(defaultLocalOrigin).host});
   return origin;
 }

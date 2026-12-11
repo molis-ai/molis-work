@@ -28,7 +28,7 @@ export type ShelfPluginRouteHandler = (
   context: ShelfPluginRouteContext,
 ) => ShelfPluginRouteResponse | Promise<ShelfPluginRouteResponse>;
 
-// 32 MB of folder bytes is about 42.7 MB once base64-encoded, under 45,000,000 bytes with the entries' names.
+// R8: Shelf owns the buffered upload envelope. 32 MB of folder bytes is about 42.7 MB once base64-encoded, under 45,000,000 bytes with the entries' names.
 const UPLOAD_BYTES = 45_000_000;
 const WRITE_BYTES = SHELF_WRITE_BODY_BYTES;
 

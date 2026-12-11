@@ -122,7 +122,7 @@ export function codingExecutor(a: CodingActivation): void {
   action(codingExecutorActions["run.start"], async (input, call) => {
     const own = kept(a, input.session_id), chosen = await settings(call, own);
     const started = await call.routed("coding.start-run", { method: "POST", params: { sessionId: input.session_id }, query: {},
-      body: { ...roundOf(a, input.session_id, chosen, input.task, input.skills ?? []), ...(input.resume_answer ? { resume_answer: input.resume_answer } : {}) } }) as { run: { ref: { run_id: string } } };
+      body: { ...roundOf(a, input.session_id, chosen, input.task, input.skills ?? []), ...(input.material ? { executor_material: input.material } : {}), ...(input.resume_answer ? { resume_answer: input.resume_answer } : {}) } }) as { run: { ref: { run_id: string } } };
     // Kept once the round runs, so a refused start leaves the session as it was; settings the person chose meanwhile stay theirs.
     if (!own) {
       await call.beforeWrite();

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
@@ -29,12 +30,12 @@ const RISK_ID = "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe";
 async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const f = await serveHomeRuntime(t), { host } = f;
   // Decision 42: the projects carry no Goals. The person took back the agreement that keeps it in every project before making them.
-  const open = async (name: string, plugins: readonly string[] = ["risk", "work-brief"]) => {
+  const open = async (name: string, plugins: readonly string[] = ["risk", "work-brief"].map(builtinPluginUuid)) => {
     const here = await f.project(name);
     const revision = async () => {
       const { projects } = await (await f.request("/api/settings/project-plugins")).json() as { projects: Array<{ project_id: string; revision: string; plugins: string[] }> };
       const row = projects.find(entry => entry.project_id === here.project_id)!;
-      assert.equal(row.plugins.includes("goals"), false, "the project has no Goals");
+      assert.equal(row.plugins.includes(builtinPluginUuid("goals")), false, "the project has no Goals");
       return row.revision;
     };
     const path = `/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`;
@@ -147,7 +148,7 @@ test("S01/S02 brief list cursors cross tied updates and search pages retain thei
 });
 
 test("AC-M1-02 a partition's brief restores its content and retains concurrent edits without execution", { timeout: 90_000 }, async t => {
-  const { owner, source, target, requests } = await syncOwnerPair(t, ["risk", "work-brief"]);
+  const { owner, source, target, requests } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], source.project().project_id), actor_id: owner };
   const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
   const a = await source.bind(WORK_BRIEF_PLUGIN_ID), b = await target.bind(WORK_BRIEF_PLUGIN_ID);
@@ -517,13 +518,13 @@ test("WBR-22 POLISH-82 with Work Brief in the project its card carries the openi
   const overview = await call<PresentationOverviewPage>(workBriefPresentationActions.find(action => action.capability_id.endsWith("presentation.overview"))!, {});
   assert.deepEqual([overview.items, overview.lede?.sentences.length], [[], 1]);
   // Taken out of the project: no sentences, the other plugins' cards as before, and the source's facts untouched.
-  await change("DELETE", "work-brief");
+  await change("DELETE", builtinPluginUuid("work-brief"));
   const basic = await home();
   assert.equal(card(basic)?.plugin_card?.lede, undefined);
   assert.ok(cards(basic).some(([owner, state]) => owner === RISK_ID && state === "ok"));
   // What is left of it (the card that offers to add it back) is WBR-23, below.
   // Put back: the brief is still there (its data follows the plugin's lifecycle, not the page's).
-  await change("POST", "work-brief");
+  await change("POST", builtinPluginUuid("work-brief"));
   assert.equal((await call<BriefView>(workBriefActions.get, {})).version!.claims.length, 1);
   assert.equal(card(await home())?.plugin_card?.lede?.sentences.length, 1);
   // Astral-plane text beyond the former shared preview limit stays intact without splitting surrogate pairs.
@@ -540,7 +541,7 @@ test("WBR-23 taken out of the project, what is left of Work Brief on the home is
   const compose = () => call<SurfaceDescription>(surfaceCompositionActions.compose, { slot: { kind: "home" } }, person([...caller.permissions], caller.project_id));
   // The person takes it out from the home they have open, where it runs and so has its row in the Home's install table.
   assert.ok((await compose()).groups.some(group => group.kind === "plugin" && group.owner_plugin_id === WORK_BRIEF_PLUGIN_ID));
-  await change("DELETE", "work-brief");
+  await change("DELETE", builtinPluginUuid("work-brief"));
   const home = await compose();
   const cards = home.groups.filter(group => group.kind === "plugin").map(group => [group.owner_plugin_id, group.state]);
   assert.deepEqual(cards.find(([owner]) => owner === WORK_BRIEF_PLUGIN_ID), [WORK_BRIEF_PLUGIN_ID, "disabled"], "what is left of it is the card that offers to add it back");
@@ -553,7 +554,7 @@ test("WBR-23 a plugin taken out of a project before it ever ran anywhere still l
   const here = await project("从没运行过");
   const catalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   for (const verb of ["addProjectPlugin", "removeProjectPlugin"] as const) {
-    await catalog.withCatalog({ homeDirectory: home }, open => { open[verb]({ project_id: here.project_id, plugin_id: "work-brief", actor_id: "test" }); });
+    await catalog.withCatalog({ homeDirectory: home }, open => { open[verb]({ project_id: here.project_id, plugin_id: builtinPluginUuid("work-brief"), actor_id: "test" }); });
   }
   // The person who may change the project's plugins (`projects:settings`) is the one offered to add it back.
   const composed = await host.actionClient(here.reference).invoke(person([...WORK_BRIEF_WRITE, "projects:settings"], here.project_id), ref(surfaceCompositionActions.compose),
@@ -613,7 +614,7 @@ test("WBR-03 a basis that is gone keeps the gone gap and withholds its title, th
 });
 
 test("WBR-07 clear an interrupted step after replacement and reopen, then retry the same inbound write", { timeout: 90_000 }, async t => {
-  const { owner, source, target } = await syncOwnerPair(t, ["risk", "work-brief"], 2);
+  const { owner, source, target } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid), 2);
   const here = target.project(), host = target.host;
   const reference = molisWorkHostProjectReference({ projectId: here.project_id, databasePath: here.database_path });
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], here.project_id), actor_id: owner };
@@ -689,7 +690,7 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
 });
 
 test("F-plugins-rest-w2-03: offline devices creating the partition's home brief converge on one sync key and a second home brief yields a structured conflict", { timeout: 90_000 }, async t => {
-  const { owner, space, source, target } = await syncOwnerPair(t, ["risk", "work-brief"]);
+  const { owner, space, source, target } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
   const projectId = source.project().project_id;
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], projectId), actor_id: owner };
   const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
@@ -750,7 +751,7 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
 });
 
 test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given — edit and resolve pass 40, an agreeing draft replaces the waiting proposal, every version past 60 stays, and sync carries them", { timeout: 90_000 }, async t => {
-  const { owner, source } = await syncOwnerPair(t, ["risk", "work-brief"]);
+  const { owner, source } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], source.project().project_id), actor_id: owner };
   const call = <T>(definition: Parameters<typeof ref>[0], input: unknown) => source.actions().invoke(caller, ref(definition), input) as Promise<T>;
   const a = await source.bind(WORK_BRIEF_PLUGIN_ID);

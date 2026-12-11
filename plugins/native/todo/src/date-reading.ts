@@ -97,7 +97,7 @@ export function resolveTodoDate(expression: TodoDateExpression, anchor: Date): {
   return day ? { date: localDate(day), time: expression.time } : null;
 }
 
-/** The wall-clock fields of a written time ("2026-09-28T10:05+08:00" is the 28th, 10:05 wherever it is read); null when there is none. */
+/** The wall-clock fields of a written time (the written day and hour are independent of the reader’s zone); null when there is none. */
 export function wallClock(value: string | null | undefined): Date | null {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
   const written = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/u.exec(value.trim());
@@ -168,13 +168,4 @@ export function writtenStamps(text: string, locale: string | undefined = activeU
     }
   }
   return found.sort((a, b) => a.index - b.index);
-}
-
-/** The JSON object in a model reply that may carry a code fence or words around it; null when there is none. */
-export function replyObject(raw: string): Record<string, unknown> | null {
-  const whole = raw.trim().replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, "");
-  for (const candidate of [whole, raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)]) {
-    try { const value = JSON.parse(candidate); if (value && typeof value === "object" && !Array.isArray(value)) return value; } catch { /* next */ }
-  }
-  return null;
 }

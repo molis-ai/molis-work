@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync } from "node:fs";
@@ -12,7 +13,6 @@ import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
-import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -22,7 +22,7 @@ import { observed } from "./fixtures/observation-block.js";
 import { fireScheduleDue, openScheduleDatabase } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-async function scheduledAgent(t: TestContext, options: { hold?: boolean; failedFollowUp?: boolean; workspace?: boolean; model?: boolean } = {}) {
+async function scheduledAgent(t: TestContext, options: { hold?: boolean; failedFollowUp?: boolean; workspace?: boolean; model?: boolean; report?: unknown; reply?: string } = {}) {
   const f = await openTestHome(t, { host: { evaluation: true } }), project = await f.createProject("Scheduled Agent");
   // Every project has an output folder; the one a task cannot use is an output that is gone from disk.
   const gone = join(f.home, "removed-output");
@@ -38,22 +38,21 @@ async function scheduledAgent(t: TestContext, options: { hold?: boolean; failedF
     let body = "";
     for await (const part of request.setEncoding("utf8")) body += part;
     const aside = asideReply(body);
-    const payload = JSON.parse(body) as { messages: Array<{ content: unknown }>; tools?: Array<{ name: string }> };
-    const answered = payload.messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === "tool_result"));
-    if (!aside && !answered) { prompts.push(body); entered.resolve(); response.on("close", () => disconnected.resolve()); if (options.hold) await release.promise; }
+    const messages = JSON.parse(body).messages as Array<{ content: string | Array<{ type: string }> }>;
+    const afterTool = messages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === "tool_result"));
+    if (!aside && !afterTool) { prompts.push(body); entered.resolve(); response.on("close", () => disconnected.resolve()); if (options.hold) await release.promise; }
     if (response.destroyed) return;
-    if (!aside && answered && options.failedFollowUp) {
+    if (!aside && afterTool && options.failedFollowUp) {
       followUpRefusals++;
       response.writeHead(400, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: { message: "Fixture refuses the follow-up after the tool submission" } }));
       return;
     }
     response.writeHead(200, { "content-type": "text/event-stream" });
-    const tool = payload.tools?.find(tool => tool.name === SUBMIT_RESULT_TOOL);
-    const reply = aside ? cogniaModelResponse(aside) : answered ? cogniaModelResponse("Done.") : tool
-      ? cogniaScriptedResponse({ name: tool.name, input: { text: "有三项工作需要处理。", important: true } })
-      : cogniaModelResponse("IMPORTANT: yes\n工具缺失");
-    response.end(await reply.text());
+    const answer = !aside && options.report !== undefined && !afterTool
+      ? cogniaScriptedResponse({ name: "report-round", input: options.report })
+      : cogniaModelResponse(aside ?? options.reply ?? "有三项工作需要处理。");
+    response.end(await answer.text());
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   t.after(async () => { release.resolve(); model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
@@ -103,7 +102,8 @@ async function evaluateTask(f: Awaited<ReturnType<typeof scheduledAgent>>, sampl
 // Batch 28 (contract-design §13, user 2026-11-13): each wakeup is an operation of its own, so the round it starts carries the wakeup's own call id,
 // not the tick's; two jobs due in one tick are two operations.
 test("SYS-15-A1/S4: the real Schedule wakeup runs the Home Prologue reader with history, memory and its own wakeup's call id", { timeout: 60_000 }, async t => {
-  const f = await scheduledAgent(t);
+  const report = { important: true, why: "有待处理的到期事项。" };
+  const f = await scheduledAgent(t, { report });
   let otherRuntimeCalls = 0;
   const unused = async () => { otherRuntimeCalls++; throw new Error("A different runtime must not receive scheduled work"); };
   f.agents.agentHost.register({ descriptor: { runtime_id: "aaa-other-runtime", display_name: "Other", provider_version: "1", capabilities: emptyCapabilityMatrix() },
@@ -116,6 +116,8 @@ test("SYS-15-A1/S4: the real Schedule wakeup runs the Home Prologue reader with 
   const result = await withCallId(callId, f.tick);
   assert.equal(result.invoked, 1); assert.equal(result.failed, 0, f.task().last_error ?? "");
   assert.deepEqual(f.task().turns.map(turn => [turn.kind, turn.text]), [["user", "汇总本周进展"], ["assistant", "有三项工作需要处理。"]]);
+  assert.equal(f.task().turns.at(-1)?.important, report.important);
+  assert.equal(f.task().turns.at(-1)?.why, report.why);
   assert.equal(f.task().unread, true); assert.equal(f.task().last_error, null); assert.equal(otherRuntimeCalls, 0);
   const first = f.starts.mock.calls[0]!;
   assert.equal(first.arguments[0], "prologue"); assert.equal(first.arguments[1].plugin_id, SCHEDULE_PLUGIN_ID);
@@ -137,9 +139,27 @@ test("SYS-15-A1/S4: the real Schedule wakeup runs the Home Prologue reader with 
   const records = await taskRecords(f);
   assert.deepEqual(records.map(r => r.work.work_ref).sort(), f.task().turns.filter(t => t.kind === "assistant").map(t => t.turn_id).sort());
   assert.ok(records.every(r => r.subjects.some(s => s.id === f.task().task_id)));
-  assert.equal(f.task().turns.length, 3); assert.match(f.prompts[1]!, /assistant: 有三项工作需要处理/);
+  assert.equal(f.task().turns.length, 3); assert.ok(f.prompts.some(body => body.includes("assistant: 有三项工作需要处理")));
   assert.ok(f.starts.mock.calls[1]!.arguments[2].call_id); assert.notEqual(f.starts.mock.calls[1]!.arguments[2].call_id, callId);
   assert.notEqual(f.starts.mock.calls[1]!.arguments[2].call_id, first.arguments[2].call_id, "each wakeup is its own operation");
+});
+
+for (const [name, reply, report] of [
+  ["no report", "本轮没有变化。", undefined],
+  ["a marker in prose without a report", "IMPORTANT: yes\r\n\r\n  This whole reply belongs to the person.  \n", undefined],
+  ["a report outside the action schema", "  Before the data\n{\"important\":true}\nAfter the data  ", { important: "yes" }],
+] as const) test(`Schedule keeps the whole reply without marking it important after ${name}`, { timeout: 60_000 }, async t => {
+  const f = await scheduledAgent(t, { reply, report });
+  await f.tick();
+  const task = f.task(), turn = task.turns.at(-1);
+  assert.deepEqual([turn?.kind, turn?.text, turn?.important, task.unread], ["assistant", reply, false, false]);
+});
+
+test("Schedule keeps a completed report even when the round writes no reply", { timeout: 60_000 }, async t => {
+  const f = await scheduledAgent(t, { reply: "", report: { important: true } });
+  await f.tick();
+  const task = f.task(), turn = task.turns.at(-1);
+  assert.deepEqual([turn?.kind, turn?.text, turn?.important, task.unread], ["assistant", "", true, true]);
 });
 
 for (const missing of ["workspace", "model"] as const) test(`Schedule persists an actionable failure when its ${missing} is unavailable`, { timeout: 60_000 }, async t => {
@@ -155,19 +175,20 @@ for (const missing of ["workspace", "model"] as const) test(`Schedule persists a
 });
 
 test("Schedule keeps and delivers the submitted answer when the next Agent turn fails", { timeout: 60_000 }, async t => {
-  const f = await scheduledAgent(t, { failedFollowUp: true });
+  const report = { important: true, why: "三项工作需要处理。" };
+  const f = await scheduledAgent(t, { failedFollowUp: true, report });
   await f.tick();
   assert.ok(f.followUpRefusals() > 0);
-  assert.equal(f.task().last_error, null);
-  assert.deepEqual(f.task().turns.map(turn => [turn.kind, turn.text]), [["user", "汇总本周进展"], ["assistant", "有三项工作需要处理。"]]);
-  assert.equal(f.task().unread, true);
+  const task = f.task(), turn = task.turns.at(-1);
+  assert.equal(task.last_error, null);
+  assert.deepEqual([turn?.kind, turn?.text, turn?.why, turn?.important, task.unread], ["assistant", "", report.why, true, true]);
 });
 
 test("SYS-15-S7/A3: disabling Schedule during the actual model request cancels it and writes no late task result or notification", { timeout: 60_000 }, async t => {
   const f = await scheduledAgent(t, { hold: true }), before = f.task().turns;
   const ticking = f.tick();
   await f.entered;
-  await f.web.delete(`/api/settings/projects/${encodeURIComponent(f.project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(f.web, f.project.project_id) });
+  await f.web.delete(`/api/settings/projects/${encodeURIComponent(f.project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(f.web, f.project.project_id) });
   await f.disconnected; f.release(); await ticking;
   assert.deepEqual(f.task().turns, before);
   assert.deepEqual(await taskRecords(f), []);

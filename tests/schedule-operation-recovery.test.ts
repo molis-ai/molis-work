@@ -80,7 +80,7 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   const id = await makeUnknown(owner.actions(projectId), at => fireScheduleDue(b.homeDirectory!, projectId, new Date(Date.parse(at) + 1000)));
   await b.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, b.sessionId);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/` }, b.sessionId));
-  await b.click('[data-plugin-strip] [data-plugin-id=schedule]');
+  await b.click('[data-plugin-strip] [data-work-surface-open=schedule]');
   await b.surfaceReady('schedule');
   await child.click(`[data-schedule-row][data-schedule-job-id="operation:${id}"]`);
   assert.match(await child.evaluate<string>("document.querySelector('[data-schedule-detail]:not([hidden])').textContent"), /结果待核对/);

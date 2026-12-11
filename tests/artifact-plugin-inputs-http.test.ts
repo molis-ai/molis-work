@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { artifactPluginInputs, bindArtifactPluginInput, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, recordShippedEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { artifactPluginInputs, bindArtifactPluginInput, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -20,11 +21,11 @@ test("a Coding report's detail offers no Shelf input since Shelf lists the proje
   const home = mkdtempSync(join(tmpdir(), "artifact-plugin-inputs-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "端口输入", actor_id: "web-user" });
-  for (const plugin_id of ["coding"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
+  for (const plugin_id of [builtinPluginUuid("coding")]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
   catalog.close();
   // The person turned Coding on (batch 113 P3): its vcs:run is agreed as that enable records it, which writing the catalog directly does
   // not, or Coding does not start.
-  await recordShippedEnabledConsentAtHome(home, project.project_id, ["coding"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, [builtinPluginUuid("coding")]);
   const prefix = "/projects/" + project.project_id, token = "artifact-plugin-inputs-control-token-123456789";
   const store = new LocalProjectDatabase(project.database_path), app = openProjectVersionStores(store);
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token });

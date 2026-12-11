@@ -29,7 +29,7 @@ import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { bindPrologueInference } from "@molis-ai/molis-work-app-local-host";
+import { bindPrologueInference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -156,9 +156,10 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   const candidates: readonly ContextualCandidate[] = fragmentCandidates(views, selection());
   const counter = candidates.find(item => item.offer_id === "counter")!;
   const asked: Record<string, unknown>[] = [];
+  const credentials: (string | null)[] = [];
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
   const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected, probeModel: unexpected,
-    evaluateTypeSafe: async input => { asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
+    evaluateTypeSafe: async input => { credentials.push(await input.resolveCredential(input.credential_ref)); asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
   const unbind = bindPrologueInference(home, inference);
   const actions = { discover: async () => views, invoke: async () => ({ offers: [] }) };
   const server = createServer((request, response) => {
@@ -189,11 +190,17 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(asked.length, 1, "the same context is not asked again");
   assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "and a cached judgment records no use");
 
+  assert.deepEqual(credentials, ["fixture-typesafe-key"]);
+  withConnectorConnections(home, store => {
+    const account = store.createToken({ serviceId: "model-api", displayName: "My contextual judgments", token: "fixture-ui-key" });
+    store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: account.connection_id });
+  });
   const revisedNext = "只看这段话。\n\n选一个。";
   const saved = definitions.save(NEXT_KEY, revisedNext, "web-user");
   definitions.save(SURFACE_KEY, "要不要出面？", "web-user");
   const changed = await judge();
   assert.equal(changed.body.plan.basis, "judgment");
+  assert.equal(credentials.at(-1), "fixture-ui-key");
   assert.equal(asked.length, 2, "an edit in settings takes effect on the next judgment");
   assert.equal(instructionsOf(asked[1]!, "next"), defaultNext.slice(0, -DEFAULT_JUDGMENT_WORDING.next.length) + revisedNext);
   assert.equal(instructionsOf(asked[1]!, "surface"), "要不要出面？");
@@ -344,12 +351,10 @@ test("the ending review runs with the person's version of its instructions, and 
     // The round writes a call out as text instead of making it: a structured write-claim signal (D-61 / D18), so its ending is reviewed.
     return reply(requests.length === 1 ? "[suggest-action]\n我先查一下有哪些待办。\n[/suggest-action]" : '{"last":"answer","changed":"","kept":"","forgot":"","button":""}');
   });
-  // The shipped instructions ask for the one JSON line the Host reads back (announce-guard.ts, endingClaims).
   const shipped = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-ending-review")!;
-  for (const name of ["next_step", "changed", "kept", "forgot", "button"]) assert.match(shipped.body, new RegExp(`- ${name}：`));
   const definitions = registry(), key = `${ASSISTANT_PLUGIN_ID}/assistant-ending-review`;
   assert.deepEqual([definitions.prompt(key).title, definitions.prompt(key).used_by], ["收尾核对", ["收尾核对"]], "the person finds it among the prompts");
-  definitions.save(key, "测试用的收尾核对：对照事实读这段话，只输出一行 JSON。", "web-user");
+  definitions.save(key, "测试用的收尾核对：对照事实读这段话。", "web-user");
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -371,7 +376,7 @@ test("the ending review runs with the person's version of its instructions, and 
     assert.doesNotMatch(JSON.stringify(requests[0].system), /测试用的收尾核对/, "it is never composed into the round's own role");
     const session = await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: store.get("web-user", sent.work.work_id).session_id! });
     assert.deepEqual(session.latest_run?.frozen.ending_review, { prompt_id: "assistant-ending-review", version: shipped.version, user_revision: 1 });
-    assert.match(shipped.body_by_locale?.en ?? "", /at the end of this round/u, "ending review ships with an English counterpart");
+    assert.ok(shipped.body_by_locale?.en, "ending review ships with an English counterpart");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

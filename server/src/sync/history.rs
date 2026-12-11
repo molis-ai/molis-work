@@ -1,5 +1,6 @@
 use super::policy_store;
 use super::protocol::{body, event};
+use super::{team::Team, team_assets};
 use crate::error::{ApiResult, Failure, require};
 use crate::validation::{fields, integer, string};
 use serde_json::{Value, json};
@@ -99,12 +100,21 @@ async fn inspect(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value
     )
 }
 
-async fn archive(req: &mut Request, db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
+async fn archive(
+    req: &mut Request,
+    db: &D1Database,
+    space: &str,
+    limit: i64,
+    team: Option<&Team>,
+) -> ApiResult<Value> {
     let value = body(req).await?;
     string(&value, "namespace", 2500)?;
     string(&value["mutation"], "key", 500)?;
     let base = integer(&value["mutation"], "base")?;
     require(base > 0, 400, "INVALID_NUMBER")?;
+    if let Some(team) = team {
+        team_assets::validate_write(team, db, space, &value).await?;
+    }
     let mutation = super::mutation::Mutation::parse(&value, "archive", None).await?;
     if let Some(revision) = mutation.replay(db, space).await? {
         return Ok(json!({"accepted":true,"revision":revision}));
@@ -120,13 +130,21 @@ async fn archive(req: &mut Request, db: &D1Database, space: &str, limit: i64) ->
     mutation.commit(db, space, limit).await
 }
 
-async fn pin(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
+async fn pin(
+    req: &mut Request,
+    db: &D1Database,
+    space: &str,
+    team: Option<&Team>,
+) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(&value, &["namespace", "key", "revision", "policyRevision"])?;
     let (namespace, key) = (
         string(&value, "namespace", 2500)?,
         string(&value, "key", 500)?,
     );
+    if team.is_some() {
+        team_assets::collection(namespace)?;
+    }
     let (revision, policy) = (
         integer(&value, "revision")?,
         integer(&value, "policyRevision")?,
@@ -144,7 +162,13 @@ async fn pin(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value
     Ok(json!({"accepted":true,"revision":revision,"retainedAt":row["retained_at"]}))
 }
 
-async fn restore(req: &mut Request, db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
+async fn restore(
+    req: &mut Request,
+    db: &D1Database,
+    space: &str,
+    limit: i64,
+    team: Option<&Team>,
+) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(
         &value,
@@ -162,6 +186,9 @@ async fn restore(req: &mut Request, db: &D1Database, space: &str, limit: i64) ->
         string(&value, "key", 500)?,
         string(&value, "operationId", 150)?,
     );
+    if team.is_some() {
+        team_assets::collection(namespace)?;
+    }
     let (source, base) = (
         integer(&value, "sourceRevision")?,
         integer(&value, "revision")?,
@@ -193,10 +220,15 @@ async fn restore(req: &mut Request, db: &D1Database, space: &str, limit: i64) ->
     )?;
     require(source != base, 409, "SYNC_HISTORY_CURRENT")?;
     let row = version(db, space, namespace, key, source).await?;
-    super::mutation::restore(db, space, &value, &row, base, Some(source), limit).await
+    super::mutation::restore(db, space, &value, &row, Some(source), limit, team).await
 }
 
-async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
+async fn purge(
+    req: &mut Request,
+    db: &D1Database,
+    space: &str,
+    team: Option<&Team>,
+) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(
         &value,
@@ -207,6 +239,9 @@ async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Val
         string(&value, "namespace", 2500)?,
         string(&value, "key", 500)?,
     );
+    if let Some(team) = team {
+        team_assets::validate_purge(team, namespace)?;
+    }
     let (source, base) = (
         integer(&value, "sourceRevision")?,
         integer(&value, "revision")?,
@@ -232,16 +267,17 @@ pub(crate) async fn handle(
     space: &str,
     permanent_cleanup: bool,
     limit: i64,
+    team: Option<&Team>,
 ) -> ApiResult<Response> {
     let url = req.url()?;
     let mut value = match (req.method(), url.path()) {
         (Method::Get, "/v1/history") => list(req, db, space).await,
         (Method::Get, "/v1/history/keys") => keys(req, db, space).await,
         (Method::Get, "/v1/history/version") => inspect(req, db, space).await,
-        (Method::Post, "/v1/history/archive") => archive(req, db, space, limit).await,
-        (Method::Post, "/v1/history/pin") => pin(req, db, space).await,
-        (Method::Post, "/v1/history/restore") => restore(req, db, space, limit).await,
-        (Method::Post, "/v1/history/purge") => purge(req, db, space).await,
+        (Method::Post, "/v1/history/archive") => archive(req, db, space, limit, team).await,
+        (Method::Post, "/v1/history/pin") => pin(req, db, space, team).await,
+        (Method::Post, "/v1/history/restore") => restore(req, db, space, limit, team).await,
+        (Method::Post, "/v1/history/purge") => purge(req, db, space, team).await,
         _ => Err(Failure(404, "NOT_FOUND")),
     }?;
     if permanent_cleanup && req.method() == Method::Get && url.path() == "/v1/history/version" {

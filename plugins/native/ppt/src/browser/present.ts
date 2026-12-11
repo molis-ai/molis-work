@@ -53,7 +53,7 @@ export function installPresent(page: PptPage): void {
     window.addEventListener("resize", fit);
     const draw = () => {
       const slide = slides[index]!;
-      stage.setAttribute("aria-label", uiText.text("ppt.present.stage-label", { title: record.title }));
+      stage.setAttribute("aria-label", uiText.text("ppt.present.stage-label", { title: record.title || uiText.text("ppt.deck.untitled") }));
       frame.replaceChildren(slideNode(record, slide, index));
       const text = slide.notes || "";
       notesEl.hidden = !notes || !text;
@@ -111,9 +111,9 @@ export function installPresent(page: PptPage): void {
     doc.close();
     doc.documentElement.lang = document.documentElement.lang || "en";
     if (document.documentElement.dir) doc.documentElement.dir = document.documentElement.dir;
-    doc.title = record.title;
+    doc.title = record.title || uiText.text("ppt.deck.untitled");
     (record.slides || []).forEach((slide, index) => doc.body.append(doc.importNode(slideNode(record, slide, index), true)));
     page.host.printDocument(doc.documentElement.outerHTML);
-    page.placed({ verb: "printed", title: record.title });
+    page.placed({ verb: "printed", title: record.title || uiText.text("ppt.deck.untitled") });
   };
 }

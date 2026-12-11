@@ -180,8 +180,8 @@ export async function assertNoPopulatedSubmodules(root: string, gitdir: string, 
   }
 }
 
-/** A regular UTF-8 file of a derived directory or a run's frozen place, decoded in bounded reads. */
-export async function readPlaceFile(root: string, file: string): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
+/** A regular UTF-8 file of a derived directory or a run's frozen place, decoded in bounded reads within the caller's byte budget. */
+export async function readPlaceFile(root: string, file: string, maxBytes: number): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
   if (!validRepoPath(file)) throw vcsErrors.path_invalid("路径要在仓库里，不能是绝对路径、带 .. 或 .git");
   const { target, entry } = await walk(root, file.split("/"), false);
   if (!entry) throw vcsErrors.file_invalid("文件不存在");
@@ -192,7 +192,9 @@ export async function readPlaceFile(root: string, file: string): Promise<{ text:
     if (!opened.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
     const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     const hash = createHash("sha256"), parts: string[] = [];
-    let units = 0;
+    const tooLarge = () => vcsErrors.output_too_large(`文件超过本次读取的 ${maxBytes} 字节预算`, { max_bytes: maxBytes });
+    if (opened.size > maxBytes) throw tooLarge();
+    let total = 0, units = 0;
     const append = (bytes?: Buffer) => {
       let text: string;
       try { text = utf8.decode(bytes, { stream: bytes !== undefined }); }
@@ -202,6 +204,8 @@ export async function readPlaceFile(root: string, file: string): Promise<{ text:
       parts.push(text);
     };
     for await (const bytes of handle.createReadStream({ autoClose: false })) {
+      total += bytes.length;
+      if (total > maxBytes) throw tooLarge();
       if (bytes.includes(0)) throw vcsErrors.file_invalid("不是文本文件");
       hash.update(bytes);
       append(bytes);

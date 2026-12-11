@@ -173,7 +173,11 @@ test("RISK-07 a one-off time is checked as a reminder's: with a time zone, not p
       () => h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", ...input }),
       (error: { code?: string }) => error.code === "schedule.task_invalid");
     await refused({ repeat: "none" });
-    await refused({ repeat: "none", at: "2099-01-01T09:00:00" });
+    await assert.rejects(
+      () => h.actions.invoke(scheduleActions.createTask, { title: "復習", instructions: "確認", repeat: "none", at: "2099-01-01T09:00:00" }),
+      { code: "schedule.task_invalid", text_key: "schedule.error.time-zone", text_args: { example: "YYYY-MM-DDTHH:mm:ss±HH:mm" } },
+      "the localized example shows where to supply the offset for the target time",
+    );
     await refused({ repeat: "none", at: new Date(Date.now() - 60_000).toISOString() });
     await refused({ repeat: "none", at: new Date(Date.now() + 400 * 86_400_000).toISOString() });
     await refused({});

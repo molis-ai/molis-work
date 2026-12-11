@@ -4,7 +4,7 @@ import type { PluginAgentClient, PluginHostServices } from "@molis-ai/molis-work
 import type { ScheduleWakeupControl, ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { scheduleInstallations } from "./runtime-installations.js";
 import type { ScheduleRuntime } from "./runtime-actions.js";
-import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
+import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport, type ScheduleRoundReport } from "./background-actions.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { SCHEDULE_READER_ROLE } from "./roles.js";
@@ -44,10 +44,11 @@ export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, 
 export function scheduledTaskRunner(agents: PluginAgentClient | undefined): ScheduledTaskRunner {
   return { run: async task => {
     if (!agents) throw new ActionError("actions.connection_required", "当前 Home 的后台 Agent 尚未接通");
-    const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task) });
+    const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task),
+      report_action: scheduleRoundReport.capability_id });
     if (result.phase !== "completed") return result;
-    const { text, important } = result.submitted_result ?? {};
-    return typeof text === "string" && typeof important === "boolean" ? { text, important } : { text: result.text, important: false };
+    const report = result.report as ScheduleRoundReport | undefined;
+    return { text: result.text, ...(report ?? { important: false }) };
   } };
 }
 

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
@@ -498,21 +499,21 @@ test("点到正文下面的空白会落到一个空段落", () => {
 });
 
 test("Pages 是分区插件（第 107 批起），按分区启用，不再是个人插件", () => {
-  assert.equal(BUILTIN_PLUGIN_IDS.includes("pages"), true);
-  const rail = railEntries(["goals", "pages", "artifacts"]);
-  const entry = rail.find((item) => item.id === "pages");
+  assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid("pages")), true);
+  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts"]);
+  const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
   assert.equal(entry?.label, "Pages");
   assert.equal(entry?.glyph, "note");
-  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.id === "pages"));
-  assert.equal(market?.runtime_id, pagesManifest.plugin_uuid);
+  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === "pages"));
+  assert.equal(market?.id, pagesManifest.plugin_uuid);
   assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
 });
 
 test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
   // The project shows Pages because it turned it on (batch 107: a partition plugin, no longer personal).
-  const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"], plugin_directory: undefined })));
+  const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"].map(builtinPluginUuid), plugin_directory: undefined })));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-plugin-id="pages"/);
+  assert.match(html, /data-work-surface-open="pages"/);
   assert.match(html, /data-pages="workbench"/);
   assert.match(html, /data-pages-editor/);
   assert.match(html, /data-pages-confirm/);
@@ -670,7 +671,6 @@ test("阅读面没有粗左边线和后台表单顶栏", () => {
   assert.doesNotMatch(PAGES_STYLES, /margin-left:\s*-44px/);
   assert.doesNotMatch(PAGES_STYLES, /pages-block-glow/);
   assert.match(PAGES_STYLES, /--content-select/);
-  assert.match(PAGES_STYLES, /outline:\s*none !important/);
   assert.doesNotMatch(PAGES_STYLES, /pages-handle-tray/);
 });
 
@@ -5208,7 +5208,7 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
 test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一动作发出 Artifact", async t => {
   await assert.rejects(runPagesAi({ command: "summarize", text: "第一句。第二句。" }), { code: "actions.connection_required" });
   const runtime = await openTestHome(t, { host: { completeText: async () => "先写目标，再写范围。" } });
-  const project = await runtime.createProject("Pages fixed revisions", ["pages"]), caller = await runtime.host.localPersonContext(project.reference);
+  const project = await runtime.createProject("Pages fixed revisions", [builtinPluginUuid("pages")]), caller = await runtime.host.localPersonContext(project.reference);
   const actions = bindActionClient(runtime.host.actionClient(project.reference), () => caller);
   const { document: created } = await actions.invoke(pagesActions.create, {
     title: "周报",

@@ -1,3 +1,4 @@
+import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody } from "./contract.js";
 import { Parser } from "htmlparser2";
@@ -60,7 +61,7 @@ export function convertImportContent(input: { name: string; format: PagesImportF
   try {
     const document = pagesSchema.nodeFromJSON(body);
     document.check();
-    return { title: title || "导入的文档", body: parsePagesBody(pagesNodeJSON(document)), warnings: [...warnings] };
+    return { title, body: parsePagesBody(pagesNodeJSON(document)), warnings: [...warnings] };
   } catch (error) {
     if (error instanceof ActionError) throw error;
     throw invalid("文档结构无法转换为可编辑的 Pages 正文");
@@ -327,9 +328,11 @@ function csvTable(content: string, warnings: Set<string>): ImportNode {
 }
 
 function fileTitle(name: string): string {
-  let filename = String(name || "").split(/[\\/]/u).at(-1) || "导入的文档";
+  let filename = String(name || "").split(/[\\/]/u).at(-1) || "";
   try { filename = decodeURIComponent(filename); } catch { /* Preserve malformed percent escapes literally. */ }
-  return filename.replace(/\.(?:md|markdown|html?|txt|csv|docx)$/iu, "")
+  const format = materialFormatOf(filename)?.document;
+  if (format && format !== "archive") filename = filename.slice(0, filename.lastIndexOf("."));
+  return filename
     .replace(/[ _-]+(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/iu, "").trim();
 }
 function invalid(message: string): ActionError { return pagesErrors.invalid(message); }

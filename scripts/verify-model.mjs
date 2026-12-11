@@ -9,6 +9,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { anthropicHeaders } from "../packages/contracts/src/modules/model-providers.ts";
 
 const CONFIG = path.resolve(process.cwd(), ".secrets/model.local.json");
 
@@ -55,8 +56,7 @@ const SHAPES = {
     url: () => /\/messages$/.test(endpoint) ? endpoint : `${endpoint}/v1/messages`,
     headers: () => ({
       "content-type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
+      ...anthropicHeaders(apiKey),
     }),
     body: () => ({ model, max_tokens: 32, messages: [{ role: "user", content: PROMPT }] }),
     reply: (payload) => payload?.content?.find?.((part) => part?.type === "text")?.text,

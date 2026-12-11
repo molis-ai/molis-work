@@ -8,7 +8,8 @@ import { promisify } from "node:util";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { MaterialExtraction, MaterialExtractionOptions, MaterialLimits, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { hostLog } from "./host-log.js";
 import { isMaterialFailure, materialErrors, materialFailure } from "./material-text.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 
@@ -160,6 +161,22 @@ export function materialImageTextAvailable(native: NativeMaterialOptions = {}): 
     return false;
   }
 }
+/** Vision owns this catalog. Only successful reads are cached for the running Host. */
+let languageCatalog: Promise<readonly string[]> | undefined;
+export function materialOcrLanguages(): Promise<readonly string[]> {
+  if (!materialImageTextAvailable()) return Promise.resolve([]);
+  return languageCatalog ??= run(packageHelper(HELPER), ["languages"], { env: hostChildEnvironment(process.env) })
+    .then(({ stdout }) => {
+      const tags: unknown = JSON.parse(stdout);
+      if (!Array.isArray(tags) || tags.some(tag => typeof tag !== "string")) throw materialErrors.invalid_result(readWorkbenchText("workbench.material-native.error.invalid-result"));
+      return Intl.getCanonicalLocales(tags);
+    }).catch(error => {
+      hostLog.warn("materials", "ocr_languages_unavailable", error);
+      languageCatalog = undefined;
+      return []; // Automatic recognition remains available and the next catalog read can retry.
+    });
+}
+
 export async function extractNativeMaterial(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, native: NativeMaterialOptions): Promise<MaterialExtraction> {
   const locale = native.locale;
   options.signal?.throwIfAborted();
@@ -182,7 +199,9 @@ export async function extractNativeMaterial(source: MaterialSource, options: Mat
     await native.beforeEffect?.();
     options.signal?.throwIfAborted();
     const args = ["extract", input];
+    const preferred = locale ?? activeUiIntlLocale();
     if (options.ocrLanguages) args.push("--languages", options.ocrLanguages.join(","));
+    else if (preferred) args.push("--prefer-language", preferred);
     const pending = run(helper, args, {
       ...(options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
       maxBuffer: 20 * 1024 * 1024,

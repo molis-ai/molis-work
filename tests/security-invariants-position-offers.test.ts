@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join as joinPath } from "node:path";
@@ -46,7 +47,7 @@ async function imSession(f: Runtime, name: string) {
 }
 async function feedItem(t: Parameters<typeof serveHomeRuntime>[0], f: Runtime, project: Project) {
   const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
-  for (const plugin of ["feed", "inbox"]) await addProjectPlugin(web, project.project_id, plugin);
+  for (const plugin of ["feed", "inbox"].map(builtinPluginUuid)) await addProjectPlugin(web, project.project_id, plugin);
   const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
   t.after(() => store.close());
   const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, project.project_id);
@@ -209,10 +210,10 @@ function watchReceiver(t: Parameters<typeof serveHomeRuntime>[0], receive = "pag
 
 test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discussion card links and converts through the original Placement and receiver", { timeout: 90_000 }, async t => {
   const swap = watchReceiver(t);
-  const f = await serveHomeRuntime(t), project = await f.project("Card source", ["goals", "pages", "dataset"]), target = await f.project("A real linked project");
+  const f = await serveHomeRuntime(t), project = await f.project("Card source", ["goals", "pages", "dataset"].map(builtinPluginUuid)), target = await f.project("A real linked project");
   const prefix = "/projects/" + project.project_id;
   const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
-  await addProjectPlugin(web, project.project_id, "pages");
+  await addProjectPlugin(web, project.project_id, builtinPluginUuid("pages"));
   const original = await read<{ goal: { goal_id: string } }>(await f.request(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     method: "POST", body: { title: "Original goal for the card", outcome: "A source document", idempotency_key: randomUUID() },
   }), 201);
@@ -337,7 +338,7 @@ test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discuss
 test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a successful empty refresh, and confirms at its own endpoint", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Attention peek clear"), prefix = "/projects/" + project.project_id;
   const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
-  for (const plugin of ["feed", "inbox"]) await addProjectPlugin(web, project.project_id, plugin);
+  for (const plugin of ["feed", "inbox"].map(builtinPluginUuid)) await addProjectPlugin(web, project.project_id, plugin);
   const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
   t.after(() => store.close());
   const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, project.project_id);

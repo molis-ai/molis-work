@@ -462,7 +462,8 @@ export function createInteractionCredentialWallet(options: { readonly now?: () =
       if (!credential || typeof credential.token !== "string" || !credential.token || credential.token.length > 128
         || typeof credential.expiresAt !== "number" || !Number.isFinite(credential.expiresAt)) return;
       if (validClaimId(credential.claimId) && consumedClaims.delete(credential.claimId)) {
-        // This claim was already consumed synchronously on the same gesture before the async reply arrived.
+        // The parent can first send this token on focus, then bind the same token to the claim we already spent.
+        if (held?.token === credential.token) held = null;
         return;
       }
       if (now() > credential.expiresAt) {
@@ -484,11 +485,8 @@ export function createInteractionCredentialWallet(options: { readonly now?: () =
     },
     take(): string | undefined {
       prune();
-      if (held) {
-        const token = held.token;
-        held = null;
-        return token;
-      }
+      const token = held?.token;
+      held = null;
       if (pendingClaim) {
         const { claimId } = pendingClaim;
         pendingClaim = null;
@@ -497,9 +495,9 @@ export function createInteractionCredentialWallet(options: { readonly now?: () =
           const oldest = consumedClaims.values().next().value;
           if (oldest !== undefined) consumedClaims.delete(oldest);
         }
-        return INTERACTION_CLAIM_PREFIX + claimId;
+        return token ?? INTERACTION_CLAIM_PREFIX + claimId;
       }
-      return undefined;
+      return token;
     },
     hasValid(): boolean {
       prune();

@@ -4,7 +4,6 @@ import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-ker
 import type { HostTextRequestOptions } from "../host-complete-text.js";
 import { draftData, type DraftMaterial, type DraftScreen, type DraftTarget } from "./draft-data.js";
 import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { readKeptJson } from "@molis-ai/molis-work-service-agent-host";
 import { fillableFields, materialValue, requiredFields, type Fillable } from "./fields.js";
 
 /**
@@ -83,14 +82,12 @@ function returnedFields(returned: Record<string, unknown>, fields: Fillable): { 
 }
 
 /**
- * The answer as the model gave it, when Prologue kept it without a checked structure (out of format or cut off): its JSON read as
- * far as it goes, else its words in the first fillable field the provider left empty, named for the person to look at.
+ * The answer as the model gave it. One that fits the schema fills its fields; one that does not (out of format or cut off) is kept
+ * whole in the first fillable field the provider left empty, named for the person to look at. Nothing is dug out of its text (decision Q7).
  */
 function keptAnswer(result: { readonly structured?: unknown; readonly value?: string }, fields: Fillable, base: Record<string, unknown>): { values: Record<string, unknown>; unfit: string[] } {
   if (result.structured !== undefined) return isRecord(result.structured) ? returnedFields(result.structured, fields) : { values: {}, unfit: [] };
   const text = result.value?.trim() ?? "";
-  const read = text ? readKeptJson(text) : undefined;
-  if (read) return isRecord(read.value) ? returnedFields(read.value, fields) : { values: {}, unfit: [] };
   const field = fields.names.find(name => !present(base[name]));
   if (!text || !field) return { values: {}, unfit: [] };
   return { values: { [field]: fields.shapes[field]!.type === "array" ? [text] : text }, unfit: [field] };
@@ -106,7 +103,7 @@ async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPort
     // No drafting clock and no drafting number on the reply (SUP-06): the wait ends when the model answers or the person moves on
     // (the signal), and the reply may be as long as the selected model's window allows.
     const result = await ports.generate(data, { system: ports.instruction(), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
-      structured: { mode: "local", name: "intake_draft", schema: fields.request as never }, onContextOverflow, signal });
+      structured: { name: "intake_draft", schema: fields.request as never }, onContextOverflow, signal });
     returned = result; model = result.configuredModel;
   } catch (error) {
     // The person moved on: nobody waits for this draft, and nothing is returned for it.

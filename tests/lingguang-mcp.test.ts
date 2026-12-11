@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -31,7 +32,7 @@ test("official stdio MCP clients share Lingguang Runtime, scoped grants and pers
   };
   try {
     await start();
-    const first = await web!.createProject("Lingguang A", ["lingguang"]), second = await web!.createProject("Lingguang B", ["lingguang"]);
+    const first = await web!.createProject("Lingguang A", [builtinPluginUuid("lingguang")]), second = await web!.createProject("Lingguang B", [builtinPluginUuid("lingguang")]);
     for (const [clientId, project] of [["writer", first], ["reader", first], ["other", second]] as const) {
       const all = (await web!.inspect(clientId, project.project_id)).filter(view => view.capability_id.startsWith("lingguang."));
       const readsOnly = (view: typeof all[number]) => view.action.permissions.every(permission => permission === "lingguang:read");

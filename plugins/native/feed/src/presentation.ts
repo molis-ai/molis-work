@@ -1,3 +1,4 @@
+import { feedDisplayTitle } from "./display-title.js";
 import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
@@ -47,7 +48,7 @@ export function createFeedPresentationHandlers(projectId: string, items: ReturnT
         if (!item) return [gone(subject)];
         const source = item.source_id && wantsSource ? sourceMap?.get(item.source_id) : undefined;
         return [{ subject, revision: source ? `${item.revision}:${source.updated_at}` : String(item.revision), state: "ok",
-          values: { title: item.title, status: item.read_at ? "read" : "unread", updated_at: item.updated_at, origin: source?.name ?? item.source_label,
+          values: { title: feedDisplayTitle(item), status: item.read_at ? "read" : "unread", updated_at: item.updated_at, origin: source?.name ?? item.source_label,
             ...(source ? { held_in: heldIn(source) } : {}) } }];
       }) };
     }),

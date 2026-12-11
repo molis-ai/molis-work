@@ -40,13 +40,13 @@ export function connectorMethodsOf(service: RegisteredConnectionService, owner?:
   return projectMethods(service, oauth("authorization_code"), oauth("device"), declaration.auth.methods.find(declaredMcpMethod), owner);
 }
 
-function projectMethods({ declaration, owner: declarer, word, guides }: RegisteredConnectionService,
+function projectMethods({ declaration, owner: declarer, word }: RegisteredConnectionService,
   oauth: PluginOAuthMethodDeclaration | undefined, device: PluginOAuthMethodDeclaration | undefined, declaredMcp: PluginMcpMethodDeclaration | undefined,
   owner?: McpServiceOwner): readonly ConnectorMethodOption[] {
   const id = declaration.service_id;
   if (declarer === PLATFORM_OWNER) return platformMethods(id);
   const mcp = mcpServerFor(id, declaredMcp);
-  if (guides.length) return guides.map(guide => {
+  if (declaration.guides?.length) return declaration.guides.map(guide => {
     const { kind, support } = guide;
     const links = connectorLinks(guide.links, word);
     if (kind === "oauth" && oauth) return { kind, support: "in_app", links, login_ready: productApiLoginReady(id, oauth),
@@ -57,7 +57,9 @@ function projectMethods({ declaration, owner: declarer, word, guides }: Register
     if (kind === "cli" && connectorCli(id)) return { kind, support: "in_app", links, note: t.text("workbench.connector-methods.cli-sign-in"), cli: cliAvailability(id) };
     if (kind === "mcp" && mcp) return mcpOption(id, links, guide.connected_note !== undefined ? word(guide.connected_note)
       : support === "in_app" ? word(guide.note) : "", mcp, owner);
-    return { kind, support, links, note: word(guide.note) };
+    // A guide can describe an external method. Only a declared credential path can accept credentials.
+    const canPaste = kind === "token" && (declaration.request_credential?.token !== undefined || declaration.auth.methods.some(method => method.kind === "token"));
+    return { kind, support: canPaste && support === "paste" ? "paste" : "external", links, note: word(guide.note) };
   });
   const note = declaration.auth_help === undefined ? "" : word(declaration.auth_help);
   const links = connectorLinks(declaration.setup_links ?? [], word);

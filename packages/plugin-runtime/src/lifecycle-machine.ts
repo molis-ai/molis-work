@@ -44,13 +44,15 @@ export function assertLifecycleStep(from: PluginLifecycleState | undefined, to: 
 }
 
 /** The Runtime's own view of its repository: every record it saves is a declared lifecycle step from the record it replaces. */
-export function lifecycleGuarded(repository: PluginRuntimeRepository): PluginRuntimeRepository {
+export function lifecycleGuarded(repository: PluginRuntimeRepository, changed?: () => void): PluginRuntimeRepository {
   return {
     get: installId => repository.get(installId),
     list: () => repository.list(),
     save(record: PluginInstanceRecord, manifest?: PluginManifest) {
-      assertLifecycleStep(repository.get(record.install_id)?.state, record.state);
+      const previous = repository.get(record.install_id);
+      assertLifecycleStep(previous?.state, record.state);
       repository.save(record, manifest);
+      if (previous?.state !== record.state || previous.manifest_digest !== record.manifest_digest) changed?.();
     },
   };
 }

@@ -2,11 +2,12 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { functionsConnectionStatus, openFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { MolisWorkLocalHost, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 
 function registeredFunctionActions(service: import("@molis-ai/molis-work-module-judgment-rules").FunctionsService) {
   const actions = new ActionService();
-  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => service.settingsStatus().has_credential, mayEdit: () => true }));
+  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true, mayEdit: () => true }));
   return bindActionClient(actions, () => ({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke", "functions:manage"] }));
 }
 import assert from "node:assert/strict";
@@ -242,7 +243,6 @@ test("preview without a key is a configured-state, not a TypeSafe call", async (
       error instanceof ActionError && error.code === "functions.provider_not_configured"
     ));
     assert.equal(calls.count, 0);
-    assert.deepEqual(service.settingsStatus(), { has_credential: false, source: "none" });
   });
 });
 
@@ -266,23 +266,41 @@ test("changing instructions invalidates the previous preview", async () => {
   });
 });
 
-test("TYPESAFE_API_KEY wins over the stored secret and settings JSON never includes the key", async () => {
-  await withHome(async (home) => {
-    const credential = () => "sk-stored";
-    const service = createFunctionsService({
-      home,
-      credential,
-      env: { TYPESAFE_API_KEY: "sk-env" },
-    });
-    const status = service.settingsStatus();
-    assert.deepEqual(status, { has_credential: true, source: "env" });
-    assert.equal("api_key" in status, false);
-    const html = renderFunctionsSettings({ settings: status, primitives });
-    assert.match(html, /data-functions-settings/);
-    assert.match(html, /data-functions-connection/);
-    assert.match(html, /管理 TypeSafe 连接/);
-    assert.doesNotMatch(html, /<input[^>]*api[_-]?key/i);
-    assert.doesNotMatch(html, /sk-env|sk-stored/);
+test("TypeSafe uses the saved binding for every profile and the environment only for an unconfigured development or test Home", async () => {
+  for (const profile of ["dev", "test", "release"]) await withHome(async home => {
+    const env = { MOLIS_WORK_RELEASE_PROFILE: profile, TYPESAFE_API_KEY: "fixture-env-key" };
+    const used: string[] = [];
+    const fixture = fixtureProvider();
+    const provider: TypeSafeProvider = { evaluate(key, ...args) { used.push(key); return fixture.evaluate(key, ...args); } };
+    const { service, close } = openFunctionsService(home, { env, provider });
+    try {
+      const rule = service.createChoice({ name: "Route" });
+      service.update(rule.id, { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] });
+      const preview = () => service.preview(rule.id, "input");
+      const status = () => functionsConnectionStatus(home, { env });
+      if (profile === "release") {
+        assert.deepEqual(status(), { has_credential: false, source: "none" });
+        await assert.rejects(preview, { code: "functions.provider_not_configured" });
+        assert.deepEqual(used, []);
+      } else {
+        assert.deepEqual(status(), { has_credential: true, source: "env" });
+        await preview();
+        assert.deepEqual(used, [env.TYPESAFE_API_KEY]);
+      }
+      const savedKey = "fixture-bound-key";
+      const connection = withConnectorConnections(home, store => {
+        const account = store.createToken({ serviceId: "model-api", displayName: "My judgments", token: savedKey });
+        store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: account.connection_id });
+        return account;
+      });
+      used.length = 0;
+      assert.deepEqual(status(), { has_credential: true, source: "ui" });
+      await preview();
+      withConnectorConnections(home, store => store.setEnabled(connection.connection_id, false));
+      assert.deepEqual(status(), { has_credential: false, source: "none" });
+      await assert.rejects(preview, { code: "functions.provider_not_configured" });
+      assert.deepEqual(used, [savedKey]);
+    } finally { close(); }
   });
 });
 
@@ -478,7 +496,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   process.env.MOLIS_WORK_HOME = homeDirectory;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   process.env.MOLIS_WORK_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
-  delete process.env.TYPESAFE_API_KEY;
+  process.env.TYPESAFE_API_KEY = "fixture-env-key";
   resetSecretStoreCache();
   const token = "functions-http-token-0123456789012345";
   const server = createMolisWorkWebServer({ homeDirectory, controlToken: token });
@@ -502,7 +520,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   const page = await (await fetch(`${origin}/settings/functions`)).text();
   assert.match(page, /data-functions-settings/);
   assert.match(page, /data-connector-detail="model-api"[\s\S]*data-functions-settings/);
-  assert.doesNotMatch(page, /sk-live-secret|sk-test|TYPESAFE_API_KEY=sk/);
+  assert.doesNotMatch(page, /sk-live-secret|sk-test|fixture-env-key/);
   const headers = () => ({
     origin,
     "content-type": "application/json",

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -17,7 +18,7 @@ test("the workflow editor offers every native plugin's workflow commands, derive
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "流程步骤", actor_id: "user" });
   // Native plugins run in each project that enables them (batches 107–109); enable a representative set so the step directory spans many providers and pages.
-  for (const plugin_id of ["workflows", "dataset", "form", "ppt", "todo", "pages", "images"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "user" });
+  for (const plugin_id of ["workflows", "dataset", "form", "ppt", "todo", "pages", "images"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "user" });
   catalog.close();
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: TOKEN });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

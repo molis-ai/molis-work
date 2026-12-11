@@ -4,7 +4,7 @@ import { roundRequest, roundTask, type CodingRunView } from "./rounds.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
-import { parseCodingPlan, submittedPlan, type CodingPlanContent } from "./plan-content.js";
+import { parseCodingPlan, parseSubmittedPlan, type CodingPlanContent } from "./plan-content.js";
 import { codingLocalFailure } from "./words.js";
 
 export interface CodingPlanDraft {
@@ -35,7 +35,7 @@ export function planTask(chain: readonly CodingRunView[]): string {
 export function planFromRun(sessionId: string, run: CodingRunView, earlier: readonly CodingRunView[] = []): Omit<CodingPlanDraft, "revision" | "confirmed"> {
   if (run.phase !== "completed" || run.frozen.role_id !== "planner") throw codingLocalFailure("coding.server.plan-wait-turn", "请等待规划轮次完成，再查看提案");
   if (!run.frozen.directory) throw codingLocalFailure("coding.server.plan-need-workspace", "代码计划需要原授权工作区");
-  const content = submittedPlan(run);
+  const content = parseSubmittedPlan(run);
   if (!content) throw codingLocalFailure("coding.server.plan-answer-invalid", "规划轮次没有提交有效计划");
   return { content, source: { session_id: sessionId, run_id: run.ref.run_id, task: planTask([...earlier, run]), workspace_path: run.frozen.directory.canonical_path } };
 }

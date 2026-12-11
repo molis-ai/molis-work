@@ -388,6 +388,8 @@ export interface SkillTrialCell {
  */
 export interface SkillTrial {
   cells: SkillTrialCell[];
+  /** The judge's original answer when it could not supply verdicts. */
+  judge_answer?: string;
   /** The form's: `differs` when any of its cells differs, else `unknown` when any is not judged, else `match`. */
   verdict: SkillTrialVerdict;
 }
@@ -593,9 +595,9 @@ const caseRequired = ["title", "task", "expected"] as const;
 const caseId = { type: "string", minLength: 1, maxLength: 80 } as const;
 const caseSchema = object({ ...caseFields, case_id: caseId }, [...caseRequired, "case_id"]);
 const verdict = { enum: [...SKILL_TRIAL_VERDICTS] };
-const trialSchema = object({ verdict, cells: { type: "array", maxItems: 16, items: object({ consumer: SKILL_ENTRY_SCHEMA, side: { enum: ["live", "editing"] },
+const trialSchema = object({ verdict, judge_answer: text, cells: { type: "array", maxItems: 16, items: object({ consumer: SKILL_ENTRY_SCHEMA, side: { enum: ["live", "editing"] },
   output: text, verdict, differences: { type: "array", items: text }, failed: { const: true }, error_code: text },
-  ["consumer", "side", "output", "verdict", "differences"]) } });
+  ["consumer", "side", "output", "verdict", "differences"]) } }, ["verdict", "cells"]);
 /** The form while it is written: a field may still be empty or longer than saving allows (a kept model proposal); saving checks them. */
 const editingFields = object({ name: text, description: text, when_not_to_use: text, argument_hint: text, applies_to: appliesTo, body: text }, [...authoredRequired]);
 /** Trying, comparing, the known answers and 「告诉助理怎么改」: the person's alone, never an Agent's, a plugin's, a workflow's or an MCP tool's. */

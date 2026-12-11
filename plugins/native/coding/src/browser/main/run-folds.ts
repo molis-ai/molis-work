@@ -67,4 +67,9 @@ export function foldTurn(page: Page, node: HTMLElement, turn: TurnView, run: Pic
   const round = run.round, opening = run.turns.find(one => one.kind === "user" && !one.steer) === turn;
   if (opening && round && (round.digest || round.continues || round.mentions)) foldOpening(node, turn, round);
   else if (turn.text.startsWith(MATERIAL_HEAD)) foldMaterial(page, node, turn.text);
+  if (opening && round?.title_draft_reply !== undefined) {
+    const details = el("details", "", "coding-digest");
+    details.append(summaryOf("history", uiText.text("coding.session.title-draft-reply")), el("pre", round.title_draft_reply));
+    node.append(details);
+  }
 }

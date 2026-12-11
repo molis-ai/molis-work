@@ -1,7 +1,8 @@
 import { isRecord } from "./json-value.js";
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
-  CONNECTION_ACCOUNT_SCOPES,
+  CONNECTION_SERVICE_CATEGORIES,
+  CONNECTOR_DISPLAY_GROUPS,
   connectorRequestServiceFrom,
   INTEGRATION_KINDS,
   type ConnectorRequestCredential,
@@ -19,14 +20,14 @@ import { draftTextOwner } from "./ui/text-owner.js";
 const SERVICE_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 const INTEGRATION_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 const DOCUMENT_SOURCE = /^[a-z][a-z0-9-]{0,63}$/u;
-const GROUPS = new Set(["mail", "files", "chat", "code", "work", "design", "crm", "social", "search"]);
-const AUTH_KINDS = new Set(["oauth", "feishu", "token", "none"]);
+const GROUPS = new Set<string>(CONNECTOR_DISPLAY_GROUPS.flatMap(group => [...group.directory]));
+const AUTH_KINDS = new Set(["oauth", "token", "none"]);
 const METHOD_KINDS = new Set(["oauth", "cli", "token", "mcp"]);
 const FULFILLMENTS = new Set(["live", "unfulfilled"]);
 const SERVICE_FIELDS = new Set([
   "service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities",
   "outbound_note", "setup_links", "origins", "account_origins", "tenant", "request_credential", "refresh",
-  "categories", "account_scope", "project_hints", "card",
+  "categories", "category", "ui_kind", "project_hints", "card", "guides",
 ]);
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder"]);
@@ -99,13 +100,26 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
   const declaredAccount = Array.isArray(value.account_origins) && value.account_origins.every((entry): entry is string => typeof entry === "string")
     ? value.account_origins : [];
   problems.push(...methodProblems(id, value.auth, word, { service: declaredService, account: declaredAccount }));
+  if (value.guides !== undefined) {
+    const kinds = new Set<string>();
+    if (!Array.isArray(value.guides) || value.guides.some(guide => {
+      if (!isRecord(guide) || typeof guide.kind !== "string" || !METHOD_KINDS.has(guide.kind) || kinds.has(guide.kind)
+        || !["external", "in_app", "paste"].includes(String(guide.support)) || !word(guide.note)
+        || (guide.connected_note !== undefined && !word(guide.connected_note)) || linkProblems(id, guide.links, word).length) return true;
+      kinds.add(guide.kind);
+      return false;
+    })) problems.push(`连接服务 ${id} 的 guides 要为每种方式声明一次说明和 HTTPS 链接`);
+  }
   if (value.auth_help !== undefined && !word(value.auth_help)) problems.push(`连接服务 ${id} 的 auth_help 必须是非空文字`);
   problems.push(...capabilityProblems(id, value.capabilities, word));
   if (value.outbound_note !== undefined && !word(value.outbound_note)) problems.push(`连接服务 ${id} 的 outbound_note 必须是非空文字`);
   if (value.setup_links !== undefined) problems.push(...linkProblems(id, value.setup_links, word));
   if (value.categories !== undefined) problems.push(...categoryProblems(id, value.categories));
-  if (value.account_scope !== undefined && !(CONNECTION_ACCOUNT_SCOPES as readonly unknown[]).includes(value.account_scope)) {
-    problems.push(`连接服务 ${id} 的 account_scope 只能是 ${CONNECTION_ACCOUNT_SCOPES.join("、")}`);
+  if (value.category !== undefined && !(CONNECTION_SERVICE_CATEGORIES as readonly unknown[]).includes(value.category)) {
+    problems.push(`连接服务 ${id} 的 category 只能是 ${CONNECTION_SERVICE_CATEGORIES.join("、")}`);
+  }
+  if (value.ui_kind !== undefined && (typeof value.ui_kind !== "string" || !SERVICE_ID.test(value.ui_kind))) {
+    problems.push(`连接服务 ${id} 的 ui_kind 要符合 service_id 的命名格式`);
   }
   if (value.project_hints !== undefined) problems.push(...projectHintProblems(id, value.project_hints));
   if (value.card !== undefined) problems.push(...cardProblems(id, value.card, value.auth, word));

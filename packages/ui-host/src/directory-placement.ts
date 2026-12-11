@@ -11,11 +11,11 @@ export interface PlacedDirectoryView {
 export type DirectoryRegistry = UiViewRegistry<PluginDirectoryEntry>;
 
 export function directoryEntryEnabled(entry: PluginDirectoryEntry, active: ReadonlySet<string>): boolean {
-  return active.has(entry.id) || (!entry.chosen && !entry.home);
+  return active.has(entry.plugin_id);
 }
 
 /**
- * Project-installed views follow their running instance. Catalog plugins and external Home views follow partition membership.
+ * Every plugin view follows the same UUID selection from its partition.
  */
 export function directoryRegistry(directory: PluginDirectory, enabled: readonly string[]): DirectoryRegistry {
   const active = new Set(enabled);
@@ -23,8 +23,8 @@ export function directoryRegistry(directory: PluginDirectory, enabled: readonly 
 }
 
 /**
- * The directory's views in one slot, in the order the Manifests declare (ties as `UiViewRegistry` breaks them). A plugin the project chooses
- * counts only when `enabled` names it; one in the project because it runs there always counts. The shell's rail and the Host's
+ * The directory's views in one slot, in the order the Manifests declare (ties as `UiViewRegistry` breaks them). A plugin is placed only when
+ * the partition selects its UUID. The shell's rail and the Host's
  * project home both place plugins by this one rule.
  */
 export function placedDirectoryViews(registry: DirectoryRegistry, slot: "navigator" | "island" | "side" | "stage"): PlacedDirectoryView[] {

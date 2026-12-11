@@ -11,6 +11,14 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createCodeIntelligence, ensureTool, languageServerSettings, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { workspaceReadActions, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { servicesCode } from "./fixtures/code-package-services.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { pluginIdOf } from "./fixtures/page-text.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
@@ -80,6 +88,62 @@ test("S-code-intelligence: downloads are off by default, and an illegal install 
     });
     assert.equal(installed, 1, "a directory without the marker is rebuilt");
   } finally { home.close(); }
+});
+
+
+test("S-code-intelligence F4: a pre-run picker cannot install, write, execute a command or reach the network", { timeout: 90_000 }, async t => {
+  const f = await codingProductHost(t, () => { throw new Error("No round should start"); });
+  const prefix = "/api/plugins/" + pluginIdOf("coding");
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", { title: "Picker" });
+  assert.equal(created.status, 200);
+  const url = prefix + "/sessions/" + created.body.session.session_id + "/symbols?workspace_id=" + encodeURIComponent(f.workspaceId);
+  const marker = join(f.directory, "unexpected-write"), toolRoot = join(f.home, "tools", "language-servers");
+  const input = "fixture.custom", names = [...Array.from({ length: 350 }, (_, index) => "項目" + index), "最後の定義"];
+  writeFileSync(join(f.directory, input), names.join("\n"));
+  const options = { extensions: [".custom"], languageId: "custom",
+    initializationOptions: { pickerProbe: { marker, port: Number(new URL(f.origin).port) } },
+    install: { package: "fixture-language-service", version: "1.0.0", bin: "fixture-server" } };
+  const configure = (command: string, args: string[]) => writeFileSync(join(f.home, "language-servers.json"),
+    JSON.stringify({ downloads: "allow", registry: "https://registry.invalid", servers: [{ ...options, command, args }] }));
+  configure("missing-picker-fixture", []);
+  const lookup = async () => {
+    const response = await f.call<WorkspaceSymbols>(f.project.project_id, url + "&path=" + encodeURIComponent(input), undefined, "ja");
+    assert.equal(response.status, 200);
+    return response.body;
+  };
+  assert.equal(existsSync(toolRoot), false);
+  assert.deepEqual(await lookup(), { outcome: "no-service" });
+  assert.equal(existsSync(toolRoot), false, "even with downloads enabled the installer never creates its staging directory");
+  configure(process.execPath, [fake]);
+  const found = await lookup();
+  assert.equal(found.outcome, "symbols");
+  assert.deepEqual(found.symbols.map(symbol => symbol.name), names);
+  // Install a project plugin with only workspace:read. It reaches the same host query and path fence.
+  const query = { workspace_id: f.workspaceId, path: [input] };
+  const action = "fixture.symbols";
+  const bundle = codeBundle(undefined, (files, manifest) => {
+    const base = manifest.actions![0]!;
+    files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [action]:
+      `return services.actions.invoke({ capability_id: ${JSON.stringify(workspaceReadActions.symbols.capability_id)} }, input);` });
+    return { ...manifest, permissions: [{ permission: "workspace:read", reason: "Look up document symbols" }],
+      actions: [{ ...base, capability_id: action, action: { ...base.action, local_id: "symbols", permissions: ["workspace:read"],
+        input_schema: workspaceReadActions.symbols.action.input_schema, output_schema: { type: "object" } } }] };
+  });
+  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }));
+  const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: PLUGIN_INSTALL_PERMISSIONS,
+    user_action: { source: "management", conversation_ref: "f4", message_ref: "install" } };
+  const preview = await client.invoke(person, pluginInstallActions.preview, { bundle }) as { preview_id: string };
+  await client.invoke(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
+  const ref = { capability_id: action, provider_id: PACKAGE_PLUGIN_ID };
+  const asReader = { ...person, permissions: ["workspace:read"] };
+  const external = await client.invoke(asReader, ref, query) as WorkspaceSymbols;
+  assert.equal(external.outcome, "symbols");
+  assert.deepEqual(external.symbols.map(s => s.name), names);
+  assert.deepEqual(await client.invoke(asReader, ref, { ...query, workspace_id: "unlinked" }), { outcome: "unreadable" });
+  assert.equal(existsSync(marker), false);
+  assert.equal(existsSync(toolRoot), false);
+  assert.deepEqual(f.providerRequests, []);
 });
 
 test("S-code-intelligence cancelling an installing round reaps npm and keeps no installation", async t => {

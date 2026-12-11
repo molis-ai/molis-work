@@ -1,9 +1,11 @@
+import { materialExtractors } from "@molis-ai/molis-work-contracts/services/materials";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import type { PluginDefinition, PluginStartContext, PluginMaterialsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginMaterialsClient } from "@molis-ai/molis-work-plugin-runtime";
 import { extractHomeMaterial } from "./material-home.js";
 import { readMaterialUploads } from "./material-documents.js";
 import { readMaterialLocalPage } from "./material-local-page.js";
-import { materialImageTextAvailable } from "./material-native.js";
+import { materialImageTextAvailable, materialOcrLanguages } from "./material-native.js";
 import { attachConversationFile, readConversationAttachment } from "./material-attachments.js";
 import { readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "./material-original-files.js";
 import { isRoutedMaterialLink } from "./material-paste-entry.js";
@@ -21,9 +23,11 @@ export function pluginMaterialsFor(home: PluginPlatformHome | null | undefined, 
   assertActive: () => void, project_id: string | null): PluginMaterialsClient | undefined {
   if (!home) return undefined;
   return createPluginMaterialsClient(definition.manifest, {
+    extractors: file => materialExtractors(effectivePluginManifests(project_id, home.directory), file),
     extract: (source, options) => extractHomeMaterial(source, options),
     readDocuments: (files, options) => readMaterialUploads(files, { signal: options.signal, timeoutMs: options.timeoutMs }),
     // The same passive check the Host's own screens use; it starts no helper.
+    ocrLanguages: materialOcrLanguages,
     imageTextAvailable: () => materialImageTextAvailable(),
     readSource: (url, options, caller) => readMaterialSource(url, { signal: options.signal,
       pastedLink: isRoutedMaterialLink(caller, context.install_id, url) ? url : undefined,

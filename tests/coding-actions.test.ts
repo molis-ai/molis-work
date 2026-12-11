@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -6,16 +7,16 @@ import { join } from "node:path";
 import { type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 
 test("Coding's business surface is redeemed by the project Runtime, owner-bound, and the same code answers its routes", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "coding-actions-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "编码动作", actor_id: "web-user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("coding"), actor_id: "web-user" });
   catalog.close();
   // The person turned Coding on: its agreement to drive Git (vcs:run, batch 113 #2627) is recorded as their enable records it.
-  await recordShippedEnabledConsentAtHome(home, project.project_id, ["coding"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, [builtinPluginUuid("coding")]);
   const workspace = { workspace_id: "fixture", canonical_path: await realpath(home), realpath_verified: true as const, display_name: "fixture" };
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspaceFor: async () => workspace, workspacesFor: async () => [workspace] });
   // Coding reads the project's folders through `projects.directories.get`, which the Home catalog answers.
@@ -29,9 +30,9 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     // Its route actions plus the preview of its run reports (artifact-positioning A4): exactly what the Manifest declares for a person.
     // The text of a fixed result (`coding.results.document`) is declared too, but only a plugin can ask for it (W5-01-CODING-01), so a person's directory does not list it.
     // So is `memory.learning.run` (MEM-FORM): Coding's own durable learning task re-enters it, and its audience is plugins only.
-    const pluginOnly = new Set(["coding.results.document", "memory.learning.run"]);
+    const nonPerson = new Set(["coding.results.document", "memory.learning.run"]);
     const forPerson = codingManifest.actions!.filter(row => row.action.audiences.includes("user"));
-    assert.deepEqual(forPerson.map(row => row.capability_id).sort(), codingManifest.actions!.map(row => row.capability_id).filter(id => !pluginOnly.has(id)).sort());
+    assert.deepEqual(forPerson.map(row => row.capability_id).sort(), codingManifest.actions!.map(row => row.capability_id).filter(id => !nonPerson.has(id)).sort());
     assert.deepEqual(directory.map(row => row.capability_id).sort(), forPerson.map(row => row.capability_id).sort());
 
     const remove = find("coding.remove-writer-directory");

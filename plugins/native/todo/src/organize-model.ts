@@ -1,8 +1,9 @@
+import type { TodoOrganizeReply } from "./model-replies.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, instructed, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
+import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
 import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type TodoDateExpression } from "./date-reading.js";
 
@@ -39,8 +40,6 @@ const TODO_ORGANIZE_PART_CHARS = 40_000;
 /** Above the inline budget, the call reads the same data through its material tool. */
 export const TODO_ORGANIZE_DATA_MAX_CHARS = 180_000;
 
-const KINDS: readonly TodoCandidateKind[] = ["request", "commitment", "waiting", "suggestion"];
-const RELATIONS = ["same", "update", "conflict", "maybe_done"] as const;
 const CHANGE_FIELDS = ["title", "due_date", "due_time", "planned_date", "notes"] as const;
 
 /** Letters and digits only, so a passage copied with different spacing or punctuation still matches. */
@@ -157,29 +156,6 @@ export function organizePrompt(instruction: InstructionPrompt, input: {
   return instructed(instruction, request + fencedMaterials(data, "MATERIALS_" + crypto.randomUUID()));
 }
 
-/** The organizing JSON inside a model reply that may carry fences, notes or reasoning around it. */
-export function organizeJson(raw: string): { candidates?: unknown; reference_only?: unknown } {
-  const whole = raw.trim().replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, "");
-  try { const value = JSON.parse(whole); if (value && typeof value === "object") return value; } catch { /* look inside */ }
-  for (let start = raw.indexOf("{"); start >= 0; start = raw.indexOf("{", start + 1)) {
-    let depth = 0, quoted = false, escaped = false;
-    for (let index = start; index < raw.length; index += 1) {
-      const char = raw[index]!;
-      if (quoted) { if (escaped) escaped = false; else if (char === "\\") escaped = true; else if (char === "\"") quoted = false; continue; }
-      if (char === "\"") quoted = true;
-      else if (char === "{") depth += 1;
-      else if (char === "}" && --depth === 0) {
-        try {
-          const value = JSON.parse(raw.slice(start, index + 1));
-          if (value && typeof value === "object" && "candidates" in value) return value;
-        } catch { /* not this one */ }
-        break;
-      }
-    }
-  }
-  throw new Error("整理结果不是有效 JSON");
-}
-
 const cleanText = (value: unknown): string => typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
 const text = (value: unknown, max: number): string => cutCharacters(cleanText(value), max);
 
@@ -188,41 +164,37 @@ const text = (value: unknown, max: number): string => cutCharacters(cleanText(va
  * passage's material, known todos only, edited fields protected. A candidate whose passage is not found word for word
  * is still listed, marked unverified, for the person to judge; what cannot be checked is marked uncertain.
  */
-export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate()): TodoOrganizeParse {
-  const parsed = organizeJson(raw);
+export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate()): TodoOrganizeParse {
   const candidates: TodoCandidateDraft[] = [];
   // Every candidate, piece of evidence and note the model gave is kept: none is silently dropped for count (113-6 ③ C13).
-  const rows = Array.isArray(parsed.candidates) ? parsed.candidates : [];
   const refs = new Set<string>();
-  for (const [position, row] of rows.entries()) {
-    if (!row || typeof row !== "object") continue;
-    const value = row as Record<string, any>;
-    const kind = KINDS.includes(value.kind) ? value.kind as TodoCandidateKind : null;
+  for (const [position, value] of reply.candidates.entries()) {
+    const { kind } = value;
     const title = cleanText(value.title);
-    if (!kind || !title) continue;
-    const cited = (Array.isArray(value.evidence) ? value.evidence : []).flatMap((entry: any) => {
-      const index = Number(entry?.material) - 1, excerpt = text(entry?.excerpt, 600);
+    if (!title) continue;
+    const cited = (value.evidence ?? []).flatMap(entry => {
+      const index = entry.material - 1, excerpt = text(entry.excerpt, 600);
       const material = materials[index];
       return material && excerpt ? [{ material: index + 1, excerpt, found: passageFound(excerpt, material.text) }] : [];
     });
     // BP todo unverified candidates: a passage not found word for word does not drop the candidate. It is listed with what
     // the model quoted, marked unverified, and the person judges it.
-    const unverified = !cited.some((entry: { found: boolean }) => entry.found);
-    const evidence = cited.filter((entry: { found: boolean }) => unverified || entry.found).map(({ material, excerpt }: { material: number; excerpt: string }) => ({ material, excerpt }));
-    const uncertain = (Array.isArray(value.uncertain) ? value.uncertain : []).map((entry: unknown) => text(entry, 200)).filter(Boolean);
-    const due = value.due && typeof value.due === "object" ? value.due : {};
+    const unverified = !cited.some(entry => entry.found);
+    const evidence = cited.filter(entry => unverified || entry.found).map(({ material, excerpt }) => ({ material, excerpt }));
+    const uncertain = (value.uncertain ?? []).map(entry => text(entry, 200)).filter(Boolean);
+    const due = value.due ?? {};
     const phrase = text(due.phrase, 60) || null;
-    const when = todoDateExpression(due.when && typeof due.when === "object" ? { ...due.when, ambiguity: due.ambiguity } : null);
-    const quoted = phrase !== null && evidence.some((entry: { material: number }) => normalizeForMatch(materials[entry.material - 1]!.text).includes(normalizeForMatch(phrase)));
-    let dueDate = isTodoDate(due.date) ? due.date as string : null;
-    let dueTime = isTodoTime(due.time) ? due.time as string : null;
-    let suggested = isTodoDate(value.suggested_date) ? value.suggested_date as string : null;
+    const when = todoDateExpression(due.when ? { ...due.when, ambiguity: due.ambiguity } : null);
+    const quoted = phrase !== null && evidence.some(entry => normalizeForMatch(materials[entry.material - 1]!.text).includes(normalizeForMatch(phrase)));
+    let dueDate = isTodoDate(due.date) ? due.date : null;
+    let dueTime = isTodoTime(due.time) ? due.time : null;
+    let suggested = isTodoDate(value.suggested_date) ? value.suggested_date : null;
     if (phrase && quoted) {
       // The model's reading of the phrase decides the date, counted against the material it came from; the model's own arithmetic does not.
       // Every evidence material that uses the phrase reads it against its own time; if they disagree, it is ambiguous.
-      const sources = [...new Set(evidence.map((entry: { material: number }) => entry.material))].map(index => materials[index - 1]!)
-        .filter((material: TodoOrganizeMaterial) => normalizeForMatch(material.text).includes(normalizeForMatch(phrase)));
-      const readings = when ? sources.map((material: TodoOrganizeMaterial) => readDueWhen(phrase, when, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDueWhen>>[] : [];
+      const sources = [...new Set(evidence.map(entry => entry.material))].map(index => materials[index - 1]!)
+        .filter(material => normalizeForMatch(material.text).includes(normalizeForMatch(phrase)));
+      const readings = when ? sources.map(material => readDueWhen(phrase, when, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDueWhen>>[] : [];
       const dates = [...new Set(readings.map(entry => entry.date))];
       const reading = dates.length > 1
         ? { ...readings.at(-1)!, ambiguous: todoNote("todo.organize.dates-differ", { phrase, dates: dates.join(tryUiText("common.list.separator") ?? "、") }) }
@@ -249,31 +221,31 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
       dueDate = null;
       uncertain.push(todoNote("todo.organize.due-guessed"));
     }
-    const owner = value.owner && typeof value.owner === "object" ? value.owner : {};
-    const ownerWho = text(owner.who, 40) || (kind === "waiting" ? "" : "你");
-    const ownerStated = owner.stated === true;
+    const owner = value.owner;
+    const ownerWho = text(owner?.who, 40) || (kind === "waiting" ? "" : "你");
+    const ownerStated = owner?.stated === true;
     // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
     if (!ownerStated) uncertain.push(todoNote("todo.organize.owner-unstated"));
-    const waiting = kind === "waiting" && value.waiting && typeof value.waiting === "object"
+    const waiting = kind === "waiting" && value.waiting
       ? { who: text(value.waiting.who, 80), what: cleanText(value.waiting.what) } : kind === "waiting" ? { who: ownerWho, what: title } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;
-    const match = value.existing && typeof value.existing === "object" ? value.existing : null;
-    const item = match && typeof match.id === "string" ? existing.get(match.id) : undefined;
-    if (item && RELATIONS.includes(match.relation)) {
+    const match = value.existing;
+    const item = match ? existing.get(match.id) : undefined;
+    if (match && item) {
       const changes: Record<string, string | null> = {};
       const protectedFields: { field: (typeof CHANGE_FIELDS)[number]; value: string | null }[] = [];
       for (const field of CHANGE_FIELDS) {
         // The displayed candidate and existing todo share the same material-backed date reading.
         const dueField = field === "due_date" || field === "due_time";
         if (dueField ? !dueDate : !match.changes || !(field in match.changes)) continue;
-        const next = dueField ? field === "due_date" ? dueDate : dueTime : match.changes[field];
+        const next = dueField ? field === "due_date" ? dueDate : dueTime : match.changes?.[field];
         const valid = next === null || (field.endsWith("date") ? isTodoDate(next) : field === "due_time" ? isTodoTime(next) : typeof next === "string" && next.trim().length > 0);
         if (!valid || JSON.stringify(item[field]) === JSON.stringify(next)) continue;
         if ((item.edited_fields as readonly string[]).includes(field)) protectedFields.push({ field, value: next as string | null });
         else changes[field] = next as string | null;
       }
       const closed = item.status === "done" || item.status === "cancelled";
-      let relation = match.relation as NonNullable<TodoCandidateDraft["existing"]>["relation"];
+      let relation: NonNullable<TodoCandidateDraft["existing"]>["relation"] = match.relation;
       if (relation === "update" && !Object.keys(changes).length) relation = protectedFields.length ? "conflict" : "same";
       if (relation === "same" && Object.keys(changes).length) relation = "update";
       if (relation === "same" && protectedFields.length) relation = "conflict";
@@ -287,7 +259,7 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
       ref, kind, title, why: text(value.why, 500), owner: { value: ownerWho, stated: ownerStated },
       due_date: dueDate, due_time: dueDate ? dueTime : null, due_phrase: phrase,
       suggested_date: suggested, topic: text(value.topic, 80) || null,
-      waiting, evidence, uncertain, depends_on: (Array.isArray(value.depends_on) ? value.depends_on : []).map((entry: unknown) => text(entry, 20)).filter(Boolean),
+      waiting, evidence, uncertain, depends_on: (value.depends_on ?? []).map(entry => text(entry, 20)).filter(Boolean),
       existing: existingLink,
       ...(unverified ? { unverified: true } : {}),
     });
@@ -314,9 +286,9 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
   const known = new Set(folded.map(candidate => candidate.ref));
   const cleaned = folded.map(candidate => ({ ...candidate,
     depends_on: [...new Set(candidate.depends_on.map(ref => alias.get(ref) ?? ref))].filter(ref => known.has(ref) && ref !== candidate.ref) }));
-  const reference_only = (Array.isArray(parsed.reference_only) ? parsed.reference_only : []).flatMap((entry: any) => {
-    const summary = text(entry?.summary, 200), index = Number(entry?.material);
-    return summary && Number.isInteger(index) && index >= 1 && index <= materials.length ? [{ summary, material: index }] : [];
+  const reference_only = reply.reference_only.flatMap(entry => {
+    const summary = text(entry.summary, 200), index = entry.material;
+    return summary && index <= materials.length ? [{ summary, material: index }] : [];
   });
   return { candidates: cleaned, reference_only };
 }

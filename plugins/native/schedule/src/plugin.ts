@@ -1,11 +1,11 @@
-import { syncBindings } from "./sync-binding.js";
+import { scheduleCollection } from "./replication.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createScheduleRouteHandlers } from "./route-handlers.js";
 import { scheduleManifest } from "./manifest.js";
 import { scheduleUiContribution } from "./ui.js";
 import { schedulePrompts } from "./roles.js";
-import { SCHEDULE_RECONCILE_JOB, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleWakeupActions } from "./background-actions.js";
+import { SCHEDULE_RECONCILE_JOB, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport, scheduleWakeupActions } from "./background-actions.js";
 import { scheduleRuntimeDatabase } from "./runtime-database.js";
 import { scheduleRuntimeActions, type ScheduleRuntime } from "./runtime-actions.js";
 import { scheduleRuntimeWakeup, tellOpenPages } from "./runtime-wakeups.js";
@@ -19,7 +19,7 @@ export function createSchedulePlugin(): PluginDefinition {
   let activeRuntime: ScheduleRuntime | undefined;
   return {
     manifest: scheduleManifest,
-    partitionSync: syncBindings,
+    syncProjection: (_id, scope) => ({ records: scheduleCollection(scope.projectId) }),
     agent_prompts: schedulePrompts,
     async start(context) {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
@@ -35,7 +35,7 @@ export function createSchedulePlugin(): PluginDefinition {
       const wakeups = new Set(Object.values(scheduleWakeupActions).map(item => item.capability_id));
       return {
         kind: "app",
-        sync: syncBindings(context),
+
         views: [scheduleUiContribution],
         onDue: async (entry, delivery) => {
           if (entry.source !== "plugin") return {};
@@ -98,6 +98,14 @@ export function createSchedulePlugin(): PluginDefinition {
         actions: scheduleManifest.actions!.map(definition => ({
           ...definition,
           handle: async (caller, input) => {
+            if (definition.capability_id === scheduleRoundReport.capability_id) {
+              // The Host returns this receipt to the waiting wakeup, which saves it atomically with this round's reply.
+              if (caller.audience !== "agent" || !caller.runtime_session_id || caller.principal.kind !== "plugin" || caller.principal.plugin_uuid !== context.plugin_id) {
+                throw new ActionError("actions.forbidden", "报告只接受本插件的 Agent 回合");
+              }
+              await caller.beforeEffect();
+              return input;
+            }
             // The Host tells a command's `invalidates` only after it succeeds. A round that failed
             // still wrote why, so a wakeup that throws tells the same topics itself, naming its task when it ran one.
             if (wakeups.has(definition.capability_id)) {

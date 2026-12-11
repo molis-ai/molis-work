@@ -91,9 +91,9 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   const saved=()=>waitFor("['已保存','已发布'].includes(document.querySelector('[data-form-editor-status]').textContent)");
   const input=async(selector:string,value:string)=>evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   const open=async()=>{
-    await browser.waitFor("document.querySelector('[data-plugin-id=form]')");
+    await browser.waitFor("document.querySelector('[data-work-surface-open=form]')");
     if(await browser.evaluate('document.body.dataset.desktopSurface')!=='form'){
-      await browser.click('[data-plugin-strip] [data-plugin-id=form]');
+      await browser.click('[data-plugin-strip] [data-work-surface-open=form]');
     }
     await browser.waitFor("document.body.dataset.desktopSurface === 'form'");
   };
@@ -281,8 +281,8 @@ test('Form unavailable model keeps local question creation usable',{timeout:45_0
   const {command,sessionId,navigate,origin,projectId}=browser;
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:950,deviceScaleFactor:1,mobile:false},sessionId);
   await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/?openPlugin=form`},sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=form]')");
-  if(await browser.evaluate('document.body.dataset.desktopSurface')!=='form')await browser.click('[data-plugin-strip] [data-plugin-id=form]');
+  await browser.waitFor("document.querySelector('[data-work-surface-open=form]')");
+  if(await browser.evaluate('document.body.dataset.desktopSurface')!=='form')await browser.click('[data-plugin-strip] [data-work-surface-open=form]');
   await click('[data-form-new]');await waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
   assert.equal(await evaluate("document.querySelector('[data-form-generate-ai]').disabled"),true);
   assert.match(await evaluate<string>("document.querySelector('[data-form-ai-reason]').textContent"),/模型/);
@@ -298,8 +298,8 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
   assert.ok(projectId);
   await browser.setViewport(1440, 950);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=form` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=form]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "form") await browser.click('[data-plugin-strip] [data-plugin-id=form]');
+  await browser.waitFor("document.querySelector('[data-work-surface-open=form]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "form") await browser.click('[data-plugin-strip] [data-work-surface-open=form]');
   const idle = () => waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
   await click('[data-form-new]');
   await idle();

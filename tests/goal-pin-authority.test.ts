@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -17,7 +18,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
       const gate = new Promise<void>(resolve => { release = resolve; }), barrier = new Promise<void>(resolve => { reached = resolve; });
       const h = await openTestHome(t, { host: { actionAvailability: (_caller, action) =>
         disabled && action.capability_id === role.pin.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Parent disabled" } : { available: true } } });
-      const { host, home } = h, project = await h.createProject("Goal and Pages pin", ["goals", "pages"]);
+      const { host, home } = h, project = await h.createProject("Goal and Pages pin", ["goals", "pages"].map(builtinPluginUuid));
       const ref = project.reference, projectId = project.project_id;
       const user: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
         permissions: [...GOALS_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS] };

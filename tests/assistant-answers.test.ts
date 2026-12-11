@@ -73,8 +73,8 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     assert.ok(drafts.read(sent.work.work_id)[question.pending_id]?.text === answer, "the long draft is saved whole");
     await service.outcomes.answer(sent.work.work_id, { run_id: round.run_id, pending_id: question.pending_id, ...(question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}), text: answer });
     const reviewing = await until(async () => { const view = await service.read(sent.work.work_id); return view.reviews.length ? view : undefined; }, "review");
-    const result = requests[1].messages.flatMap((message: any) => message.content).find((part: any) => part.type === "tool_result");
-    assert.ok(JSON.parse(result.content).value === answer, "the original round receives the entire answer");
+    const results = requests[1].messages.flatMap((message: any) => message.content).filter((part: any) => part.type === "tool_result");
+    assert.ok(results.some((part: any) => JSON.parse(part.content).value === answer), "the model in the original round receives the entire answer");
     const review = reviewing.reviews[0]!;
     await service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "reject" });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "completion");

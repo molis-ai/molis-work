@@ -33,12 +33,11 @@ export type { FeedArtifactProducer, FeedOutRuleWrite } from "./out-rules.js";
 
 export { FeedSourceService } from "./source-service.js";
 export { syncResearchLibrary, type ResearchLibraryEntry, type ResearchLibrarySyncPorts } from "./research-library-sync.js";
-export { FEED_ACCOUNT_SERVICES } from "./source-ports.js";
 export type * from "./source-ports.js";
 export { createFeedSourceSyncGuard, type FeedSourceSyncAuthority, type FeedSourceSyncGuard } from "./source-sync-guard.js";
 
 export { FeedConnectorSync } from "./connector-sync.js";
-export { integrationKeyOf } from "./integration-key.js";
+export { connectorSlotOf, integrationKeyOf } from "./integration-key.js";
 export { providerItemOf } from "./runtime-connector.js";
 export type { ConnectorSyncMode, FeedConnectorSyncPorts, FeedConnectorListener } from "./connector-sync-ports.js";
 
@@ -83,6 +82,5 @@ export { createFeedPlugin } from "./plugin.js";
 export { createFeedWriter, type FeedWriter } from "./runtime-writes.js";
 export type { FeedHydrate } from "./item-hydration.js";
 
-export { syncBindings as createFeedSyncBindings } from "./sync-binding.js";
 export { createFeedRunsHandlers, decideMissedPull, feedRunsActions, feedRunsOverview, missedPullRunId } from "./missed-pulls.js";
 export * from "./scene-options.js";

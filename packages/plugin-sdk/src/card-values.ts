@@ -24,6 +24,18 @@ export function wallClockIn(at: number, zone: string | undefined): { day: string
     utc: Date.UTC(Number(part.year), Number(part.month) - 1, Number(part.day), Number(part.hour), Number(part.minute)) };
 }
 
+/** R8: RFC 3339 timestamp notation for inputs that need an explicit offset. The round supplies the time zone. */
+export const OFFSET_TIMESTAMP_FORMAT = "YYYY-MM-DDTHH:mm:ss±HH:mm";
+
+/** RFC 3339 at minute precision, with the offset that applies to this instant in the named zone. */
+export function zonedTimestamp(at: number, zone?: string): string {
+  const { day, time, utc } = wallClockIn(at, zone);
+  const minutes = utc / 60_000 - Math.floor(at / 60_000);
+  const absolute = Math.abs(minutes);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${day}T${time}:00${minutes < 0 ? "-" : "+"}${pad(Math.floor(absolute / 60))}:${pad(absolute % 60)}`;
+}
+
 /** The instant a day and a time name in a zone, or null when they name none (a malformed value, or a time the clock skips). */
 export function instantIn(day: string, time: string, zone: string | undefined): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day.trim()), clock = /^(\d{1,2}):(\d{2})$/.exec(time.trim());

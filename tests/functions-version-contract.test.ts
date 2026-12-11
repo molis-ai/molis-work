@@ -26,7 +26,7 @@ async function fixture(t: TestContext, name: string, evaluate?: (record: Judgmen
   let trials = 0;
   const provider: TypeSafeProvider = { async evaluate(_key, record) { trials++; await evaluate?.(record);
     return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; } };
-  const rules: FunctionsService = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
+  const rules: FunctionsService = createFunctionsService({ home, credential: () => "fixture-only", provider });
   // A plugin's call is answered by the Host's own chain (batch 113 P 0a): rule editing is the person's own, asked in the personal space
   // (`space: "personal"`, 统筹 12-05 ruling 2). A plugin the personal space enabled is answered by that space's default; any other is refused there.
   const permits = hostPluginPermits(UNNAMED_TEST_PLUGIN);

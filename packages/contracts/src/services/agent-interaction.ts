@@ -102,6 +102,9 @@ export interface AgentAnswerControl {
   answers?: ReadonlyArray<AgentQuestionAnswer>;
 }
 
+/** R8 protocol catalog: states the runtime can report for an unavailable question. */
+export const AGENT_QUESTION_UNAVAILABLE_CODES = ["loading", "unreadable", "closed", "offline"] as const;
+
 /**
  * A question the Run stopped on and is waiting for a person to answer.
  *
@@ -129,7 +132,9 @@ export interface AgentPendingQuestion {
    * answer itself.
    */
   parked?: true;
+  /** The owner's explanation when a plugin supplies its own question. */
   unavailable_reason?: string;
+  unavailable_code?: typeof AGENT_QUESTION_UNAVAILABLE_CODES[number];
 }
 
 /**

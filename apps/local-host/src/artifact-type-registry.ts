@@ -3,8 +3,8 @@ import { intakeMaterial, isArtifactLinkSubjectsAction, isArtifactReferrersAction
 import { ARTIFACTS_HOST_PRODUCER, artifactLinkKindKey, type ArtifactLinkKind, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
 export { artifactLinkKindKey };
 import type { ArtifactFileDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { shippedParts } from "./plugin-registry.js";
+import { pluginSurface } from "./plugin-registry.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 
 // The platform's table of 成果 types, read from what each producer's Manifest declares (PG-079, PG-064 in
 // specs/archive/repository-anti-corruption/privileges.md; slices/ac-artifacts.md §3.3). It lives in the Host with the other platform
@@ -79,76 +79,6 @@ export const HOST_ARTIFACT_PRODUCERS: readonly HostArtifactProducer[] = [
   { ...ARTIFACTS_HOST_PRODUCER, surface: "artifacts" },
 ];
 
-/** What one Plugin supervisor says is in effect: the Manifests of the installs that are enabled, and every Plugin it has held. */
-export interface InstalledArtifactView {
-  effectiveManifests(): readonly PluginManifest[];
-  providerId?(pluginId: string): string | undefined;
-  knownPluginIds(): readonly string[];
-  /** False once the project the supervisor belongs to has closed; a closed view has no installs in effect. */
-  alive(): boolean;
-  /** Project that owns this view, or null/undefined for Home-scoped views visible across projects unless shadowed. */
-  readonly project_id?: string | null;
-}
-
-/**
- * The supervisors whose installs the registry reads (a project's, the Home's). The registry asks them each time it is read, so an
- * install, an uninstall, an enable, a disable and an upgrade show at once, with nothing rebuilt (RAC-415).
- */
-class InstalledArtifactDirectory {
-  readonly #views = new Map<InstalledArtifactView, string | null | undefined>();
-
-  watch(view: InstalledArtifactView, projectId?: string | null): () => void {
-    this.#views.set(view, projectId !== undefined ? projectId : view.project_id);
-    return () => { this.#views.delete(view); };
-  }
-
-  effective(projectId?: string | null): PluginManifest[] {
-    const seen = new Set<string>();
-    return this.#ask(projectId, view => view.effectiveManifests()).filter(manifest => !seen.has(manifest.plugin_uuid) && seen.add(manifest.plugin_uuid));
-  }
-
-  known(projectId?: string | null): Set<string> {
-    return new Set(this.#ask(projectId, view => view.knownPluginIds()));
-  }
-
-  /** A view whose project has closed is dropped; any other failure of a view is the reader's to see. */
-  #ask<T>(projectId: string | null | undefined, read: (view: InstalledArtifactView) => readonly T[]): T[] {
-    const scoped: InstalledArtifactView[] = [];
-    const shared: InstalledArtifactView[] = [];
-    for (const [view, owner] of [...this.#views]) {
-      if (!view.alive()) {
-        this.#views.delete(view);
-        continue;
-      }
-      if (projectId === undefined) scoped.push(view);
-      else if (projectId === null) {
-        if (owner == null) shared.push(view);
-      } else if (owner === projectId) scoped.push(view);
-      else if (owner == null) shared.push(view);
-    }
-    return [...scoped, ...shared].flatMap(view => [...read(view)]);
-  }
-}
-
-export const installedArtifacts = new InstalledArtifactDirectory();
-
-/** What a supervisor and its Runtime say is in effect: the Manifests of enabled installs that are not uninstalled and have not failed to start, and every Plugin they have held. */
-export function supervisedArtifacts(supervisor: PluginSupervisor, runtime: PluginRuntime, alive: () => boolean, projectId?: string | null): InstalledArtifactView {
-  return {
-    ...(projectId !== undefined ? { project_id: projectId } : {}),
-    alive,
-    providerId: pluginId => {
-      const install = supervisor.installation(pluginId);
-      return install ? resolveActionProviderId(runtime.get(install.install_id)) : undefined;
-    },
-    effectiveManifests: () => supervisor.enabledPluginIds().flatMap(pluginId => {
-      const manifest = supervisor.manifest(pluginId);
-      return manifest && supervisor.installation(pluginId) && (supervisor.state(pluginId)?.status ?? "running") === "running" ? [manifest] : [];
-    }),
-    knownPluginIds: () => [...new Set([...supervisor.states().map(state => state.plugin_id), ...runtime.list().map(record => record.plugin_id)])],
-  };
-}
-
 export const artifactManifestSource = (manifest: PluginManifest, surface: string): ArtifactProducerSource => ({ plugin_id: manifest.plugin_uuid, name: manifest.name, surface,
   artifacts: manifest.artifacts, ...manifest.process_items ? { process_items: manifest.process_items } : {}, actions: manifest.actions ?? [] });
 
@@ -157,18 +87,10 @@ export const artifactManifestSource = (manifest: PluginManifest, surface: string
  * that is installed and enabled is read from its installed Manifest (an upgrade shows); one that has been installed here but is no
  * longer in effect (disabled, uninstalled) declares nothing, so its types and link kinds are no longer written.
  */
-export function artifactProducerSources(projectId?: string | null): readonly ArtifactProducerSource[] {
-  const effective = installedArtifacts.effective(projectId), byId = new Map(effective.map(manifest => [manifest.plugin_uuid, manifest] as const)), known = installedArtifacts.known(projectId);
-  const shipped = shippedParts().flatMap(entry => {
-    const installed = byId.get(entry.manifest.plugin_uuid);
-    if (installed) return [artifactManifestSource(installed, entry.project_plugin_id)];
-    return known.has(entry.manifest.plugin_uuid) ? [] : [artifactManifestSource(entry.manifest, entry.project_plugin_id)];
-  });
-  const shippedIds = new Set(shippedParts().map(entry => entry.manifest.plugin_uuid));
+export function artifactProducerSources(projectId?: string | null, home?: string): readonly ArtifactProducerSource[] {
   return [
-    ...shipped,
+    ...effectivePluginManifests(projectId, home).map(manifest => artifactManifestSource(manifest, pluginSurface(manifest))),
     ...HOST_ARTIFACT_PRODUCERS.map(host => ({ plugin_id: host.plugin_id, name: host.name, surface: host.surface, artifacts: { produces: host.produces, consumes: [] }, actions: host.actions })),
-    ...effective.filter(manifest => !shippedIds.has(manifest.plugin_uuid)).map(manifest => artifactManifestSource(manifest, manifest.plugin_uuid)),
   ];
 }
 

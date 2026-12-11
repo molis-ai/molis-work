@@ -1,3 +1,9 @@
+import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { codeBundle, packageAuthor, packageManifest, PACKAGE_ACTIONS } from "./fixtures/code-package.js";
+import { operationsOf, operate, person as installPerson, ref } from "./fixtures/home-sandbox.js";
+import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 import type {PluginDefinition} from '@molis-ai/molis-work-contracts/platform/plugin';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -5,9 +11,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { runWithLocale, pluginInstallActions, pluginSyncDatabaseDeclaration, MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createPersonalNotesSample } from '../examples/personal-sync-plugin/plugin.js';
 import { partitionInstallation } from './fixtures/home-runtime.js';
 
@@ -141,4 +147,165 @@ test('an independently packed SDK sample installs in clean developer folders and
  const binding=(await discoverRuntimeSyncCollections(homes[0]!,space.spaceId,hosts[0]!,catalogRuns[0]!,()=>{})).find(row=>row.selection.plugin_uuid===definition.manifest.plugin_uuid)!;
  const {platform,install:installed}=await partitionInstallation(hosts[0]!,personal[0]!,definition.manifest.plugin_uuid);await platform.runtime.stop(installed.install_id);
  assert.equal(binding.available!(),false);assert.throws(()=>binding.withReplica(replica=>replica.next()),{code:'actions.plugin_unavailable'});
+});
+
+test('S-136 A6 a newly installed declaration replicates between two databases and preserves an unsent edit against a remote delete', {timeout: 120_000}, async t => runWithLocale('ja', async () => {
+  const timezone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  t.after(() => { if (timezone === undefined) delete process.env.TZ; else process.env.TZ = timezone; });
+  const { source, target } = await syncOwnerPair(t, [], 2);
+  const pluginId = 'c2d3e4f5-6789-4bcd-8ef0-223344556677';
+  const selection = {plugin_uuid: pluginId, collection_id: 'notes'};
+  const bundle = codeBundle(packageAuthor(), (files, manifest) => {
+    const actions = manifest.actions!.map(action => action.capability_id !== PACKAGE_ACTIONS.add ? action : {
+      ...action, action: { ...action.action, input_schema: { type: 'object', properties: {
+        id: {type: 'string'}, text: {type: ['string', 'null']},
+      }, required: ['id','text'] } },
+    });
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start({ project_id, services: { database } }) {
+      return { kind: 'app', actions: [
+        { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, handle: () => database.all('SELECT id,text FROM notes ORDER BY id') },
+        { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, async handle(caller, {id, text}) {
+          await database.transaction(() => caller.beforeEffect(), tx => text === null
+            ? tx.run('DELETE FROM notes WHERE id=?', [id])
+            : tx.run('INSERT INTO notes(id,text,project_id) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text', [id,text,project_id]));
+          return true;
+        } }
+      ] };
+    } };`;
+    return { ...manifest, actions, databases: {partition: {
+      version: 1, schema: "CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, text TEXT NOT NULL, project_id TEXT NOT NULL, device_only TEXT DEFAULT 'local');"
+        + "CREATE TABLE IF NOT EXISTS marks(id TEXT PRIMARY KEY, note_id TEXT NOT NULL REFERENCES notes(id), project_id TEXT NOT NULL);",
+      read_permission: 'storage:private', write_permission: 'storage:private',
+    }}, sync: { protocol_version: 1, collections: [{ id: selection.collection_id, title: 'Notes', schema_version: 1, requires: [], cascade_children: true,
+      adapter: { projection: 'declared', conflict: 'keep-both' },
+      aggregates: [{ kind: 'note', table: 'notes', columns: ['id','text','project_id'], children: [
+        {table:'marks', parent:'note_id', columns:['id','note_id','project_id'], orderBy:'id'},
+      ] }],
+    }] } };
+  }, {pluginId});
+  const install = async (side: typeof source) => {
+    const caller = installPerson(side.project().project_id), client = side.actions();
+    const preview = await client.invoke(caller, ref(pluginInstallActions.preview), {bundle}) as {preview_id: string};
+    await client.invoke(caller, ref(pluginInstallActions.confirm), {preview_id: preview.preview_id, consent: true});
+    const views = await operationsOf(client, caller, pluginId);
+    return {
+      write: (id: string, text: string | null) => operate(client, caller, views, 'notes.add', {id, text}),
+      read: () => operate(client, caller, views, 'notes.list', {}),
+    };
+  };
+  const left = await install(source), right = await install(target);
+  await source.sync.refreshCatalog();
+  assert.deepEqual(source.sync.status().collections.find(row => row.selection.plugin_uuid === pluginId)?.selection, selection,
+    'an unrecognized cascade flag in a package grants no access to other collections');
+  assert.ok(!source.sync.policy().selections.some(row => row.plugin_uuid === pluginId));
+  // This transport returns two events per download page. The coordinator must reach the final record on its own.
+  const pages = ['朝のメモ', '昼休み', '記録  そのまま', '次の日', '最後のページ'].map((text, i) => ({id: 'page-' + i, text}));
+  for (const row of pages) await left.write(row.id, row.text);
+  await source.sync.save({...source.sync.policy(), selections: [selection]});
+  await source.sync.run();
+  await target.sync.run();
+  assert.equal(source.sync.status().error, null);
+  assert.equal(target.sync.status().error, null);
+  assert.deepEqual(await right.read(), pages);
+  const a = await source.bind(pluginId), b = await target.bind(pluginId);
+  const revision = b.withReplica(r => r.cursor()) + 1;
+  await left.write('draft', 'from the other device');
+  const first = a.withReplica(r => r.next())!;
+  const wire = first.value as {value: {record: unknown}};
+  assert.deepEqual(wire.value.record, {id:'draft', text:'from the other device', project_id:source.project().project_id});
+  const codec = a.content!.encode(first.key, first.value);
+  const value = await b.content!.decode(first.key, codec.value, async ref => codec.blobs.find(blob => blob.digest === ref.digest)!.bytes);
+  b.withReplica(r => r.receive({...first, value, revision}));
+  a.withReplica(r => r.acknowledge(first.key, first.operationId, revision));
+  assert.deepEqual(await right.read(), [{id:'draft', text:'from the other device'}, ...pages]);
+  assert.equal(b.withReplica(r => r.next()), null);
+  const local = '編集した原文  \n\n  still local';
+  await right.write('draft', local);
+  await left.write('draft', null);
+  const tombstone = a.withReplica(r => r.next())!;
+  assert.equal(tombstone.value, null);
+  const project = target.project();
+  await target.host.closeProject(molisWorkHostProjectReference({projectId: project.project_id, databasePath: project.database_path}));
+  const sleeping = await target.bind(pluginId);
+  const other = target.project(1).project_id;
+  const foreignKey = JSON.stringify([other, JSON.stringify([other,'note','draft'])]);
+  assert.throws(() => sleeping.withReplica(r => r.receive({...tombstone, key: foreignKey, revision: revision + 1})), {code:'actions.plugin_unavailable'});
+  // Even an admitted outer partition cannot submit another project's inner aggregate identity.
+  const nested = JSON.stringify([project.project_id, JSON.stringify([other,'note','draft'])]);
+  assert.throws(() => sleeping.withReplica(r => r.receive({...tombstone, key: nested, revision: revision + 1})), {code:'actions.forbidden'});
+  sleeping.withReplica(r => r.receive({...tombstone, revision: revision + 1}));
+  const conflict = sleeping.withReplica(r => r.inspectConflict!(tombstone.key));
+  assert.ok(conflict);
+  assert.deepEqual((conflict.local as {value:{record:unknown}}).value.record, {id:'draft', text:local, project_id:project.project_id});
+  assert.equal(conflict.remote, null);
+  assert.deepEqual(await right.read(), [{id:'draft', text:local}, ...pages]);
+  sleeping.withReplica(r => r.resolve(tombstone.key, 'remote', conflict.revision, conflict.state));
+  assert.deepEqual(await right.read(), pages);
+  const forged = {...wire.value, children: {marks: [{id:'foreign', note_id:'draft', project_id:other}]}};
+  sleeping.withReplica(r => r.receive({...first, operationId: 'foreign-child', value: {...wire, value: forged}, base: revision + 1, revision: revision + 2}));
+  assert.deepEqual(await right.read(), pages, 'a child in another partition cannot recreate the deleted business row');
+  assert.ok(sleeping.withReplica(r => r.inspectConflict!(first.key)), 'a refused remote input is retained for inspection');
+  const switchStorage = (enabled: boolean) => target.host.permissions!.service.patchToggle(
+    {principal: {kind: 'human', entry: 'workbench'}, project_id: project.project_id},
+    {scope: {kind:'partition', partitionId:project.project_id}, subjectKey: 'plugin:' + pluginId, capability: capability.service('storage:private'), enabled});
+  await switchStorage(false);
+  assert.equal(sleeping.available!(), false);
+  assert.throws(() => sleeping.withReplica(r => r.conflicts()), {code:'actions.forbidden'});
+  await switchStorage(true);
+  await target.withCatalog({homeDirectory:target.home}, catalog => {
+    catalog.setPartitionPluginDisabled(project.project_id, pluginId, LOCAL_PERSON_ACTOR_ID, true);
+  });
+  assert.equal(sleeping.available!(), false);
+  assert.throws(() => sleeping.withReplica(r => r.receive({...first, revision: revision + 2})), {code:'actions.forbidden'});
+}));
+
+test('S-136 A6 declared sections cannot move a child to another member through an existing parent', t => {
+  const projectId = 'member-a', other = 'member-b';
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  const definition: PluginDefinition = {
+    manifest: { ...packageManifest('notes'), databases: { partition: { version: 1,
+      schema: 'CREATE TABLE note_groups(id TEXT PRIMARY KEY, project_id TEXT NOT NULL);'
+        + 'CREATE TABLE lines(id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES note_groups(id), project_id TEXT NOT NULL, detail TEXT NOT NULL);',
+      read_permission: 'storage:private', write_permission: 'storage:private',
+    } }, sync: { protocol_version: 1, collections: [{ id: 'lines', title: 'Lines', schema_version: 1, requires: [],
+      adapter: {projection:'declared', conflict:'keep-both'},
+      sections: {kind:'notes', journal:false, platform:[], business:[{id:'text', journalTypes:[], receiptOperations:[], sequenceFields:[],
+        tables:[{name:'lines', columns:['id','group_id','project_id','detail'], keys:['id'], parent:{table:'note_groups', key:'id', column:'group_id'}}]}]},
+    }] } }, async start() { return {kind:'app'}; },
+  };
+  const open = () => {
+    const side = partitionPluginSyncFixture({space, projectId, definition, collectionId:'lines'});
+    t.after(() => side.close());
+    const group = side.db.prepare('INSERT INTO note_groups VALUES (?,?)');
+    group.run('here', projectId);
+    group.run('elsewhere', other);
+    return side;
+  };
+  const source = open(), target = open();
+  const insert = source.db.prepare('INSERT INTO lines VALUES (?,?,?,?)');
+  insert.run('entry', 'here', projectId, '原文');
+  insert.run('other-member', 'here', other, 'separate');
+  const sent = source.replica.next()!;
+  const wire = sent.value as {facts:{text:{lines: {id:string; group_id:string; detail:string}[]}}};
+  assert.deepEqual(wire.facts.text.lines.map(row => row.id), ['entry']);
+  target.replica.receive({...sent, revision:1});
+  const read = () => target.db.prepare('SELECT group_id,detail FROM lines WHERE id=?').get('entry');
+  assert.equal(read()?.detail, '原文');
+  const changed = structuredClone(wire);
+  changed.facts.text.lines[0]!.group_id = 'elsewhere';
+  target.replica.receive({...sent, value:changed, base:1, revision:2, operationId:'move-to-other-member'});
+  assert.equal(read()?.group_id, 'here');
+  assert.equal(target.db.prepare('SELECT COUNT(*) AS n FROM lines WHERE group_id=?').get('elsewhere')!.n, 0);
+  assert.ok(target.replica.inspectConflict!(sent.key));
+});
+
+test('S-136 A6 a declaration cannot claim the platform journal as a business collection', () => {
+  const partition = {version:1, schema:'CREATE TABLE events(id TEXT PRIMARY KEY, payload TEXT);',
+    read_permission:'storage:private', write_permission:'storage:private'};
+  const manifest = {...packageManifest('notes'), databases: {partition}, sync: {protocol_version:1 as const, collections: [{
+    id:'entries', title:'Entries', schema_version:1, requires:[], adapter:{projection:'declared', conflict:'keep-both'} as const,
+    aggregates:[{kind:'entry', table:'events', columns:['id','payload'], children:[]}],
+  }]}};
+  assert.throws(() => pluginSyncDatabaseDeclaration(manifest, partition), {code:'actions.forbidden'});
 });

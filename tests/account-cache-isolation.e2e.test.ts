@@ -50,6 +50,15 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     const status=await (await request('/api/personal/status?attempt='+loginAttempt)).json();assert.ok(status.identity);
     browser=(await sharedChrome.harness()) ?? undefined;assert.ok(browser,'Chrome is required for account cache isolation E2E');context=await browser.context();const page=await context.page();await page.command('Page.enable');await page.viewport(1440,900);
     const staleCookie=cookie,equals=cookie.indexOf('=');await page.command('Network.setCookie',{name:cookie.slice(0,equals),value:cookie.slice(equals+1),url:origin,httpOnly:true,sameSite:'Lax'});
+    stage='enable the embedded Issues view';
+    await page.command('Page.navigate',{url:origin+'/projects/personal/'});
+    await page.wait("typeof molisWorkRequest === 'function'");
+    await page.evaluate(`(async()=>{
+      const {projects}=await molisWorkRequest('/api/settings/project-plugins');
+      const project=projects.find(row=>row.project_id==='personal');
+      if(!project.plugins.includes('issues')) await molisWorkRequest('/api/settings/projects/personal/plugins',
+        {body:{plugin_id:'issues',expected_revision:project.revision}});
+    })()`);
     stage='open personal workspace';
     await page.command('Page.navigate',{url:origin+'/projects/personal/'});
     await page.wait("Boolean(document.querySelector('#mw-account-menu')) && document.querySelector('[data-personal-action=logout]')?.hidden===false");
@@ -64,7 +73,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
       await page.wait("!document.querySelector('#mw-account-menu').hidden && !document.querySelector('[data-personal-action=logout]').disabled");
       await page.click('[data-personal-action=logout]');
     };
-    const originalPage=[...pageIds][0];assert.ok(originalPage);
+    const originalPage=[...streams.keys()][0];assert.ok(originalPage);
     // WUA-32: a draft inventory already in flight must finish before clearing its physical cache.
     const racePage=await context.page();await racePage.command('Page.enable');
     await racePage.command('Page.navigate',{url:origin+'/projects/personal/'});

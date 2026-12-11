@@ -31,7 +31,7 @@ export async function readPendingQuestion(deps: QuestionDeps, run: AgentRunRef, 
   return { pending_id: pending.ref.id, pending_revision: pending.ref.revision, kind: pending.kind,
     prompt: pending.why, options: [], allows_free_text: pending.kind === "text",
     ...(pending.kind === "questionnaire" ? { questions: pending.questions.map(projectQuestion) } : {}), answerable: unavailable === undefined,
-    ...(parked && !unavailable ? { parked: true as const } : {}), ...(unavailable ? { unavailable_reason: unavailable } : {}) };
+    ...(parked && !unavailable ? { parked: true as const } : {}), ...(unavailable ? { unavailable_code: unavailable } : {}) };
 }
 
 /** A question the round asked, read for its own run only (text or questionnaire). */
@@ -73,7 +73,7 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
     const live = Boolean(deps.state.activeRuns.get(run.run_id)?.live() && runtime.effects.pendings.hasLiveWaiter(pending.ref));
     const parked = !live && pending.state === "open" ? await parkedOn(runtime, deps.index, run, pending.ref, scope?.session) : undefined;
     const unavailable = questionUnavailable(pending, live || parked !== undefined);
-    if (unavailable) throw agentErrors.pending_not_open(unavailable);
+    if (unavailable) throw agentErrors.pending_not_open(unavailable, undefined, { key: "common.agent.question." + unavailable });
     let reply: PendingAnswer;
     if (pending.kind === "text") {
       if (typeof answer.text !== "string" || !answer.text.trim() || answer.answers !== undefined) throw agentErrors.answer_invalid("请填写原问题的文字回答");

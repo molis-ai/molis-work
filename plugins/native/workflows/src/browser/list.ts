@@ -31,7 +31,7 @@ export function drawList(page: WorkflowsPage) {
       const runs = flow.instance_count ? uiText.text("workflows.list.run-count", { count: flow.instance_count }) + (flow.active_count ? " · " + uiText.text("workflows.list.active-count", { count: flow.active_count }) : "") : uiText.text("workflows.list.not-run");
       const live = flow.active_count ? `<i class="wf-row__live" title="${esc(uiText.text("workflows.list.active-count", { count: flow.active_count }))}"></i>` : "";
       return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}"${selected ? ' aria-current="page"' : ""}>`
-        + `<span class="wf-row__title"><span>${esc(flow.title)}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
+        + `<span class="wf-row__title"><span>${esc(flow.title || uiText.text("workflows.flow.untitled"))}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
     }).join("") + "</nav>" + (ui.listCursor ? moreHtml("more-flows") : "");
   // A reread with nothing new keeps the very rows on screen, so a press under way when a refresh notice lands still ends on its button.
   setHtmlIfChanged(listEl, html);

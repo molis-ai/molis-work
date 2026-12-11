@@ -30,7 +30,8 @@ export async function promotePagesDocument(database: PluginDatabase, artifacts: 
       artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
       content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, page_id: id, goal_id: changes.goal_id, body })) },
       metadata: { page_id: id, goal_id: changes.goal_id, title }, origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id }, revision: String(current.version) },
-      title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
+      // The artifact library requires an identifier when no human title exists. The document snapshot keeps its empty title.
+      title: title || artifactId, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
     const artifact = { artifact_id: pinned.artifact_id, version: pinned.version };
     return { document: { ...current, ...changes, artifact_id: artifact.artifact_id, artifact_version: artifact.version, version: current.version + 1 },
       artifact, recovered: false };

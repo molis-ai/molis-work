@@ -36,7 +36,7 @@ export function remember(page: PagesPage, record: PagesRecord) {
     }
   }
   page.sel = record;
-  page.titleEl.textContent = record.title;
+  page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
   page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
   markSelected(page, record.id);
   syncEditorChrome(page);
@@ -122,7 +122,7 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
   }
   if (page.titleInput.value === draft.title) page.titleInput.value = saved.title;
   page.sel = saved;
-  page.titleEl.textContent = saved.title;
+  page.titleEl.textContent = saved.title || uiText.text("pages.doc.untitled");
   markSelected(page, saved.id);
   syncEditorChrome(page);
   if (page.note?.dataset.externalRevision && saved.version >= Number(page.note.dataset.externalRevision)) showNote(page, "", false);
@@ -159,7 +159,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   page.sel = record;
   bench.setAttribute("data-expanded", "true");
   workspace.hidden = false; delete workspace.dataset.missing;
-  page.titleEl.textContent = record.title;
+  page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
   page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
   page.titleInput.value = record.title;
   // A body this editor cannot show (written elsewhere in another structure) is not shown as an empty page: the next

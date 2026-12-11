@@ -51,8 +51,13 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const adapter = await make();
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    calls++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    // Reading the long plan can trigger a separate, tool-free history selection between board turns.
+    if (!body.tools?.length) {
+      assert.ok(Array.isArray(JSON.parse(body.messages[0].content).older));
+      return response(JSON.stringify({ selections: [] }));
+    }
+    calls++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     if (calls === 1) {
       assert.equal(messages.includes(finalCriterion), false, "the long plan is offered on demand");

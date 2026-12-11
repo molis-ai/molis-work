@@ -1,3 +1,4 @@
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { mkdirSync, mkdtempSync, writeFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -11,7 +12,7 @@ const CHARACTER_NATIVE_NOTICE = "外部 AI 工具使用它自己的账号、模�
 
 /** Interactive invocations deliberately preserve the original trust and permission prompts. */
 export function characterNativeArgs(runtime: CharacterImportRuntimeId, cwd: string, prompt: string): string[] {
-  return runtime === "opencode" ? [cwd, "--prompt", prompt] : [prompt];
+  return externalTool(runtime).character_import.argv_template.map(arg => arg === "{prompt}" ? prompt : arg === "{cwd}" ? cwd : arg);
 }
 
 function writeCharacterBundle(home: string, character: CharacterContent): { path: string; prompt: string } {

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -379,7 +380,7 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
     records.set(project, rows);
     const inputs = { list: () => rows, register: (record: typeof rows[number]) => { rows.push(record); },
       deactivate: (id: string) => { const row = rows.find(item => item.binding_id === id); if (!row || row.state === "inactive") return false; (row as { state: string }).state = "inactive"; return true; } };
-    f.actions.registerProvider({ provider: { provider_id: "goals", plugin_id: "goals", title: "Goals", kind: "plugin", project_id: project },
+    f.actions.registerProvider({ provider: { provider_id: "goals", plugin_id: builtinPluginUuid("goals"), title: "Goals", kind: "plugin", project_id: project },
       definitions: [...Object.values(goalsInputActions), ...goalsAttachActions, goalReader],
       handlers: [...goalsAttachHandlers(createGoalsInputActionHandlers(project, inputs, id => id === project + "-goal", windows)),
         { ...goalReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id;
@@ -406,26 +407,6 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
   // A Goal is not a Goal's material of itself.
   const goal = await f.service.describe({ kind: "goal", id: "q4-goal", project_id: "q4" });
   assert.deepEqual([goal.state, goal.associations.filter(item => item.type === "attached").length, goal.open?.surface], ["ok", 0, "goals"]);
-});
-
-test("the Goals page reads fresh input bindings via declaredStageData without stale WebView caching", async () => {
-  const { cachedMolisWorkWebView, declaredStageData } = await import("@molis-ai/molis-work-app-local-host");
-  const binding = { binding_id: "b1", goal_id: "g1", input_name: "发布说明", source_type: "plugin_object", source_ref: '["pages_document","d1"]',
-    snapshot_digest: null, state: "confirmed", reason: "", created_by: "web-user", created_at: "2026-09-28T00:00:00.000Z" };
-  let bindings: typeof binding[] = [];
-  const stage = () => ({ collection: { snapshot: { cursor: 7, board: { project_id: "b", title: "B", active_goal_id: null } }, active_goal_id: null, goals: [], archived_goals: [], trashed_goals: [],
-    counts: {}, input_bindings: bindings, policy_bindings: [], events: [] } });
-  const actions = { discover: async () => [], invoke: async (definition: { capability_id: string }) => {
-    if (definition.capability_id === "goals.stage.read") return stage();
-    throw new ActionError("actions.missing", "not here");
-  } } as never;
-  const cache = new Map();
-  const options = { databasePath: "/tmp/placement-cache.db", projectId: "b" } as never;
-  assert.equal("input_bindings" in cachedMolisWorkWebView(cache as never, options), false);
-  assert.equal(((await declaredStageData(["goals"], () => actions)).goals as { collection: { input_bindings: unknown[] } }).collection.input_bindings.length, 0);
-  bindings = [binding];
-  // Same journal cursor: binding a material writes no Goal event, and declaredStageData reads it directly.
-  assert.equal(((await declaredStageData(["goals"], () => actions)).goals as { collection: { input_bindings: unknown[] } }).collection.input_bindings.length, 1);
 });
 
 // Each plugin's library is its partition's own (U2): a move is the platform carrying the export into the target library under the same id,

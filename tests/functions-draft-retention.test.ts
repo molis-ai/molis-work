@@ -42,7 +42,7 @@ window.__handle = async (method, path, body) => {
   if (method === "GET" && one && records[decodeURIComponent(one[1])]) return { status: 200, body: { function: records[decodeURIComponent(one[1])] } };
   if (method === "POST" && path === "/api/functions") {
     window.__posts.push({ path, body });
-    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "",  primitive: body.primitive, criteria: body.primitive === "score" ? ["低", "高"] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null };
+    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "",  primitive: body.primitive, criteria: body.primitive === "score" ? [{ endpoint: "low" }, { endpoint: "high" }] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null };
     records[created.id] = created;
     return { status: 200, body: { function: created } };
   }

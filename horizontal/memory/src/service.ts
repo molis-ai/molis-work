@@ -69,7 +69,7 @@ import { memoryErrors } from "./errors.js";
 import { applies, disableEarlierContentUndo, isExpired, personOnly, placeOf, visibleTo } from "./places.js";
 import { candidateView, changeView, memoryActor, pairKey, useTitle } from "./shapes.js";
 import { DO_NOT_REMEMBER, UNCHECKED, UNSAID, theirMessage } from "./spoken.js";
-import { keywordScore, looksLikeInstruction, recallKeywords, sameText, sameWords, similarity } from "./text.js";
+import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 import { fromEntryMeta, restoredEntryFacts, toEntryMeta } from "./facts.js";
 import { newMemoryClassification, requestedMemoryClassification, assertManagedMemorySession } from "./classification.js";
 import { MemoryScopeCommands, type Located } from "./scope-commands.js";
@@ -174,17 +174,8 @@ const PENDING_PER_WORK = 3;
 const REDACTED_PATH = "[path]";
 /** Written by a policy rather than by the person: what an automatic change may take back. */
 const AUTOMATIC_SOURCES: readonly MemorySource[] = ["auto", "plugin"];
-/** Two memories at least this alike (character pairs) may be about the same thing: upkeep's bar for putting the pair to the person. */
-const RELATED_TEXT = 0.3;
-/** Automatic memories unused this long are switched off with reason `unused`; the settings page says the same number in
- * `workbench.settings-memory.disabled-reason.unused` (zh/en/ja), so change both together. */
+// R8 product preset (memory-system §6.4, inventory A2 #42): only unused automatic memories are disabled.
 const UNUSED_AFTER_DAYS = 90;
-const KIND_WEIGHT: Record<MemoryFormalKind, number> = { preference: 1, convention: 1, habit: 1, "project-decision": 1, experience: 0.85, fact: 0.75 };
-const SOURCE_WEIGHT: Record<MemorySource, number> = { said: 1, manual: 1, accepted: 0.95, imported: 0.9, auto: 0.85, plugin: 0.8 };
-/** How much a memory counts even when no keyword of the request is in it: ways of working apply to most work. */
-const STANDING: Record<MemoryFormalKind, number> = { preference: 0.45, convention: 0.45, habit: 0.45, "project-decision": 0.45, experience: 0.15, fact: 0.05 };
-
-
 export class MemoryService {
   private readonly now: () => Date;
   private readonly newId: () => string;
@@ -342,18 +333,19 @@ export class MemoryService {
 
   /**
    * Memories that bear on a situation, for one consumer (spec §7.1): active, not expired, applicable, allowed for this
-   * consumer by the person's switches, ranked by keywords × kind × recency × source, within a limit and a budget.
+   * consumer by the person's switches, ranked by the shared full-text index within the caller’s requested budget.
    * Every returned and omitted memory is recorded against the receipt.
    */
   async recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> {
     const receipt_id = `recall-${this.newId()}`;
     if (caller.context_selection) options = { ...options, readMode: "explicit" };
-    const limit = Math.max(1, request.limit ?? 8), budget = Math.max(100, request.budget_chars ?? 2000);
+    const limit = request.limit ?? Infinity, budget = request.budget_chars ?? Infinity;
     const scopes = this.scopeCommands.scopesFor(caller, request.scopes);
-    const keywords = recallKeywords([request.query ?? "", request.situation?.task ?? ""].join(" "));
+    const query = [request.query, request.situation?.task].filter(Boolean).join(" ").trim();
+    const method = query ? "full-text" : "unfiltered";
     const now = this.now();
     const offScopes: string[] = [];
-    const ranked: Array<{ located: Located; score: number }> = [];
+    const candidates: Located[] = [];
     for (const where of scopes) {
       const access = consumerAccess(this.scopeCommands.prefsAt(caller.actor_id, where), caller.consumer, caller.plugin_id, options.readMode, where.scope);
       if (!access.allowed) { offScopes.push(where.scope === "personal" ? "个人记忆" : where.scope === "character" ? "角色记忆" : "项目记忆"); continue; }
@@ -363,49 +355,48 @@ export class MemoryService {
         if (access.kinds && !access.kinds.some(kind => kind === meta.kind)) continue;
         if (request.kinds?.length && !request.kinds.some(kind => kind === meta.kind)) continue;
         if (!applies(meta.applies, request.situation, now)) continue;
-        const hits = keywordScore(keywords, `${located.entry.text} ${meta.applies.task ?? ""}`);
-        if (keywords.length && hits === 0 && STANDING[meta.kind] < 0.2) continue;
-        const ageDays = meta.updated_at === null ? Infinity : Math.max(0, (now.getTime() - Date.parse(meta.updated_at)) / 86_400_000);
-        const recency = ageDays <= 30 ? 1 : Math.max(0.7, 1 - (ageDays - 30) / 300);
-        const score = (STANDING[meta.kind] + (keywords.length ? hits : 0.3) * 0.55) * KIND_WEIGHT[meta.kind] * recency * SOURCE_WEIGHT[meta.source];
-        ranked.push({ located, score: Math.round(score * 1000) / 1000 });
+        candidates.push(located);
       }
     }
-    if (!ranked.length && offScopes.length && offScopes.length === scopes.length)
-      return { state: "off", reason: `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.join("和")}`, items: [], omitted: [], method: "keyword-cjk", receipt_id };
-    ranked.sort((a, b) => b.score - a.score || (b.located.meta.updated_at ?? "").localeCompare(a.located.meta.updated_at ?? ""));
+    if (!candidates.length && offScopes.length && offScopes.length === scopes.length)
+      return { state: "off", reason: `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.join("和")}`, items: [], omitted: [], method, receipt_id };
+    const matches = query ? this.ports.backend.rank(query, candidates.map(({ entry, meta }) => [entry.text, meta.applies.task].filter(Boolean).join("\n")))
+      .map(position => candidates[position]!) : candidates;
+    const ranked = [...matches];
     const items: MemoryRecalled[] = [], omitted: MemoryRecallResponse["omitted"] = [];
     // Two that contradict each other (a pair the person has not settled yet): only the stronger one goes in, the other is named.
     const explicit = (one: Located) => EXPLICIT_SOURCES.includes(one.meta.source) ? 1 : 0;
     for (const pair of this.ports.ledger.pairs(caller.actor_id).filter(item => item.state === "pending" && item.kind === "conflict")) {
-      const a = ranked.find(one => one.located.entry.memory_id === pair.a.memory_id), b = ranked.find(one => one.located.entry.memory_id === pair.b.memory_id);
+      const a = ranked.find(one => one.entry.memory_id === pair.a.memory_id), b = ranked.find(one => one.entry.memory_id === pair.b.memory_id);
       if (!a || !b) continue;
-      const loser = explicit(a.located) !== explicit(b.located) ? (explicit(a.located) > explicit(b.located) ? b : a) : ((a.located.meta.updated_at ?? "") >= (b.located.meta.updated_at ?? "") ? b : a);
+      const loser = explicit(a) !== explicit(b) ? (explicit(a) > explicit(b) ? b : a) : ((a.meta.updated_at ?? "") >= (b.meta.updated_at ?? "") ? b : a);
       ranked.splice(ranked.indexOf(loser), 1);
-      omitted.push({ memory_id: loser.located.entry.memory_id, scope: loser.located.scope, reason: "conflict" });
+      omitted.push({ memory_id: loser.entry.memory_id, scope: loser.scope, reason: "conflict" });
     }
     let used = 0;
-    for (const { located, score } of ranked) {
+    for (const located of ranked) {
       const scope = located.scope;
       if (items.length >= limit) { omitted.push({ memory_id: located.entry.memory_id, scope, reason: "limit" }); continue; }
-      const cost = located.entry.text.length + located.entry.origin.length + 8;
+      const cost = located.entry.text.length + located.entry.origin.length;
       if (used + cost > budget) { omitted.push({ memory_id: located.entry.memory_id, scope, reason: "budget" }); continue; }
       used += cost;
       items.push({ memory_id: located.entry.memory_id, version: located.entry.version, scope, kind: located.meta.kind, text: located.entry.text, source: located.meta.source,
-        origin: located.entry.origin, applies: located.meta.applies, score });
+        origin: located.entry.origin, applies: located.meta.applies });
     }
     const title = useTitle(caller, request.used_for);
     const at = now.toISOString(), work_id = caller.work?.work_id ?? null;
     // The receipts are this call's only effect, and it waited for the store: a call stopped or revoked meanwhile records none.
     await options.beforeEffect?.();
+    caller.signal?.throwIfAborted();
     const finalForgetting = this.forgetting.readPhase(), finalPrefs = this.scopeCommands.prefsPhase();
-    if (ranked.some(({ located }) => {
+    if (matches.some(located => {
       const prefs = finalPrefs.at(caller.actor_id, located);
-      return !consumerAccess(prefs, caller.consumer, caller.plugin_id, options.readMode).allowed
+      const access = consumerAccess(prefs, caller.consumer, caller.plugin_id, options.readMode, located.scope);
+      return !access.allowed || Boolean(access.kinds && !access.kinds.some(kind => kind === located.meta.kind))
         || !callerClassAllowed(prefs, caller, located.scope, located.entry.meta, options.readMode ?? "task");
     }))
       throw memoryErrors.off("读取期间记忆开关已改变，请按当前设置重试");
-    if (ranked.some(({ located }) => finalForgetting.hidden(located, "memory", located.entry.memory_id)))
+    if (matches.some(located => finalForgetting.hidden(located, "memory", located.entry.memory_id)))
       throw memoryErrors.conflict("召回期间记忆已被遗忘，没有交付旧正文");
     finalPrefs.assertCurrent(); finalForgetting.assertCurrent();
     if (!caller.context_selection) this.ports.ledger.recordUses([
@@ -413,7 +404,7 @@ export class MemoryService {
       ...omitted.map((item): MemoryUseRecord => ({ memory_id: item.memory_id, receipt_id, at, consumer: caller.consumer, title, work_id, source: "recall", state: "omitted" })),
     ]);
     const partlyOff = offScopes.length ? `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.join("和")}` : null;
-    return { state: "ok", reason: partlyOff, items, omitted, method: "keyword-cjk", receipt_id };
+    return { state: "ok", reason: partlyOff, items, omitted, method, receipt_id };
   }
 
   /** What one recall or one work used and left out, for 用到的记忆. Deleted memories are not listed. */
@@ -1137,7 +1128,7 @@ export class MemoryService {
    * recent changes; nothing is ever deleted for good here.
    */
   async upkeep(caller: MemoryCaller, options: { projects: readonly string[];
-    tidy?: (entries: Array<{ memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource }>) => Promise<{ duplicates: Array<[string, string]>; conflicts: Array<{ a: string; b: string; why: string }> } | null>;
+    tidy?: (entries: Array<{ memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource }>, project_id: string | null) => Promise<{ duplicates: Array<[string, string]>; conflicts: Array<{ a: string; b: string; why: string }> } | null>;
     objectState?: (ref: { kind: string; id: string; project_id: string | null }) => Promise<"ok" | "missing" | "unknown">;
   }): Promise<MemoryUpkeepReport> {
     caller = this.operations.caller(caller);
@@ -1158,7 +1149,7 @@ export class MemoryService {
       const holder: MemoryCaller = { ...caller, project_id: where.project ?? caller.project_id, person: true, purpose: "management" };
       await this.candidateFacts.expire(holder, where.scope, where.owner);
       if (!this.scopeCommands.prefsAt(caller.actor_id, where).enabled) continue;
-      let located = await this.scopeCommands.located(holder, where.scope, where.owner);
+      const located = await this.scopeCommands.located(holder, where.scope, where.owner);
       if (!located.length) continue;
       for (const one of located) {
         if (one.meta.state === "active" && one.meta.expires_at && Date.parse(one.meta.expires_at) <= now.getTime()) {
@@ -1191,27 +1182,28 @@ export class MemoryService {
       const active = () => located.filter(one => one.meta.state === "active");
       const mergedAway = new Set<string>();
       const handleDuplicate = async (a: Located, b: Located, why: string) => {
-        if (mergedAway.has(a.entry.memory_id) || mergedAway.has(b.entry.memory_id)) return;
-        if (a.meta.source === "auto" && b.meta.source === "auto" && a.meta.kind === b.meta.kind && a.meta.created_at !== null && b.meta.created_at !== null) {
+        if (mergedAway.has(a.entry.memory_id) || mergedAway.has(b.entry.memory_id) || pairsRaised.has(pairKey(a.entry.memory_id, b.entry.memory_id, "duplicate"))) return;
+        const autoMerge = () => this.scopeCommands.prefsAt(caller.actor_id, where).auto_merge;
+        // Automatic merges keep the survivor's access, applicability and retention rules. Different rules need a person's review.
+        const boundaries = (one: Located) => [one.meta.kind, one.entry.meta.namespace, one.entry.meta.session_ref,
+          one.entry.meta.classification, one.meta.applies, one.meta.expires_at];
+        if (autoMerge() && a.meta.source === "auto" && b.meta.source === "auto" && isDeepStrictEqual(boundaries(a), boundaries(b))
+          && a.meta.created_at !== null && b.meta.created_at !== null) {
           const [keep, drop] = a.meta.created_at <= b.meta.created_at ? [a, b] : [b, a];
-          if (await this.maintenance.merge(holder, keep, drop, why)) { report.merged += 1; mergedAway.add(drop.entry.memory_id); }
+          if (await this.maintenance.merge(holder, keep, drop, why, autoMerge)) { report.merged += 1; mergedAway.add(drop.entry.memory_id); }
+          else if (!autoMerge()) raise(a, b, "duplicate", why);
         } else raise(a, b, "duplicate", why);
       };
-      const list = active();
-      for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length; j += 1) {
-        if (list[i]!.meta.kind === list[j]!.meta.kind && similarity(list[i]!.entry.text, list[j]!.entry.text) >= 0.85) await handleDuplicate(list[i]!, list[j]!, "两条几乎一字不差");
-      }
-      located = located.filter(one => !mergedAway.has(one.entry.memory_id));
-      // The model only finds candidates for the person, and only when this scope changed since it last looked.
+      // Only a structured, model-selected pair can start a merge. Rejected or absent answers leave entries untouched.
       const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
       const tidyKey = `tidy:${where.scope}:${where.owner}`;
       if (options.tidy && active().length >= 2 && (this.ports.ledger.marker(caller.actor_id, tidyKey)?.body as { fingerprint?: string } | undefined)?.fingerprint !== fingerprint) {
         const current = active();
         const byId = new Map(current.map(one => [one.entry.memory_id, one]));
-        const found = await options.tidy(current.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source }))).catch(() => null);
+        const found = await options.tidy(current.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), where.project).catch(() => null);
         if (found) {
           report.tidied = true;
-          for (const [x, y] of found.duplicates) { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b && similarity(a.entry.text, b.entry.text) >= RELATED_TEXT) await handleDuplicate(a, b, "意思相同"); }
+          for (const [x, y] of found.duplicates) { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, "意思相同"); }
           for (const conflict of found.conflicts) { const a = byId.get(conflict.a), b = byId.get(conflict.b); if (a && b && a !== b) raise(a, b, "conflict", conflict.why || "两条说法相反"); }
           this.ports.ledger.setMarker(caller.actor_id, tidyKey, { fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|") }, at);
         }

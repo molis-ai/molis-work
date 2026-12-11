@@ -31,7 +31,7 @@ import type { PlatformSurfaceId } from "@molis-ai/molis-work-ui-host";
  */
 function sampleProjectPlugins(): string[] {
   const directory = builtinPluginDirectory();
-  const backbone = railEntries(directory.map(entry => entry.id), directory).filter(entry => entry.rail === "core").map(entry => entry.id);
+  const backbone = railEntries(directory.map(entry => entry.plugin_id), directory).filter(entry => entry.rail === "core").map(entry => entry.id);
   return [...new Set(backbone)];
 }
 
@@ -252,7 +252,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
     ...(environment ? {
       presentationLocale: lang,
       presentationPlugins: directory.map(entry => ({
-        id: entry.plugin_id, name: entry.name, declared: (manifestFor(entry.id)?.presentation?.objects.length ?? 0) > 0,
+        id: entry.plugin_id, name: entry.name, declared: (manifestFor(entry.plugin_id)?.presentation?.objects.length ?? 0) > 0,
       })),
     } : {}),
     hostSections,

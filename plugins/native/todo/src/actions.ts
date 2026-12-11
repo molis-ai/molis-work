@@ -1,10 +1,12 @@
+import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { TodoModelCall } from "./model-replies.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageFields, pageOutput } from "./pagination.js";
 import { deleteTopics, notifyingWrites } from "./refresh.js";
-import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { OFFSET_TIMESTAMP_FORMAT, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoStatus, type TodoView } from "./contract.js";
+import { TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoItem, type TodoStatus, type TodoView } from "./contract.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, localDate } from "./dates.js";
@@ -19,7 +21,6 @@ import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { todoOnboardingActions } from "./onboarding-drafts.js";
 import { todoErrors } from "./error.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 const TODO_READ = ["todo:read"] as const;
 const TODO_WRITE = ["todo:read", "todo:write"] as const;
@@ -38,8 +39,8 @@ const view = choices([["today", "今天"], ["waiting", "等待中"], ["unschedul
 const subject = object({ kind: { ...id, maxLength: 80 }, id });
 const open = object({ surface: { ...text, pattern: "^[a-z0-9_-]{1,40}$" }, id });
 const waiting = object({ who: text, what: text, follow_up_on: nullable(date) });
-const sourceKind = choices([["manual", "手动"], ["material", "材料"], ["assistant", "助理"], ["onboarding", "开始使用时"], ["inbox", "Inbox"], ["lingguang", "灵光"]], "来源种类");
-const source = object({ source_id: id, kind: sourceKind, title: text, excerpt: text, reason: text, subject: nullable(subject), open: nullable(open), added_at: text });
+const provenance = { plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA };
+const source = object({ source_id: id, ...provenance, manually_entered: { type: "boolean" }, title: text, excerpt: text, reason: text, subject: nullable(subject), open: nullable(open), added_at: text });
 const linkKind = choices([["goal", "Goal"], ["material", "材料"], ["todo", "另一件待办"], ["outcome", "产出"], ["work", "助理工作"]], "关联的种类");
 const relation = choices([["blocked_by", "要等它先完成"], ["blocks", "它在等这件"], ["split_from", "拆分自"], ["merged", "合并自"], ["related", "相关"]], "关系");
 const outcome = choices([["draft", "草稿"], ["done", "已完成的动作"]], "产出状态");
@@ -66,12 +67,12 @@ const fieldInput = {
   due_date: { ...nullable({ ...date, format: "date" }), title: "截止日期（YYYY-MM-DD）" },
   due_time: { ...nullable(time), title: "截止时间（HH:MM）" },
   planned_date: { ...nullable({ ...date, format: "date" }), title: "计划处理日期（YYYY-MM-DD）" },
-  remind_at: { ...nullable({ ...instant, format: "date-time" }), title: "提醒时间（带时区）" },
+  remind_at: { ...nullable({ ...instant, format: "date-time" }), title: "提醒时间（带时区）", description: `${OFFSET_TIMESTAMP_FORMAT}；按本轮时区取目标时间的偏移量` },
   important: { type: "boolean", title: "重要（只能由本人设置）" },
   waiting: { ...nullable(waiting), title: "在等谁、等什么、何时跟进" },
 };
-const sourceInput = object({ kind: sourceKind, title: text, excerpt: text, reason: text,
-  subject: nullable(subject), open: nullable(open) }, ["kind", "title"]);
+const sourceInput = object({ ...provenance, title: text, excerpt: text, reason: text,
+  subject: nullable(subject), open: nullable(open) }, ["plugin_id", "label_ref", "title"]);
 const linkInput = object({ kind: linkKind, subject, title: text, relation: nullable(relation), outcome: nullable(outcome), open: nullable(open) }, ["kind", "subject", "title"]);
 const batchChange = {
   oneOf: [
@@ -184,7 +185,7 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   // The todo is made where the call is (the partition the fragment's page is in): the library is that partition's.
   return [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create" }, input: {
     title, ...(text !== title ? { notes: text } : {}), request_id: cutHead(input.request_id, 160),
-    sources: [{ kind: "material", title: object.title || "选中的内容", excerpt: text, reason: "从选中的内容记成待办",
+    sources: [{ ...todoSourceRef("todo.source.material"), title: object.title || "选中的内容", excerpt: text, reason: "从选中的内容记成待办",
       subject: { kind: object.kind, id: object.id }, open: null }] },
     // Only the offer's one-line summary is shortened; the input above carries the whole text, editable before saving.
     summary: `记一条待办：「${previewSnippet(title, 80)}」（记下它出自${object.title ? `「${object.title}」` : "选中的内容"}）`, editable: ["title", "notes", "due_date"] }];
@@ -198,7 +199,7 @@ export interface TodoActionPorts extends TodoStores {
   /** The current instant, for reminders; tests pin it. */
   now?(): Date;
   /** The Host's text model for organizing and reading quick-entry dates; absent when none is configured. */
-  completeText?(prompt: InstructedPrompt, options: Pick<import("@molis-ai/molis-work-contracts/platform/plugin").PluginModelRequest, "signal" | "text_materials">): Promise<string>;
+  complete?: TodoModelCall;
   modelAvailability?(): ActionAvailability;
 }
 
@@ -215,7 +216,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   const { read } = ports;
   const write = notifyingWrites(ports, ports.ui);
   const deleteItem = notifyingWrites(ports, ports.ui, deleteTopics);
-  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.completeText ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" });
+  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" });
   return [
     bind(todoActions.list, (input, caller) => read(store => {
       const access = todoAccess(caller);
@@ -263,8 +264,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bind(todoActions.placementRemove, (input, caller) => write(caller, store => ({ subject: input.subject, removed: input.subject.kind === TODO_BATCH_SUBJECT_KIND
       ? new TodoOrganizer(store).removeCarriedBatch(input.subject.id, input.revision) : store.removeCarried(input.subject.id, input.revision) }))),
     createTodoWorkEventsHandler(read, ports.now),
-    ...createTodoOrganizeHandlers({ read, write, today: ports.today, completeText: ports.completeText, access: todoAccess, modelAvailability }),
-    ...createTodoDateHandlers({ completeText: ports.completeText, modelAvailability, now: ports.now }),
+    ...createTodoOrganizeHandlers({ read, write, today: ports.today, complete: ports.complete, access: todoAccess, modelAvailability }),
+    ...createTodoDateHandlers({ complete: ports.complete, modelAvailability, now: ports.now }),
     ...createTodoSearchHandlers(read),
   ];
 }

@@ -1,4 +1,5 @@
 import { syncRefusal } from './fixtures/sync-refusal.js';
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
 import {defaultPrefs, openMemoryLedger, initializeMemoryForgetting } from '@molis-ai/molis-work-service-memory';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
@@ -19,15 +20,24 @@ import { sqliteErrorName, ensureStorageSpace, personalStorageSpace, inspectCatal
 import { replicaSchemaSql, replicaMarkSql, initializeReplica, createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
 import { borrowedReplicaDatabase } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
-import {createPersonalCatalogRegistration,CATALOG_SCHEMA_VERSION,ProjectDeletionService,handleProjectRecycleHttp} from '@molis-ai/molis-work-app-local-host';
+import {createPersonalCatalogRegistration,createPersonalEnablementRegistration,CATALOG_SCHEMA_VERSION,ProjectDeletionService,handleProjectRecycleHttp} from '@molis-ai/molis-work-app-local-host';
 import {withMolisWorkProjectCatalog,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
+
+import { openHomePluginStore, PluginPackageStore, readKeptPackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codeBundle } from "./fixtures/code-package.js";
+import { snapshotReaderManifest } from "./fixtures/snapshot-reader-plugin.js";
+import { snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
+import { serveTestHost } from "./fixtures/test-home.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 
 const spaceId='personal:alice',at='2026-10-19T00:00:00.000Z';
 function moduleFixture(t:TestContext){
   const db=openTestSqlite(':memory:');t.after(()=>db.close());db.pragma('foreign_keys = ON');createProjectsSchema(db);db.exec(replicaSchemaSql());
   const ledger=borrowedReplicaDatabase({exec:sql=>db.exec(sql),prepare:sql=>db.prepare(sql)});initializeReplica(ledger);installProjectReplicationJournal(db,replicaMarkSql);
   let current=true;const authorize=()=>{if(!current)throw new Error('revoked');},options={spaceId,authorize,excludedProjectIds:['personal-root']};
-  const projects=new ProjectsModule({db,spaceId,projects_directory:'/source/private-only',outputs_directory:'/source/private-only-outputs',now:()=>at,plugins:{has:id=>['goals','pages'].includes(id),initial:()=>['goals'],companions:()=>[]}});
+  const projects=new ProjectsModule({db,spaceId,projects_directory:'/source/private-only',outputs_directory:'/source/private-only-outputs',now:()=>at,plugins:{has:id=>['goals','pages'].map(builtinPluginUuid).includes(id),initial:()=>[builtinPluginUuid('goals')],companions:()=>[]}});
   const owner=projectReplicationOwner(db,options),replica=createSqliteReplica(ledger,{...owner,conflictState:createSyncConflictState});
   const create=(id:string,synced=false)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目',data_class:'user'});projects.lifecycle.register(p,synced?'project.sync_prepared':'project.created','alice');return p;};
   return {db,projects,replica,owner,options,create,revoke:()=>{current=false;}};
@@ -76,14 +86,14 @@ test('PCSYNC-15/20 single-user project rename applies directly without local CAS
 test('PCSYNC-20 portable Projects carry only name and time: plugin changes are the enablement kind, never a project upload, and directories stay local',t=>{
   const f=moduleFixture(t),p=f.create('project-a',true);
   const settle=()=>{const next=f.replica.next();if(next)f.replica.acknowledge(next.key,next.operationId,1);};settle();
-  f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
-  f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
+  f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});
+  f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});
   assert.equal(f.replica.counts().pending,0,'plugin membership never queues the project record (V4: enablement is its own kind)');
   f.replica.receive({key:p.project_id,operationId:'remote:1',base:1,revision:2,value:value(p.project_id)});
   assert.equal(f.replica.counts().conflicts,0);assert.equal(f.replica.counts().pending,0,'passive apply never echoes an upload');
   assert.equal(f.projects.query.getProject(p.project_id).database_path,p.database_path);
   assert.equal(f.projects.query.getProject(p.project_id).display_name,'新名称');
-  assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id),['goals'],'a project record never turns a plugin on');
+  assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id),[builtinPluginUuid('goals')],'a project record never turns a plugin on');
   const projection=f.owner.read(p.project_id)!;assert.deepEqual(Object.keys(projection).sort(),['format','project','spaceId']);
   assert.doesNotMatch(JSON.stringify(projection),/private-only|database_path|actor_id|canonical_path|plugins/);
 });
@@ -103,7 +113,7 @@ test('PCSYNC-15 project metadata user edits, conflict retention, stale confirmat
 test('PCSYNC-20 rejects foreign scope, extra path, grant or plugin fields, unknown format and lifecycle deletion without writes',t=>{
   const f=moduleFixture(t),p=f.create('project-a',true),before=f.owner.read(p.project_id);
   for(const invalid of [null,{...value(p.project_id),spaceId:'personal:bob'},{...value(p.project_id),format:2},{...value(p.project_id),database_path:'/etc'},
-    {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},{...value(p.project_id),plugins:['goals']},value('another-project')]){
+    {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},{...value(p.project_id),plugins:[builtinPluginUuid('goals')]},value('another-project')]){
     assert.throws(()=>f.owner.apply(p.project_id,invalid),{code:invalid===null?'catalog.sync_project_lifecycle':'catalog.sync_project_invalid'});assert.deepEqual(f.owner.read(p.project_id),before);
   }
   assert.throws(()=>validatePortableProject('personal-root',value('personal-root'),f.options),{code:'catalog.sync_project_scope'});
@@ -113,7 +123,7 @@ function homes(t:TestContext){const root=mkdtempSync(join(tmpdir(),'project-meta
 
 test('PCSYNC-01 local-space Project edits remain local and cannot register for personal sync',async t=>{
   const f=homes(t),home=join(f.root,'local');
-  await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{const p=await c.createProject({display_name:'本机项目',actor_id:'local'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'local'});c.renameProject(p.project_id,'本机改名','local','本机项目');});
+  await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{const p=await c.createProject({display_name:'本机项目',actor_id:'local'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'local'});c.renameProject(p.project_id,'本机改名','local','本机项目');});
   const db=openTestSqlite(join(home,'projects','catalog.db'),{readonly:true});try{assert.equal((db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes').get() as { n: number }).n,0);}finally{db.close();}
   assert.throws(()=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog),{name:'ActionError',code:'catalog.sync_project_scope',kind:'forbidden'});
 });
@@ -171,7 +181,7 @@ test('PCSYNC-MCP-RECONNECT-02 readonly inspection cannot release another connect
 test('PCSYNC-20 actual Host passive creation and fresh catalog journal round-trip rename without source paths or automatic activation',async t=>{
   const f=homes(t),a=f.make('a'),b=f.make('b');
   const title='目标项目  名称\r\n'.repeat(500)+'最后一行';
-  const project=await withMolisWorkProjectCatalog({homeDirectory:a},async c=>{const p=await c.createProject({display_name:'源项目',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});return p;});
+  const project=await withMolisWorkProjectCatalog({homeDirectory:a},async c=>{const p=await c.createProject({display_name:'源项目',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});return p;});
   const registration=(home:string)=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);
   const ar=registration(a),br=registration(b);await ar.refresh();await br.refresh();
   const mutation=ar.withReplica(r=>r.next())!;assert.equal(mutation.key,project.project_id);const event={...mutation,revision:1};
@@ -182,12 +192,76 @@ test('PCSYNC-20 actual Host passive creation and fresh catalog journal round-tri
     assert.notEqual(p.database_path,project.database_path);
     assert.ok(p.database_path.startsWith(realpathSync(b)));
     assert.equal(p.display_name,'源项目');
-    assert.ok(!c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id==='feed'),'the catalog record alone brings no plugin: enablement is its own kind');
+    assert.ok(!c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id===builtinPluginUuid('feed')),'the catalog record alone brings no plugin: enablement is its own kind');
     c.renameProject(p.project_id,title,'alice','源项目');
   });
   const rename=br.withReplica(r=>r.next())!;await ar.prepare({...rename,revision:2});ar.withReplica(r=>r.receive({...rename,revision:2}));
   await withMolisWorkProjectCatalog({homeDirectory:a},c=>assert.equal(c.getProject(project.project_id).display_name,title));
   assert.equal(ar.withReplica(r=>r.counts()).pending,0);
+});
+
+test("a synced project's required external port provider is installed independently on each device", async t => {
+  const spaces = homes(t), source = spaces.make("sending"), destination = spaces.make("receiving");
+  const producer = snapshotSourcePlugin().manifest, reader = snapshotReaderManifest;
+  const install = (home: string, declaration: PluginManifest) => {
+    const bundle = codeBundle(undefined, (_files, base) => ({ ...base, ports: declaration.ports, process_items: declaration.process_items,
+      permissions: [...base.permissions, ...declaration.permissions] }), { pluginId: declaration.plugin_uuid, name: declaration.name });
+    const pkg = readKeptPackage(bundle.payload), kept = new PluginPackageStore(home).save(bundle, pkg);
+    const { db } = openHomePluginStore(home);
+    try {
+      new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS }).install({
+        definition: { manifest: pkg.manifest, execution: "sandbox", package_digest: kept.digest, start() { assert.fail("catalog reads cannot start a plugin"); } },
+        deployment: "local", grants: pkg.manifest.permissions.map(item => item.permission) });
+    } finally { db.close(); }
+  };
+  await withMolisWorkProjectCatalog({ homeDirectory: source }, () => {});
+  install(source, producer);
+  install(source, reader);
+  const project = await withMolisWorkProjectCatalog({ homeDirectory: source }, async catalog => {
+    const created = await catalog.createProject({ display_name: "Port reader", actor_id: "alice" });
+    const members = catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: reader.plugin_uuid, actor_id: "alice" });
+    assert.ok(members.includes(producer.plugin_uuid), "enabling the consumer also enables its required producer");
+    return created.project_id;
+  });
+  // Even when the installed reader failed to start, its card still names its required provider from the Home directory.
+  const [row] = runningPluginDirectory({ enabledPluginIds: () => [reader.plugin_uuid], state: () => ({ status: "failed" }),
+    manifest: () => undefined }, source);
+  assert.ok(row?.companions?.includes(producer.plugin_uuid));
+  assert.ok(row.requires?.includes(producer.plugin_uuid));
+  const replica = (home: string) => createPersonalCatalogRegistration(home, spaces.space.spaceId, "alice", () => {}, withMolisWorkProjectCatalog);
+  const from = replica(source), to = replica(destination);
+  await from.refresh(); await to.refresh();
+  const event = { ...from.withReplica(r => r.next())!, revision: 1 };
+  assert.equal(event.key, project);
+  await to.prepare(event); to.withReplica(r => r.receive(event));
+  const statuses = () => withMolisWorkProjectCatalog({ homeDirectory: destination }, catalog =>
+    new Map(catalog.projectPluginRequirements(project).map(row => [row.plugin_id, [row.installed, row.active]])));
+  assert.equal((await statuses()).has(producer.plugin_uuid), false, "project metadata alone carries no plugin choices");
+  const choices = (home: string) => createPersonalEnablementRegistration(home, spaces.space.spaceId, "alice", () => {}, withMolisWorkProjectCatalog);
+  const sending = choices(source), receiving = choices(destination);
+  await sending.refresh(); await receiving.refresh();
+  for (let revision = 1; ; revision++) {
+    const change = sending.withReplica(replica => replica.next());
+    if (!change) break;
+    const event = { ...change, revision };
+    await receiving.prepare(event);
+    await receiving.withMutation!({ kind: "receive", event, retry: false }, () => receiving.withReplica(replica => replica.receive(event)));
+    sending.withReplica(replica => replica.acknowledge(change.key, change.operationId, revision));
+  }
+  assert.deepEqual((await statuses()).get(producer.plugin_uuid), [false, false]);
+  install(destination, producer);
+  const installed = await statuses();
+  assert.deepEqual(installed.get(producer.plugin_uuid), [true, true], "the chosen membership takes effect once this device installs the provider");
+  assert.deepEqual(installed.get(reader.plugin_uuid), [false, false]);
+  const server = await serveTestHost(null, { home: destination });
+  try {
+    const response = await fetch(server.origin + "/projects/" + project + "/settings/general?embed=1");
+    assert.equal(response.status, 200);
+    const section = (await response.text()).match(/<section\b[^>]*\bdata-project-missing-plugins\b[^>]*>([\s\S]*?)<\/section>/u);
+    assert.ok(section, "the settings page lists the missing plugins on this device");
+    assert.ok(section[1]!.includes(reader.plugin_uuid), "the reader is still missing");
+    assert.ok(!section[1]!.includes(producer.plugin_uuid), "the installed provider is no longer missing");
+  } finally { await server.close(); }
 });
 
 for(const mode of ['DELETE','WAL'])test(`PCSYNC-20 frozen v22 ${mode} catalog is rejected byte-for-byte before writable PRAGMAs or new sidecars`,async t=>{

@@ -27,7 +27,6 @@ function isMinimaxSessionFile(_relative: string, fileName: string): { candidate:
 }
 
 export const minimaxCodeAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "minimax-code",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal, alreadyRead: number): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };

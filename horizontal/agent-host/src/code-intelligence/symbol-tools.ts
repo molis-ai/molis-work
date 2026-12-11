@@ -6,6 +6,7 @@
  * binds one pack per session. The tool is offered only to a role that names `find-symbol`.
  */
 
+import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { CODING_EXECUTORS, OFFICIAL_CODING_PACK, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 
 /** The Host tool name a role declares; `prologueToolName` maps it to the pack tool below. */
@@ -32,7 +33,7 @@ export function withSymbolTool(input: {
   const executor = CODING_EXECUTORS.symbols;
   const registration = tool.registration;
   const parameters = { ...registration.parameters, properties: { ...(registration.parameters.properties as Record<string, unknown>),
-    cursor: { type: "string" }, page_size: { type: "integer", minimum: 1 } } };
+    ...PAGE_REQUEST_PROPERTIES } };
   return {
     pack: {
       ...input.pack,

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
@@ -39,7 +40,7 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry, optio
   // Registered before the Home's own close, so the plugins stop while the project is still open.
   let stop = async () => {}; t.after(() => stop());
   const test = await openTestHome(t);
-  const project = await test.createProject("Source pull", ["feed"]), reference = project.reference, host = test.host;
+  const project = await test.createProject("Source pull", [builtinPluginUuid("feed")]), reference = project.reference, host = test.host;
   const runtime = await host.withProject(reference, runtime => runtime);
   const feeds = new Map<string, string>(), fetched: string[] = [];
   const sourcePullFetch = async (input: string | URL) => {
@@ -96,6 +97,8 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry, optio
       return { kind: "app", actions: [run, serial, plain, query].map(item => ({ ...item, handle: (caller: ActionExecutionContext) => work(value.services!, caller) })) };
     } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    await test.withCatalog({ homeDirectory: test.home }, catalog =>
+      catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "owner" }));
     const user = (held: string[], extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: held, ...extra });
     return { services: () => contexts.at(-1)!.services!,
       in: (body: typeof work, action: ActionDefinition<Record<string, never>, unknown> = run, held: string[] = permissions, extra?: Partial<ActionCallContext>) => { work = body; return client.invoke(user(held, extra), action, {}); },

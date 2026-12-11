@@ -47,9 +47,7 @@ export {
 } from "./calendar.js";
 export { scheduleErrors } from "./error.js";
 export { scheduleCollection } from "./replication.js";
-export {
-  composeScheduledTaskPrompt,
-} from "./reply.js";
+export { composeScheduledTaskPrompt } from "./reply.js";
 export {
   listScheduleConversationTasks,
   getScheduleConversationTask,

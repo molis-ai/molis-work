@@ -91,11 +91,15 @@ test("RAC-821: the platform no longer exports the Form, Lingguang, PPT or Datase
 });
 
 test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", () => {
-  assert.deepEqual({ ...todo }, {
+  const { todoSourceRef, ...todoConstants } = todo;
+  assert.deepEqual(todoConstants, {
     TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
     TODO_PROJECT_PLUGIN_ID: "todo",
     TODO_SUBJECT_KIND: "todo_item",
     TODO_STATUSES: ["open", "doing", "waiting", "done", "cancelled"],
+  });
+  assert.deepEqual(todoSourceRef("todo.source.manual"), {
+    plugin_id: todo.TODO_PLUGIN_ID, label_ref: { owner: todo.TODO_PLUGIN_ID, key: "todo.source.manual" },
   });
   assert.deepEqual({ ...pages }, {
     PAGES_PLUGIN_ID: "94020ba8-1177-4976-a21a-f2ee58b702e2",
@@ -234,6 +238,8 @@ test("RAC-1753: what the RSS integration refuses, YouTube channels included (fol
     try { run(); } catch (error) { assert.ok(error instanceof ActionError, "an ActionError"); const { status, body } = actionErrorResponse(error); return [body.code, status]; }
     return assert.fail("expected a refusal");
   };
+  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://Feeds.Corp./rss")), ["rss.custom_url_invalid", 400]);
+  assert.equal(rss.normalizeCustomRssFeedUrl("https://feeds.corp.example/rss"), "https://feeds.corp.example/rss");
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("http://127.0.0.1/feed.xml")), ["rss.custom_url_invalid", 400]);
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl(`https://example.com/${"a".repeat(rss.CUSTOM_RSS_MAX_URL_LENGTH)}`)), ["rss.custom_url_invalid", 400]);
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv")), ["rss.use_youtube_channel", 400]);

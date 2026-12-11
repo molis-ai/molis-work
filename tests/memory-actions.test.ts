@@ -134,21 +134,23 @@ test("memory is one system.memory provider in the shared directory: the person m
   const kept = await asPerson.invoke(memoryActions.accept, { candidate_id: suggested.candidate!.candidate_id, expected_version: suggested.candidate!.version });
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.text, item.source]), [["回答用要点列表", "accepted"]]);
   // The person's page recalls as the interface consumer; an agent as Agent work.
-  const recalled = await asAgent.invoke(memoryActions.recall, { query: "总结一下", used_for: "Coding 工作" });
+  const recalled = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下", used_for: "Coding 工作" });
   assert.deepEqual(recalled.items.map(item => item.text), ["回答用要点列表"]);
+  assert.deepEqual((await asAgent.invoke(memoryActions.recall, { query: "天气预报" })).items, []);
   const personalPrefs = await asPerson.invoke(memoryActions.prefs, { scope: "personal" });
   await asPerson.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { ...personalPrefs.prefs.consumers, agent: false } } });
-  const off = await asAgent.invoke(memoryActions.recall, { query: "总结一下" });
+  const off = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下" });
   assert.equal(off.state, "off");
   assert.match(off.reason ?? "", /AI 任务执行/);
   // Permanent forgetting requires the person's own decision.
   await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }), { code: "actions.forbidden" });
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
-  // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
-  const delegated: ActionCallContext = { ...person, delegated_by: "assistant", delegated_audience: "user", delegated_from_person: true };
+  const delegated: ActionCallContext = { ...person, delegated_by: "assistant" };
+  const personThroughDirectory: ActionCallContext = { ...delegated, delegated_audience: "user", delegated_from_person: true };
   const beforeForgetting = inspectMemoryForgetting(home).decisions;
-  // The Agent is refused at the action's audience; a delegated or other person's call reaches Memory, which keeps forgetting to the person.
-  for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "memory.forbidden"], [{ ...person, actor_id: "another-person" }, "memory.forbidden"]] as const) {
+  // An ungranted delegate stops at the registry. Even a person's request forwarded by the directory cannot forget on their behalf.
+  for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "actions.plugin_permission"],
+    [personThroughDirectory, "memory.forbidden"], [{ ...person, actor_id: "another-person" }, "memory.forbidden"]] as const) {
     await assert.rejects(client.invoke(indirect, memoryActions.remove, fixed), { code });
     await assert.rejects(client.invoke(indirect, memoryActions.batch, { scope: "personal", action: "remove", items: [fixed] }), { code });
     await assert.rejects(client.invoke(indirect, memoryActions.clear, { scope: "personal" }), { code });
@@ -195,13 +197,11 @@ test("memory is one system.memory provider in the shared directory: the person m
   const pluginUuid = "36c0caec-8f06-4e7a-b6a8-e3842d06334e";
   const refusals: Array<[string, ActionCallContext, string]> = [
     ["an agent run", currentAgent, "memory.forbidden"],
-    // An Agent round a plugin started also answers to that plugin's live grants (P0-B, #3021): this plugin holds none, so the call is
-    // refused before Memory is asked; nothing is erased either way.
-    ["a plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "actions.plugin_permission"],
+    ["an ungranted plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "actions.plugin_permission"],
     ["another person", { ...person, actor_id: "another-person" }, "memory.forbidden"],
     ["a call from another space", { ...currentAgent, project_id: "another-project" }, "actions.scope_mismatch"],
-    // Built as the Host builds a plugin's hand-on of the person's direct entry (P0-B: it carries the entry's proof).
-    ["a plugin's delegated call", { ...person, delegated_by: pluginUuid, delegated_audience: "user", delegated_from_person: true }, "memory.forbidden"],
+    ["an ungranted plugin's delegated call", { ...person, delegated_by: pluginUuid }, "actions.plugin_permission"],
+    ["a person's request forwarded by the directory", { ...personThroughDirectory, delegated_by: pluginUuid }, "memory.forbidden"],
     ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "cleanup" } }, "actions.forbidden"],
     ["an outside MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "codex" } }, "actions.forbidden"],
     ["the platform's own agent: MCP client", { ...person, actor_id: "agent:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "agent:codex" } }, "actions.forbidden"],
@@ -270,13 +270,13 @@ test("memory.recall cancelled while it waits for the store settles nothing: no r
   t.mock.method(sdk, "withCaller", (caller: Parameters<AgentMemoryCapability["withCaller"]>[0]) => observedMemory(withCaller(caller), {
     afterList: async () => { reads++; controller.abort(); },
   }));
-  try { await assert.rejects(client.invoke({ ...currentAgent, signal: controller.signal }, recallRef, { query: "总结一下" }), { name: "AbortError" }); }
+  try { await assert.rejects(client.invoke({ ...currentAgent, signal: controller.signal }, recallRef, { query: "用要点列表总结一下" }), { name: "AbortError" }); }
   finally { t.mock.restoreAll(); }
   assert.equal(reads, 1, "the cancellation reached the actual bound store read");
   assert.deepEqual(service.uses({}), [], "a stopped recall leaves no 最近用于");
 
   // Not stopped: the receipt is written as before.
-  const recalled = await asAgent.invoke(memoryActions.recall, { query: "总结一下" });
+  const recalled = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下" });
   assert.deepEqual(service.uses({ receipt_id: recalled.receipt_id }).map(use => use.state), ["returned"]);
 });
 

@@ -32,7 +32,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     pageLifetime = mountPluginClient(document.body);
 
     immersiveNavigation = (${IMMERSIVE_NAVIGATION_FACTORY_SCRIPT})({
-      workspace, treePane,
+      workspace, treePane, canonicalSurface,
       getSurface: () => activeDesktopSurface, translate: readText,
       setDirectory: (...args) => setDesktopDirectory(...args),
       setWorkSurface: (...args) => setDesktopWorkSurface(...args),
@@ -364,7 +364,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     const askedSurface = new URLSearchParams(location.search).get("openSurface");
     if (askedSurface && desktopWorkSurfaces.some(stage => stage.dataset.workSurface === askedSurface && (stage.dataset.installedPlugin || stage.querySelector("form[data-package-repair]")))) {
       const cleaned = new URL(location.href); cleaned.searchParams.delete("openSurface"); history.replaceState(history.state, "", cleaned);
-      setTimeout(() => { const entry = [...document.querySelectorAll("[data-work-surface-open]")].find((el) => el.dataset.workSurfaceOpen === askedSurface); if (entry) openSurfaceEntry(askedSurface, entry); }, 0);
+      setTimeout(() => { const entry = [...document.querySelectorAll("[data-work-surface-open]")].find((el) => el.dataset.workSurfaceOpen === canonicalSurface(askedSurface)); if (entry) openSurfaceEntry(askedSurface, entry); }, 0);
     }
     const missingPage = new URLSearchParams(location.search).get("missing");
     if (missingPage) {

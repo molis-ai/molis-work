@@ -1,14 +1,11 @@
 import { isRecord } from "./json-value.js";
-import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { isPluginConnectionSlotId, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 
 // The shape of a Manifest's `connections` (S0b-2, S-57): the slots where the person may bind one of their accounts. Only the shape,
 // service id syntax and the permission are checked here; which origins a request may reach is resolved from Manifest declarations
 // in the Home's IntegrationRegistry with C-04 origin/SSRF validation at runtime (no closed platform service table).
 
-/** The name a slot or service goes by, the same rule as a background job's. */
-const SLOT_ID = /^[a-z][a-z0-9-]{0,63}$/u;
-const SERVICE_ID = /^[a-z][a-z0-9-]{0,63}$/u;
-const SLOT_FIELDS = new Set(["slot_id", "service_id", "reason", "binding"]);
+const SLOT_FIELDS = new Set(["slot_id", "service_id", "service_kind", "reason", "binding"]);
 const BINDINGS: readonly unknown[] = ["installation", "per_record"];
 
 export function parseConnectionSlots(value: unknown, used: readonly string[]): PluginConnectionsDeclaration | undefined {
@@ -33,19 +30,29 @@ export function connectionDeclarationProblems(value: unknown, permissions: Reado
   if (!Array.isArray(value.slots) || value.slots.length === 0) return ["connections.slots 至少要声明一项"];
   const problems: string[] = declaresPermission ? [] : [`声明连接槽要同时声明权限 ${PLUGIN_CONNECTIONS_PERMISSION}`];
   const seen = new Set<string>();
+  let catalogSources = false;
   for (const slot of value.slots) {
-    if (!isRecord(slot) || typeof slot.slot_id !== "string" || !SLOT_ID.test(slot.slot_id)) {
+    if (!isRecord(slot)) { problems.push("连接槽必须为对象"); continue; }
+    const unknown = Object.keys(slot).filter(field => !SLOT_FIELDS.has(field));
+    if (unknown.length > 0) problems.push(`连接槽不认这些字段：${unknown.join("、")}`);
+    if (typeof slot.reason !== "string" || slot.reason.trim().length === 0) problems.push("连接槽要写明用途（reason）");
+    if ("service_kind" in slot) {
+      // S-71/S-97 (E2, 2026-12-10): only source integrations, and only a person's per-record binding.
+      if (slot.service_kind !== "source" || slot.binding !== "per_record" || "slot_id" in slot || "service_id" in slot)
+        problems.push("目录连接槽必须按记录绑定，service_kind 为 source，槽号和服务号由目录决定");
+      if (catalogSources) problems.push("来源目录连接槽重复");
+      catalogSources = true;
+      continue;
+    }
+    if (!isPluginConnectionSlotId(slot.slot_id)) {
       problems.push("连接槽的 slot_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字");
       continue;
     }
     const id = slot.slot_id;
     if (seen.has(id)) { problems.push(`连接槽重复：${id}`); continue; }
     seen.add(id);
-    const unknown = Object.keys(slot).filter(field => !SLOT_FIELDS.has(field));
-    if (unknown.length > 0) problems.push(`连接槽 ${id} 不认这些字段：${unknown.join("、")}`);
-    if (typeof slot.reason !== "string" || slot.reason.trim().length === 0) problems.push(`连接槽 ${id} 要写明用途（reason）`);
     if (slot.binding !== undefined && !BINDINGS.includes(slot.binding)) problems.push(`连接槽 ${id} 的 binding 只能是 installation 或 per_record`);
-    if (typeof slot.service_id !== "string" || !SERVICE_ID.test(slot.service_id)) {
+    if (!isPluginConnectionSlotId(slot.service_id)) {
       problems.push(`连接槽 ${id} 的 service_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字`);
     }
   }

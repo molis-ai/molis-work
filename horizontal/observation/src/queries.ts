@@ -1,8 +1,24 @@
+import { localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { observationErrors } from "./errors.js";
 import type { DatabaseSync } from "node:sqlite";
 import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
   ObservationCoverageState, ObservationEntry, ObservationOutcome, ObservationRecord, ObservationSourceClass,
 } from "@molis-ai/molis-work-contracts/services/observation";
+
+/** A bare date denotes the whole local civil day; explicit instants retain their own offset. */
+export function parseQueryTimestamp(raw: string, endOfDayForDateOnly = false): string {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
+    const expanded = endOfDayForDateOnly ? `${trimmed}T23:59:59.999` : `${trimmed}T00:00:00.000`;
+    const ms = Date.parse(expanded);
+    if (!Number.isFinite(ms) || localDate(new Date(ms)) !== trimmed) throw observationErrors.invalid_query("日期格式无效");
+    return new Date(ms).toISOString();
+  }
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) throw observationErrors.invalid_query("时间格式无效");
+  return new Date(ms).toISOString();
+}
 
 /**
  * Package-internal reads of the library (contract-design §1): batch 29 turns these into read actions with their own audience rules. Until

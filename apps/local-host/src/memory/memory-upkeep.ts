@@ -7,34 +7,26 @@ import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-m
 import { MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { salvagedList } from "./memory-extractor.js";
+import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { recordKeptMemoryReply } from "./memory-reply.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
 
-// Prologue refuses a whole answer for one bad field, so it is given only the outer shape; each pair is checked on its own below and
-// one that is not a pair is left out alone. An answer that did not decode as a whole keeps the pairs it holds (decision 70).
+// What the model is asked for: the pairs' fields, named but not required; each pair is checked on its own below and one that is not
+// a pair is left out alone.
 const PAIRS_SCHEMA = {
   type: "object",
-  properties: { duplicates: { type: "array" }, conflicts: { type: "array" } },
+  properties: { duplicates: { type: "array", items: { type: "array", items: { type: "string" } } },
+    conflicts: { type: "array", items: { type: "object", properties: { a: { type: "string" }, b: { type: "string" }, why: { type: "string" } } } } },
   required: ["duplicates", "conflicts"],
-} as const;
+} satisfies PrologueStructuredRequest["schema"];
 const isPair = (value: unknown): value is [string, string] => Array.isArray(value) && value.length === 2 && value.every(id => typeof id === "string");
 const conflictOf = (value: unknown): { a: string; b: string; why: string } | undefined => {
   const { a, b, why } = (value ?? {}) as { a?: unknown; b?: unknown; why?: unknown };
   return typeof a === "string" && typeof b === "string" ? { a, b, why: typeof why === "string" ? why : "" } : undefined;
 };
-
-/** The pairs in the tidy answer; null only when it holds neither list. */
-export function tidyPairs(result: { structured?: unknown; value: string }): { duplicates: Array<[string, string]>; conflicts: Array<{ a: string; b: string; why: string }> } | null {
-  const found = result.structured as { duplicates?: unknown; conflicts?: unknown } | undefined;
-  const duplicates = found ? found.duplicates : salvagedList(result.value, "duplicates");
-  const conflicts = found ? found.conflicts : salvagedList(result.value, "conflicts");
-  if (!Array.isArray(duplicates) && !Array.isArray(conflicts)) return null;
-  return { duplicates: (Array.isArray(duplicates) ? duplicates : []).filter(isPair),
-    conflicts: (Array.isArray(conflicts) ? conflicts : []).flatMap(one => conflictOf(one) ?? []) };
-}
 
 /**
  * One upkeep pass (specs/archive/memory-system §6.4): the memory service's deterministic rules, with the model only asked for
@@ -49,10 +41,16 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   const contextFor = upkeepContexts(input.localHost);
   return service.upkeep(input.caller, {
     projects: input.projects,
-    ...(generate ? { tidy: async entries => {
+    ...(generate ? { tidy: async (entries, project_id) => {
       const result = await generate(resolveModelPrompt(input.homeDirectory, instructed(MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex"))), "memory.tidy"), {
-        structured: { mode: "local", name: "memory_pairs", schema: PAIRS_SCHEMA as never }, maxOutputTokens: "model-window" });
-      return tidyPairs(result);
+        structured: { name: "memory_pairs", schema: PAIRS_SCHEMA }, maxOutputTokens: "model-window" });
+      result.validateResult();
+      if (result.structured === undefined) {
+        recordKeptMemoryReply(input.homeDirectory, { actor_id: input.caller.actor_id, project_id }, MEMORY_TIDY.prompt_id, result);
+        return null;
+      }
+      const { duplicates, conflicts } = result.structured as { duplicates: unknown[]; conflicts: unknown[] };
+      return { duplicates: duplicates.filter(isPair), conflicts: conflicts.flatMap(one => conflictOf(one) ?? []) };
     } } : {}),
     objectState: ref => objectState(input.localHost, ref, contextFor),
   });

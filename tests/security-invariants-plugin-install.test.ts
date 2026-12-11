@@ -15,19 +15,22 @@ import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability, permissionScopeKey, permissionSubjectOf, type CallPrincipal, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { completeContentPackagePayload, contentPackageDraft, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
-import { MemoryPluginConsentLedger, parsePluginPackage, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { createHostPermissions, recordInstallConsent, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { MemoryPluginConsentLedger, parsePluginPackage, PluginRuntime, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { createHostPermissions, recordInstallConsent, recordProjectEnabledConsentAtHome, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withOwnerFiles, type PackageFiles } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -271,6 +274,48 @@ test("X-3 S-84 a package's own use of this computer's files and network, and a p
   // A package that declares neither shows no row and records nothing.
   const plain = codeBundle(publisher);
   assert.equal((await service.preview({ bundle: plain }, who)).local_access, undefined);
+});
+
+test("A3 S-84 a replacement installation receives only its own confirmed subset on enable", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-a3-install-"));
+  const { db } = openHomePluginStore(home);
+  const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
+  t.after(async () => { permissions.close(); db.close(); await rm(home, { recursive: true, force: true }); });
+  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS });
+  const manifest = codeBundle(packageAuthor(), (_files, manifest) => ({
+    ...manifest, permissions: [...manifest.permissions, terminalPermission(), { permission: "vcs:run", reason: "Run Git" }],
+  })).payload.manifest;
+  const definition = { manifest, execution: "sandbox" as const, async start() { throw new Error("Unexpected plugin start"); } };
+  const install = (grants: string[]) => runtime.install({ definition, deployment: "local", grants }).install;
+  const enable = async (partitionId: string) => {
+    await recordProjectEnabledConsentAtHome(home, partitionId, [manifest.plugin_uuid]);
+    return permissions.service.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId }),
+      subjectKey: pluginSubjectKey(manifest.plugin_uuid) }).map(row => [row.capability, row.effect]);
+  };
+  const first = install(["terminal:run"]);
+  assert.deepEqual(await enable("first-project"), [[capability.service("terminal:run"), "allow"]]);
+  await runtime.uninstall(first.install_id);
+  assert.deepEqual(await enable("second-project"), []);
+  const next = install(["vcs:run"]);
+  assert.notEqual(next.installation_generation, first.installation_generation);
+  assert.deepEqual(await enable("second-project"), [[capability.service("vcs:run"), "allow"]]);
+});
+
+test("A3 S-84 enabling before followHostBuild uses the current build's permissions and leaves the old installation untouched", async t => {
+  const home = await mkdtemp(join(tmpdir(), "a3-previous-build-"));
+  const { db } = openHomePluginStore(home), records = new SqlitePluginRuntimeRepository(db);
+  const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
+  t.after(async () => { permissions.close(); db.close(); await rm(home, { recursive: true, force: true }); });
+  const retired = "terminal:run", current = PROMPT_COMMANDS_READ_PERMISSION;
+  const previous = { ...codingManifest, permissions: [{ permission: retired, reason: "Run a program" }] };
+  const old = { ...installRecord(previous), manifest_digest: pluginManifestDigest(previous), grants: [retired] };
+  records.save(old, previous);
+  await recordProjectEnabledConsentAtHome(home, who.project_id, [codingManifest.plugin_uuid]);
+  const rows = permissions.service.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: who.project_id }),
+    subjectKey: pluginSubjectKey(codingManifest.plugin_uuid), effect: "allow" });
+  assert.ok(rows.some(row => row.capability === capability.service(current)));
+  assert.equal(rows.some(row => row.capability === capability.service(retired)), codingManifest.permissions.some(item => item.permission === retired));
+  assert.deepEqual(records.get(old.install_id), old);
 });
 
 test("G9 S-84 an unknown top-level Manifest field refuses install before any writes", async t => {

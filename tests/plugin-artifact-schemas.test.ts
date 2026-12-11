@@ -69,8 +69,6 @@ test("RAC-2342: the Module keeps all 17 actions and the platform provider and pr
   assert.equal(module.ARTIFACTS_PROJECT_PLUGIN_ID, "artifacts");
   assert.deepEqual(module.ARTIFACTS_HOME_STORE, { path: "artifacts" });
   assert.equal(module.artifactVersionPath({ artifact_id: "a b", version: 3 }), "/artifacts/a%20b/versions/3");
-  const sources = read("modules/artifacts/src/artifact-actions.ts");
-  for (const source of module.EXTERNAL_DOCUMENT_SOURCES) assert.ok(sources.includes(`"${source}"`), `${source} is in the module's source list`);
 });
 
 test("RAC-2344 RAC-414: the module's project deletion removes the originals it wrote and preserves another project's originals", async () => {

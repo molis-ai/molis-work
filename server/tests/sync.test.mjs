@@ -66,7 +66,7 @@ test('ordered atomic batches, replay, rollback, isolation and UTF-8 body bounds'
   const tolerant = await (await write([{...item('postel-extra'), futureField: 'v2', space: space('bob')}])).json();
   assert.equal(tolerant.receipts.length, 1);
   assert.equal(tolerant.receipts[0].accepted, true);
-  const bobChanges = await (await call(`/v1/changes?namespace=${encodeURIComponent(namespace)}&after=0`, null, {user: 'bob'})).json();
+  const bobChanges = await (await call(`/v1/changes?namespace=${encodeURIComponent(namespace)}&after=0`, undefined, {user: 'bob'})).json();
   assert.equal(bobChanges.events.some(e => e.key === 'postel-extra'), false);
   await expectError(write([]), 400, 'INVALID_CHANGE_BATCH');
   await expectError(write([...members, first]), 413, 'CHANGE_BATCH_TOO_LARGE');

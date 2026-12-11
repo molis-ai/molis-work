@@ -13,7 +13,7 @@ test("Choice returns only the selected precise recommendation and original histo
   let choice: string | null = "save";
   const provider: TypeSafeProvider = { async evaluate() { return { primitive: "choice", choice, noul: null, score: null, legend: null,
     probabilities: choice ? { [choice]: 1 } : {}, confidence: choice ? 1 : null, model: "jev-1.13.0" }; } };
-  const open = () => createFunctionsService({ home, credential: () => null, provider, env: { TYPESAFE_API_KEY: "fixture-only" } });
+  const open = () => createFunctionsService({ home, credential: () => "fixture-only", provider });
   let service = open();
   try {
     const draft = service.create({ primitive: "choice" });

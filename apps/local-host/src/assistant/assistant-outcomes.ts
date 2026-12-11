@@ -40,6 +40,7 @@ export class AssistantOutcomes {
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+    if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("回答须为文字");
     const work = this.store.get(this.actorId, workId);
     const entry = this.store.permissionTransitions.holdWorkInput(workId);
     try { return await this.answerOriginal(work, input, caller, entry.assertCurrent, execution); }
@@ -77,7 +78,6 @@ export class AssistantOutcomes {
     const question = run.awaiting_input.find(item => item.pending_id === input.pending_id);
     // A late answer to a question that is already closed or replaced starts nothing; one parked at a restart ends its round.
     if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("这个问题已经结束或被替换，回答没有发送");
-    if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("回答格式无效");
     let commitChoice: (() => void) | undefined;
     if (question.questions?.some(item => isAccountQuestionId(item.id))) {
       if (!("allowConnectionChoice" in caller) || !caller.allowConnectionChoice || caller.project_ref.project_id !== workPartition(work))

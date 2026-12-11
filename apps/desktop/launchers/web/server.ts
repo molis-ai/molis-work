@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
-import { DEFAULT_WEB_LOCALE, finishMcpWebStartup, HOST_CANDIDATE_PORTS, hostLog, installHostUiText, isLoopbackPortAvailable, lastUsedLocale, reportMcpWebStartupFailure, reportSqliteVersion, resolveConfiguredHome, selectAvailableHostPort, watchMcpWebStartup } from "@molis-ai/molis-work-app-local-host";
+import { DEFAULT_WEB_LOCALE, finishMcpWebStartup, HOST_CANDIDATE_PORTS, HOST_PORT_SPAN, hostLog, installHostUiText, isLoopbackPortAvailable, lastUsedLocale, reportMcpWebStartupFailure, reportSqliteVersion, resolveConfiguredHome, selectAvailableHostPort, watchMcpWebStartup } from "@molis-ai/molis-work-app-local-host";
 import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 export type { WebServerOptions } from "@molis-ai/molis-work-app-local-host";
@@ -41,7 +41,7 @@ function launcherText(locale: string) {
     say.text({ owner: "workbench", key, ...(args ? { args: textArgs(args) } : {}) }, { locale });
   return {
     unsupportedFlag: (arg: string) => read("workbench.web-launcher.unsupported-flag", { flag: arg }),
-    portsOccupied: read("workbench.web-launcher.ports-occupied"),
+    portsOccupied: read("workbench.web-launcher.ports-occupied", { addresses: `${LOOPBACK_BIND_HOST}:${HOST_PORT_SPAN}` }),
     invalidMcpConfig: read("workbench.web-launcher.invalid-mcp-config"),
     projectListNote: read("workbench.web-launcher.project-list-note"),
   };

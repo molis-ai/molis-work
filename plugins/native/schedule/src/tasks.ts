@@ -26,6 +26,7 @@ export interface ScheduleConversationTurnRecord {
   run?: AgentRunRef;
   text: string;
   important: boolean;
+  why?: string;
   created_at: string;
 }
 
@@ -89,6 +90,7 @@ interface TurnRow {
   run_id: string | null;
   text: string;
   important: number;
+  why: string | null;
   created_at: string;
 }
 
@@ -241,6 +243,7 @@ export function appendScheduleConversationTurn(
     run?: AgentRunRef;
     text: string;
     important?: boolean;
+    why?: string;
     error?: string | null;
     mark_unread?: boolean;
   },
@@ -248,17 +251,17 @@ export function appendScheduleConversationTurn(
 ): ScheduleConversationTurnRecord {
   const task = mustGet(db, input.task_id);
   const clock = now().toISOString();
-  const text = input.text.trim();
+  const text = input.text;
   // Only the person's own turn needs words: an empty answer or a failure with nothing to say is a round the page still names (plugins-10).
-  if (!text && input.kind === "user") throw scheduleErrors.task_invalid("对话内容不能为空", undefined, { key: "schedule.error.conversation-empty" });
+  if (input.kind === "user" && !text.trim()) throw scheduleErrors.task_invalid("对话内容不能为空", undefined, { key: "schedule.error.conversation-empty" });
   const turnId = `scturn_${randomUUID()}`;
   const important = input.important === true ? 1 : 0;
   const unread = input.mark_unread === true ? 1 : 0;
   db.transaction(() => {
     db.prepare(`
-      INSERT INTO schedule_conversation_turns (turn_id, task_id, kind, text, important, created_at, runtime_id, session_id, run_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(turnId, task.task_id, input.kind, text, important, clock, input.session?.runtime_id ?? null, input.session?.session_id ?? null, input.run?.run_id ?? null);
+      INSERT INTO schedule_conversation_turns (turn_id, task_id, kind, text, important, why, created_at, runtime_id, session_id, run_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(turnId, task.task_id, input.kind, text, important, input.why ?? null, clock, input.session?.runtime_id ?? null, input.session?.session_id ?? null, input.run?.run_id ?? null);
     db.prepare(`
       UPDATE schedule_conversation_tasks
       SET unread = CASE WHEN ? = 1 THEN 1 ELSE unread END,
@@ -322,6 +325,7 @@ function toTurn(row: TurnRow): ScheduleConversationTurnRecord {
     ...(row.runtime_id && row.session_id && row.run_id ? { session: { runtime_id: row.runtime_id, session_id: row.session_id }, run: { session_id: row.session_id, run_id: row.run_id } } : {}),
     text: row.text,
     important: row.important === 1,
+    ...(row.why === null ? {} : { why: row.why }),
     created_at: row.created_at,
   };
 }

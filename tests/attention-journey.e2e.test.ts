@@ -14,7 +14,7 @@ test("Kanban routes wheel by pointer and axis without switching axes at column b
   for (let i = 0; i < 16; i++) app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: `待处理工作 ${i + 1}`, outcome: "验证列内滚动仍可阅读完整任务", actor_id: "scroll-test", actor_kind: "user", idempotency_key: `scroll-${i}` });
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 720, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
-  await click('[data-plugin-id="goals"]');
+  await click('[data-work-surface-open="goals"]');
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded==='true'");
   await goals.click('[data-board-view-tab="kanban"]');
@@ -65,7 +65,7 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   const before = boardSnapshot(b.store, projectId);
   await command("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);
   await navigate(()=>command("Page.navigate",{url:`${origin}/projects/${projectId}/`},sessionId));
-  await click('[data-plugin-id="goals"]');
+  await click('[data-work-surface-open="goals"]');
   await goals.clientReady();
   await goals.click(`.tree-node[data-select-goal="${goal.goal_id}"]`);
   await goals.evaluate(`document.querySelector('.tree-node[data-select-goal="${goal.goal_id}"]').dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, view:window, detail:2}))`);
@@ -119,7 +119,7 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   assert.equal(await goals.evaluate("document.querySelector('[data-event-form=note] textarea').value"),"焦点应留在输入框");
   await goals.click('[data-event-form=note] footer [data-event-back]');
   await goals.waitFor("document.querySelector('[data-event-form=note]').hidden");
-  await click('[data-plugin-id="goals"]');
+  await click('[data-work-surface-open="goals"]');
   await waitFor("document.body.dataset.desktopSurface==='goals'");
   await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded==='true'");
   await goals.evaluate(`document.querySelector('[data-momentum-node][data-goal-id="${goal.goal_id}"] [data-graph-frame]').click()`);

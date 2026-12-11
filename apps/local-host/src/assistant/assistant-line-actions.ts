@@ -1,6 +1,6 @@
 import { workPartition } from "./assistant-service-shared.js";
 import { withinWorkEventWindow, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler, defineBackgroundTasksAction, inputSchemaFor, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous,
   type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget,
   type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type WorkEvent, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -146,8 +146,8 @@ function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[
          ...(reject ? [{ role: "revise" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.revise-step", said) },
            { role: "reject" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.reject-step", said) }] : [])];
     if (!answers.length) return [];
-    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"), why: uiText.text("workbench.assistant-line.why-ask"),
-      changes: review.fields.map(field => ({ label: field.label || uiText.text("workbench.assistant-line.content"), value: field.value })),
+    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"), why: review.decisions.approve.available ? uiText.text("workbench.assistant-line.why-ask") : say.text(review.decisions.approve.reason),
+      changes: review.fields.map(field => ({ label: field.label || uiText.text("workbench.assistant-line.content"), value: field.value, ...(field.format ? { format: field.format } : {}) })),
       answers }];
   });
   const acceptAll = acceptance?.choices.find(choice => choice.id === "accept_all" && choice.availability.available);
@@ -271,7 +271,7 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
   return {
     // A work last seen ended is read from that record; one that may be under way is read from its session.
     works: async (projectId, caller) => {
-      const scoped = store.list(actorId, { limit: 500 }).filter(work => workPartition(work) === projectId);
+      const scoped = store.list(actorId).filter(work => workPartition(work) === projectId);
       const reviewsByWork = acceptance ? await acceptance.read(projectId, scoped.filter(isTask), caller).catch(() => new Map<string, ReviewRequest>()) : new Map<string, ReviewRequest>();
       return Promise.all(scoped.map(async work => {
         const seen = store.observed.of(actorId, work.work_id);
@@ -285,7 +285,7 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
     },
     decide: async (workId, input, boundary, caller) => {
       if (acceptance && input.review_id === `acceptance:${workId}`) {
-        const found = store.list(actorId, { limit: 500 }).find(work => work.work_id === workId);
+        const found = store.list(actorId).find(work => work.work_id === workId);
         if (found && await acceptance.decide(found, input, boundary, caller)) return;
       }
       await service.outcomes.decide(workId, input, {

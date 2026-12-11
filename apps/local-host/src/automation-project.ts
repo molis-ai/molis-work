@@ -13,7 +13,7 @@ import { onboardingTakers, type OnboardingTaker } from "./onboarding-takers.js";
 export function projectDocumentTakers(catalog: MolisWorkProjectCatalog, projectId: string): OnboardingTaker[] {
   const enabled = new Set(catalog.projectPluginMembership(projectId).plugins);
   for (const id of catalog.disabledPartitionPlugins(projectId)) enabled.delete(id);
-  return onboardingTakers("documents", { id: projectId, home: catalog.homeDirectory }).filter(taker => enabled.has(taker.project_plugin_id));
+  return onboardingTakers("documents", { id: projectId, home: catalog.homeDirectory }).filter(taker => enabled.has(taker.plugin_id));
 }
 
 export function automationProjectSnapshot(home: string, catalog: MolisWorkProjectCatalog, reference: LocalHostProjectReference, scan: boolean) {

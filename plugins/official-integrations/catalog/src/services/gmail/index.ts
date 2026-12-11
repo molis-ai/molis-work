@@ -41,14 +41,15 @@ export const gmailIntegrationManifest = {
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },
   connection_services: [{
+    guides: connectionGuide,
     service_id: "gmail",
     title: "Gmail",
     group_id: "mail",
     summary: { key: "gmail.connection.summary" },
     auth_kind: "oauth",
     categories: ["email"],
-    // What its account brings in is filed as organization work (work events of Feed and Inbox).
-    account_scope: "organization",
+    // R8 catalog data. This service brings in organization work.
+    category: "organization",
     card: { purpose: { key: "gmail.connection.purpose" }, provider: "Google" },
     auth: { methods: [{
       kind: "oauth", grant: "authorization_code", authorize_url: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -86,7 +87,7 @@ export function createGmailIntegrationPlugin(input: {
     presentSource: gmailSourcePresentation,
     now: input.now,
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path), guides: { gmail: connectionGuide } } };
+  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path) } };
 }
 
 /** The OAuth return address Gmail's client was registered under (W5-11 §3.1 R1), kept byte for byte; a project segment may lead it. */

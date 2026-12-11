@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, defineFragmentOffersAction, type ActionView, type FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,7 +12,7 @@ const focusBody = (over: Record<string, unknown> = {}) => ({
   targets: [{ kind: "block", role: "paragraph", text: "8 位受访者停在了导入数据这一步。" }], ...over,
 });
 const landingBody = (over: Record<string, unknown> = {}) => ({
-  pane_id: "main", plugin_id: "pages", object: { kind: "pages_document", id: "d1", title: "计划" }, position: "cursor", version: 7,
+  pane_id: "main", plugin_id: builtinPluginUuid("pages"), object: { kind: "pages_document", id: "d1", title: "计划" }, position: "cursor", version: 7,
   targets: [{ kind: "text_range", text: "", anchor: 42, head: 42 }], surroundings: { heading_path: ["核心判断"], before: "我们认为", after: "转化率低" }, ...over,
 });
 const read = (focus: Record<string, unknown>, extra: Record<string, unknown> = {}) => readJudgeRequest({ focus, ...extra });
@@ -63,7 +64,7 @@ const hand = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({
   targets: [{ kind: "block", role: "paragraph", text: "8 位受访者停在了导入数据这一步。" }], ...over,
 });
 const landing = (over: Partial<SurfaceLanding> = {}): SurfaceLanding => ({
-  pane_id: "main", plugin_id: "pages", object: { kind: "pages_document", id: "d1", title: "计划" }, position: "cursor", version: 7,
+  pane_id: "main", plugin_id: builtinPluginUuid("pages"), object: { kind: "pages_document", id: "d1", title: "计划" }, position: "cursor", version: 7,
   targets: [{ kind: "text_range", text: "", anchor: 42, head: 42 }], surroundings: { heading_path: ["核心判断"], before: "我们认为", after: "转化率低" }, ...over,
 });
 

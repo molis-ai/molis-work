@@ -68,7 +68,8 @@ const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"])
 const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
 /**
  * The held services that reach this computer itself rather than the space's work (reading a page served on this computer, reading its local
- * tools, reading the person's own command files): their allow is kept in the Home scope, like a plugin's own `local_access`, and holds in every space the plugin is enabled in. Every
+ * tools, reading the person's own command files). At install the Home allow holds in every space the plugin is enabled in. Q3 project enable
+ * writes only in that project, including for these services and `local_access`. A previous local or Home refusal still wins (C-09). Every
  * other held service is kept in, and read from, only the space the plugin was installed or enabled in (batch 113 P3 review: a Home allow of
  * any other service never reaches a space through this evaluation). The one place a Home allow is asked for a space is the Host's own
  * question about a Home-level plugin, whose agreements are kept in the Home scope (`holdsService` in `apps/local-host/src/permission-host.ts`):

@@ -88,7 +88,7 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
       const prompt = (data: string) => resolveModelPrompt(home, instructed(AUTOMATION_FIT, data),
         AUTOMATION_FIT.prompt_id, { onDispatch: record => { recordUse = record; } });
       const result = await generate(prompt(fencedMaterials(fitMaterials(question), fence)), { system: replyLanguagePrompt(modelRoundLocale(home)).body,
-        structured: { mode: "tool", schema: FIT_SCHEMA }, maxOutputTokens: "model-window",
+        structured: { name: "automation_fit", schema: FIT_SCHEMA }, maxOutputTokens: "model-window",
         ...(question.projectDocuments.size ? { onContextOverflow: () => {
           const text_materials: AgentOnDemandTextMaterial[] = [];
           const refs = fitMaterials(question, (entry, ref, text) => {

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
@@ -10,7 +11,6 @@ import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-wor
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkLocalHost, type MolisWorkProjectRuntime } from "../apps/local-host/dist/project-host.js";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -23,7 +23,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // The Home is served so that the project and the MCP client's grant are made the way a person makes them; this file keeps its own host (it needs `src` types of the directory).
   const served = await serveTestHost(t, { home, host });
-  const project = await served.createProject("外部 MCP", ["feed", "workflows"]);
+  const project = await served.createProject("外部 MCP", ["feed", "workflows"].map(builtinPluginUuid));
   await writeFile(join(home, "server.mjs"), MCP_FIXTURE);
   let directoryAllowed = true;
   const openAdapter = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.external-mcp-test", appVersion: "1.0.0" }, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
@@ -35,7 +35,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   let library = adapter.mcpLibrary!;
   const runtime = await host.withProject(reference, project => project) as MolisWorkProjectRuntime;
-  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, EXTERNAL_MCP_PERMISSION] };
   const client = host.actionClient(reference);
   const notes = async () => (await readFile(join(home, "mcp-notes.jsonl"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line).note);
   try {
@@ -68,7 +68,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     const stops = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
     await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
-      links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } }), { code: "workflows.unavailable", message: new RegExp(stops) });
+      links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } }), { code: "workflows.unavailable", message: new RegExp(stops) });
     const asWorkflow: ActionCallContext = { ...user, audience: "workflow", principal: simulatedPrincipal("workflow") };
     assert.deepEqual((await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability, { available: false, code: "actions.unavailable", reason: stops });
     await assert.rejects(client.invoke(asWorkflow, ref, { note: "工作流交来的标题" }), { code: "actions.unavailable", message: stops });
@@ -171,7 +171,7 @@ test("listing the servers again while an external tool is being called replaces 
   const home = await mkdtemp(join(tmpdir(), "external-mcp-resync-"));
   const directory = createExternalMcpDirectory({ localHost: host as never, homeDirectory: home });
   const runtime = { project_id: "p1", store: { path: "memory:p1" } } as MolisWorkProjectRuntime;
-  const owner = { project_id: "p1", plugin_id: "coding" };
+  const owner = { project_id: "p1", plugin_id: builtinPluginUuid("coding") };
   const sync = () => directory.sync(runtime, "prologue", library as never, owner);
   const client = host.actionClient(place);
   const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };

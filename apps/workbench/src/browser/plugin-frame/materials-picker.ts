@@ -7,7 +7,6 @@ type PickUp = Extract<FrameUp, { type: "knowledge-pick" }>;
 type Picked = Extract<FrameDown, { type: "knowledge-picked" }>;
 type Item = Picked["items"][number];
 
-const MAX = 30;
 const shaped = (value: unknown): value is Item => {
   if (!value || typeof value !== "object") return false;
   const { ref, title } = value as { ref?: { subject?: { kind?: unknown; id?: unknown }; pin?: { mode?: unknown } }; title?: unknown };
@@ -57,8 +56,8 @@ export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId
     const asked = typeof message.request_id === "string" && message.request_id.length <= 200 ? message.request_id : "";
     if (!asked) return;
     end();
-    const selected = Array.isArray(message.selected) ? message.selected.filter(shaped).slice(0, MAX) : [];
-    const max = Number.isSafeInteger(message.max) && message.max! > 0 ? Math.min(message.max!, MAX) : MAX;
+    const selected = Array.isArray(message.selected) ? message.selected.filter(shaped) : [];
+    const max = Number.isSafeInteger(message.max) && message.max! > 0 ? message.max : undefined;
     // A frame cannot open a dialog over the page by itself: only for a press the person just made in a view they can see.
     if (!scope.visible || !consumeGesture(message.credential) || document.documentElement.dataset.knowledgePicker !== "1") {
       reply({ request_id: asked, outcome: "unavailable", items: [] });

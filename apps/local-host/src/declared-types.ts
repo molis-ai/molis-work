@@ -1,27 +1,29 @@
+import type { PluginManifestView } from "./effective-plugin-manifests.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ARTIFACT_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
 import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
-import { artifactManifestSource, artifactTypeDeclarationKey, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS, type InstalledArtifactView } from "./artifact-type-registry.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
+import { artifactManifestSource, artifactTypeDeclarationKey, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS } from "./artifact-type-registry.js";
+import { builtinPluginByManifestId, pluginSurface } from "./plugin-registry.js";
+import { installedManifestMatches } from "./installed-stage-identity.js";
 
 type Declares = { artifacts: Pick<PluginManifest["artifacts"], "produces">; process_items?: PluginManifest["process_items"] };
 
 // The supervisors of one project, by its database connection: a project can run more than one (its own plugins, and the installed
 // ones). A write is judged by the project it is written in, never by what other projects have open.
-const projectViews = new WeakMap<object, Set<InstalledArtifactView>>();
+const projectViews = new WeakMap<object, Set<PluginManifestView>>();
 
 /** The project whose database is `db` has this supervisor's installs to answer for. Returns the way to let go of it when the platform closes. */
-export function bindProjectArtifacts(db: object, view: InstalledArtifactView): () => void {
-  const views = projectViews.get(db) ?? new Set<InstalledArtifactView>();
+export function bindProjectArtifacts(db: object, view: PluginManifestView): () => void {
+  const views = projectViews.get(db) ?? new Set<PluginManifestView>();
   projectViews.set(db, views.add(view));
   return () => { views.delete(view); };
 }
 
 /** Resolve a fixed version using this project's running installation and the producer recorded when it was written. */
-export function projectArtifactDeclaration(db: object, version: ArtifactVersionRecord) {
+export function projectArtifactDeclaration(db: PluginRuntimeDatabase, version: ArtifactVersionRecord) {
   const id = version.producer_plugin_id;
   const sameType = (type: { artifact_type_id: string; schema_version: number }) => type.artifact_type_id === version.artifact_type_id && type.schema_version === version.schema_version;
   const host = HOST_ARTIFACT_PRODUCERS.find(row => row.plugin_id === id);
@@ -33,19 +35,26 @@ export function projectArtifactDeclaration(db: object, version: ArtifactVersionR
   }
   const views = [...projectViews.get(db) ?? []].filter(view => view.alive());
   const installation = views.flatMap(view => view.effectiveManifests().filter(m => m.plugin_uuid === id).map(manifest => ({ manifest, provider: view.providerId?.(id) })))[0];
-  const shipped = builtinPluginByManifestId(id);
-  const manifest = installation?.manifest ?? (views.some(view => view.knownPluginIds().includes(id)) ? undefined : shipped?.manifest);
+  const known = views.some(view => view.knownPluginIds().includes(id));
+  const manifest = installation?.manifest ?? (known ? undefined : offlineBuildManifest(db, id));
   if (!manifest) return undefined;
-  const source = artifactManifestSource(manifest, shipped?.project_plugin_id ?? id);
+  const source = artifactManifestSource(manifest, pluginSurface(manifest));
   const declaration = artifactTypeDeclarations([{ ...source, artifacts: { ...source.artifacts, produces: source.artifacts.produces.filter(sameType) } }]).get(artifactTypeDeclarationKey(id, version.artifact_type_id));
   return declaration && { ...declaration, provider_id: installation?.provider ?? id };
 }
 
 /** What this Build declares for a producer that ships with it: a built-in plugin's Manifest, or the Host's own producer's entry (it writes no process items). */
-function shippedDeclaration(pluginId: string): Declares | undefined {
+function offlineBuildManifest(db: PluginRuntimeDatabase, pluginId: string): PluginManifest | undefined {
+  const manifest = builtinPluginByManifestId(pluginId)?.manifest;
+  if (!manifest) return undefined;
+  const record = pluginInstallRecords(db).get(pluginId);
+  return !record || installedManifestMatches(record, manifest) ? manifest : undefined;
+}
+
+function shippedDeclaration(db: PluginRuntimeDatabase, pluginId: string): Declares | undefined {
   // The Host's own producer first: the 成果 plugin's shell shares its id and declares no type (PG-077).
   return HOST_ARTIFACT_PRODUCERS.filter(host => host.plugin_id === pluginId).map(host => ({ artifacts: { produces: host.produces } }))[0]
-    ?? builtinPluginByManifestId(pluginId)?.manifest;
+    ?? offlineBuildManifest(db, pluginId);
 }
 
 /**
@@ -66,17 +75,16 @@ export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false
     const system = systemOutputSource(producer.plugin_id);
     if (system) return kind === "process_item" && system.process_items.some(item => item.artifact_type_id === type.artifact_type_id && item.schema_version === type.schema_version)
       ? null : `${system.name}（${producer.plugin_id}）没有登记写入${store}的 ${type.artifact_type_id}@${type.schema_version}`;
-    const shipped = shippedDeclaration(producer.plugin_id), views = [...projectViews.get(db) ?? []];
+    const views = [...projectViews.get(db) ?? []];
     let installed: PluginManifest | undefined, known = false;
     try {
       if (restoring) {
         // The restore opens another connection, with no supervisor bound to it. Ask the target's own persistent owner instead.
-        const records = pluginInstallRecords(db).list().filter(record => record.plugin_id === producer.plugin_id);
-        known = records.length > 0;
-        const record = records.find(record => record.state !== "uninstalled");
-        if (record) {
+        const record = pluginInstallRecords(db).list().find(row => row.install_id === producer.plugin_id);
+        known = !!record;
+        if (record && record.state !== "uninstalled") {
           installed = installedReleaseManifest(db, record) ?? undefined;
-          if (!installed) throw new Error(`读不到已装插件 ${producer.plugin_id} 的 Manifest`);
+          if (!installedManifestMatches(record, installed)) throw new Error(`读不到已装插件 ${producer.plugin_id} 的 Manifest`);
         }
       } else {
         installed = views.flatMap(view => view.effectiveManifests()).find(manifest => manifest.plugin_uuid === producer.plugin_id);
@@ -85,8 +93,8 @@ export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false
     } catch (error) {
       return `${producer.plugin_id} 在这个项目里装着的情况查不到（${error instanceof Error ? error.message : String(error)}），不能写入${store}`;
     }
-    if ((shipped || restoring) && known && !installed) return `${producer.plugin_id} 在这个项目里已停用或已卸载，不能写入${store}`;
-    const source: Declares | undefined = installed ?? shipped;
+    if (known && !installed) return `${producer.plugin_id} 在这个项目里已停用或已卸载，不能写入${store}`;
+    const source: Declares | undefined = installed ?? shippedDeclaration(db, producer.plugin_id);
     if (!source && restoring && !known) return null;
     if (!source) return views.length === 0 ? `${producer.plugin_id} 没有找到这个项目的插件监督器，不能确认它装着，不能写入${store}`
       : known ? `${producer.plugin_id} 在这个项目里已停用或已卸载，不能写入${store}` : `${producer.plugin_id} 不是这个项目里装着的插件，不能写入${store}`;

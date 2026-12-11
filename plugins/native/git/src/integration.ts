@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { constants as bufferLimits } from "node:buffer";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsScratch, PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -47,7 +48,8 @@ async function outputSide(context: GitReadContext, workspaceId: string, segments
 /** The child's file through the platform's read of the run's frozen place; a deleted one has no text. */
 async function sourceSide(vcs: PluginVcsClient, source: PluginVcsDirectory, segments: string[], deleted: boolean): Promise<Side> {
   if (deleted) return { text: null, mode: null };
-  const file = await vcs.readFile({ directory: source, path: segments.join("/") });
+  // A merge needs the whole side. A UTF-8 string can take up to three bytes per UTF-16 code unit.
+  const file = await vcs.readFile({ directory: source, path: segments.join("/"), max_bytes: bufferLimits.MAX_STRING_LENGTH * 3 });
   return { text: file.text, mode: file.mode };
 }
 

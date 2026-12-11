@@ -146,13 +146,13 @@ test("the Assistant HTTP entry refuses a non-string scope before a send or page 
 
 test("Home lists the personal space's plugin roles, selected methods and capabilities, even when another partition has removed the plugin", async t => {
   const f = await serveHomeRuntime(t);
-  const space = await f.personal(["todo"]), client = f.host.actionClient(space.reference), caller = person(SKILLS_PERMISSIONS, space.project_id);
+  const space = await f.personal([TODO_PLUGIN_ID]), client = f.host.actionClient(space.reference), caller = person(SKILLS_PERMISSIONS, space.project_id);
   const catalog = await client.invoke(caller, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
   const method = catalog.skills.find(row => row.pack.plugin_id === TODO_PLUGIN_ID && row.ref.skill_id === "todo-organize");
   assert.ok(method);
   await client.invoke(caller, skillCatalogActions.setState, { scope: "home", install_id: method.ref.install_id, skill_id: method.ref.skill_id, state: "manual" });
-  const other = await f.project("No Todo here", ["todo"]);
-  await f.web.delete(`/api/settings/projects/${other.project_id}/plugins`, { plugin_id: "todo", expected_revision: await projectPluginRevision(f.web, other.project_id) });
+  const other = await f.project("No Todo here", [TODO_PLUGIN_ID]);
+  await f.web.delete(`/api/settings/projects/${other.project_id}/plugins`, { plugin_id: TODO_PLUGIN_ID, expected_revision: await projectPluginRevision(f.web, other.project_id) });
   for (const [prefix, expected] of [["", true], ["/projects/personal", true], [`/projects/${other.project_id}`, false]] as const) {
     const { methods } = await f.web.get<{ methods: AssistantMethod[] }>(prefix + "/api/assistant/methods");
     const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string }> }>(prefix + "/api/assistant/capabilities");
@@ -178,7 +178,7 @@ test("the round's situation and moved objects use the requested language for bot
     const round: { materials: Array<{ material_id: string; text: string }> } = await service["materials"].roundMaterials(work, [], null, [], [], false, true, locale);
     const situation = round.materials.find(material => material.material_id === "situation")!.text;
     const expectedSituation = [
-      words.text("time", { local: formatDate(at, "datetime", locale, { time_zone: "UTC" }), zone: "UTC" }),
+      words.text("time", { local: `${formatDate(at, "datetime", locale, { time_zone: "UTC" })} [2026-12-10T12:34:00+00:00]`, zone: "UTC" }),
       words.text("personalWork", { title: work.title }),
       words.text("originPage", { page: "Notes" }),
       words.text("pictures", { titles: words.text("quotedTitle", { title: picture }) }),

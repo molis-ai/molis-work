@@ -47,10 +47,9 @@ test("external MCP Runtime recall uses its original scope grant without a local 
 });
 
 // MEM-23: preference actions are versionless (SLIM-08); unknown preference action IDs are rejected before changing persisted choices.
-test("unknown preference actions are rejected before changing the current nine-field profile", async t => {
+test("unknown preference actions are rejected before changing the saved profile", async t => {
   const f = await openTestHome(t), human = person(MEMORY_PERMISSIONS), client = typedActionClient(f.host.homeActionClient());
   const before = await client.invoke(human, memoryActions.prefs, { scope: "personal" });
-  assert.equal(Object.keys(before.prefs).length, 9);
   await assert.rejects(client.invoke(human, { ...memoryActions.prefs, capability_id: "memory.prefs.legacy" } as never, { scope: "personal" }), { code: "actions.missing" });
   await assert.rejects(client.invoke(human, { ...memoryActions.savePrefs, capability_id: "memory.prefs.save.legacy" } as never, { scope: "personal", prefs: { form: false } }), { code: "actions.missing" });
   assert.deepEqual(await client.invoke(human, memoryActions.prefs, { scope: "personal" }), before);

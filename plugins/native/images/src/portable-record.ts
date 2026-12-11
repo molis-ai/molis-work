@@ -1,3 +1,4 @@
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { GeneratedImage } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import { checkedImage } from "./providers.js";
@@ -65,7 +66,7 @@ export function validateImageValue(value: unknown, spaceId: string, projectId: s
     || row.id !== id || row.project_id !== projectId
     || !portableColumns.every(column => typeof row[column] === "string" || (column === "finished_at" && row[column] === null))
     || !["succeeded", "failed", "cancelled", "interrupted"].includes(String(row.status))
-    || !["openai-images", "gemini"].includes(String(row.api_format))
+    || !isImageModelApiFormat(row.api_format)
     || !String(row.prompt).trim() || !Number.isFinite(Date.parse(String(row.created_at)))
     || (row.finished_at !== null && !Number.isFinite(Date.parse(String(row.finished_at))))
     || !Array.isArray(wire.images) || wire.images.length > 100) {

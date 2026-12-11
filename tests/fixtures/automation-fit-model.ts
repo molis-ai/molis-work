@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MODEL_SUBMIT_ANSWER_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { cogniaScriptedResponse } from "./cognia-model-response.js";
 import { seedConfiguredModels } from "./configured-models.js";
@@ -39,14 +38,11 @@ export async function automationFitModel(t: TestContext, fixture: TestHome, judg
     const materials = fenced ? JSON.parse(fenced[2]!) as Partial<FitMaterials> : undefined;
     if (!materials?.candidates || !materials.project_evidence) return cogniaScriptedResponse(undefined, "{}");
     envelopes.push({ system: body.system, tools: body.tools });
-    assert.deepEqual(body.tools?.map(tool => tool.name), [MODEL_SUBMIT_ANSWER_TOOL]);
-    if (body.messages?.some(({ content }) => Array.isArray(content) && content.some(part => part.type === "tool_result"))) {
-      return cogniaScriptedResponse();
-    }
+    assert.deepEqual(body.tools?.map(tool => tool.name), ["submit_answer"]);
     const question = materials as FitMaterials;
     asked.push(question);
     const input = { verdicts: question.candidates.map(candidate => ({ candidate: candidate.ref, ...judge(candidate, question) })) };
-    return proseOnly() ? cogniaScriptedResponse(undefined, JSON.stringify(input)) : cogniaScriptedResponse({ name: MODEL_SUBMIT_ANSWER_TOOL, input });
+    return proseOnly() ? cogniaScriptedResponse(undefined, `Here are my verdicts: ${JSON.stringify(input)}`) : cogniaScriptedResponse({ name: "submit_answer", input });
   });
   const catalog = fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog);
   await seedConfiguredModels(fixture.home, [{ provider_id: "fit-fixture", model_id: "fixture-model" }], new URL(endpoint).origin,

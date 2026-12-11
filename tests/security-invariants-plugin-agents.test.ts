@@ -1,12 +1,8 @@
-import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
-import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform, ensureSystemAgentService, partitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -14,7 +10,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
-import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
+import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 
 const id = "6d47ad8f-c975-455a-82f8-b75ec5f5c264", grant = "agent:run";
 const run: ActionDefinition = { capability_id: "awaited-agent.run", operation: "command", action: {
@@ -29,9 +25,28 @@ const input: PluginAgentRunInput = { role_id: "reader", title: "Read supplied co
 type ModelRequest = { messages: { content: string | { text?: string }[] }[]; tools?: { name: string }[] };
 
 async function fixture(t: TestContext, hold = false, interaction: "input" | "review" | undefined = undefined, reply?: (body: ModelRequest, turn: number) => Response) {
-  let close = async () => {};
-  t.after(() => close());
-  const f = await openTestHome(t), project = await f.createProject("Awaited plugin Agent");
+  const contexts = new Map<string, PluginStartContext>();
+  let borrowed: PluginAgentClient | undefined;
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Awaited Agent", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
+    agent: { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], ...(interaction === "review"
+      ? { workspace: "required", execution: "text-edit", host_tools: ["write"] } : interaction === "input"
+      ? { workspace: "business", execution: "operate", host_tools: ["ask-user"] } : { workspace: "none", execution: "read-only", host_tools: [] }) }], prompts: [{ prompt_id: "reader", version: 1 }] },
+    databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE awaited_agent_results (text TEXT NOT NULL);" } } },
+    agent_prompts: [{ prompt_id: "reader", version: 1, layer: "role", body: "Return only a concise answer from the supplied task." }],
+    async start(value) {
+      contexts.set(value.project_id!, value);
+      return { kind: "app", actions: [run, serial, denied, query].map(action => ({ ...action, async handle(caller, given) {
+        const result = await (borrowed ?? value.services!.agents!).run(given as PluginAgentRunInput);
+        if (result.phase === "completed") await value.services!.database!.transaction(caller.beforeEffect, tx => tx.run("INSERT INTO awaited_agent_results VALUES (?)", [result.text]));
+        return result;
+      } })) };
+    },
+  };
+  const f = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
+  const project = await f.createProject("Awaited plugin Agent");
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), disconnected = Promise.withResolvers<void>();
   let requests = 0;
   const model = createServer(async (request, response) => {
@@ -52,48 +67,22 @@ async function fixture(t: TestContext, hold = false, interaction: "input" | "rev
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   t.after(async () => { release.resolve(); model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
   const address = model.address(); assert.ok(address && typeof address === "object");
-  await seedConfiguredModels(f.home, [{ provider_id: "fixture", model_id: "fixture" }], `http://127.0.0.1:${address.port}`, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
-  const store = await f.host.withProject(project.reference, runtime => runtime.store);
-  const ports = { db: store.db, appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
-  const actions = { registry: f.host.actionRegistry(project.reference), client: { ...f.host.actionClient(project.reference), ...f.host.syncActionClient(project.reference) }, project_id: project.project_id };
+  await seedConfiguredModels(f.home, [{ provider_id: "fixture", model_id: "fixture" }], `http://127.0.0.1:${address.port}`, f.withCatalog);
+  const { platform, install } = await grantPartitionFixture(f.host, project, id);
+  const context = contexts.get(project.project_id);
+  assert.ok(context);
   const scope = partitionPluginScope(f.home, project.project_id, id, id);
-  const platform = createPluginPlatform({ db: store.db, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, actions,
-    home: testPluginPlatformHome(f.home, () => null), partitionScope: scope,
-    artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  runsOutsideSupervisors(f.host, project.project_id, platform.runtime);
-  let context: PluginStartContext, borrowed: PluginAgentClient | undefined;
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Awaited Agent", kind: "app",
-    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
-    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
-    agent: { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], ...(interaction === "review"
-      ? { workspace: "required", execution: "text-edit", host_tools: ["write"] } : interaction === "input"
-      ? { workspace: "business", execution: "operate", host_tools: ["ask-user"] } : { workspace: "none", execution: "read-only", host_tools: [] }) }], prompts: [{ prompt_id: "reader", version: 1 }] },
-    databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE awaited_agent_results (text TEXT NOT NULL);" } } },
-    agent_prompts: [{ prompt_id: "reader", version: 1, layer: "role", body: "Return only a concise answer from the supplied task." }],
-    async start(value) {
-      context = value;
-      return { kind: "app", actions: [run, serial, denied, query].map(action => ({ ...action, async handle(caller, given) {
-        const result = await (borrowed ?? value.services!.agents!).run(given as PluginAgentRunInput);
-        if (result.phase === "completed") await value.services!.database!.transaction(caller.beforeEffect, tx => tx.run("INSERT INTO awaited_agent_results VALUES (?)", [result.text]));
-        return result;
-      } })) };
-    },
-  };
-  const installed = await platform.start([{ definition: registerHostCode(definition) }]);
-  assert.deepEqual(installed.failed, []); assert.ok(installed.running.includes(id));
-  close = async () => { release.resolve(); await platform.closeCoordination(); for (const record of platform.runtime.list()) if (record.plugin_id === id && record.state === "running") await platform.runtime.stop(record.install_id); };
-  const installation = () => platform.runtime.list().find(row => row.plugin_id === id)!;
+  const installation = () => platform.runtime.get(install.install_id);
+  const client = f.host.actionClient(project.reference);
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [grant, "storage:private"] };
-  return { ...f, project, platform, installation, caller, get context() { return context!; }, requests: () => requests, borrow: (client: PluginAgentClient) => { borrowed = client; },
+  return { ...f, project, platform, installation, caller, context, requests: () => requests, borrow: (client: PluginAgentClient) => { borrowed = client; },
     started: started.promise, disconnected: disconnected.promise, release: () => release.resolve(),
     count: () => {
       const db = openSqliteConnection(scope.libraryPath(), { readonly: true });
       try { return Number((db.prepare("SELECT COUNT(*) AS n FROM awaited_agent_results").get() as { n: number } | undefined)?.n); }
       finally { db.close(); }
     },
-    invoke: (given = input, action = run, changes: Partial<ActionCallContext> = {}) => actions.client.invoke({ ...caller, ...changes }, { ...action, provider_id: id }, given) as Promise<PluginAgentRunResult>,
+    invoke: (given = input, action = run, changes: Partial<ActionCallContext> = {}) => client.invoke({ ...caller, ...changes }, { ...action, provider_id: id }, given) as Promise<PluginAgentRunResult>,
   };
 }
 

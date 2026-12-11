@@ -1,6 +1,6 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { anthropicHeaders, type ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 
 // Asking a model service which models it offers (spec assistant-service-connections §13.2, PF-A04): the settings page lists them to pick
@@ -10,14 +10,14 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 
 export const modelListErrors = defineErrorCodes("agent.model_list", {
   invalid_url: "invalid", key_rejected: "forbidden", unsupported: "not_found", rate_limited: "rate_limited",
-  provider_failed: "unavailable", unreachable: "unavailable", timeout: "timeout", response_invalid: "invalid",
+  provider_failed: "unavailable", unreachable: "unavailable", response_invalid: "invalid",
 });
 
 /** Sends one GET and gives back the status and body. The default is `fetchModelList`; tests pass their own. */
 export type ModelListSend = (request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal) => Promise<{ status: number; body: string }>;
 export interface ListedModel { model_id: string; display_name?: string }
 
-// R8: host-owned bounded buffer. One page of a third party's answer is read whole into memory before parsing; past it the
+// R8 L5-16: host-owned bounded buffer. One page of a third party's answer is read whole into memory before parsing; past it the
 // list is refused with `response_invalid` / `too_large` (the page asks for the name by hand), never cut short.
 const MAX_BODY = 4 * 1024 * 1024;
 
@@ -37,7 +37,7 @@ export function modelListRequest(baseUrl: string, format: ModelApiFormat, apiKey
     // R8: third-party fixed format. 1000 is the largest page Anthropic's list accepts; the rest comes by `after_id`.
     const url = new URL(`${base}/v1/models?limit=1000`);
     if (after) url.searchParams.set("after_id", after);
-    return { url, headers: { ...(apiKey ? { "x-api-key": apiKey } : {}), "anthropic-version": "2023-06-01", accept: "application/json" } };
+    return { url, headers: { ...anthropicHeaders(apiKey), accept: "application/json" } };
   }
   const url = new URL(`${base}/models`);
   if (after) url.searchParams.set("after", after);

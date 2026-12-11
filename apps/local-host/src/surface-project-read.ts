@@ -154,7 +154,7 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
       const fallback = assertHomeDisplayReader(sample, selected.entry, selected.item);
       if (fallback) {
         if (request.slot.kind === "attention") attentionPositionGuard(sample, context, selected.entry.plugin.plugin_id, selected.subject)();
-        const stage = openProvedHomeObject(sample.catalog, selected.entry, fallback, prefix);
+        const stage = openProvedHomeObject(selected.entry, fallback, prefix);
         current();
         return stage;
       }

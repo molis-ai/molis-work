@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -97,7 +98,7 @@ function task(overrides: Partial<ScheduleConversationTaskView> = {}): ScheduleCo
 function model(overrides: Partial<ScheduleStageData> = {}): StagePageModel<ScheduleStageData> {
   return {
     route_prefix: "/projects/project-test",
-    shown_plugins: ["schedule"],
+    shown_plugins: [builtinPluginUuid("schedule")],
     data: { jobs: [], tasks: [], ...overrides },
     primitives,
   };
@@ -253,7 +254,7 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
 });
 
 test("启用 Schedule 后导航出现且没有第二列目录", () => {
-  const rail = railEntries(["goals", "inbox", "schedule", "feed"]).map((entry) => [entry.id, entry.label, entry.glyph]);
+  const rail = railEntries(["goals", "inbox", "schedule", "feed"].map(builtinPluginUuid)).map((entry) => [entry.surface, entry.label, entry.glyph]);
   assert.deepEqual(rail, [
     ["goals", "Goals", "target"],
     ["inbox", "Inbox", "inbox"],
@@ -296,11 +297,11 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
       runs: [],
       out_rules: [],
     },
-    enabled_plugins: ["goals", "inbox", "schedule", "feed", "files"],
-    stage_data: { schedule: { jobs: [job()], tasks: [] } },
+    enabled_plugins: [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("schedule"), builtinPluginUuid("feed"), "files"],
+    stage_data: { [builtinPluginUuid("schedule")]: { jobs: [job()], tasks: [] } },
   } as MolisWorkWebView;
   const html = renderMolisWorkWeb(view);
-  assert.match(html, /data-plugin-id="schedule"[^>]*data-work-surface-open="schedule"/);
+  assert.match(html, /data-work-surface-open="schedule"/);
   assert.doesNotMatch(html, /data-directory-open="schedule"/);
   assert.match(html, /data-work-surface="schedule" data-work-surface-label="Schedule"/);
   const documents = [...html.matchAll(/<script type="application\/json" data-plugin-document>([^<]+)<\/script>/g)].map(match => JSON.parse(match[1]!));
@@ -327,13 +328,8 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
   await assert.rejects(Promise.resolve().then(() => call("p2")), { code: "actions.scope_mismatch" }, "another project's reminders are not read");
 });
 
-test("PWA-149 every round runs the one read-only reader role: project files and the project's reads, no writes; its prompts name no action id or version", () => {
-  const [role] = scheduleAgentManifest.roles;
-  assert.equal(scheduleAgentManifest.roles.length, 1);
-  assert.equal(role?.role_id, SCHEDULE_READER_ROLE);
-  assert.equal(role?.execution, "read-only");
-  assert.deepEqual(role?.host_tools, ["submit-result", "read-file", "search"]);
-  assert.deepEqual(role?.result_schema?.required, ["text", "important"]);
+test("PWA-149 every round runs the one read-only reader role: project files and the project's reads; its prompts name no action id or version", () => {
+  assert.deepEqual(scheduleAgentManifest.roles, [{ role_id: SCHEDULE_READER_ROLE, name: "只读执行", execution: "read-only", prompts: ["schedule-base", "schedule-reader"], host_tools: ["read-file", "search"] }]);
   assert.deepEqual(schedulePrompts.map(prompt => prompt.prompt_id), ["schedule-base", "schedule-reader"]);
   const reader = schedulePrompts.find(prompt => prompt.prompt_id === "schedule-reader")!.body;
   assert.match(reader.split("\n")[0]!, /只读/u, "the round is told it only reads");
@@ -353,13 +349,13 @@ test("PWA-149 a due round starts the reader role with the task's title, and a fa
     const agents = { run: async (input: unknown) => {
       if (fails) throw new Error("后台 Agent 暂时不可用");
       runs.push(input as Record<string, unknown>);
-      return { phase: "completed", submitted_result: { text: "今天没有到期的待办。", important: true }, text: "IMPORTANT: no\n其他正文", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1", session_id: "s" } } as const;
+      return { phase: "completed", report: { important: true }, text: "IMPORTANT: no\n今天没有到期的待办。", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1", session_id: "s" } } as const;
     } };
     const brief = createScheduleConversationTask(db, { title: "晨报", instructions: "列出到期待办", hour: 8, minute: 0, notify_important: true });
     await handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents));
-    assert.deepEqual(runs.map(({ role_id, title, grant_subject }) => ({ role_id, title, grant_subject })), [{ role_id: "reader", title: "晨报", grant_subject: undefined }]);
+    assert.deepEqual(runs.map(({ role_id, title, report_action }) => ({ role_id, title, report_action })), [{ role_id: "reader", title: "晨报", report_action: "schedule.round.report" }]);
     const turnsOf = (kind: string) => getScheduleConversationTask(db, brief.task_id)!.turns.filter(turn => turn.kind === kind).map(turn => turn.text);
-    assert.deepEqual(turnsOf("assistant"), ["今天没有到期的待办。"]);
+    assert.deepEqual(turnsOf("assistant"), ["IMPORTANT: no\n今天没有到期的待办。"]);
     assert.equal(getScheduleConversationTask(db, brief.task_id)!.unread, true);
     fails = true;
     await assert.rejects(handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents)), /后台 Agent 暂时不可用/u);

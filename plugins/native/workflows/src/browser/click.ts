@@ -34,7 +34,7 @@ export function wireClicks(page: WorkflowsPage) {
           ? { stations: [{ station_id: uid(), plugin: "feed" }, { station_id: uid(), plugin: "inbox" }, { station_id: uid(), plugin: "pages" }],
               links: [handLink(), { kind: "ai", title_template: "", body_template: "", instructions: uiText.text("workflows.example.instructions") }] }
           : { stations: [], links: [] };
-        const created = await page.api<SaveAnswer>("", { title: example ? uiText.text("workflows.example.title") : uiText.text("workflows.flow.new-title"), chain });
+        const created = await page.api<SaveAnswer>("", { title: example ? uiText.text("workflows.example.title") : "", chain });
         await loadList(page);
         await showFlow(page, created.workflow.workflow_id);
         if (!example) view.querySelector<HTMLInputElement>("[data-wf-title]")?.select();
@@ -47,7 +47,7 @@ export function wireClicks(page: WorkflowsPage) {
       if (act === "more-flows") { await moreList(page); return; }
       if (act === "more-runs") { await moreRuns(page); return; }
       if (act === "delete") {
-        showForm(page, uiText.text("workflows.editor.delete"), `<p>${esc(uiText.text("workflows.dialog.delete-body", { title: ui.workflow!.title }))}</p>`, uiText.text("workflows.dialog.delete"), async () => {
+        showForm(page, uiText.text("workflows.editor.delete"), `<p>${esc(uiText.text("workflows.dialog.delete-body", { title: ui.workflow!.title || uiText.text("workflows.flow.untitled") }))}</p>`, uiText.text("workflows.dialog.delete"), async () => {
           await page.api("/" + ui.workflow!.workflow_id + "/delete", {}); dlg.close(); ui.workflow = null; ui.returnTo = null; remember(page); setMode(page, "list"); await loadList(page);
         }, { tone: "danger" });
         return;

@@ -16,7 +16,7 @@ import { PARKED_ANSWER_TASK } from "./assistant-parked-answer.js";
 
 type Links = Pick<AssistantDispatch, "dispatch" | "executorOf"> & Pick<AssistantDelegations, "parentOf"> & {
   outcomes: AssistantOutcomes;
-  applyControl(work: StoredWork, control: Exclude<AssistantControl, { kind: "withdraw" }>, caller?: AgentActionReviewControl): Promise<void>;
+  applyControl(work: StoredWork, control: Extract<AssistantControl, { kind: "stop" }>, caller?: AgentActionReviewControl): Promise<void>;
   read(workId: string): Promise<AssistantWorkView>;
 };
 // Only request identity is retained here; the original question owner keeps the answer.

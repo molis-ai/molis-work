@@ -37,7 +37,6 @@ export interface ConversationScopeStore {
   save(project: string, scopes: Record<string, ConversationScope>): Promise<void>;
 }
 
-const MAX_PATHS = 40;
 const FILE = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\w.@-]+\/)*[\w@-][\w.@-]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json|md|mdx|css|scss|html|vue|svelte|py|rs|go|java|kt|swift|rb|php|c|cc|cpp|h|hpp|yml|yaml|toml|sh|sql|txt|csv))(?=$|[\s`'")）」】：:，,。；;!?！？]|#)/g;
 const FOLDER = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\w.@-]+\/)+)(?=$|[\s`'")）」】：:，,。；;])/g;
 
@@ -51,7 +50,7 @@ export function workPaths(text: string): string[] {
       found.add(path);
     }
   }
-  return [...found].slice(0, MAX_PATHS);
+  return [...found];
 }
 
 /** Two paths overlap when they are the same file, or one is a folder holding the other. */
@@ -220,7 +219,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const held = await scopesOf(projectId), before = held[session];
         stillCurrent();
         const title = round.title ?? before?.title;
-        held[session] = { run_id: round.run_id, ...(title ? { title } : {}), task: round.task, directory: round.directory, paths: round.paths.slice(0, MAX_PATHS),
+        held[session] = { run_id: round.run_id, ...(title ? { title } : {}), task: round.task, directory: round.directory, paths: [...round.paths],
           touched: before?.directory === round.directory ? before.touched : [] };
         await persist(projectId, held);
       });
@@ -236,7 +235,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       await serial(projectId, async () => {
         const held = await scopesOf(projectId), scope = held[session];
         if (!scope || scope.touched.includes(path) || scope.paths.includes(path)) return;
-        scope.touched = [...scope.touched, path].slice(-MAX_PATHS);
+        scope.touched = [...scope.touched, path];
         await persist(projectId, held);
       });
     },
@@ -257,7 +256,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         note: `你决定等「${target.title}」办完后再开始`, atMs: Date.now() });
       await serial(projectId, async () => {
         const held = await scopesOf(projectId);
-        held[session] = { task: input.task, directory: input.directory, paths: input.paths.slice(0, MAX_PATHS), touched: held[session]?.touched ?? [],
+        held[session] = { task: input.task, directory: input.directory, paths: [...input.paths], touched: held[session]?.touched ?? [],
           queue: { cell, after: input.after } };
         await persist(projectId, held);
       });

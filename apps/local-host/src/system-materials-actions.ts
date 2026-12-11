@@ -1,3 +1,4 @@
+import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materials";
 import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
@@ -6,7 +7,7 @@ import type { ArtifactJsonValue, ArtifactReference, ArtifactsApplicationApi, Fix
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
-  workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_SKIPPED_FOLDERS, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+  workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef, type MaterialsCaptureInput,
   type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { projectWorkspaceFiles, type ProjectCapabilityPorts } from "./project-capabilities.js";
@@ -266,7 +267,6 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
 
 /** [L5] Recursion safety cap against extreme nested directory trees; any skipped branch is surfaced via `omitted`. */
 const LIST_L5_MAX_DEPTH = 64;
-const SKIPPED = new Set<string>(WORKSPACE_SKIPPED_FOLDERS);
 const MEDIA: Record<string, string> = { md: "text/markdown", markdown: "text/markdown", txt: "text/plain", json: "application/json", ts: "text/typescript", tsx: "text/typescript",
   js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html", yml: "application/yaml", yaml: "application/yaml", py: "text/x-python",
   csv: "text/csv", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", pdf: "application/pdf" };
@@ -290,7 +290,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
         if (result?.outcome !== "directory") return;
         for (const entry of result.entries) {
           if (entry.kind === "directory") {
-            if (SKIPPED.has(entry.name) || entry.name.startsWith(".")) continue;
+            if (isSkippedFolder(entry.name, "workspace")) continue;
             if (depth < LIST_L5_MAX_DEPTH) await walk(folder, entry.path, depth + 1);
             else omitted++;
             continue;

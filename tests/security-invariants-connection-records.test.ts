@@ -60,12 +60,12 @@ async function bound(t: TestContext) {
 }
 
 /** The plugin's client over `port`, and a way to run code as its own action in a project (or none). */
-function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugin_id?: string; install_id?: string } = {}) {
+function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugin_id?: string; install_id?: string } = {}, connections = manifest.connections) {
   const install_id = instance.install_id ?? INSTALL;
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
     if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销");
   } };
-  const client = createPluginConnectionsClient({ ...manifest, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
+  const client = createPluginConnectionsClient({ ...manifest, connections, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "连接授权已撤销"); } });
@@ -89,6 +89,18 @@ test("S-71 RAC-347 the SDK reads a slot's binding only as installation or per_re
   for (const binding of ["project", "record", 1, null]) {
     assert.throws(() => parsePluginManifest({ ...manifest, connections: { slots: [{ slot_id: "feed", service_id: "github", reason: "按来源读取", binding }] } }), /binding/u, String(binding));
   }
+});
+
+test("S-71 E2 catalog slots accept only per-record sources and cannot dispatch arbitrary connection requests", async () => {
+  const slot = { binding: "per_record", service_kind: "source", reason: "Read the account selected for this source" } as const;
+  const connections = parsePluginManifest({ ...manifest, connections: { slots: [slot] } }).connections;
+  for (const invalid of [{ ...slot, binding: "installation" }, { ...slot, service_kind: "document_import" },
+    { ...slot, service_id: "some-account" }, { ...slot, slot_id: "some-account" }]) {
+    assert.throws(() => parsePluginManifest({ ...manifest, connections: { slots: [invalid] } }), { code: "plugin.declaration_invalid" });
+  }
+  const calls = { sent: 0 }, { client, inAction } = rig(port(calls), {}, connections);
+  await assert.rejects(inAction("p-1", () => client.request("source-service", { ...user, record_key: "same-record" })), code("plugin.connections_slot_undeclared"));
+  assert.equal(calls.sent, 0);
 });
 
 test("S-71 RAC-347 a record key is the plugin's only word: of a plain form, on a per_record slot only, refused before the Host's side is asked", async () => {

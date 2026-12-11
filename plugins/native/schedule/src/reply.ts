@@ -1,13 +1,4 @@
-import { SUBMIT_RESULT_TOOL, type AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-
-export const SCHEDULE_RESULT_SCHEMA: NonNullable<AgentRoleDeclaration["result_schema"]> = { type: "object", additionalProperties: false, required: ["text", "important"], properties: {
-  text: { type: "string", description: "The answer the person will read." },
-  important: { type: "boolean", description: "Whether the person's alert condition was met or the person needs to see the result immediately." },
-} };
-
-/**
- * The person's task and history precede the result tool reminder. The reader role supplies the notification criteria.
- */
+/** The person's task and the conversation so far, as written. */
 export function composeScheduledTaskPrompt(input: {
   title: string;
   instructions: string;
@@ -25,7 +16,5 @@ export function composeScheduledTaskPrompt(input: {
     ...(input.subject ? [`任务关心的对象：${input.subject.kind} ${input.subject.id}`] : []),
     "历史对话：",
     history,
-    "",
-    `Finish by calling ${SUBMIT_RESULT_TOOL} with the answer and the importance decision.`,
   ].join("\n");
 }

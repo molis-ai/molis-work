@@ -41,8 +41,8 @@
 | 依据 | 精确位置 / 范围 | 常量或硬保护 | 物理 / 安全依据 |
 | --- | --- | --- | --- |
 | **`C-01..C-12`** | 各安全边界（见 [`SECURITY-INVARIANTS.md`](SECURITY-INVARIANTS.md)） | 回环/Origin/CSRF、密钥脱敏与隔离、`realpath`/`O_NOFOLLOW`/禁区路径、SSRF 阻断、CSP/`srcdoc`/XSS 清洗、`shell: false`、桌面禁区与急停、外部写单链、取消零写、扩展进程隔离（至多 4 档 `A9`）、权限求交、单 Home 写锁 | 12 条不可退让硬安全底线 |
-| **`L5-01`** | `apps/local-host/src/material-documents-parser.ts` | `MAX_COMPRESSION_RATIO = 200` | 压缩炸弹内存/磁盘防爆 |
-| **`L5-02`** | `apps/local-host/src/material-office-worker.ts`、`material-documents-parser.ts`、`bundled-packages.ts`、`plugin-page-install-http.ts`、`plugin-trust-http.ts`、`action-gateway-http.ts`、`apps/workbench/src/scripts/client/initialization.ts`（修复路）、`packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.{packageBytes,fileBytes,filesPerPackage}`） | Office 64 MiB / 5,000 条目；文档导入归档累计 20 MiB；插件/内容包统一 64 MiB（单文件 8 MiB、4,000 文件） | 不可信归档解压与包安装缓冲有界（安装、随包与修复共用 `SKILL_LIMITS.packageBytes`；包以 base64 放在 JSON 请求体里，经 HTTP 安装时框住它的是 64 MiB 请求体上限，解码后实际约 48 MiB 以内） |
+| **`L5-01`** | `apps/local-host/src/office-archive-limits.ts` | `maxCompressionRatio = 200` | 压缩炸弹内存/磁盘防爆 |
+| **`L5-02`** | `apps/local-host/src/material-office-worker.ts`、`material-documents-parser.ts`、`bundled-packages.ts`、`plugin-page-install-http.ts`、`plugin-trust-http.ts`、`action-gateway-http.ts`、`apps/workbench/src/scripts/client/initialization.ts`（修复路）、`packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.{packageBytes,fileBytes,filesPerPackage}`） | Office 64 MiB / 5,000 条目，OOXML 的 XML 嵌套最多 128 层；文档导入归档累计 20 MiB；插件/内容包统一 64 MiB（单文件 8 MiB、4,000 文件） | 不可信归档解压与包安装缓冲有界（安装、随包与修复共用 `SKILL_LIMITS.packageBytes`；包以 base64 放在 JSON 请求体里，经 HTTP 安装时框住它的是 64 MiB 请求体上限，解码后实际约 48 MiB 以内） |
 | **`L5-03`** | 当前无代码：原 `apps/local-host/src/plugin-builder/build-dependencies.ts` 随第 113 批 K1 旧创作台退场删除，宿主不再解压 `.tgz` | `zlib.gunzipSync` `maxOutputLength` | 恶意 `.tgz` gunzip 炸弹防爆 |
 | **`L5-04`** | `apps/local-host/src/plugin-package.ts` | `MAX_MANIFEST_PATTERN_CHARS = 256`、`MAX_REGEX_REPEAT_COUNT = 100` | 清单正则 ReDoS 防冻结宿主 |
 | **`L5-05`** | `packages/plugin-sdk/src/oauth-pattern.ts` | `MAX_OAUTH_PATTERN_LENGTH = 256`、`SETTING_VALUE = 1024` | OAuth 正则 ReDoS 与 URL 注入防护 |
@@ -52,10 +52,10 @@
 | **`L5-09`** | `packages/contracts/src/modules/workspace-artifacts.ts`、`packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.skillIdChars`） | `FILE_PATH_MAX_SEGMENTS = 64`、`FILE_SEGMENT_MAX_LENGTH = 255`、`skillIdChars = 64` | POSIX `NAME_MAX` 与路径深度物理限制 |
 | **`L5-10`** | `packages/contracts/src/modules/projects.ts` | `folderPath maxLength: 4096` | POSIX `PATH_MAX` 内核物理限制 |
 | **`L5-11`** | `apps/local-host/src/plugin-owner-files.ts`、`workspace-files.ts`、`plugin-vcs-files.ts`、`plugin-vcs-service.ts`（scratch read） | Node `Buffer` 与 V8 单个字符串的物理上限（`MAX_LENGTH`、`MAX_STRING_LENGTH`） | 文件可分块读取。需要交付完整的文本或 Base64 字符串时，超过运行时可表示的大小即拒绝并说明原因。 |
-| **`L5-12`** | `horizontal/scheduler/src/due-registry.ts`、`horizontal/agent-host/src/adapters/prologue-model-idle.ts` | `MAX_TIMER_MS = 2 ** 31 - 1` | JS `setTimeout` 32 位有符号整数防溢出 |
-| **`L5-13`** | `packages/storage/src/sqlite.ts` | `PRAGMA busy_timeout = 5000` | SQLite 并发锁等待窗口 |
-| **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | `mutationKeys <= 4096` 幂等环表 + `O_NOFOLLOW`/令牌长/DNS 64 KiB | 宿主有界环表与安全解析护栏 |
-| **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts`、`cleanup.ts` | 64 MiB 磁盘容量，90 天滚动清理（无每日条数顶）。留存、手动与容量清理共用 `CLEANUP_BATCH_ROWS = 500`，分批处理完整范围 | 共享观测库磁盘防爆 |
+| **`L5-12`** | `packages/contracts/src/platform/timer.ts`（清单校验、调度 due-registry 与运行时 prologue-model-idle 共用） | `MAX_TIMER_MS = 2 ** 31 - 1` | JS `setTimeout` 32 位有符号整数防溢出 |
+| **`L5-13`** | `packages/storage/src/sqlite-defaults.ts` | `PRAGMA busy_timeout = 5000` | sqlite.ts 等共用的 SQLite 并发锁等待窗口 |
+| **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | 幂等键超过 4,096 项时淘汰已完成项，保留执行中的键；主人文件用 `O_NOFOLLOW` 打开；令牌长度和 DNS 64 KiB 护栏 | 宿主有界环表与安全解析护栏 |
+| **`L5-15`** | `packages/contracts/src/services/observation-types.ts`、`horizontal/observation/src/report.ts`、`writer.ts`、`cleanup.ts` | 全库 64 MiB，每个上报方每 UTC 日 64 MiB（按字节）；默认保留 90 天，本人可更改。每日仅计字节，无条数上限。留存、手动与容量清理共用 `CLEANUP_BATCH_ROWS = 500`，分批处理完整范围 | 共享观测库磁盘防爆 |
 | **`L5-16`** | `apps/local-host/src/web-http.ts`、`native-plugin-http.ts`、`plugin-route-operations.ts`、`packages/plugin-sdk/src/chunked-json.ts`（`CHUNKED_JSON_POST_BYTES`） | Web JSON 默认 256,000 字节，原生 JSON 默认 1,000,000 字节，未声明容量的插件路由默认 12 MiB，分段协议的单次 POST 256 KiB | 宿主派发前整包缓冲。插件路由可声明其解析所需的容量，Web 派发超过时返回 413 并告知字节上限。 |
 | **`L5-16`（同类：本地控制请求缓冲）** | `apps/local-host/src/native-plugin-http.ts`（`LOCAL_JSON_CONTROL_BYTES`）及采用此上限的本地 JSON 控制路由 | 本地同步处理的控制请求 JSON 缓冲 256 KiB | 宿主派发前整包缓冲内存护栏 |
 | **`L5-16`（同类：分段 JSON 重组缓冲）** | `packages/plugin-sdk/src/chunked-json-route.ts`、`packages/plugin-runtime/src/routes.ts` | 宿主内每位操作者的分段路由共用 32 MiB UTF-8 JSON 缓冲，同时重组一份，空闲 60 秒回收未完成的缓冲 | 派发给插件前须在内存中解析整份 JSON。超出缓冲容量时返回 `actions.input_too_large` 和字节上限。并发传输明确返回冲突，原传输可继续。 |
@@ -68,21 +68,24 @@
 | **[`S-prompt-commands`](security-invariants/S-prompt-commands.md)** | `packages/contracts/src/services/prompt-commands.ts`（`PROMPT_COMMAND_LIMITS.bytes`）、`packages/plugin-sdk/src/prompt-commands.ts` | 单个命令文件正文 65,536 字节（64 KiB） | 命令文件整份读取为提示数据，保护读取和缓冲边界。超出的文件列为 `unreadable: "too-large"`，不读正文。 |
 | **`L5-16`（同类：外部会话文件缓冲）** | `packages/contracts/src/services/sessions.ts`（`EXTERNAL_SESSION_FILE_MAX_BYTES`）、`horizontal/sessions/src/adapters/shared.ts`、`gemini-cli.ts` | 外部会话单个文件 64 MiB | 外部会话历史按文件缓冲后解析，限制单次读取的内存占用。超出以 `sessions.file_too_large` 说明原因；JSONL 只返回上限内读到的完整条目，整文件 JSON 无法部分解析。 |
 | **`L5-16`（同类：角色导入文件缓冲）** | `packages/contracts/src/modules/character-import.ts`（`CHARACTER_IMPORT_LIMITS`）、`apps/local-host/src/character-import-scan.ts` | 单个文件 8 MiB，每份扫描快照的规则正文和资源合计 64 MiB（Base64 按原始字节计） | 宿主同步读取文件并在内存中保留完整快照。超过缓冲上限时，发现阶段说明原因并跳过整份超限文件，标记受影响的 Skill；快照校验拒绝保存超限内容。 |
-| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计缓冲默认 8 MiB | 调用方可按次给 `output_limit`。超出即停进程并以 `vcs.output_too_large` 告知容量。`cat-file blob` 和 `merge-file -p` 的标准输出可直接流入本次调用的临时文件，标准错误仍受缓冲上限约束。运行时限由调用方决定。 |
+| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计缓冲默认 8 MiB | VCS 文件文本默认共用此预算，可用 `readFile.max_bytes` 调整。子进程默认在宿主缓冲输出，可按次给 `output_limit`；超出即停进程并以 `vcs.output_too_large` 告知容量。`cat-file blob` 和 `merge-file -p` 的标准输出可直接流入本次调用的临时文件，标准错误仍受缓冲上限约束。运行时限由调用方决定。 |
 | **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/public-https.ts`（`sendPublicHttps`） | 公网 HTTPS 回答的传输正文与解压后正文各 1 MiB | 连接槽与 OAuth 的文本接口在宿主内存整块缓冲；超出拒绝，防止内存耗尽和解压炸弹。随调用取消 |
 | **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |
+| **`L5-16`（宿主整块缓冲）** | `apps/local-host/src/connectors/mcp-transport.ts`、`connectors/cli.ts` | MCP 单消息 16 MiB；CLI 版本探测 64,000 字节、账号读取 512,000 字节、API 响应 3 MiB | 第三方消息或子进程输出须整块缓冲；超限拒绝本次读取，不按总时长截断。 |
+| **`L5-16`（宿主整块缓冲）** | `horizontal/agent-host/src/model-list.ts` | 模型列表响应每页 4 MiB | 宿主整页缓冲第三方 JSON 再解析。超过时明确拒绝该页，可手填模型名。分页数不限，调用方可取消。 |
 
 下列常量不属于 `C-*` / `L5-*`，依据是外部预算或主人自有的有界缓冲，照实登记；它们都以结构化错误明确拒绝，从不静默截断：
 
 | 依据 | 精确位置 / 范围 | 常量或硬保护 | 依据说明 |
 | --- | --- | --- | --- |
 | **主人自有的有界缓冲（110-3）** | `apps/local-host/src/personal-access-requests.ts` | `MAX_WAITING = 20` 个客户端，`REQUEST_TTL_MS = 15 * 60_000` 毫秒 | Host 为每个客户端保留一张待答卡。超过容量淘汰最早的请求，超时撤下并通知页面；客户端再请求时重新排队，访问仍须本人决定。 |
+| **外部预算：SDK 的开场召回查询** | `horizontal/agent-host/src/adapters/prologue-run.ts` | Prologue 的 `MEMORY_TASK_TEXT_MAX_CHARS` | 只限制交给 SDK 的检索提示，保留完整字符。本人请求继续整段交付或按需读取，当前轮的记忆选择器使用完整任务。 |
 | **本人设置：模型流空闲保护（A2#35）** | `packages/contracts/src/modules/model-providers.ts`、`horizontal/agent-host/src/adapters/prologue-run.ts`、`prologue-model-idle.ts` | 个人助理设置 `assistant.model_idle_minutes`，默认 10 分钟 | 无时长预算时，每次模型请求从派出起等待，每个原始流事件（含心跳）重新计时。连续静默到期关闭该请求，结束原因类别为 `model-idle`。显式轮次时限仍由调用方决定。 |
 | **外部预算：模型上下文（平台选定）** | `packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.bodyChars` = `MAX_SKILL_BODY_CHARS`）、`horizontal/agent-host/src/adapters/prologue-node-port.ts` | Skill 正文 20,000 字（UTF-16 单位） | Agent Host 交给 Prologue `config.skill.maxBodyChars` 的单轮整段注入预算；数值由平台选定（Prologue 自身默认 100,000，App 可设），不是 `L5`。保存、导入超出时按字段拒绝 |
 | **外部预算：模型上下文（外部会话归属建议自有）** | `horizontal/sessions/src/suggest.ts`（`OPENING_MAX_MESSAGES`）、`horizontal/sessions/src/suggest-input.ts`（`SUGGEST_INPUT_BUDGET_CHARS`） | 每个目录组代表会话的前 3 条本人消息；单次内联分组和项目资料 160,000 个 UTF-16 单位 | 分组保持完整，超预算的原文作为按需材料。超过运行时单份或整批材料内存上限时，该组返回 `reason_code: material_too_large` |
 | **外部预算：模型上下文（置物架自有）** | `modules/shelf/src/surface/ai.ts` | 组装后的单次输入 180,000 字；材料正文累计 175,000 字 | 单次模型调用的输入容量；超出抛 `shelf.too_large`，请人减少选择或先提取 |
 | **外部预算：模型多模态（置物架自有）** | `modules/shelf/src/surface/ai.ts`（`MAX_IMAGES`） | 单次 50 张图片 | 单次模型请求可附图片数的预算，按主流多模态接口的单请求图片上限选定（平台选值）；超出抛 `shelf.too_large` |
-| **内存缓冲（置物架自有）** | `modules/shelf/src/surface/ai.ts`、`admissions.ts`、`job-steps.ts`、`surface/actions.ts`、`surface/browser/admit.ts` | 单份材料 / 文件夹 32 MB；单次 AI 材料合计 128 MB | 材料整块读入宿主内存再交给提取与模型，缓冲有界；超出抛 `shelf.too_large` |
+| **内存缓冲（置物架自有）** | `modules/shelf/src/surface/ai.ts`、`admissions.ts`、`job-steps.ts`、`surface/actions.ts`、`surface/browser/admit.ts` | 单份材料 / 文件夹 32 MB，每文件夹一次最多处理 10,000 项，上传请求体 45,000,000 字节（含 Base64）；单次 AI 材料合计 128 MB | 材料整块读入宿主内存再交给提取与模型，缓冲有界；超出抛 `shelf.too_large` |
 | **`L5-16`（同类：置物架整块缓冲）+ 有界环表** | `modules/shelf/src/contract.ts`（`SHELF_WRITE_BODY_BYTES`）、`surface/routes.ts`、`surface/browser/edit.ts`、`clipboard.ts`（`SHELF_TEXT_MAX_CHARACTERS`）、`admissions.ts`（`items.admit`）、`clipboard-store.ts`（`clipboard.add`、`CLIPBOARD_LIMIT = 10`） | 剪贴板与文字放入单次 2,000,000 个 Unicode 字符；剪贴板与编辑等写路由请求体 3,000,000 字节 | 剪贴文字整块保留于内存，再写入剪贴板目录或材料文件。编辑器打开和保存时按序列化后的请求字节检查同一容量。超过缓冲容量时说明原因。剪贴板历史只留最近 10 条。 |
 
 ## 5. 评审核对的写法规则（不由 CI 扫源码或计数）

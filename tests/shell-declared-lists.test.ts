@@ -6,19 +6,20 @@ import test from "node:test";
 import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SettingsPageModel } from "@molis-ai/molis-work-contracts/platform/ui";
-import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, HOST_FRAMED_SURFACES, builtinPluginDirectory, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, pluginSettingsDataAction, pluginWorkbenchPacks, renderPluginSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, HOST_FRAMED_SURFACES, builtinPluginDirectory, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, pluginSettingsDataAction, pluginFrameDeclarations, renderPluginSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { CODING_SETTINGS_UI_CONTRIBUTION_ID, codingAgentManifest, renderCodingSettings } from "@molis-ai/molis-work-plugin-coding";
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID, renderShelfSettings } from "@molis-ai/molis-work-module-shelf/surface";
 import { defaultShelfDeviceSettings } from "@molis-ai/molis-work-module-shelf";
 import { withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-const pack = (id: string) => pluginWorkbenchPacks().find(item => item.project_plugin_id === id);
+const packs = clientPluginDirectory(builtinPluginDirectory()).map(entry => ({ id: entry.id, ...pluginFrameDeclarations(entry) }));
+const pack = (id: string) => packs.find(item => item.id === id);
 
 test("RAC-690 Pages finds its rows by its own attribute, not by a class that belongs to Feed's list", () => {
   assert.deepEqual(pack("pages")?.searchRow, { selector: "button[data-page-id]", idDataset: "pageId" });
-  for (const item of pluginWorkbenchPacks()) {
-    assert.doesNotMatch(item.searchRow?.selector ?? "", /feed-stage/u, `${item.project_plugin_id} declares a row by Feed's class`);
+  for (const item of packs) {
+    assert.doesNotMatch(item.searchRow?.selector ?? "", /feed-stage/u, `${item.id} declares a row by Feed's class`);
   }
 });
 

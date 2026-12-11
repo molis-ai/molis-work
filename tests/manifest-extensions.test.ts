@@ -143,10 +143,13 @@ test("S07 file_handlers: validates valid declarations with Postel unknown-key to
     () => parsePluginManifest(makeManifest({ file_handlers: [{ preview_view: "main" }] })),
     /至少需要声明 extensions 或 mime_types/,
   );
-  expectDeclarationRefusal(
-    () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".csv"] }] })),
-    /至少需要声明 preview_view、import_action 或 export_action/,
-  );
+  for (const handler of [
+    { extensions: [".csv"] },
+    { extensions: [".csv"], extract_action: "missing.reader" },
+    { extensions: [".csv"], extract_action: "csv.import", skip_directories: ["../outside"] },
+  ]) {
+    assert.throws(() => parsePluginManifest({ ...validManifest, file_handlers: [handler] }), { code: "plugin.declaration_invalid" });
+  }
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".csv"], preview_view: "missing-view" }] })),
     /未在 ui\.views 中声明/,

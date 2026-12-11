@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
@@ -26,7 +27,7 @@ test("project folders are readable through one action id by the person and by ex
     ? { available: true } : { available: false, code: "fixture.reads_offline", reason: "文件读取暂不可用" } } });
   const { host } = home;
   // The repository read is the Git plugin's (`git.inspect`, batch 109-2), so the project has Git enabled.
-  const project = await home.createProject("读取", ["git"]);
+  const project = await home.createProject("读取", [builtinPluginUuid("git")]);
   const workspace = await home.withCatalog({ homeDirectory: home.home }, (catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>) =>
     catalog.addWorkspaceProject({ canonical_path: folder, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID }));
   const reference = project.reference;

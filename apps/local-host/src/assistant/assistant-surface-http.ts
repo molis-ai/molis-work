@@ -33,9 +33,9 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
       if (original) original.push(JSON.stringify(evidence));
       else witnesses.set(item, [JSON.stringify(evidence)]);
     };
-    for (const { object, relation, recorded_at } of relations.slice(-40))
+    for (const { object, relation, recorded_at } of relations)
       include(object, [relation, recorded_at, object.revision]);
-    for (const round of store.rounds(workId, 40))
+    for (const round of store.rounds(workId))
       for (const material of round.materials) if (material.object)
         include(material.object, [round.run_id, material.material_id, material.object.version]);
     const subjects = [...unique.values()];

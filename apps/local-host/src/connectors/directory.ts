@@ -53,6 +53,8 @@ function directoryEntry(declaration: PluginConnectionServiceDeclaration, word: C
     availability: "live",
     auth_kind: declaration.auth_kind,
     group_id: declaration.group_id,
+    ...(declaration.category === undefined ? {} : { category: declaration.category }),
+    ...(declaration.ui_kind === undefined ? {} : { ui_kind: declaration.ui_kind }),
     summary: word(declaration.summary),
     ...(token ? {
       token_label: word(token.label),

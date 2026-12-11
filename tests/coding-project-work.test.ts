@@ -54,7 +54,7 @@ test("conversations in one project see each other on the project board: overlaps
     const sessionB = await adapter.createSession({ ...owner, directory, title: "标签加前缀" });
     const title = "「格式」改标签结构";
     // A was created under a placeholder name; the person sees it by the name given with its round.
-    const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/label.ts 该怎么改格式", session_title: title } as never, authority);
+    const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 " + Array.from({ length: 64 }, (_, i) => "src/part" + i + ".ts").join(" ") + " src/label.ts 该怎么改格式", session_title: title } as never, authority);
     const board = adapter.projectBoard!;
     for (const deadline = Date.now() + 10_000; !(await board.read("b")).items.some(item => item.state === "running");) {
       if (Date.now() > deadline) throw new Error("A never listed " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));

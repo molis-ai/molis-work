@@ -1,17 +1,15 @@
+import { watch } from "node:fs";
 import { afterTransaction, onVersionStoreWrite } from "@molis-ai/molis-work-module-artifacts";
 import type { PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 
-/** Writes from another process are not announced here; they are picked up this often (W4-09). */
-const OTHER_PROCESS_FALLBACK_MS = 30_000;
-
-/**
- * Reconcile a projection from committed domain facts, including writes on another connection. A 成果 or 过程项 written in
- * this process, on any connection to the project's database, is announced once its transaction has ended (W4-09); a slow
- * fallback reads the journal for writes made by another process.
- */
+/** Re-read the committed journal after a local write or a filesystem notification from another writer. */
 export function observePluginArtifacts(projectId: string, journal: LocalSqliteJournal, wiring: PluginInputGraph): () => void {
   let cursor = -1, stopped = false, queued = false;
+  const suspend = () => {
+    cursor = -1;
+    wiring.suspend("成果变更暂不可读取，已停止旧输入处理，恢复后重新读取");
+  };
   const refresh = () => {
     queued = false;
     if (stopped) return;
@@ -22,17 +20,22 @@ export function observePluginArtifacts(projectId: string, journal: LocalSqliteJo
       if (current === cursor) return;
       wiring.evaluateAll();
       cursor = current;
-    } catch {
-      cursor = -1;
-      wiring.suspend("成果变更暂不可读取，已停止旧输入处理，恢复后重新读取");
-    }
+    } catch { suspend(); }
   };
   // Never notify a consumer from a transaction whose outer owner can still roll back: wait until this connection has none.
   const schedule = () => { if (!queued && !stopped) { queued = true; afterTransaction(journal.db, refresh); } };
+  const file = journal.db.name;
+  // R8, SQLite format: a file-backed project keeps its WAL open for the life of this connection.
+  // A read opens the WAL before subscribing. Watch the file itself so unrelated directory traffic never wakes the Host.
+  let watcher: ReturnType<typeof watch> | undefined;
+  if (file && file !== ":memory:") {
+    const wal = journal.db.pragma("journal_mode", { simple: true }) === "wal";
+    journal.eventCursor(projectId);
+    watcher = watch(wal ? file + "-wal" : file, { persistent: false }, schedule);
+    watcher.on("error", suspend);
+  }
   const unlisten = onVersionStoreWrite(journal.db, schedule);
-  const timer = setInterval(schedule, OTHER_PROCESS_FALLBACK_MS);
-  timer.unref();
-  const stop = () => { stopped = true; unlisten(); clearInterval(timer); };
+  const stop = () => { stopped = true; unlisten(); watcher?.close(); };
   schedule();
   return stop;
 }

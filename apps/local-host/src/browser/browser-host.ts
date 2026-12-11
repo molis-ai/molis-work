@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { LOOPBACK_HOSTNAMES, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { BrowserProblemCode } from "@molis-ai/molis-work-contracts/services/browser";
+import { BrowserSearch } from "./browser-search.js";
 import { BrowserPage } from "./browser-page.js";
 export { BrowserPage, browserAddress, safeFilename, shortcutCommands } from "./browser-page.js";
 export type { BrowserListener } from "./browser-page.js";
@@ -35,6 +36,7 @@ interface Running {
 }
 
 export class BrowserHost {
+  readonly search: BrowserSearch;
   private running: Promise<Running> | null = null;
   private current: Running | null = null;
   private readonly pages = new Map<string, BrowserPage>();
@@ -47,6 +49,7 @@ export class BrowserHost {
 
   constructor(private readonly options: BrowserHostOptions) {
     const root = path.join(options.homeDirectory, "browser");
+    this.search = new BrowserSearch(root);
     this.profile = path.join(root, "profile");
     this.downloadDir = path.join(root, "downloads");
     this.uploadDir = path.join(root, "uploads");

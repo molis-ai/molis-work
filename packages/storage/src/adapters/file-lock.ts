@@ -1,3 +1,4 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "../sqlite-defaults.js";
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,7 +10,7 @@ export function withFileLock<T>(filename: string, operation: () => T): T {
   let db: DatabaseSync | undefined, begun = false;
   try {
     db = new DatabaseSync(filename);
-    db.exec('PRAGMA busy_timeout = 5000;'); db.exec('BEGIN IMMEDIATE;'); begun = true;
+    db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`); db.exec('BEGIN IMMEDIATE;'); begun = true;
     const result = operation(); requireSynchronous(result, '文件条件提交必须同步完成');
     db.exec('COMMIT;'); begun = false; return result;
   } catch (error) {

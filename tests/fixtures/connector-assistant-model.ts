@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -8,9 +9,27 @@ import { cogniaScriptedResponse } from "./cognia-model-response.js";
 import { endingReviewAnswer } from "./ending-review.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
-import { isWorkTitle, WORK_TITLE } from "./work-title.js";
+import { memorySelectionAnswer } from "./memory-selection-answer.js";
+import { isWorkTitle, WORK_TITLE_ANSWER } from "./work-title.js";
 
 export type ScriptedCall = { name: string; input: unknown };
+type ScriptedModelOptions = { includeMemoryExtract?: boolean; retainToolText?: string };
+
+const compactionPrompts = ["assistant-compaction.md", "assistant-compaction.en.md"].map(file =>
+  readFileSync(new URL(`../../apps/local-host/prompts/${file}`, import.meta.url), "utf8").trim());
+
+export function compactionAnswer({ system, messages }: { system?: unknown; messages?: unknown }, retainToolText?: string): string | undefined {
+  const texts = typeof system === "string" ? [system] : Array.isArray(system) ? system.map(block => block?.text) : [];
+  if (!texts.some(text => typeof text === "string" && compactionPrompts.some(prompt => text.includes(prompt)))) return undefined;
+  const content = Array.isArray(messages) ? messages.find(message => message.role === "user")?.content : undefined;
+  const input = Array.isArray(content) ? content.find(block => block.type === "text")?.text : content;
+  assert.equal(typeof input, "string", "the compactor receives its history as JSON");
+  const { older } = JSON.parse(input) as { older: Array<{ record: number; source: string; partCount: number; parts: { text: string }[] }> };
+  // The model can retain the requested passage only if a real tool returned it. It submits coordinates in the original history.
+  return JSON.stringify({ selections: older.filter(row => row.partCount > 0 && (row.source === "user" || (row.source === "tool-result"
+      && retainToolText && row.parts.map(part => part.text).join("").includes(retainToolText))))
+    .map(row => ({ record: row.record, startPart: 1, endPart: row.partCount })) });
+}
 /**
  * A wait belongs to a step the round holds, and a round binds only its conversation's board: `steps` are board-open calls the model makes
  * right before the reply turn each is keyed by. `reply` keeps counting as if they were not there.
@@ -24,17 +43,18 @@ export function takingUpSteps<T>(reply: (body: Record<string, unknown>, turn: nu
   };
 }
 /** A real loopback model transport with deterministic replies; no external account or model is used. */
-export async function scriptedModelServer(t: TestContext, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], options: { includeMemoryExtract?: boolean } = {}) {
+export async function scriptedModelServer(t: TestContext, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], options: ScriptedModelOptions = {}) {
   const requests: Record<string, unknown>[] = [], allRequests: Record<string, unknown>[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8"), body = JSON.parse(raw) as Record<string, unknown>;
-    // The Home's background knowledge cards (specs/project-knowledge §5), background memory extraction (memory.extract) and a
-    // new work's automatic title are answered aside and kept out of both lists unless explicitly opted in: they are not the assistant's calls.
-    const background = isKnowledgeOrganize(raw) ? organizedCardFor(raw)
-      : !options.includeMemoryExtract && isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : isWorkTitle(raw) ? WORK_TITLE : undefined;
+    // Memory selection, background knowledge and extraction, and work titles have their own requests before or beside the conversation.
+    const selection = Array.isArray(body.tools) && body.tools.some(tool => tool.name === "submit_answer") ? memorySelectionAnswer(body) : undefined;
+    const background = selection ? { name: "submit_answer", input: selection } : isKnowledgeOrganize(raw) ? organizedCardFor(raw)
+      : !options.includeMemoryExtract && isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : isWorkTitle(raw) ? WORK_TITLE_ANSWER : undefined;
     if (background === undefined) allRequests.push(body);
-    const reviewed = background ?? endingReviewAnswer(body, review);
+    // History compaction can run between two tool calls. A scripted business turn is consumed only by the foreground model.
+    const reviewed = background ?? compactionAnswer(body, options.retainToolText) ?? endingReviewAnswer(body, review);
     if (reviewed === undefined) requests.push(body);
     const next = reviewed ?? await script(body, requests.length);
     response.writeHead(200, { "content-type": "text/event-stream" });
@@ -47,7 +67,7 @@ export async function scriptedModelServer(t: TestContext, script: (body: Record<
   return { requests, allRequests, base };
 }
 
-export async function connectorAssistantModel(t: TestContext, home: string, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog, options: { includeMemoryExtract?: boolean } = {}) {
+export async function connectorAssistantModel(t: TestContext, home: string, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog, options: ScriptedModelOptions = {}) {
   const { requests, allRequests, base } = await scriptedModelServer(t, script, review, options);
   await runWithMolisWorkHome(home, () => withCatalog({ homeDirectory: home }, catalog => {
     const connection = withConnectorConnections(home, store => {

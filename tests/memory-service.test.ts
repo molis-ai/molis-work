@@ -420,12 +420,12 @@ test("MEM-05 recall is scoped, filtered and bounded, honours each consumer's swi
   now = new Date("2026-01-02T00:00:00.000Z");
 
   // Project A sees both; project B only the personal one; no other project's memory ever.
-  const inA = await memory.recall(assistant(), { query: "NSM 这周怎么样" });
+  const inA = await memory.recall(assistant(), { query: "要点列表：NSM 这周怎么样" });
   assert.deepEqual(inA.items.map(item => item.text).sort(), ["NSM 指北极星指标", "回答用要点列表"].sort());
-  assert.equal(inA.method, "keyword-cjk");
-  const inB = await memory.recall(assistant("project-b"), { query: "NSM 这周怎么样" });
+  assert.equal(inA.method, "full-text");
+  const inB = await memory.recall(assistant("project-b"), { query: "要点列表：NSM 这周怎么样" });
   assert.deepEqual(inB.items.map(item => item.text), ["回答用要点列表"]);
-  // Facts need a keyword of the request; ways of working always apply.
+  // Unrelated material is not a full-text match.
   assert.ok(!(await memory.recall(assistant(), { query: "写一封邮件" })).items.some(item => item.memory_id === nsm.memory_id));
   // Limited to a plugin: only there. Expired: never.
   assert.ok(!inA.items.some(item => item.memory_id === pages.memory_id));
@@ -708,9 +708,9 @@ test("a recall cancelled before it settles records no receipts: the receipts are
   const memory = await env.open();
   await memory.write(person(), { scope: "personal", text: "回答用要点列表" });
   const cancelled = new Error("cancelled while waiting");
-  await assert.rejects(memory.recall(assistant(), { query: "总结一下" }, { beforeEffect: async () => { throw cancelled; } }), error => error === cancelled);
+  await assert.rejects(memory.recall(assistant(), { query: "用要点列表总结一下" }, { beforeEffect: async () => { throw cancelled; } }), error => error === cancelled);
   assert.deepEqual(memory.uses({}), [], "a cancelled or revoked recall leaves no 最近用于");
-  const recalled = await memory.recall(assistant(), { query: "总结一下" }, { beforeEffect: async () => undefined });
+  const recalled = await memory.recall(assistant(), { query: "用要点列表总结一下" }, { beforeEffect: async () => undefined });
   assert.equal(recalled.items.length, 1);
   assert.deepEqual(memory.uses({ receipt_id: recalled.receipt_id }).map(use => use.state), ["returned"]);
 });

@@ -1,3 +1,4 @@
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { browserErrors } from "./errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -14,7 +15,6 @@ export interface BrowserListener {
 }
 
 const DEFAULT_VIEWPORT: BrowserViewport = { width: 1024, height: 720, dpr: 1 };
-const SEARCH_URL = "https://www.bing.com/search?q=";
 
 function inputFailure(error: unknown, method: string): never {
   hostLog.warn("browser", "input_dispatch_failed", error, { method });
@@ -22,20 +22,25 @@ function inputFailure(error: unknown, method: string): never {
 }
 
 /** What the person typed into the address bar → where to go. Only web addresses load; other schemes are refused. */
-export function browserAddress(input: string): { url: string } | { blocked: string } {
+export function browserAddress(input: string): { url: string } | { blocked: string } | { query: string } {
   const text = input.trim();
   if (!text) return { url: "about:blank" };
   if (/^about:blank$/iu.test(text)) return { url: "about:blank" };
   if (/^https?:\/\//iu.test(text)) {
-    try { return { url: new URL(text).href }; } catch { return { url: SEARCH_URL + encodeURIComponent(text) }; }
+    try { return { url: new URL(text).href }; } catch { return { query: text }; }
   }
-  if (/^[a-z][a-z0-9+.-]*:(?!\d)/iu.test(text) && !/^localhost:/iu.test(text)) return { blocked: text.split(":")[0]!.toLowerCase() };
-  const hostLike = /^(localhost|\[[0-9a-f:]+\]|(\d{1,3}\.){3}\d{1,3}|([\p{L}\p{N}-]+\.)+[\p{L}]{2,})(:\d{1,5})?(\/\S*)?$/iu.test(text);
-  if (hostLike) {
-    const local = /^(localhost|127\.|\[::1\])/iu.test(text);
-    try { return { url: new URL(`${local ? "http" : "https"}://${text}`).href }; } catch { /* fall through to search */ }
+  const scheme = /^([a-z][a-z0-9+.-]*):(?!\d)/iu.exec(text)?.[1];
+  if (scheme && !isLoopbackHostname(scheme)) return { blocked: scheme.toLowerCase() };
+  // A single DNS label is a search term unless the platform recognizes it as this machine.
+  const address = /^(?:([a-z]+)|\[[0-9a-f:]+\]|(?:\d{1,3}\.){3}\d{1,3}|(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,})(?::\d{1,5})?(?:\/\S*)?$/iu.exec(text);
+  if (address && (!address[1] || isLoopbackHostname(address[1]))) {
+    try {
+      // Parse with the selected scheme so an explicit port, including 80 or 443, keeps its meaning.
+      const hostname = new URL(`https://${text}`).hostname;
+      return { url: new URL(`${isLoopbackHostname(hostname) ? "http" : "https"}://${text}`).href };
+    } catch { /* fall through to search */ }
   }
-  return { url: SEARCH_URL + encodeURIComponent(text) };
+  return { query: text };
 }
 
 const originOf = (url: string): string => {
@@ -415,10 +420,16 @@ export class BrowserPage {
     this.emit();
   }
 
-  /** Go where the person or Assistant asked; an original caller fence is checked after startup and before changing the destination. */
-  async navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ errorText?: string } | void> {
-    requireSynchronous(assertCurrent?.());
+  resolveAddress(input: string) {
     const address = browserAddress(input);
+    return "query" in address ? this.host.search.resolve(address.query) : address;
+  }
+
+  /** Go where the person or Assistant asked; an original caller fence is checked after startup and before changing the destination. */
+  async navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ errorText?: string; query?: string } | void> {
+    requireSynchronous(assertCurrent?.());
+    const address = this.resolveAddress(input);
+    if ("query" in address) return address;
     if ("blocked" in address) {
       this.problem = { code: "browser.blocked_scheme", message: `侧栏浏览器只打开网页地址，不打开「${address.blocked}:」这类地址。` };
       this.emit();

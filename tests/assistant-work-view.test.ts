@@ -82,3 +82,35 @@ test("decision 91 a work's own rounds are paged, never dropped, and every half-w
   for (const [pendingId, values] of asked) drafts.save(work.work_id, pendingId, values);
   assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked), "all of them, as written");
 });
+
+test("works and their related objects can be followed past the first page, within the requesting person's scope", async t => {
+  const { store, service } = fixture(t);
+  const create = (title: string, actor_id = "web-user") => store.create({ actor_id, title, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const works = Array.from({ length: 8 }, (_, i) => create(String(i)));
+  create("private", "other");
+  const read = store.workPage("web-user", { page_size: 3 });
+  assert.ok(read.next_cursor);
+  assert.throws(() => store.workPage("other", { cursor: read.next_cursor }), { code: "actions.input_invalid" });
+  const found = read.items.map(row => row.work_id);
+  store.update("web-user", found.at(-1)!, null, { archived: true });
+  let after: string | null = read.next_cursor;
+  while (after) {
+    const page = store.workPage("web-user", { cursor: after, page_size: 2 });
+    found.push(...page.items.map(row => row.work_id));
+    after = page.next_cursor;
+  }
+  assert.deepEqual(found.sort(), works.map(work => work.work_id).sort());
+
+  const work = works[0]!;
+  const ids = Array.from({ length: 67 }, (_, i) => "item-" + i);
+  for (const id of ids) store.relations.link({ work_id: work.work_id, project_id: work.scope.project_id }, "material", { kind: "note", id, revision: "1" }, "picked");
+  let page = await service.objects(work.work_id, { page_size: 4 });
+  const seen = [...page.items.map(row => row.subject.id)];
+  assert.ok(page.next_cursor);
+  await assert.rejects(service.objects(works[1]!.work_id, { cursor: page.next_cursor }), { code: "actions.input_invalid" });
+  while (page.next_cursor) {
+    page = await service.objects(work.work_id, { cursor: page.next_cursor });
+    seen.push(...page.items.map(row => row.subject.id));
+  }
+  assert.deepEqual(seen.sort(), [...ids].sort());
+});

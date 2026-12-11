@@ -88,12 +88,8 @@ export const SHELF_RECIPES: readonly ShelfRecipeSpec[] = [
     minimum_count: 1,
     choice_label: "语言",
     choice_hint: "本机识别，不发送",
-    choices: [
-      { id: "zh-en", title: "中英" },
-      { id: "zh", title: "中文" },
-      { id: "en", title: "English" },
-    ],
-    default_choice: "zh-en",
+    choices: [{ id: "auto", title: "自动识别" }],
+    default_choice: "auto",
   },
   {
     recipe: "translate",
@@ -215,6 +211,7 @@ export function shelfRecipeAccepts(recipe: ShelfRecipeId, kind: ShelfItemKind): 
 
 export function resolvedChoiceId(recipe: ShelfRecipeId, optionId: string | null | undefined): string {
   const spec = shelfRecipeSpec(recipe);
+  if (recipe === "extract_text" && optionId) return optionId;
   if (optionId && spec.choices.some((choice) => choice.id === optionId)) return optionId;
   return spec.default_choice;
 }

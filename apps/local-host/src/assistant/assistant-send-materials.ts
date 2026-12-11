@@ -3,12 +3,9 @@ import type { ActionSubject, ActionView } from "@molis-ai/molis-work-contracts/p
 import type { AssistantMaterial, AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
+import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { assistantErrors } from "./assistant-errors.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-
-/** What one Send may carry beside its words (how many materials, how much text in all): the contract's one copy, which the composer reads too. */
-const { round_materials: MAX_MATERIALS } = CONVERSATION_ATTACHMENT_LIMITS;
 
 /** A search hit, or a piece of project knowledge (its kind and id, as the knowledge picker gives them). */
 function pickedReference(value: unknown): AssistantMaterial["reference"] | null {
@@ -43,11 +40,11 @@ export function checkedRoleSelection(value: unknown): Extract<AssistantMethodSel
 }
 
 /** The materials as the page sent them, each kept to its own shape and bounds; what only the Host may add is read later. */
-export function checkMaterials(value: unknown): AssistantMaterial[] {
+export function checkMaterials(value: unknown, maxMaterials: number): AssistantMaterial[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw assistantErrors.invalid("材料列表格式无效");
   const nonImageCount = value.filter(item => !item || typeof item !== "object" || (item as { kind?: unknown }).kind !== "image").length;
-  if (nonImageCount > MAX_MATERIALS) throw assistantErrors.invalid(`一次最多带 ${MAX_MATERIALS} 份非图片材料`);
+  if (nonImageCount > maxMaterials) throw assistantErrors.invalid(`一次最多带 ${maxMaterials} 份非图片材料`);
   return value.map((raw, index) => {
     const item = raw as AssistantMaterial;
     if (!item || typeof item !== "object" || !["selection", "object", "text", "file", "image", "capability", "method"].includes(item.kind)

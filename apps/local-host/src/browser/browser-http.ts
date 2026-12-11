@@ -26,6 +26,23 @@ const MAX_NAME_BYTES = 255;
 const ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|downloads\/([A-Za-z0-9-]{8,80}))$/u;
 
 export async function handleBrowserHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: BrowserHttpPorts): Promise<boolean> {
+  if (url.pathname === "/api/browser/search-engine") {
+    const search = ports.browsers().search;
+    if (request.method === "POST") {
+      const body = await readNativePluginJsonBody(request);
+      try { search.select(body.engine); }
+      catch (error) {
+        if (!isBrowserError(error)) throw error;
+        writeNativePluginJsonResponse(response, { status: 400, body: { error: error.message } });
+        return true;
+      }
+    } else if (request.method !== "GET") {
+      writeNativePluginJsonResponse(response, { status: 405, body: { error: readErrorWord("common.error.method-not-allowed") } });
+      return true;
+    }
+    writeNativePluginJsonResponse(response, { status: 200, body: { selected: search.selected()?.id ?? null, engines: search.choices } });
+    return true;
+  }
   if (url.pathname === "/api/browser/assistant" && ports.sites) {
     // Whether the Assistant may use the side panel browser at all; its next round reads this when it starts.
     if (request.method === "GET") { writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.assistantEnabled } }); return true; }

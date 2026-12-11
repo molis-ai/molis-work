@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog, createLocalFeedApplication } from "./feed-library.js";
 import { feedDatabaseOf } from "./feed-assembly.js";
 import { withConnectorConnections, buildMolisWorkWebView as composeWebView, cachedMolisWorkWebView as readCachedWebView, type LocalProjectDatabase, type WebViewOptions, type MolisWorkWebViewCache } from "@molis-ai/molis-work-app-local-host";
@@ -43,8 +44,8 @@ export function buildMolisWorkWebView(store: LocalProjectDatabase, app: GoalProj
   return {
     ...composeWebView({ databasePath: ":memory:", ...options }, {
       stage_data: {
-        goals: { selection: "current", collection: goals, selected: null, presentation_states: [] },
-        schedule: { jobs: schedule.listJobs(), tasks: schedule.listTasks(), operations: [] },
+        [builtinPluginUuid("goals")]: { selection: "current", collection: goals, selected: null, presentation_states: [] },
+        [builtinPluginUuid("schedule")]: { jobs: schedule.listJobs(), tasks: schedule.listTasks(), operations: [] },
       },
     }),
     ...goals,

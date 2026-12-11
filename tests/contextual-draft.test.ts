@@ -147,8 +147,7 @@ test("Q03: a model fills the text and date fields, in the destination's own sche
   const sent = calls[0]!;
   assert.equal(sent.options.system, "DRAFT-INSTRUCTION", "the registered instruction is the system text");
   assert.deepEqual([sent.options.timeoutMs, sent.options.maxOutputTokens], ["until-cancelled", "model-window"], "SUP-06: no drafting clock, the reply sized by the model's window");
-  const structured = JSON.parse(JSON.stringify(sent.options.structured)) as { mode: string; schema: { properties: object } };
-  assert.equal(structured.mode, "local");
+  const structured = JSON.parse(JSON.stringify(sent.options.structured)) as { schema: { properties: object } };
   assert.deepEqual(Object.keys(structured.schema.properties), ["title", "notes", "due_date"]);
   const data = JSON.parse(sent.prompt) as PromptData;
   assert.deepEqual([data.今天, data.材料, data.去处.名称, data.来源.标题, data.来源.标题路径], ["2026-10-12", PASSAGE, "待办", "计划", ["风险"]]);
@@ -194,11 +193,12 @@ test("W1-07: model fields the action refuses together are kept and named, so not
   assert.deepEqual([draft.basis, draft.fallback, draft.input, draft.missing], ["model", undefined, { title: "a", notes: "b" }, ["title", "notes"]]);
 });
 
-test("decision 70: an answer Prologue kept out of format or cut off still fills the draft; one in prose is kept in a field to look at", async () => {
+test("decision 70 / Q7: an answer that does not fit the schema (cut off, or prose) is kept whole in a field to look at; nothing is dug out of it", async () => {
   const kept = (value: string): DraftModel => async () => ({ value, configuredModel: "fake-model" });
-  const cut = await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(kept('{"title":"把方案发给 Lee","notes":"顺便确认预')), live);
-  assert.deepEqual([cut.basis, cut.input, cut.missing, cut.fallback], ["model", { title: "把方案发给 Lee", notes: "顺便确认预", request_id: "r" }, [], undefined],
-    "the fields that came before the cut are the draft's");
+  const cutText = '{"title":"把方案发给 Lee","notes":"顺便确认预';
+  const cut = await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(kept(cutText)), live);
+  assert.deepEqual([cut.basis, cut.input, cut.missing, cut.fallback], ["model", { title: cutText, request_id: "r" }, ["title"], undefined],
+    "the cut-off answer is kept as it came, named for the person to look at");
   const prose = await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(kept("周五前把方案发给 Lee")), live);
   assert.deepEqual([prose.basis, prose.input, prose.missing], ["model", { title: "周五前把方案发给 Lee", request_id: "r" }, ["title"]],
     "the model's words sit in the first empty field, named for the person to look at");

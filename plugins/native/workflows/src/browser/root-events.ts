@@ -5,8 +5,6 @@ import { cancelHand, resumeRun } from "./handoff.js";
 import type { WorkflowsPage } from "./page.js";
 import { moveTo, removeAt, debounce, flushSave, saveFlow, undo } from "./save.js";
 
-const uiText = globalThis.t;
-
 const manualFields = (form: HTMLFormElement) => ({
   title: (form.elements.namedItem("title") as HTMLInputElement).value,
   body: (form.elements.namedItem("body") as HTMLTextAreaElement).value,
@@ -19,7 +17,7 @@ export function wireRoot(page: WorkflowsPage) {
   const saveName = (input: HTMLInputElement) => {
     flushSave(page);
     if (!ui.workflow) return;
-    const title = input.value.trim() || uiText.text("workflows.flow.new-title");
+    const title = input.value.trim();
     if (title !== ui.workflow.title) saveFlow(page, { title });
   };
 
@@ -27,7 +25,7 @@ export function wireRoot(page: WorkflowsPage) {
     const el = targetOf(event);
     if (!el || pop.contains(el)) return;
     const title = el.closest<HTMLInputElement>("[data-wf-title]");
-    if (title) { if (ui.workflow) debounce(page, ui.workflow, { title: title.value.trim() || uiText.text("workflows.flow.new-title") }, "title", 600); return; }
+    if (title) { if (ui.workflow) debounce(page, ui.workflow, { title: title.value.trim() }, "title", 600); return; }
     const filter = el.closest<HTMLInputElement>("[data-wf-pick-filter]");
     if (filter) { filterPicks(page, filter.value); return; }
     const manual = el.closest<HTMLFormElement>("[data-wf-manual]");
@@ -56,7 +54,7 @@ export function wireRoot(page: WorkflowsPage) {
     if (tgt.matches("[data-wf-title]")) {
       const input = tgt as HTMLInputElement;
       if (event.key === "Enter") { event.preventDefault(); input.blur(); }
-      if (event.key === "Escape") { input.value = ui.workflow?.title || input.value; clearTimeout(page.pendingEdits.get("title")?.timer); page.pendingEdits.delete("title"); input.blur(); }
+      if (event.key === "Escape") { input.value = ui.workflow?.title ?? input.value; clearTimeout(page.pendingEdits.get("title")?.timer); page.pendingEdits.delete("title"); input.blur(); }
       return;
     }
     if (tgt.matches("[data-wf-pick-filter]") && event.key === "ArrowDown") {

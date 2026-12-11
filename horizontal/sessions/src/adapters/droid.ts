@@ -19,7 +19,6 @@ function extractItemsArray(parsed: unknown): unknown[] {
 }
 
 export const droidAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "droid",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal): Promise<AdapterDiscoveryBatch> {
     if (cursor !== null) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };

@@ -266,6 +266,9 @@ export interface ShelfHotKeys {
 }
 
 /** One line of instruction the user keeps; it runs on the copy like a recipe. */
+// R8 Shelf shortcut catalog defaults (A4 #29), shared by both editors and the owner.
+export const DEFAULT_SHORTCUT_KINDS: readonly ShelfItemKind[] = ["pdf", "markdown", "text", "website"];
+
 export interface ShelfShortcutAction {
   readonly id: string;
   readonly name: string;

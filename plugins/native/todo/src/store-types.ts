@@ -1,4 +1,4 @@
-import type { TodoActorKind, TodoLink, TodoSource, TodoStatus, TodoWaiting } from "./contract.js";
+import type { TodoActorKind, TodoLink, TodoSourceInput, TodoStatus, TodoWaiting } from "./contract.js";
 
 /**
  * Who is asking. Which todos they see is not Todo's to judge: the library is one partition's, and the platform lets a call reach it only
@@ -30,7 +30,7 @@ export interface TodoFields {
 export interface TodoCreateInput extends TodoFields {
   readonly title: string;
   readonly status?: TodoStatus;
-  readonly sources?: readonly Omit<TodoSource, "source_id" | "added_at">[];
+  readonly sources?: readonly TodoSourceInput[];
   readonly request_id?: string;
 }
 

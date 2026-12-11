@@ -1,3 +1,5 @@
+import { DEFAULT_BODY_TOKEN, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
+export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 import { randomBytes } from "node:crypto";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { WORKFLOWS_AI_HANDOFF } from "./prompts.js";
@@ -21,7 +23,7 @@ export type WorkflowLinkKind = "function" | "ai" | "manual" | "judgment";
 /** One handoff between two stations. Fields that do not belong to `kind` are kept so switching back restores them. */
 export interface WorkflowLink {
   readonly kind: WorkflowLinkKind;
-  /** Function: the fixed rule. Placeholders are listed in WORKFLOW_TEMPLATE_FIELDS. */
+  /** Function: the fixed rule. Placeholders are listed in WORKFLOW_PAYLOAD_FIELDS. */
   readonly title_template: string;
   readonly body_template: string;
   /** AI: what the next step needs from this one. */
@@ -44,9 +46,6 @@ export interface WorkflowStation {
 export type WorkflowFieldSource =
   | { readonly from: WorkflowPayloadField }
   | { readonly value: string | number | boolean };
-export type WorkflowPayloadField = "title" | "body" | "source" | "url" | "date";
-export const WORKFLOW_PAYLOAD_FIELDS: readonly WorkflowPayloadField[] = ["title", "body", "source", "url", "date"];
-
 export interface WorkflowActionStep {
   readonly ref: { readonly capability_id: string; readonly provider_id: string };
   readonly title: string;
@@ -59,9 +58,13 @@ export function isActionStation(station: Pick<WorkflowStation, "action">): stati
   return !!station.action;
 }
 
+function payloadFields(payload: WorkflowPayload, now: Date): Record<string, string> {
+  return { title: payload.title, body: payload.body, source: payload.source ?? "", url: payload.url ?? "", date: localDate(now) };
+}
+
 /** Fills an action's input from the handed-over content. Unmapped fields are left out; the action's own contract checks the rest. */
 export function mapActionInput(step: WorkflowActionStep, payload: WorkflowPayload, now = new Date()): Record<string, unknown> {
-  const fields: Record<WorkflowPayloadField, string> = { title: payload.title, body: payload.body, source: payload.source ?? "", url: payload.url ?? "", date: localDate(now) };
+  const fields = payloadFields(payload, now);
   return Object.fromEntries(Object.entries(step.mapping).map(([name, source]) => [name, "from" in source ? fields[source.from] : source.value]));
 }
 
@@ -93,7 +96,7 @@ export interface WorkflowHandoff {
   /** What arrived at the next step. For AI this is what it organised; people can read it here. */
   readonly output: WorkflowPayload;
   /** AI: the instruction it followed. Function: the rule. Manual: nothing. */
-  readonly rule?: string;
+  readonly rule?: string | Pick<WorkflowLink, "title_template" | "body_template">;
   /** Judgment: the rule's answer; the content only went on because the answer was one of `pass`. */
   readonly verdict?: WorkflowVerdict;
 }
@@ -254,15 +257,13 @@ export interface WorkflowInstance {
   readonly updated_at: string;
 }
 
-export const WORKFLOW_TEMPLATE_FIELDS = ["标题", "正文", "来源", "链接", "日期"] as const;
-
 export function manualLink(): WorkflowLink {
   return { kind: "manual", title_template: "", body_template: "", instructions: "" };
 }
 
 /** Default outcome-first handoff (PF-A13): passes title and body straight to the next step with no template syntax required. */
 export function directHandoffLink(): WorkflowLink {
-  return { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+  return { kind: "function", title_template: "", body_template: DEFAULT_BODY_TOKEN, instructions: "" };
 }
 
 export function newStation(plugin: string): WorkflowStation {
@@ -417,19 +418,16 @@ export function setLink(chain: WorkflowChain, index: number, link: WorkflowLink)
 
 /** Function handoff: fill the fixed rule. Unknown placeholders stay visible rather than vanish. */
 export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, now = new Date()): WorkflowPayload {
-  const values: Record<string, string> = {
-    标题: input.title,
-    正文: input.body,
-    来源: input.source ?? "",
-    链接: input.url ?? "",
-    日期: localDate(now),
-  };
-  const fill = (template: string) => template.replace(/\{([^{}]{1,8})\}/g, (match, name: string) => name in values ? values[name]! : match);
-  // Drop lines with only empty placeholders and normalize blank template lines before inserting any original text.
-  const bodyTemplate = link.body_template.split("\n").filter((line) => {
-    const names = [...line.matchAll(/\{([^{}]{1,8})\}/g)].map((match) => match[1]!).filter((name) => name in values);
-    return !names.length || names.some((name) => values[name]!.trim());
-  }).join("\n").replace(/\n{3,}/g, "\n\n");
+  const values = payloadFields(input, now);
+  const token = /\{([a-z]+)\}/gu;
+  // Omit template lines with empty fields and collapse blank template lines before copying the original content.
+  const bodyTemplate = link.body_template.split("\n").filter(line => {
+    const names = [...line.matchAll(token)].map(match => match[1]!).filter(name => Object.hasOwn(values, name));
+    return !names.length || names.some(name => values[name]!.trim());
+  }).join("\n").replace(/\n{3,}/gu, "\n\n");
+  function fill(template: string): string {
+    return template.replace(token, (match, name: string) => Object.hasOwn(values, name) ? values[name]! : match);
+  }
   const title = (link.title_template.trim() ? fill(link.title_template) : input.title).trim() || input.title;
   return { title, body: fill(bodyTemplate).trim(), url: input.url ?? null, source: input.source ?? null };
 }

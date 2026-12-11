@@ -96,9 +96,10 @@ function hostModel(state: { revoked: boolean; dispatched: number; sawBeforeDispa
     return reply;
   };
 }
-function completeModel(state: { revoked: boolean; dispatched: number; sawBeforeDispatch: unknown[] }, reply: string) {
-  const model = hostModel(state, reply);
-  return async (prompt: unknown, options?: { beforeDispatch?: () => Promise<void> }) => ({ text: await model(prompt, options), validateResult: () => {} });
+function completeOutline(state: { revoked: boolean; dispatched: number; sawBeforeDispatch: unknown[] }) {
+  const value = { title: "Deck", slides: [{ title: "New", bullets: ["point"], notes: "" }] };
+  const model = hostModel(state, JSON.stringify(value));
+  return async (prompt: unknown, options?: { beforeDispatch?: () => Promise<void> }) => ({ text: await model(prompt, options), value, validateResult: () => {} });
 }
 const revocable = (state: { revoked: boolean }, audience: ActionAudience = "agent"): ActionExecutionContext => ({ actor_id: "agent-1", project_id: "p", audience, principal: simulatedPrincipal(audience, "agent-1"), permissions: [],
   beforeEffect: async () => { if (state.revoked) throw Object.assign(new Error("grant revoked"), { code: "actions.forbidden" }); } });
@@ -123,7 +124,7 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
       run: async state => handle(createDatasetActionHandlers({ ...ownDatasetStores(run => run(datasets)), modelAvailability: () => ({ available: true }), complete: async (prompt, request) => ({ text: await hostModel(state, JSON.stringify({ name: "列" }))(prompt, request), value: { name: "列" } }) }), datasetActions.generateAi.capability_id)
         .handle(revocable(state), { id: dataset.id, prompt: "加一列" }) },
     { name: "ppt.outline_ai", unchanged: () => decks.get(deck.id).version,
-      run: async state => handle(createPptActionHandlers({ ...ownPptStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeModel(state, "## 一页\n- 要点") }), pptActions.outlineAi.capability_id)
+      run: async state => handle(createPptActionHandlers({ ...ownPptStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeOutline(state) }), pptActions.outlineAi.capability_id)
         .handle(revocable(state), { id: deck.id, text: "整理" }) },
     { name: "lingguang.conversation.message", unchanged: () => sparks.conversation(conversation.id).messages.length,
       run: async state => handle(createLingguangActionHandlers({ ...ownLingguangStores(run => run(sparks)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "回复") }), lingguangActions.message.capability_id)
@@ -164,7 +165,7 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
       async complete() {
         dispatched++; events.push("answered");
         if (withdrawn) grants.delete("model:invoke");
-        return { text: "## 新的一页\n- 新要点", validateResult() {
+        return { text: "", value: { title: "演示", slides: [{ title: "新的一页", bullets: ["新要点"], notes: "" }] }, validateResult() {
           events.push("validateResult");
           if (!grants.has("model:invoke")) throw pluginErrors.grant_denied("Plugin 没有 model:invoke grant");
         } };
@@ -206,7 +207,7 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
       assert.deepEqual(written.slice(0, 2), ["transaction", "validateResult"], "the result guard runs first in the write");
       assert.ok(written.length > 2 && written.slice(2).every(event => event === "sql"), "then the outline is written");
       assert.equal(presentation.version, seeded.version + 1);
-      assert.match(JSON.stringify(presentation.slides), /新的一页/);
+      assert.equal(presentation.slides.at(-1)?.title, "新的一页");
     }
   });
 });
@@ -230,7 +231,7 @@ test("B2 PP1: a deck of 40 pages still takes an outline, typed or from the model
   const state = { revoked: false, dispatched: 0, sawBeforeDispatch: [] as unknown[] };
   const store = openPptStore(f.home, f.ref.project_id);
   t.after(() => store.close());
-  const handlers = createPptActionHandlers({ ...ownPptStores(run => run(store)), modelAvailability: () => ({ available: true }), complete: completeModel(state, "## New\n- point") });
+  const handlers = createPptActionHandlers({ ...ownPptStores(run => run(store)), modelAvailability: () => ({ available: true }), complete: completeOutline(state) });
   const caller = { ...f.caller, beforeEffect: async () => {} } as ActionExecutionContext;
   const typed = await f.bound.invoke(pptActions.outline, { id: full.id, text: "## A\n- 1\n## B\n- 2" });
   assert.equal(typed.slide_count, 2);

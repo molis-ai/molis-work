@@ -11,6 +11,7 @@ import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunVi
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { CODING_PLAN_TYPE, codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { pageText } from "./fixtures/page-text.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
@@ -73,6 +74,14 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     for (const run_id of ["malformed", "ordinary", "foreign", "ambiguous-prose", "trailing"]) assert.equal((await request("/plan", "POST", { run_id, expected_revision: 0 })).status, 400);
     assert.equal((await request("/plan")).body.plan, null, "failed submissions left no draft");
     assert.equal((await request("/plan", "POST", { run_id: "proposal", expected_revision: 0 }, "other")).status, 400);
+    for (const tools of [
+      { action_tools: [{ capability_id: "coding.sessions.update", provider_id: codingManifest.plugin_uuid }] },
+      { mcp_tools: [{ server: "local", tool: "write", version: "v1", configuration_version: 1 }] },
+    ]) {
+      const refused = await request("/runs", "POST", { task: "制定计划", intent: "plan", workspace_id: "work", provider_id: "p", model_id: "m", ...tools });
+      assert.equal(refused.status, 400);
+      assert.equal(refused.body.error, pageText("zh", "coding")("coding.server.plan-tools"));
+    }
     let response = await request("/plan", "POST", { run_id: "proposal", expected_revision: 0, content: { title: "伪造" } });
     assert.equal(response.status, 200, JSON.stringify(response.body));assert.deepEqual(response.body.plan.content, content, "an empty blockers list means none, so the plan can be confirmed");
     assert.equal((await request("/plan", "POST", { run_id: "malformed", expected_revision: 1 })).status, 400);

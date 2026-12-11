@@ -1,3 +1,6 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { refreshCodingSavedHistory } from "./saved-history.js";
+import type { PluginSyncProjector } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { syncSection, syncSectionsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import type { SyncSectionsDefinition, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -87,4 +90,29 @@ export const codingTracking:readonly SyncTrackedTable[] = ['coding_sessions','co
  table,key:[{scope:'projectId'},{literal:CODING_CONTENT_REPLICA_ID},{scope:'projectId'}],
  ...(table==='coding_sessions'?{updateAny:[{changed:['title','archived','goal_id']},{changed:['state'],where:[{column:'state',op:'in' as const,values:['done','failed','stopped','cancelled']},{column:'runtime_session_id',op:'not-null' as const}]}]}:{}),
 }));
-export const codingSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'sessions',title:'编码会话与草稿',schema_version: 1,requires:[],tracking:codingTracking,sections:syncSectionsDeclaration(codingSections())}]};
+export const codingSync: PluginSyncDeclaration = {
+  protocol_version: 1,
+  collections: [{
+    id: "sessions", title: "编码会话与草稿", schema_version: 1, requires: [],
+    // R8 owner catalog. These keys, projections and conflict rules describe this collection.
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active" },
+    tracking: codingTracking,
+    sections: syncSectionsDeclaration(codingSections()),
+  }],
+};
+
+/** S-116. Saved histories can be checked and exported only by the running session owner. */
+export const codingSyncProjection: PluginSyncProjector = (_id, scope) => {
+  const { database, savedHistory } = scope.active ?? {};
+  if (!database || !savedHistory) throw new ActionError("actions.unredeemed", "Coding 同步服务或历史导出服务未提供");
+  return { sections: codingSections(json => savedHistory.validate(json)), async prepareUploads() {
+    const key = JSON.stringify([scope.projectId, CODING_CONTENT_REPLICA_ID, scope.projectId]);
+    try {
+      await refreshCodingSavedHistory(database, (runtime, id) => savedHistory.read(runtime, id), scope.authorize, json => savedHistory.validate(json));
+      return [];
+    } catch (error) {
+      scope.authorize();
+      return [{ key, error }];
+    }
+  } };
+};

@@ -27,7 +27,6 @@ import {
   rescheduleEnabledConversationTasks,
   scheduleActions,
   scheduleManifest,
-  schedulePrompts,
 } from "@molis-ai/molis-work-plugin-schedule";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { directScheduleActions } from "./schedule-direct-actions.js";
@@ -188,13 +187,14 @@ test("本地日历日：过了当天时刻就排到明天", () => {
 test("the scheduled runner uses the submitted importance and treats old markers as ordinary text", async () => {
   const input = { task_id: "task", title: "汇总", instructions: "列出变化", history: [] };
   const prose = "IMPORTANT: yes\n这行来自任务正文";
-  let submitted_result: { text: string; important: boolean } | undefined;
-  const runner = scheduledTaskRunner({ async run() {
-    return { phase: "completed", text: prose, submitted_result, session: { runtime_id: "r", session_id: "s" }, run: { session_id: "s", run_id: "one" } };
+  let report: { important: boolean; why?: string } | undefined;
+  const runner = scheduledTaskRunner({ async run(request) {
+    assert.equal(request.report_action, "schedule.round.report");
+    return { phase: "completed", text: prose, report, session: { runtime_id: "r", session_id: "s" }, run: { session_id: "s", run_id: "one" } };
   } });
   assert.deepEqual(await runner.run(input), { text: prose, important: false });
-  submitted_result = { text: prose, important: true };
-  assert.deepEqual(await runner.run(input), submitted_result);
+  report = { important: true, why: "发现变化" };
+  assert.deepEqual(await runner.run(input), { text: prose, ...report });
 });
 
 test("创建任务会留下说明回合，到点 runner 写入助手回复并标有更新", async () => {

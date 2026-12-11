@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,10 +13,20 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 /** Pages as the Home Runtime runs it in one project (W5-01-PAGES-04): the publication is the plugin's, the 成果库 the project's. */
 async function fixture(t: TestContext) {
-  const f = await openTestHome(t), project = await f.createProject("Pages publication", ["pages"]);
+  const f = await openTestHome(t), project = await f.createProject("Pages publication", [builtinPluginUuid("pages")]);
   const ref = project.reference, caller = { ...await f.host.localPersonContext(ref), actor_id: "owner" }, client = typedActionClient(f.host.actionClient(ref));
   return { home: f.home, host: f.host, web: f.web, createProject: f.createProject, origin: f.origin, ref, projectId: project.project_id, caller, client, bound: bindActionClient(client, () => caller) };
 }
+
+test("an unnamed document keeps its empty title when pinned", async t => {
+  const f = await fixture(t);
+  const { document } = await f.bound.invoke(pagesActions.create, { markdown: "本文" });
+  const pinned = await f.bound.invoke(pagesActions.promote, { id: document.id });
+  assert.equal(pinned.document.title, "");
+  const [snapshot] = await f.host.withProject(f.ref, runtime => runtime.artifacts.query.listArtifactVersions(f.projectId, pinned.artifact.artifact_id));
+  assert.equal((snapshot!.payload as { title: string }).title, "");
+  assert.equal(snapshot!.metadata.title, "");
+});
 
 for (const failure of ["artifact write", "root update"] as const) {
   test(`BSH-03 Pages ${failure} failure leaves neither owner changed and a fresh pin includes later edits`, async t => {
@@ -169,7 +180,7 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
 
   await assert.rejects(compare(2, 2), { code: "pages.invalid" });
   await assert.rejects(compare(2, 99), { code: "pages.not_found" });
-  const other = await f.createProject("Outside the document's project", ["pages"]);
+  const other = await f.createProject("Outside the document's project", [builtinPluginUuid("pages")]);
   const caller = await f.host.localPersonContext(other.reference);
   await assert.rejects(f.host.actionClient(other.reference).invoke(caller, pagesActions.artifactDiff,
     { id, before_version: 1, after_version: 2 }), { code: "pages.not_found" });

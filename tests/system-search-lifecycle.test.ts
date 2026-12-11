@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { existsSync, rmSync } from "node:fs";
@@ -29,7 +30,7 @@ test("a plugin disabled in the project leaves the results and comes back when en
   const home = await mkdtemp(join(tmpdir(), "system-search-lifecycle-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "生命周期", actor_id: "owner" }));
   // Schedule is an ordinary project plugin, so it is the one switched off and on here.
-  await withCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" }); });
+  await withCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("schedule"), actor_id: "owner" }); });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const open = () => {
     const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
@@ -59,12 +60,12 @@ test("a plugin disabled in the project leaves the results and comes back when en
     const indexedAt = first.sources.find(source => source.plugin_id === SCHEDULE_PLUGIN_ID)!.indexed_at;
     assert.ok(indexedAt);
 
-    await withHostCatalog({ homeDirectory: home }, catalog => { catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" }); });
+    await withHostCatalog({ homeDirectory: home }, catalog => { catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("schedule"), actor_id: "owner" }); });
     const disabled = await search("复盘");
     assert.deepEqual(titles(disabled), []);
     assert.equal(disabled.sources.find(source => source.plugin_id === SCHEDULE_PLUGIN_ID)?.state, "disabled");
 
-    await withHostCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" }); });
+    await withHostCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("schedule"), actor_id: "owner" }); });
     const enabled = await search("复盘");
     assert.deepEqual(titles(enabled), ["季度复盘会议"], "re-enabled, the plugin is indexed again from its own data");
     const reindexedAt = enabled.sources.find(source => source.plugin_id === SCHEDULE_PLUGIN_ID)!.indexed_at;
@@ -91,7 +92,7 @@ test("a plugin disabled in the project leaves the results and comes back when en
 
 test("an external MCP client searches through the same action with only what it was granted", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "system-search-mcp-"));
-  const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "MCP 搜索", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "user" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "MCP 搜索", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "user" }); return created; });
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   // Served so that the client's grants are saved the way a person saves them.
@@ -148,7 +149,7 @@ test("an external MCP client searches through the same action with only what it 
 
 test("the Assistant finds content through search.query and reads the hit through the owner's reader, with its own switches honored", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "system-search-assistant-"));
-  const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "助理检索", actor_id: "owner" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "owner" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "助理检索", actor_id: "owner" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "owner" }); return created; });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {

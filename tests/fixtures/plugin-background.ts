@@ -15,8 +15,11 @@ export function backgroundProbe(name = "backgroundprobe", scope: "home" | "proje
     permissions: ["storage:private", "model:invoke", `${name}:write`], input_schema: input,
     output_schema: { type: "object", required: ["id", "state"], properties: { id: { type: "string" }, state } },
     background_job: { status: { capability_id: status.capability_id }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } } as ActionDefinition<{ id: string }, { id: string; state: string }>;
-  const serial = { ...start, capability_id: `${name}.background-serial`, action: { ...start.action, scheduling: undefined } };
-  const undeclared = { ...start, capability_id: `${name}.undeclared`, action: { ...start.action, background_job: undefined } };
+  // A1 reopens the persisted manifest by digest. An absent optional field must round-trip through JSON.
+  const { scheduling: _concurrent, ...serialAction } = start.action;
+  const { background_job: _job, ...undeclaredAction } = start.action;
+  const serial = { ...start, capability_id: `${name}.background-serial`, action: serialAction };
+  const undeclared = { ...start, capability_id: `${name}.undeclared`, action: undeclaredAction };
   const query = { ...undeclared, capability_id: `${name}.query`, operation: "query" as const, action: { ...undeclared.action, kind: "query" as const } };
   const behavior = {
     work: async (_context: PluginStartContext, _control: PluginExecutionControl) => "saved result",

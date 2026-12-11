@@ -217,7 +217,7 @@ function sourcePullResult(result: IntelligenceCollectResult, runtime: SourcePull
 
 /**
  * `services.sourcePull`: only when the Manifest declares one of its permissions, in a project whose library the Host holds (the search records
- * are the project's). A sandboxed plugin is refused it at install (S-60). The grant is read again on every call (`context.requireGrant`).
+ * are the project's). Installed code packages use the same service through the ExtensionHost (S-60). Every call rechecks its grant.
  */
 export function pluginSourcePullFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
   library: PluginDatabaseConnection | undefined, seams: Pick<SourcePullPortOptions, "fetch" | "home" | "git" | "integrations"> = {}): PluginSourcePullClient | undefined {

@@ -1,6 +1,6 @@
 import { format, t as uiText, renderBadge, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { connectorCardText, CONNECTOR_SOURCE_MAX_CHARS, credentialInputs, PLATFORM_CONNECTION_SERVICE_IDS, recommendedMethod, type ConnectorPrimitives } from "./settings-connector-guide.js";
+import { connectorCardText, CONNECTOR_SOURCE_MAX_CHARS, credentialInputs, recommendedMethod, type ConnectorPrimitives } from "./settings-connector-guide.js";
 import { renderConnectionStatus } from "./settings-connection-status.js";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection } from "./settings-view.js";
 
@@ -12,9 +12,6 @@ import type { ConnectorSettingsCardView, ConnectorSettingsConnection } from "./s
  * itself is the connection's row (`data-connection-row`).
  */
 type Primitives = ConnectorPrimitives;
-
-/** Keys only the place that uses them can test (a model, an image service, Functions, a remote tool): the page offers no check for them (§13.2). */
-export const KEY_ONLY_SERVICES: readonly string[] = PLATFORM_CONNECTION_SERVICE_IDS;
 
 /** The last check in the current language and the reader's local time zone. */
 export function checkTime(at: string): string {
@@ -59,8 +56,8 @@ function manageable(connection: ConnectorSettingsConnection): { project: boolean
   return { project, own: !project && (connection.source !== "external" || connection.auth_method === "cli") };
 }
 
-function checkable(connection: ConnectorSettingsConnection): boolean {
-  return Boolean(connection.project_id) || connection.state !== "disconnected" && !KEY_ONLY_SERVICES.includes(connection.service_id);
+function checkable(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined): boolean {
+  return Boolean(connection.project_id) || connection.state !== "disconnected" && card?.declared_by !== null;
 }
 
 function scopeAttrs(connection: ConnectorSettingsConnection, p: Primitives): string {
@@ -105,7 +102,7 @@ export function renderConnectionAccount(connection: ConnectorSettingsConnection,
       hintAttrs: { "data-connection-declared-by": Boolean(connection.declared_by) }, control: `<strong>${e(accountName(connection))}</strong>` }),
     renderSettingRow({ name: say("workbench.settings-connector-account.reachable-2"), control: `<span data-connection-state>${reachability(connection, p)}</span>`,
       ...(connection.reauth_note ? { hint: connection.reauth_note, hintAttrs: { "data-connection-reauth-note": true } }
-        : { hint: say(checkable(connection) ? "workbench.settings-connector-account.last-check" : "workbench.settings-connector-account.checked-where-used") }) }),
+        : { hint: say(checkable(connection, card) ? "workbench.settings-connector-account.last-check" : "workbench.settings-connector-account.checked-where-used") }) }),
     renderSettingRow({ name: say("workbench.settings-connector-account.what-can-do"), hint: say("workbench.settings-connector-account.raw-permissions-under-advanced-below"), control: `<span>${e(abilities(card, connection))}</span>` }),
     renderSettingRow({ name: say("workbench.settings-connector-account.used"), hint: say("workbench.settings-connector-account.switching-disconnecting-affects-these"), control: `<span data-connection-usages="${id}">${e(say("workbench.settings-connector-account.read-when-opened"))}</span>` }),
   ].join("") });
@@ -116,7 +113,7 @@ export function renderConnectionAccount(connection: ConnectorSettingsConnection,
   const actions = connection.enabled === false ? (own || project ? button("primary", 'data-connection-manage="enable"', uiText.text("workbench.settings-connector-account.enable")) : "") : [
     relogin && expired ? button("primary", `data-connection-reauthorize="${id}" data-connection-method="${connection.auth_method}"`,
       connection.auth_method === "oauth" ? uiText.text("workbench.settings-connector-account.sign-again-account", { account: accountName(connection) }) : uiText.text("workbench.settings-connector-account.log-again")) : "",
-    checkable(connection) ? button("secondary", `data-connection-check="${id}"`, uiText.text("workbench.settings-connector-account.check-connection")) : "",
+    checkable(connection, card) ? button("secondary", `data-connection-check="${id}"`, uiText.text("workbench.settings-connector-account.check-connection")) : "",
     relogin && !expired ? button("secondary", `data-connection-reauthorize="${id}" data-connection-method="${connection.auth_method}"`, uiText.text(connection.auth_method === "mcp" ? "workbench.settings-connector-account.log-again" : "workbench.settings-connector-account.reconnect")) : "",
     switchable ? button("secondary", `data-connection-switch="${id}" aria-expanded="false" aria-controls="connection-switch-${id}"`, uiText.text("workbench.settings-connector-account.switch-account")) : "",
     own && connection.auth_method === "token" ? button("secondary", `data-connection-replace-open="${id}"`, uiText.text("workbench.settings-connector-account.replace-key")) : "",
@@ -143,7 +140,7 @@ export function renderConnectionManage(connection: ConnectorSettingsConnection, 
     ${own ? `<form class="settings-connection-inline" data-connection-rename="${id}"><label class="settings-connector-field"><span>${e(uiText.text("workbench.settings-connector-account.connection-name"))}</span><input class="mw-input" value="${name}" required></label><button class="mw-btn mw-btn--secondary" type="submit">${e(uiText.text("workbench.settings-connector-account.rename"))}</button></form>` : ""}
     ${own && connection.auth_method === "token" ? `<form class="settings-connection-inline" data-connection-replace="${id}"${credential.separator ? ` data-credential-separator="${e(credential.separator)}"` : ""}>${credential.fields}<button class="mw-btn mw-btn--secondary" type="submit">${e(uiText.text("workbench.settings-connector-account.use-new-key"))}</button></form>` : ""}
     <div class="settings-connection-row__actions">
-      ${checkable(connection) ? button("secondary", `data-connection-preview="${id}"`, uiText.text(connection.auth_method === "mcp" ? "workbench.settings-connector-account.view-available-tools" : "workbench.settings-connector-account.view-read-results")) : ""}
+      ${checkable(connection, card) ? button("secondary", `data-connection-preview="${id}"`, uiText.text(connection.auth_method === "mcp" ? "workbench.settings-connector-account.view-available-tools" : "workbench.settings-connector-account.view-read-results")) : ""}
       ${own || project ? `${connection.enabled === false ? "" : button("secondary", 'data-connection-manage="disable"', uiText.text("workbench.settings-connector-account.deactivate"))}${button("danger-outline", 'data-connection-manage="remove"', uiText.text("workbench.settings-connector-account.remove"))}` : ""}
     </div>
     <div class="settings-connection-scopes"><span>${e(uiText.text("workbench.settings-connector-account.raw-permissions"))}</span>${scopes?.length ? scopes.map(scope => renderBadge({ label: scope })).join("") : `<small>${e(uiText.text("workbench.settings-connector-account.service-reported-no-scopes"))}</small>`}</div>

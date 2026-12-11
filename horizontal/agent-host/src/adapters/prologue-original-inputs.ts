@@ -134,7 +134,7 @@ export async function originalInputIdByKey(index: SessionIndex, session: Session
 export function sessionNotifier(runtime: Runtime, index: SessionIndexStore, effects: PrologueEffects): NonNullable<AgentInputsPort["notify"]> {
   return (submitted, control) => {
     const input = structuredClone(submitted), owner = { actor_id: control.actor_id, plugin_id: control.plugin_id, install_id: control.install_id, project_id: control.project_id };
-    if (!new RegExp(AGENT_INPUT_KEY_PATTERN).test(input.key) || !input.text?.trim() || input.text.length > 24_000) throw agentErrors.input_not_origin("会话通知的键或正文无效");
+    if (!new RegExp(AGENT_INPUT_KEY_PATTERN).test(input.key) || !input.text?.trim()) throw agentErrors.input_not_origin("会话通知的键或正文无效");
     return effects.call(control, async () => {
       await effects.beforeEffect(); effects.assertCurrent();
       const [from, to] = await Promise.all([index.read(input.from_session_id), index.read(input.to_session_id)]);

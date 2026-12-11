@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -33,7 +34,7 @@ async function fixture(t: test.TestContext, { pages = false } = {}) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
     try {
       const created = await catalog.createProject({ display_name: "Import project", actor_id: "fixture-user" });
-      catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+      catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
       ({ database_path: databasePath, project_id: projectId } = created);
     } finally { catalog.close(); }
   }
@@ -330,6 +331,7 @@ test("external document snapshots preserve exact old versions and isolate the sa
   const observed: Array<{ source: string; url: string }> = [];
   const ports: ArtifactDocumentImportPorts = {
     projectId: DEMO_PROJECT_ID, actorId: "fixture-owner", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current", artifacts: library.artifacts,
+    externalSources: [document.source],
     readExternal: async input => { observed.push(input); return { ...document, warnings: [...document.warnings] }; },
     readHtml: () => { throw new Error("external imports must not read HTML files"); },
     now: () => "2026-09-22T00:00:00.000Z",
@@ -366,7 +368,6 @@ test("external document snapshots preserve exact old versions and isolate the sa
   assert.ok(other.url.startsWith("/projects/other/artifacts/"));
   assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, other), null);
   assert.equal(library.artifacts.query.getArtifactVersion("other-project", first), null);
-  // Registry-declared dynamic document_source values outside the static 4-element tuple are accepted when supplied via ports.externalSources.
   const dynamic = await importArtifactDocument(
     { source: "custom-wiki", url: "https://wiki.example.com/page-1" },
     {
@@ -406,6 +407,23 @@ test("external document snapshots preserve exact old versions and isolate the sa
   }
 });
 
+test("a declared document source named file keeps its snapshot separate from an uploaded file", async t => {
+  const { library } = await fixture(t);
+  const source_id = "shared-id", source = "file", url = "https://example.org/doc";
+  const ports: ArtifactDocumentImportPorts = {
+    projectId: DEMO_PROJECT_ID, actorId: "fixture-owner", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current",
+    artifacts: library.artifacts, externalSources: [source],
+    readHtml: () => { throw Error("no HTML in this fixture"); },
+    readExternal: async () => ({ source, source_id, source_url: url, title: "Catalog document", content: "Remote", format: "text", warnings: [] }),
+  };
+  const local = { source, source_id, filename: "note.txt", content: "Local" };
+  const uploaded = await importArtifactDocument(local, ports);
+  const remote = await importArtifactDocument({ source, url }, ports);
+  assert.notEqual(remote.artifact_id, uploaded.artifact_id);
+  assert.deepEqual(await importArtifactDocument(local, ports), { ...uploaded, reused: true });
+  assert.deepEqual(await importArtifactDocument({ source, url }, ports), { ...remote, reused: true });
+});
+
 test("different local files with the same filename never overwrite the earlier snapshot", async t => {
   const { library, post, get } = await fixture(t);
   const filename = "同名导出.md";
@@ -435,9 +453,9 @@ test("catalog project HTTP imports keep independent snapshots and all read paths
   });
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
   const alpha = await catalog.createProject({ display_name: "Alpha imports", actor_id: "fixture-user" });
-  catalog.addProjectPlugin({ project_id: alpha.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+  catalog.addProjectPlugin({ project_id: alpha.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
   const beta = await catalog.createProject({ display_name: "Beta imports", actor_id: "fixture-user" });
-  catalog.addProjectPlugin({ project_id: beta.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+  catalog.addProjectPlugin({ project_id: beta.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
   for (const project of [alpha, beta]) {
     assert.throws(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "fixture-user" }),
       (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");
@@ -755,6 +773,7 @@ test("document import preserves connected and extracted text beyond the former 2
   assert.ok(Buffer.byteLength(text) > 2 * 1024 * 1024);
   const ports: ArtifactDocumentImportPorts = {
     projectId: DEMO_PROJECT_ID, actorId: "fixture-owner", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current", artifacts: library.artifacts,
+    externalSources: ["notion"],
     readExternal: async ({ source, url }) => ({ source, source_id: "fixture", source_url: url, title: "Connected document", content: text, format: "markdown", warnings: [] }),
     readHtml: () => assert.fail("no HTML file"),
     readFileText: async () => ({ text, warnings: [] }),
@@ -834,7 +853,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     process.env.MOLIS_WORK_HOME = otherHome;
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     const project = await catalog.createProject({ display_name: "Registry imports", actor_id: "fixture-user" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
     // PG-077: Artifacts is a platform provider; the project needs no plugin opt-in.
     catalog.close();
     host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });

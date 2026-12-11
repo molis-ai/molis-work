@@ -124,8 +124,8 @@ for (const width of [1440, 390]) {
     await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
     await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=pages` }, sessionId));
-    await browser.waitFor("document.querySelector('[data-plugin-id=pages]')");
-    await browser.click('[data-plugin-strip] [data-plugin-id=pages]');
+    await browser.waitFor("document.querySelector('[data-work-surface-open=pages]')");
+    await browser.click('[data-plugin-strip] [data-work-surface-open=pages]');
     await waitFor("document.querySelector('[data-pages-new]')");
     await click('[data-pages-new]');
     await waitFor("document.querySelector('[data-pages=workbench]').dataset.expanded === 'true' && document.querySelector('[data-pages-editor] .ProseMirror')");
@@ -166,9 +166,9 @@ for (const width of [1440, 390]) {
         && context.object.version === ${savedPage.version} && context.unsaved !== true && !('draft_text' in context));
     })()`);
     await reloadPage();
-    await browser.waitFor("document.querySelector('[data-plugin-id=pages]')");
+    await browser.waitFor("document.querySelector('[data-work-surface-open=pages]')");
     if (await browser.evaluate("document.body.dataset.desktopSurface") !== 'pages') {
-      await browser.click('[data-plugin-strip] [data-plugin-id=pages]');
+      await browser.click('[data-plugin-strip] [data-work-surface-open=pages]');
     }
     // The document being edited comes back by itself (specs/archive/page-interaction-flow: a plugin's page reopens the record that was open in it after a reload).
     await waitFor("document.querySelector('[data-pages-title]')?.value === '项目讨论记录' && document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.includes('整理后的文稿')");

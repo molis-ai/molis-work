@@ -1,13 +1,18 @@
+import type { ImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { listBuiltInProtocols, type ExactRef, type ModelEvent, type StructuredRequest, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
+import { listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
 
-export { decodeJsonOutput as decodePrologueJsonOutput, checkLocalStructure as checkPrologueLocalStructure } from "@prologue/sdk";
+export { checkLocalStructure as checkPrologueLocalStructure } from "@prologue/sdk";
 
 export type PrologueUsageReceipt = UsageReceipt;
-export type PrologueStructuredRequest = StructuredRequest | (Omit<StructuredRequest, "mode" | "schema"> & { readonly mode: "tool"; readonly schema: NonNullable<StructuredRequest["schema"]> });
+/**
+ * A schema-shaped answer. How it is asked for is the Agent Host's, by what the protocol declares (decision Q7): native structured output,
+ * else one required "submit answer" tool, else the text checked after the fact. `name` is the protocol's label for the schema.
+ */
+export interface PrologueStructuredRequest { readonly schema: JsonSchema; readonly name?: string }
 export type PrologueRunRef = ExactRef<"run">;
-export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef } | { type: "answer-submitted" }
+export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
   | Extract<ModelEvent, { type: "text-delta" | "model-reported" | "usage-recorded" }>;
 
 /** Host-owned bounded inference. No Runtime, workspace or tool authority crosses this port. */
@@ -52,18 +57,21 @@ export interface PrologueExecutionReceipt {
 export interface PrologueTextResult extends PrologueExecutionReceipt {
   state: "completed";
   value: string;
-  /** Present only when a requested structure was checked by Prologue. */
+  /**
+   * The answer that fits the requested structure, present only then. With a structure requested, `value` is that answer as JSON text
+   * when it came as a tool call (the model's prose around the call is not the answer), and the model's text otherwise.
+   */
   structured?: unknown;
   /**
    * The answer came back but is not all it was asked to be, and is kept as the model gave it (decision 70: a paid answer is not thrown
-   * away; the caller decides what to do with it). `"structure_invalid"`: a structure was asked for and the text does not decode to one
-   * that fits it, so `structured` is absent. `"truncated"`: the text outgrew what the requested output tokens (or one string) can hold; the run was stopped there.
+   * away; the caller decides what to do with it). `"structure_invalid"`: a structure was asked for and the answer does not fit it, so
+   * `structured` is absent and `value` is what the model gave: the submitted tool arguments as JSON text, or its text. `"truncated"`: the text outgrew what the requested output tokens (or one string) can hold; the run was stopped there.
    * `"cancelled"`: the stream stopped or was cancelled after paid text had already arrived, so the received prefix is kept.
    */
   kept?: "structure_invalid" | "truncated" | "cancelled";
 }
 export interface PrologueImageInput extends PrologueCredentialInput {
-  protocol: "openai-images" | "gemini"; endpoint: string; model: string; prompt: string;
+  protocol: ImageModelApiFormat; endpoint: string; model: string; prompt: string;
   size?: string; aspect_ratio?: string; signal?: AbortSignal; timeout_ms?: number;
   /**
    * The caller's own cap on what is copied out of the provider's resources, checked on every resource's size before any byte is read or

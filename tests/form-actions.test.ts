@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-26: Form public actions and owner collection/write constraints after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -17,7 +18,7 @@ import { createFormContentHandlers } from "../plugins/native/form/dist/content-a
 import { ownFormStores } from "../plugins/native/form/dist/store.js";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null, plugin?: CallerPlugin) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText, ...(plugin ? { pluginFixtures: { project: [plugin.definition] } } : {}) }, catalogPolicy: !plugin });
-  const { reference: ref } = await createProject("Form actions", ["form"]);
+  const { reference: ref } = await createProject("Form actions", [builtinPluginUuid("form")]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
@@ -349,7 +350,8 @@ test("B-F2: a workflow submits structured questions and retains the full source 
   let calls = 0;
   const f = await fixture(t, async (prompt, options) => {
     calls++;
-    assert.equal(options?.structured?.mode, "tool");
+    assert.equal(options?.structured?.name, "form_handoff");
+    assert.deepEqual(options?.structured?.schema.required, ["description", "questions"]);
     assert.ok(prompt.includes(JSON.stringify(body)));
     return JSON.stringify({ description: "", questions: lines });
   });
@@ -422,7 +424,8 @@ test("decision 91: Form keeps the handoff separate from its generated questions 
   const body = ["# 调查", "2024. 回顾", "- 你的 snake_case_name 是？", "", long].join("\r\n");
   const titles = ["2024. 回顾", "Q?", long];
   const f = await fixture(t, async (prompt, options) => {
-    assert.equal(options?.structured?.mode, "tool");
+    assert.equal(options?.structured?.name, "form_handoff");
+    assert.deepEqual(options?.structured?.schema.required, ["description", "questions"]);
     assert.ok(!prompt.includes(long));
     assert.ok(options?.text_materials?.[0]?.text.includes(JSON.stringify(body)));
     return JSON.stringify({ description: "基本信息", questions: titles });

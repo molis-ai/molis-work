@@ -1,3 +1,4 @@
+import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { bindSearchEntriesHandler, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -21,8 +22,9 @@ const REASON_TEXT: Readonly<Record<string, string>> = { manual: "手动加入", 
 type ContentEntry = Omit<AttentionEntryRecord, "project_id">;
 
 /** What Feed shows an item an entry points at (`feed.briefs.read`): its name and where it came from, never its text. */
-export interface InboxItemBrief { item_id: string; title: string; source_label: string | null; source_kind: string | null; summary: string; disposition: string }
-export interface InboxBriefs { items: ReadonlyMap<string, InboxItemBrief>; sources: ReadonlyMap<string, { source_id: string; name: string }> }
+export interface InboxItemBrief { item_id: string; title: string; source_label: string | null; source_kind: string | null; category: ConnectionServiceCategory; summary: string; disposition: string }
+export interface InboxSourceBrief { source_id: string; name: string; category: ConnectionServiceCategory }
+export interface InboxBriefs { items: ReadonlyMap<string, InboxItemBrief>; sources: ReadonlyMap<string, InboxSourceBrief> }
 
 /** The items and sources the open entries point at, asked of Feed once for all of them. */
 export async function briefsOf(ports: InboxContentPorts, caller: ActionCallContext, entries: readonly ContentEntry[]): Promise<InboxBriefs> {

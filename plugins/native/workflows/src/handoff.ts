@@ -79,7 +79,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
   const readiness = linkReadiness(link, scope.ports.textModel());
   if (!readiness.ready) throw workflowsErrors.not_ready(`这一段还没接上：${readiness.reason}`);
   const handed = await readStep(content, current, from);
-  let output: WorkflowPayload, actor: WorkflowHandoff["actor"], rule: string | undefined, judged: WorkflowVerdict | undefined;
+  let output: WorkflowPayload, actor: WorkflowHandoff["actor"], rule: WorkflowHandoff["rule"], judged: WorkflowVerdict | undefined;
   let validateModelAnswer: (() => void) | undefined;
   if (link.kind === "manual") {
     const edited = { title: (input.title ?? "").trim(), body: (input.body ?? "").trim() };
@@ -102,7 +102,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
   } else if (link.kind === "function") {
     output = applyFunctionRule(link, handed);
     actor = "function";
-    rule = `标题：${link.title_template || "{标题}"}\n正文：${link.body_template}`;
+    rule = { title_template: link.title_template, body_template: link.body_template };
   } else {
     if (!scope.ports.complete) throw workflowsErrors.not_ready("这一段还没接上：还没有可用的文字模型");
     const prompt = aiHandoffPrompt(link, handed, await labelOf(content, current.chain.stations[from]!.plugin), await labelOf(content, current.chain.stations[from + 1]!.plugin));

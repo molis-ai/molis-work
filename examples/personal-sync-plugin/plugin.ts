@@ -1,8 +1,13 @@
-import { createHash } from 'node:crypto';
-import { bindOwnerPluginAction, createSyncDocument, createSyncJsonContent, defineErrorCodes, definePlugin, objectSchema, type PluginStartContext, type SyncDocument } from '@molis-ai/molis-work-plugin-sdk';
+import { bindOwnerPluginAction, openPrivateSyncDocument, createSyncJsonContent, defineErrorCodes, definePlugin, objectSchema, type PluginStartContext, type SyncDocument } from '@molis-ai/molis-work-plugin-sdk';
 
 type Note = { text: string; attachment: string | null };
 type Data = { notes: Record<string, Note> };
+// R8 catalog: the author's private KV key, dictionary and conflict protocol are the same for actions and sync.
+const notesCollection = {
+  id: 'notes', title: '笔记与附件', schema_version: 1, requires: [],
+  private_document: { storage_key: 'notes:v1', records: 'notes' },
+  adapter: { projection: 'owner', conflict: 'keep-both', availability: 'active' },
+} as const;
 const errors = defineErrorCodes('sample_notes', { invalid: 'invalid', unavailable: 'unavailable' });
 function noteKey(key:string):void {if(!/^[a-z0-9-]{1,80}$/.test(key))throw errors.invalid('笔记标识无效');}
 function attachmentReference(value: unknown): { digest: string; size: number } | null {
@@ -31,31 +36,18 @@ export function createPersonalNotesSample() {
       entrypoints: [{ deployment: 'local', entrypoint: './plugin.js' }], permissions: [{ permission: 'storage:private', reason: '保存笔记和原子同步日志' }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions:[readAction,changeAction],
-      sync: { protocol_version: 1, collections: [{ id: 'notes', title: '笔记与附件', schema_version: 1, requires: [] }] } },
+      sync: { protocol_version: 1, collections: [notesCollection] } },
     async start(context: PluginStartContext) {
       const storage = context.services?.storage, scope = context.sync;
       if (!storage?.compareAndSet || !scope) throw errors.unavailable('样例需要个人空间与原子私人存储');
       const authorize = () => { scope.assertActive(); context.requireGrant('storage:private'); };
-      const current = createSyncDocument<Data>({ spaceId: scope.spaceId,
-        belongsToProject(){return false;},
-        authorizeKey(_data,key){authorize();noteKey(key);},
-        storage: { read: () => storage.get('notes:v1'), compareAndSet: (expected, value) => storage.compareAndSet!('notes:v1', expected, value) },
-        authorize, initial: () => ({ notes: {} }),
-        validate(value) {
-          if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).join(',') !== 'notes' || !('notes' in value)
-            || !value.notes || typeof value.notes !== 'object' || Array.isArray(value.notes)) throw errors.invalid('笔记目录无效');
-          for (const [key, item] of Object.entries(value.notes)) { noteKey(key); note(item); }
-          return value as Data;
-        },
-        observe: data => new Map(Object.entries(data.notes).map(([key, value]) => [key, createHash('sha256').update(JSON.stringify(value)).digest('hex')])),
-        read: (data, key) => Object.hasOwn(data.notes,key) ? data.notes[key] : null,
-        apply(data, key, value) { noteKey(key); if (value === null) delete data.notes[key]; else data.notes[key] = structuredClone(note(value)); },
-      });
+      const documentRules = { authorizeKey: noteKey, validateValue: note };
+      const current = openPrivateSyncDocument<'notes', Note>(context, notesCollection.private_document, documentRules);
       document = current;
       return { kind: 'app' as const, actions:[
         bindOwnerPluginAction(context,readAction,(input:unknown)=>{const {id}=input as {id:string};noteKey(id);const data=current.read();return {value:Object.hasOwn(data.notes,id)?data.notes[id]:null};}),
         bindOwnerPluginAction(context,changeAction,(input:unknown)=>{const {id,value}=input as {id:string;value:unknown};noteKey(id);const saved=value===null?null:note(value);let previous:Note|null=null;current.update(data=>{previous=Object.hasOwn(data.notes,id)?structuredClone(data.notes[id]):null;if(saved===null)delete data.notes[id];else data.notes[id]=structuredClone(saved);});return {saved:true,previous};}),
-      ], sync: [{ collection_id: 'notes', replica: current.replica,
+      ], syncProjections: { [notesCollection.id]: { document: documentRules,
         content: createSyncJsonContent({ spaceId: scope.spaceId, authorize,
           project(_key, value, put) { if (value === null) return null; const item = note(value); return { text: item.text, attachment: item.attachment === null ? null : put(Buffer.from(item.attachment, 'base64')) }; },
           async restore(_key, value, read) {
@@ -64,7 +56,7 @@ export function createPersonalNotesSample() {
             const ref = attachmentReference(value.attachment);
             return note({ text: value.text, attachment: ref === null ? null : Buffer.from(await read({ digest: ref.digest, size: ref.size })).toString('base64') });
           },
-        }) }] };
+        }) } } };
     },
   });
   return { definition,

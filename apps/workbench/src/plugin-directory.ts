@@ -117,12 +117,13 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
  * is not one the Host defines is dropped. Escaping for HTML is the writer's, at each place the text is written.
  */
 export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirectory {
-  const seen = new Set<string>();
+  const seen = new Set<string>(), owners = new Set<string>();
   const entries: PluginDirectoryEntry[] = [];
   for (const entry of directory) {
     const id = key(entry.id), pluginId = key(entry.plugin_id), name = line(entry.name), summary = line(entry.summary);
-    if (!id || !pluginId || !name || seen.has(id)) continue;
+    if (!id || !pluginId || !name || seen.has(id) || owners.has(pluginId)) continue;
     seen.add(id);
+    owners.add(pluginId);
     const chosen = entry.chosen === true;
     const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
     const search_row = sanitizeUiRecordRow(entry.ui.search_row);
@@ -139,6 +140,7 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
         ...(uiIcon ? { icon: uiIcon } : {}),
         ...(uiSvgIcon ? { icon_svg_data_uri: uiSvgIcon } : {}),
         views,
+        ...(entry.ui.page_routes?.length ? { page_routes: entry.ui.page_routes } : {}),
         ...(search_row ? { search_row } : {}),
         ...(record_row ? { record_row } : {}),
         ...(style_features ? { style_features } : {}),
@@ -216,6 +218,7 @@ export interface ClientDirectoryEntry {
   readonly side?: string;
   /** The side tab an open naming one of its items lands in first, when it also has a work-area place (`opens_items`). */
   readonly side_item?: string;
+  readonly page_routes?: PluginDirectoryEntry["ui"]["page_routes"];
   /** Row selector & dataset key a search hit or placement jump opens on this surface (`manifest.ui.search_row`). */
   readonly search_row?: UiRecordRowDeclaration;
   /** Row selector & dataset key a record tab opens from (`manifest.ui.record_row`; falls back to `search_row`). */
@@ -279,6 +282,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         ...(aliases.length ? { deep_link_aliases: aliases } : {}),
         ...(entry.file_handlers?.length ? { file_handlers: entry.file_handlers } : {}),
         ...(Object.keys(toolbarByView).length ? { view_toolbar_actions: toolbarByView } : {}),
+        ...(entry.ui.page_routes?.length ? { page_routes: entry.ui.page_routes } : {}),
         ...(entry.ui.search_row ? { search_row: entry.ui.search_row } : {}),
         ...(entry.ui.record_row ? { record_row: entry.ui.record_row } : {}),
         ...(entry.ui.style_features?.length ? { style_features: entry.ui.style_features } : {}),
@@ -288,6 +292,31 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
       };
     }),
   ];
+}
+
+/** Frame presentation comes from the directory entry for the mounted owner. Serializable for the deferred client. */
+export function pluginFrameDeclarations(ui?: Pick<ClientDirectoryEntry, "page_routes" | "search_row" | "record_row" | "style_features">) {
+  const routes = ui?.page_routes ?? [];
+  const pageRoutes = routes.filter(route => !route.kind || route.kind === "page").map(route => route.path);
+  const fragmentRoutes = routes.filter(route => route.kind === "fragment" || route.kind === "refresh_document").map(route => route.path);
+  const row = (spec: UiRecordRowDeclaration) => ({ selector: spec.selector, idDataset: spec.id_dataset });
+  return {
+    ...(ui?.search_row ? { searchRow: row(ui.search_row) } : {}),
+    ...(ui?.record_row ? { recordRow: row(ui.record_row) } : {}),
+    ...(ui?.style_features?.length ? { styleFeatures: ui.style_features } : {}),
+    ...(pageRoutes.length ? { pageRoutes } : {}),
+    ...(fragmentRoutes.length ? { fragmentRoutes } : {}),
+  };
+}
+
+/** Resolve an offered surface from this page. An exact identity takes precedence over an alias. */
+export function directorySurface(entries: readonly ClientDirectoryEntry[], surface: string): string {
+  const exact = entries.find(entry => entry.id === surface || entry.uuid === surface);
+  if (exact) return exact.id;
+  // R8, directory data: the shell owns its root and settings panels even without a plugin entry.
+  if (surface === "root" || surface === "settings" || surface === "project-settings") return surface;
+  const owners = entries.filter(entry => entry.order !== undefined && entry.deep_link_aliases?.includes(surface));
+  return owners.length === 1 ? owners[0]!.id : surface;
 }
 
 /** Placement facts are separate from the publisher's display words. */

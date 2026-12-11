@@ -18,7 +18,6 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { checkWorkspaceFile } from "./workspace-files.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
-import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { hostErrors } from "./host-errors.js";
@@ -155,24 +154,15 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
  * What follows a partition's members changing, wherever the write was made (the membership actions, a package installed with its
  * `enable_with` companions): a member taken out ends the terminals it opened in this project (a Home instance keeps running, so nothing else
  * ends them), and each member that moved tells the partition assembly.
- * Answers which kinds moved: built-in plugins, which the open project's plugin platform re-reads, and packages (members that are no
- * built-in plugin), which only its installed plugins re-read.
  */
-export function partitionMembersMoved(home: string, projectId: string, before: readonly string[], after: readonly string[]): { builtins: boolean; packages: boolean } {
-  const previous = new Set(before), current = new Set(after);
-  let builtins = false, packages = false;
-  for (const key of new Set([...previous, ...current])) {
-    const enabled = current.has(key);
-    if (previous.has(key) === enabled) continue;
-    const entry = builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key);
-    if (entry) builtins = true; else packages = true;
-    const pluginId = entry?.manifest.plugin_uuid ?? key;
+export function partitionMembersMoved(home: string, projectId: string, before: readonly string[], after: readonly string[]) {
+  const changes = changedProjectPluginEnablement(before, after);
+  for (const [pluginId, enabled] of changes) {
     if (!enabled) endPluginTerminalsInProject(home, pluginId, projectId);
     partitionPluginMembershipChanged(home, pluginId, projectId, enabled);
   }
-  // The chooser's background tasks come from the committed membership, including resting projects.
-  if (builtins || packages) attentionChanged(projectId);
-  return { builtins, packages };
+  if (changes.size) attentionChanged(projectId);
+  return changes;
 }
 
 /** The Catalog owns membership even when the project's runtime has never been opened. */
@@ -181,10 +171,9 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
   /** The open project's packages re-read its members: one taken out stops there and its actions, methods and roles go with it. */
   refreshOpenInstalledPlugins: (projectId: string) => Promise<void>,
   /**
-   * The person's agreement to what the plugins they just turned on in the space use only on a stored allow (`recordInstallConsent`, batch 113
-   * P3): enabling is the grant, for a built-in plugin as for a package. Written before the plugins start, so their first call is answered.
+   * Q3: enabling a confirmed installation records the person's agreement in this space, before its plugins start.
    */
-  recordConsent: (caller: ActionExecutionContext, projectId: string, enabled: readonly string[]) => Promise<void>): ActionProviderRegistration {
+  recordConsent: (caller: ActionExecutionContext, enabled: readonly string[]) => void): ActionProviderRegistration {
   /** One membership write, one change (`projects.plugins.set@1`) or several in any partition (`partitions.plugins.set@1`), and what follows it. */
   const writeMembership = async <Saved extends VersionedProjectPluginMembership>(caller: ActionExecutionContext,
     write: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
@@ -200,15 +189,19 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
       // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
       // never leaves the membership saved with the refresh below skipped.
       const enabled = isDirectHuman(caller) ? saved.plugins.filter(key => !before.plugins.includes(key)) : [];
-      if (enabled.length) await recordConsent(caller, projectId, enabled);
+      if (enabled.length) {
+        requireSynchronous(caller.assert_authority_current?.());
+        caller.signal?.throwIfAborted();
+        recordConsent(caller, enabled);
+      }
       const home = catalogOwner()?.home;
-      const moved = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins) : { packages: false };
-      if (moved.packages) {
+      const changed = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins)
+        : changedProjectPluginEnablement(before.plugins, saved.plugins);
+      if (!changed.size) return saved;
+      if (home) {
         try { await refreshOpenInstalledPlugins(projectId); }
         catch (error) { hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }); }
       }
-      const changed = changedProjectPluginEnablement(before, saved);
-      if (changed.size === 0) return saved;
       try {
         const unfinished = await refreshOpenProjectPlugins(projectId);
         if (!unfinished?.some(item => changed.get(item.plugin_id) === item.desired_enabled)) return saved;

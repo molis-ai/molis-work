@@ -5,7 +5,7 @@ import {
   type ChoiceCriterion,
   type JudgmentRuleCriteria,
   type JudgmentRulePrimitive,
-  type NoulCriteria,
+  type ScoreCriteria, type NoulCriteria,
 } from "@molis-ai/molis-work-contracts/modules/functions";
 
 export function hashFunctionConfig(input: {
@@ -47,5 +47,5 @@ function canonicalizeCriteria(primitive: JudgmentRulePrimitive, criteria: Judgme
     const noul = criteria as NoulCriteria;
     return { true_description: noul.true_description, false_description: noul.false_description };
   }
-  return [...(criteria as readonly string[])];
+  return [...(criteria as ScoreCriteria)];
 }

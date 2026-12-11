@@ -4,7 +4,7 @@ import { materialsActions, type MaterialRef, type MaterialsReadResult } from "@m
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentTextMaterialContent, AGENT_INLINE_MATERIAL_TITLE_CHARS, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentTextMaterialContent, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
@@ -216,6 +216,7 @@ function assertMaterialUnchanged(read: MaterialsReadResult): void {
 function overflowFromMaterials(material: CodingPickedMaterial, read: MaterialsReadResult): AgentMaterialChecklistItem & { pointer: string } {
   const fixed = materialArtifact(material);
   return {
+    material_id: frozenMaterialId(material, read.read_revision),
     title: read.title || material.title,
     material_ref: readRef(material.ref, read.read_revision),
     ...(fixed ? { source_artifact_id: fixed.artifact_id, source_version: fixed.version } : {}),
@@ -229,6 +230,7 @@ function overflowFromKnowledge(material: CodingMaterial, read: KnowledgeReadResp
   const fixed = materialArtifact(material), totalChars = read.text.length + Math.max(0, read.remaining);
   const subjectLabel = read.ref ?? JSON.stringify(read.subject);
   return {
+    material_id: frozenMaterialId(material, read.revision),
     title: read.title || material.title,
     material_ref: readRef(material.ref, read.revision),
     ...(fixed ? { source_artifact_id: fixed.artifact_id, source_version: fixed.version } : {}),
@@ -299,6 +301,17 @@ function fromKnowledge(material: CodingMaterial, read: KnowledgeReadResponse): {
   };
 }
 
+function frozenMaterialId(material: CodingPickedMaterial | CodingMaterial, revision: string): string {
+  const subject = subjectOf(material);
+  const id = `${subject.kind}:${subject.id}@${revision}`;
+  // A range or snapshot has its own identity. Hash the complete reference when the readable ID
+  // is ambiguous or exceeds the round reader's ID limit, so distinct revisions stay distinct.
+  if (material.ref.range || material.ref.pin.mode === "snapshot" || revision.includes("@") || id.length > AGENT_TEXT_MATERIAL_ID_CHARS) {
+    return createHash("sha256").update(JSON.stringify([codingMaterialKey(material), revision])).digest("hex");
+  }
+  return id;
+}
+
 function envelope(
   material: CodingMaterial,
   title: string,
@@ -307,12 +320,8 @@ function envelope(
   meta: { delivery: "full" | "clipped"; total_chars: number; delivered_chars: number },
 ): AgentTextMaterial {
   const fixed = materialArtifact(material), subject = subjectOf(material);
-  const range = material.ref.range;
-  const rangeKey = range ? `#${JSON.stringify([range.anchor ?? null, range.line ?? null, range.length ?? null, range.page ?? null])}` : "";
-  const key = `${subject.kind}:${subject.id}${rangeKey}`;
-  // A fixed version keeps its own identity; anything else is named by its subject, and its version is the revision read.
   const plain: AgentTextMaterial = {
-    material_id: `${key.length > 160 ? createHash("sha256").update(key).digest("hex").slice(0, 32) : key}@${revision.slice(0, 64)}`,
+    material_id: frozenMaterialId(material, revision),
     subject: { kind: subject.kind, id: subject.id },
     title, text, read_revision: revision,
     ...(title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS

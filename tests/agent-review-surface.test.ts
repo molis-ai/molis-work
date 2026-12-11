@@ -8,11 +8,15 @@ import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
+import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-review-words.js";
+import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
 
 installHostUiText();
 const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
 
 import {
+  assistantReviewHtml,
   isDecidable,
   leakedMarkup,
   renderAgentReviewSurface,
@@ -53,6 +57,29 @@ function row(overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
     ...overrides,
   };
 }
+
+test("C6: the assistant review and its task card carry every page, including a long single line and its original ending", () => {
+  const edit = row();
+  const first = "quotation ".repeat(720) + "first-end";
+  const last = "last quotation <final>";
+  const additions = [first, ...Array.from({ length: 915 }, (_, i) => "quote " + i), last];
+  edit.request.document = { kind: "text-edit", target_path: "quotes.txt", exists: false, before_text: null,
+    after_text: additions.join("\r\n") };
+  const pending = projectAssistantReview(edit.request, () => null, edit.decisions);
+  const pages = pending.fields.filter(field => field.format === "diff");
+  assert.ok(pages.length > 1);
+  const lines = pages.flatMap(page => page.value.split("\n"));
+  assert.deepEqual(lines.filter(line => line.startsWith("+ ")).map(line => line.slice(2)), additions);
+  assert.ok(lines.includes("\\ CRLF"));
+  assert.ok(lines.at(-1)?.includes(pageText("zh")("workbench.agent-review.no-newline")));
+  const assistant = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
+  const task = renderTaskDecision({ task: "quotes", id: pending.review_id, ask: pending.summary, changes: pending.fields,
+    answers: ["approve", "reject"], lead: true, revising: false, busy: false });
+  for (const card of [assistant, task]) {
+    const full = card.slice(card.indexOf('data-review-detail="full-change"'));
+    for (const page of pages) assert.ok(full.includes(p.escape(page.value)));
+  }
+});
 
 nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeout: 60_000 }, async t => {
   const target = "project-files/".repeat(80) + "original.md";

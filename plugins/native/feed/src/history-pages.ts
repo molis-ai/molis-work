@@ -3,8 +3,15 @@ import { isFeedBodyRef } from "./content-ledger.js";
 import { type FeedHistoryReleasePorts, type FeedSourceHistoryHolding, type FeedSourceHistoryRelease } from "./source-history.js";
 import { FEED_UNASSIGNED_BODY_HOLDER } from "./store/history-reads.js";
 
+// R8 C-11: the evidence service admits holder keys of at most 200 characters per installation (S-98).
 const LEDGER_HOLDER_MAX_LENGTH = 200;
-const PROJECT_BODY_BATCH_SIZE = 200;
+export function feedBodyHolder(value: unknown): string {
+  const source = typeof value === "string" ? value.trim() : "";
+  return source && source.length <= LEDGER_HOLDER_MAX_LENGTH ? source : FEED_UNASSIGNED_BODY_HOLDER;
+}
+
+// R8 owner catalog: Feed's existing evidence ledger page size. Every following page is visited.
+export const PROJECT_BODY_BATCH_SIZE = 200;
 
 /** One stable-key page, with duplicates across materials and receipts removed by the owner database. */
 export function* keptBodyPages(feed: FeedApplication, sourceId: string): Generator<string[]> {
@@ -26,10 +33,7 @@ export function* keptProjectBodyPages(
   for (const page of feed.reads.projectBodyRefs()) {
     for (const row of page) {
       if (!isFeedBodyRef(row.ref)) continue;
-      const trimmed = row.source_id.trim();
-      const sourceId = trimmed.length > 0 && trimmed.length <= LEDGER_HOLDER_MAX_LENGTH
-        ? trimmed
-        : FEED_UNASSIGNED_BODY_HOLDER;
+      const sourceId = feedBodyHolder(row.source_id);
       if (currentSourceId !== null && (sourceId !== currentSourceId || batch.length >= PROJECT_BODY_BATCH_SIZE)) {
         yield { source_id: currentSourceId, refs: batch };
         batch = [];

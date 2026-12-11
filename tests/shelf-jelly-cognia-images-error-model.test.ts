@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -140,7 +141,7 @@ async function failingMigratedRuntime(_owner: "images", t: TestContext) {
   let failure: unknown;
   const method = failPluginAction(t, imagesPlugin.imagesManifest.plugin_uuid, imagesPlugin.imagesActions.start.capability_id, () => failure);
   const f = await serveHomeRuntime(t, { completeText: async () => { throw failure; } });
-  const root = `/projects/${(await f.project("图片错误回归", ["images"])).project_id}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs`;
+  const root = `/projects/${(await f.project("图片错误回归", [builtinPluginUuid("images")])).project_id}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs`;
   const input = { request_id: "error-parity", connection_id: "chosen", prompt: "画" };
   const send = async (verb: string, path: string, payload?: string): Promise<Answer> => {
     const response = await f.request(path, { method: verb, raw: payload });
@@ -161,7 +162,7 @@ async function failingMigratedRuntime(_owner: "images", t: TestContext) {
 async function failingCogniaRuntime(t: TestContext) {
   let failure: unknown;
   const method = failPluginAction(t, cogniaPlugin.cogniaManifest.plugin_uuid, cogniaPlugin.cogniaActions.createDomain.capability_id, () => failure);
-  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library/domains`;
+  const f = await serveHomeRuntime(t), space = await f.personal([builtinPluginUuid("cognia")]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library/domains`;
   const send = async (method: string, path: string, payload?: string): Promise<Answer> => {
     const response = await f.request(path, { method, raw: payload });
     const text = await response.text(); return { status: response.status, text, body: JSON.parse(text) as Record<string, unknown> };

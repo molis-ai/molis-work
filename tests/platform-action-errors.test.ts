@@ -76,9 +76,10 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
     origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID(),
   }, body });
   const text = JSON.stringify({ pane_id: "body-limit", padding: "中".repeat(85_320) });
-  const atLimit = text + " ".repeat(256_000 - Buffer.byteLength(text, "utf8"));
+  const limitBytes = 256 * 1024;
+  const atLimit = text + " ".repeat(limitBytes - Buffer.byteLength(text, "utf8"));
   const aboveLimit = atLimit + "中";
-  assert.ok(aboveLimit.length < 256_000, "the rejected input is below the limit in JavaScript characters");
+  assert.ok(aboveLimit.length < limitBytes, "the rejected input is below the limit in JavaScript characters");
   const rows = host.callLog!.recent(1000);
   for (const path of ["/api/home/dock-judgment", "/api/search/query", "/api/placement/move", "/api/contextual/cancel"]) {
     const malformed = await post(path, "{");
@@ -93,7 +94,7 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
   }
   assert.deepEqual(host.callLog!.recent(1000), rows, "reader refusals cannot execute an action, write its facts or manufacture a recorded number");
   const accepted = await post("/api/contextual/cancel", atLimit);
-  assert.equal(accepted.status, 200, "exactly 256000 UTF-8 bytes still reaches the original cancel operation");
+  assert.equal(accepted.status, 200, "exactly 256 KiB of UTF-8 still reaches the original cancel operation");
   assert.deepEqual(await accepted.json(), { ok: true });
   const empty = await post("/api/home/dock-judgment", "");
   assert.equal(empty.status, 400);

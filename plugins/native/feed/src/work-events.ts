@@ -1,25 +1,32 @@
+import { feedDisplayTitle } from "./display-title.js";
+import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow, type WorkEvent, type WorkEventWindow, type ActionCallContext, type ActionSubject, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { categoryForSource, type ServiceCategoryMap } from "./integration-key.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedHydrate } from "./item-hydration.js";
 
 export const feedWorkEventsAction = defineWorkEventsAction("feed.events", ["feed_item", "source"], "Feed 事件", ["feed:read", "inbox:read"], ["item-arrived"]);
-const organization = new Set(["github", "gmail", "youtube_channel"]);
+export type SourceCategories = () => Promise<ServiceCategoryMap>;
 export function createFeedHomeEventsHandler(feed: FeedApplication, board: string, hydrate: FeedHydrate,
-  readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>) {
+  categories: SourceCategories, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>) {
   return { ...feedWorkEventsAction, handle: async (caller: ActionCallContext, value: unknown) => {
     const window = value as WorkEventWindow; assertWorkEventWindow(window);
+    const byService = await categories();
     const inbox = feed.listInboxEntries(board);
     const inboxed = new Set(inbox.filter(entry => entry.subject_type === "feed_item").map(entry => entry.subject_id));
     const faults = new Set(inbox.filter(entry => entry.subject_type === "source_fault").map(entry => entry.subject_id));
     const events: WorkEvent[] = [];
+    const sourceCategories = new Map<string, WorkEvent["category"]>();
     for (const source of feed.sources.list(board)) {
+      const category = categoryForSource(byService, source);
+      sourceCategories.set(source.source_id, category);
       const needsAttention = source.status === "disconnected" || source.status === "error" || source.last_error_code === "feed.auth_required"
         || (source.last_outcome === "failed" && !!source.last_error_code);
       if (!needsAttention || faults.has(source.source_id)) continue;
       const disconnected = source.status === "disconnected" || source.last_error_code === "feed.auth_required";
       events.push({ event_id: "auth:" + source.source_id, subject: { kind: "source", id: source.source_id }, occurred_at: source.updated_at,
-        placement: "today", category: organization.has(source.kind) ? "organization" : "personal", title: uiText.text("feed.work-event.source-needs-attention", { source: source.name }),
+        placement: "today", category, title: uiText.text("feed.work-event.source-needs-attention", { source: source.name }),
         summary: uiText.text(disconnected ? "feed.work-event.disconnected-summary" : "feed.work-event.sync-failed-summary"),
         content: uiText.text(disconnected ? "feed.work-event.disconnected-content" : "feed.work-event.sync-failed-content"),
         facts: [[uiText.text("feed.work-event.fact-from"), source.name], [uiText.text("feed.work-event.fact-state"), uiText.text(disconnected ? "feed.ui.disconnected" : "feed.work-event.sync-failed")],
@@ -36,12 +43,12 @@ export function createFeedHomeEventsHandler(feed: FeedApplication, board: string
         if (feed.getFeedItem(board, item.item_id).revision !== item.revision) continue;
       }
       events.push({ event_kind: "item-arrived", event_id: "feed:" + item.item_id, subject: { kind: "feed_item", id: item.item_id }, occurred_at: occurred,
-        placement: "occurred", category: organization.has(item.source_kind) ? "organization" : "personal", title: item.title,
+        placement: "occurred", category: (item.source_id && sourceCategories.get(item.source_id)) || DEFAULT_CONNECTION_SERVICE_CATEGORY, title: feedDisplayTitle(item),
         summary: item.summary || item.source_label || "Feed",
         content: item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || item.title,
         facts: [[uiText.text("feed.work-event.fact-from"), item.source_label || item.source_kind], [uiText.text("feed.work-event.fact-state"), uiText.text("feed.work-event.recorded")],
           [uiText.text("feed.work-event.fact-attached"), goalLabel]], needs_attention: false,
-        open: { kind: "item", surface: "feed", id: item.item_id, title: item.title, label: uiText.text("feed.work-event.open-item") } });
+        open: { kind: "item", surface: "feed", id: item.item_id, title: feedDisplayTitle(item), label: uiText.text("feed.work-event.open-item") } });
     }
     return { source: { surface: "feed", title: "Feed", icon: "rss" }, events };
   } };

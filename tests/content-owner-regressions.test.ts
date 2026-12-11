@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -197,7 +198,7 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
     validate_authority: check, assert_authority_current: check };
   const vault = join(home, "vault"); await mkdir(vault);
   await writeFile(join(vault, "vault.md"), "# Fixed evidence\nActual bytes read before the barrier.");
-  const runtime = await serveHomeRuntime(t), space = await runtime.personal(["cognia"]);
+  const runtime = await serveHomeRuntime(t), space = await runtime.personal([builtinPluginUuid("cognia")]);
   assert.equal((await runtime.request(`/projects/${space.project_id}/api/plugins/${cogniaManifest.plugin_uuid}/library`)).status, 200, "the personal space's Cognia is running");
   const reader = person(["cognia:read", "cognia:write", "directory:read"], space.project_id);
   const grant = await directoryForHome(runtime.home).select({plugin_id: cogniaManifest.plugin_uuid, project_id: space.project_id, actor_id: reader.actor_id}, async () => ({status: "picked", path: vault}));

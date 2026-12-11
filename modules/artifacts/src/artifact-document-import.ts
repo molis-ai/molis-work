@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { IMPORTED_DOCUMENT_SCHEMA_VERSION, isImportedDocumentVersion, type ArtifactsApplicationApi, type ArtifactJsonValue, type ImportedDocumentWarning } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
+import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { ownedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARTIFACT_PRODUCER } from "./artifact-provider.js";
 import { artifactVersionPath } from "./artifact-browser.js";
@@ -10,11 +10,9 @@ import { artifactVersionPath } from "./artifact-browser.js";
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, type StoredArtifactOriginal } from "./artifact-original-store.js";
 export { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
-export const EXTERNAL_DOCUMENT_SOURCES = ["notion", "feishu", "lark", "google-docs"] as const;
-export type ExternalDocumentSource = typeof EXTERNAL_DOCUMENT_SOURCES[number];
 
 export interface ImportedArtifactDocument {
-  source: ExternalDocumentSource | "file";
+  source: string;
   source_id: string;
   source_url: string | null;
   connection_id?: string;
@@ -76,8 +74,8 @@ export interface ArtifactDocumentImportPorts {
   ownerActorId: string;
   routePrefix: string;
   artifacts: ArtifactsApplicationApi;
-  readExternal(input: { source: ExternalDocumentSource; url: string; connection_id?: string }): Promise<ImportedArtifactDocument>;
-  /** Allowed external document sources declared by the active integration registry; defaults to `EXTERNAL_DOCUMENT_SOURCES`. */
+  readExternal(input: { source: string; url: string; connection_id?: string }): Promise<ImportedArtifactDocument>;
+  /** Allowed external document sources declared by the active integration registry. Without a catalog only local files are accepted. */
   externalSources?: readonly string[] | (() => readonly string[] | Promise<readonly string[]>);
   readHtml(html: string): { title: string; content: string } | Promise<{ title: string; content: string }>;
   /** The text of a file kept as its original (PDF, DOCX), read by the Host's extraction; null for a kind it does not read. */
@@ -105,18 +103,19 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
   const readFileText = ports.readFileText;
   const told = () => ({ text_available: document.content.trim().length > 0 });
   ports.signal?.throwIfAborted();
-  if (source === "file") {
+  const localFile = source === "file" && !Object.hasOwn(input, "url");
+  if (localFile) {
     const read = await readFileDocument(input, { readHtml: ports.readHtml, ...readFileText ? { readFileText } : {}, ...ports.offered ? { offered: ports.offered } : {} });
     document = read.document;
     pendingOriginal = read.pendingOriginal;
   } else if (typeof source === "string") {
     const allowed = ports.externalSources
       ? (typeof ports.externalSources === "function" ? await ports.externalSources() : ports.externalSources)
-      : EXTERNAL_DOCUMENT_SOURCES;
+      : [];
     if (!allowed.includes(source)) throw documentErrors.source_invalid("请选择支持的文档来源");
     const url = requiredString(input.url, "请输入文档链接", 4096);
     const connection_id = input.connection_id === undefined ? undefined : requiredString(input.connection_id, "请选择有效连接", 100);
-    document = await ports.readExternal({ source: source as ExternalDocumentSource, url, ...(connection_id ? { connection_id } : {}) });
+    document = await ports.readExternal({ source, url, ...(connection_id ? { connection_id } : {}) });
   } else throw documentErrors.source_invalid("请选择支持的文档来源");
 
   if (document.format !== "file" && !document.content.trim()) throw documentErrors.empty("没有读到可导入的正文；请检查文档内容与访问权限");
@@ -134,7 +133,10 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
     };
   }
   // Project-scoped identity: the same source can be independently imported into two projects.
-  const artifactId = `document-${digest(JSON.stringify([ports.projectId, document.source, document.source_id]))}`;
+  const identity = [ports.projectId, document.source, document.source_id];
+  // R8 catalog data. A declared document_import named "file" has a separate identity from an uploaded file with the same id.
+  if (!localFile && document.source === "file") identity.push("document_import");
+  const artifactId = `document-${digest(JSON.stringify(identity))}`;
   const latest = ports.artifacts.query.latestArtifactVersion(ports.projectId, artifactId);
   if (latest && !isImportedDocumentVersion(latest)) throw documentErrors.unsupported_version("这个来源的固定版本格式暂不支持，请更新 Molis Work 后再导入");
   const warnings = document.warnings.map(warning => ownedTextRef(warning, WORKBENCH_TEXT_OWNER));
@@ -157,7 +159,7 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
       title: document.title, imported_at: (ports.now ?? (() => new Date().toISOString()))(), ...(document.connection_id ? { connection_id: document.connection_id } : {}) },
     scope: "personal", supersedes_version: latest?.version ?? null,
     // An imported document keeps its file name and the type of the text it was read into (artifact-positioning A1).
-    origin: { kind: "imported", file_name: source === "file" ? String(input.filename) : document.title },
+    origin: { kind: "imported", file_name: localFile ? String(input.filename) : document.title },
     title: document.title, media_type: document.format === "file" ? document.original_file!.mime
       : document.format === "text" ? "text/plain" : "text/markdown",
   });
@@ -165,17 +167,16 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
     url: ports.routePrefix + artifactVersionPath(result.artifact), warnings, ...told() };
 }
 
-const mediaExtension = /\.(?:mp3|wav|wave|m4a|aac|aiff?|flac|ogg|opus|mp4|mov|m4v|webm|avi|mkv)$/iu;
 const mediaType = /^(?:audio|video)\//iu;
 
 async function readFileDocument(input: Record<string, unknown>, ports: Pick<ArtifactDocumentImportPorts, "readHtml" | "readFileText" | "offered">): Promise<{ document: ImportedArtifactDocument; pendingOriginal?: PendingOriginal }> {
   const filename = requiredString(input.filename, "请选择一个文档文件", 255);
   if (/[\\/\u0000-\u001f]/u.test(filename)) throw documentErrors.filename_invalid("文件名无效");
-  // Words and web pages (`materialTypeOf`: text, html) become the version's own text. Any other file is kept as it is: its original
+  // Words and web pages (the text and HTML readers) become the version's own text. Any other file is kept as it is: its original
   // bytes and media type, no text read out of it (A3).
-  const type = materialTypeOf(filename), html = type === "html";
+  const format = materialFormatOf(filename), type = format?.extractor, html = type === "html";
   const originalType = (input.original_file as { mime?: unknown } | null)?.mime;
-  const media = mediaExtension.test(filename) || (typeof originalType === "string" && mediaType.test(originalType));
+  const media = mediaType.test(format?.mime ?? "") || (typeof originalType === "string" && mediaType.test(originalType));
   if ((type !== "text" && !html) || media) {
     const resolved = await originalFileOf(input.original_file, ports.offered);
     // The Host reads the text of what it can (PDF, DOCX); the original stays the snapshot, and its text is what agents find and read.
@@ -222,7 +223,7 @@ async function readFileDocument(input: Record<string, unknown>, ports: Pick<Arti
       source_id: input.source_id === undefined ? `${filename}:${digest(original)}` : requiredString(input.source_id, "文档来源标识无效", 512),
       source_url: null, title,
       content: extracted?.content ?? original,
-      format: /\.txt$/iu.test(filename) ? "text" : "markdown",
+      format: format?.document === "text" ? "text" : "markdown",
       warnings: html ? [{ key: "workbench.import.warning-html-snapshot" }] : [],
       ...(html ? { original_html: original } : {}),
       ...(originalFile ? { original_file: originalFile } : {}),

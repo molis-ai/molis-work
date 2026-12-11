@@ -1,9 +1,10 @@
+import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
-import { AGENT_TEXT_MATERIAL_CHARS, RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -60,8 +61,8 @@ export function effectiveCompactionAboveTokens(
  * plan, budget and workspace. Recorded once and shown as history; nothing here is looked up again later.
  */
 export function freezeRunStart(input: { request: AgentStartRequest; role: NonNullable<AgentStartRequest["role"]>; model: PrologueModelConfiguration;
-  textMaterials: readonly AgentTextMaterial[]; imageMaterials: readonly AgentImageMaterial[]; defaultWindow: number | undefined; callId?: string }): AgentRunView["frozen"] {
-  const { request, role, model, textMaterials, imageMaterials, defaultWindow, callId } = input;
+  textMaterials: readonly AgentTextMaterial[]; imageMaterials: readonly AgentImageMaterial[]; defaultWindow: number | undefined; callId?: string; budgets?: AssistantBudgets }): AgentRunView["frozen"] {
+  const { budgets = DEFAULT_ASSISTANT_BUDGETS, request, role, model, textMaterials, imageMaterials, defaultWindow, callId } = input;
   // An effort goes out only to a model the person marked as taking one: otherwise the request is refused before it is sent.
   if (request.reasoning_effort !== undefined && !AGENT_REASONING_EFFORTS.includes(request.reasoning_effort)) throw new Error("思考力度只能是快速、平衡或深入");
   if (request.reasoning_effort !== undefined && model.reasoning_effort !== true) {
@@ -122,7 +123,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       ...resolvedWindow,
       prompt_includes_cache: promptIncludesCache(model.protocol),
     } } : {}),
-    budget: request.execution_plan ? { ...request.budget, max_turns: request.budget?.max_turns ?? 8 + request.execution_plan.steps.length * 3 } : request.budget ?? null,
+    budget: request.execution_plan ? { ...request.budget, max_turns: request.budget?.max_turns ?? Math.min(Number.MAX_SAFE_INTEGER, budgets.planBaseTurns + request.execution_plan.steps.length * budgets.planTurnsPerStep) } : request.budget ?? null,
     ...(request.workspace === "none" ? { workspace: "none" } : request.workspace === "business" ? { workspace: "business" } : { directory: structuredClone(request.directory) }),
   };
 }
@@ -139,12 +140,16 @@ export function addMaterialBytes(total: number, text: string): number {
 }
 
 /** Validate the exact materials before any model or SDK run is started. */
-export function validateRunAttachments(request: AgentStartRequest, supportsImages: boolean) {
+export function validateRunAttachments(request: AgentStartRequest, supportsImages: boolean, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const pin = request.execution_plan?.source;
-  const textMaterials = (request.text_materials ?? []).map(item => pin && item.source_artifact_id === pin.artifact_id
-    && item.source_version === pin.version ? planTextMaterial(item) : item);
+  const textMaterials = (request.text_materials ?? []).map(item => {
+    if (pin && item.source_artifact_id === pin.artifact_id && item.source_version === pin.version) return planTextMaterial(item, budgets.untrustedChars);
+    if (request.workspace !== "business" || item.read_by_range || item.source_artifact_id !== undefined) return item;
+    if (agentTextMaterialContent(item, Number.MAX_SAFE_INTEGER).length <= budgets.untrustedChars) return item;
+    return { ...item, read_by_range: true as const, delivery: "on-demand" as const, total_chars: item.text.length, delivered_chars: 0 };
+  });
   let taskMaterialId: string | undefined;
-  if (request.task.length > AGENT_TEXT_MATERIAL_CHARS) {
+  if (request.task.length > budgets.untrustedChars) {
     taskMaterialId = "round-task-" + randomUUID();
     textMaterials.push({ material_id: taskMaterialId, title: "本轮请求", text: request.task, read_by_range: true,
       delivery: "on-demand", total_chars: request.task.length, delivered_chars: 0 });
@@ -152,7 +157,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   const ids = new Set<string>();
   let bytes = 0;
   for (const item of textMaterials) {
-    bytes = addMaterialBytes(bytes, agentTextMaterialContent(item));
+    bytes = addMaterialBytes(bytes, agentTextMaterialContent(item, budgets.untrustedChars));
     if (item.read_by_range) {
       if (request.workspace === "none" && item.material_id !== taskMaterialId) throw new Error("无工具会话不能按需读取原文");
       bytes = addMaterialBytes(bytes, item.title + "\n\n" + item.text);

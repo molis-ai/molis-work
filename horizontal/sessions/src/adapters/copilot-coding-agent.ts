@@ -126,7 +126,6 @@ function parseCopilotLogEntries(rawLog: string): ExternalSessionEntry[] {
 }
 
 export const copilotCodingAgentAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "copilot-coding-agent",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal): Promise<AdapterDiscoveryBatch> {
     if (cursor !== null) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };

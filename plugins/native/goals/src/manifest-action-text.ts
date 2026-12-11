@@ -1,6 +1,7 @@
 export const ACTION_TEXT = {
   "goals.subject.read": ["goals.actions.subject-read.title", "goals.actions.subject-read.description"],
   "goals.search.entries": ["goals.actions.search-entries.title", "goals.actions.search-entries.description"],
+  "goals.fragment.split": ["goals.actions.fragment-split.title", "goals.actions.fragment-split.description"],
   "goals.fragment.offers": ["goals.actions.fragment-offers.title", "goals.actions.fragment-offers.description"],
   "goals.artifacts.link_subjects": ["goals.actions.artifacts-link-subjects.title", "goals.actions.artifacts-link-subjects.description"],
   "goals.resume.summary": ["goals.actions.resume-summary.title", "goals.actions.resume-summary.description"],

@@ -6,12 +6,13 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import type { HomeBackgroundTaskRow, HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pluginHomeFor } from "./home-side.js";
-import { isHomePluginStoreRefusal, readHomePluginInstallations } from "./home-plugin-store.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
-import { attentionOverviewLibrary, partitionOverviewLibraries, runningPartitionPlatformServices } from "./partition-platform-services.js";
+import { pluginHomeFor, projectFixtureEntries } from "./home-side.js";
+import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
+import { pluginReachDirectory } from "./effective-plugin-manifests.js";
+import { isAvailableInstallState } from "./installed-release.js";
+import { installedManifestMatches } from "./installed-stage-identity.js";
+import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, partitionOverviewLibraries, runningPartitionPlatformServices } from "./partition-platform-services.js";
 import { overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
 import { localOwnerContext } from "./local-web-actions.js";
@@ -50,19 +51,16 @@ function overviewManifests(home: string, kinds: readonly OverviewKind[]): { read
   const manifests = new Map<string, PluginManifest>(), installIds = new Map<string, string>();
   const offer = (manifest: PluginManifest, installId?: string) => {
     if (!manifest.overview_projection?.kinds.some(kind => kinds.includes(kind))) return;
-    const known = manifests.get(manifest.plugin_uuid);
-    if (!known) manifests.set(manifest.plugin_uuid, manifest);
+    manifests.set(manifest.plugin_uuid, manifest);
     if (installId) installIds.set(manifest.plugin_uuid, installId);
   };
-  for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) offer(entry.manifest);
-  const host = existingPartitionPluginHost(home);
-  for (const id of host?.plugins() ?? []) {
-    const manifest = host?.manifestOf(id);
-    if (manifest) offer(manifest);
-  }
   try {
-    for (const installed of readHomePluginInstallations(home, id => builtinPluginByManifestId(id)?.manifest, { availableOnly: true })) {
-      offer(installed.manifest, installed.install_id);
+    const directory = pluginReachDirectory(home);
+    for (const { manifest, record } of directory.values()) {
+      if (manifest && (!record || isAvailableInstallState(record) && installedManifestMatches(record, manifest))) offer(manifest, record?.install_id);
+    }
+    for (const { definition } of projectFixtureEntries(home)) {
+      if (!directory.has(definition.manifest.plugin_uuid)) offer(definition.manifest);
     }
   } catch (error) {
     if (!isHomePluginStoreRefusal(error)) throw error;
@@ -126,7 +124,7 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
     return [...partitionOverviewLibraries(home, [{ partition_id: partition.project_id,
       plugins: [...manifests.values()].flatMap(manifest => {
         const allowed = reaches(manifest.plugin_uuid), installed = installIds.get(manifest.plugin_uuid);
-        if (allowed === false || (allowed === undefined && !installed)) return [];
+        if (allowed !== true) return [];
         return [{ install_id: installed ?? installIdentity(manifest), manifest }];
       }) }]),
       ...attentionLibraries];
@@ -139,7 +137,7 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const currentPage = (request: PageRequest = query) => {
     const reach = new Map(partitionsToRead.map(({ project_id }, index) => [project_id, source.currentReach?.(project_id) ?? fallbacks[index]!]));
     const page = services.overview.read(() => overviewReach(caller, access()), { ...query, ...request }, pageCaller(caller));
-    return { ...page, items: page.items.filter(row => planned(row) && reach.get(row.partition_id)?.(row.plugin_id) !== false) };
+    return { ...page, items: page.items.filter(row => planned(row) && (row.install_id === ATTENTION_OVERVIEW_SOURCE || reach.get(row.partition_id)?.(row.plugin_id) === true)) };
   };
   return { ...read, items: read.items.filter(planned), manifests, currentPage };
 }

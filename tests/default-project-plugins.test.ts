@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +18,7 @@ function startingPlugins(uuids: readonly string[]): string[] {
     const projects = new ProjectsModule({
       db, projects_directory: directory, outputs_directory: join(directory, "outputs"),
       plugins: {
-        has: id => PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.project_plugin_id === id),
+        has: id => PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === id),
         companions: () => [],
         initial: () => defaultInitialProjectPluginIds(PLATFORM_PLUGIN_REGISTRATIONS, uuids),
       },
@@ -31,15 +32,15 @@ function startingPlugins(uuids: readonly string[]): string[] {
 }
 
 test("Q5: a new project under the release profile starts with Schedule", () => {
-  assert.deepEqual(startingPlugins(defaultProjectPluginUuids(releaseProfile("release"))), ["schedule"]);
+  assert.deepEqual(startingPlugins(defaultProjectPluginUuids(releaseProfile("release"))), [builtinPluginUuid("schedule")]);
 });
 
 test("Q5: dev and test profiles that need Schedule still get it", () => {
-  for (const name of ["dev", "test"]) assert.deepEqual(startingPlugins(defaultProjectPluginUuids(releaseProfile(name))), ["schedule"], name);
+  for (const name of ["dev", "test"]) assert.deepEqual(startingPlugins(defaultProjectPluginUuids(releaseProfile(name))), [builtinPluginUuid("schedule")], name);
 });
 
 test("Q5: the Host's built-in registry reads its initial list from the active release profile", () => {
-  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.initial?.("any-project"), ["schedule"]);
+  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.initial?.("any-project"), [builtinPluginUuid("schedule")]);
 });
 
 test("Q5: a profile without the field gives no defaults, and a new project starts with none", () => {

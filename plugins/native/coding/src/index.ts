@@ -11,13 +11,13 @@ export { codingInteractionHtml } from "./interaction-html.js";
 export { codingContinuation, CONTINUATION_MARKER, MENTIONS_MARKER } from "./continuation.js";
 export { roundRequest, roundTask, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
 export { createCodingCodePaint } from "./code-paint-client.js";
-export { commitDraftMaterial, commitMessageFrom } from "./commit-draft.js";
+export { commitDraftMaterial } from "./commit-draft.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./plan-content.js";
-export { mentionedPaths, attachMentions, workspaceFileIndex, symbolsIn, symbolBlock } from "./mentions.js";
+export { mentionedPaths, attachMentions, workspaceFileIndex } from "./mentions.js";
 export { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, HISTORY_DIGEST_MARKER, HISTORY_DIGEST_RATIO } from "./history-digest.js";
 export { writeCheckCache, type CodingWriteCheck } from "./write-checks.js";
-export { MAX_DELEGATION_HOPS, DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
+export { DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
 export { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "./subtask-follow.js";
 export { codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint, SESSION_WINDOW, SESSION_PAGE, type CodingRunSummary, type CodingSessionUsage } from "./session-window.js";
 
@@ -191,4 +191,3 @@ export type { CodingCharacterChoice } from "./characters.js";
 export { codingSkills } from "./skills.js";
 
 export { CODING_DATABASE } from "./database.js";
-export { syncBindings as createCodingSyncBindings } from "./sync-binding.js";

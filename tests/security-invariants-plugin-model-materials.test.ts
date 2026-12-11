@@ -30,7 +30,7 @@ for (const format of ["openai-chat-completions", "anthropic-messages"] as const)
     const images = [{ bytes, label: "../original.png" }, { bytes: new Uint8Array(gif), label: "second.gif" }, { bytes, label: "duplicate.png" }];
     let result!: PluginModelResult;
     await f.invoke(async model => {
-      const pending = f.complete(model, { images, selection, output: "json" });
+      const pending = f.complete(model, { images, selection, output: { schema: { type: "object" } } });
       bytes.fill(0); images[0]!.label = "changed"; selection.model_id = "text";
       result = await pending; result.validateResult(); return result.text;
     });
@@ -61,7 +61,7 @@ test("W5-01-SHM-01 an answer that is not JSON is handed over with its completed 
   // Asked for JSON, answered otherwise: the answer is paid for and is the plugin's, as text (decision 70), with the same receipt and guard.
   f.answer(async () => ({ text: "not-json" }));
   let kept!: PluginModelResult;
-  await f.invoke(async (model, caller) => { kept = await f.complete(model, { output: "json", images: [{ bytes: png }] }); await caller.beforeEffect(); kept.validateResult(); return kept.text; });
+  await f.invoke(async (model, caller) => { kept = await f.complete(model, { output: { schema: { type: "object" } }, images: [{ bytes: png }] }); await caller.beforeEffect(); kept.validateResult(); return kept.text; });
   assert.deepEqual([kept.text, kept.json_invalid, "value" in kept], ["not-json", true, false]);
   assert.deepEqual(kept.execution, f.receipts.at(-1));
   assert.equal(kept.execution?.state, "completed");
@@ -70,7 +70,7 @@ test("W5-01-SHM-01 an answer that is not JSON is handed over with its completed 
     f.answer(async () => failure === "provider" ? { text: "", status: 400 } : { text: "" });
     let caught!: PluginModelFailure;
     await f.invoke(async model => {
-      try { await f.complete(model, { output: "json", images: [{ bytes: png }] }); assert.fail("invalid result must reject"); }
+      try { await f.complete(model, { output: { schema: { type: "object" } }, images: [{ bytes: png }] }); assert.fail("invalid result must reject"); }
       catch (error) {
         assert.ok(error instanceof ActionError); caught = error;
         assert.equal(typeof caught.validateResult, "function"); caught.validateResult!();
@@ -79,7 +79,8 @@ test("W5-01-SHM-01 an answer that is not JSON is handed over with its completed 
       }
     });
     assert.equal(caught.code, "plugin.model_failed");
-    assert.equal(caught.execution?.state, failure === "provider" ? "failed" : "completed");
+    // An empty reply to a structured request (an object schema, decision Q7) fails Prologue's structure check: the run itself failed.
+    assert.equal(caught.execution?.state, "failed");
     assert.ok(caught.execution?.run_ref.id);
     await f.assertClean();
   }
@@ -272,11 +273,19 @@ test("S-15 draft overflow reaches only its caller-scoped material reader in exac
   try {
     const definition = createFormPlugin();
     registerPluginAgentDefinitions(testPluginPlatformHome(home, () => undefined), definition, "form-install");
-    const result = await draftText({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+    const options = { homeDirectory: home, resolveInference: async () => adapter.inference, env: {
       MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
-    } }, { prompt: "form.draft-questions", purpose: "Draft from this text", material }, { pluginId: definition.manifest.plugin_uuid });
-    assert.equal(result.text, '{"ok":true}');
-    assert.ok(requests[0] && !requests[0].includes("🪁tail"));
-    assert.equal(pages.join(""), material);
+    } };
+    const schema = { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } };
+    for (const output of ["text", { schema }] as const) {
+      requests.length = 0;
+      pages.length = 0;
+      const result = await draftText(options, { prompt: "form.draft-questions", purpose: "Draft from this text", material, output },
+        { pluginId: definition.manifest.plugin_uuid });
+      assert.equal(result.text, '{"ok":true}');
+      assert.deepEqual(result.value, output === "text" ? undefined : { ok: true });
+      assert.ok(requests[0] && !requests[0].includes("🪁tail"));
+      assert.equal(pages.join(""), material);
+    }
   } finally { await adapter.close(); }
 });

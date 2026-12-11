@@ -7,7 +7,6 @@ import { connectorDirectory, homeIntegrationRegistry, runWithLocale } from "@mol
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import type { IntegrationConnectionGuide } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { renderMolisWorkSettings, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 
 // A Home's registry is keyed by its path and nothing here reads the disk; the directory is what a Home with no installed package lists,
@@ -22,7 +21,7 @@ const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(official.flatMap(({ manife
   const fallback = pluginLocaleReader(manifest, connectionText.readLocale)?.pack("zh");
   const project = (word: PluginConnectionWord): string => typeof word === "string" ? word : "literal" in word ? word.literal : String(
     (word.key.startsWith("common.") ? workbenchPlatformText.pack("zh") : fallback)?.messages[word.key] ?? "");
-  return (Object.entries(connectionText.guides) as Array<[string, readonly IntegrationConnectionGuide[]]>).map(([id, methods]) => [id, methods.map(method => ({
+  return (manifest.connection_services ?? []).map(({ service_id: id, guides = [] }) => [id, guides.map(method => ({
     ...method, note: project(method.note), links: method.links.map(link => ({ ...link, label: project(link.label) })),
   }))] as const);
 }));

@@ -23,5 +23,5 @@ export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string
   const joiner = readText("coding.list.semicolon");
   const compaction = usage.compaction
     ? `${joiner}${readText("coding.usage-line.compaction", { count: usage.compaction.recorded_calls })}${usage.compaction.incomplete ? readText("coding.usage-line.compaction-incomplete") : ""}` : "";
-  return `${usage.unavailable_reason ? readText("coding.usage-line.incomplete", { reason: usage.unavailable_reason }) + joiner : ""}${rows.join(joiner)}${compaction}`;
+  return `${usage.unavailable_reason ? readText("coding.usage-line.incomplete", { reason: readText("common.agent.usage." + usage.unavailable_reason) }) + joiner : ""}${rows.join(joiner)}${compaction}`;
 }

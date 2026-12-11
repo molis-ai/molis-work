@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openImagesDatabase } from "./fixtures/plugin-home-stores.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -188,8 +189,8 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
 });
 
 test("UPP-06 B2R-06 Images data export reads owner files only from the requested partition's installation", async t => {
-  const home = await openTestHome(t), project = await home.createProject("Pictures", ["images"]);
-  await addProjectPlugin(home.web, "personal", "images");
+  const home = await openTestHome(t), project = await home.createProject("Pictures", [builtinPluginUuid("images")]);
+  await addProjectPlugin(home.web, "personal", builtinPluginUuid("images"));
   const client = home.host.homeActionClient();
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [PLUGIN_DATA_EXPORT_PERMISSION] };
   for (const partition of ["personal", project.project_id]) {

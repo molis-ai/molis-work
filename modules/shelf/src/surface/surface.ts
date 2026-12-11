@@ -13,7 +13,7 @@ import { SHELF_CLIENT_FACTORY_SCRIPT } from "./client.js";
  * panel always has it. The sample goes on a new shelf once, in its own `start`: reading the shelf writes nothing.
  */
 export const shelfSurface: HostSurfaceRegistration = {
-  sync: { copies: shelfSyncDocument },
+  syncDocuments: { copies: shelfSyncDocument },
   project_plugin_id: SHELF_PROJECT_PLUGIN_ID,
   manifest: shelfManifest,
   workbench: {

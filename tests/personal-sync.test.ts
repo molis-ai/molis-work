@@ -1,5 +1,6 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { syncRefusal } from './fixtures/sync-refusal.js';
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';
 import { personalSyncFixture as fixture, pagesSyncSelection as selection } from './fixtures/personal-sync-coordinator.js';
 import {openDatasetStore,openFormStore,openLingguangStore,openPptStore,openTodoSyncStore,openWorkflowsStore} from "./fixtures/plugin-sync-stores.js";
@@ -88,13 +89,13 @@ for (const reserved of [false, true]) test('Host binding receives Pages in '+(re
   t.mock.method(globalThis,'fetch',f.transport);
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async catalog=>{
     const p=reserved ? await catalog.ensurePersonalSpace('alice') : await catalog.createProject({display_name:name,actor_id:'alice'});
-    catalog.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});return p;
+    catalog.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});return p;
   });
   const page=f.withStore(0,s=>s.create({title:'完整正文',body:body('Shared content')}),project.project_id);
   let active=true;const check=()=>{if(!active)throw new Error('REVOKED');};
   await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async catalog=>{
     const target=reserved?await catalog.ensurePersonalSpace('alice'):await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);
-    assert.equal(target.project_id,project.project_id);catalog.addProjectPlugin({project_id:target.project_id,plugin_id:'pages',actor_id:'alice'});
+    assert.equal(target.project_id,project.project_id);catalog.addProjectPlugin({project_id:target.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});
   });
   const runtimes=await Promise.all(f.homes.map(home=>runtimePersonalSync(home,f.space,check)));runtimes.forEach(runtime=>f.closeWith(()=>runtime.close()));
   const [a,b]=runtimes.map(runtime=>runtime.sync);
@@ -114,7 +115,7 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
   t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previous;});
   t.mock.method(globalThis,'fetch',f.transport);
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async c=>{
-    const p=await c.createProject({display_name:'关联测试',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});return p;
+    const p=await c.createProject({display_name:'关联测试',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});return p;
   });
   const store=new LocalProjectDatabase(project.database_path);
   try{
@@ -124,7 +125,7 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
   }finally{store.close();}
   const page=f.withStore(0,s=>{const p=s.create({title:'有成果的文档',body:body('完整正文')});return s.update(p.id,{artifact_id:'linked-artifact',artifact_version:1});},project.project_id);
   const check=()=>{};
-  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'pages',actor_id:'alice'});});
+  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);catalog.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});});
   const runtimes=await Promise.all(f.homes.map(home=>runtimePersonalSync(home,f.space,check)));runtimes.forEach(runtime=>f.closeWith(()=>runtime.close()));
   const [a,b]=runtimes.map(runtime=>runtime.sync);
   await a.save({spaceId:f.space.spaceId,revision:0,selections:[selection]});await a.run();await b.run();assert.equal(b.status().error,null);

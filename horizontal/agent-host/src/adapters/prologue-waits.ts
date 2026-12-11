@@ -11,13 +11,6 @@ interface WaitSessions {
   projectTitle(boardId: string, sessionId: string): Promise<string | undefined>;
 }
 
-/**
- * Decision 88 (Ruling 28 D8): waits and cross-session envelopes never expire on a 7-day platform wall clock; they wait until
- * settled or explicitly cancelled. `@prologue/sdk` requires a finite `deadlineMs` timestamp that serializes as ISO-8601, so
- * we supply a 100-year horizon (safe for `Date#toISOString` and bounded inside the SDK's 1-hour timer slices).
- */
-export const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
-
 const iso = (ms: number) => new Date(ms).toISOString();
 /** A continuation (and its step) held for the person: the wait failed or expired, or its result needs reconciling. */
 const HELD: readonly string[] = ["blocked", "needs-reconciliation"];
@@ -53,7 +46,7 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: HeldWait
     conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(seen.atMs), ...(seen.note ? { note: seen.note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
   }
   return { wait_id: wait.ref.id, session_id: wait.session.id, ...(wait.run ? { run_id: wait.run.id } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
-    by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, deadline_at: iso(wait.deadlineMs), conditions, state: wait.state,
+    by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlineMs) }), conditions, state: wait.state,
     ...(wait.continued ? { continued: true as const } : {}), created_at: iso(wait.createdAtMs), ...(wait.settledAtMs === undefined ? {} : { settled_at: iso(wait.settledAtMs) }),
     ...(wait.note === undefined ? {} : { note: wait.note }) };
 };
@@ -166,7 +159,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
       const nowMs = await now();
       const armed = await runtime.waits.arm({ session, reason, by: "app", arrangement: {
         scope: { board: at.board, node: at.node, generation: step.generation }, on: [{ kind: "node", board: work.board, node: work.node }],
-        mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: nowMs + UNBOUNDED_WAIT_HORIZON_MS, autoContinue: true,
+        mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", autoContinue: true,
       } }, nowMs);
       // No round of this session runs now: the step waits (a running round would hand it over when it ends).
       if (!armed.already && nodeOf(at.board, at.node)?.state === "running") await runtime.boards.transition({ ref: boardRef(at.board), nodeId: at.node, to: "waiting" });

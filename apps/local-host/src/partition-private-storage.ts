@@ -1,3 +1,4 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { chmodSync, existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,7 +21,6 @@ import {
 } from "@molis-ai/molis-work-storage";
 
 const IDLE_MS = 30_000;
-const BUSY_TIMEOUT_MS = 5000;
 const NOOP_STATEMENT = {
   get: () => undefined,
   run: () => ({ changes: 0 }),
@@ -45,9 +45,9 @@ function openStandalonePrivateLibrary(root: string, pluginUuid: string): SqliteD
     throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
   }
   for (const suffix of ["", "-wal", "-shm"]) assertNotLink(file + suffix);
-  const db = openSqliteConnection(file, { timeout: BUSY_TIMEOUT_MS });
+  const db = openSqliteConnection(file, { timeout: SQLITE_BUSY_TIMEOUT_MS });
   try {
-    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;`);
+    db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;`);
     db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL);
     try { chmodSync(file, 0o600); } catch { /* Mode is best-effort on this volume. */ }
     return db;

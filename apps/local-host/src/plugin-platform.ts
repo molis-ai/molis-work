@@ -1,7 +1,7 @@
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
-import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
+import { pluginChanged, supervisedPluginManifests, watchPluginManifests } from "./effective-plugin-manifests.js";
 import { bindProjectArtifacts } from "./declared-types.js";
 import { homelessInstallDatabase, isPartitionConnection, partitionHomeOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
@@ -51,8 +51,6 @@ import { assertHomeOnlyDeclarations } from "./plugin-declared-services.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { assertSurfacePresentation } from "./surface-installation.js";
 import { pluginStartNotices } from "./partition-observation.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
-import { forgetInstalledMemoryScene, rememberInstalledMemoryScene } from "./memory/memory-plugin-scene.js";
 
 /**
  * One project's v2 Plugin platform, assembled in a single place.
@@ -231,7 +229,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   if (options.home === undefined) throw new Error("插件平台要说明它的 Home：给出进程内的 Home，或明确给 null");
   const identity = pluginEntryIdentity();
   const consents = options.consents ?? options.home?.consents ?? null;
-  // One install table in the Home (§4.2 第 1 条, batch 109): every instance, a partition's main-library group and a (plugin, partition) one,
+  // One install table in the Home (§4.2 第 1 条, batch 109): every (plugin, partition) instance
   // keeps its durable installation records, install directory and installed release packages there, while keeping its own per-partition
   // runtime state (`running`/`crashed`/idle stop) in memory so stopping or crashing partition B never corrupts partition A's running state or
   // skips A's cleanup; a person's 「停用」 in a partition is kept in its `partition_plugins` row as well, so it outlives a restart. A platform
@@ -269,16 +267,22 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     actions: options.actions, home: options.home, ui: options.ui, privateStorageFor: options.privateStorageFor,
     deleteInstallationData: options.deleteInstallationData,
   });
+  const directoryHome = options.home?.directory ?? partitionHome;
+  const changed = () => pluginChanged(directoryHome);
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { inProcess: options.inProcess, scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
+    { installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: manifest => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }),
       actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
   const supervisor = new PluginSupervisor(runtime, {
+    changed,
     ...options.peerSources ? { peerSources: options.peerSources } : {},
   });
-  const artifactView = options.managementOnly ? undefined : supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.partitionScope ? null : options.project_id);
-  const unwatchArtifacts = artifactView ? installedArtifacts.watch(artifactView) : () => {};
-  const unbindArtifacts = artifactView ? bindProjectArtifacts(options.db, artifactView) : () => {};
+  const view = options.managementOnly ? undefined : supervisedPluginManifests(supervisor, runtime, () => !closed && options.db.open !== false);
+  const leaveDirectory = view ? watchPluginManifests(view, options.project_id, directoryHome) : () => {};
+  // S-81: a known Home install with no active instance here cannot fall back to the shipped writer.
+  const unbindArtifacts = view ? bindProjectArtifacts(options.db, { ...view,
+    knownPluginIds: () => [...view.knownPluginIds(), ...runtime.list().map(record => record.plugin_id)],
+  }) : () => {};
   const wiring = new PluginInputGraph({
     projectId: options.project_id, lifecycle: supervisor, canReadCommitted: () => options.db.inTransaction !== true,
     repository: new SqlitePluginWiringRepository(options.db), systemSources: SYSTEM_OUTPUT_SOURCES,
@@ -291,7 +295,6 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const hostEvents = new PluginHostEvents({ projectId: options.project_id, lifecycle: supervisor });
   executor.attach({ events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
   let stopArtifactRefresh: (() => void) | undefined;
-  const rememberedScenes = new Set<string>();
   const activeDue = new Set<{ pluginId: string; controller: AbortController; done: Promise<void> }>();
   const abortDue = (pluginId?: string) => {
     for (const active of activeDue) {
@@ -304,12 +307,6 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const detachActivation = supervisor.observeActivation(pluginId => {
     shell?.directory(options.project_id);
     if (supervisor.state(pluginId)?.status !== "running") abortDue(pluginId);
-    if (!builtinPluginByManifestId(pluginId)) {
-      const scene = supervisor.manifest(pluginId)?.memory_scene;
-      rememberInstalledMemoryScene(options.project_id, pluginId, scene);
-      if (scene) rememberedScenes.add(pluginId);
-      else rememberedScenes.delete(pluginId);
-    }
     if (!stopArtifactRefresh && options.journal && supervisor.manifest(pluginId)?.ports?.inputs.length) {
       stopArtifactRefresh = observePluginArtifacts(options.project_id, options.journal, wiring);
     }
@@ -329,10 +326,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     activeWorkCount: () => executor.activeWorkCount() + activeDue.size,
     journalCursor: () => closed ? 0 : executor.journalCursor(),
     async closeCoordination() {
-      closed = true; abortDue(); installations.dispose(); unwatchArtifacts(); unbindArtifacts();
+      closed = true; abortDue(); installations.dispose(); leaveDirectory(); unbindArtifacts();
       stopArtifactRefresh?.(); detachActivation();
-      for (const pluginId of rememberedScenes) forgetInstalledMemoryScene(options.project_id, pluginId);
-      rememberedScenes.clear();
       await wiring.close(); await events.close(); await hostEvents.close();
     },
     closeOwnedStores() {

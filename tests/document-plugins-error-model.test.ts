@@ -167,7 +167,7 @@ const MISSING = "00000000-0000-4000-8000-000000000000";
 /** Forms on the Plugin Runtime (W4-04): a project in a test Home, reached under its `/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, as the page reaches it. */
 async function formRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
-  const project = await home.createProject("Form error model", ["form"]);
+  const project = await home.createProject("Form error model", [builtinPluginUuid("form")]);
   const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   /** One request as the page sends it, with its raw body; the answer as it comes back. */
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
@@ -181,7 +181,7 @@ async function formRoutes(t: test.TestContext) {
 /** Dataset on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`. */
 async function datasetRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
-  const project = await home.createProject("Dataset error model", ["dataset"]);
+  const project = await home.createProject("Dataset error model", [builtinPluginUuid("dataset")]);
   const base = `/projects/${project.project_id}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
     const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
@@ -194,7 +194,7 @@ async function datasetRoutes(t: test.TestContext) {
 /** Workflows on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`. */
 async function workflowsRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
-  const project = await home.createProject("Workflows error model", ["workflows"]);
+  const project = await home.createProject("Workflows error model", [builtinPluginUuid("workflows")]);
   const base = `/projects/${project.project_id}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
     const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
@@ -207,7 +207,7 @@ async function workflowsRoutes(t: test.TestContext) {
 /** PPT on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt`. */
 async function pptRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
-  const project = await home.createProject("PPT error model", ["ppt"]);
+  const project = await home.createProject("PPT error model", [builtinPluginUuid("ppt")]);
   const base = `/projects/${project.project_id}/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt`;
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
     const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
@@ -220,7 +220,7 @@ async function pptRoutes(t: test.TestContext) {
 /** Pages on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`. */
 async function pagesRoutes(t: test.TestContext) {
   const home = await openTestHome(t);
-  const project = await home.createProject("Pages error model", ["pages"]);
+  const project = await home.createProject("Pages error model", [builtinPluginUuid("pages")]);
   const base = `/projects/${project.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`;
   const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
     const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
@@ -248,8 +248,8 @@ test("real routes: a record that is not there is 404 <owner>.not_found at Pages,
 
 test("BSH-09 Runtime document routes reject mismatching query or body project fields without writing", async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Document request project", ["pages", "ppt", "dataset", "form", "workflows", "lingguang"]);
-  const other = await home.createProject("Other document project", ["pages", "ppt", "dataset", "form", "workflows", "lingguang"]);
+  const project = await home.createProject("Document request project", ["pages", "ppt", "dataset", "form", "workflows", "lingguang"].map(builtinPluginUuid));
+  const other = await home.createProject("Other document project", ["pages", "ppt", "dataset", "form", "workflows", "lingguang"].map(builtinPluginUuid));
   const owners = [
     ["dataset", "datasets", "数据表"], ["form", "forms", "问卷"], ["pages", "pages", "文档"],
     ["ppt", "ppt", "演示稿"], ["lingguang", "sparks", "请求"],

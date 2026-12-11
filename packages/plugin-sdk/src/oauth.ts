@@ -1,4 +1,4 @@
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   OAUTH_PLATFORM_HEADERS,
   type PluginAuthMethodDeclaration,
@@ -17,7 +17,6 @@ const URL_HEAD = /^\{([^{}]*)\}(\/.*)$/su;
 const HEADS: readonly OAuthUrlHead[] = ["service", "account", "tenant", "gateway"];
 const URL_ORIGIN = /^(https:\/\/[^/{}?#]+)(\/.*)$/su;
 const IP_LITERAL = /^(?:\d+\.){3}\d+$|^\[/u;
-const LOCAL_SUFFIX = /\.(?:localhost|local|internal|home\.arpa)$/u;
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 const PLATFORM_HEADERS: ReadonlySet<string> = new Set(OAUTH_PLATFORM_HEADERS);
 
@@ -120,7 +119,7 @@ export function oauthDeclarableHeader(name: string): boolean {
 
 /** A host name an address may go to: a public name, not an IP literal, loopback or a local suffix. */
 export function oauthPublicHostName(host: string): boolean {
-  return !IP_LITERAL.test(host) && !isLoopbackHostname(host) && HOST_NAME.test(host) && !LOCAL_SUFFIX.test(host);
+  return !IP_LITERAL.test(host) && HOST_NAME.test(host) && !isLocalOnlyHostname(host);
 }
 
 /**

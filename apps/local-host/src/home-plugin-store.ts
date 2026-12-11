@@ -1,13 +1,9 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { hostLog } from "./host-log.js";
-import { hasStoredPackage } from "./installed-release.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   PermissionConsentLedger,
-  readInstalledManifest, readPluginRuntimeRecords, SqlitePluginPrivateStorage, type PluginConsentLedger,
+  SqlitePluginPrivateStorage, type PluginConsentLedger,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import {
@@ -98,40 +94,6 @@ export function withReadOnlyHomePluginStore<T>(
   } catch (error) {
     throw opened ? error : namedOpenRefusal(error);
   }
-}
-
-export interface HomePluginInstallationManifest {
-  readonly install_id: string;
-  readonly state: PluginInstanceRecord["state"];
-  readonly manifest: PluginManifest;
-}
-
-/**
- * Reads installed manifests from the release archive or the installation's approved package without starting plugins.
- * Falls back to `shippedManifest(pluginId)` for host-executed entries in the application registry.
- */
-export function readHomePluginInstallations(
-  home: string,
-  shippedManifest?: (pluginId: string) => PluginManifest | undefined,
-  selection: { availableOnly?: boolean; installId?: string; pluginId?: string } = {},
-): HomePluginInstallationManifest[] {
-  const packages = new PluginPackageStore(home);
-  return withReadOnlyHomePluginStore(home, db =>
-    readPluginRuntimeRecords(db).flatMap(record => {
-      if (record.state === "uninstalled" || (selection.installId && record.install_id !== selection.installId)
-        || (selection.pluginId && record.plugin_id !== selection.pluginId)) return [];
-      if (selection.availableOnly && (record.state === "disabled" || record.state === "quarantined")) return [];
-      try {
-        const shipped = shippedManifest?.(record.plugin_id);
-        const manifest = readInstalledManifest(db, record)
-          ?? (hasStoredPackage(record) ? packages.installedManifest(record) : shipped ?? null);
-        return manifest ? [{ install_id: record.install_id, state: record.state, manifest }] : [];
-      } catch (error) {
-        if (!selection.availableOnly) throw error;
-        hostLog.warn("plugins", "installation_manifest_unavailable", error, { install_id: record.install_id });
-        return [];
-      }
-    })) ?? [];
 }
 
 const standaloneConsentServices = new Map<string, { readonly service: LocalPermissionService; readonly stop: () => void }>();

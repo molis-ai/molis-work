@@ -8,7 +8,7 @@ import { SCHEDULE_ACTIONS, scheduleActions } from "./actions.js";
 import { SCHEDULE_DATABASE } from "./database.js";
 import { REMINDER_ACTIONS } from "./reminder-actions.js";
 import { SCHEDULE_OPERATION_ACTIONS } from "./operation-actions.js";
-import { SCHEDULE_RECONCILE_JOB, scheduleRunsActions, scheduleWakeupActions } from "./background-actions.js";
+import { SCHEDULE_RECONCILE_JOB, scheduleRoundReport, scheduleRunsActions, scheduleWakeupActions } from "./background-actions.js";
 
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
@@ -40,7 +40,7 @@ export const scheduleManifest: PluginManifest = {
   capabilities: {
     provides: [],
   },
-  actions: localizeManifestActions([...SCHEDULE_ACTIONS, ...REMINDER_ACTIONS, ...SCHEDULE_OPERATION_ACTIONS, ...Object.values(scheduleWakeupActions), ...Object.values(scheduleRunsActions)], ACTION_TEXT),
+  actions: localizeManifestActions([...SCHEDULE_ACTIONS, ...REMINDER_ACTIONS, ...SCHEDULE_OPERATION_ACTIONS, scheduleRoundReport, ...Object.values(scheduleWakeupActions), ...Object.values(scheduleRunsActions)], ACTION_TEXT),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   // Reminders alone are one group (日程 = Jelly's calendar and these, user decision); the task list carries them together with other
   // plugins' scheduled operations and their original input, so it is a group of its own, off unless the person turns it on.
@@ -68,7 +68,10 @@ export const scheduleManifest: PluginManifest = {
   ],
   artifacts: { produces: [], consumes: [] },
   agent: scheduleAgentManifest,
-  sync: { protocol_version: 1, collections: [{ id: "conversation_tasks", tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  sync: { protocol_version: 1, collections: [{ id: "conversation_tasks",
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "schedule", project: true, record: 2 } },
+      tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
   databases: { partition: SCHEDULE_DATABASE },
   // Its upcoming runs, written to `molis_overview_rows` inside Schedule's own WAL partition DB.
   overview_projection: { kinds: ["scheduled_run"] },

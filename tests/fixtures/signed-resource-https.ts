@@ -14,14 +14,20 @@ export async function signedResourceHttps(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "t397-tls-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "1",
-    "-subj", "/CN=api.github.com", "-addext", "subjectAltName=DNS:api.github.com,DNS:docs.t397.example"], { cwd: directory, stdio: "ignore" });
+    "-subj", "/CN=api.github.com", "-addext", "subjectAltName=DNS:api.github.com,DNS:docs.t397.example,DNS:www.xiaohongshu.com"], { cwd: directory, stdio: "ignore" });
   const cert = readFileSync(join(directory, "cert.pem"));
   const seen: Array<{ path: string; method: string; authorized: boolean }> = [];
   const article = "A real article served through TLS. Its words are long enough to exercise the production material reader and its extraction of a complete paragraph.";
+  const note = { noteId: "sample", desc: "Text from the note in the public page's embedded state." };
   const server = https.createServer({ key: readFileSync(join(directory, "key.pem")), cert }, (request, response) => {
     seen.push({ path: request.url!, method: request.method!, authorized: request.headers.authorization === "Bearer dummy-t397-resource-credential" });
     if (request.url === "/redirect") { response.writeHead(302, { location: "https://outside.t397.example/page" }); response.end(); return; }
     if (request.url === "/large") { response.writeHead(200, { "content-type": "text/plain" }); response.end("x".repeat(1_100_000)); return; }
+    if (request.headers.host === "www.xiaohongshu.com") {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(`<script>window.__INITIAL_STATE__=${JSON.stringify({ noteDetailMap: { sample: note } })}</script>`);
+      return;
+    }
     if (request.headers.host?.startsWith("api.github.com")) {
       response.writeHead(200, { "content-type": "application/json", "set-cookie": "hidden=1" }); response.end('{"login":"resource-user"}');
     } else { response.writeHead(200, { "content-type": "text/html" }); response.end(`<article><p>${article}</p></article>`); }
@@ -29,7 +35,7 @@ export async function signedResourceHttps(t: TestContext) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
   const address = server.address(); if (!address || typeof address === "string") throw new Error("TLS fixture did not listen");
-  const hosts = new Set(["api.github.com", "docs.t397.example"]);
+  const hosts = new Set(["api.github.com", "docs.t397.example", "www.xiaohongshu.com"]);
   const originalLookup = dns.lookup;
   t.mock.method(dns, "lookup", (hostname: string, options: dns.LookupOptions, callback: (...args: unknown[]) => void) => {
     if (!hosts.has(hostname)) return Reflect.apply(originalLookup, dns, [hostname, options, callback]);
@@ -55,5 +61,5 @@ export async function signedResourceHttps(t: TestContext) {
   });
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  return { seen, article, server };
+  return { seen, article, note, server };
 }

@@ -305,7 +305,6 @@ services.append(item);
 }
 const box = el("div", "plugin-trust-group"); box.append(el("strong", "", readText("workbench.settings-plugins.addresses-reached-with-your-account")), services); panel.append(box);
 }
-if (shown.memory_scene_after_restart) panel.append(el("p", "settings-muted", readText("workbench.settings-plugins.memory-scene-after-restart")));
 const footer = el("div", "plugin-trust-actions"), cancel = button(readText("common.control.cancel"), "mw-btn--secondary"), install = button(readText("workbench.settings-plugins.agree-install"), "mw-btn--primary");
 footer.style.flexWrap = "wrap"; install.style.maxWidth = "100%"; install.style.whiteSpace = "normal";
 cancel.addEventListener("click", close);

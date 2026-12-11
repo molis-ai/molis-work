@@ -1,5 +1,5 @@
 import type { ModelSettingsModel } from "./settings-models.js";
-import type { ConnectorAuthKind, ConnectorConnectionView, ConnectorDirectoryAvailability, ConnectorDirectoryGroupId, ConnectorMethodOption, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { ConnectorAuthKind, ConnectorConnectionView, ConnectorDirectoryAvailability, ConnectorDirectoryGroupId, ConnectorDirectoryEntry, ConnectorMethodOption, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ConnectorCardView, ConnectorConnectionStatus, ConnectorUse } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 export type ConnectorSettingsConnection = ConnectorConnectionView & { status?: ConnectorConnectionStatus; project_id?: string; revision?: string; reauth_note?: string };
@@ -95,7 +95,7 @@ export interface MolisWorkSettingsView {
   recent_calls?: readonly CallRowView[];
 }
 
-export interface ConnectorSettingsCardView {
+export interface ConnectorSettingsCardView extends Pick<ConnectorDirectoryEntry, "ui_kind" | "category"> {
   source_available?: boolean;
   connector_id: string;
   title: string;

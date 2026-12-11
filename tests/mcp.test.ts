@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -566,7 +567,7 @@ it("W1-18-SESSION-CONFIRM-01 connects through the one linked workspace project a
       const linkedDir = catalog.projectDirectories(first.project_id).directories.find(row => row.canonical_path === fs.realpathSync.native(workspace));
       assert.ok(linkedDir, "workspace_default keeps the folder linked to the project");
       assert.equal(linkedDir.access, "read", "SUP-03: an external tool's bound folder stays read-only until the person toggles it");
-      catalog.addProjectPlugin({ project_id: first.project_id, plugin_id: "goals", actor_id: "user" });
+      catalog.addProjectPlugin({ project_id: first.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" });
       const firstCallDenied = fixture.runtime(host);
       try {
         const denied = await call(firstCallDenied, "molis_work_v1_action_goals.list", {}, { threadId: "fresh-auto-denied" });

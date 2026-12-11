@@ -88,13 +88,14 @@ function versionCommand(spec: CliDriver): readonly string[] {
 /**
  * {@link cliAvailability} after running the client's version command, only from the person's check ({@link checkCli}; signing in never runs it): the
  * client's version, and whether its PowerShell module loads. Only PowerShell's own "no such module" answer is `missing_module`; a crash,
- * a timeout or a blocked script is `check_failed`, with no install command. A plain client whose version command fails stays `ready`.
+ * a failed probe or a blocked script is `check_failed`, with no install command. A plain client whose version command fails stays `ready`.
  */
 export async function probeCli(service: string, signal?: AbortSignal): Promise<CliAvailability> {
   const spec = definition(service), binary = await program(spec), base = cliAvailability(service);
   if (!binary) return base;
   try {
-    const output = clean((await execute(binary, [...versionCommand(spec)], { timeout: 30_000, signal, maxBuffer: 64_000, cwd: homedir(), env: cliEnvironment(service) })).stdout);
+    // R8 L5-16: execFile buffers the third-party version command’s output in host memory.
+    const output = clean((await execute(binary, [...versionCommand(spec)], { signal, maxBuffer: 64_000, cwd: homedir(), env: cliEnvironment(service) })).stdout);
     const version = output.split(/\r?\n/u).map(line => line.trim()).find(Boolean)?.slice(0, 80);
     return { ...base, state: "ready", ...(version ? { version } : {}) };
   } catch (error) {
@@ -154,7 +155,8 @@ async function run(service: string, args: readonly string[], signal?: AbortSigna
   const spec = definition(service), binary = await program(spec);
   if (!binary) throw new ConnectorCliError(`尚未安装 ${spec.binary}；请按官方安装入口完成安装后重试`);
   try {
-    const result = await execute(binary, [...args], { timeout: 30_000, signal, maxBuffer: 512_000, cwd: homedir(), env: cliEnvironment(service) });
+    // R8 L5-16: execFile buffers this account read in host memory.
+    const result = await execute(binary, [...args], { signal, maxBuffer: 512_000, cwd: homedir(), env: cliEnvironment(service) });
     return parse(result.stdout);
   } catch { signal?.throwIfAborted(); throw new ConnectorCliError(`${spec.binary} 读取失败，请完成登录并检查当前账号权限`); }
 }
@@ -171,7 +173,8 @@ export function cliApiFetch(service: string): typeof fetch {
     let output: unknown;
     try {
       const binary = await program(spec);
-      if (binary) output = JSON.parse((await execute(binary, api.args(url), { timeout: 30_000, signal: init?.signal ?? undefined, maxBuffer: 3 * 1024 * 1024, cwd: homedir(), env: cliEnvironment(service) })).stdout);
+      // R8 L5-16: execFile buffers the third-party API response before JSON parsing.
+      if (binary) output = JSON.parse((await execute(binary, api.args(url), { signal: init?.signal ?? undefined, maxBuffer: 3 * 1024 * 1024, cwd: homedir(), env: cliEnvironment(service) })).stdout);
     } catch { init?.signal?.throwIfAborted(); }
     const { status, body } = api.response(output);
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS, builtinMarketDirectory, installHostUiText, runningPluginDirectory, type DirectorySource } from "@molis-ai/molis-work-app-local-host";
@@ -15,14 +16,14 @@ test("RAC-711 the Host marks each built-in from its own registration: what it br
   assert.deepEqual(market.map(entry => entry.id), PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.project_plugin_id), "every built-in, in the registration's order");
   assert.ok(market.every(entry => !Object.hasOwn(entry, "personal")), "the market exposes the current member contract");
   for (const entry of market) {
-    const companions = BUILTIN_PLUGIN_REGISTRY.companions(entry.id);
+    const companions = BUILTIN_PLUGIN_REGISTRY.companions(entry.plugin_id);
     assert.deepEqual(entry.companions ?? [], companions, `${entry.id} brings along what the registration says`);
     if (companions.length === 0) assert.equal("companions" in entry, false, "no empty mark");
   }
-  assert.deepEqual(market.find(entry => entry.id === "feed")?.companions, ["inbox"]);
+  assert.deepEqual(market.find(entry => entry.id === "feed")?.companions, [builtinPluginUuid("inbox")]);
 });
 
-test("RAC-711 a running plugin gets the marks only when it is the built-in itself: its UUID with the build's own Manifest", () => {
+test("RAC-711 a running plugin can use a build-owned directory key and its relationships only with the build's own Manifest", () => {
   // Feed is a built-in that brings Inbox along (no built-in is personal since batch 108): the mark a running copy may carry.
   const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "feed")!;
   const manifests = new Map<string, ReturnType<DirectorySource["manifest"]>>([
@@ -35,11 +36,10 @@ test("RAC-711 a running plugin gets the marks only when it is the built-in itsel
     manifest: id => id === feed.manifest.plugin_uuid ? { ...feed.manifest, publisher: { publisher_id: author } } : manifests.get(id),
   });
   const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher!.publisher_id));
-  assert.deepEqual([builtin!.id, builtin!.chosen, builtin!.companions], ["feed", true, ["inbox"]]);
+  assert.deepEqual([builtin!.id, builtin!.chosen, builtin!.companions], ["feed", true, [builtinPluginUuid("inbox")]]);
   assert.deepEqual([other!.id, other!.chosen, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
-  // A Manifest that takes a built-in's UUID with other content is not that built-in (S-75 ①): keyed by its own id, no marks.
-  const [impostor] = runningPluginDirectory(source("Another author"));
-  assert.deepEqual([impostor!.id, impostor!.chosen, "companions" in impostor!], [feed.manifest.plugin_uuid, false, false]);
+  // A different declaration at the build-owned UUID cannot take its directory entry.
+  assert.ok(!runningPluginDirectory(source("Another author")).some(entry => entry.plugin_id === feed.manifest.plugin_uuid));
 });
 
 test("RAC-710 forged marks are dropped: changes still bring companions and take plugins out, and a platform part is no plugin to remove", { timeout: 60_000 }, async t => {
@@ -51,21 +51,21 @@ test("RAC-710 forged marks are dropped: changes still bring companions and take 
     request(plugins, { method, body: { plugin_id, expected_revision: await revision(), ...forged } });
 
   // The page claims Feed is personal and brings nothing along; the Host adds Inbox with it, as its registration says.
-  const added = await change("POST", "feed", { personal: true, companions: [] });
+  const added = await change("POST", builtinPluginUuid("feed"), { personal: true, companions: [] });
   assert.equal(added.status, 200);
   const membership = await added.json() as { plugins: string[] };
-  assert.ok(membership.plugins.includes("feed") && membership.plugins.includes("inbox"), "Inbox comes along whatever the page says");
+  assert.ok(membership.plugins.includes(builtinPluginUuid("feed")) && membership.plugins.includes(builtinPluginUuid("inbox")), "Inbox comes along whatever the page says");
   assert.equal(Object.hasOwn(membership, "hidden"), false);
 
   // No built-in is personal since batch 108: whatever the page claims, taking Feed out takes it out.
-  const removed = await change("DELETE", "feed", { personal: true });
+  const removed = await change("DELETE", builtinPluginUuid("feed"), { personal: true });
   assert.equal(removed.status, 200);
   const after = await removed.json() as { plugins: string[] };
-  assert.ok(!after.plugins.includes("feed"));
+  assert.ok(!after.plugins.includes(builtinPluginUuid("feed")));
   assert.equal(Object.hasOwn(after, "hidden"), false);
 
   // Shelf is a platform part (44B): whatever the page claims, there is no project plugin of that name to remove.
   const forged = await change("DELETE", "shelf", { personal: true });
   assert.notEqual(forged.status, 200);
-  assert.equal((await forged.json() as { code?: string }).code, "catalog.plugin_not_found");
+  assert.equal((await forged.json() as { code?: string }).code, "actions.input_invalid");
 });

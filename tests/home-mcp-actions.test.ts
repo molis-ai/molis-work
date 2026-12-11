@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -8,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, LOCAL_OWNER_PERMISSIONS, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { feedSubjectAction, feedRuleActions, type FeedOutRuleRecord, type FeedRulePreview } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions, inboxNextScene, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { inboxSubjectAction } from "../plugins/native/inbox/dist/content-actions.js";
@@ -18,7 +19,7 @@ import type { HomeActionOffers } from "../apps/local-host/dist/home-offer-action
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
-import { LOCAL_PERSON_ACTOR_ID, sceneConfigurationActions, type ActionSceneTarget } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sceneConfigurationActions, type ActionSceneTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -30,12 +31,12 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
   const project = await withCatalog({ homeDirectory: home }, async catalog => {
     const project = await catalog.createProject({ display_name: "Home MCP", actor_id: "owner" });
     // Inbox and Feed are plugins of the project's Runtime: the Home dock offers what the project has enabled.
-    for (const plugin_id of ["feed", "inbox"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "owner" });
+    for (const plugin_id of ["feed", "inbox"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "owner" });
     return project;
   });
   // The person turned Feed and Inbox on (batch 113 P3): Inbox's connections:use is agreed as that enable records it, which writing the
   // catalog directly does not, or Inbox does not start.
-  await recordShippedEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"].map(builtinPluginUuid));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const inputs: string[] = [];
   const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
@@ -125,7 +126,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const navigation = { window, source: homeItem.source, event_id: homeItem.event_id, target: homeItem.open };
     assert.deepEqual(await call(homeActions.openEvent.capability_id, navigation), { target: homeItem.open });
     // QEA-93: the retired HTTP adapter has no caller; use the public Host client for the independent local person.
-    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LOCAL_OWNER_PERMISSIONS };
+    const person = await host.localPersonContext(reference);
     const readPersonEvents = () => host.actionClient(reference).invoke(person, homeActions.events, window) as Promise<HomeEventsResult>;
     assert.deepEqual((await readPersonEvents()).events.find(event => event.id === homeItem.id), homeItem);
     const eventGrant = views(["inbox.events"]);
@@ -218,7 +219,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     // The page's own view (the board) carries each entry's next judgment, read with the person's authority.
     const readInbox = async () => {
       const view = await (await fetch(`${prefix}/api/board`)).json() as { stage_data: { inbox: InboxStageData } };
-      const stage = view.stage_data.inbox;
+      const stage = view.stage_data[builtinPluginUuid("inbox")];
       assert.ok(stage.entries.some(entry => entry.entry_id === inboxEntry.entry_id), "the Web projection retains the original Inbox entry");
       return stage.judgments.find(record => record.subject.id === attentionEntryKey(inboxEntry)) ?? null;
     };

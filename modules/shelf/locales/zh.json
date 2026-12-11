@@ -3,6 +3,7 @@
   "owner": "system.shelf",
   "locale": "zh",
   "messages": {
+    "shelf.recipe.extract-text.choice.auto": "自动识别",
     "shelf.directory.name": "Shelf",
     "shelf.directory.summary": "把文件放上来处理副本，原件不动。",
     "shelf.admit.could-not-add-material": "无法添加材料",
@@ -120,9 +121,6 @@
     "shelf.recipe.extract-structure.title": "提取结构化信息",
     "shelf.recipe.extract-text.choice-hint": "本机识别，不发送",
     "shelf.recipe.extract-text.choice-label": "语言",
-    "shelf.recipe.extract-text.choice.en": "English",
-    "shelf.recipe.extract-text.choice.zh": "中文",
-    "shelf.recipe.extract-text.choice.zh-en": "中英",
     "shelf.recipe.extract-text.description": "在本机提取 PDF 中可选择的文字",
     "shelf.recipe.extract-text.short-title": "提取文字",
     "shelf.recipe.extract-text.title": "提取文字",

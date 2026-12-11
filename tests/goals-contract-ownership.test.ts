@@ -80,7 +80,7 @@ const CONTRACT_RUNTIME_EXPORTS = ["GOALS_TREE_INTAKE", "GOALS_TREE_SUBMIT_RESULT
   "treeReadInputSchema", "treeReadResultSchema", "treeSubmitInputSchema", "treeSubmitResultSchema"];
 const PLUGIN_ACTIONS = { list: ["goals.list", "query"], contract: ["goals.contract.read", "query"], state: ["goals.state.read", "query"],
   progress: ["goals.progress.record", "command"], receipt: ["goals.progress.receipt", "query"] };
-const ENTRY_ACTIONS = { initialize: ["goals.board.initialize", "command"], treeSubmit: ["goals.tree.submit", "command"], treeRead: ["goals.tree.read", "query"],
+const ENTRY_ACTIONS = { fragmentSplit: ["goals.fragment.split", "command"], initialize: ["goals.board.initialize", "command"], treeSubmit: ["goals.tree.submit", "command"], treeRead: ["goals.tree.read", "query"],
   treeCheck: ["goals.tree.check", "command"], treeDecide: ["goals.tree.decide", "command"], treeReview: ["goals.tree.review", "query"],
   active: ["goals.active.set", "command"], snapshot: ["goals.snapshot.read", "query"], decide: ["goals.decisions.record", "command"],
   eventReview: ["goals.decisions.review", "query"],

@@ -6,14 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
-import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration } from "../apps/local-host/src/host-complete-text.js";
 import { fitKey, modelAutomationFit } from "../apps/local-host/src/automation-recommender/fit.js";
 import { scanProjectAutomation } from "../apps/local-host/src/automation-recommender/scan.js";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
-import { MODEL_SUBMIT_ANSWER_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -44,18 +43,37 @@ test("SLIM-20-L1q collection returns every part of a large model reply and close
   } finally { await inference.close(); }
 });
 
-test("a provider context refusal retries with only the supplied material reader and returns exact pages", async t => {
+test("a model preview counts whole characters and marks only material it leaves out", () => {
+  const head = "  🪁", tail = "\r\n青🪴  ", text = head + tail, ref = "source:report";
+  for (const prefix of ["", head, text]) {
+    const preview = truncateForModel(text, [...prefix].length, ref);
+    assert.ok(preview.startsWith(prefix));
+    const notice = preview.slice(prefix.length);
+    if (prefix === text) assert.equal(notice, "");
+    else {
+      assert.deepEqual(notice.match(/\d+/g), [String([...text.slice(prefix.length)].length)]);
+      assert.ok(notice.includes(ref));
+      assert.ok(!notice.includes(tail));
+    }
+  }
+  assert.equal(truncateForModel("", 0, ref), "");
+  assert.throws(() => truncateForModel(text, 0, " "), TypeError);
+  for (const invalid of [-1, 0.5, NaN]) assert.throws(() => truncateForModel(text, invalid, ref), RangeError);
+});
+
+test("on-demand text inference exposes only the supplied material reader and returns exact pages", async t => {
   const home = await mkdtemp(join(tmpdir(), "inference-text-material-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const material = { material_id: "material:opening", title: "Opening message", delivery: "on-demand" as const, text: '🪁A\r\n  "tail"  ' };
+  const material = { material_id: "material:report", title: "Generated report", delivery: "on-demand" as const, text: '🪁A\r\n  "tail"  ' };
+  const preview = truncateForModel(material.text, 1, material.material_id);
   const pages: string[] = [];
   const requests: string[] = [];
   let contextRefusal = false;
   const endpoint = await loopbackModel(t, async (_url, request) => {
     const body = JSON.parse(request.body);
     requests.push(request.body);
-    if (requests.length === 1) {
-      assert.equal(body.tools, undefined);
+    if (body.tools?.[0]?.name !== "read_text_material") {
+      assert.deepEqual(body.tools?.map((tool: { name: string }) => tool.name), ["submit_answer"]);
       const message = contextRefusal ? "The request exceeds the maximum context length." : "The image payload exceeds the proxy body capacity.";
       return Response.json({ error: { type: "invalid_request_error", message } }, { status: 413 });
     }
@@ -78,8 +96,17 @@ test("a provider context refusal retries with only the supplied material reader 
     const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
       MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
     } })!;
-    const run = () => generate(material.text, { onContextOverflow: () => ({ prompt: material.material_id, text_materials: [material] }),
-      structured: { mode: "local", schema: { type: "object" } } });
+    const structured = { schema: { type: "object" } } as const;
+    const direct = await generate(preview, { text_materials: [material], structured });
+    assert.deepEqual(direct.structured, { ok: true });
+    assert.ok(requests[0]?.includes(JSON.stringify(preview).slice(1, -1)));
+    assert.ok(requests[0] && !requests[0].includes("tail"));
+    assert.ok(pages.length > 1);
+    assert.equal(pages.join(""), material.text);
+    requests.length = 0;
+    pages.length = 0;
+
+    const run = () => generate(material.text, { onContextOverflow: () => ({ prompt: material.material_id, text_materials: [material] }), structured });
     await assert.rejects(run(), { code: "MODEL_HTTP_ERROR", status: 413 });
     assert.equal(requests.length, 1, "a proxy size refusal does not send the material again");
     contextRefusal = true;
@@ -92,29 +119,27 @@ test("a provider context refusal retries with only the supplied material reader 
   } finally { await adapter.close(); }
 });
 
-test("tool-structured inference reads material and accepts only tool arguments as its answer", async t => {
+test("inference takes a submitted answer in one call and validates answers after reading material", async t => {
   const home = await mkdtemp(join(tmpdir(), "inference-structured-tool-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const source = "2024. 回顾\r\n\r\n保留  原文。";
   const submitted = { questions: ["2024. 回顾"] };
-  const other = JSON.stringify({ questions: ["Unsubmitted prose"] });
-  let submit = true, readText: string | undefined;
-  let followUp: "normal" | "failed" | "truncated" = "normal";
+  const prose = '  Here is the reply: {"questions":["Unsubmitted prose"]}\r\nDone.  ';
+  let reading = false, valid = true, calls = 0, readText: string | undefined;
   const endpoint = await loopbackModel(t, async (_url, request) => {
+    calls++;
     const body = JSON.parse(request.body);
-    const tools = new Set(body.tools.map((tool: { name: string }) => tool.name));
-    assert.deepEqual(tools, new Set(["read_text_material", MODEL_SUBMIT_ANSWER_TOOL]));
-    if (!submit) return cogniaScriptedResponse(undefined, other);
+    if (!reading) {
+      assert.deepEqual(body.tools.map((tool: { name: string }) => tool.name), ["submit_answer"]);
+      assert.deepEqual(body.tool_choice, { type: "any" });
+      return cogniaScriptedResponse({ name: "submit_answer", input: submitted });
+    }
+    assert.deepEqual(body.tools.map((tool: { name: string }) => tool.name), ["read_text_material"]);
     const content = body.messages.at(-1)?.content;
     const result = Array.isArray(content) && content.find(part => part.type === "tool_result");
     if (!result) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "handoff", page_size: 128 } });
-    if (readText === undefined) {
-      readText = JSON.parse(typeof result.content === "string" ? result.content : result.content[0].text).text;
-      return cogniaScriptedResponse({ name: MODEL_SUBMIT_ANSWER_TOOL, input: submitted });
-    }
-    if (followUp === "failed") return Response.json({ error: { message: "The provider refused the final text turn." } }, { status: 400 });
-    if (followUp === "truncated") return cogniaScriptedResponse(undefined, "extra ".repeat(500));
-    return cogniaScriptedResponse(undefined, other);
+    readText = JSON.parse(typeof result.content === "string" ? result.content : result.content[0].text).text;
+    return cogniaScriptedResponse(undefined, valid ? JSON.stringify(submitted) : prose);
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
     storageRoot: join(home, "runtime"), app: { appId: "io.molis.structured-tool.test", appVersion: "1.0.0" }, modelConfiguration: async () => { throw new Error("unused"); } });
@@ -124,23 +149,20 @@ test("tool-structured inference reads material and accepts only tool arguments a
     } })!;
     const receipts: string[] = [];
     const run = () => generate("Prepare questions from the handoff.", {
-      text_materials: [{ material_id: "handoff", title: "Handoff", text: source, delivery: "on-demand" }],
-      structured: { mode: "tool", schema: { type: "object", required: ["questions"], properties: { questions: { type: "array", items: { type: "string" } } } } },
-      maxOutputTokens: 16, onReceipt: receipt => { receipts.push(receipt.state); },
+      ...(reading ? { text_materials: [{ material_id: "handoff", title: "Handoff", text: source, delivery: "on-demand" as const }] } : {}),
+      structured: { schema: { type: "object", required: ["questions"], properties: { questions: { type: "array", items: { type: "string" } } } } },
+      onReceipt: receipt => { receipts.push(receipt.state); },
     });
-    const accepted = await run();
+    assert.deepEqual((await run()).structured, submitted);
+    assert.equal(calls, 1, "submitting a structured answer starts no follow-up model turn");
+    assert.deepEqual(receipts, ["completed"]);
+
+    reading = true;
+    assert.deepEqual((await run()).structured, submitted);
     assert.equal(readText, source);
-    assert.deepEqual(accepted.structured, submitted);
-    for (const outcome of ["failed", "truncated"] as const) {
-      followUp = outcome;
-      readText = undefined;
-      assert.deepEqual((await run()).structured, submitted);
-      assert.equal(receipts.at(-1), outcome === "failed" ? "failed" : "cancelled");
-    }
-    submit = false;
-    const unsubmitted = await run();
-    assert.equal(unsubmitted.structured, undefined);
-    assert.equal(unsubmitted.kept, "structure_invalid");
+    valid = false;
+    const invalid = await run();
+    assert.deepEqual([invalid.structured, invalid.kept, invalid.value], [undefined, "structure_invalid", prose]);
   } finally { await adapter.close(); }
 });
 
@@ -162,7 +184,7 @@ test("automation fit gives both root instruction files to the model as fenced ma
   let refused = 0;
   const endpoint = await loopbackModel(t, async (_url, request) => {
     const body = JSON.parse(request.body);
-    const reader = body.tools.find((tool: { name: string }) => tool.name === "read_text_material");
+    const reader = body.tools?.find((tool: { name: string }) => tool.name === "read_text_material");
     if (!reader) {
       refused++;
       return Response.json({ error: { message: "The request exceeds the maximum context length." } }, { status: 400 });
@@ -181,7 +203,7 @@ test("automation fit gives both root instruction files to the model as fenced ma
     }
     const id = reader.input_schema.properties.material_id.enum[read.length];
     if (id) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: id, page_size: 1000 } });
-    return cogniaScriptedResponse({ name: MODEL_SUBMIT_ANSWER_TOOL, input: { verdicts: [{ candidate: 0, fits: true, already_configured: false, reason: "Project fit", evidence: [0, 1] }] } });
+    return cogniaScriptedResponse(undefined, JSON.stringify({ verdicts: [{ candidate: 0, fits: true, already_configured: false, reason: "Project fit", evidence: [0, 1] }] }));
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
     storageRoot: join(home, "runtime"), app: { appId: "io.molis.automation-materials.test", appVersion: "1.0.0" }, modelConfiguration: async () => { throw new Error("unused"); } });
@@ -262,7 +284,7 @@ test("Host structured generation exposes real Run progress and receipts; an answ
     let raw = "";
     for await (const chunk of request.setEncoding("utf8")) raw += chunk;
     const body = JSON.parse(raw); requests++;
-    assert.equal(body.response_format, undefined, "local validation does not silently request native output");
+    assert.equal(body.response_format?.type, "json_schema", "a protocol with native structured output is asked natively (decision Q7)");
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ model: "provider-reported", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n` +
       `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 8, completion_tokens: 2 } })}\n\ndata: [DONE]\n\n`);
@@ -275,7 +297,7 @@ test("Host structured generation exposes real Run progress and receipts; an answ
       MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`, MOLIS_WORK_TEXT_MODEL: "selected" },
       resolveInference: async () => adapter.inference })!;
     const events: string[] = [];
-    const options = { structured: { mode: "local" as const, schema: { type: "object" as const, properties: { title: { type: "string" as const, minLength: 1 } }, required: ["title"] } },
+    const options = { structured: { schema: { type: "object" as const, properties: { title: { type: "string" as const, minLength: 1 } }, required: ["title"] } },
       onProgress: (event: { type: string }) => { events.push(event.type); } };
     const result = await generate("return title JSON", options);
     assert.deepEqual(result.structured, { title: "valid" });

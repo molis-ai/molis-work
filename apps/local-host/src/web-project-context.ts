@@ -3,9 +3,9 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
+import { effectivePluginManifests, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { currentProjectPluginState } from "./project-plugins.js";
 import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
-import { BUILTIN_PLUGIN_IDS } from "./plugin-registry.js";
 import { observeReviewSettlements } from "./review-settlement-events.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { bindLocalWebActions, bindWebEntryActions, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
@@ -23,6 +23,7 @@ import { projectPluginJudge } from "./project-action-availability.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
 import { matchingActions } from "./local-host-types.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { projectFixtureEntries } from "./home-side.js";
 import { servicePermission } from "./permission-host.js";
 
@@ -63,7 +64,7 @@ export interface ProjectRuntimeContext extends ProjectRequestContext {
 export function readProjectUi(context: ProjectRequestContext) {
   return context.localHost.withProject(context.hostReference, runtime => {
     const state = currentProjectPluginState(runtime.store, runtime.project_id) ?? {};
-    return { state, directory: partitionUiDirectory(state) };
+    return { state, directory: partitionUiDirectory(state, context.serverOptions.homeDirectory) };
   }, { activatePlugins: true });
 }
 
@@ -76,24 +77,38 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
   const hostReference = molisWorkHostProjectReference({ databasePath: options.databasePath, projectId: options.projectId });
   const userActions = (permissions: readonly string[], entry: LocalWebEntry = {}) => bindLocalWebActions(localHost, hostReference, permissions, entry);
   const selection = async (projectId: string, versioned: boolean, fresh = false): Promise<{ shown: string[]; revision?: string }> => {
-    const withExternal = (plugins: readonly string[]) => {
+    const withExternal = (plugins: readonly string[], disabled: readonly string[] = []) => {
       // Shelf is a platform part in every partition, not a plugin a partition enables.
-      const external = localHost.shelf ? [localHost.shelf.key] : [];
+      const external = localHost.shelf ? [localHost.shelf.manifest.plugin_uuid] : [];
       // A Host's test fixture for each partition is outside the build's catalog and enabled wherever it runs (`partitionPluginMembers`).
       const fixtures = projectFixtureEntries(homeDirectory).map(entry => entry.definition.manifest.plugin_uuid);
-      return [...new Set([...plugins, ...external, ...fixtures])];
+      if (fixtures.length) {
+        const directory = pluginReachDirectory(homeDirectory);
+        return [...new Set([...plugins, ...external, ...fixtures.filter(id => {
+          const entry = directory.get(id);
+          return !disabled.includes(id) && entry?.source !== "builtin" && !hasStoredPackage(entry?.record);
+        })])];
+      }
+      return [...new Set([...plugins, ...external])];
     };
     // An explicitly served single-database fixture has no Catalog record; expose all registered project-scoped plugins.
-    if (!options.project) return { shown: withExternal(BUILTIN_PLUGIN_IDS) };
+    if (!options.project) {
+      const plugins = effectivePluginManifests(projectId, homeDirectory).filter(manifest => !isHostedPlatformPart(manifest.plugin_uuid));
+      return { shown: withExternal(plugins.map(manifest => manifest.plugin_uuid)) };
+    }
     // A versioned read needs the revision of exactly the membership it shows, so it reads on its own; the others share one reading (N44).
     if (versioned) return composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => {
       const { plugins, revision } = catalog.projectPluginMembershipWithRevision(projectId);
-      return { shown: withExternal(plugins), revision };
+      const disabled = catalog.disabledPartitionPlugins(projectId);
+      return { shown: withExternal(plugins.filter(id => !disabled.includes(id)), disabled), revision };
     });
     // The protected page projection asks for the live membership even when a display read was cached inside the short window.
-    const { plugins } = fresh
-      ? await composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => catalog.projectPluginMembership(projectId))
-      : await observeProjectPluginMembership(composition, homeDirectory, projectId);
+    if (fresh) return composition.withCatalog({ homeDirectory }, catalog => {
+      const disabled = catalog.disabledPartitionPlugins(projectId);
+      const plugins = catalog.projectPluginMembership(projectId).plugins.filter(id => !disabled.includes(id));
+      return { shown: withExternal(plugins, disabled) };
+    });
+    const { plugins } = await observeProjectPluginMembership(composition, homeDirectory, projectId);
     return { shown: withExternal(plugins) };
   };
   return { ...context, options, hostReference, userActions,

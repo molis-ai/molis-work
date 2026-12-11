@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Where a plugin is listed, made new and started from is its Manifest's (W5-06 2b): a view names its rail `group` and a settings
 // view its `icon`; what it makes new is a station's `create: { title }` and where it starts an intake's `start` (contract-design
 // §2.3, §2.4), placed on its first navigator or island view. The SDK refuses a declaration the workbench could not honour; the
@@ -238,7 +239,7 @@ function railSections(html: string): Array<{ heading: string; tiles: string[] }>
   const items = html.slice(start, html.indexOf("data-rail-tools-toggle", start));
   return items.split(/<p class="plugin-rail-(?:group|subgroup)"[^>]*>/).slice(1).map(part => ({
     heading: part.slice(0, part.indexOf("</p>")),
-    tiles: [...part.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]!),
+    tiles: [...part.matchAll(/data-work-surface-open="([^"]+)"/g)].map(match => match[1]!),
   }));
 }
 
@@ -278,7 +279,7 @@ test("RAC-76 W5-06-PLACE-02 the rail lists each plugin under the group its view 
 // ---- settings icons -----------------------------------------------------------------------------------------------------
 
 test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when found by its own URL", () => {
-  const icons = Object.fromEntries(listPluginSettingsNavItems(["goals", "coding"]).map(item => [item.section_id, item.icon]));
+  const icons = Object.fromEntries(listPluginSettingsNavItems(["goals", "coding"].map(builtinPluginUuid)).map(item => [item.section_id, item.icon]));
   assert.deepEqual(icons, { shelf: "library", "coding-settings": "code" });
   assert.equal(findPluginSettingsNavItem("coding-settings")?.icon, "code", "a project that does not show Coding still finds its page with its icon");
   assert.equal(findPluginSettingsNavItem("shelf")?.icon, "library");
@@ -295,11 +296,11 @@ test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when foun
 test("RAC-78 W5-06-PLACE-04 what a project can make new comes from the stations whose create has words, directory views by order, then islands", () => {
   const all = [...BUILTIN_PLUGIN_IDS];
   assert.deepEqual(creatableKinds(all), [
-    { id: "pages", plugin_id: pluginIdOf("pages"), station: "pages", title: "文档", label: "文档" },
-    { id: "form", plugin_id: pluginIdOf("form"), station: "form", title: "问卷", label: "问卷" },
-    { id: "dataset", plugin_id: pluginIdOf("dataset"), station: "dataset", title: "数据表", label: "数据表" },
-    { id: "ppt", plugin_id: pluginIdOf("ppt"), station: "ppt", title: "演示稿", label: "演示稿" },
+    { plugin_id: pluginIdOf("pages"), station: "pages", title: "文档", label: "文档" },
+    { plugin_id: pluginIdOf("form"), station: "form", title: "问卷", label: "问卷" },
+    { plugin_id: pluginIdOf("dataset"), station: "dataset", title: "数据表", label: "数据表" },
+    { plugin_id: pluginIdOf("ppt"), station: "ppt", title: "演示稿", label: "演示稿" },
   ]);
-  assert.deepEqual(creatableKinds(["goals", "ppt"]).map(kind => kind.id), ["ppt"], "only the plugins the project shows");
-  assert.deepEqual(creatableKinds(["goals"]), []);
+  assert.deepEqual(creatableKinds(["goals", "ppt"].map(builtinPluginUuid)).map(kind => kind.plugin_id), [builtinPluginUuid("ppt")], "only the plugins the project shows");
+  assert.deepEqual(creatableKinds([builtinPluginUuid("goals")]), []);
 });

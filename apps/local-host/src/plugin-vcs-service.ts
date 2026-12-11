@@ -848,12 +848,15 @@ class VcsExecutor {
 
   async readFile(call: VcsCall, input: unknown): Promise<PluginVcsFile> {
     this.alive(call);
-    if (!plain(input) || !exactKeys(input, ["directory", "path"])) throw vcsErrors.value_invalid("readFile 要写 {directory, path}");
+    if (!plain(input) || !exactKeys(input, ["directory", "path", "max_bytes"])) throw vcsErrors.value_invalid("readFile 要写目录、路径，可选 max_bytes");
+    // R8 / L5-16: one buffered result uses the VCS output budget unless the caller specifies its own.
+    const maxBytes = input.max_bytes === undefined ? VCS_OUTPUT_LIMIT : input.max_bytes;
+    if (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes < 1) throw vcsErrors.value_invalid("max_bytes 必须是正整数");
     const place = await this.place(call, input.directory, false);
     // A project directory is read through `projects.workspace.files.read`, which answers the same fingerprint.
     if (place.kind === "workspace") throw vcsErrors.directory_denied("项目目录经 projects.workspace.files.read 读");
     await this.gate(call);
-    return Object.freeze(await readPlaceFile(place.root, input.path as string));
+    return Object.freeze(await readPlaceFile(place.root, input.path as string, maxBytes));
   }
 
   async indexState(call: VcsCall, input: unknown): Promise<{ readonly checksum: string | null; readonly locked: boolean }> {
@@ -1134,7 +1137,7 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
     available: (program: PluginVcsProgram) => executor.available(program),
     run: (run: PluginVcsRunInput) => executor.run(call, run),
     scratch: () => executor.scratch(call),
-    readFile: (read: { readonly directory: PluginVcsDirectory; readonly path: string }) => executor.readFile(call, read),
+    readFile: (read: Parameters<PluginVcsClient["readFile"]>[0]) => executor.readFile(call, read),
     indexState: (state: { readonly directory: PluginVcsDirectory }) => executor.indexState(call, state),
     publishIndex: (publish: Parameters<PluginVcsWriteClient["publishIndex"]>[0]) => executor.publishIndex(call, publish),
     writeReviewedFiles: (write: Parameters<PluginVcsWriteClient["writeReviewedFiles"]>[0]) => executor.writeReviewedFiles(call, write),

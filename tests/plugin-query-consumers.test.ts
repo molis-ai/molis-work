@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,7 +10,6 @@ import { INBOX_PLUGIN_ID, inboxActions, inboxManifest, inboxNextScene, inboxScen
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard } from "./fixtures/demo-seed.js";
-import { cachedMolisWorkWebView, declaredStageData } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -20,7 +20,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
   // Feed's page routes are the project's Runtime plugin's (FI-7), so the project is one in the catalog that has Feed, Inbox and Schedule.
   const { project_id: projectId, database_path: databasePath } = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const { project_id } = await catalog.createProject({ display_name: "读取", actor_id: "test" });
-    for (const plugin_id of ["goals", "feed", "inbox", "schedule"]) if (!catalog.listProjectPlugins(project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id, plugin_id, actor_id: "test" });
+    for (const plugin_id of ["goals", "feed", "inbox", "schedule"].map(builtinPluginUuid)) if (!catalog.listProjectPlugins(project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id, plugin_id, actor_id: "test" });
     return catalog.getProject(project_id);
   });
   const disabled = new Set<string>();
@@ -44,24 +44,22 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     const item = feed.ingestItem({ source, externalId: "one", title: "独立材料", summary: "目录摘要", body: "正文只在获得读取权限后提供", occurredAt: new Date().toISOString(), attention: false }).item;
     feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual");
     await actions.invoke(scheduleActions.createTask, { title: "原任务", instructions: "查阅原材料", time: "10:00" });
-    const cache = new Map(), options = { databasePath, projectId, homeDirectory: home };
-    const view = async () => ({ ...cachedMolisWorkWebView(cache, options),
-      stage_data: await declaredStageData(["goals", "feed", "inbox"], () => actions) as {
-        goals: unknown;
-        feed: { snapshot: { items: Array<{ item_id: string; body: string | null }> } };
-        inbox: InboxStageData;
-      } });
-    // Schedule's stage reads its own data (`stage_data`), as the person and with only that read's permissions (T-133).
-    const scheduleTasks = async () => ((await declaredStageData(["schedule"], action => bindActionClient(host.actionClient(reference),
-      () => ({ ...caller, permissions: [...action.action.permissions] })))).schedule as { tasks: unknown[] } | undefined)?.tasks.length ?? 0;
+    const address = server.address(); assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}/projects/${encodeURIComponent(projectId)}`;
+    const view = async () => {
+      const response = await fetch(base + "/api/board");
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const scheduleTasks = async () => (await view()).stage_data[builtinPluginUuid("schedule")]?.tasks.length ?? 0;
     const first = await view();
-    assert.equal(first.stage_data.feed.snapshot.items.find(row => row.item_id === item.item_id)?.body, null);
-    assert.equal(first.stage_data.inbox.entries.length, 1); assert.equal(await scheduleTasks(), 1);
+    assert.equal(first.stage_data[builtinPluginUuid("feed")].snapshot.items.find((row: { item_id: string }) => row.item_id === item.item_id)?.body, null);
+    assert.equal(first.stage_data[builtinPluginUuid("inbox")].entries.length, 1); assert.equal(await scheduleTasks(), 1);
     const read = await actions.invoke(feedQueryActions.item, { item_id: item.item_id });
     assert.deepEqual(read.item, feed.getFeedItem(projectId, item.item_id));
     // RAC-2507/2511/2512: real Runtime owners compose stage data through their declared public reads.
     const feedStage = await actions.invoke(feedQueryActions.stage, {});
-    assert.equal(feedStage.snapshot.items.find(row => row.item_id === item.item_id)?.body, null);
+    assert.equal(feedStage.snapshot.items.find((row: { item_id: string }) => row.item_id === item.item_id)?.body, null);
     assert.equal(feedStage.attention_entries.some(row => row.subject_id === item.item_id), true);
     const inboxStage = await actions.invoke(inboxActions.stage, {});
     const ownedEntry = inboxStage.entries.find(row => row.subject_id === item.item_id);
@@ -76,8 +74,6 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     assert.equal("attention_entries" in await actions.invoke(feedQueryActions.snapshot, {}), false, "Feed cannot grant Inbox access");
     await assert.rejects(host.actionClient(reference).invoke({ ...caller, permissions: [] }, feedQueryActions.item, { item_id: item.item_id }), { code: "actions.forbidden" });
     await assert.rejects(host.actionClient(reference).invoke({ ...caller, project_id: "foreign" }, feedQueryActions.item, { item_id: item.item_id }), { code: "actions.scope_mismatch" });
-    const address = server.address(); assert.ok(address && typeof address === "object");
-    const base = `http://127.0.0.1:${address.port}/projects/${encodeURIComponent(projectId)}`;
     assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
     assert.match(await (await fetch(`${base}/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`)).text(), /正文只在获得读取权限后提供/);
     // FBR-06: only the current owner's declared data parameters reach the common stage action.
@@ -88,23 +84,23 @@ test("Feed reads and warm Web projections use each owner's current authority, re
 
     disabled.add("04e96c4f-993a-405f-8b01-d65d1b47ef51"); disabled.add("4bf2ba62-9fbf-4992-afb8-a439d8224336");
     const revoked = await view();
-    assert.deepEqual(revoked.stage_data.goals, first.stage_data.goals, "Goals retains its own authority");
-    assert.equal(revoked.stage_data.feed, undefined);
+    assert.deepEqual(revoked.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")], "Goals retains its own authority");
+    assert.equal(revoked.stage_data[builtinPluginUuid("feed")], undefined);
     assert.equal("feed_connector_auth" in revoked, false); assert.equal(await scheduleTasks(), 0);
-    assert.equal(revoked.stage_data.inbox.entries.length, 1, "Inbox retains its own authority");
+    assert.equal(revoked.stage_data[builtinPluginUuid("inbox")].entries.length, 1, "Inbox retains its own authority");
     for (const route of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", `/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`]) {
       const response = await fetch(base + route); assert.equal(response.status, 403);
       assert.equal((await response.json() as { code: string }).code, "actions.plugin_disabled");
     }
-    disabled.add("41df8c2c-f1c7-4cd6-8f20-e59848760bc1"); assert.equal((await view()).stage_data.inbox, undefined);
+    disabled.add("41df8c2c-f1c7-4cd6-8f20-e59848760bc1"); assert.equal((await view()).stage_data[builtinPluginUuid("inbox")], undefined);
     disabled.clear();
     const recovered = await view();
-    assert.deepEqual(recovered.stage_data.goals, first.stage_data.goals);
-    assert.equal(recovered.stage_data.feed.snapshot.items.length, 1);
+    assert.deepEqual(recovered.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
+    assert.equal(recovered.stage_data[builtinPluginUuid("feed")].snapshot.items.length, 1);
     feed.ingestItem({ source, externalId: "two", title: "没有 Goals 事件的新材料", summary: "摘要", occurredAt: new Date().toISOString(), attention: false });
     const restored = await view();
-    assert.deepEqual(restored.stage_data.goals, first.stage_data.goals);
-    assert.equal(restored.stage_data.feed.snapshot.items.length, 2); assert.equal(restored.stage_data.inbox.entries.length, 1);
+    assert.deepEqual(restored.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
+    assert.equal(restored.stage_data[builtinPluginUuid("feed")].snapshot.items.length, 2); assert.equal(restored.stage_data[builtinPluginUuid("inbox")].entries.length, 1);
     assert.equal(await scheduleTasks(), 1);
     assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
     const promoted = await actions.invoke(feedItemActions.promote, { item_id: item.item_id });
@@ -204,7 +200,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   const page = await request(base); assert.equal(page.status, 200); const html = await page.text();
   const expected = ["workbench", "source-workbench", "directory", "source-directory", "overlay"];
   assert.deepEqual(draws.map(draw => draw.surface), expected); assert.deepEqual(reads, { stage: 1, object: 0, other: 0 });
-  const framed = new Set(["workbench", "source-workbench"]);
+  const framed = new Set(["workbench", "source-workbench", "directory", "source-directory"]);
   for (const surface of expected) {
     const marker = framed.has(surface) ? `data-owner-probe=\\"${surface}\\"` : `data-owner-probe="${surface}"`;
     assert.equal(html.split(marker).length - 1, 1, surface);
@@ -262,7 +258,7 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
     const address = server.address(); assert.ok(address && typeof address === "object"); const origin = `http://127.0.0.1:${address.port}`;
     const page = await fetch(origin); assert.equal(page.status, 200); assert.match(await page.text(), /Fixture owner title/);
     const board = await fetch(origin + "/api/board"); assert.equal(board.status, 200);
-    assert.equal(((await board.json()) as { stage_data: { feed: { snapshot: { items: Array<{ item_id: string }> } } } }).stage_data.feed.snapshot.items.some(row => row.item_id === item.item_id), true);
+    assert.equal(((await board.json()) as { stage_data: Record<string, { snapshot: { items: Array<{ item_id: string }> } }> }).stage_data[builtinPluginUuid("feed")]!.snapshot.items.some(row => row.item_id === item.item_id), true);
     for (const surface of ["persisted-detail", "frame-block"]) {
       const response = await fetch(`${origin}/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=${surface}`);
       assert.equal(response.status, 200); assert.match(await response.text(), /Fixture owner body/);
@@ -285,7 +281,7 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   const { host, home, project, request } = await serveHomeRuntime(t, { pluginFixtures: { project: [plugin] } });
   const one = await project("Inbox metadata"), base = `/projects/${one.project_id}`;
   await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, catalog => {
-    for (const id of ["feed", "inbox"]) if (!catalog.listProjectPlugins(one.project_id).includes(id)) catalog.addProjectPlugin({ project_id: one.project_id, plugin_id: id, actor_id: "owner" });
+    for (const id of ["feed", "inbox"].map(builtinPluginUuid)) if (!catalog.listProjectPlugins(one.project_id).includes(id)) catalog.addProjectPlugin({ project_id: one.project_id, plugin_id: id, actor_id: "owner" });
   });
   // As the person's plugin switch records it (batch 113 P3), so what sends out has its stored allow.
   for (const manifest of [feedManifest, inboxManifest]) await recordInstallConsent(host.permissions!.service, manifest, one.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: one.project_id });
@@ -305,12 +301,12 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
     assert.match(await response.text(), /已保存的外部判断/); assert.equal(executions, 0, "rendering reads declarations and never evaluates the judgment");
   }
   const board = await request(`${base}/api/board`); assert.equal(board.status, 200);
-  const stage = ((await board.json()) as { stage_data: { inbox: InboxStageData } }).stage_data.inbox;
+  const stage = ((await board.json()) as { stage_data: Record<string, InboxStageData> }).stage_data[INBOX_PLUGIN_ID]!;
   assert.equal(stage.judgment?.name, rule.action.title); assert.equal(stage.judgment?.available, true);
   assert.equal(executions, 0);
   const evaluated = await host.actionClient(one.reference).invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(item)] }) as { judgments: unknown[] };
   assert.equal(evaluated.judgments.length, 1); assert.equal(executions, 1);
-  const current = await request(`${base}/api/board`), snapshot = (await current.json()).stage_data.inbox;
+  const current = await request(`${base}/api/board`), snapshot = (await current.json()).stage_data[builtinPluginUuid("inbox")];
   assert.equal(snapshot.judgments.length, 1, "stage recommendations retain the real saved binding, subject and revision filters");
   assert.equal(executions, 1, "reading the saved recommendation does not run the handler again");
   for (const view of views) assert.equal(Object.hasOwn(view, "stage_scene_metadata"), false, "the judgment's availability and handler never receive the Host envelope");

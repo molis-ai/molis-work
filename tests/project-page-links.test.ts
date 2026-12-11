@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -13,7 +14,7 @@ test("every same-origin link on a project page opens, including Plugins' links t
   const directory = await mkdtemp(join(tmpdir(), "molis-work-project-links-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
   const project = await catalog.createProject({ display_name: "Links", actor_id: "fixture-user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "fixture-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "fixture-user" });
   catalog.close();
   const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "project-links-test-control-token-0123456789" });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

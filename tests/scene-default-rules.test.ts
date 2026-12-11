@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withFunctionsService, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
@@ -29,7 +30,7 @@ test("RAC-484 the shipped Feed and Inbox scenes declare their rules", () => {
 test("RAC-484 a Home no scene has been registered into has no rule, and a started Host has the three the shipped scenes declare", async t => {
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
   assert.deepEqual(withFunctionsService(home.home, service => service.list(), OPTIONS), [], "nothing is written before a scene registers");
-  const project = await home.createProject("规则", ["feed", "inbox"]);
+  const project = await home.createProject("规则", ["feed", "inbox"].map(builtinPluginUuid));
   // The shipped scenes register as the Host prepares the project's plugins.
   await home.inspect("owner", project.project_id);
   const keys = withFunctionsService(home.home, service => service.list().map(record => record.function_key), OPTIONS);

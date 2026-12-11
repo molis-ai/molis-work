@@ -1,8 +1,7 @@
 import { SYSTEM_TABS_FACTORY, SCROLL_MEMORY_FACTORY } from "./system-tabs.js";
 import { SIDE_PANE_FACTORY } from "../../side-panel.js";
 import { platformSearchRows } from "../../search-rows.js";
-import { pluginSurfaceAliases } from "../../plugin-catalog.js";
-import { readClientPluginDirectory, readClientPluginTitles } from "../../plugin-directory.js";
+import { directorySurface, readClientPluginDirectory, readClientPluginTitles } from "../../plugin-directory.js";
 import { dispatchFileHandler, matchFileHandlers, matchesMimePattern, normalizeFileExtension } from "../../file-handlers.js";
 import { createTabWorkspaceOps, isLoosePluginTab, settlePluginTabs, withLayout, withPluginGroups, withSidePane } from "../../tab-workspace-ops.js";
 import { PLUGIN_TAB_GROUPS_FACTORY } from "./plugin-tab-groups.js";
@@ -32,11 +31,12 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
   const pool = document.querySelector("[data-surface-pool]");
   if (!root || !panesEl || !pool) return { pluginTitle: (plugin) => plugin, homeNavigationFrom: () => () => false, apply() {}, openPlugin() {}, openPluginRecord() {}, openItem() {}, openBeside() {}, setExclusive() {}, restore() {}, isExclusive() { return false; },
     leavePlugin() { return false; }, closeCover() { return false; }, openCover() {}, registerCover() {}, noteCover() {}, coverPlace() { return ""; }, goHistory() { return false; }, shownPlugin() { return null; }, exclusive() { return null; } };
-  const PLATFORM_SEARCH_ROWS = ${JSON.stringify(platformSearchRows())}, SURFACE_ALIASES = ${JSON.stringify(pluginSurfaceAliases())};
+  const PLATFORM_SEARCH_ROWS = ${JSON.stringify(platformSearchRows())};
   // The Host's plugin directory on the page: each plugin's group colour (the hue its Manifest declares), what ＋ lists (口径 8),
   // declared search/record rows (113-B1) and where opening it lands in the side panel. A plugin added or taken out in place brings the next page, and its directory, with it.
   const readDirectory = ${readClientPluginDirectory.toString()};
   let directory = readDirectory(document);
+  const resolveSurface = ${directorySurface.toString()};
   const placeOf = (plugin) => directory.find((entry) => entry.id === plugin);
   const recordRowOf = (plugin) => { const row = placeOf(plugin)?.record_row; return row ? [plugin, row.selector, row.id_dataset] : null; };
   const searchRowOf = (plugin) => { const row = placeOf(plugin)?.search_row; return row ? [plugin, row.selector, row.id_dataset] : PLATFORM_SEARCH_ROWS.find(([id]) => id === plugin) || null; };
@@ -76,7 +76,7 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
   };
   refreshPluginTitles();
   const GROUP_COLOR = { grey: "var(--hue-gray)", blue: "var(--hue-blue)", red: "var(--hue-red)", yellow: "var(--hue-yellow)", green: "var(--hue-green)", pink: "var(--hue-pink)", purple: "var(--hue-purple)", cyan: "var(--hue-cyan)" };
-  const ops = (${withLayout.toString()})((${withSidePane.toString()})((${withPluginGroups.toString()})((${createTabWorkspaceOps.toString()})(PLUGIN_TAB_TITLES, SURFACE_ALIASES), ${settlePluginTabs.toString()}, ${isLoosePluginTab.toString()})));
+  const ops = (${withLayout.toString()})((${withSidePane.toString()})((${withPluginGroups.toString()})((${createTabWorkspaceOps.toString()})(PLUGIN_TAB_TITLES, surface => resolveSurface(directory, surface)), ${settlePluginTabs.toString()}, ${isLoosePluginTab.toString()})));
 ${TAB_WORKSPACE_PANES_PART}
 ${TAB_WORKSPACE_STRIP_PART}
 ${TAB_WORKSPACE_PLACES_PART}
@@ -133,7 +133,7 @@ ${TAB_WORKSPACE_DRAG_PART}
       notifyParent("workbench-open-settings", { href: link.href });
     });
   }
-  const offeredPlugin = (plugin) => Boolean(document.querySelector('[data-global-menu] [data-plugin-id="' + CSS.escape(plugin) + '"], [data-plugin-strip] [data-plugin-id="' + CSS.escape(plugin) + '"]')); // a link opens only a plugin this project offers: its menu or strip lists the plugins it has on (RAC-400)
+  const offeredPlugin = (plugin) => Boolean(document.querySelector('[data-global-menu] [data-plugin-id][data-work-surface-open="' + CSS.escape(plugin) + '"], [data-plugin-strip] [data-plugin-id][data-work-surface-open="' + CSS.escape(plugin) + '"]')); // a link opens only a plugin this project offers: its menu or strip lists the plugins it has on (RAC-400)
   // A plugin taken out of the project keeps its tabs where they were, greyed and marked, with nothing else moving; added back,
   // they work again (design README, shared part 7). A Host surface is never one: it has its own stage or settings page.
   const removedPlugin = (plugin) => Boolean(plugin) && plugin !== "home" && plugin !== "market" && !offeredPlugin(plugin)
@@ -225,7 +225,7 @@ ${TAB_WORKSPACE_DRAG_PART}
     const dropParams = (...names) => { const url = new URL(location.href); names.forEach(name => url.searchParams.delete(name)); history.replaceState(history.state, "", url); };
     let requestedPlugin = paneParams.get("openPlugin"), requestedItem = paneParams.get("openItem");
     // A link made where this project's keys are not known (a row read across projects) names the plugin by its UUID.
-    if (requestedPlugin) requestedPlugin = directory.find((entry) => entry.uuid === requestedPlugin)?.id ?? requestedPlugin;
+    if (requestedPlugin) requestedPlugin = resolveSurface(directory, requestedPlugin);
     // The shell's own materials surface is not a plugin: ?openPlugin=materials&openItem=<workspace:path> opens the main-area
     // reader as the side panel's 「在主区打开」 does (BL-materials-object-link), with the same object id.
     if (requestedPlugin === "materials" && requestedItem) {

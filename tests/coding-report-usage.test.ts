@@ -41,11 +41,11 @@ test("报告标题被转义，正文按已渲染内容原样放入", () => {
 
 test("运行时没报用量时显示未知，绝不显示 0", () => {
   const html = renderCodingUsage({
-    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "这个运行时不报用量" },
+    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
     primitives: p,
   });
   assert.match(html, /用量未知/);
-  assert.match(html, /这个运行时不报用量/);
+  assert.ok(html.includes(zh("common.agent.usage.unreported")));
   assert.match(html, /data-coding-usage="unknown"/);
   assert.doesNotMatch(html, /coding-usage-row/, "显示 0 会被读成「这一轮不花钱」");
 });
@@ -66,7 +66,7 @@ test("中断后已知字段仍可读，缺失字段不把占位零当消耗", ()
   const html = renderCodingUsage({ primitives: p, usage: {
     tokens: { input: 1234, output: 0, cached_input: 0, cache_creation: 42 }, cost_usd: 0.019,
     coverage: { input: "partial", output: "unknown", cached_input: "reported", cache_creation: "estimated", cost_usd: "partial" },
-    unavailable_reason: "中断，后续用量未保存",
+    unavailable_reason: "interrupted",
   } });
   assert.match(html, /输入 1234（已知小计）/);
   assert.match(html, /输出未知/);
@@ -74,6 +74,16 @@ test("中断后已知字段仍可读，缺失字段不把占位零当消耗", ()
   assert.match(html, /缓存读取 0（已记录）/);
   assert.match(html, /缓存写入 42（估算）/);
   assert.match(html, /费用 \$0\.0190（已知小计）/);
-  assert.match(html, /中断，后续用量未保存/);
+  assert.ok(html.includes(zh("common.agent.usage.interrupted")));
   assert.match(html, /data-coding-usage="partial"/);
+});
+
+test("a saved usage reason is rendered in the reader's current language", () => {
+  const key = "common.agent.usage.interrupted";
+  const ja = pageText("ja", "coding");
+  assert.notEqual(ja(key), zh(key));
+  const html = withPageText("ja", ["coding"], () => drawCodingUsage({
+    primitives: { ...p, text: ja }, usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "interrupted" },
+  }));
+  assert.ok(html.includes(ja(key)));
 });

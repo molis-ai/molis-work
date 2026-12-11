@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {personalSyncFixture} from './fixtures/personal-sync-coordinator.js';
@@ -44,10 +45,10 @@ test('Host exposes and transfers all registered creative collections through the
   const name='多插件项目\r\n  '.repeat(500)+'末行';
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async c=>{
     const p=await c.createProject({display_name:'多插件项目',actor_id:'alice'});
-    for(const plugin_id of ['form','dataset','ppt','lingguang','workflows','schedule','feed','todo','jelly'])c.addProjectPlugin({project_id:p.project_id,plugin_id,actor_id:'alice'});
+    for(const plugin_id of ['form','dataset','ppt','lingguang','workflows','schedule','feed','todo','jelly'].map(builtinPluginUuid))c.addProjectPlugin({project_id:p.project_id,plugin_id,actor_id:'alice'});
     c.renameProject(p.project_id,name,'alice',p.display_name);return c.getProject(p.project_id);
   });
-  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async c=>{await c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});for(const plugin_id of ['form','dataset','ppt','lingguang','workflows','schedule','feed','todo','jelly'])c.addProjectPlugin({project_id:project.project_id,plugin_id,actor_id:'alice'});});
+  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async c=>{await c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});for(const plugin_id of ['form','dataset','ppt','lingguang','workflows','schedule','feed','todo','jelly'].map(builtinPluginUuid))c.addProjectPlugin({project_id:project.project_id,plugin_id,actor_id:'alice'});});
   const sourceRuntime=await runtimePersonalSync(f.homes[0],f.space),targetRuntime=await runtimePersonalSync(f.homes[1],f.space);f.closeWith(()=>sourceRuntime.close());f.closeWith(()=>targetRuntime.close());const a=sourceRuntime.sync,b=targetRuntime.sync;
   const factories=[openFormStore,openDatasetStore,openPptStore,openLingguangStore];
   const ids=factories.map(open=>{const s=open(f.homes[0],project.project_id);try{return s.create({title:'跨设备业务内容'}).id;}finally{s.close();}});
@@ -353,7 +354,7 @@ test('HOME-L5 the home layout goes between the person\'s own devices: only their
 
 test('AP-04 synced attention_dispositions invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db', { timeout: 60_000 }, async t => {
   // The entry's owner is installed on both Homes: an owner's entries are read only while it is (batch 113 item 20).
-  const { source, target, owner, space } = await platformConfigPair(t, ['goals']);
+  const { source, target, owner, space } = await platformConfigPair(t, ['goals'].map(builtinPluginUuid));
   const sourceProject = source.project(), targetProject = target.project();
   // Starting Goals on target creates its partition library and registers it as an installed owner.
   await bindActionClient(target.actions(), () => ({ ...person(['goals:read'], targetProject.project_id), actor_id: owner })).invoke(goalsActions.list, {});

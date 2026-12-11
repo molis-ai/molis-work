@@ -1,3 +1,4 @@
+import { TOKEN_LABELS } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -5,7 +6,7 @@ import { ActionError, platformErrorKind, isIrreversible, retainActionAuthority, 
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
-  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowPayloadField, type WorkflowStation,
+  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
@@ -305,7 +306,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         const info = (await content.stations()).find(station => station.plugin === first.plugin);
         if (!info?.can_start_blank) throw workflowsErrors.invalid(`请先在 ${info?.label ?? first.plugin} 里选一条内容`);
         await caller.beforeEffect();
-        item = await content.createBlank(first.plugin, input.title?.trim() || `${current.title} · 新的一次`, first.content);
+        item = await content.createBlank(first.plugin, input.title?.trim() ?? "", first.content);
       }
       return { instance: await commit(caller, store => store.startInstance(current, item)) };
     }),
@@ -379,9 +380,6 @@ async function sourcesFirst(stations: WorkflowStation[], labelOf: (plugin: strin
 const CONTENT_ROLE_USE: Readonly<Record<WorkflowContentRole, string>> = {
   list: "workflows.usage.station-lists", read: "workflows.usage.station-reads", receive: "workflows.usage.station-receives", create: "workflows.usage.station-creates",
 };
-const FIELD_NAME: Readonly<Record<WorkflowPayloadField, string>> = {
-  title: "workflows.field.title", body: "workflows.field.body", source: "workflows.field.source", url: "workflows.field.link", date: "workflows.field.date",
-};
 /** Every place in one workflow that names this capability, in the words the editor uses. */
 function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations" | "links">, action: ActionReference): ActionUsage[] {
   const usages: ActionUsage[] = [];
@@ -389,7 +387,7 @@ function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations
   flow.stations.forEach((station, index) => {
     if (station.action && referencesAction(station.action.ref, action)) {
       const fields = Object.entries(station.action.mapping).map(([name, source]) => "from" in source
-        ? uiText.text("workflows.usage.field-from", { name, source: uiText.text(FIELD_NAME[source.from]) })
+        ? uiText.text("workflows.usage.field-from", { name, source: uiText.text(TOKEN_LABELS[source.from]) })
         : uiText.text("workflows.usage.field-value", { name, value: String(source.value) }));
       usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: uiText.text("workflows.usage.step", { workflow: flow.title, step: index + 1 }), enabled: true,
         detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: list(fields) }) : uiText.text("workflows.usage.runs-without-fields") });

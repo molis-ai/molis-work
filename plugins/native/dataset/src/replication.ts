@@ -23,7 +23,7 @@ export const datasetAggregates:readonly SyncAggregateDefinition[]=[{
 }];
 function base(r:SyncPortableRow){
   for(const k of ['id','title','description','artifact_id'])check(typeof r[k]==='string');
-  check(String(r.id).trim().length>0&&String(r.title).trim().length>0&&['draft','ready'].includes(String(r.status)));
+  check(String(r.id).trim().length>0&&['draft','ready'].includes(String(r.status)));
   for(const k of ['created_at','updated_at'])check(typeof r[k]==='string'&&Number.isFinite(Date.parse(r[k])));
   check(Number.isSafeInteger(r.artifact_version)&&Number(r.artifact_version)>=0&&Boolean(r.artifact_id)===(Number(r.artifact_version)>0));
 }
@@ -36,4 +36,12 @@ function table(columns:unknown,rows:unknown){
 }
 function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'dataset.error.sync_record_invalid');}
 
-export const datasetSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'datasets',title:'数据表与保存版本',schema_version: 1,requires:[],aggregates:syncAggregateDeclaration(datasetAggregates)}]};
+export const datasetSync: PluginSyncDeclaration = {
+  protocol_version: 1,
+  collections: [{
+    id: "datasets", title: "数据表与保存版本", schema_version: 1, requires: [],
+    // R8 owner catalog. These keys, projections and conflict rules describe this collection.
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: "dataset", project: true, record: 2 } },
+    aggregates: syncAggregateDeclaration(datasetAggregates),
+  }],
+};

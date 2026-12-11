@@ -37,7 +37,7 @@ test("a handoff is delivered once: a lost race delivers nothing but keeps its mo
   const pages = () => { const store = openPagesStore(home, PROJECT); try { return store.list().length; } finally { store.close(); } };
   try {
     const { workflow } = await actions.invoke(w.create, { title: "交接一次", chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }, { plugin: "lingguang" }],
-      links: [{ kind: "ai", title_template: "", body_template: "", instructions: "整理成一页" }, { kind: "function", title_template: "{标题}", body_template: "{正文}", instructions: "" }] } });
+      links: [{ kind: "ai", title_template: "", body_template: "", instructions: "整理成一页" }, { kind: "function", title_template: "{title}", body_template: "{body}", instructions: "" }] } });
     const items = (await actions.invoke(w.stationItems, { plugin: "feed" })).items;
     const start = async (itemId: string) => (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: itemId })).instance;
 

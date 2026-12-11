@@ -55,7 +55,7 @@ async function fixture(t: TestContext) {
   const step = (await workflowChoices(cursor => person.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === "fixture.sink.write")!;
   const { workflow } = await person.invoke(w.create, { title: "署名笔记流程", chain: { stations: [{ plugin: "authored-notes" },
     { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { title: { from: "title" } } } }],
-    links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } });
+    links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } });
   // The station's actions are registered on this Host, which is bound to this Home: it serves the access settings the grants go through.
   const served = await serveTestHost(t, { home: homeDirectory, host });
   await grantGoalsMcp(served, project, CLIENT, [...definitions, w.start]);

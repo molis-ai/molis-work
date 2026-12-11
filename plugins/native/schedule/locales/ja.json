@@ -33,7 +33,7 @@
     "schedule.error.daily-time": "毎日の時刻を入力してください",
     "schedule.error.running": "実行中です。終わってからもう一度お試しください。",
     "schedule.error.operation-installed-only": "定期実行を設定できるのはインストール済みのプラグインだけです",
-    "schedule.error.time-zone": "時刻にはタイムゾーンを付けてください（例: 2026-12-01T09:00:00+08:00）",
+    "schedule.error.time-zone": "時刻にはタイムゾーンを付けてください（例: {example}）",
     "schedule.error.repeat-unknown": "その繰り返し方法は使えません",
     "schedule.error.operation-too-many": "このプラグインの定期実行が多すぎます。先にいくつか取り消してください。",
     "schedule.error.operation-not-own": "スケジュールできるのはこのプラグイン自身の機能だけです。「{operation}」はありません。",

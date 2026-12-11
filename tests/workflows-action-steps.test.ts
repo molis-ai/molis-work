@@ -105,8 +105,8 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.ok(!offered.some(row => row.ref.capability_id.startsWith("workflows.")), "a workflow does not offer its own management");
 
     const station = (step: typeof ticketStep, mapping: Record<string, unknown>) => ({ plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping } });
-    const template = { kind: "function", title_template: "工单：{标题}", body_template: "{正文}", instructions: "" };
-    const pass = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+    const template = { kind: "function", title_template: "工单：{title}", body_template: "{body}", instructions: "" };
+    const pass = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
     const chain = (ticketMapping: Record<string, unknown>) => ({ stations: [{ plugin: "feed" }, station(ticketStep, ticketMapping),
       station(scheduleStep, { title: { from: "title" }, instructions: { from: "body" }, time: { value: "09:00" } })], links: [template, pass] });
     await assert.rejects(actions.invoke(w.create, { title: "缺字段", chain: chain({ title: { from: "title" } }) }), (error: { message?: string }) => /priority/.test(error.message ?? ""));

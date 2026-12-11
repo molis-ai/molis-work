@@ -1,3 +1,4 @@
+import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
 import { createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineRunDecisionAction, defineRunsOverviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { checkedRoleSelection } from "./assistant-send-materials.js";
@@ -53,7 +54,7 @@ export const ASSISTANT_FOLLOW_UP_ACTIONS = {
     "按用户的要求给这项工作加一个定时：到 at（带时区的具体日期时间）时，助理用 text 开始这项工作的新一轮；repeat 为 daily/weekly 时之后每天/每周同一时间再做。只在 Molis Work 在这台电脑上运行时执行；那时没在运行就记为错过、提醒用户，不会事后补做。label 用用户的说法。",
     { type: "object", required: ["text", "at", "label"], properties: {
       text: { type: "string", title: "到时要做的事" },
-      at: { type: "string", format: "date-time", title: "第一次的时间", description: "带时区的具体日期时间，例如 2026-09-29T18:00:00+08:00" },
+      at: { type: "string", format: "date-time", title: "第一次的时间", description: `${OFFSET_TIMESTAMP_FORMAT}；按本轮时区取目标时间的偏移量` },
       repeat: { type: "string", title: "重复", enum: ["none", "daily", "weekly"], description: "none=一次，daily=每天，weekly=每周" },
       label: { type: "string", title: "定时说法" },
     } }),

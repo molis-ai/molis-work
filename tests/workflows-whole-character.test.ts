@@ -18,7 +18,7 @@ const PROJECT = "project-whole-characters";
 const RULE = { capability_id: "functions.rule.worth-handling", provider_id: "prov-functions", title: "要不要处理" };
 const TICKET = { capability_id: "fixture.tickets.create", provider_id: "prov-tickets" };
 const MANUAL = { kind: "manual", title_template: "", body_template: "", instructions: "" };
-const PASS = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+const PASS = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
 const JUDGED = { kind: "judgment", title_template: "", body_template: "", instructions: "", judgment: RULE, pass: ["handle"] };
 
 interface Flow {
@@ -86,9 +86,9 @@ test("RAC-1892 a flow's name and a run's name are kept whole, however long: only
     const renamed = await call<{ workflow: Flow }>(w.update, { id: workflow.workflow_id, revision: workflow.revision, title: "😀".repeat(5000) });
     assert.ok(renamed.workflow.title === "😀".repeat(5000));
 
-    // Blanks inside stay as typed; an empty name becomes the default.
+    // Blanks inside stay as typed; an empty name stays empty.
     assert.equal((await call<{ workflow: Flow }>(w.create, { title: " 周报   十月 ", chain })).workflow.title, "周报   十月");
-    assert.equal((await call<{ workflow: Flow }>(w.create, { title: "   ", chain })).workflow.title, "未命名流程");
+    assert.equal((await call<{ workflow: Flow }>(w.create, { title: "   ", chain })).workflow.title, "");
 
     state.title = long("r");
     const { instance } = await call<{ instance: Run }>(w.start, { id: workflow.workflow_id, item_id: "first" });
@@ -116,7 +116,7 @@ test("RAC-1893 what a handoff carries is whole: the typed title, the rule's, wha
     assert.ok(state.received.length === 1 && state.received[0] === long("m"));
 
     // The fixed rule's title and the body the model is sent.
-    const rule = { kind: "function" as const, title_template: "工单：{标题}", body_template: "{正文}", instructions: "" };
+    const rule = { kind: "function" as const, title_template: "工单：{title}", body_template: "{body}", instructions: "" };
     assert.ok(applyFunctionRule(rule, { title: long("f"), body: "正文" }).title === "工单：" + long("f"));
     assert.ok(applyFunctionRule({ ...rule, title_template: "" }, { title: long("g"), body: "正文" }).title === long("g"));
     const ai = { kind: "ai" as const, title_template: "", body_template: "", instructions: long("i") };

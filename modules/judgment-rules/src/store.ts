@@ -21,8 +21,8 @@ import {
 } from "./judgments.js";
 import { functionsErrors, assertFunctionKey, suggestFunctionKey } from "./keys.js";
 import {
-  assertAvailableKey, uniqueKey, assertPrimitive, isReadyToEvaluate, assertSceneReference, defaultCriteria, defaultName, normalizeActionMap,
-  normalizeCriteria, normalizeDraftInstructions, normalizeName, normalizeSampleInput, normalizeSampleLabel, normalizeSceneId,
+  assertAvailableKey, uniqueKey, assertPrimitive, isReadyToEvaluate, assertSceneReference, defaultCriteria, normalizeActionMap,
+  normalizeCriteria, normalizeDraftInstructions,  normalizeSampleInput, normalizeSampleLabel, normalizeSceneId,
   normalizeSceneMap, normalizeSubjectKinds, pruneSceneMap,
 } from "./record-rules.js";
 import { buildRecord, fromRow, insert, readRuleDefinition, type FunctionRow } from "./record-rows.js";
@@ -69,7 +69,7 @@ export class FunctionsStore {
   create(input: { primitive?: JudgmentRulePrimitive; name?: string; function_key?: string } = {}): JudgmentRuleRecord {
     const primitive = assertPrimitive(input.primitive ?? "choice");
     const now = new Date().toISOString();
-    const name = normalizeName(input.name ?? defaultName(primitive));
+    const name = (input.name ?? "").trim();
     const function_key = uniqueKey(
       key => this.getByKey(key),
       input.function_key ? assertFunctionKey(input.function_key) : suggestFunctionKey(name, primitive),
@@ -127,7 +127,7 @@ export class FunctionsStore {
    */
   planUpdate(id: string, patch: JudgmentRuleDraftPatch): { current: JudgmentRuleRecord; next: JudgmentRuleRecord } {
     const current = this.requireOwn(id);
-    const name = patch.name === undefined ? current.name : normalizeName(patch.name);
+    const name = patch.name === undefined ? current.name : patch.name.trim();
     const function_key = patch.function_key === undefined
       ? current.function_key
       : assertAvailableKey(key => this.getByKey(key), assertFunctionKey(patch.function_key), current.id);

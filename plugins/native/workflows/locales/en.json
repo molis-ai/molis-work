@@ -3,6 +3,7 @@
   "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
   "locale": "en",
   "messages": {
+    "workflows.handoff.template": "Title: {title}\nBody: {body}",
     "workflows.action.check-first": "Check in {place} first; run it again only if it didn’t take effect.",
     "workflows.action.last-failed": "Last run of “{action}” failed: {error}",
     "workflows.action.last-unconfirmed": "Last run of “{action}” was never confirmed",
@@ -38,7 +39,7 @@
     "workflows.field.source": "Source",
     "workflows.field.title": "Title",
     "workflows.flow.gone": "This workflow doesn’t exist or was deleted",
-    "workflows.flow.new-title": "New workflow",
+    "workflows.flow.untitled": "Untitled workflow",
     "workflows.gap.after": "Add after {a}",
     "workflows.gap.at-end": "Add a plugin at the end",
     "workflows.gap.at-start": "Add a plugin at the start",

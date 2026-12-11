@@ -1,5 +1,6 @@
 import type { ActionClient, ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 export interface ServerCompositionPorts {
+  pageLocale: NonNullable<import("@molis-ai/molis-work-module-local-collab").ServerOptions["pageLocale"]>;
   continuityActions?: readonly ActionReference[];
   createActionGatewayClient(options: { url: string; homeDirectory: string; clientId: string; projectId: string }): ActionClient;
   restoreWorkAssets(bundle: unknown, destination: string): Promise<unknown>;

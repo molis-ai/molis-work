@@ -1,3 +1,4 @@
+import { SCORE_LEVEL_SCHEMA } from "@molis-ai/molis-work-contracts/modules/functions";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionProviderRegistration, type ActionCallContext, type ActionReference, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,7 +17,7 @@ const resultSchema = { type: "object", properties: {
   suggested_behavior_ids: { type: "array", items: text },
   recommended_actions: { type: "array", items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } },
   status: { enum: ["ok", "needs_review"] }, function_key: text, model: text, config_hash: text, primitive,
-  data: { type: "object", properties: { choice: { type: ["string", "null"] }, noul: { type: "number" }, score: { type: "number" }, legend: { type: "array", items: text } } },
+  data: { type: "object", properties: { choice: { type: ["string", "null"] }, noul: { type: "number" }, score: { type: "number" }, legend: { type: "array", items: SCORE_LEVEL_SCHEMA } } },
   probabilities: { type: "object", additionalProperties: { type: "number" } }, confidence: { type: ["number", "null"] },
 }, required: ["suggested_behavior_ids", "status", "function_key", "model", "config_hash", "primitive", "data", "probabilities", "confidence"] };
 
@@ -62,8 +63,8 @@ export function ruleFunctionAction(record: JudgmentRuleRecord): ActionDefinition
   const value = record.primitive === "choice"
     ? { choice: { enum: [...(record.criteria as readonly { key: string }[]).map(item => item.key), null] } }
     : record.primitive === "noul" ? { noul: { type: "number" } }
-      : { score: { type: "number" }, legend: { type: "array", items: text } };
-  const definition = define<{ content: string }, JudgmentRuleInvokeResult>(reference.capability_id, record.name,
+      : { score: { type: "number" }, legend: { type: "array", items: SCORE_LEVEL_SCHEMA } };
+  const definition = define<{ content: string }, JudgmentRuleInvokeResult>(reference.capability_id, record.name || record.function_key,
     record.instructions, { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
     { ...resultSchema, properties: { ...resultSchema.properties, function_key: { const: record.function_key },
       primitive: { const: record.primitive }, data: { type: "object", properties: value, required: Object.keys(value) } } }, true);

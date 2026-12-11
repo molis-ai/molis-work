@@ -1,3 +1,4 @@
+import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import dnsPromises from "node:dns/promises";
@@ -62,19 +63,19 @@ test("public compressed bodies enforce both decoded and wire size without evalua
   await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.from("not-gzip")]), "gzip", 1024), /解压失败/);
   await assert.rejects(readMaterialPublicBody(Readable.from([text]), "unknown", 4096), /不支持/);
 });
-test("Bilibili qualified Chinese subtitles retain timestamps without a model download", async () => {
+test("Bilibili prefers qualified subtitles in the active UI language and retains timestamps without a model download", async () => {
   const url = "https://www.bilibili.com/video/BVexample"; const seen: string[] = [];
   const options: MaterialSourceOptions = {
     async fetch(target, options) {
       seen.push(target); assert.ok(options?.maxBytes && options.maxBytes <= 4_000_000);
       if (target === url) return page(url, '<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123,"title":"视频标题"}}</script>');
-      if (target.includes("/x/player/v2?")) return page(target, JSON.stringify({ code: 0, data: { subtitle: { subtitles: [{ lan: "en", subtitle_url: "https://cdn.example/english" }, { lan: "zh-Hans", subtitle_url: "//cdn.example/chinese" }] } } }), "application/json");
-      if (target.endsWith("chinese")) return page(target, JSON.stringify({ body: Array.from({ length: 30 }, (_, i) => ({ from: i, to: i + 1, content: `这是第${i}段真实公开中文字幕内容` })) }), "application/json");
+      if (target.includes("/x/player/v2?")) return page(target, JSON.stringify({ code: 0, data: { subtitle: { subtitles: [{ lan: "zh-Hans", subtitle_url: "https://cdn.example/chinese" }, { lan: "ai-ja", subtitle_url: "//cdn.example/japanese" }] } } }), "application/json");
+      if (target.endsWith("japanese")) return page(target, JSON.stringify({ body: Array.from({ length: 30 }, (_, i) => ({ from: i, to: i + 1, content: `日本語字幕の公開テキストです。${i}` })) }), "application/json");
       throw new Error("unexpected fetch");
     },
     async extractMaterial() { assert.fail("subtitles are read as text, never extracted"); }
   };
-  const result = await readMaterialSource(url, options); assert.equal(result.provider, "bilibili"); assert.equal(result.segments?.length, 30); assert.equal(result.coverage.status, "sufficient"); assert.equal(result.title, "视频标题"); assert.ok(!seen.some(target => target.endsWith("english")));
+  const result = await runWithLocale("ja", () => readMaterialSource(url, options)); assert.equal(result.provider, "bilibili"); assert.equal(result.segments?.length, 30); assert.equal(result.coverage.status, "sufficient"); assert.equal(result.title, "视频标题"); assert.ok(!seen.some(target => target.endsWith("chinese")));
 });
 test("Batch 112: Bilibili without qualified public subtitles asks for pasted subtitles and never downloads audio", async () => {
   const url = "https://www.bilibili.com/video/BVexample"; const seen: string[] = [];
@@ -408,7 +409,7 @@ test("F-hc-10: Bilibili and Xiaohongshu source readers rethrow authority, cancel
             },
           }), "application/json");
         }
-        if (target.endsWith("chinese-1")) throw error;
+        if (new URL(target).hostname === "cdn.example") throw error;
         throw new Error(`unexpected fallback fetch: ${target}`);
       },
       async extractMaterial() { assert.fail("must not reach extraction"); },

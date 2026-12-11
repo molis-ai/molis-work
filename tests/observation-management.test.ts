@@ -866,3 +866,27 @@ test("L5-15 (P1-23 / A4-1): default 90-day rolling retention automatically sweep
   assert.equal((f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n, 1, "unreferenced blob from expired record is reclaimed");
   assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "expired" && gap.reason === "retention_expired"));
 });
+
+test("Japanese UI date filters preview and delete the same local civil day across the DST change", async t => {
+  const previous = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+  const f = createFixture(t, { now: () => new Date("2026-11-04T12:00:00Z") });
+  const records = [
+    ["prior", "2026-11-01T06:59:59.999Z"],
+    ["first", "2026-11-01T07:00:00.000Z"],
+    ["last", "2026-11-02T07:59:59.999Z"],
+    ["next", "2026-11-02T08:00:00.000Z"],
+  ] as const;
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
+    facts: records.map(([name, occurred_at]) => ({ fact: "notes." + name, outcome: "succeeded", occurred_at })),
+  });
+  f.layer.flush();
+  const caller = person({ locale: "ja", project_id: null });
+  const range = { time_range: "custom" as const, since: "2026-11-01", until: "2026-11-01" };
+  const preview = await f.service.invoke(caller, observationActions.cleanupPreview, range);
+  assert.equal(preview.matching_records, 2);
+  const applied = await f.service.invoke(caller, observationActions.cleanupApply, range);
+  assert.equal(applied.deleted_records, preview.matching_records);
+  assert.deepEqual(readRecords(f.db()).map(row => row.fact).filter(fact => fact.startsWith("notes.")).sort(), ["notes.next", "notes.prior"]);
+});

@@ -1,3 +1,4 @@
+import { pagesDisplayTitle } from "./presentation.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
@@ -258,7 +259,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       let document: PagesRecord;
       try { document = store.get(input.subject_id); }
       catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("文档不存在或已删除") : error; }
-      return subjectContextPage({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: document.title || "未命名文档",
+      return subjectContextPage({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
         content: actionFieldValue("body", document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: "pages", id: document.id } }, input, caller);
     })),
     bind(pagesActions.folderSubject, (input, caller) => ports.read(store => {
@@ -272,12 +273,12 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
         title: record.title, content: record.status }, input, caller);
     })),
     bindSearchEntriesHandler(pagesActions.searchEntries, () => ports.read(store => store.list().map(document => ({
-      subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: document.title || "未命名文档", summary: "",
+      subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document), summary: "",
       updated_at: document.updated_at, content: "context" as const, open: { surface: "pages", id: document.id } })))),
     bindFileEntriesHandler(pagesActions.fileEntries, () => ports.read(store => {
       const folders = new Map(store.listFolders().map(folder => [folder.id, folder.title]));
       return store.list().map(document => ({
-        subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: document.title || "未命名文档",
+        subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
         folder: document.folder_id && folders.get(document.folder_id) ? [folders.get(document.folder_id)!] : [], media_type: "text/markdown",
         size: null, updated_at: document.updated_at, open: { surface: "pages", id: document.id } }));
     })),
@@ -294,7 +295,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("文档不存在或已删除") : error; }
       const nodes: Array<Parameters<typeof nodesToMarkdown>[0][number]> = [];
       nodeFromUnknown(document.body).forEach(node => { nodes.push(node); });
-      const title = document.title || "未命名文档";
+      const title = pagesDisplayTitle(document);
       return fileContentOf({ subject: input.subject, revision: String(document.version), title, media_type: "text/markdown", text: `# ${title}\n\n${nodesToMarkdown(nodes).trim()}\n` });
     })),
     bind(pagesActions.placementExport, (input, caller) => {
@@ -369,7 +370,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     }),
     bind(pagesActions.artifactReferrers, (input) => ports.read(store => ({ referrers: store.list()
       .filter(document => linksToArtifactVersion(document.body, input.reference))
-      .map(document => ({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, title: document.title || "未命名文档", open: { surface: "pages", id: document.id } })) }))),
+      .map(document => ({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, title: pagesDisplayTitle(document), open: { surface: "pages", id: document.id } })) }))),
     bind(pagesActions.bodyFromMarkdown, ({ markdown }) => ({ body: bodyFromMarkdown(markdown) })),
     bind(pagesActions.importDocuments, (input, caller) => ports.write(caller, store => ({ documents: store.importDocuments(input) }))),
     bind(pagesOnboardingDocuments, (input, caller) => importOnboardingDocuments(input, { convert: bodyFromMarkdown,
@@ -410,9 +411,9 @@ function written<T extends WrittenFields>(input: T, caller: ActionCallContext, c
   const { markdown, ...rest } = input;
   if (markdown !== undefined) {
     if (rest.body !== undefined) throw pagesErrors.invalid("markdown 与 body 只给一个");
-    const converted = convertImportContent({ name: rest.title || "未命名文档", format: "markdown", content: markdown });
+    const converted = convertImportContent({ name: rest.title ?? "", format: "markdown", content: markdown });
     // Only a new document takes its title from the Markdown; rewriting a body must not rename what the person titled.
-    return { ...rest, ...(rest.title || !creating ? {} : { title: converted.title }), body: converted.body };
+    return { ...rest, ...(rest.title !== undefined || !creating ? {} : { title: converted.title }), body: converted.body };
   }
   if (rest.body === undefined || caller.audience === "user" || !rest.body.content?.length) return rest;
   try { pagesSchema.nodeFromJSON(rest.body).check(); }

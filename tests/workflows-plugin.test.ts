@@ -28,16 +28,16 @@ test("链的编辑：加站、拿掉、调顺序时，每段衔接跟着它连�
   chain = insertStation(chain, 0, newStation("feed"));
   chain = insertStation(chain, 1, newStation("pages"));
   assert.deepEqual(plugins(chain), ["feed", "pages"]);
-  chain = setLink(chain, 0, fn("{正文}"));
+  chain = setLink(chain, 0, fn("{body}"));
   // Dropped between the two: the old handoff now reaches the new station, and the new station defaults to direct pass-through (PF-A13).
   chain = insertStation(chain, 1, newStation("inbox"));
   assert.deepEqual(plugins(chain), ["feed", "inbox", "pages"]);
   assert.deepEqual(kinds(chain), ["function", "function"]);
-  assert.equal(chain.links[1]?.body_template, "{正文}");
+  assert.equal(chain.links[1]?.body_template, "{body}");
   chain = setLink(chain, 1, ai("整理成一页"));
   chain = insertStation(chain, 0, newStation("lingguang"));
   assert.deepEqual(kinds(chain), ["function", "function", "ai"]);
-  assert.equal(chain.links[0]?.body_template, "{正文}");
+  assert.equal(chain.links[0]?.body_template, "{body}");
   // Removing the first station drops its outgoing handoff; removing a middle one keeps its incoming handoff.
   assert.deepEqual(kinds(removeStation(chain, 0)), ["function", "ai"]);
   assert.deepEqual(plugins(removeStation(chain, 2)), ["lingguang", "feed", "pages"]);
@@ -61,7 +61,7 @@ test("没配好的衔接不算接上：Function 要有规则，AI 要有要求�
   assert.deepEqual(linkReadiness(directHandoffLink(), none), { ready: true, reason: "" }, "PF-A13: direct pass-through handoff is immediately ready without model or judgment rule");
   assert.deepEqual(applyFunctionRule(directHandoffLink(), { title: "标题", body: "原文正文", url: null, source: null }), { title: "标题", body: "原文正文", url: null, source: null }, "PF-A13: direct pass-through keeps title and body unchanged");
   assert.equal(linkReadiness(fn(" "), model).ready, false);
-  assert.equal(linkReadiness(fn("{正文}"), none).ready, true);
+  assert.equal(linkReadiness(fn("{body}"), none).ready, true);
   assert.equal(linkReadiness(ai(""), model).reason, "还没写 AI 要整理成什么");
   assert.equal(linkReadiness(ai("整理"), none).reason, "还没有可用的文字模型");
   assert.deepEqual(linkReadiness(ai("整理"), unreadable), { ready: false, reason: "文字模型的设置读不了，请检查模型设置" }, "unreadable settings are not called no model");
@@ -70,12 +70,16 @@ test("没配好的衔接不算接上：Function 要有规则，AI 要有要求�
 
 test("Function 按规则填占位", () => {
   const input = { title: "原标题", body: "正文内容", url: "https://example.com/a", source: "Gmail", source_ref: { kind: "feed_item", id: "item-1" } };
-  const out = applyFunctionRule(fn("来源：{来源}\n{正文}\n{未知}", "{日期} {标题}"), input, new Date("2026-09-24T08:00:00"));
+  const out = applyFunctionRule(fn("来源：{source}\n{body}\n{未知}", "{date} {title}"), input, new Date("2026-09-24T08:00:00"));
   assert.equal(out.title, "2026-09-24 原标题");
   assert.equal(out.body, "来源：Gmail\n正文内容\n{未知}");
   assert.equal(out.source_ref, undefined, "transformed content is new content, not the original Feed item");
-  assert.equal(applyFunctionRule(fn("{正文}"), input).title, "原标题");
-  const bare = applyFunctionRule(fn("来源：{来源}\n链接：{链接}\n\n{正文}"), { ...input, url: null });
+  assert.equal(applyFunctionRule(fn("{body}"), input).title, "原标题");
+  const typed = { title: "标题：確認", body: "一段目\n\n\n二段目 {title}" };
+  const copied = applyFunctionRule(fn("{body}", "{title}"), typed);
+  assert.equal(copied.title, typed.title);
+  assert.equal(copied.body, typed.body);
+  const bare = applyFunctionRule(fn("来源：{source}\n链接：{url}\n\n{body}"), { ...input, url: null });
   assert.equal(bare.body, "来源：Gmail\n\n正文内容", "a line whose placeholders are all empty is left out");
 });
 
@@ -246,7 +250,7 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     const saved = (await call("GET", `/workflows/${workflow.workflow_id}`)).body.workflow as { revision: number; stations: unknown[]; links: WorkflowLink[] };
     const updated = await call("POST", `/workflows/${workflow.workflow_id}`, {
       revision: saved.revision,
-      chain: { stations: saved.stations, links: [fn("{正文}"), saved.links[1], fn("{正文}", "{标题} · 灵光")] },
+      chain: { stations: saved.stations, links: [fn("{body}"), saved.links[1], fn("{body}", "{title} · 灵光")] },
     });
     assert.equal(updated.status, 200);
     assert.equal((await call("POST", `/workflows/${workflow.workflow_id}`, { revision: saved.revision, title: "stale" })).status, 409);

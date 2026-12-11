@@ -13,24 +13,11 @@ import { observationErrors } from "./errors.js";
 import { collectUnreferenced } from "./evidence.js";
 import { activeHeldSampleCountForSeqs, activeHeldSeqSet } from "./holds.js";
 import { readStoredSettings, retentionDaysOf, writeStoredSettings } from "./management-state.js";
-import { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL, rowsAs } from "./queries.js";
+import { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL, parseQueryTimestamp, rowsAs } from "./queries.js";
 
 export { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL };
 
 const DAY_MS = 86_400_000;
-
-function parseIsoTimestamp(raw: string, endOfDayForDateOnly = false): string {
-  const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
-    const expanded = endOfDayForDateOnly ? `${trimmed}T23:59:59.999Z` : `${trimmed}T00:00:00.000Z`;
-    const ms = Date.parse(expanded);
-    if (!Number.isFinite(ms)) throw observationErrors.invalid_query("日期格式无效");
-    return new Date(ms).toISOString();
-  }
-  const ms = Date.parse(trimmed);
-  if (!Number.isFinite(ms)) throw observationErrors.invalid_query("时间格式无效");
-  return new Date(ms).toISOString();
-}
 
 interface ResolvedCleanupScope {
   readonly scope: ObservationCleanupPreview["scope"];
@@ -55,16 +42,16 @@ function resolveCleanupScope(input: ObservationCleanupScopeInput, now: Date): Re
   } else {
     if (input.since !== undefined || input.until !== undefined) {
       if (!input.until) throw observationErrors.invalid_query("自定义时间段需要指定结束时间");
-      resolved_until = parseIsoTimestamp(input.until, true);
+      resolved_until = parseQueryTimestamp(input.until, true);
       inclusive_until = true;
       if (input.since !== undefined) {
-        resolved_since = parseIsoTimestamp(input.since, false);
+        resolved_since = parseQueryTimestamp(input.since, false);
         if (Date.parse(resolved_since) > Date.parse(resolved_until)) {
           throw observationErrors.invalid_query("起始时间不能晚于结束时间");
         }
       }
     } else if (input.before !== undefined) {
-      resolved_until = parseIsoTimestamp(input.before, false);
+      resolved_until = parseQueryTimestamp(input.before, false);
     } else {
       throw observationErrors.invalid_query("自定义清理范围需要提供 before 或 until");
     }

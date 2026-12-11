@@ -115,7 +115,7 @@ export class WorkflowsStore {
     const workflow: Workflow = {
       workflow_id: crypto.randomUUID(),
       project_id: this.partition,
-      title: normalizeTitle(input.title),
+      title: input.title.trim(),
       stations: input.chain.stations,
       links: input.chain.links,
       revision: 1,
@@ -133,7 +133,7 @@ export class WorkflowsStore {
     if (patch.revision !== undefined && patch.revision !== current.revision) throw workflowsErrors.conflict("这条流程在别处改过了，已载入最新的样子");
     const next: Workflow = {
       ...current,
-      title: patch.title === undefined ? current.title : normalizeTitle(patch.title),
+      title: patch.title === undefined ? current.title : patch.title.trim(),
       stations: patch.chain?.stations ?? current.stations,
       links: patch.chain?.links ?? current.links,
       revision: current.revision + 1,
@@ -178,7 +178,7 @@ export class WorkflowsStore {
       instance_id: crypto.randomUUID(),
       workflow_id: workflow.workflow_id,
       project_id: workflow.project_id,
-      title: normalizeTitle(first.title),
+      title: first.title.trim(),
       status: "active",
       current: 0,
       chain,
@@ -254,13 +254,8 @@ export function recordStoppedDelivery(store: WorkflowsStore, expected: WorkflowI
     ? { ...step, held: { at, reason: "流程已停止；这一项已经返回真实结果，内容保留，不会继续下一站。" } } : step) });
 }
 
-
 function chainJson(chain: WorkflowChain): string {
   return JSON.stringify({ stations: chain.stations, links: chain.links });
-}
-
-function normalizeTitle(value: string): string {
-  return value.trim() || "未命名流程";
 }
 
 function fromWorkflowRow(row: WorkflowRow, partition: string): Workflow {

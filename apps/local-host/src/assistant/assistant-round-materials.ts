@@ -1,5 +1,6 @@
 import { choosableRoles, roleKey } from "./assistant-characters.js";
-import { format, matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
+import { matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -152,8 +153,7 @@ export class AssistantRoundMaterials {
     const zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const now = this.now();
     // Minute-level local time avoids per-second/ms cache churn across rounds within the same minute.
-    const minute = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
-    const local = format.date(minute.toISOString(), "datetime", { time_zone: zone });
+    const local = zonedTimestamp(now.getTime(), zone);
     const where = work.scope.kind === "personal" ? "个人工作（不属于任何项目，使用个人范围的能力）"
       : `项目「${(await this.ports.projectTitle?.(work.scope.project_id).catch(() => null)) ?? work.scope.project_id}」中的工作（只使用这个项目的能力与资料）`;
     // Pictures ride only on the round they came with; history keeps the words, so say what the model saw back then.

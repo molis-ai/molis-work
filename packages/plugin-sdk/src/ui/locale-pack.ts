@@ -163,6 +163,15 @@ export function inspectLocaleSet(packs: readonly UiLocalePack[], options: Locale
   return problems;
 }
 
+/** R8: HTTP Accept-Language weights (RFC 9110). A zero weight excludes the tag. */
+export function preferredHttpLanguages(header: string | null | undefined): string[] {
+  return (header ?? "").split(",").flatMap(part => {
+    const [tag, weight] = part.trim().toLowerCase().split(";");
+    const q = weight === undefined ? 1 : Number(weight.trim().replace(/^q=/u, ""));
+    return tag && q > 0 && q <= 1 ? [{ tag, q }] : [];
+  }).sort((a, b) => b.q - a.q).map(({ tag }) => tag);
+}
+
 /**
  * The first answer `pick` gives for the requested tags in order, each tried as itself and then its bases inside its own language
  * (zh-Hans-CN, zh-Hans, zh). `pick` sees each tag in lower case: language tags compare without case (BCP 47 §2.1.1), so `zh-cn` is `zh-CN`.

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -30,7 +31,7 @@ test("RAC-2682 the declared Goals refresh surface returns content without docume
 
 test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation states as values without another collection read", async t => {
   const served = await openTestHome(t);
-  const project = await served.createProject("Goals stage", ["goals"]);
+  const project = await served.createProject("Goals stage", [builtinPluginUuid("goals")]);
   const response = await fetch(`${served.origin}/projects/${project.project_id}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
     method: "POST", headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-control-token": served.controlToken,
       "x-molis-work-idempotency-key": randomUUID() },
@@ -124,7 +125,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   const untrusted = { goal_id: goal.goal_id, project_id: "another-project", actor_id: "another-person" };
   // Request input cannot replace the trusted scope or actor: both are dropped (W1-b), and the read is the caller's own.
   assert.deepEqual(await actions.invoke(goalsActions.stage, untrusted as never), await actions.invoke(goalsActions.stage, { goal_id: goal.goal_id }));
-  const other = await served.createProject("Other Goals stage", ["goals"]);
+  const other = await served.createProject("Other Goals stage", [builtinPluginUuid("goals")]);
   const otherActions = bindActionClient(served.host.actionClient(other.reference), () => ({ ...caller, project_id: other.project_id }));
   const outside = await otherActions.invoke(goalsActions.stage, { goal_id: goal.goal_id });
   assert.equal(outside.selected, null);

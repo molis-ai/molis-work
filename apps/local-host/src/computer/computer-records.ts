@@ -60,8 +60,6 @@ export interface ComputerRecord {
   readonly shots_removed_at: string | null;
 }
 
-const MAX_STEPS = 400;
-
 export class ComputerRecords {
   private readonly root: string;
 
@@ -108,29 +106,29 @@ export class ComputerRecords {
       .sort((a, b) => b.started_at.localeCompare(a.started_at));
   }
 
-  /** Adds a step, with its redacted screenshot when there is one. Beyond the step limit only the words are kept. */
+  /** Adds a step, with its redacted screenshot when there is one. */
   step(id: string, step: Omit<ComputerStep, "at" | "shot">, png?: Uint8Array): ComputerRecord | null {
     const record = this.get(id);
     if (!record || record.ended_at) return record;
     let shot: string | undefined;
-    if (png && record.steps.length < MAX_STEPS) {
+    if (png) {
       shot = `${String(record.steps.length + 1).padStart(3, "0")}.png`;
       fs.writeFileSync(path.join(this.folder(id), shot), png, { mode: 0o600 });
     }
     const next: ComputerStep = { ...step, at: new Date().toISOString(), ...(shot ? { shot } : {}) };
-    return this.save({ ...record, steps: [...record.steps, next].slice(-MAX_STEPS) });
+    return this.save({ ...record, steps: [...record.steps, next] });
   }
 
   finish(id: string, input: { readonly outcome: "completed" | "failed" | "stopped"; readonly unfinished: readonly string[] }): ComputerRecord | null {
     const record = this.get(id);
     if (!record || record.ended_at) return record;
     return this.save({ ...record, ended_at: new Date().toISOString(), outcome: input.outcome,
-      unfinished: input.unfinished.slice(0, 50) });
+      unfinished: [...input.unfinished] });
   }
 
   /** The bytes of one screenshot of a record; null when it is gone (deleted, or past the retention period). */
   shot(id: string, name: string): Buffer | null {
-    if (!/^\d{3}\.png$/u.test(name)) return null;
+    if (!/^\d+\.png$/u.test(name)) return null;
     try { return fs.readFileSync(path.join(this.folder(id), name)); } catch { return null; }
   }
 

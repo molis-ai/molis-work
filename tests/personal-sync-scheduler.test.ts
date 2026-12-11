@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -39,12 +40,12 @@ test("D0347: received Feed and Schedule content stays disabled after Runtime res
   });
   const project = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[0] }, async catalog => {
     const created = await catalog.createProject({ display_name: "同步后的定时内容", actor_id: "alice" });
-    for (const plugin_id of ["feed", "schedule"]) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "alice" });
+    for (const plugin_id of ["feed", "schedule"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "alice" });
     return created;
   });
   await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1] }, async catalog => {
     await catalog.ensureSyncedProject({ project_id: project.project_id, display_name: project.display_name, actor_id: "alice" }, () => {});
-    for (const plugin_id of ["feed", "schedule"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "alice" });
+    for (const plugin_id of ["feed", "schedule"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "alice" });
   });
   const source = await runtimePersonalSync(f.homes[0], f.space), target = await runtimePersonalSync(f.homes[1], f.space);
   f.closeWith(() => source.close()); f.closeWith(() => target.close());

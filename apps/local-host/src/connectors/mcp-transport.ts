@@ -6,7 +6,8 @@ import { isAbsolute, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { type OAuthClientProvider, type OAuthDiscoveryState, UnauthorizedError, auth } from "@modelcontextprotocol/sdk/client/auth.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { ConnectorMcpClient } from "./mcp-client.js";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import { type StdioServerParameters, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -190,7 +191,6 @@ function activeMcpConfiguration(home: string, id: string) {
 type Tools = Awaited<ReturnType<Client["listTools"]>>["tools"];
 type Resources = Awaited<ReturnType<Client["listResources"]>>["resources"];
 export type McpInspection = { tools: Tools; resources: Resources };
-const INSPECTION_REQUEST_TIMEOUT = 30_000;
 
 export async function inspectMcpClient(client: Client, signal?: AbortSignal): Promise<McpInspection> {
   const capabilities = client.getServerCapabilities();
@@ -199,12 +199,12 @@ export async function inspectMcpClient(client: Client, signal?: AbortSignal): Pr
   if (capabilities?.tools) {
     let cursor: string | undefined;
     const seen = new Set<string>();
-    do { const page = await client.listTools(cursor ? { cursor } : undefined, { timeout: INSPECTION_REQUEST_TIMEOUT, signal }); tools.push(...page.tools); cursor = page.nextCursor; if (cursor && seen.has(cursor)) throw connectorErrors["connector.mcp.provider"]("MCP 工具分页重复"); if (cursor) seen.add(cursor); } while (cursor);
+    do { const page = await client.listTools(cursor ? { cursor } : undefined, { signal }); tools.push(...page.tools); cursor = page.nextCursor; if (cursor && seen.has(cursor)) throw connectorErrors["connector.mcp.provider"]("MCP 工具分页重复"); if (cursor) seen.add(cursor); } while (cursor);
   }
   if (capabilities?.resources) {
     let cursor: string | undefined;
     const seen = new Set<string>();
-    do { const page = await client.listResources(cursor ? { cursor } : undefined, { timeout: INSPECTION_REQUEST_TIMEOUT, signal }); resources.push(...page.resources); cursor = page.nextCursor; if (cursor && seen.has(cursor)) throw connectorErrors["connector.mcp.provider"]("MCP 资源分页重复"); if (cursor) seen.add(cursor); } while (cursor);
+    do { const page = await client.listResources(cursor ? { cursor } : undefined, { signal }); resources.push(...page.resources); cursor = page.nextCursor; if (cursor && seen.has(cursor)) throw connectorErrors["connector.mcp.provider"]("MCP 资源分页重复"); if (cursor) seen.add(cursor); } while (cursor);
   }
   return { tools, resources };
 }
@@ -872,7 +872,7 @@ export async function openLocalMcpClient(home: string, config: LocalMcpConfigura
   const launch = validateLocalMcpLaunch(config.launch);
   if (launch.executable !== config.launch.executable || launch.cwd !== config.launch.cwd) throw localMcpInvalid();
   const values = localMcpEnvironment(launch, environment);
-  const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
+  const client = new ConnectorMcpClient({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
   const transport = new McpProcessGroupTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env: values, stderr: "pipe" }, home);
   watchMcpStdioDispatch(transport, current);
   // Child diagnostics may contain credentials. Drain without logging or returning their bytes.
@@ -882,7 +882,7 @@ export async function openLocalMcpClient(home: string, config: LocalMcpConfigura
     signal?.throwIfAborted();
     requireSynchronous(current().assertCurrent?.());
     signal?.addEventListener("abort", abort, { once: true });
-    await client.connect(transport, { timeout: 30_000, signal });
+    await client.connect(transport, { signal });
     return client;
   } catch (error) {
     await client.close().catch(() => {}); // The connection's own failure already owns the outcome.
@@ -993,9 +993,8 @@ export interface McpServerConfiguration {
   launch?(input: LocalMcpLaunchInput): DriverLocalMcpLaunch;
 }
 
-const REQUEST_TIMEOUT = 30_000;
 /**
- * The most one message from an MCP server over HTTP may take: a JSON answer whole, or one event of an event stream (the stream itself
+ * R8 L5-16. The most one message from an MCP server over HTTP may take: a JSON answer whole, or one event of an event stream (the stream itself
  * may run as long as the server keeps it open). The SDK holds a message in memory until it ends, so this bounds what one server can make
  * the Host hold (a DoS bound, not a business limit); a message past it ends that request or stream as the server's failure.
  */
@@ -1211,27 +1210,19 @@ function guardConnectorMcpFetch(config: McpConfiguration, oauthOrigins: readonly
       const id = businessMcpRequestId(JSON.parse(init.body));
       if (id !== undefined) dispatch.send(id);
     }
+    const requestSignal = AbortSignal.any([...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]);
     if (permittedLocal) {
-      // The server has REQUEST_TIMEOUT to answer, as on the public path; what it streams after that is the caller's (a request's own
-      // timeout, or for the event stream, as long as the server keeps it open), each message held to MCP_MESSAGE_MAX_BYTES.
-      const answered = new AbortController();
-      const deadline = setTimeout(() => answered.abort(new DOMException("The MCP server did not answer in time", "TimeoutError")), REQUEST_TIMEOUT);
-      let response: Response;
-      try {
-        response = await fetch(input, { ...init, redirect: "error", signal: AbortSignal.any([answered.signal, ...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]) });
-      } finally { clearTimeout(deadline); }
+      const response = await fetch(input, { ...init, redirect: "error", signal: requestSignal });
       current();
       return limitMcpMessages(response, MCP_MESSAGE_MAX_BYTES);
     }
     const body = await readMcpFetchBody(input, init);
-    const requestSignal = AbortSignal.any([...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]);
     const response = await sendPublicHttpsResponse({
       url,
       method,
       headers: Object.fromEntries(mergedHeaders.entries()),
       ...(body !== undefined ? { body } : {}),
       signal: requestSignal,
-      timeoutMs: REQUEST_TIMEOUT,
       ...(beforeDispatch ? { beforeEffect: async () => { await beforeDispatch(); } } : {}),
       current,
       // A redirect goes only where a request of its own could (the same rule as the first hop), and comes back as it is otherwise.
@@ -1244,7 +1235,6 @@ function guardConnectorMcpFetch(config: McpConfiguration, oauthOrigins: readonly
         : connectorErrors["connector.mcp.provider"](detail),
     });
     current();
-    // As on the local path: REQUEST_TIMEOUT up to the last hop's answer, then each message held to MCP_MESSAGE_MAX_BYTES.
     return limitMcpMessages(response, MCP_MESSAGE_MAX_BYTES);
   };
 }
@@ -1256,7 +1246,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, oauthOrigins: readonly
  */
 async function openStdioMcpChild(home: string, launch: DriverLocalMcpLaunch, stdioTransport: ConnectorMcpHostOptions["stdioTransport"], watch: () => McpDispatchWatch,
   use: McpRequestOptions & { checkActive?: () => void }): Promise<OpenedMcpConnection> {
-  const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
+  const client = new ConnectorMcpClient({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
   const close = async () => {
     await client.close().catch(() => {}); // A connection that is already closed has nothing left to close.
     launch.cleanup();
@@ -1273,7 +1263,7 @@ async function openStdioMcpChild(home: string, launch: DriverLocalMcpLaunch, std
     use.checkActive?.();
     requireSynchronous(use.assertCurrent?.());
     use.signal?.addEventListener("abort", abort, { once: true });
-    await client.connect(transport, { timeout: 60_000, signal: use.signal });
+    await client.connect(transport, { signal: use.signal });
     use.checkActive?.();
     // Notices come over the child's own pipe, open for as long as the child runs; when it ends, the connection closes.
     return { client, close, pushChannel: () => 0 };
@@ -1461,7 +1451,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const headers = token ? { Authorization: `${authority.server.tokenScheme ?? "Bearer"} ${token}` } : undefined;
     let initialized = false;
     const connect = async (kind: "http" | "sse") => {
-      const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
+      const client = new ConnectorMcpClient({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
       const push = kind === "http" ? watchEventStream(session.fetch) : undefined;
       const transportOptions = { authProvider: config.mode === "oauth" ? session.oauth : undefined, requestInit: headers ? { headers } : undefined, fetch: push?.fetch ?? session.fetch };
       const transport = kind === "http" ? new StreamableHTTPClientTransport(new URL(config.endpoint), transportOptions) : new SSEClientTransport(new URL(config.endpoint), transportOptions);
@@ -1469,7 +1459,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       const abort = () => { void client.close().catch(() => {}); }; // Aborting closes the connection; a connection that is already closed has nothing left to close.
       signal?.addEventListener("abort", abort, { once: true });
       try {
-        await client.connect(transport, { timeout: REQUEST_TIMEOUT, signal });
+        await client.connect(transport, { signal });
         initialized = true;
         session.checkActive?.();
         config.transport = kind;
@@ -1745,13 +1735,13 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     }
     await options.beforeDispatch?.();
     signal.throwIfAborted(); checkCurrent();
-    return connection.client.callTool({ name, arguments: args }, undefined, { timeout: REQUEST_TIMEOUT, signal });
+    return connection.client.callTool({ name, arguments: args }, undefined, { signal });
   });
   const readMcpConnectionResource = (home: string, id: string, uri: string, options: McpRequestOptions = {}) => runConnection(home, id, options, async ({ client }, signal, checkCurrent) => {
     if (!uri.trim() || uri.length > 4096) throw connectorErrors["connector.mcp.configuration"]("资源 URI 无效");
     await options.beforeDispatch?.();
     signal.throwIfAborted(); checkCurrent();
-    return client.readResource({ uri }, { timeout: REQUEST_TIMEOUT, signal });
+    return client.readResource({ uri }, { signal });
   });
   const resolveMcpConnectionToken = (home: string, id: string, endpoint: string, control?: McpRequestOptions) => serialized(home, id, async () => {
     const { config, authority } = await active(home, id);

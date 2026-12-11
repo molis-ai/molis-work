@@ -1,4 +1,4 @@
-import { syncBindings } from './sync-binding.js';
+import { pptAggregates } from "./replication.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPages } from "@molis-ai/molis-work-plugin-sdk";
@@ -18,7 +18,9 @@ import { PPT_INSTRUCTIONS } from "./prompts.js";
  * own `ppt` library (`databases.partition`); the 成果 it pins, the model and the Pages reads come from the Runtime's services.
  */
 export function createPptPlugin(): PluginDefinition {
-  return { manifest: pptManifest, instructions: PPT_INSTRUCTIONS, async start(context) {
+  return { manifest: pptManifest,
+    syncProjection: () => ({ aggregates: pptAggregates }),
+    instructions: PPT_INSTRUCTIONS, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, artifacts = context.services?.artifacts;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供演示稿库");
@@ -36,7 +38,7 @@ export function createPptPlugin(): PluginDefinition {
     const ports: PptActionPorts = { ...stores,
       promote: (id, caller) => promotePpt(database, artifacts, partition, id, caller),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-      ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
+      ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => { await beforeDispatch?.(); return model.complete(prompt, request); } } : {}),
       ...(directory ? {
         listPages: async caller => {
           const stations = await discoverContentStations(directory);
@@ -70,7 +72,7 @@ export function createPptPlugin(): PluginDefinition {
         },
       } : {}),
     };
-    return { kind: "app", sync: syncBindings(context), views: [pptUiContribution],
+    return { kind: "app", views: [pptUiContribution],
       actions: [...createPptActionHandlers(ports), ...createPptContentHandlers(stores)],
       routes: pptRoutes(context) };
   } };

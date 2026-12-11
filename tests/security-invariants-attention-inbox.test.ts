@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -708,7 +709,7 @@ test("S-inbox-entry-key the Inbox names an entry by its owner's key: two owners'
   const a = attentionOwnerPlugin("attnkeya"), b = attentionOwnerPlugin("attnkeyb");
   const served_ = (owner: ReturnType<typeof attentionOwnerPlugin>) => ({ definition: owner.definition });
   const served = await serveHomeRuntime(t, { pluginFixtures: { project: [served_(a), served_(b)] } });
-  const space = await served.project("Entry keys", ["inbox"]);
+  const space = await served.project("Entry keys", [builtinPluginUuid("inbox")]);
   for (const owner of [a, b]) await grantPartitionFixture(served.host, space, owner.id, owner.permissions);
   const client = served.host.actionClient(space.reference);
   const permissions = [...new Set([...a.permissions, ...b.permissions, ...INBOX_ACTION_PERMISSIONS])];

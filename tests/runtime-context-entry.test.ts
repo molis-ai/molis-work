@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -6,13 +7,21 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { RuntimeProjectConnection } from "@molis-ai/molis-work-app-local-host";
+import { homeHostUrl, runtimeContextHostFromEnvironment, RuntimeProjectConnection, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
 import { createMcpContextPresenter, createMcpRuntimeContextHandlers } from "@molis-ai/molis-work-app-mcp";
 import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+
+test("a native runtime uses its first nonempty session signal and ignores another tool's signal", () => {
+  const env = { MOLIS_WORK_RUNTIME_ID: "claude-code", CLAUDE_CODE_SESSION_ID: "current", CLAUDE_SESSION_ID: "previous", CODEX_THREAD_ID: "unrelated" };
+  const id = (values: NodeJS.ProcessEnv) => runtimeContextHostFromEnvironment(values, "/")?.nativeRuntimeSessionId;
+  assert.equal(id(env), "current");
+  assert.equal(id({ ...env, CLAUDE_CODE_SESSION_ID: " " }), "previous");
+  assert.equal(id({ ...env, MOLIS_WORK_RUNTIME_ID: "unknown-tool" }), null);
+});
 
 test("context handlers preserve a denied binding and hold the catalog open through async response failure", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-context-entry-"));
@@ -23,7 +32,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
   const withCatalog = localHost.configurePersonalPlanning(homeDirectory, withMolisWorkProjectCatalog);
   try {
     const project = await fixture.createProject({ display_name: "Scoped connection", actor_id: "user" });
-    fixture.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
+    fixture.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" });
     const host: MolisWorkRuntimeContextHost = { homeDirectory,
       runtimeContext: { runtime_id: "codex", stable_work_context_id: "host-session", host_declares_stable: true } };
     fixture.bindRuntimeContext({ context: host.runtimeContext, project_id: project.project_id, actor_id: "user" });
@@ -86,7 +95,10 @@ test("context handlers preserve a denied binding and hold the catalog open throu
       project_id: project.project_id, permissions: ["goals:read", "projects:guidance-read"] }));
     let failGuidance = true;
     const calls: string[] = [];
+    const recordedPort = 47123;
+    writeHostEndpoint(homeDirectory, recordedPort);
     const presentResolution = createMcpContextPresenter({
+      homeHostUrl,
       connection,
       createError: (code, message, details) => new ActionError(code, message, { details }),
       readGuidance: async () => {
@@ -117,7 +129,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     const presented = JSON.parse(await actual.molis_work_v1_context_resolve({}, context));
     assert.deepEqual(calls, ["guidance", "resume"]);
     assert.equal(presented.connection.project_id, project.project_id);
-    assert.equal(presented.connection.project_url, `http://127.0.0.1:4173/projects/${project.project_id}`);
+    assert.equal(presented.connection.project_url, `http://127.0.0.1:${recordedPort}/projects/${project.project_id}`);
     // PEQ-04: the connection names no plugin's address; each resume item carries its own.
     assert.equal(Object.hasOwn(presented.connection, "goal_url_template"), false);
     // Sessions are retired (BL-177): the connection summary no longer reads or reports one.

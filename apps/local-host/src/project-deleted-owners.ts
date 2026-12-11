@@ -110,7 +110,7 @@ function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
       // plugin in confirmation), while a demo rebuild replaces the project directory atomically from staging (`resetDemoProject`) and must
       // not wipe the newly seeded libraries just promoted into place.
       const text = registeredBuiltinText(entry.manifest);
-      return [{ id: entry.project_plugin_id, order: partition.deletion?.order, survivesRebuild: true,
+      return [{ id: entry.manifest.plugin_uuid, order: partition.deletion?.order, survivesRebuild: true,
         ...partition.deletion ? projectDataLabel(partition.deletion.label, entry.manifest, text) : namedProjectDataLabel("workbench.project-deletion.partition", entry.manifest, text),
         clear: async (projectId: string) => {
           const root = partitionRoot(home, projectId), file = pluginLibraryFile(root, entry.manifest.plugin_uuid);

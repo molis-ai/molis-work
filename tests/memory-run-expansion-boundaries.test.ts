@@ -12,6 +12,7 @@ import { MemoryService, inspectMemoryForgetting, openMemoryLedger } from "@molis
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./fixtures/coding-session-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -19,12 +20,14 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
-/**
- * The Host's background calls beside a round: the ending review, and Coding naming a new session from its first request. The naming call
- * comes whenever its round's follower gets to it, so a script that counts the round's own calls answers it here and never takes it for one.
- */
-const asideAnswer = (request: Request) => endingReviewAnswer(request, () => [])
-  ?? (isCodingSessionTitle(JSON.stringify((request as { system?: unknown }).system ?? "")) ? CODING_SESSION_TITLE_ANSWER : undefined);
+/** Selection, review and session naming run alongside the scripted conversation. */
+function asideResponse(request: Request): Response | undefined {
+  const selection = memorySelectionAnswer(request);
+  if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
+  const answer = endingReviewAnswer(request, () => [])
+    ?? (isCodingSessionTitle(JSON.stringify(request.system ?? "")) ? CODING_SESSION_TITLE_ANSWER : undefined);
+  return answer === undefined ? undefined : cogniaScriptedResponse(undefined, answer);
+}
 const toolResults = (request: Request) => request.messages.flatMap(message => Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []);
 function canonical(request: Request): Array<{ memory?: { id: string; scope: string }; text: string }> {
   return request.messages.flatMap(message => {
@@ -86,8 +89,8 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
 test("C1 actual Assistant HTTP list returns ids and text as tool output, without putting them into this Run Context", { timeout: 40_000 }, async t => {
   const seen: Request[] = [];
   const f = await codingProductHost(t, async given => {
-    const request = given as Request, review = asideAnswer(request);
-    if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const request = given as Request, aside = asideResponse(request);
+    if (aside) return aside;
     seen.push(request);
     if (seen.length === 1) {
       assert.ok(request.tools?.some(tool => tool.name === "list-memories"));
@@ -119,8 +122,8 @@ test("C1 actual Assistant HTTP list returns ids and text as tool output, without
 test("C1 actual generic gateway Memory Action uses the same body-free expansion path", { timeout: 40_000 }, async t => {
   const seen: Request[] = [];
   const f = await codingProductHost(t, async given => {
-    const request = given as Request, review = asideAnswer(request);
-    if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const request = given as Request, aside = asideResponse(request);
+    if (aside) return aside;
     seen.push(request);
     return seen.length === 1 ? cogniaScriptedResponse({ name: "read-capability", input: {
       capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { scope: "project" },
@@ -158,7 +161,7 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
   let probing = false;
   const f = await codingProductHost(t, async given => {
     const request = given as Request;
-    const review = asideAnswer(request); if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const aside = asideResponse(request); if (aside) return aside;
     if (!probing) return cogniaScriptedResponse(undefined, "已建立本人 Coding 执行。");
     if (JSON.stringify(request.messages[0]).includes("CHILD_MEMORY_PROBE")) {
       childCalls++; seenChild.push(request);
@@ -229,8 +232,8 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
 test("C1 same text kept personally and in the project is listed by its actual scope and forgotten by its own id", { timeout: 40_000 }, async t => {
   const seen: Request[] = [], text = "SAME_BODY_DISTINCT_SCOPE";
   const f = await codingProductHost(t, given => {
-    const request = given as Request, review = asideAnswer(request);
-    if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const request = given as Request, aside = asideResponse(request);
+    if (aside) return aside;
     seen.push(request);
     if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: {} });
     if (seen.length === 2) {
@@ -266,8 +269,8 @@ test("A2-M1 C1 Assistant remember proposes replacing the explicit-only target re
   const seen: Request[] = [], oldText = "答复采用旧格式", newText = "以后答复用短句";
   let modelTarget = "";
   const f = await codingProductHost(t, given => {
-    const request = given as Request, review = asideAnswer(request);
-    if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const request = given as Request, aside = asideResponse(request);
+    if (aside) return aside;
     seen.push(request);
     if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: {} });
     if (seen.length === 2) {
@@ -304,8 +307,8 @@ async function memory35Business(t: TestContext, business: Memory35Business, resp
   t.after(async () => { await closeReopened?.(); }); // Close the replacement before the original fixture removes its Home.
   const seen: Request[] = [];
   const f = await codingProductHost(t, given => {
-    const request = given as Request, review = asideAnswer(request);
-    if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const request = given as Request, aside = asideResponse(request);
+    if (aside) return aside;
     seen.push(request); return respond(request);
   });
   let host = f.host, web = f.web;
@@ -416,8 +419,8 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
       const slot = formation.destinations.find(one => one.scope === "project" && !one.replacement)?.slots[kind];
       assert.ok(slot, "the person's configured project access supplies an actual fact formation slot");
       assert.ok(formation.sources.every(source => source.text === text));
-      return cogniaScriptedResponse(undefined, JSON.stringify({ drafts: [{ slot_id: slot, text, suggested_basis: "explicit",
-        evidence: formation.sources.map(source => ({ source_id: source.id, quote: source.text })) }] }));
+      return cogniaScriptedResponse({ name: "submit_answer", input: { drafts: [{ slot_id: slot, text, suggested_basis: "explicit",
+        evidence: formation.sources.map(source => ({ source_id: source.id, quote: source.text })) }] } });
     }
     if (remember && !remembered) { remembered = true; return cogniaScriptedResponse({ name: "remember", input: { scope: "project", kind, text, said: text } }); }
     return cogniaScriptedResponse(undefined, "已核对。");

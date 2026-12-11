@@ -13,7 +13,7 @@ import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system
 import { draftPorts } from "../drafting/draft-wiring.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { modelRoundLocale } from "../reply-language.js";
-import { typeSafeConfiguration, typeSafeCredential, typeSafeEndpoint } from "../typesafe-connection.js";
+import { typeSafeSource } from "../typesafe-connection.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
 import { chosenCandidate, intakeKey } from "./contextual-choice.js";
@@ -137,7 +137,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
   if (service) return service;
   service = createContextualJudgmentService<Caller>({
     directory,
-    ...(home ? { evaluate: jevEvaluator(home), configured: () => credential(home) !== null,
+    ...(home ? { evaluate: jevEvaluator(home), configured: () => typeSafeSource(home).source !== "none",
       wording: { revision: () => judgmentWordingRevision(home), text: () => judgmentWording(home) },
       locale: () => modelRoundLocale(home) } : {}),
     recall: (focus, caller, signal) => recallForJudgment(focus, caller, signal),
@@ -147,25 +147,22 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
   return service;
 }
 
-/** The judgment's TypeSafe key: the process override the other TypeSafe callers honour, else the Home's selected connection. */
-const credential = (home: string) => {
-  const envKey = process.env.TYPESAFE_API_KEY?.trim();
-  if (envKey) return envKey;
-  return typeSafeCredential(home);
-};
-
 /** Multi-question Jev through the Home's Prologue inference; the key never leaves this process's memory. */
 function jevEvaluator(home: string): NonNullable<Parameters<typeof createContextualJudgmentService>[0]["evaluate"]> {
   return async ({ state, questions, signal }) => {
-    if (credential(home) === null) throw new Error("这个 Home 没有可用的 TypeSafe 连接");
-    const configuration = JSON.stringify(typeSafeConfiguration(home));
+    const selected = typeSafeSource(home);
+    if (selected.source === "none") throw new Error("这个 Home 没有可用的 TypeSafe 连接");
+    const configuration = JSON.stringify(selected.configuration);
     const inference = await resolvePrologueInference(home);
     const credential_ref = "typesafe:contextual";
-    const body = await inference.evaluateTypeSafe({ endpoint: typeSafeEndpoint(home), model: FUNCTIONS_DEFAULT_MODEL, state, questions,
+    const body = await inference.evaluateTypeSafe({ endpoint: selected.endpoint, model: FUNCTIONS_DEFAULT_MODEL, state, questions,
       credential_ref, signal,
       // The connection may be changed while the question waits; an answer is only used from the one it was asked on.
-      resolveCredential: ref => ref !== credential_ref ? null
-        : JSON.stringify(typeSafeConfiguration(home)) === configuration ? credential(home) : null });
+      resolveCredential: ref => {
+        if (ref !== credential_ref) return null;
+        const current = typeSafeSource(home);
+        return JSON.stringify(current.configuration) === configuration ? current.resolveCredential() : null;
+      } });
     const model = typeof (body as { model?: unknown }).model === "string" ? (body as { model: string }).model : FUNCTIONS_DEFAULT_MODEL;
     return { body, basis: "jev", model: `Jev · ${model}` };
   };

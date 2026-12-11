@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
@@ -84,13 +85,13 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
   // Create a local project, remove the default-enabled plugin (`schedule`), and add an optional plugin (`goals`).
   const sourceProject = await withMolisWorkProjectCatalog({ homeDirectory: localHome }, async c => {
     const p = await c.createProject({ display_name: '精确插件清单项目', actor_id: 'local-user' });
-    c.removeProjectPlugin({ project_id: p.project_id, plugin_id: 'schedule', actor_id: 'local-user' });
-    c.addProjectPlugin({ project_id: p.project_id, plugin_id: 'goals', actor_id: 'local-user' });
+    c.removeProjectPlugin({ project_id: p.project_id, plugin_id: builtinPluginUuid('schedule'), actor_id: 'local-user' });
+    c.addProjectPlugin({ project_id: p.project_id, plugin_id: builtinPluginUuid('goals'), actor_id: 'local-user' });
     return p;
   });
   const expectedPlugins = await withMolisWorkProjectCatalog({ homeDirectory: localHome }, c => c.listProjectPlugins(sourceProject.project_id));
-  assert.equal(expectedPlugins.includes('schedule'), false);
-  assert.equal(expectedPlugins.includes('goals'), true);
+  assert.equal(expectedPlugins.includes(builtinPluginUuid('schedule')), false);
+  assert.equal(expectedPlugins.includes(builtinPluginUuid('goals')), true);
 
   let failOnce = true;
   const ctx: LocalProjectsCopyContext = {

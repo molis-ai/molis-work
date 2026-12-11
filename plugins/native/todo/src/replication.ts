@@ -180,5 +180,8 @@ function invalid(reason: Parameters<typeof syncError>[1] = "todo.error.sync_reco
 
 export const todoSync: PluginSyncDeclaration = {
   protocol_version: 1,
-  collections: [{ id: "todo_items", title: "待办与修改历史", schema_version: 1, requires: [], tracking: todoTracking }],
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  collections: [{ id: "todo_items",
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "todo", project: true, record: 2 } },
+      title: "待办与修改历史", schema_version: 1, requires: [], tracking: todoTracking }],
 };

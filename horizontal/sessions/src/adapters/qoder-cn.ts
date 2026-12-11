@@ -24,7 +24,6 @@ function isQoderSessionFile(relative: string, fileName: string): { candidate: bo
 }
 
 export const qoderCnAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "qoder-cn",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal, alreadyRead: number): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };

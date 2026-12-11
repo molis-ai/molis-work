@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -28,14 +29,14 @@ function desk(name: string, permissions: string[]): ActionDefinition {
     input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
     output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };
 }
-/** What Workflows' own `continue` grants its caller, so the call reaches this target on the same permission the run already needed. */
-const NOTE = desk("note", ["workflows:write"]);
+// A3 / Q3: this system-provider step uses a Host permission also required by Workflows continue.
+const NOTE = desk("note", ["model:invoke"]);
 /** A permission the person holds over the project and the Workflows plugin does not (the Manifest below proves the second half). */
 const SETTINGS = desk("settings", ["projects:settings"]);
 /** A permission nobody on the page holds. */
 const ADMIN = desk("admin", ["delegate:admin"]);
 /** An irreversible step that declares a permission the person holds, as `todo.items.delete` or `pages.delete` do; `ERASE_SAVED` is the same step as a workflow saved it. */
-const ERASE_SAVED = desk("erase", ["workflows:write"]);
+const ERASE_SAVED = desk("erase", ["model:invoke"]);
 const irreversible = (effect: "destructive" | "external_send"): ActionDefinition => ({ ...ERASE_SAVED, action: { ...ERASE_SAVED.action, effect } });
 const ERASE = irreversible("destructive");
 /** What a workflow says at such a step until 「执行前先问」 reaches it (the kernel's `workflowIrreversibleRefusal`): why, and what to do instead. */
@@ -58,7 +59,7 @@ const titleOf = (input: unknown): string | undefined => (typeof input === "objec
 /** A project with a Feed item, the three fixture targets, and the page's own routes of the Workflows plugin: the production path of a request. */
 async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOTE, SETTINGS, ADMIN]) {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Workflows delegation", ["feed", "workflows"]);
+  const project = await served.createProject("Workflows delegation", ["feed", "workflows"].map(builtinPluginUuid));
   const projectId = project.project_id;
   const seed = new LocalProjectDatabase(project.database_path);
   try {
@@ -87,7 +88,7 @@ async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOT
   /** Feed, then the target as an action step: the shape a person builds in the editor. */
   const station = (target: ActionDefinition) => ({ plugin: "action", action: { ref: stepRef(target), title: target.action.title, group: "台面", mapping: { title: { from: "title" } } } });
   const chain = (target: ActionDefinition) => ({ stations: [{ plugin: "feed" }, station(target)],
-    links: [{ kind: "function", title_template: "{标题}", body_template: "{正文}", instructions: "" }] });
+    links: [{ kind: "function", title_template: "{title}", body_template: "{body}", instructions: "" }] });
   /** A run waiting at the Feed item, made as the person on the page. */
   const run = async (target: ActionDefinition) => {
     const created = await call("POST", "/workflows", { title: `到 ${target.capability_id}`, chain: chain(target) });
@@ -253,7 +254,7 @@ for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send
     assert.equal(saved.body.code, "workflows.unavailable");
     assert.match(JSON.stringify(saved.body), new RegExp(stops));
 
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: ["workflows:write"] };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: step.action.permissions };
     assert.deepEqual(await s.client.invoke(person, step, { title: "本人直接做" }), { ok: true }, "the person's own call is not what this stops");
     const reached: readonly Reached[] = s.reached;
     assert.deepEqual(reached.map(row => [row.capability_id, row.audience]), [[step.capability_id, "user"]]);

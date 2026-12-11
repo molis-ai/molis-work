@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from 'node:assert/strict';
@@ -37,7 +38,7 @@ test('PTR-02 local trial login creates a personal project, saves full text and a
   await json('/api/personal/space?kind=personal',{});token=readFileSync(join(home,'spaces',(await json('/api/spaces')).current.spaceId,'config/web-control-token'),'utf8').trim();
   const personal=(await json('/api/spaces')).current;assert.equal(personal.kind,'personal');
   const created=await json('/api/settings/projects',{display_name:'个人首用验证',user_confirmed:true}),id=created.project.project_id,prefix='/projects/'+id;
-  await json('/api/settings/projects/'+id+'/plugins',{plugin_id:'pages',expected_revision:await projectPluginRevision({get:path=>json(path)},id)});
+  await json('/api/settings/projects/'+id+'/plugins',{plugin_id:builtinPluginUuid('pages'),expected_revision:await projectPluginRevision({get:path=>json(path)},id)});
   const text='完整正文🌲\r\n'+('离线保存与重启\n'.repeat(7000));
   const page=(await json(prefix+'/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages',{title:'首用文档',markdown:text})).document;assert.ok(page.id);
   const attachment=Buffer.from(Array.from({length:300007},(_,i)=>(i*29)%256));

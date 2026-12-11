@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -45,7 +46,7 @@ async function fixture(beforeCancel?: () => Promise<void>) {
   };
   await boot();
   const sdkSession = await runtime.sessions.create(), session = { runtime_id: 'prologue', session_id: sdkSession.ref.id };
-  indexes.set(session.session_id, { owner: { project_id: 'board', plugin_id: 'coding', install_id: 'checkpoint-install' }, attempts: [{ frozen: { directory: { canonical_path: project, realpath_verified: true } } }] });
+  indexes.set(session.session_id, { owner: { project_id: 'board', plugin_id: builtinPluginUuid('coding'), install_id: 'checkpoint-install' }, attempts: [{ frozen: { directory: { canonical_path: project, realpath_verified: true } } }] });
   return { project, session, indexes, faults, sources, get runtime() {return runtime;}, get queue() {return queue;}, get checkpoints() {return checkpoints;},
     async edit(path: string, text: string) {
       const root = await runtime.workspace.authorize({path: project});
@@ -275,12 +276,12 @@ test("F-TEST-08 F-cf-08: real ActionService validates agent.checkpoints.prepare-
     assert.ok(review.review_id.length > 0);
     assert.equal(review.kind, "rewind");
     assert.equal(review.project_id, "board");
-    assert.equal(review.plugin_id, "coding");
+    assert.equal(review.plugin_id, builtinPluginUuid("coding"));
     assert.equal(review.install_id, "checkpoint-install");
     assert.deepEqual(review.reference.owner, {
       kind: "agent-review",
       project_id: "board",
-      plugin_id: "coding",
+      plugin_id: builtinPluginUuid("coding"),
       install_id: "checkpoint-install",
     });
     assert.equal(review.reference.id, review.review_id);

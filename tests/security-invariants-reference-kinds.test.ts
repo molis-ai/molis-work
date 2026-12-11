@@ -1,11 +1,14 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { QUESTION_CARD_TYPES, hostReferenceKinds, MolisWorkLocalHost, molisWorkHostProjectReference, projectReferenceKinds, referenceKindsPort } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codeBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
+import { QUESTION_CARD_TYPES, hostReferenceKinds, declaredStageData, projectReferenceKinds, referenceKindsPort } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AgentReviewQueue, boundReferenceKinds, createPrologueNodeAdapter, type ReferenceKindCandidate } from "@molis-ai/molis-work-service-agent-host";
 import { defineSearchEntriesAction, defineSubjectContextAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -70,6 +73,7 @@ const offering = (provider: Partial<ActionView["provider"]>, kind: string, title
   return [view(provider, search, available), ...(read ? [view(provider, reader, available)] : [])];
 };
 
+// A5: the shown membership is a set of UUIDs for both built-in and installed plugins.
 // Batch 109-3: every plugin runs in the project's partition; the Home-level plugin a project hid (a Home action offered here) is gone with the Home runtime.
 test("S-32 a project's list leaves out a built-in it does not show, an unavailable action and a kind its plugin cannot read back", () => {
   const views = [
@@ -81,49 +85,50 @@ test("S-32 a project's list leaves out a built-in it does not show, an unavailab
     // An installation that names a built-in plugin's id is not the built-in one: it is another installation, with its own share.
     ...offering({ provider_id: "inst-pose", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", plugin_install_id: "inst-pose" }, "x_pose", "冒充的"),
   ];
-  const candidates = projectReferenceKinds(views, new Set(["goals"]));
+  assert.ok(!projectReferenceKinds(views, new Set([builtinPluginUuid("goals")])).some(entry => entry.kind === "x_note"));
+  const candidates = projectReferenceKinds(views, new Set([builtinPluginUuid("goals"), "36c0caec-8f06-4e7a-b6a8-e3842d06334e"]));
   assert.deepEqual(candidates.map(entry => [entry.plugin_id, entry.installation, entry.kind]).sort(), [
-    ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "builtin:1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "goal"], ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "installed:inst-pose", "x_pose"], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", "installed:inst-notes", "x_note"],
+    ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "goal"], ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "inst-pose", "x_pose"], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", "inst-notes", "x_note"],
   ], "todo is not shown here; the unavailable and unreadable plugins offer nothing");
   assert.deepEqual(boundReferenceKinds(candidates).kinds.map(entry => entry.kind), ["goal", "x_pose", "x_note"]);
 });
 
 test("PRR-13 a Runtime built-in plugin is recognized by its provider id, not by an install hash", () => {
   const todo = offering({ provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_install_id: "plugin-install-6ed43d717d2e579c2d6345b4e217c614" }, "todo_item", "待办");
-  assert.deepEqual(projectReferenceKinds(todo, new Set(["goals"])), [], "a built-in the project does not show offers nothing");
-  const shown = projectReferenceKinds(todo, new Set(["goals", "todo"]));
-  assert.deepEqual(shown.map(entry => [entry.plugin_id, entry.installation, entry.kind]), [["e09bb1cc-e709-492a-a1f8-b27ed89514c8", "builtin:e09bb1cc-e709-492a-a1f8-b27ed89514c8", "todo_item"]]);
+  assert.deepEqual(projectReferenceKinds(todo, new Set([builtinPluginUuid("goals")])), [], "a built-in the project does not show offers nothing");
+  const shown = projectReferenceKinds(todo, new Set([builtinPluginUuid("goals"), builtinPluginUuid("todo")]));
+  assert.deepEqual(shown.map(entry => [entry.plugin_id, entry.installation, entry.kind]), [["e09bb1cc-e709-492a-a1f8-b27ed89514c8", "plugin-install-6ed43d717d2e579c2d6345b4e217c614", "todo_item"]]);
 });
 
 // AAP-04: the project lookup is lightweight while actor/project isolation remains enforced.
 test("S-32 another project's plugin is not in this project's round, and only the local person's rounds list a project's kinds", { timeout: 60_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "reference-kinds-projects-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
-  try {
-    const a = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "A", actor_id: "user" }));
-    const b = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "B", actor_id: "user" }));
-    const refA = molisWorkHostProjectReference({ projectId: a.project_id, databasePath: a.database_path });
-    const refB = molisWorkHostProjectReference({ projectId: b.project_id, databasePath: b.database_path });
-    const search = defineSearchEntriesAction("example.notes.search", [{ kind: "x_note", title: "笔记", surface: "notes" }], "笔记", []);
-    const reader = defineSubjectContextAction("example.notes.subject.read", "x_note", "笔记", []);
-    await host.withProject(refA, () => {
-      host.actionRegistry(refA).registerProvider({ provider: { provider_id: "example-notes", title: "Notes", kind: "plugin", project_id: refA.project_id, plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" },
-        definitions: [search, reader], handlers: [{ ...search, handle: () => ({ entries: [], next_cursor: null, collection_revision: "1" }) }, { ...reader, handle: () => null }] });
-    });
-    await host.withProject(refB, () => undefined);
-    const status = t.mock.method(host, "status", () => { throw new Error("reference kinds need projects only"); });
-    const port = referenceKindsPort(host, home, () => (options, operation) => withCatalog(options, operation));
-    const kinds = async (project_id: string, actor_id = LOCAL_PERSON_ACTOR_ID) => (await port({ project_id, actor_id })).map(entry => entry.kind);
-    assert.ok((await kinds(refA.project_id)).includes("x_note"), "the project that installed it offers its kind");
-    assert.ok(!(await kinds(refB.project_id)).includes("x_note"), "S-32: another project's round does not");
-    assert.deepEqual(await kinds(refA.project_id, "runtime:someone"), [], "a round owned by anyone but the local person keeps the Runtime's built-in list");
-    assert.deepEqual(await kinds("not-open"), [], "a project that is not open lists nothing");
-    assert.equal(status.mock.callCount(), 0);
-  } finally {
-    await host.close();
-    await rm(home, { recursive: true, force: true });
-  }
+  const home = await openTestHome(t);
+  const a = await createPackageProject(home, "First"), b = await createPackageProject(home, "Second");
+  const bundle = codeBundle(undefined, (files, manifest) => {
+    withStage(files, manifest);
+    manifest.ui.views = manifest.ui.views!.map(view => ({ ...view, stage_data: { action: PACKAGE_ACTIONS.list } }));
+    const search = defineSearchEntriesAction("example.notes.search", [{ kind: "x_note", title: "筆記", surface: "notes" }], "Notes", []);
+    const reader = defineSubjectContextAction("example.notes.subject.read", "x_note", "Notes", []);
+    manifest.actions = [...manifest.actions!, search, reader] as typeof manifest.actions;
+    files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("actions: [", `actions: [
+      { capability_id: "example.notes.search", version: 1, handle: () => ({entries: [], next_cursor: null, collection_revision: "1"}) },
+      { capability_id: "example.notes.subject.read", version: 1, handle: () => null },`);
+  });
+  await a.install(bundle);
+  const port = referenceKindsPort(home.host, home.home);
+  const kinds = async (project_id: string, actor_id = LOCAL_PERSON_ACTOR_ID) => (await port({ project_id, actor_id })).map(entry => entry.kind);
+  assert.ok((await kinds(a.project_id)).includes("x_note"));
+  assert.ok(!(await kinds(b.project_id)).includes("x_note"));
+  assert.deepEqual(await kinds(a.project_id, "runtime:someone"), []);
+  assert.deepEqual(await kinds("not-open"), []);
+  const stage = (projectId: string) => declaredStageData([PACKAGE_PLUGIN_ID], action => ({
+    discover: async () => [], discoverOne: async () => undefined, invoke: async () => action.capability_id as never,
+  }), {}, { projectId, home: home.home });
+  assert.deepEqual(await stage(a.project_id), { [PACKAGE_PLUGIN_ID]: PACKAGE_ACTIONS.list });
+  assert.deepEqual(await stage(b.project_id), {});
+  await a.disable(PACKAGE_PLUGIN_ID);
+  assert.ok(!(await kinds(a.project_id)).includes("x_note"));
+  assert.deepEqual(await stage(a.project_id), {});
 });
 
 type Tool = { name: string; input_schema: { properties: { questions: { items: { properties: Record<string, { items?: { enum?: string[] } }> } } } } };

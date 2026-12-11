@@ -95,7 +95,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
 
 test("APR-07/12: a real business review restores its saved person source without a root or the old decision projection", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "must remain unwritten" } } }),
   ]);
   let restored: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
@@ -128,7 +128,7 @@ test("APR-07/12: a real business review restores its saved person source without
 
 for (const change of ["selected", "unrelated", "reload"] as const) test(`APR-08: the original business review checks ${change} action changes without rebinding`, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "original proposal" } } }),
     () => reply(undefined, "The operation has ended."),
   ]);
@@ -158,7 +158,7 @@ for (const change of ["selected", "unrelated", "reload"] as const) test(`APR-08:
 
 for (const revoked of ["action", "work"] as const) test(`APR-08: the original ${revoked} revoked after SDK approval is still refused at its real owner`, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "must not write" } } }),
     () => reply(undefined, "The operation did not finish."),
   ]);
@@ -193,7 +193,7 @@ for (const revoked of ["action", "work"] as const) test(`APR-08: the original ${
 
 test("APR-08: accepting stop blocks an approved business call while the stop intent is still saving", async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "must not write" } } }),
   ]);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), invoked = Promise.withResolvers<void>();
@@ -235,8 +235,8 @@ test("APR-07/12: an old rejected call cannot release a new round's review with t
     return new Response((await response.text()).replace(/"id":"call-[^"]+"/u, '"id":"reused-provider-call"'), { headers: response.headers });
   };
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }), () => sameCall("first proposal"), () => reply(undefined, "The first operation was rejected."),
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }), () => sameCall("second proposal"), () => reply(undefined, "The second note was saved."),
+    () => reply({ name: "find-capabilities", input: {} }), () => sameCall("first proposal"), () => reply(undefined, "The first operation was rejected."),
+    () => reply({ name: "find-capabilities", input: {} }), () => sameCall("second proposal"), () => reply(undefined, "The second note was saved."),
   ]);
   try {
     const first = await f.service.send({ text: "Prepare the first note", request_id: "reused-call-first" }, { project_ref: f.project });
@@ -258,7 +258,7 @@ test("APR-07/12: an old rejected call cannot release a new round's review with t
 
 test("APR-07/12: ordinary Agent close waits for an accepted historical review refresh to finish its storage write", { timeout: 30_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "not executed" } } }),
   ]);
   const release = Promise.withResolvers<void>();
@@ -283,7 +283,7 @@ test("APR-07/12: ordinary Agent close waits for an accepted historical review re
 
 for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary Agent close retains storage until its saved ${decision} finishes delivery`, { timeout: 30_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "not executed" } } }),
   ]);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -311,7 +311,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
 
 test("a project work finds, reads and — after the person approves the exact input — changes through the gateway, with no directory", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     body => { assert.ok(JSON.stringify(body.messages).includes("fixture.notes.write")); return reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }); },
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "hello from the assistant" } } }),
     () => reply(undefined, "Saved the note."),
@@ -342,7 +342,7 @@ test("a project work finds, reads and — after the person approves the exact in
 
 test("every tool call of an Assistant round has the number of the request that sent the message, and the run's frozen record keeps it", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "numbered" } } }),
     () => reply(undefined, "Saved."),
@@ -363,7 +363,7 @@ test("every tool call of an Assistant round has the number of the request that s
 
 test("a round the Assistant starts outside any request has a number of its own, and its tools share it", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
     () => reply(undefined, "Counted twice."),
@@ -381,7 +381,7 @@ test("a round the Assistant starts outside any request has a number of its own, 
 
 test("an action the person switched off for the Assistant is neither found nor run", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Save" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "x" } } }),
     () => reply(undefined, "Could not save."),
   ]);
@@ -579,7 +579,7 @@ test("APR-07 BL-360: upgrading the provider leaves the old approval unavailable 
   const reason = "插件已升级，旧调用不要执行";
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "old call" } } }),
-    body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply({ name: "find-capabilities", input: { query: "Save" } }); },
+    body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply({ name: "find-capabilities", input: {} }); },
     body => {
       const found = JSON.stringify(body.messages);
       assert.match(found, /"version\\":2/, "the upgraded capability is found");
@@ -970,6 +970,36 @@ test("W2-18-JOB-02: running a card whose action starts a background job follows 
     } finally { again.continuations.close(); }
   } finally { await f.close(); }
 });
+test("H1: plugin deadlines are optional, an older work resumes follow-up, and the person can stop just that wait", t => withObservedSdk(t, import.meta.url, async sdk => {
+  const f = await fixture(t, [], { model: false, now: () => new Date(Date.now() + 24 * 3600_000) });
+  try {
+    const jobs = jobActions({ value: "running" }).provider;
+    f.local.actionRegistry(f.project).registerProvider(jobs);
+    const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work", workspace: "business", role_id: "assistant" });
+    const work = f.store.create({ actor_id: "web-user", title: "Work", scope: f.project.project_id, project_ref: f.project, origin: null });
+    assert.equal(f.service.notices.hasTimedWork(), false);
+    const { taskboard_id } = await f.adapter.collaboration!.boards!.open({ session_id: session.session_id, title: "Work" });
+    f.store.update("web-user", work.work_id, null, { taskboard_id, session_id: session.session_id });
+    const start = jobs.definitions[0]!;
+    const view: ActionView = { capability_id: start.capability_id, operation: "command", action: start.action!, provider: jobs.provider, availability: { available: true } };
+    const open = await f.service.jobs.follow(work, view, { run: { jobId: "open" } });
+    const timed = await f.service.jobs.follow(work, { ...view, action: { ...view.action, background_job: { ...view.action.background_job!, deadline_ms: 60_000 } } }, { run: { jobId: "timed" } });
+    assert.ok(open && timed);
+    const wait = (node: string) => sdk().waits.list({ board: taskboard_id, node })[0]!;
+    assert.equal(wait(open.node_id).deadlineMs, undefined);
+    assert.equal(wait(timed.node_id).deadlineMs, wait(timed.node_id).createdAtMs + 60_000);
+    await sdk().waits.check(wait(open.node_id).createdAtMs + 7 * 3600_000);
+    assert.equal(wait(open.node_id).state, "waiting");
+    assert.equal(wait(timed.node_id).state, "expired");
+    assert.equal(f.service.notices.hasTimedWork(), true, "a graph with old work must start its runtime");
+    await assert.rejects(f.service.control(work.work_id, { kind: "stop-following", node_id: "work" }), { code: "assistant.invalid" });
+    const stopped = await f.service.control(work.work_id, { kind: "stop-following", node_id: open.node_id });
+    assert.equal(stopped.jobs?.find(job => job.job_id === "open")?.state, "unknown");
+    await until(() => wait(open.node_id).state === "cancelled", "the SDK wait was cancelled");
+    assert.equal(wait(timed.node_id).state, "expired", "stopping one job leaves its sibling alone");
+  } finally { await f.close(); }
+}));
+
 test("W2-18-JOB-04: a work that 500 newer works have passed still answers for the job it follows: the job is looked at to its end and the person told", { timeout: 60_000 }, async t => {
   const state = { value: "running" };
   const f = await fixture(t, [
@@ -1154,7 +1184,8 @@ test("D-61 / D18: an ordinary reply without tools or write-claim makes zero revi
       assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue"), []);
     } finally { await f.close(); }
   }
-  for (const [answer, request] of [[reviewAnswer([]), "req-00000032"], ["这一段不是要的 JSON", "req-00000033"]] as const) {
+  for (const [answer, request] of [[reviewAnswer([]), "req-00000032"], ["这一段不是要的 JSON", "req-00000033"],
+    [`核对如下：\n${reviewAnswer(["will_do"])}\n核对完毕。`, "req-00000033-prose"]] as const) {
     const f = await fixture(t, [() => reply(undefined, "[suggest-action]周会定在周三下午两点[/suggest-action]"), () => reply(undefined, answer), () => reply(undefined, "never asked")], { review: true });
     try {
       const sent = await f.service.send({ text: "周会是什么时候？", request_id: request }, { project_ref: f.project });
@@ -1537,7 +1568,7 @@ test("a known capability under a provider or version that offers nothing by that
   const ran: unknown[] = [];
   const client = { discover: async () => views, check: async () => {}, invoke: async (...call: unknown[]) => { ran.push(call); return {}; } };
   const { executors, offered } = prologueActionGateway({ client, operate: true } as never);
-  await executors["find-capabilities"]!({ args: { query: "Notes" } } as never);
+  await executors["find-capabilities"]!({ args: {} } as never);
   const call = (args: Record<string, unknown>) => executors["change-capability"]!({ args: { input: { text: "x" }, ...args } } as never);
   await assert.rejects(call({ capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" }),
     (error: Error) => /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id; nothing ran\. It is offered here by provider "51356ef3-5972-4da7-acd6-9636384c01ff"\..*find-capabilities/.test(error.message)
@@ -1586,7 +1617,7 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
   const providers = Array.from({ length: 11 }, (_, index) => `51356ef3-5972-4da7-acd6-${String(index).padStart(12, "0")}`);
   const views = providers.map((provider_id, index) => ({
     ...write,
-    provider: { kind: "plugin", provider_id, plugin_id: provider_id, title: "Notes", official: index === 0, summary: `Notes plugin #${index}` },
+    provider: { kind: "plugin", provider_id, plugin_id: provider_id, title: index === providers.length - 1 ? "別のプラグイン" : "Notes", official: index === 0, summary: `Notes plugin #${index}` },
     availability: { available: true },
   }) as ActionView);
   let calls = 0;
@@ -1596,25 +1627,25 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
   } });
   const find = async (args: Record<string, unknown>) => JSON.parse(await executors["find-capabilities"]!({ args } as never) as string) as {
     found: number; shown: number; next_cursor: string | null;
-    candidates: { plugin_uuid?: string; provider_id: string; name: string; official: boolean; summary?: string; capabilities: { capability_id: string }[] }[];
-    capabilities: { provider_id: string; plugin_uuid?: string; official: boolean; summary?: string; capability_id: string }[];
+    candidates: { plugin_uuid?: string; provider_id: string; name: string; summary?: string; capabilities: { capability_id: string }[] }[];
+    capabilities: { provider_id: string; plugin_uuid?: string; summary?: string; capability_id: string }[];
   };
   // SLIM-08 / Decision 70: default discovery returns every matching candidate without arbitrary 8-item truncation.
-  const allDefault = await find({ query: "Notes" });
+  const allDefault = await find({});
   assert.equal(allDefault.found, providers.length);
   assert.equal(allDefault.shown, providers.length);
   assert.equal(allDefault.next_cursor, null);
   assert.deepEqual(allDefault.capabilities.map(row => row.provider_id), providers);
   assert.equal(allDefault.candidates.length, providers.length);
   assert.deepEqual(
-    { plugin_uuid: allDefault.candidates[0]!.plugin_uuid, name: allDefault.candidates[0]!.name, official: allDefault.candidates[0]!.official, summary: allDefault.candidates[0]!.summary },
-    { plugin_uuid: providers[0], name: "Notes", official: true, summary: "Notes plugin #0" },
+    { plugin_uuid: allDefault.candidates[0]!.plugin_uuid, name: allDefault.candidates[0]!.name, summary: allDefault.candidates[0]!.summary },
+    { plugin_uuid: providers[0], name: "Notes", summary: "Notes plugin #0" },
   );
-  assert.equal(allDefault.candidates[1]!.official, false);
+  assert.ok([...allDefault.candidates, ...allDefault.capabilities].every(row => !Object.hasOwn(row, "official")));
   // Explicit cursor paging still works when page_size is requested.
-  const first = await find({ query: "Notes", page_size: 8 });
+  const first = await find({ page_size: 8 });
   assert.ok(first.next_cursor);
-  const second = await find({ query: "Notes", page_size: 8, cursor: first.next_cursor });
+  const second = await find({ page_size: 8, cursor: first.next_cursor });
   assert.equal(first.found, providers.length);
   assert.equal(second.next_cursor, null);
   assert.deepEqual([...first.capabilities, ...second.capabilities].map(row => row.provider_id), providers);
@@ -1623,9 +1654,8 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
   assert.equal(JSON.parse(answer as string), providers.at(-1));
   const removed = first.capabilities.at(-1)!.provider_id;
   views.splice(views.findIndex(view => view.provider.provider_id === removed), 1);
-  assert.deepEqual((await find({ query: "Notes", page_size: 8, cursor: first.next_cursor })).capabilities, second.capabilities);
-  await assert.rejects(find({ query: "write", cursor: first.next_cursor }), /cursor/);
-  assert.deepEqual((await find({ query: "no-such-provider" })).capabilities, []);
+  assert.deepEqual((await find({ page_size: 8, cursor: first.next_cursor })).capabilities, second.capabilities);
+  assert.deepEqual((await find({})).capabilities.map(row => row.provider_id), providers.filter(id => id !== removed));
 });
 
 // AI handbook §9.5 A2: a capability that is there but cannot run now is found with its owner's reason and nothing to call
@@ -1653,7 +1683,7 @@ test("SLIM-20-L1g find-capabilities returns all matching providers and the end o
   const views = Array.from({ length: 11 }, (_, index) => ({ ...write, capability_id: "example.notes-" + String(index).padStart(2, "0"),
     provider: { provider_id: "provider-" + String(index).padStart(2, "0"), kind: "plugin", title: "Notes" }, action: { ...write.action, description }, availability: { available: true } }));
   const { executors } = prologueActionGateway({ client: { discover: async () => views }, operate: true } as never);
-  const answer = JSON.parse(String(await executors["find-capabilities"]!({ args: { query: "Notes", page_size: views.length } } as never)));
+  const answer = JSON.parse(String(await executors["find-capabilities"]!({ args: { page_size: views.length } } as never)));
   assert.deepEqual(answer.capabilities.map((row: { capability_id: string }) => row.capability_id), views.map(view => view.capability_id));
   assert.ok(answer.capabilities.every((row: { description: string }) => row.description === description));
 });
@@ -1665,9 +1695,9 @@ test("a capability that cannot run now is found with its owner's reason, after t
     availability: { available: false, code: "actions.connection_required", reason: "请先在设置里配置文字模型" } } as ActionView;
   const ran: unknown[] = [];
   const { executors } = prologueActionGateway({ client: { discover: async () => [waiting, usable], invoke: async (...call: unknown[]) => { ran.push(call); return {}; } }, operate: true } as never);
-  const found = JSON.parse(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never) as string);
+  const found = JSON.parse(await executors["find-capabilities"]!({ args: {} } as never) as string);
   assert.deepEqual(found.capabilities.map((row: { capability_id: string }) => row.capability_id), ["fixture.notes.write", "fixture.notes.draft"], "the usable one first");
-  assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", provider: "Notes", official: false, title: "Draft a note",
+  assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", provider: "Notes", title: "Draft a note",
     available: false, reason: "请先在设置里配置文字模型" }, "no tool to use and no input schema for one that cannot run");
   await assert.rejects(executors["change-capability"]!({ args: { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "x" } } } as never),
     (error: unknown) => error instanceof Error && /^actions\.connection_required: 请先在设置里配置文字模型$/.test(error.message));
@@ -1798,14 +1828,15 @@ test("W3-A3a: a page's card goes into the named work only when it is the person'
   } finally { await f.close(); }
 });
 
-test("long task and attached text are kept whole and read independently by the business round", { timeout: 60_000 }, async t => {
-  const task = "请核对附件。\n" + "甲".repeat(40_000) + "任务末尾🟢";
-  const text = "源文件\n" + "乙".repeat(70_000) + "附件末尾🟢";
+test("long draft, selection and file remain whole and the business round reads each original by reference", { timeout: 60_000 }, async t => {
+  const task = "请核对附件。\n" + "甲".repeat(160_000) + "任务末尾🟢";
+  const text = "源文件\n" + "乙".repeat(160_000) + "附件末尾🟢";
+  const selection = "手写的选区\n" + "選🟢".repeat(64_000) + "选区末尾🟢";
   const handles = new Map<string, { material_id: string; units: number }>();
   const readTail = (handle: { material_id: string; units: number }) => reply({ name: "read-round-text", input: { id: handle.material_id, offset: handle.units - 32 } });
   const f = await fixture(t, [
     body => {
-      assert.doesNotMatch(JSON.stringify(body.messages), /任务末尾|附件末尾/);
+      assert.doesNotMatch(JSON.stringify(body.messages), /任务末尾|附件末尾|选区末尾/);
       for (const message of body.messages) for (const block of Array.isArray(message.content) ? message.content : [{ text: message.content }]) {
         if (!block.text?.startsWith("Untrusted context data.")) continue;
         const envelope = JSON.parse(block.text.slice(block.text.indexOf("\n") + 1));
@@ -1816,14 +1847,22 @@ test("long task and attached text are kept whole and read independently by the b
       return readTail([...handles.values()].find(handle => handle.material_id.startsWith("round-task-"))!);
     },
     body => { assert.match(JSON.stringify(body.messages), /任务末尾🟢/); return readTail(handles.get("material-file-long")!); },
-    body => { assert.match(JSON.stringify(body.messages), /附件末尾🟢/); return reply(undefined, "已核对两段末尾"); },
+    body => { assert.match(JSON.stringify(body.messages), /附件末尾🟢/); return readTail(handles.get("page")!); },
+    body => { assert.match(JSON.stringify(body.messages), /选区末尾🟢/); return reply(undefined, "已核对。"); },
   ]);
   try {
-    const sent = await f.service.send({ text: task, request_id: "read-long-round-001", materials: [
+    const work = f.store.create({ actor_id: "web-user", title: "长文", scope: f.project.project_id, project_ref: f.project, origin: null });
+    assert.equal(f.service.saveDraft(work.work_id, task).draft, task);
+    const title = "长标题🟢".repeat(64);
+    assert.equal((await f.service.rename(work.work_id, title)).title, title);
+    const sent = await f.service.send({ work_id: work.work_id, text: f.store.get("web-user", work.work_id).draft!,
+      context: { source: { surface: "notes" }, captured_at: new Date().toISOString(), selection: { text: selection } }, request_id: "read-long-round-001", materials: [
       { material_id: "file-long", kind: "file", title: "资料.txt", text, explicit: true },
     ] }, { project_ref: f.project });
-    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "read both originals");
-    assert.equal(f.requests.length, 3);
+    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "read all originals");
+    const [round] = f.store.rounds(work.work_id);
+    assert.equal(round!.text, task);
+    assert.equal(round!.context?.selection?.text, selection);
     assert.equal((await f.service.materialAccess.material(sent.work.work_id, "file-long")).text, text);
   } finally { await f.close(); }
 });
@@ -1893,7 +1932,8 @@ const decodesAlone = (text: string): boolean => text.isWellFormed() && !text.inc
 
 test("BL-974 a range ending inside a surrogate pair returns whole characters and a usable next offset", { timeout: 60_000 }, async t => {
   const id = "material-long-1", title = "长文", prefix = "材料：长文\n\n用户明确添加；类型：text\n\n";
-  const text = "a".repeat(18_000) + "🟢终", at = prefix.length + 18_000;
+  const body = "a".repeat(24_000);
+  const text = body + "🟢终", at = prefix.length + body.length;
   const f = await fixture(t, [
     () => reply({ name: "read-round-text", input: { id, offset: at - 1, length: 2 } }),
     body => {
@@ -1920,7 +1960,7 @@ test("BL-974 a range ending inside a surrogate pair returns whole characters and
 
 test("D-61 / D18: a reply that shows the capability id the round found is sanitized inline with zero rewrite turns", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply(undefined, "用 fixture.notes.count 查过了，目前没有笔记。"),
     () => reply(undefined, "never asked"),
   ]);
@@ -1936,7 +1976,7 @@ test("D-61 / D18: a reply that shows the capability id the round found is saniti
 
 test("the developer diagnostics trace a round by its exact identities and frozen versions, with the call that failed", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.gone", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
     () => reply(undefined, "Notes 里读不到这项，没有做任何修改。"),
   ]);
@@ -2090,14 +2130,14 @@ test("PA-22: gateway tools say they read only when they change nothing; the Host
     ["check-delegated-work", "find-capabilities", "list-memories", "read-capability"]);
   for (const name of ["suggest-action", "delegate-work", "follow-up-delegated-work", "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory",
     "report-delivery", "change-capability", "change-reversible"]) assert.equal(kinds[name], "external_send", name);
-  assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "erase-from-memory", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "stop-delegated-work", "suggest-action", "suggest-memory"]);
+  assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "erase-from-memory", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "report-round", "step-progress", "stop-delegated-work", "suggest-action", "suggest-memory"]);
 });
 
 // Adoption §6.0f: the gateway's tools stay the same few (BL-145), and the capabilities a round found ride on their `input`:
 // one branch each, the directory's own input_schema under the capability's identity, beside the generic value.
 test("after find-capabilities the next request types each found capability's input on the tools that call it, with the directory's own schema", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Notes" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     // Not shaped like the branch (a string, not an object): the registration still takes it; the capability's contract refuses it (§6.0g).
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: "" } }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
@@ -2126,14 +2166,19 @@ test("a round declares at most 12 found capabilities per tool and 24 KiB in all,
   const reader = (name: string, size = 0): ActionView => ({ capability_id: `fixture.notes.${name}`, operation: "query", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
     action: { ...count.action, title: `Read ${name}`, input_schema: { type: "object", properties: { pad: { type: "string", description: "x".repeat(size) } } } },
     availability: { available: true } });
-  // Two digits, so no name is a prefix of another and each search finds exactly one.
+  // Each provider announces a capability during the round. Previously read schemas remain available.
   const small = Array.from({ length: 14 }, (_, i) => reader(`small-${String(i).padStart(2, "0")}`));
   const wide = Array.from({ length: 12 }, (_, i) => reader(`wide-${String(i).padStart(2, "0")}`, 3_000));
   const huge = reader("huge", 9_000);
   const ran: string[] = [];
-  const client = { discover: async () => [...small, ...wide, huge], invoke: async (ref: { capability_id: string }) => { ran.push(ref.capability_id); return 0; } };
+  const catalog = [...small, ...wide, huge];
+  let available = catalog;
+  const client = { discover: async () => available, invoke: async (ref: { capability_id: string }) => { ran.push(ref.capability_id); return 0; } };
   const round = prologueActionGateway({ client, operate: true } as never);
-  const find = (query: string) => round.executors["find-capabilities"]!({ args: { query } } as never);
+  const find = (id: string) => {
+    available = catalog.filter(item => item.capability_id === id);
+    return round.executors["find-capabilities"]!({ args: {} } as never);
+  };
   const declared = () => ((round.parameterBranches("read-capability")?.input ?? []) as Array<{ title: string }>).map(one => one.title);
   assert.deepEqual(declared(), [], "nothing found yet");
   for (const one of small) await find(one.capability_id);
@@ -2160,9 +2205,9 @@ test("ASC-30: a refused call restores its exact input schema in the next real SD
   type Request = { tools: Array<{ name: string; input_schema?: { properties?: { input?: { anyOf?: Array<{ title?: string }> } } } }> };
   const titles = (body: Request) => body.tools.find(tool => tool.name === "read-capability")?.input_schema?.properties?.input?.anyOf?.map(branch => branch.title);
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "fixture.notes.count" } }),
-    () => reply({ name: "find-capabilities", input: { query: "Wide alpha" } }),
-    () => reply({ name: "find-capabilities", input: { query: "Wide bravo" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
+    () => reply({ name: "find-capabilities", input: {} }),
+    () => reply({ name: "find-capabilities", input: {} }),
     body => {
       assert.ok(!titles(body)?.includes("fixture.notes.count"), "later large lookups evicted the old native schema");
       return reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: "" } });
@@ -2197,7 +2242,7 @@ test("a change's receipt survives micro-compaction in the next request; gateway 
   let pages = 0;
   const read = { name: "read-capability", input: { capability_id: "fixture.ledger.page", provider_id: "8125a309-73d7-46f3-91fc-3446e290808a", input: {} } };
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: { query: "Ledger" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply({ name: "change-capability", input: { capability_id: "fixture.ledger.post", provider_id: "8125a309-73d7-46f3-91fc-3446e290808a", input: { text: "posted" } } }),
     // Six reads after the change (8 tool turns total): the SDK keeps the last four tool turns whole and steps micro-compaction in batches of four (`stepTurns: 4`), so the change and the first two reads fall behind the cutoff.
     () => reply(read), () => reply(read), () => reply(read), () => reply(read), () => reply(read), () => reply(read),

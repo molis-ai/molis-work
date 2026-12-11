@@ -29,7 +29,11 @@ export function pluginSyncForVerifiedLibrary(options: {
     actorId: () => space().ownerUserId ?? '',
     projectId: () => { assertActive(); if (!options.projectId) throw new ActionError('actions.project_required', '同步集合需要当前项目库'); return options.projectId; },
     database: collectionId => { space(); return pluginSyncDatabase(replicaDb, pluginSyncNamespace(manifest, collectionId)); },
-    businessDatabase: authorize => pluginSyncBusinessDatabase(db, inTransaction, () => { assertActive(); authorize(); }, guard, options.perform),
+    businessDatabase: authorize => pluginSyncBusinessDatabase(db, inTransaction, () => { assertActive(); authorize(); }, (sql, parameters, mode) => {
+      // R8 C-11: borrowed domain SQL uses the installation's corresponding grant even inside a journal read transaction.
+      options.authorize(mode === 'write' ? declaration.write_permission : declaration.read_permission);
+      guard(sql, parameters, mode);
+    }, options.perform),
     retain(collectionId, transaction, key, value) {
       joinPluginTransaction(client, transaction, (_afterCommit, check) => {
         const authorize = () => { assertActive(); check(); const bound = space(); if (bound.kind === "personal") assertPersonalSpaceAuthority(home, bound.spaceId); };

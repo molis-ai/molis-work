@@ -1,6 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
@@ -188,7 +189,7 @@ test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope
     assert.equal(body.scope, browser.projectId);
     assert.deepEqual(body.materials.map((item: { title: string }) => item.title), ["项目 A 的材料"]);
     assert.equal(first.responseStatusCode, 200, "the Host committed before the response is lost");
-    const created = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)");
+    const created = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.items)");
     const newId = created.find(work => work.work_id !== a)?.work_id; assert.ok(newId);
     await barrier.drop(first);
     await browser.waitFor("!document.querySelector('[data-assistant-composer] [data-composer-send]').disabled");
@@ -232,7 +233,7 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: checking a lost Send 
     // If Check POSTs again, this barrier holds it and the assertions time out. The actual GET remains free.
     await browser.click("[data-composer-status-action=check]");
     await browser.waitFor("!document.querySelector('[data-composer-status-action=check]') && !document.querySelector('[data-assistant-composer] .mw-composer[data-state=sending]')", 10_000);
-    const works = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)");
+    const works = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.items)");
     assert.equal(works.length, stage === "Response" ? 1 : 0);
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), stage === "Response" ? "" : "只发送这一次");
     const checked = await browser.evaluate<{ state: string }>(`fetch('/api/assistant/requests/${body.request_id}').then(r => r.json())`);
@@ -350,7 +351,7 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: after reload a lost $
       await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer[data-state=failed]')");
       assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "刷新后仍在框里的文字");
       assert.match(await browser.evaluate<string>("document.querySelector('[data-assistant-composer] .mw-upload').textContent"), /new-after-reload.txt/);
-      const old = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)");
+      const old = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.items)");
       assert.equal(old.length, 1); assert.equal((await readWork(browser, old[0]!.work_id)).rounds.length, 1);
       await browser.click("[data-assistant-composer] [data-composer-send]");
     }
@@ -373,7 +374,7 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: after reload a lost $
     // A lost Response's words started a conversation: reading the old request by its key finds it, and the page goes back to it, so
     // the new content is its next round (no main conversation, user decision 2026-12-01); a lost Request started none.
     assert.equal(work.rounds.length, stage === "Response" ? 2 : 1); assert.equal(work.rounds.at(-1)!.materials?.[0]?.title, "new-after-reload.txt");
-    assert.equal((await browser.evaluate<unknown[]>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)")).length, 1, "one conversation either way");
+    assert.equal((await browser.evaluate<unknown[]>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.items)")).length, 1, "one conversation either way");
     assert.match(JSON.stringify(browser.model!.requests.at(-1)), /刷新后新加的正文/, "the submitted attachment reaches the actual model request");
   } finally { await barrier.close(); }
 });
@@ -423,7 +424,7 @@ test("B10-R3: a late old request winning after the lookup never consumes the cha
     await barrier.release(recovery); await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer[data-state=failed]')");
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), '改过的下一份内容');
     assert.match(await browser.evaluate<string>("document.querySelector('[data-assistant-context-strip]:not([hidden])').textContent"), /仍待发送的资料/);
-    const works = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)");
+    const works = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.items)");
     assert.equal(works.length, 1); const work = await waitWork(browser, works[0]!.work_id, view => view.work.state === 'completed');
     assert.equal(work.rounds.length, 1); assert.equal(work.rounds[0]!.materials?.length ?? 0, 0);
     assert.equal(browser.model!.requests.length, 1);
@@ -505,7 +506,7 @@ for (const changedMaterials of [false, true]) test(`B10-R3: same-page retry clai
       await barrier.release(retry); await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
       assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').disabled"), true, "the successful unchanged retry is consumed, so another click cannot repeat it");
     }
-    const works = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)");
+    const works = await browser.evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.items)");
     assert.equal(works.length, 1); assert.equal((await waitWork(browser, works[0]!.work_id, view => view.work.state === "completed")).rounds.length, 1);
     assert.equal(browser.model!.requests.length, 1);
   } finally { await barrier.close(); }

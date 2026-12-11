@@ -2,7 +2,8 @@ import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
-import { materialSourceErrors } from "./material-source-errors.js";
+import type { MaterialSiteResponse } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
 import { isHostEndpointPort } from "./host-endpoints.js";
@@ -15,6 +16,9 @@ import { readEncodedBody } from "./public-https.js";
 export function isMaterialPublicAddress(address: string): boolean {
   return isPublicAddress(address);
 }
+// R8 L5-16: a public document response is buffered before parsing.
+export const DEFAULT_SOURCE_BYTES = 4_000_000;
+
 export interface MaterialPublicFetchOptions {
   maxBytes?: number; headers?: Record<string, string>; signal?: AbortSignal; beforeDispatch?(): void | Promise<void>;
   /** Exact host names (lowercase) the reader may contact: the first request and every redirect, before any lookup. Without it, every public host is allowed. */
@@ -22,7 +26,7 @@ export interface MaterialPublicFetchOptions {
   /** Exact URL offered by the trusted Host entry, never a plugin option. */
   pastedLink?: string;
 }
-export interface MaterialPublicResponse { data: Buffer; type: string; final_url: string; status: number }
+export interface MaterialPublicResponse extends MaterialSiteResponse { data: Buffer }
 export function validateMaterialPublicURL(value: string, pasted = false): URL {
   let url: URL; try { url = new URL(value); } catch { throw materialSourceErrors.invalid_url("来源网址无效"); }
   if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (!pasted && url.port && !["80", "443"].includes(url.port))) throw materialSourceErrors.invalid_url("只支持没有登录凭证的公开网页来源");
@@ -90,7 +94,7 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
   if (depth > 4) throw materialSourceErrors.redirect_limit("来源重定向过多");
   if (options.signal?.aborted) throw materialSourceErrors.cancelled("来源读取已取消");
   const pasted = options.pastedLink === value;
-  const url = validateMaterialPublicURL(value, pasted); const maxBytes = options.maxBytes ?? 4_000_000;
+  const url = validateMaterialPublicURL(value, pasted); const maxBytes = options.maxBytes ?? DEFAULT_SOURCE_BYTES;
   assertMaterialHostAllowed(url, options.allowedHosts);
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || maxBytes > 25 * 1024 * 1024) throw materialSourceErrors.invalid_limit("来源读取上限无效");
   const addresses = await resolveMaterialPublicAddresses(url.hostname.replace(/^\[|\]$/gu, ""), options.signal, {}, options.beforeDispatch, options.allowedHosts !== undefined, pasted);

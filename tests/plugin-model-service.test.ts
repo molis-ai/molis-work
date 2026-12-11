@@ -475,17 +475,18 @@ test("PG047-02 S-15 neither held: a plugin that declares the model permissions a
     } finally { item.store.close(); }
   }));
 
-test("output json: the answer is decoded when it is JSON, a code fence around it is allowed, text stays the model's own words, and an answer that is not JSON is still the plugin's, as text marked json_invalid (decision 70)", { timeout: 60_000 },
+test("output json: an object of no declared shape, asked for and checked the way a schema is (decision Q7); text stays the model's own words, and an answer that is not a JSON object is still the plugin's, as text marked json_invalid (decision 70)", { timeout: 60_000 },
   withDirectory(async directory => {
     const answers = ["```json\n{\"items\":[1,2]}\n```", "{\"ok\":true}", "这不是 JSON"];
     const model = standIn(async () => answers.shift()!), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "json" });
+      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema: { type: "object" } } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "```json\n{\"items\":[1,2]}\n```", value: { items: [1, 2] } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"ok\":true}", value: { ok: true } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "这不是 JSON", json_invalid: true }, "the paid answer reaches the plugin");
       assert.equal(model.calls.length, 3);
+      assert.deepEqual(model.calls[0]!.options.structured, { name: "plugin_output", schema: { type: "object" } }, "asked for as an object schema");
       plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "text" });
       model.calls.length = 0;
       answers.push("{\"not\":\"decoded\"}");
@@ -598,7 +599,7 @@ test("through the Host's text path: a Host given no model reaches the configured
     } finally { await provider.close(); }
   }));
 
-test("output schema: the model is asked for the plugin's structure the Host's one way (Prologue's local check), the plugin gets the decoded value when the answer fits, and an answer that does not fit or is not that JSON alone is still the plugin's, as text marked json_invalid (decision 70)", { timeout: 60_000 },
+test("output schema: the model is asked for the plugin's structure the Host's one way (a model the Host was given for a test gets the local check), the plugin gets the decoded value when the answer fits, and an answer that does not fit or is not that JSON alone is still the plugin's, as text marked json_invalid (decision 70)", { timeout: 60_000 },
   withDirectory(async directory => {
     const schema = { type: "object", properties: { title: { type: "string" } }, required: ["title"] };
     const answers = ["```json\n{\"title\":\"周报\"}\n```", "好的，结果如下：\n{\"title\":\"周报\"}\n希望有帮助。", "{\"name\":\"周报\"}", "{\"title\":\"周报\"}"];
@@ -607,7 +608,7 @@ test("output schema: the model is asked for the plugin's structure the Host's on
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
       plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema, name: "weekly_title" } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "```json\n{\"title\":\"周报\"}\n```", value: { title: "周报" } });
-      assert.deepEqual(model.calls[0]!.options.structured, { mode: "local", name: "weekly_title", schema }, "the Host's own structured request");
+      assert.deepEqual(model.calls[0]!.options.structured, { name: "weekly_title", schema }, "the Host's own structured request");
       assert.deepEqual(await item.invoke(plugin.ask), { text: "好的，结果如下：\n{\"title\":\"周报\"}\n希望有帮助。", json_invalid: true }, "words around the JSON: no guessing, the paid answer is kept");
       assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"name\":\"周报\"}", json_invalid: true }, "JSON that does not fit the schema");
       plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"));

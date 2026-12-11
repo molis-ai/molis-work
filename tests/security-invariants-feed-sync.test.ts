@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {join} from 'node:path';
 import { FeedModule, SignalsModule, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
-import { FEED_PLUGIN_ID, feedManifest, createFeedSyncBindings } from '@molis-ai/molis-work-plugin-feed';
+import { FEED_PLUGIN_ID, createFeedPlugin } from '@molis-ai/molis-work-plugin-feed';
 import { partitionPluginScope } from '@molis-ai/molis-work-app-local-host';
 import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';
 import { LocalSqliteStorage, personalStorageSpace, createEvidenceContentStore, createLazyFileSecretStore } from '@molis-ai/molis-work-storage';
@@ -12,7 +12,7 @@ import { feedLedgerPort } from './fixtures/feed-ledger.js';
 function fixture(){
  let effects=0,authorized=true;
  const authorize=()=>{if(!authorized)throw new Error('lease revoked');};
- const owner=partitionPluginSyncFixture({space:personalStorageSpace('https://auth.example','work','user'),projectId:'project',manifest:feedManifest,bindings:createFeedSyncBindings,collectionId:'messages',authorize});
+ const owner=partitionPluginSyncFixture({space:personalStorageSpace('https://auth.example','work','user'),projectId:'project',definition:createFeedPlugin(),collectionId:'messages',authorize});
  const {home}=owner;
  const scope=partitionPluginScope(home,'project',FEED_PLUGIN_ID,`${FEED_PLUGIN_ID}-test`);
  const storage=new LocalSqliteStorage(scope.libraryPath()), db=storage.db, sql=fromProjectConnection(db);

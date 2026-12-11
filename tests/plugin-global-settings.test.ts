@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -230,8 +231,8 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   assert.deepEqual(pluginSettingsNavItemsFrom([]), []);
   assert.deepEqual(
     pluginSettingsNavItemsFrom([
-      { ...feedUiContribution.descriptor, plugin_id: "feed" },
-      { ...inboxUiContribution.descriptor, plugin_id: "inbox" },
+      { ...feedUiContribution.descriptor, plugin_id: builtinPluginUuid("feed") },
+      { ...inboxUiContribution.descriptor, plugin_id: builtinPluginUuid("inbox") },
     ]),
     [],
   );
@@ -263,8 +264,8 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
     [],
   );
   const listed = pluginSettingsNavItemsFrom([
-    { ...feedUiContribution.descriptor, plugin_id: "feed" },
-    { ...inboxUiContribution.descriptor, plugin_id: "inbox" },
+    { ...feedUiContribution.descriptor, plugin_id: builtinPluginUuid("feed") },
+    { ...inboxUiContribution.descriptor, plugin_id: builtinPluginUuid("inbox") },
     { ...shelfSettingsUiDescriptor, plugin_id: "system.shelf" },
     settingsPage(),
   ]);
@@ -273,7 +274,7 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   const live = listPluginSettingsNavItems([]);
   assert.equal(findPluginSettingsNavItem("coding-settings")?.plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   assert.equal(findPluginSettingsNavItem("unregistered-settings"), null);
-  assert.ok(listPluginSettingsNavItems(["coding"]).some(item => item.section_id === "coding-settings"));
+  assert.ok(listPluginSettingsNavItems([builtinPluginUuid("coding")]).some(item => item.section_id === "coding-settings"));
   // The judgment service connection lives under Capabilities → Connections, not a plugin settings page.
   // RAC-73: Characters' page, Settings › 角色 (specs/archive/page-interaction-flow), is the Host's own section since CHR-1, not a plugin's.
   assert.deepEqual(live.map((item) => item.section_id), ["shelf"]);

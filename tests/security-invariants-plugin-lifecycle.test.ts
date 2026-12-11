@@ -276,9 +276,11 @@ test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off ac
     await add(h, "one");
     assert.deepEqual(await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID }), { plugin_id: PACKAGE_PLUGIN_ID, state: "disabled" });
     assert.equal((await only(h)).state, "disabled");
+    assert.equal(await h.operation("notes.add"), undefined, "its actions are no longer offered");
     await assert.rejects(h.client.invoke(caller, { capability_id: PACKAGE_ACTIONS.add }, { text: "blocked" }), refused("actions.plugin_disabled"));
     await h.reopen();
     assert.equal((await only(h)).state, "disabled", "a restart does not start it");
+    assert.equal(await h.operation("notes.add"), undefined);
     await assert.rejects(h.client.invoke(caller, { capability_id: PACKAGE_ACTIONS.add }, { text: "blocked" }), refused("actions.plugin_disabled"));
     assert.deepEqual(await h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }), { plugin_id: PACKAGE_PLUGIN_ID, state: "running" });
     assert.ok(await h.operation("notes.add"), "its actions are offered again");

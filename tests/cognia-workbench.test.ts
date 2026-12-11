@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -7,11 +8,11 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 test("RAC-43: the Host keeps one Cognia Runtime surface and loads its registered client on demand", async t => {
   // Cognia is a partition plugin (batch 108): it shows in a project that has it and goes when the project takes it out.
-  const f = await serveHomeRuntime(t), project = await f.project("One knowledge stage", ["cognia"]);
+  const f = await serveHomeRuntime(t), project = await f.project("One knowledge stage", [builtinPluginUuid("cognia")]);
   const membership = async (method: "POST" | "DELETE") => {
     const { projects } = await (await f.request("/api/settings/project-plugins")).json() as { projects: Array<{ project_id: string; revision: string }> };
     const expected_revision = projects.find(row => row.project_id === project.project_id)!.revision;
-    return f.request(`/api/settings/projects/${project.project_id}/plugins`, { method, body: { plugin_id: "cognia", expected_revision } });
+    return f.request(`/api/settings/projects/${project.project_id}/plugins`, { method, body: { plugin_id: builtinPluginUuid("cognia"), expected_revision } });
   };
   const page = async (surfaces = 1) => {
     const response = await f.request(`/projects/${project.project_id}/`);

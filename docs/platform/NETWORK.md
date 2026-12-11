@@ -36,7 +36,7 @@ DNS 使用本机配置。Work 不再向固定的公共 DNS 提供商发送联网
 ### 0. 模型、图片、判断服务
 
 - **什么时候**：你用助理、插件里的 AI 功能、图片生成、Functions 等；另外，你在「设置 › 模型设置」保存供应商时，如果这次保存改变了 Molis Work 到达该供应商的方式（新的密钥或连接、地址、API 格式、思考与缓存设置，或新增、重新启用了一个模型），会先向这个供应商的地址发**一次连通性检查**：一个很短的测试请求，带你输入的密钥或你选的那条连接里的密钥。只改名字、关掉一个模型这类没有改变到达方式的保存不发检查。每个模型旁的「测试这个模型」按钮发的是同一种测试请求。
-- **去哪里**：你自己在「设置 › 模型设置」或「服务连接」里配置的服务地址。Molis Work 不替你选模型厂商，没有哪个厂商的地址是默认联网的；代码里带着厂商地址的有三处，前两处在你保存之前都不会联系任何地方：（1）「设置 › 模型设置」的一键模板（代码里叫 `MODEL_PROVIDER_TEMPLATES`）：选一个模板只是把地址、API 格式和长期不变的模型名预填进表单，不带密钥，共 8 家的官方地址：`api.anthropic.com`、`api.openai.com/v1`、`api.deepseek.com`、`api.minimax.cn/anthropic`、`dashscope.aliyuncs.com/compatible-mode/v1`、`api.moonshot.cn/v1`、`open.bigmodel.cn/api/paas/v4`、`openrouter.ai/api/v1`；（2）图片连接的表单里点选 OpenAI 或 Gemini 预设时预填它们的接口基址（你保存之后才会用）；（3）一条只给开发用的环境变量路径，不经过保存：只有开发者设置了 `MINIMAX_API_KEY`、又没有配置任何模型供应商时，才把 `https://api.minimax.cn/anthropic` 当作文本模型地址，文本模型请求直接发往那里；普通使用不会碰到。判断服务（Functions）使用 `api.typesafe.ai`。
+- **去哪里**：你自己在「设置 › 模型设置」或「服务连接」里配置的服务地址。Molis Work 不替你选模型厂商，没有哪个厂商的地址是默认联网的；代码里带着厂商地址的有三处，前两处在你保存之前都不会联系任何地方：（1）「设置 › 模型设置」的一键模板（代码里叫 `MODEL_PROVIDER_TEMPLATES`）：选一个模板只是把地址、API 格式和长期不变的模型名预填进表单，不带密钥，共 8 家的官方地址：`api.anthropic.com`、`api.openai.com/v1`、`api.deepseek.com`、`api.minimax.cn/anthropic`、`dashscope.aliyuncs.com/compatible-mode/v1`、`api.moonshot.cn/v1`、`open.bigmodel.cn/api/paas/v4`、`openrouter.ai/api/v1`；（2）图片连接的表单里点选 OpenAI 或 Gemini 预设时预填它们的接口基址（你保存之后才会用）；（3）一条仅在开发或测试发布档位生效的环境变量路径，不经过保存：只有开发者设置了 `MINIMAX_API_KEY`、又没有配置任何模型供应商时，才把 `https://api.minimax.cn/anthropic` 当作文本模型地址，文本模型请求直接发往那里；普通使用不会碰到。判断服务（Functions）使用 `api.typesafe.ai`。
 - **限制**：所有模型请求都经同一个 Home 的 Prologue 推理端口。这个端口默认拒绝一切出站，Molis Work 只放行三条：模型、外部 MCP 服务（助理和 Coding 调用你连接的 MCP 服务）、本机回环地址。派出前会复查授权和配置，被取消或撤权的调用不再发出。保存时的连通性检查和「测试这个模型」按钮都不走这个常驻端口：它们用同一套 Prologue 代码、同样只放行这三条，由一个用完即丢的临时实例发出，没有逐次的授权复查。连通性检查只发往你填写的那个地址；没通过就什么都不保存，提示里不含密钥。
 
 ### 1. 服务连接
@@ -96,7 +96,7 @@ Work 使用本机配置的解析器查询目标站点。系统返回代理占位
 
 ### 12. 侧栏浏览器
 
-你在侧栏浏览器里输入网址，或助理在同一页上操作时，Molis Work 启动的 Chrome 系浏览器（无头、独立的用户数据目录）访问任意 http(s) 网站；输入的不是网址时会落到 `https://www.bing.com/search`。本服务自己的回环地址禁止加载；助理的每次查看和动作由 Prologue 判断，站点按你允许或屏蔽的决定执行。
+你在侧栏浏览器里输入网址，或助理在同一页上操作时，Molis Work 启动的 Chrome 系浏览器（无头、独立的用户数据目录）访问任意 http(s) 网站；首次输入搜索词时由你选择搜索引擎，选好才发送。之后使用记住的引擎，可在设置中更改。本服务自己的回环地址禁止加载；助理的每次查看和动作由 Prologue 判断，站点按你允许或屏蔽的决定执行。
 
 ### 13. Feed 的研究库来源
 

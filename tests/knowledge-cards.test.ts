@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -336,7 +337,7 @@ test("PMAT-07 a field the person edited is not overwritten when the text changes
 
 test("decision 91: a card starts from the owner's own title and summary as written, and keeps following them", () => {
   const typed = `  计划\n\n第二行  两个空格 😀  `;
-  const piece: KnowledgePiece = { subject: { kind: "page", id: "p9" }, source_key: "pages", provider_id: "pages", plugin_id: "pages", plugin_title: "Pages",
+  const piece: KnowledgePiece = { subject: { kind: "page", id: "p9" }, source_key: "pages", provider_id: "pages", plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
     revision: "1", title: typed, summary: typed, content: "", content_policy: "summary", updated_at: null, open: null };
   const listed = cardFor("a", piece);
   assert.deepEqual([listed.state, listed.title, listed.brief], ["listed", typed.trim(), typed.trim()]);
@@ -450,7 +451,7 @@ test("PMAT-16 a failed organizing is recorded on the card and tried again only w
   assert.deepEqual([card(f, "p1").state, card(f, "p1").brief], ["ready", "简介"]);
 });
 
-test("decision 70: a card the model wrote out of shape or cut off is kept as far as it goes, and an answer in prose becomes its brief", async t => {
+test("decision 70: a card the model wrote out of shape, cut off or in prose is kept whole as its brief; nothing is dug out of the text (decision Q7)", async t => {
   let reply = "";
   const asked: unknown[] = [];
   // Prologue keeps an answer cut off by its output tokens (`kept: "truncated"`, no `structured`): the text is all there is.
@@ -464,13 +465,13 @@ test("decision 70: a card the model wrote out of shape or cut off is kept as far
   await f.indexAll();
   reply = '{"title":"试用说明整理","brief":"十月内部试用的手册，每人一个账';
   await f.organizer.kick("a");
-  assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明整理", "十月内部试用的手册，每人一个账"],
-    "the fields that came before the cut make the card");
+  assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明", reply],
+    "a cut-off card is not closed up from its text: the answer is the brief, whole, under the title the card has");
   assert.deepEqual(asked[0], [undefined, "model-window"], "no clock of organizing's own and no output number of ours (D-30)");
   reply = "这份手册讲十月内部试用怎么开始。";
   assert.equal(f.manage.organize(owner, { subjects: [{ kind: "page", id: "p1" }] }).queued, 1);
   await f.organizer.kick("a");
-  assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明整理", "这份手册讲十月内部试用怎么开始。"],
+  assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明", "这份手册讲十月内部试用怎么开始。"],
     "an answer in prose is the card's brief, under the title it had, for the person to read and edit");
 });
 
@@ -669,4 +670,19 @@ test("D0019 a rare term at the end of a long repeated query is retained; D0032 f
   f.cards.put({ ...base, subject: { kind: "page", id: "true-later" }, title: "candidate", brief: "预算审计", keywords: [], outline: [] });
   const matches = f.cards.search("a", "预算审计", 1);
   assert.equal(matches.length, 1); assert.equal(matches[0]!.subject.id, "true-later");
+});
+
+test("organizing continues after a busy day when the project has no configured quota", async t => {
+  const f = await fixture(t);
+  await f.indexAll();
+  const before = f.organizer.quota("a");
+  f.cards.addUsage("a", before.day, { pieces: 5_000, chars: 9_000_000 });
+  await f.organizer.kick("a");
+  const after = f.organizer.quota("a");
+  assert.equal(after.reached, false);
+  assert.equal(after.limit_pieces, null);
+  assert.equal(after.limit_chars, null);
+  assert.ok(f.written.length > 0);
+  assert.equal(after.used_pieces, 5_000 + f.written.length);
+  assert.equal(card(f, "p1").state, "ready");
 });

@@ -100,8 +100,8 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     const q = query.toLowerCase();
     const groups = [];
     const items = [...document.querySelectorAll('[data-plugin-strip] [data-plugin-id], [data-assistant-island] [data-plugin-id], [data-dock] [data-plugin-id]')]
-      .filter((el) => !['home', 'market', 'settings'].includes(el.dataset.pluginId))
-      .map((el) => ({ kind: 'plugin', id: el.dataset.pluginId, title: el.querySelector('span')?.textContent?.trim() || el.title, plugin: globalThis.t.text("workbench.global-search.plugin"), search: (el.textContent + ' ' + el.dataset.pluginId).toLowerCase() }));
+      .filter((el) => !['home', 'market', 'settings'].includes(el.dataset.workSurfaceOpen))
+      .map((el) => ({ kind: 'plugin', id: el.dataset.workSurfaceOpen, title: el.querySelector('span')?.textContent?.trim() || el.title, plugin: globalThis.t.text("workbench.global-search.plugin"), search: (el.textContent + ' ' + el.dataset.workSurfaceOpen).toLowerCase() }));
     const limit = q ? 12 : 8;
     const tools = takeSearchHits(items, q, limit);
     if (tools.length) groups.push({ label: globalThis.t.text("workbench.global-search.plugin"), items: tools });
@@ -315,7 +315,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
             if (view?.CSS?.highlights && view.Highlight) {
               if (!doc.querySelector("style[data-search-hit-style]")) {
                 const style = doc.createElement("style"); style.dataset.searchHitStyle = "";
-                style.textContent = "::highlight(molis-search-hit){background:color-mix(in srgb, #f5c542 55%, transparent);color:inherit}";
+                style.textContent = "::highlight(molis-search-hit){background:color-mix(in srgb, var(--hue-yellow-fill) 55%, transparent);color:inherit}";
                 doc.head.append(style);
               }
               view.CSS.highlights.set("molis-search-hit", new view.Highlight(range));

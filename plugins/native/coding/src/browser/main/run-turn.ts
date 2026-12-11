@@ -7,6 +7,12 @@ import type { Page } from "./page.js";
 import { api, sessionPath } from "./request.js";
 import type { RunView, TurnView } from "./shapes.js";
 
+/** What a turn's text is drawn from, so a turn already drawn from the same text is left alone. */
+function renderKeyOf(turn: TurnView, run: RunView): string {
+  const titleReply = turn.kind === "user" && !turn.steer ? run.round?.title_draft_reply : undefined;
+  return (titleReply === undefined ? "" : "title-draft-reply|") + turn.text;
+}
+
 /** Puts a turn's words in its node: a writer split as its own card, otherwise the Host's HTML (streamed while it is being written). */
 function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, writing: boolean) {
   const { s } = page, { growCode, writerDirectories } = page.refs;
@@ -57,7 +63,7 @@ export function turnNode(page: Page, block: HTMLElement, turn: TurnView, run: Ru
     node.dataset.turn = turn.turn_id;
     node.dataset.kind = turn.kind;
   }
-  const renderKey = turn.text;
+  const renderKey = renderKeyOf(turn, run);
   if (s.renderedText.get(node) !== renderKey) {
     drawText(page, node, run, turn, run === all.at(-1) && ["starting", "running"].includes(run.phase));
     foldTurn(page, node, turn, run);

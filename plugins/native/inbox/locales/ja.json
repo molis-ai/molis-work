@@ -21,7 +21,6 @@
     "inbox.client.saved-pages-original-inbox-items-still-await-review": "ドキュメントを Pages に保存しました。元の Inbox 項目はまだ確認待ちです。",
     "inbox.client.select-least-one-material": "資料を1件以上選んでください",
     "inbox.client.suggestions-updated-review-each-item-choose-its-next": "提案を更新しました。各項目を確認して次の操作を選んでください。",
-    "inbox.client.verification-checklist": "確認リスト",
     "inbox.client.working": "処理中",
     "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author": "選んだ資料をもとに簡潔なまとめを作成してください。事実、筆者の主張、推測、未確認事項を区別し、主な結論には資料番号を添えてください。複数資料の意見の相違は無理に統一せず、本文でタイトルを繰り返さないでください。",
     "inbox.client.writing-materials-can-continue-editing-pages-when-ready": "資料をまとめています。完了後、Pages で編集を続けられます…",

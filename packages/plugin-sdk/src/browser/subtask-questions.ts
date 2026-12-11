@@ -54,7 +54,7 @@ export function createSubtaskQuestions(ports: {
       const latest = questions.get(key(next.target, next.binding))?.get(item.id);
       if (!latest?.html) return;
       // The detail key already includes the question revision. Draft echoes must keep the live controls.
-      const availabilityChanged = latest.answerable !== question?.answerable || latest.unavailable_reason !== question?.unavailable_reason;
+      const availabilityChanged = latest.answerable !== question?.answerable || latest.unavailable_reason !== question?.unavailable_reason || latest.unavailable_code !== question?.unavailable_code;
       question = latest;
       if (availabilityChanged) bind(client.read());
     }, destroy() { alive = false; client.destroy(); } };

@@ -89,7 +89,7 @@ test("settings show the available method choices for Gmail, Notion, and Feishu",
   const cards = [
     { connector_id: "gmail", title: "Gmail", auth_kind: "oauth", group_id: "mail" },
     { connector_id: "notion", title: "Notion", auth_kind: "oauth", group_id: "files" },
-    { connector_id: "feishu", title: "飞书", auth_kind: "feishu", group_id: "chat" },
+    { connector_id: "feishu", title: "飞书", auth_kind: "token", group_id: "chat" },
   ] as const;
   const html = renderConnectorsSettings({ connectors: cards.map((card) => ({
     ...card, ...(({ method_options, card: declared }) => ({ method_options, card: declared }))(HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === card.connector_id)!), availability: "live" as const, summary: card.title,

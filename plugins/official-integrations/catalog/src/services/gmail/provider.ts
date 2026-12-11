@@ -7,13 +7,13 @@ import { gmailHealthResponse } from "./health-response.js";
  * Live path uses the Host's usable-token resolver (refresh-before-call) -
  * never attaches tokens to Item rows; never substitutes fixtures after live failure.
  *
- * Live sync is one closed boundary with two bounded entry paths driven by the
+ * Live sync is one closed boundary with two entry paths driven by the
  * pure cursor module:
  *   1. Full sync - for missing / fixture cursors: capture a real
- *      high-water mark from users.getProfile BEFORE listing, then bounded
+ *      high-water mark from users.getProfile BEFORE listing, then paginated
  *      `users.messages.list` + per-id `users.messages.get` metadata. The
  *      validated profile historyId becomes the next cursor candidate only
- *      after the bounded list and every required detail finish. The list
+ *      after all list pages and every required detail finish. The list
  *      payload carries no historyId - the cursor is provider evidence from
  *      the profile, never a placeholder and never read from messages.list.
  *   2. Incremental - for a valid live cursor: paginated `users.history.list`
@@ -22,7 +22,6 @@ import { gmailHealthResponse } from "./health-response.js";
  *      is eligible to advance.
  *
  * Hard rules:
- *   - Bounded pagination and detail fetches; never unbounded.
  *   - No cursor advance unless every required page + detail completed.
  *   - stale_history 404 -> closed typed failure (full resync required), no retry.
  *   - secrets / provider body / stack / arbitrary URL query text never appear
@@ -224,7 +223,7 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
   if (!fetchImpl) {
     return safeFetchUnavailableFailure();
   }
-  // rebuild_cursor: force bounded full_sync from the closed recovery
+  // rebuild_cursor: force full_sync from the closed recovery
   // decision — never clear the persisted cursor here; application owns it.
   // Normal path still decides from the read-only cursor snapshot.
   const baseDecision =
@@ -242,7 +241,7 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
     nowMs: getNowMs?.(),
   };
   try {
-    const result = decision.decision === "full_sync" ? await runFullSync(ctx, decision)
+    const result = decision.decision === "full_sync" ? await runFullSync(ctx)
       : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor) : invalidCursorFailure(decision.message);
     await control.beforeEffect(); control.current();
     return result;

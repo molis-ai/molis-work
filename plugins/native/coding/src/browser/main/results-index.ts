@@ -35,6 +35,8 @@ function sectionsOnShow(page: Page, nav: HTMLElement, tools: HTMLElement): HTMLE
 /**
  * The results panel's index: one segment per section on show, to jump to it (the design system's segmented control,
  * screen-polish §6.5). It is rebuilt only when the set of sections changes; the segment last jumped to stays pressed.
+ * It answers the change itself, before the page is painted: drawn later, it would push down what the person is about to press (a
+ * review card below it). Its own writes change no section, so the observer's next pass ends at the signature.
  */
 function resultsIndex(page: Page) {
   const { q } = page, { s } = page;
@@ -57,16 +59,9 @@ function resultsIndex(page: Page) {
   nav.hidden = sections.length < 2;
 }
 
-/** Writes to the index are scheduled, so they never loop back through the observer that schedules them. */
-function scheduleResultsIndex(page: Page) {
-  const { lifetime } = page, { s } = page;
-  lifetime.clearTimeout(s.indexTimer);
-  s.indexTimer = lifetime.timeout(() => resultsIndex(page), 80);
-}
-
 function resultVisibility(page: Page) {
   page.q("[data-coding-results-open]").setAttribute("aria-expanded", String(page.root.dataset.codingResults === "true"));
-  scheduleResultsIndex(page);
+  resultsIndex(page);
 }
 
 /** Wires the results panel's index and its open mark. */
@@ -84,7 +79,7 @@ export function mountResultsIndex(page: Page) {
     section.tabIndex = -1;
     section.focus({ preventScroll: true });
   });
-  lifetime.observe(new MutationObserver(() => scheduleResultsIndex(page)), q("[data-coding-tools]"), { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  lifetime.observe(new MutationObserver(() => resultsIndex(page)), q("[data-coding-tools]"), { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
   lifetime.observe(new MutationObserver(() => resultVisibility(page)), root, { attributes: true, attributeFilter: ["data-coding-results", "data-companion-open"] });
   resultVisibility(page);
 }

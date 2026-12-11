@@ -1,3 +1,4 @@
+import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materials";
 import { retainActionAuthority, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, projectDirectoryErrors, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { KNOWLEDGE_PROVIDER_ID, type KnowledgeGlobRequest, type KnowledgeGlobResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -7,14 +8,12 @@ import {
   workspaceFileSubjectId,
   workspaceReadActions,
   WORKSPACE_FILE_SUBJECT_KIND,
-  WORKSPACE_SKIPPED_FOLDERS,
   type WorkspaceFileResult,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeErrors, reasonOf } from "./errors.js";
 import { pathPattern } from "./glob.js";
 import type { KnowledgeAccess } from "./index.js";
 
-const SKIPPED = new Set<string>(WORKSPACE_SKIPPED_FOLDERS);
 type Origin = { capability_id: string };
 
 const NOT_TEXT: Record<Exclude<WorkspaceFileResult["outcome"], "text" | "directory" | "bytes">, string> = {
@@ -55,7 +54,7 @@ export class KnowledgeWorkspace {
         result.more ||= read.truncated;
         for (const entry of read.entries) {
           if (entry.kind === "directory") {
-            const hidden = SKIPPED.has(entry.name) || entry.name.startsWith(".");
+            const hidden = isSkippedFolder(entry.name, "workspace");
             if ((!hidden || pattern.names(entry.name)) && pattern.mayContain(entry.path)) queue.push([...entry.path]);
           } else if (entry.kind === "file" && pattern.matches(entry.path)) {
             if (result.files.length >= limit) { result.more = true; break; }

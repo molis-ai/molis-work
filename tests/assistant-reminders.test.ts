@@ -1,4 +1,5 @@
 import { personalSpace } from "./fixtures/assistant-partition.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -137,7 +138,7 @@ test("W2-18-S8-TODO-01: a real Todo reminder automatically produces one Assistan
   };
   const noticesOf = async () => (await request("/api/assistant/notices") as { notices: AssistantNotice[] }).notices.filter(notice => noticeText(notice).includes("Read the actual overdue draft"));
   try {
-    await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, "todo");
+    await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("todo"));
     const created = await request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`, { title: "Read the actual overdue draft",
       remind_at: new Date(Date.now() + 200).toISOString() }) as { item: { id: string } };
     const deadline = Date.now() + 15_000;

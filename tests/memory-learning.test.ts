@@ -138,7 +138,7 @@ test("the drawing-out sends one registered instruction and the person's original
   const sent: Array<{ prompt: string; options?: Parameters<HostTextGeneration>[1] }> = [];
   const reply = (structured: unknown): HostTextGeneration => async (prompt, options) => {
     sent.push({ prompt, options }); await options?.beforeDispatch?.();
-    return { value: "{}", structured: typeof structured === "function" ? structured(prompt) : structured, run_ref: { kind: "run", id: "r", revision: 1 } as never,
+    return { value: "{}", ...(structured === undefined ? { kept: "structure_invalid" as const } : { structured: typeof structured === "function" ? structured(prompt) : structured }), run_ref: { kind: "run", id: "r", revision: 1 } as never,
       state: "completed", configuredModel: "m", reportedModels: [], usage: [], validateResult() {} };
   };
   const text = "以后周报都把风险放最前面";
@@ -147,10 +147,10 @@ test("the drawing-out sends one registered instruction and the person's original
   const outcome = await learnFromWork(service, request);
   assert.equal(outcome.ran, true); assert.deepEqual(outcome.learned.map(item => item.outcome), ["candidate"]);
   assert.ok(sent[0]!.prompt.startsWith(MEMORY_EXTRACT.body.slice(0, 20))); assert.match(sent[0]!.prompt, /以后周报都把风险放最前面/);
-  assert.equal(sent[0]!.options?.structured?.mode, "local");
-  setGeneration(reply({ nope: true }));
+  assert.equal(sent[0]!.options?.structured?.name, "memory_formation");
+  setGeneration(reply(undefined));
   const bad = await learnFromWork(service, { caller: inWork("work-2", "x"), said: ["以后都用要点列表"], sources: [sources.add("bad-original", "以后都用要点列表")] });
-  assert.equal(bad.ran, true); assert.equal(bad.formation?.outcome, "failed"); assert.deepEqual(bad.learned, []);
+  assert.equal(bad.ran, true); assert.equal(bad.formation?.outcome, "completed"); assert.deepEqual(bad.learned, []);
   assert.equal((await service.candidates(person, { scope: "all" })).length, 1);
   const before = sent.length;
   // A round in which the person said nothing asks no model; what they did say is the model's to judge.
@@ -539,13 +539,16 @@ test("MEM-FORM receipt source check cannot register the old version after a real
     "the person's decision stands: the suggestion is no longer pending");
 });
 
-test("MEM-SOURCE-02: old queued text is usable only with matching original identity and full text", { timeout: 60_000 }, async t => {
+test("MEM-SOURCE-02: queued references must belong to the original person, work and input", { timeout: 60_000 }, async t => {
   const fixture = await queuedLearning(t); fixture.attach();
-  for (const mode of ["missing", "wrong-owner", "changed", "page", "valid"] as const) {
+  for (const mode of ["missing", "wrong-owner", "wrong-input", "page", "valid"] as const) {
     const first = await fixture.start("以后周报都把风险放最前面", mode === "page" ? "page" : undefined); await fixture.ended(first.ref);
-    const task = { ...first.task, payload: { caller: { ...inWork(first.work.work_id, "周报"), actor_id: mode === "wrong-owner" ? "someone-else" : LOCAL_PERSON_ACTOR_ID,
-      work: { work_id: mode === "missing" ? "no-original-work" : first.work.work_id, title: "周报" } }, said: [mode === "changed" ? "以后周报" : "以后周报都把风险放最前面"] } };
-    await fixture.enqueue(task); assert.equal((await fixture.settled(task.key)).state, "done");
+    const payload = structuredClone(first.task.payload);
+    if (mode === "missing") payload.work_id = "no-original-work";
+    if (mode === "wrong-owner") payload.actor_id = "someone-else";
+    if (mode === "wrong-input") payload.sources[0]!.original.input_id = "different-input";
+    await fixture.enqueue({ ...first.task, payload });
+    assert.equal((await fixture.settled(first.task.key)).state, "done");
     if (mode !== "valid") { assert.equal(fixture.modelCalls, 0, mode); await fixture.empty(); }
   }
   assert.equal(fixture.modelCalls, 1);
@@ -711,14 +714,14 @@ test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts na
   picks = ["d1", "d1"];
   const past = await extractor.extract({} as never, request as never);
   assert.deepEqual(past.drafts.map(draft => draft.slot_id), ["sdk-3"], "the one past d1's only slot is left out, the first is kept");
-  // A draft citing a source this round did not hand over, or with no evidence, fails the draft schema and is left out alone.
+  // A draft citing a source this round did not hand over, or with no evidence, is left out without taking a slot.
   picks = ["d0"]; extra = [{ slot_id: "d1", text: "另一条", suggested_basis: "explicit", evidence: [{ source_id: "s9", quote: "编的" }] },
     { slot_id: "d1", text: "又一条", suggested_basis: "inferred", evidence: [] }];
   const kept = await extractor.extract({} as never, request as never);
   assert.deepEqual(kept.drafts.map(draft => [draft.slot_id, draft.evidence.map(evidence => evidence.source.event_id)]), [["sdk-1", ["e1"]]]);
 });
 
-test("113-6 ③ B6 the drawing-out keeps what came: no platform cap on a draft's length or the round's count, and an answer cut off mid-list keeps its complete drafts (decision 70)", async t => {
+test("113-6 ③ B6 the SDK owns the limits on draft length and count for a structured formation answer", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-extractor-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const slot = (id: string) => ({ id, scope: "project", owner: "o", origin: "molis", meta: { kind: "convention" } });
@@ -728,25 +731,18 @@ test("113-6 ③ B6 the drawing-out keeps what came: no platform cap on a draft's
     context: { work_title: "周报", existing: [], pending: [] },
     limits: { max_sources: 4, max_slots: 3, max_drafts: 1, max_source_chars: 2000, max_draft_chars: 1000, timeout_ms: 1000 } };
   const draft = (text: string) => ({ slot_id: "d0", text, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] });
-  let answer: { value: string; structured?: unknown } = { value: "{}" }, asked: Parameters<HostTextGeneration>[1];
+  const long = `周报把风险放在最前面，${"并写明每项风险的负责人与下一步。".repeat(20)}`;
+  let asked: Parameters<HostTextGeneration>[1];
   const extractor = memoryExtractor(home, () => async (_text, options) => {
     asked = options;
-    return { ...answer, run_ref: { kind: "run", id: "x", revision: 1 }, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} } as never;
+    return { value: "{}", structured: { drafts: [draft(long), draft("周报先写结论")] },
+      run_ref: { kind: "run", id: "x", revision: 1 }, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} } as never;
   });
-  const long = `周报把风险放在最前面，${"并写明每项风险的负责人与下一步。".repeat(20)}`;
-  answer = { value: "{}", structured: { drafts: [draft(long), draft("周报先写结论")] } };
   const whole = await extractor.extract({} as never, request as never);
   assert.ok(long.length > 200);
   assert.deepEqual(whole.drafts.map(one => [one.slot_id, one.text]), [["sdk-1", long], ["sdk-2", "周报先写结论"]],
     "a long draft and one past max_drafts both go to the SDK, which owns those limits and reports what it cannot take");
   assert.equal(asked?.maxOutputTokens, "model-window");
-  // Fenced and cut off inside the third draft: the structure did not decode, and the two complete drafts are kept.
-  const raw = JSON.stringify({ drafts: [draft("周报把风险放在最前面"), draft("周报先写结论"), draft("周报附上下周计划")] });
-  answer = { value: "```json\n" + raw.slice(0, raw.lastIndexOf("周报附上")) };
-  const cut = await extractor.extract({} as never, request as never);
-  assert.deepEqual(cut.drafts.map(one => one.text), ["周报把风险放在最前面", "周报先写结论"]);
-  answer = { value: "这次没有值得记住的内容" };
-  await assert.rejects(extractor.extract({} as never, request as never), { code: "memory.invalid" }, "an answer with no draft list at all forms nothing");
 });
 
 test("113-6 ③ B7 a memory the person edits while the model answers does not refuse the round: the suggestion is kept and waits with a note to check it (decision 70)", { timeout: 60_000 }, async t => {

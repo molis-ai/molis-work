@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -343,7 +344,7 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
   const members = membersOf(r.h.home, first);
   assert.ok(members.includes(ID));
   assert.ok(members.includes(dependency), "the installed package marked enable_with is enabled in the same partition");
-  assert.ok(members.includes("inbox"), "a built-in marked enable_with is enabled under its catalog key");
+  assert.ok(members.includes(builtinPluginUuid("inbox")), "a built-in marked enable_with is enabled under its catalog key");
   assert.equal(members.includes(OPTIONAL_DEPENDENCY), false, "a dependency without enable_with is not");
   assert.deepEqual(await r.query({ op: "db.read" }, dependency), [], "the dependency now runs here, over this partition's own library");
   assert.equal(membersOf(r.h.home, second).includes(ID), false, "nothing is enabled anywhere else");
@@ -480,6 +481,10 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   const words = "Text supplied by the signed package and read by the Host's document service.";
   assert.match(JSON.stringify(await r.query({ op: "material.read", bytes: Buffer.from(words).toString("base64") })), /Text supplied by the signed package/u);
   assert.match(JSON.stringify(await r.call({ op: "material.fetch", url: "https://docs.t397.example/article" })), /real article served through TLS/u);
+  // A non-bundled installation uses the site's declared reader over the same guarded transport.
+  const note = await r.call({ op: "material.fetch", url: "https://www.xiaohongshu.com/explore/sample" });
+  assert.equal(note.provider, "xiaohongshu");
+  assert.equal(note.text, tls.note.desc);
   // A source is read from any public address (decision 70: no list of domains); one that does not answer, or a redirect to one, fails and hands back nothing.
   for (const url of ["https://outside.t397.example/", "https://docs.t397.example/redirect"]) {
     const failed = await r.call({ op: "material.fetch", url });

@@ -68,7 +68,7 @@ export function drawWelcomePrep(page: Page, readiness: Readiness, matches: boole
   if (!fold.isConnected) turns.append(fold);
   const line = readiness.status === "unavailable" || attention > 0
     ? uiText.text("coding.env.title") + " · " + asks(readiness, attention)
-    : [uiText.text("coding.prep.env-ready"), workspaceName(readiness), readiness.deps_installed ? uiText.text("coding.prep.deps-ready") : ""].filter(Boolean).join(" · ");
+    : [uiText.text("coding.prep.env-ready"), workspaceName(readiness)].filter(Boolean).join(" · ");
   draw(fold, line, attention, false, html, "");
 }
 
@@ -91,7 +91,7 @@ export function runPrep(page: Page, block: HTMLElement, run: RunView, last: bool
   if (!env && !materials) { block.querySelector(":scope > [data-coding-prep]")?.remove(); return null; }
   const fold = foldOf(block), attention = env && shown ? environmentAttention(shown) : 0, count = roundMaterialCount(run);
   const facts = shown && shown.status !== "unavailable" ? shown : null;
-  const parts = [...(env ? [uiText.text(facts?.is_git_repo ? "coding.prep.repo" : "coding.prep.folder"), ...(facts?.deps_manager ? [uiText.text("coding.prep.deps")] : [])] : []), ...(count ? [uiText.text("coding.prep.materials", { count })] : [])];
+  const parts = [...(env ? [uiText.text(facts?.is_git_repo ? "coding.prep.repo" : "coding.prep.folder")] : []), ...(count ? [uiText.text("coding.prep.materials", { count })] : [])];
   const line = uiText.text("coding.prep.title") + " · " + (shown && attention > 0 ? asks(shown, attention) : parts.join(uiText.text("common.list.separator")));
   const answered = isTerminalOrReconcilingAgentPhase(run.phase) || (run.turns ?? []).some(turn => turn.kind === "assistant" && turn.text.trim() !== "");
   draw(fold, line, attention, !answered, env, materials);

@@ -38,11 +38,12 @@
   "files": [
     "dist",
     "locales",
+    "prompts",
     "README.md"
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && ../../../node_modules/.bin/esbuild src/browser/factory.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=goalsClient '--banner:js=(host) => {' '--footer:js=return goalsClient.create(host)}' --outfile=dist/goals-client.js && node scripts/build-test-pieces.mjs",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && ../../../node_modules/.bin/esbuild src/browser/factory.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --global-name=goalsClient '--banner:js=(host) => {' '--footer:js=return goalsClient.create(host)}' --outfile=dist/goals-client.js && node ../../../packages/plugin-sdk/tooling/build-native-markdown.mjs prompts && node scripts/build-test-pieces.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.browser.json"
   },
   "dependencies": {

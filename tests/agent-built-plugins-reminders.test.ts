@@ -7,7 +7,8 @@ import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 
-const next = () => new Date(Date.now() + 1000).toISOString();
+// Each case fires the due timer explicitly after setup. Keep the wall clock from firing it between registrations.
+const next = () => new Date(Date.now() + 60 * 60_000).toISOString();
 
 test("a plugin reminder reaches the Inbox under its plugin's name; uninstall removes the remaining reminders and operations", { timeout: 60_000 }, async t => {
   const f = await scheduleRuntimeFixture(t), at = next();

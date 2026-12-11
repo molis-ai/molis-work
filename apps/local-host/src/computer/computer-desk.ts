@@ -131,6 +131,12 @@ export class ComputerDesk implements DeskContext {
     this.changed();
   };
 
+  noteRepeats = (count: number): void => {
+    if (this.mode !== "assistant" || !this.activityNow || (this.activityNow.unchanged_repeats ?? 0) === count) return;
+    this.activityNow = { ...this.activityNow, unchanged_repeats: count };
+    this.changed();
+  };
+
   pauseForPerson = (): void => { this.mode = "paused"; this.pausedReason = "person-input"; this.activityNow = null; this.abortAssessments(refused("person-present", "用户动了鼠标或键盘，助理暂停")); this.changed(); };
 
   // ── state the person sees ────────────────────────────────────────────────

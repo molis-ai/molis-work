@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash, randomUUID } from "node:crypto";
@@ -219,7 +220,7 @@ test("RAC-1888 a bound name and a confirmed name are stored whole, as given", { 
 
 test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is decided by the person on the exact reviewed file version", { timeout: 60_000 }, async t => {
   const served = await openTestHome(t);
-  const project = await served.createProject("Follow original", ["goals"]);
+  const project = await served.createProject("Follow original", [builtinPluginUuid("goals")]);
   const goalId = "SOURCE-REVIEW";
   const permissions = ["goals:read", "goals:write", "goals:decide", "workspace:read"];
   const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };

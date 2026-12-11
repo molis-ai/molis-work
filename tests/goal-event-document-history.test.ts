@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { copyFileSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -30,7 +31,7 @@ test("public document timeline is bounded and keeps the journal", async t => {
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
   const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => {
     const created = await catalog.createProject({ display_name: "Goal event history", actor_id: "test" });
-    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" });
     return created;
   });
   const DEMO_PROJECT_ID = project.project_id;

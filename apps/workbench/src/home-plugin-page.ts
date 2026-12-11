@@ -17,7 +17,7 @@ import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-lin
 import type { WorkbenchRendererPorts } from "./renderer.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 import { renderAppearanceNotice } from "./settings-appearance.js";
-import { scriptJson } from "./plugin-directory.js";
+import { scriptJson, pluginFrameDeclarations } from "./plugin-directory.js";
 
 
 function resolveToolbarLabel(label: string | TextRef, fallback: string, readText: WorkbenchRendererPorts["locale"]["readText"]): string {
@@ -43,7 +43,7 @@ function resolveToolbarLabel(label: string | TextRef, fallback: string, readText
 }
 
 /** A Home plugin can be opened before any project exists. The same contribution and client also mount in Workbench. */
-export function renderHomePluginPage(entry: Pick<BuiltinPluginEntry, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> & { readonly ui?: Pick<PluginManifest["ui"], "search_row" | "record_row" | "style_features"> & { readonly views?: PluginManifest["ui"]["views"] } } }, html: string | null, message: string | null, controlToken: string,
+export function renderHomePluginPage(entry: Pick<BuiltinPluginEntry, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> & { readonly ui?: Pick<PluginManifest["ui"], "search_row" | "record_row" | "style_features" | "page_routes"> & { readonly views?: PluginManifest["ui"]["views"] } } }, html: string | null, message: string | null, controlToken: string,
   locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, side = false, project?: { project_id: string; display_name?: string }, frame?: string, lifecycle = true): string {
   const { htmlLang, appearance } = locale;
   const name = escapeHtml(entry.manifest.name), id = entry.project_plugin_id;
@@ -51,11 +51,13 @@ export function renderHomePluginPage(entry: Pick<BuiltinPluginEntry, "project_pl
   const live = Boolean(frame || html);
   const client = pluginSurfaceClients().find(item => item.id === id);
   const route = project ? `/projects/${encodeURIComponent(project.project_id)}` : "";
-  const sanitizedSearchRow = sanitizeUiRecordRow(entry.manifest.ui?.search_row);
-  const sanitizedRecordRow = sanitizeUiRecordRow(entry.manifest.ui?.record_row);
-  const searchRow = sanitizedSearchRow ? { selector: sanitizedSearchRow.selector, idDataset: sanitizedSearchRow.id_dataset } : client?.searchRow;
-  const recordRow = sanitizedRecordRow ? { selector: sanitizedRecordRow.selector, idDataset: sanitizedRecordRow.id_dataset } : client?.recordRow;
-  const styleFeatures = !client ? sanitizePluginFrameStyleFeatures(entry.manifest.ui?.style_features) : undefined;
+  const ui = entry.manifest.ui;
+  const declarations = pluginFrameDeclarations({
+    page_routes: ui?.page_routes,
+    search_row: sanitizeUiRecordRow(ui?.search_row),
+    record_row: sanitizeUiRecordRow(ui?.record_row),
+    style_features: sanitizePluginFrameStyleFeatures(ui?.style_features),
+  });
   const openingView = entry.manifest.ui?.views?.find(view => view.slot === "stage") ?? entry.manifest.ui?.views?.find(view => view.slot === "navigator");
   const toolbarActions: DirectoryViewToolbarAction[] | undefined = openingView?.toolbar_actions?.length
     ? openingView.toolbar_actions.map(action => ({
@@ -76,9 +78,7 @@ export function renderHomePluginPage(entry: Pick<BuiltinPluginEntry, "project_pl
       plugin_id: entry.manifest.plugin_uuid,
       bundle: client?.bundle ?? id,
       assets: client?.assets ?? [],
-      ...(searchRow !== undefined ? { searchRow } : {}),
-      ...(recordRow !== undefined ? { recordRow } : {}),
-      ...(styleFeatures?.length ? { styleFeatures } : {}),
+      ...declarations,
       ...(toolbarActions?.length ? { toolbarActions } : {}),
     },
     lifecycleRoute: `${pluginRouteBase(entry.manifest.plugin_uuid)}/`,

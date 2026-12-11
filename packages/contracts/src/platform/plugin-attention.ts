@@ -53,6 +53,8 @@ CREATE INDEX ${ATTENTION_ENTRIES_TABLE}_status ON ${ATTENTION_ENTRIES_TABLE}(sta
  */
 export const ATTENTION_SYNC_COLLECTION: PluginSyncCollection = {
   id: ATTENTION_SYNC_COLLECTION_ID, title: "Attention", schema_version: 1, requires: [],
+  // R8 platform catalog. The owner names this shared attention projection and its conflict rule.
+  adapter: { projection: "owner", conflict: "keep-both" },
   tracking: [{ table: ATTENTION_ENTRIES_TABLE, key: [{ scope: "projectId" }, { literal: "attention" }, { column: "entry_id" }] }],
 };
 

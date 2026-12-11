@@ -89,7 +89,9 @@ export const PPT_STYLES = `
   [data-ppt-empty]:not([hidden]) ~ .ppt-placement-line { display: none; }
   .ppt-export-menu > summary { list-style: none; }
   @media (max-width: 600px) { .ppt-export-menu > .plugin-stage-more-actions { left: 0; right: auto; } }
-  .ppt-present { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: #000; outline: none; cursor: pointer; }
+  .ppt-present {
+    --ppt-overlay: light-dark(var(--ink), var(--popover));
+    position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: #000; outline: none; cursor: pointer; }
   .ppt-present-frame { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; }
   /* A slide is drawn on a fixed 16:9 canvas with the type scale and scaled whole to the screen, like a picture. */
   .ppt-present-slide { box-sizing: border-box; flex: none; width: 960px; height: 540px; padding: 48px 64px; border-left: 10px solid var(--ppt-accent, var(--accent));
@@ -99,9 +101,9 @@ export const PPT_STYLES = `
   .ppt-present-slide ul { margin: 0; padding-left: 1.2em; font-size: 20px; line-height: 1.6; }
   .ppt-present-slide p { margin: 0; font-size: 20px; }
   .ppt-present-notes { position: fixed; right: 16px; bottom: 56px; width: min(420px, calc(100vw - 32px)); max-height: 40vh; overflow: auto; padding: 12px 14px;
-    background: rgba(28, 28, 32, .92); color: #e8e8ea; border-radius: 10px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; cursor: default; }
-  .ppt-present-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 12px; border-radius: 10px; background: rgba(28, 28, 32, .8);
-    color: #c9c9cf; font-size: 12px; white-space: nowrap; pointer-events: none; }
+    background: color-mix(in srgb, var(--ppt-overlay) 92%, transparent); color: light-dark(var(--page), var(--ink)); border-radius: 10px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; cursor: default; }
+  .ppt-present-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 12px; border-radius: 10px; background: color-mix(in srgb, var(--ppt-overlay) 80%, transparent);
+    color: light-dark(var(--line-strong), var(--ink-soft)); font-size: 12px; white-space: nowrap; pointer-events: none; }
   .ppt-card h2 { margin: 0; font-size: 17px; font-weight: 500; }
   .ppt-card ul { margin: 0; padding-left: 16px; }
   .ppt-card-empty { margin: 0; font-size: 13px; font-weight: 400; color: var(--muted); }

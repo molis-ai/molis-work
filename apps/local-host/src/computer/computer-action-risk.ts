@@ -5,7 +5,7 @@ import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { resolveModelPrompt } from "../agent-definitions/instructions.js";
 import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, type HostTextGeneration, type HostTextRequestOptions } from "../host-complete-text.js";
+import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
 import { isRefused } from "./computer-errors.js";
 
 /**
@@ -25,6 +25,8 @@ export interface DesktopActionRiskInput {
 export interface DesktopActionRiskResult {
   readonly irreversible: boolean;
   readonly why: string;
+  /** A kept model reply for the local computer record. The SDK shortens the approval summary. */
+  readonly raw_reply?: string;
 }
 
 export type DesktopActionRiskAssessor = (
@@ -43,7 +45,6 @@ const RISK_VERDICT_SCHEMA = {
 
 const FAIL_CLOSED_UNAVAILABLE = "未配置可用风险评估模型，按不可撤回处理并请用户确认";
 const FAIL_CLOSED_MALFORMED = "无法确认这一步是否存在风险，按不可撤回处理并请用户确认";
-const FAIL_CLOSED_ERROR = "风险评估未能完成，按不可撤回处理并请用户确认";
 
 /**
  * Deterministic structural pre-classification before invoking AI (zero wordlists):
@@ -72,31 +73,16 @@ export function preAssessDesktopAction(action: HostSurfaceAction): DesktopAction
   }
 }
 
-/** Fail-closed parser for the AI risk verdict: only an explicit `"reversible"` verdict with a non-empty reason clears the risk gate. */
-export function parseDesktopActionRiskVerdict(raw: unknown): DesktopActionRiskResult {
-  let candidate: unknown = raw;
-  if (typeof candidate === "string") {
-    const trimmed = candidate.trim().replace(/^```(?:json)?\s*/iu, "").replace(/\s*```$/u, "").trim();
-    if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-      return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
-    }
-    try {
-      candidate = JSON.parse(trimmed);
-    } catch {
-      return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
-    }
+/** Only a checked verdict can clear C-08. */
+function desktopActionRisk(result: HostTextGenerationResult): DesktopActionRiskResult {
+  if (result.kept || result.structured === undefined) {
+    return { irreversible: true, why: FAIL_CLOSED_MALFORMED, ...(result.value ? { raw_reply: result.value } : {}) };
   }
-  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
-    return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
-  }
-  const record = candidate as Record<string, unknown>;
-  const verdict = record.verdict;
-  const reason = typeof record.reason === "string" ? record.reason.trim() : "";
-  if (!reason) return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
+  const { verdict, reason } = result.structured as { verdict: string; reason: string };
+  const why = reason.trim();
+  if (!why) return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
   if (verdict === "reversible") return { irreversible: false, why: "" };
-  if (verdict === "irreversible" || verdict === "uncertain") {
-    return { irreversible: true, why: reason.slice(0, 240) };
-  }
+  if (verdict === "irreversible" || verdict === "uncertain") return { irreversible: true, why };
   return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
 }
 
@@ -160,9 +146,6 @@ export function createDesktopActionRiskAssessor(
     if (options.beforeDispatch) await options.beforeDispatch();
     options.signal?.throwIfAborted();
 
-    const generate = generation();
-    if (!generate) return { irreversible: true, why: FAIL_CLOSED_UNAVAILABLE };
-
     const data = fencedMaterials(summarizeActionForModel(input), `COMPUTER_RISK_${randomBytes(8).toString("hex")}`);
     const controller = new AbortController();
     const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
@@ -180,8 +163,10 @@ export function createDesktopActionRiskAssessor(
       : undefined;
 
     try {
+      const generate = generation();
+      if (!generate) return { irreversible: true, why: FAIL_CLOSED_UNAVAILABLE };
       const request: HostTextRequestOptions = {
-        structured: { mode: "local", name: "computer_action_risk", schema: RISK_VERDICT_SCHEMA },
+        structured: { name: "desktop_action_risk", schema: RISK_VERDICT_SCHEMA },
         timeoutMs: "until-cancelled",
         maxOutputTokens: "model-window",
         signal,
@@ -191,15 +176,16 @@ export function createDesktopActionRiskAssessor(
         resolveModelPrompt(homeDirectory, instructed(COMPUTER_ACTION_RISK, data), "computer.action-risk"),
         request,
       );
-      result.validateResult();
       signal.throwIfAborted();
       if (beforeDispatch) await beforeDispatch();
-      return parseDesktopActionRiskVerdict(result.structured ?? result.value);
+      signal.throwIfAborted();
+      result.validateResult();
+      return desktopActionRisk(result);
     } catch (error) {
       if (signal.aborted || (authorityError && error === authorityError.cause) || isDesktopRiskWithdrawalError(error)) {
         throw error;
       }
-      return { irreversible: true, why: FAIL_CLOSED_ERROR };
+      return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
     }
   };
 }

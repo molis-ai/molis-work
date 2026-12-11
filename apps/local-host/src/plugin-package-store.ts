@@ -10,6 +10,7 @@ import type { InstalledRelease } from './installed-release.js';
 import { withReadOnlyHomePluginStore } from './home-plugin-store.js';
 
 export const BUNDLE_FILE = 'bundle.json';
+type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'>;
 const missingOr = (error: unknown, message: string) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
   ? pluginErrors.package_missing(message) : pluginErrors.package_invalid(message);
 
@@ -163,13 +164,18 @@ export class PluginPackageStore {
     return record?.package_digest ? this.load(record.plugin_id, record.package_digest) : undefined;
   }
 
-  installedManifest(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'>): PluginManifest | undefined {
+  /** Public declarations and words come from the same verified package, even before its activation exists. */
+  installedDeclaration(record: StoredPackageIdentity): Pick<KeptPackage, 'manifest' | 'localePacks'> | undefined {
     if (!record.package_digest) return;
     try {
       const { pkg } = this.read(record.plugin_id, record.package_digest, false);
-      if (pluginManifestDigest(pkg.manifest) === record.manifest_digest) return pkg.manifest;
+      if (pluginManifestDigest(pkg.manifest) === record.manifest_digest) return { manifest: pkg.manifest, localePacks: pkg.localePacks };
     } catch { /* A damaged or missing package cannot establish library ownership. */ }
     return undefined;
+  }
+
+  installedManifest(record: StoredPackageIdentity): PluginManifest | undefined {
+    return this.installedDeclaration(record)?.manifest;
   }
 
   repair(record: PluginInstanceRecord, replacement?: unknown): void {

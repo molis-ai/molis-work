@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SchedulePluginRouteTable } from "./schedule-direct-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -30,7 +31,7 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
   withCatalog = host.configurePersonalPlanning(home, access.withCatalog);
   const catalog = await withCatalog({ homeDirectory: home }, current => current);
   const project = await catalog.createProject({ display_name: "Schedule actions", actor_id: "owner" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("schedule"), actor_id: "owner" });
   // The Home is served so that the MCP client's grants are saved the way a person saves them.
   const served = await serveTestHost(t, { home, host });
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -83,12 +84,12 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
     assert.equal(resumed.enabled, true);
 
     // Disabling Schedule withdraws its offers. A saved reference gets the disabled refusal until it is enabled again.
-    catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" });
+    catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("schedule"), actor_id: "owner" });
     assert.ok(!(await client.discover(caller)).some(row => row.capability_id === s.list.capability_id), "the stopped Runtime withdraws its actions");
     await assert.rejects(bound.invoke(s.list, {}), { code: "actions.plugin_disabled" });
     const reminders = (await client.discover(plugin)).filter(row => row.capability_id.startsWith("reminders."));
     assert.deepEqual(reminders, [], "SYS-15-S2: reminders share Schedule's explicitly chosen enablement and are withdrawn with its Runtime");
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("schedule"), actor_id: "owner" });
     await host.closeProject(ref);
     assert.deepEqual((await bound.invoke(s.list, {})).tasks.map(row => row.task_id), [task.task_id], "reopening the Runtime keeps the task");
 

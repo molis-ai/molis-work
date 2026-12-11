@@ -1,3 +1,4 @@
+import { IM_HISTORY_PAGE_SIZE } from "./cloud-im-cache.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorFromResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import type { PersonalAccountLease } from "./personal-auth.js";
@@ -128,7 +129,7 @@ export class CloudImClient {
   async history(link: Binding, thread: string, before: number) {
     const query = new URLSearchParams({
       beforeSequence: String(before),
-      limit: "51",
+      limit: String(IM_HISTORY_PAGE_SIZE + 1),
       ...(thread ? { threadId: thread } : {}),
     });
     const page = await this.request<{ messages: CloudMessage[] }>(

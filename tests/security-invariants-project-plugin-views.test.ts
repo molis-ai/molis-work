@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLUGIN_ROUTE_OWNER_HEADER, type StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { createLocalHostWorkbenchRenderer, pluginControlActions, pluginInstallActions, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { codeBundle, packageAuthor, packageManifest, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
@@ -10,6 +10,7 @@ import { UiHost, projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { installedPageSelection } from "../apps/local-host/dist/plugin-page-authority.js";
 import { runtimeSideView } from "../apps/local-host/dist/project-plugin-stages.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 test("S-47 package page, fragment and side tab resolve in the running partition and retain the displayed owner", async t => {
   const f = await serveHomeRuntime(t);
@@ -52,7 +53,7 @@ test("S-47 package page, fragment and side tab resolve in the running partition 
   const fragment = await f.request(prefix + fragmentUrl + "?extra=private");
   assert.equal(fragment.status, 200);
   assert.equal(await fragment.text(), "<p>detail|alpha|owner-read|note</p>");
-  assert.equal(fragment.headers.get("x-molis-page-owner"), plugin);
+  assert.equal(fragment.headers.get(PLUGIN_ROUTE_OWNER_HEADER), plugin);
   assert.ok(fragment.headers.get("content-security-policy")?.split("; ").includes("sandbox"));
   const refresh = await f.request(prefix + "/notebook-refresh/alpha");
   assert.equal(refresh.status, 200);
@@ -112,16 +113,16 @@ test("S-47 a cold project link reads its noncatalog owner and only its declared 
   const space = await f.project("Fixture links"), prefix = "/projects/" + space.project_id;
   const fragment = await f.request(prefix + "/entry/blue?ignored=red");
   assert.equal(fragment.status, 200);
-  assert.equal(fragment.headers.get("x-molis-page-owner"), plugin);
+  assert.equal(fragment.headers.get(PLUGIN_ROUTE_OWNER_HEADER), plugin);
   assert.equal(await fragment.text(), "<p>entry|" + prefix + "|blue</p>");
   const page = await f.request(prefix + "/notes/blue");
   assert.equal(page.status, 200);
-  assert.equal(page.headers.get("x-molis-page-owner"), plugin);
+  assert.equal(page.headers.get(PLUGIN_ROUTE_OWNER_HEADER), plugin);
   assert.ok((await page.text()).includes('data-desktop-surface="' + plugin + '"'));
   assert.ok(inputs.includes("blue"));
   const platformPage = await f.request(prefix + "/api/board?item=platform");
   assert.equal(platformPage.status, 200);
-  assert.equal(platformPage.headers.get("x-molis-page-owner"), null);
+  assert.equal(platformPage.headers.get(PLUGIN_ROUTE_OWNER_HEADER), null);
   assert.ok(!inputs.includes("platform"), "the platform route keeps its request parameters");
   denied = true;
   for (const path of ["/entry/blue", "/notes/blue"]) {
@@ -163,7 +164,7 @@ test("S-47 side documents use the resolved partition view and frame, including a
   const manifest = packageManifest("partition-fixture"), plugin = manifest.plugin_uuid;
   manifest.ui = { contributions: [plugin + ".capture"], views: [{ view_id: "aside", slot: "side", title: "Beside", contribution_id: plugin + ".capture" }] };
   const directory = [{ id: plugin, plugin_id: plugin, chosen: false, ...projectDirectoryWords(manifest) }];
-  const input = { projectId: "p", routePrefix: "/projects/p", enabled: [], controlToken: "view-test-session" };
+  const input = { projectId: "p", routePrefix: "/projects/p", enabled: [plugin], controlToken: "view-test-session" };
   // Stand in for the live renderer and fail if the workbench calls a build registration after selecting that owner.
   t.mock.method(UiHost.prototype, "mount", () => { throw new Error("the build registration ran inside the shell"); });
   const html = runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: plugin, viewId: "aside", directory,
@@ -177,7 +178,9 @@ test("S-47 side documents use the resolved partition view and frame, including a
   assert.ok(html.includes('data-plugin-page-source="/projects/p/plugins/' + plugin + '?side=aside"'));
   assert.equal(runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: plugin, viewId: "aside",
     directory: [], resolve() { assert.fail("an unlisted view was resolved"); } })), null);
-  const bundled = runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: "issues", viewId: "capture", enabled: ["issues"],
+  assert.equal(runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: plugin, viewId: "aside",
+    enabled: [], directory, resolve() { assert.fail("a nonmember view was resolved"); } })), null);
+  const bundled = runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: "issues", viewId: "capture", enabled: [builtinPluginUuid("issues")],
     resolve(view) { return { html: "<p>Live owner output</p>", producer: "test-activation",
       mount: { contribution_id: view.contribution_id, surface: "capture", target_slot_id: "workbench.side" } }; } }));
   assert.ok(bundled?.includes("Live owner output"));

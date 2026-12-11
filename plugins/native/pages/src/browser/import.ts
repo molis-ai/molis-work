@@ -77,7 +77,7 @@ export function bindImport(page: PagesPage) {
       const card = document.createElement("section"); card.className = "pages-import-document";
       const label = document.createElement("label");
       const check = document.createElement("input"); check.type = "checkbox"; check.checked = true; check.value = doc.key;
-      const title = document.createElement("strong"); title.textContent = doc.title;
+      const title = document.createElement("strong"); title.textContent = doc.title || uiText.text("pages.doc.untitled");
       label.append(check, title); card.append(label);
       const origin = document.createElement("small"); origin.textContent = doc.name; card.append(origin);
       const warnings = document.createElement("ul"); warnings.className = "pages-import-warnings";
@@ -117,7 +117,7 @@ export function bindImport(page: PagesPage) {
       filesInput.value = ""; documents.replaceChildren(); preview.hidden = true; message("");
       folder.replaceChildren();
       for (const entry of [{ id: "", title: uiText.text("pages.folder.unfiled") }, ...page.folders]) {
-        const option = document.createElement("option"); option.value = entry.id; option.textContent = entry.title; folder.append(option);
+        const option = document.createElement("option"); option.value = entry.id; option.textContent = entry.title || uiText.text("pages.folder.untitled"); folder.append(option);
       }
     }
     help(); sync(); dialog.showModal();

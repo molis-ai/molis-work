@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // T-133 slice 1 (PG-060): a plugin's stage reads its own data through the read action its stage-opening Manifest view declares
 // (`stage_data`), under the same rule as `settings_data`. The Host calls it as the person in the project with only that action's own
 // permissions and knows no plugin by name: the page, and `GET /api/stage/<plugin>` that redraws the stage in place. Schedule is the
@@ -8,11 +9,11 @@ import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BUILTIN_PLUGIN_CATALOG, stageDataAction, renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { MolisWorkLocalHost, declaredStageData, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -64,36 +65,6 @@ test("RAC-2500 Schedule's stage-opening view names its own task list, and the wo
 });
 
 /** A binder that records the action each stage read is bound for, and answers through `answer`. */
-function recordingBinder(answer: (capabilityId: string) => unknown) {
-  const bound: string[] = [];
-  const bind = (action: ActionDefinition): BoundActionClient => {
-    bound.push(`${action.capability_id}`);
-    return { discoverOne: async () => undefined, discover: async () => [], invoke: async definition => answer(definition.capability_id) as never };
-  };
-  return { bound, bind };
-}
-
-test("RAC-2505 a stage read is bound for its own action alone, and only for the plugins the page shows", async () => {
-  const { bound, bind } = recordingBinder(() => ({ jobs: [], tasks: [], operations: [] }));
-  assert.deepEqual(await declaredStageData(["schedule", "goals"], bind), { goals: { jobs: [], tasks: [], operations: [] }, schedule: { jobs: [], tasks: [], operations: [] } });
-  assert.deepEqual(bound, ["goals.stage.read", `${scheduleActions.list.capability_id}`]);
-  const none = recordingBinder(() => { throw new Error("not called"); });
-  assert.deepEqual(await declaredStageData(["pages"], none.bind), {}, "no shown plugin declares a stage read");
-  assert.deepEqual(none.bound, [], "a plugin the page does not show is not asked");
-});
-
-for (const code of ["actions.plugin_disabled", "actions.missing", "actions.forbidden"]) {
-  test(`RAC-2504 a plugin that answers ${code} has no stage data, and the page still draws`, async () => {
-    const { bind } = recordingBinder(() => { throw new ActionError(code, "不在"); });
-    assert.deepEqual(await declaredStageData(["schedule"], bind), {});
-  });
-}
-
-test("RAC-2504 any other failure of a stage read is the page's to show, not an empty stage", async () => {
-  const { bind } = recordingBinder(() => { throw new Error("库坏了"); });
-  await assert.rejects(declaredStageData(["schedule"], bind), /库坏了/);
-});
-
 /**
  * A Home with two projects, one showing Schedule and one not, served by the real web server over a real local Host; `actions` writes
  * Schedule's tasks as a person who may. Everything is closed and removed after the test.
@@ -101,10 +72,10 @@ test("RAC-2504 any other failure of a stage read is the page's to show, not an e
 async function servedHome(t: TestContext, options: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]> = {}) {
   const home = await mkdtemp(join(tmpdir(), "stage-data-"));
   const { scheduled, bare } = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
-    const make = async (name: string) => { const { project_id } = await catalog.createProject({ display_name: name, actor_id: "test" }); catalog.addProjectPlugin({ project_id, plugin_id: "goals", actor_id: "test" }); return project_id; };
+    const make = async (name: string) => { const { project_id } = await catalog.createProject({ display_name: name, actor_id: "test" }); catalog.addProjectPlugin({ project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" }); return project_id; };
     const scheduledId = await make("有 Schedule"), bareId = await make("没有 Schedule");
-    if (!catalog.listProjectPlugins(scheduledId).includes("schedule")) catalog.addProjectPlugin({ project_id: scheduledId, plugin_id: "schedule", actor_id: "test" });
-    if (catalog.listProjectPlugins(bareId).includes("schedule")) catalog.removeProjectPlugin({ project_id: bareId, plugin_id: "schedule", actor_id: "test" });
+    if (!catalog.listProjectPlugins(scheduledId).includes(builtinPluginUuid("schedule"))) catalog.addProjectPlugin({ project_id: scheduledId, plugin_id: builtinPluginUuid("schedule"), actor_id: "test" });
+    if (catalog.listProjectPlugins(bareId).includes(builtinPluginUuid("schedule"))) catalog.removeProjectPlugin({ project_id: bareId, plugin_id: builtinPluginUuid("schedule"), actor_id: "test" });
     return { scheduled: catalog.getProject(scheduledId), bare: catalog.getProject(bareId) };
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, ...options });

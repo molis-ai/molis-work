@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readdir, readFile, stat, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -35,7 +36,7 @@ test("RAC-625 RAC-626 RAC-628 RAC-629: installed MCP cold start, contention, can
   await t.test("trusted management uses the same resident after preflight and never adopts a local writable fallback", async st => {
     st.after(f.cleanupCase); assert.ok(managed); assert.equal(typeof managed.database_path, "string");
     await withMolisWorkProjectCatalog({ homeDirectory: f.accountHome }, catalog => {
-      catalog.addProjectPlugin({ project_id: managed!.project_id, plugin_id: "goals", actor_id: "test-user" });
+      catalog.addProjectPlugin({ project_id: managed!.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test-user" });
     });
     const preload = fileURLToPath(new URL("./fixtures/mcp-autostart-no-local-sql.mjs", import.meta.url));
     const peer = await f.connect("management-session", { MOLIS_WORK_RUNTIME_ID: "", MOLIS_WORK_MCP_AUDIENCE: "management",

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,7 +28,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
   // The Host closes before its Home goes.
   t.after(async () => { await stop(); await rm(home, { recursive: true, force: true }); });
   await start();
-  const a = await web!.createProject("MCP Form a", ["form"]), b = await web!.createProject("MCP Form b", ["form"]);
+  const a = await web!.createProject("MCP Form a", [builtinPluginUuid("form")]), b = await web!.createProject("MCP Form b", [builtinPluginUuid("form")]);
 
   // What each tool may do is what the person granted it: the writer every Form action, the reader the ones that only read.
   const formViews = async (clientId: string, projectId: string) => (await web!.inspect(clientId, projectId)).filter(view => view.capability_id.startsWith("form."));

@@ -61,7 +61,7 @@ export function memoryCaller(context: ActionCallContext, work?: { work_id: strin
   const by = principal.kind === "human" ? (person ? "person" : "unknown") : principal.kind === "system" ? "policy"
     : principal.kind === "assistant" ? "assistant" : principal;
   return { by, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: context.project_id, consumer, plugin_id: pluginId, work: work ?? null,
-    ...(pluginId ? { current_scene: pluginMemoryScene(pluginId, declaredScene) } : {}),
+    ...(pluginId ? { current_scene: pluginMemoryScene(pluginId, declaredScene, context.project_id) } : {}),
     ...(session ? { session_id: session.session.session_id, memory_session: structuredClone({ session: session.session, current_scene: session.current_scene, target: session.target }),
       current_scene: session.current_scene, purpose: "management" as const } : {}),
     ...(context.memory_context_selection ? { context_selection: true } : {}),

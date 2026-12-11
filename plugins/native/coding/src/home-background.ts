@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type OverviewBackgroundTaskRow, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindOwnerPluginAction, defineBackgroundTasksAction, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
@@ -86,8 +87,9 @@ export function codingBackgroundTasksHandler(context: PluginStartContext, sessio
     const rows = sessions.backgroundSessions();
     const waiting = rows.flatMap(row => row.state === "waiting-approval" && row.updated_at >= startedAt && row.runtime_session_id ? [row.runtime_session_id] : []);
     const actions = context.services?.actions;
+    if (waiting.length && !actions) throw new ActionError("actions.unredeemed", uiText.text("coding.server.no-actions"));
     const reviews = actions
-      ? await pendingReviewsBySession(waiting, batch => actions.invoke(agentHostCapabilities.listPendingReviewIds, [batch]).catch(() => []))
+      ? await pendingReviewsBySession(waiting, batch => actions.invoke(agentHostCapabilities.listPendingReviewIds, [batch]))
       : new Map<string, string[]>();
     return { source: { surface: "coding", title: "Coding", icon: "code" },
       tasks: codingBackgroundTasksOf(rows, startedAt, reviews) };

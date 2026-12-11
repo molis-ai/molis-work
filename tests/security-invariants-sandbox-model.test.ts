@@ -171,7 +171,7 @@ test("S-66 RAC-232 a plugin's code asks the model inside its own concurrent acti
   assert.deepEqual(await r.invoke({ list: true }), { ok: { availability: { available: true, vision: true }, choices: [] } });
   // JSON output is decoded and handed over as `value` next to the text.
   const j = await rig(t, standIn("```json\n{\"n\":1}\n```"));
-  assert.deepEqual((await j.invoke({ data: "x", output: "json" }) as { ok: unknown }).ok, { text: "```json\n{\"n\":1}\n```", value: { n: 1 } });
+  assert.deepEqual((await j.invoke({ data: "x", output: { schema: { type: "object" } } }) as { ok: unknown }).ok, { text: "```json\n{\"n\":1}\n```", value: { n: 1 } });
 });
 
 test("S-66 RAC-232 the Host's own client refuses a request outside the plugin's concurrent action that declares model:invoke", { timeout: 60_000 }, async t => {
@@ -199,7 +199,7 @@ test("S-66 RAC-232 a call cancelled or revoked before the model is asked, or whi
   assert.equal(r.model.calls.length, 1, "the model answered, and the answer was kept from the plugin");
   // An answer that is not JSON is not a refusal: it was asked for and paid for, so it reaches the plugin as text (decision 70).
   const j = await rig(t, standIn("not json at all"));
-  assert.deepEqual((await j.invoke({ data: "x", output: "json" }) as { ok: unknown }).ok, { text: "not json at all", json_invalid: true }, "the output is not JSON");
+  assert.deepEqual((await j.invoke({ data: "x", output: { schema: { type: "object" } } }) as { ok: unknown }).ok, { text: "not json at all", json_invalid: true }, "the output is not JSON");
 });
 
 test("S-66 RAC-233 a request names an instruction the definition registered and carries no prompt: the person's version is what is sent, an unregistered or another owner's is refused", { timeout: 60_000 }, async t => {

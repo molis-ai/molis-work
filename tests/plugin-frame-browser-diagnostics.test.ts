@@ -1713,7 +1713,7 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   let surface = "", resume: (() => void) | undefined;
   const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: { projectId: "p" } },
     querySelector: (selector: string) => selector.startsWith("meta") ? { content: "proof.scope.transport" }
-      : selector.includes("[aria-current]") && surface ? { dataset: { pluginId: surface } } : null });
+      : selector.includes("[aria-current]") && surface ? { dataset: { workSurfaceOpen: surface } } : null });
   const pending: Array<ReturnType<typeof Promise.withResolvers<{ line: { events: string[] } }>>> = [];
   const paths: string[] = [], drawn: string[][] = [];
   doc.addEventListener("molis-work:attention", event => drawn.push((event as CustomEvent).detail.line.events));

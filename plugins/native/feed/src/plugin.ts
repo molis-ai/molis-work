@@ -1,3 +1,4 @@
+import { feedSyncProjection, liveFeedProjections } from "./sync-projection.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { overviewRows, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
@@ -5,7 +6,6 @@ import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
 import { FEED_INSTRUCTIONS } from "./prompts.js";
 import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./missed-pulls.js";
 import { releaseHistoryPages } from "./history-pages.js";
-import { syncBindings } from "./sync-binding.js";
 import { ActionError, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFeedPresentationHandlers } from "./presentation.js";
@@ -42,7 +42,8 @@ import { feedSourceCatalog } from "./source-catalog.js";
 import { feedSourcePresentationId } from "./source-presentation.js";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { feedUiContribution } from "./ui.js";
-import { authorizeRuntimeSource, connectorSlotOf, createRuntimeConnectorSync, releaseRuntimeAccount, runtimeConnectorStatus } from "./runtime-connector.js";
+import { authorizeRuntimeSource, createRuntimeConnectorSync, releaseRuntimeAccount, runtimeConnectorStatus } from "./runtime-connector.js";
+import { connectorSlotOf } from "./integration-key.js";
 import { SignalsModule } from "./store/index.js";
 import { createConnectionWatch, FEED_RECONCILE_ACTOR, keepFeedReconcile } from "./runtime-reconcile.js";
 
@@ -79,7 +80,9 @@ const WAKE_SENSITIVE = new Set([
  * bodies are read through the platform (`services.sourcePull.evidence`). Writes happen only inside `createFeedWriter`'s commit.
  */
 export function createFeedPlugin(): PluginDefinition {
-  return { manifest: feedManifest, partitionSync: syncBindings, instructions: FEED_INSTRUCTIONS, async start(context) {
+  return { manifest: feedManifest,
+    syncProjection: feedSyncProjection,
+    instructions: FEED_INSTRUCTIONS, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a pull the person has not allowed (or turned off) is refused on its own and the rest of Feed runs.
     const projectId = context.project_id, services = context.services;
@@ -136,6 +139,7 @@ export function createFeedPlugin(): PluginDefinition {
     const sourcePull = services?.sourcePull, forget = sourcePull?.forget;
     // An account source is read with the account the person bound to it: both services come with the two optional permissions (`connections:use`, `sources:pull_connector`).
     const connections = services?.connections, connector = sourcePull?.connector, signals = new SignalsModule(ports.sql);
+    const sourceCategories = async () => new Map((await connector?.catalog() ?? []).map(entry => [entry.service_id, entry.category] as const));
     // The platform's evidence ledger, with this partition and installation stamped by the Host: no body is written before it has been told.
     const evidence = services?.evidence;
     const holdBodies = async (sourceId: string, contentRefs: readonly string[]): Promise<void> => {
@@ -209,7 +213,7 @@ export function createFeedPlugin(): PluginDefinition {
     const presentationRecords = feedPresentationRecords(ports.sql);
     const bindings: ActionHandlerBinding[] = [
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
-      ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined),
+      ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined, sourceCategories),
       ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("连接状态"), linkedContext,
         stage: { sourceCatalog: vocabulary ? () => feedSourceCatalog(vocabulary) : noVocabulary, recommendations: sceneRuntime.selection.recommendations,
           sourcePresentations: async sources => Object.fromEntries(await Promise.all(sources.flatMap(source => {
@@ -228,12 +232,13 @@ export function createFeedPlugin(): PluginDefinition {
       ...createFeedInboxHandlers(feed, projectId, {
         hydrate,
         authorize: authorizeRuntimeSource(connections),
-        briefs: ({ item_ids, source_ids }) => {
-          const itemMap = item_ids.length ? presentationRecords.briefItems(item_ids) : new Map();
-          const sourceMap = source_ids.length ? presentationRecords.briefSources(source_ids) : new Map();
+        briefs: async ({ item_ids, source_ids }) => {
+          const categories = await sourceCategories();
+          const items = presentationRecords.briefItems(item_ids, categories);
+          const sources = presentationRecords.briefSources(source_ids, categories);
           return {
-            items: item_ids.flatMap(id => { const row = itemMap.get(id); return row ? [row] : []; }),
-            sources: source_ids.flatMap(id => { const row = sourceMap.get(id); return row ? [row] : []; }),
+            items: item_ids.flatMap(id => { const row = items.get(id); return row ? [row] : []; }),
+            sources: source_ids.flatMap(id => { const row = sources.get(id); return row ? [row] : []; }),
           };
         },
         readContentItem: itemId => feedItemRecord(presentationRecords.contentItem(projectId, itemId)),
@@ -273,7 +278,7 @@ export function createFeedPlugin(): PluginDefinition {
     } }));
     return {
       kind: "app",
-      sync: syncBindings(context, {
+      syncProjections: liveFeedProjections({
         ...(services?.background && evidence
           ? { holdSyncedBodies: (groups) => watch.enqueueHold(groups) }
           : {}),

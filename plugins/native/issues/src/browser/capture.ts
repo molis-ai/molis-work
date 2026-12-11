@@ -6,8 +6,6 @@ import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, 
 const t = globalThis.t;
 
 const UNSENT = "molis:issue-unsent";
-/** Beside the model's own limit: still waiting after this long, the draft is retired first so a late answer cannot save beside one made by hand. */
-const ORGANIZE_LIMIT_MS = 120_000;
 const MODEL_DOWN = ["actions.connection_required", "plugin.model_failed"];
 const NO_WORDS_OF_OURS = ["actions.execution_failed"];
 
@@ -102,17 +100,8 @@ export function installCapture(page: IssuesPage): void {
   const organize = async (item: Pending) => {
     item.state = "organizing";
     delete item.note;
-    item.at = Date.now();
     page.render();
-    let over = false;
-    const live = () => !over && item.state === "organizing" && state.pending.includes(item);
-    const overdue = () => {
-      if (!live()) return;
-      if (Date.now() - item.at <= ORGANIZE_LIMIT_MS) { scope.timeout(overdue, 1000); return; }
-      over = true;
-      release(item).then((already) => { if (already) saved(item, already); else attention(item, issueNote("issues.capture.timed-out")); }, (error: unknown) => attention(item, messageOf(error)));
-    };
-    overdue();
+    const live = () => scope.alive && item.state === "organizing" && state.pending.includes(item);
     try {
       await page.api("prepare", { draft_id: item.id, description: item.text, images: item.images, ...(item.page ? { page: item.page } : {}) });
       const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
@@ -132,7 +121,7 @@ export function installCapture(page: IssuesPage): void {
   };
   page.submit = async () => {
     if (state.importing || state.restoring || (!el.desc.value.trim() && !state.images.length)) return;
-    const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: where(host), at: Date.now() };
+    const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: where(host) };
     const cleared = page.pictures(() => []);
     state.pending.unshift(item);
     el.desc.value = "";
@@ -170,7 +159,7 @@ export function installCapture(page: IssuesPage): void {
     if (!text.trim() && !shot.length) { page.flag(t.text("issues.composer.need-words")); return; }
     const already = await release(item);
     if (already) return settled(item, already);
-    const next: Pending = { id: crypto.randomUUID(), text, images: shot, page: item.page, at: Date.now() };
+    const next: Pending = { id: crypto.randomUUID(), text, images: shot, page: item.page };
     state.pending[state.pending.indexOf(item)] = next;
     state.current = null;
     state.editing = false;

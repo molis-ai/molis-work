@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -255,8 +256,8 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame she
   }
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   const baseView = { project: { project_id: "p1", display_name: "Demo" }, projects: [], route_prefix: "/projects/p1", demo: false };
-  const withoutGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["schedule"] }, "tok");
-  const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"] }, "tok");
+  const withoutGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: [builtinPluginUuid("schedule")] }, "tok");
+  const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"].map(builtinPluginUuid) }, "tok");
   assert.doesNotMatch(withoutGoals, /data-plugin-shell-style="goals"|molis-work-plugins\/goals\.css/, "PEQ-08: projects without Goals do not link goals.css");
   assert.doesNotMatch(withGoals, /data-plugin-shell-style="goals"/, "PEQ-08: shell never links Goals styles directly once Goals runs in srcdoc");
   assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "goals", "Goals")), `${link("goals")}<p>x</p>`, "PEQ-08: Goals frame document links goals.css on demand");
@@ -275,24 +276,6 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   ]) {
     assert.ok(base.includes(marker), `102-1: molis-work-plugin-base.css must include core SDK primitive/invariant ${marker}`);
   }
-  // Declarative feature opt-in works equally for any third-party or custom pack (via manifest.ui.style_features).
-  const customPack: BuiltinPluginWorkbenchPack = {
-    project_plugin_id: "acme-custom",
-    contributions: [],
-    clientFactory: "() => {}",
-    stylesheet: ".acme-custom-root { display: grid; }",
-    styleFeatures: ["composer"],
-  };
-  const served = pluginFrameServedStylesheet("acme-custom", [customPack]);
-  assert.ok(served && served.includes(".acme-custom-root") && served.includes(".mw-composer"), "102-1 PEQ: declarative styleFeatures appends opted-in shared feature styles for any plugin");
-  const featureOnlyPack: BuiltinPluginWorkbenchPack = {
-    project_plugin_id: "acme-feature-only",
-    contributions: [],
-    clientFactory: "() => {}",
-    styleFeatures: ["detail-reading", "coding-basics"],
-  };
-  const featureOnlyServed = pluginFrameServedStylesheet("acme-feature-only", [featureOnlyPack]);
-  assert.ok(featureOnlyServed && featureOnlyServed.includes(".mw-detail") && featureOnlyServed.includes(".mw-file-group") && featureOnlyServed.includes(".mw-file-kind"), "102-1 PEQ: stylesheet-less framed plugin with styleFeatures gets detail-reading and file-list rules");
   assert.ok(pluginFrameServedStylesheet("feature-composer")?.includes(".mw-composer"), "113-B1: installed & studio plugins fetch individual feature-<name>.css sheets");
   const sharedOnlyPack: BuiltinPluginWorkbenchPack = {
     project_plugin_id: "acme-shared-only",

@@ -87,6 +87,10 @@ test("RAC-1081 each declaration error fails the whole Manifest before anything i
   refused("slack", method({ token_url: "https://user:pass@auth.example.com/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://auth.example.com:8443/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://203.0.113.9/token" }), /token_url/u);
+  for (const host of ["login.lan", "login.corp", "login.home", "login.onion", "login.arpa"]) {
+    assert.throws(() => parsePluginManifest(manifest("slack", method({ token_url: `https://${host}/token` }))), { code: "plugin.declaration_invalid" });
+  }
+  assert.ok(parsePluginManifest(manifest("slack", method({ token_url: "https://login.corp.example/token" }))));
   refused("slack", method({ token_url: "https://localhost/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://auth.example.com/token?x=1" }), /token_url/u);
   refused("slack", method({ authorize_url: "https://{setting.host}.example.com/authorize", settings: [{ key: "host", label: "h", use: "path", pattern: "[a-z]+" }] }), /只能写在路径里/u);
@@ -517,9 +521,9 @@ test("RAC-2547 a service declares one oauth method per grant: the same grant twi
   assert.throws(() => parsePluginManifest(withMethods([method(), { kind: "token", label: "Token" }, { kind: "token", label: "Token again" }])), { code: "plugin.declaration_invalid", message: /接入方式重复：token/u }, "every other kind is still once");
 });
 
-test("RAC-2547 auth_kind is oauth, feishu, token or none: the per-service values of the dedicated flows are refused", () => {
-  for (const kind of ["oauth", "feishu", "token", "none"]) assert.ok(parsePluginManifest(withMethods([method()], kind)), kind);
-  for (const kind of ["github", "gmail", "notion", "slack", ""]) {
+test("RAC-2547 auth_kind accepts authentication mechanisms and rejects provider names", () => {
+  for (const kind of ["oauth", "token", "none"]) assert.ok(parsePluginManifest(withMethods([method()], kind)), kind);
+  for (const kind of ["feishu", "github", "gmail", "notion", "slack", ""]) {
     assert.throws(() => parsePluginManifest(withMethods([method()], kind)), { code: "plugin.declaration_invalid", message: /auth_kind 不合法/u }, kind);
   }
 });

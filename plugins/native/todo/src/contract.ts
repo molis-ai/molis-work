@@ -1,3 +1,4 @@
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 export const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 export const TODO_PROJECT_PLUGIN_ID = "todo";
@@ -22,7 +23,9 @@ export interface TodoWaiting {
 /** Where a todo came from and why it is one. Materials are referenced, never copied in full. */
 export interface TodoSource {
   readonly source_id: string;
-  readonly kind: "manual" | "material" | "assistant" | "onboarding" | "inbox" | "lingguang";
+  readonly plugin_id: string;
+  readonly label_ref: OwnedTextRef;
+  readonly manually_entered: boolean;
   /** Where it was created or what it came from: "你在 Todo 创建", a mail subject, a file name. */
   readonly title: string;
   /** The passage the todo rests on, bounded. Empty for a manual todo. */
@@ -34,6 +37,11 @@ export interface TodoSource {
   readonly open: { readonly surface: string; readonly id: string } | null;
   readonly added_at: string;
 }
+
+export type TodoSourceInput = Omit<TodoSource, "source_id" | "added_at" | "manually_entered">;
+
+/** Provenance for a source that Todo itself created. External producers supply their own identity and label. */
+export const todoSourceRef = (key: string) => ({ plugin_id: TODO_PLUGIN_ID, label_ref: { owner: TODO_PLUGIN_ID, key } });
 
 export type TodoLinkKind = "goal" | "material" | "todo" | "outcome" | "work";
 /** How a linked todo relates to this one. */

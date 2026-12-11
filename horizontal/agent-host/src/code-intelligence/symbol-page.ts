@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 
 export interface LocationLike {
@@ -12,18 +13,20 @@ export interface LocationLike {
   readonly targetSelectionRange?: { readonly start?: { readonly line?: unknown; readonly character?: unknown } };
 }
 
-export interface SymbolPageInput { readonly cursor?: unknown; readonly page_size?: unknown }
+export type SymbolPageInput = PageRequest;
 
 /** Re-query the server for a continuation. If its answer changed, an old position must not silently skip entries. */
 function pageOf<T>(rows: readonly T[], root: string, query: string[], input: SymbolPageInput) {
-  const size = input.page_size ?? 50;
-  if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) throw new Error("page_size must be a positive integer");
-  if (input.cursor !== undefined && typeof input.cursor !== "string") throw new Error("cursor must be a string");
+  const size = pageSize(input.page_size, 50);
   const revision = createHash("sha256").update(JSON.stringify(rows)).digest("base64url");
   const cursor = pageCursor(["integer"], root, ["code-intelligence.symbols", ...query, revision]);
   const start = cursor.decode(input.cursor)?.[0] ?? 0;
   const end = Math.min(rows.length, start + size);
   return { rows: rows.slice(start, end), remaining: rows.length - end, next_cursor: end < rows.length ? cursor.encode(end) : null };
+}
+
+function describePage(title: string, page: Page<string> & { remaining: number }): string {
+  return JSON.stringify({ title, ...page, text: [title, ...page.items].join("\n") });
 }
 
 export function symbolPage(symbols: readonly unknown[], root: string, file: string, input: SymbolPageInput): string {
@@ -34,7 +37,7 @@ export function symbolPage(symbols: readonly unknown[], root: string, file: stri
     return [typeof line === "number" ? `${one.name}:${line + 1}` : one.name];
   });
   const { rows, remaining, next_cursor } = pageOf(names, root, [file], input);
-  return JSON.stringify({ remaining, next_cursor, text: [`top-level symbols in ${file}`, ...rows].join("\n") });
+  return describePage(`top-level symbols in ${file}`, { items: rows, remaining, next_cursor });
 }
 
 export async function locationPage(definitions: readonly LocationLike[] | LocationLike | null, references: readonly LocationLike[] | null,
@@ -44,7 +47,7 @@ export async function locationPage(definitions: readonly LocationLike[] | Locati
   const { rows, remaining, next_cursor } = pageOf(entries, root, [file, symbol], input);
   const lines = await Promise.all(rows.map(async row => `${row.kind}: ${await describeLocation(row.location, root)}`));
   const heading = entries.length ? `symbol ${symbol} in ${file}` : `no definition or references for "${symbol}" in ${file}`;
-  return JSON.stringify({ remaining, next_cursor, text: [heading, ...lines].join("\n") });
+  return describePage(heading, { items: lines, remaining, next_cursor });
 }
 
 async function describeLocation(one: LocationLike, realRoot: string): Promise<string> {

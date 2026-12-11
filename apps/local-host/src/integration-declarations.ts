@@ -9,7 +9,6 @@ import {
   type PluginConnectionWord,
   type PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import type { ConnectorMethodOption } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import {
   type PluginLocaleRead,
@@ -17,36 +16,29 @@ import {
   UI_TEXT_UNAVAILABLE,
   WORKBENCH_TEXT_OWNER,
   directoryPackProblems,
-  localeMessageArguments,
   pluginLocaleReader,
   pluginTextOwner,
   tryOwnedTextRef,
+  ownedTextRef,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { directoryWordResolver, workbenchPlatformText } from "./ui-text-provider.js";
 import { WORKBENCH_LANGUAGES } from "./web-locale.js";
 
-export type ConnectorGuide = Pick<ConnectorMethodOption, "kind" | "support"> & {
-  readonly note: PluginConnectionWord;
-  readonly connected_note?: PluginConnectionWord;
-  readonly links: readonly PluginConnectionLink[];
-};
 export type ConnectorWordReader = (word: PluginConnectionWord) => string;
 export const literalConnectorWord: ConnectorWordReader = word => typeof word === "string" ? word : "literal" in word ? word.literal : UI_TEXT_UNAVAILABLE;
 
 export interface ConnectorTextSource {
   readonly reader: PluginLocaleReader | null;
-  readonly guides?: Readonly<Record<string, readonly ConnectorGuide[]>>;
   current?(): boolean;
 }
 
 export interface BuiltinConnectorText {
   readonly readLocale: PluginLocaleRead;
-  readonly guides: Readonly<Record<string, readonly ConnectorGuide[]>>;
 }
 
 export function builtinConnectorText(manifest: PluginManifest, source?: BuiltinConnectorText): ConnectorTextSource | undefined {
-  return source ? { reader: pluginLocaleReader(manifest, source.readLocale), guides: source.guides } : undefined;
+  return source ? { reader: pluginLocaleReader(manifest, source.readLocale) } : undefined;
 }
 
 /** Project the declaration's actual words while keeping every machine value, URL and setting in the source declaration. */
@@ -63,7 +55,7 @@ export function connectorWords(owner: TextOwner, reader: PluginTextReader | null
 export const platformConnectorWords = connectorWords(WORKBENCH_TEXT_OWNER, workbenchPlatformText);
 export const connectorLinks = (links: readonly PluginConnectionLink[], word: ConnectorWordReader) => links.map(({ label, url }) => ({ label: word(label), url }));
 
-/** Built-ins add guide words alongside their actual declaration. Installed data has already passed the same file validator. */
+/** The declaring installation supplies its locale reader. Shared words come from the workbench. */
 export function assertConnectorText(manifest: PluginManifest, source?: ConnectorTextSource): void {
   const reader = source?.reader, declared = manifest.ui.locales;
   if (declared && (!reader || reader.owner !== manifest.plugin_uuid || reader.default !== declared.default
@@ -72,23 +64,9 @@ export function assertConnectorText(manifest: PluginManifest, source?: Connector
   }
   const common = WORKBENCH_LANGUAGES.languages.flatMap(({ tag }) => workbenchPlatformText.pack(tag) ?? []);
   const shared = common.flatMap(pack => directoryPackProblems(manifest, pack, "locales/" + pack.locale + ".json", workbenchPlatformText.default));
-  if (shared.length) throw pluginErrors.declaration_invalid(shared.map(item => item.reason).join("；"));
-  for (const [service, methods] of Object.entries(source?.guides ?? {})) {
-    if (!manifest.connection_services?.some(item => item.service_id === service)) throw pluginErrors.declaration_invalid(`集成没有声明连接服务 ${service}`);
-    for (const method of methods) for (const word of [method.note, method.connected_note, ...method.links.map(link => link.label)]) {
-      if (word === undefined || typeof word === "string") continue;
-      const ref = tryOwnedTextRef(word, pluginTextOwner(manifest));
-      if (ref && "literal" in ref) continue;
-      const shared = ref?.key.startsWith("common.") ? workbenchPlatformText : null;
-      const packs = shared ? common : (reader?.available ?? []).map(locale => reader?.pack(locale));
-      const exact = shared ?? reader;
-      const baseline = exact?.pack(exact.default);
-      const value = ref && baseline?.messages[ref.key];
-      if (!ref || ref.args !== undefined || ref.fallback !== undefined || typeof value !== "string" || packs.some(pack => {
-        const message = pack?.messages[ref.key]; return message !== undefined && (typeof message !== "string" || localeMessageArguments(message).length > 0);
-      })) throw pluginErrors.declaration_invalid(`连接服务 ${service} 的指南文字没有可用的无参默认词`);
-    }
-  }
+  const own = (declared?.available ?? []).flatMap(locale => directoryPackProblems(manifest, reader!.pack(locale)!, "locales/" + locale + ".json"));
+  const problems = [...own, ...shared];
+  if (problems.length) throw pluginErrors.declaration_invalid(problems.map(item => item.reason).join("；"));
 }
 
 /** Who holds a service or an integration when the platform itself declared it. */
@@ -103,12 +81,18 @@ const liveCapability = (key: string) => ({ label: { key }, fulfillment: "live" a
 export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDeclaration[] = [
   {
     service_id: "model-api", title: { key: "workbench.connection-service.model-api.title" }, group_id: "work", auth_kind: "token",
+    // R8 catalog data. Presentation of this platform service in connector settings.
+    ui_kind: "models",
+    card: { preferred_method: "token", purpose: { key: "workbench.settings-connector-guide.choose-text-models-molis-can-use" } },
     summary: { key: "workbench.connection-service.model-api.summary" },
     auth: { methods: [{ kind: "token", label: { key: "workbench.connection-service.model-api.token" }, placeholder: "sk-…" }] },
     capabilities: [liveCapability("workbench.connection-service.model-api.inference"), liveCapability("workbench.connection-service.model-api.choose")],
   },
   {
     service_id: "mcp-bearer", title: { key: "workbench.connection-service.mcp-bearer.title" }, group_id: "code", auth_kind: "token",
+    // R8 catalog data. Presentation of this platform service in connector settings.
+    ui_kind: "mcp",
+    card: { preferred_method: "token", purpose: { key: "workbench.settings-connector-guide.save-key-remote-tool-service-choose-coding" } },
     summary: { key: "workbench.connection-service.mcp-bearer.summary" },
     auth: { methods: [{ kind: "token", label: "Bearer Token" }] },
     capabilities: [liveCapability("workbench.connection-service.mcp-bearer.tools"), { label: "Coding Agent", fulfillment: "live" }],
@@ -120,7 +104,13 @@ export interface RegisteredConnectionService {
   /** A plugin id, or `platform`. */
   readonly owner: string;
   readonly word: ConnectorWordReader;
-  readonly guides: readonly ConnectorGuide[];
+  readonly textOwner: TextOwner;
+}
+
+/** Catalog provenance, including the localized fallback for a surface without the producer's language pack. */
+export function catalogLabel(service: RegisteredConnectionService, title = service.declaration.title) {
+  const ref = typeof title === "string" ? { literal: title } : ownedTextRef(title, service.textOwner);
+  return { plugin_id: service.owner, label_ref: "key" in ref ? { ...ref, fallback: service.word(title) } : ref };
 }
 
 export interface RegisteredIntegration {
@@ -144,7 +134,7 @@ export class IntegrationDeclarations {
   constructor(platform: readonly PluginConnectionServiceDeclaration[] = []) {
     for (const declaration of platform) {
       if (this.services.has(declaration.service_id)) throw pluginErrors.integration_declaration_conflict(`平台声明了重复的连接服务 ${declaration.service_id}`);
-      this.services.set(declaration.service_id, { declaration, owner: PLATFORM_OWNER, word: platformConnectorWords, guides: [] });
+      this.services.set(declaration.service_id, { declaration, owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
     }
   }
 
@@ -190,11 +180,11 @@ export class IntegrationDeclarations {
     const presentations = manifest.source_presentations ?? [];
     const held = { services: services.map(item => item.service_id), integrations: integrations.map(item => item.integration_id), presentations };
     const current = () => this.declared.get(manifest.plugin_uuid) === held && source?.current?.() !== false;
-    const word = connectorWords(pluginTextOwner(manifest), source?.reader ?? null, current);
+    const textOwner = pluginTextOwner(manifest);
+    const word = connectorWords(textOwner, source?.reader ?? null, current);
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
-      const guides = source?.guides && Object.hasOwn(source.guides, declaration.service_id) ? source.guides[declaration.service_id]! : [];
-      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, word, guides });
+      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word });
     }
     for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid });
     for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_uuid });

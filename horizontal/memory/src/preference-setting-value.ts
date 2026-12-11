@@ -12,7 +12,7 @@ const object = (properties: Record<string, JsonSchema>, required = Object.keys(p
 
 /** Settings values have a closed schema. Per-plugin rules use a list so installation ids remain values. */
 export const preferenceSettingSchema = object({
-  enabled: flag, task_recall: flag, form: flag, auto: flag, learn_from_work: flag, learn_from_ui: flag,
+  enabled: flag, task_recall: flag, form: flag, auto: flag, auto_merge: flag, learn_from_work: flag, learn_from_ui: flag,
   consumers: object(Object.fromEntries(MEMORY_CONSUMERS.map(key => [key, flag]))),
   plugins: { type: "array", items: object({ plugin_id: { type: "string", minLength: 1 }, allowed: flag,
     kinds: { type: "array", items: options(MEMORY_KINDS) } }) },

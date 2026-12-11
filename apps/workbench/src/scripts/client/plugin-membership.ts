@@ -1,3 +1,5 @@
+import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
+
 /**
  * Adding a plugin to the project, or taking it away, without bringing the page back (specs/archive/plugin-picker-dock).
  *
@@ -134,7 +136,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   // page does); the ones that went with a plugin are taken out. Pages the page already has are never replaced.
   const stageKey = node => node.dataset.pluginOwner && node.dataset.pluginContribution && node.dataset.pluginSurface
     ? [node.dataset.pluginOwner, node.dataset.pluginContribution, node.dataset.pluginSurface].join(":") : node.dataset.workSurface;
-  const ownerStages = (root, id) => [...root.querySelectorAll('[data-work-surface]')].filter(node => node.dataset.pluginSlot === "workbench.main" ? node.dataset.pluginClient === id : topLevel(node) && node.dataset.workSurface === id);
+  const ownerStages = (root, id) => [...root.querySelectorAll('[data-work-surface]')].filter(node => node.dataset.pluginSlot === "workbench.main" ? node.dataset.pluginOwner === id : topLevel(node) && (node.dataset.pluginOwner === id || node.dataset.installedPlugin === id));
   const patchStages = (next, came, gone) => {
     const livePool = document.querySelector('[data-surface-pool]'); if (!livePool) return;
     for (const id of gone) {
@@ -211,7 +213,14 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       : (gone.includes(pluginId) ? 'removed' : also.length ? 'ar' : '');
     const receipt = kind ? { kind, id: pluginId, name, also } : null;
     // What leaves is left first: a pane showing it goes back to where it was.
-    gone.forEach((id) => host.leavePlugin?.(id));
+    gone.forEach(id => {
+      const surface = tileOf(id)?.querySelector("[data-work-surface-open]")?.dataset.workSurfaceOpen;
+      if (surface) host.leavePlugin?.(surface);
+    });
+    for (const selector of ['script[data-plugin-directory]', '#workbench-plugin-titles']) {
+      const live = document.querySelector(selector), updated = next.querySelector(selector);
+      if (live && updated) live.textContent = updated.textContent;
+    }
     patchTiles(next);
     paintRetained();
     patchStages(next, came, gone); patchSections(next); patchRows(next); patchSideTabs(next); patchChoices(next);
@@ -225,7 +234,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       if (!quiet) showToast?.(readText("workbench.plugin-membership.refresh-the-project-s-plugins-before-making-another"), true);
       return;
     }
-    showReceipt(receipt);
+    if (pluginId) showReceipt(receipt);
   };
 
   const save = async (target, pluginId, adding, expectedRevision) => {
@@ -290,6 +299,21 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
     chain = operation.catch(() => undefined);
     return operation;
   };
+  // The same queue handles an installation in another window and a membership edit made here.
+  let scheduled = false;
+  const refresh = () => {
+    if (scheduled) return;
+    scheduled = true;
+    chain = chain.then(async () => {
+      scheduled = false;
+      await follow(null, false, true);
+    }).catch(error => showToast?.(error, true));
+  };
+  if (projectId && document.querySelector('meta[name="molis-work-event-cursor"]')) {
+    (${subscribeShellEvents.toString()})({ frame(event) {
+      if (event.kind === 'reset' || (event.kind === 'directory' && (event.partition_id === null || event.partition_id === projectId))) refresh();
+    } }, true);
+  }
   const restored = async (stage) => {
     const next = await fetchPage();
     const mate = poolOf(next).find((node) => node.dataset.workSurface === stage.dataset.workSurface);

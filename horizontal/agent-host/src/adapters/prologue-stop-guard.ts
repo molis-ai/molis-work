@@ -2,9 +2,9 @@ import { isTerminalEventType, type Runtime } from "@prologue/sdk";
 import { exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ANNOUNCE_HELD, BUTTON_CLAIM_HELD, SAVED_CLAIM_HELD, actedThisRound, emptyRoundFacts, hasStructuredWriteClaimSignal, memoryFormationOff, memoryHeld, noteRoundEvent,
-  sanitizeInternalIds, type EndingClaim } from "./announce-guard.js";
+  sanitizeInternalIds } from "./announce-guard.js";
 import { GATEWAY_TOOLS, MEMORY_TOOLS } from "./prologue-action-gateway.js";
-import { REVIEW_TIMEOUT_MS, reviewEnding, type EndingRound, type ReviewModel } from "./ending-review.js";
+import { REVIEW_TIMEOUT_MS, reviewEnding, type EndingClaim, type EndingRound, type ReviewModel } from "./ending-review.js";
 import type { PrologueStartInput } from "./prologue.js";
 import type { HeldKind, RoundState } from "./prologue-node-kit.js";
 
@@ -121,7 +121,7 @@ export function ensureStopGuard(runtime: Runtime, state: RoundState, sessionId: 
     // D-61 / D18: ordinary replies with no structured write-claim signal never invoke `reviewEnding`.
     if (!hasStructuredWriteClaimSignal(facts, text, { suggestionsOnly, business: guard.business })) return { kind: "allow" as const };
     record.reviewedAt = facts.calls.length;
-    const round: EndingRound = { reply: text, facts, materials: guard.materials, request: guard.task,
+    const round: EndingRound = { business: guard.business, reply: text, facts, materials: guard.materials, request: guard.task,
       ...(memory ? { memory: memoryFormationOff(memory) ? "switched-off" : memory.without.keep ? "not-given" : "available" } : {}) };
     const signal = AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(guard.signal ? [guard.signal] : [])]);
     const held = heldFor(await reviewEnding(runtime, guard.review, round, signal), memory, guard.business, suggestedAction).filter(([kind]) => !record.held.has(kind));

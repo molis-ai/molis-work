@@ -6,7 +6,6 @@ import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/co
 import { readArtifactBrowser, readArtifactSelection, exportArtifactVersion, requireArtifactAnalysisRecord, artifactAnalysisContext, artifactVersionPath, importedFileOf, type ArtifactBrowserView } from "./artifact-browser.js";
 import { readSubjectArtifactEmbeds, type SubjectArtifactEmbed } from "./artifact-subject-context.js";
 import { linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";
-import type { ExternalDocumentSource } from "./artifact-document-import.js";
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -18,7 +17,6 @@ const selection = { selected: nullable(record), requested: nullable(reference), 
 const browser = object({ versions: array(record), ...selection });
 const imported = object({ artifact_id: id, version, title: text, reused: { type: "boolean" }, url: text, warnings: array(OWNED_TEXT_REF_SCHEMA), text_available: { type: "boolean" } },
   ["artifact_id", "version", "title", "reused", "url", "warnings", "text_available"]);
-const sources = { enum: ["notion", "feishu", "lark", "google-docs"] };
 const read = ["artifacts:read"], write = [...read, "artifacts:write"];
 const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SUBJECT_KIND, "固定版本成果", read);
 /**
@@ -28,7 +26,7 @@ const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SU
  */
 export interface ArtifactFileImport { source: "file"; filename: string; content?: string; title?: string;
   source_id?: string; original_file?: { filename: string; mime: string; data_base64?: string } }
-export interface ArtifactExternalImport { source: ExternalDocumentSource; url: string; connection_id?: string }
+export interface ArtifactExternalImport { source: string; url: string; connection_id?: string }
 export interface ArtifactImportResult { artifact_id: string; version: number; title: string; reused: boolean; url: string; warnings: OwnedTextRef[];
   /** Whether the saved or reused version contains readable text. Saving an original alone does not imply successful extraction. */
   text_available: boolean }
@@ -88,8 +86,8 @@ export const artifactsActions = {
         data_base64: { ...text, maxLength: 8_000_000, description: "原文件的 base64，最多 6 MB；不写时用宿主为这次导入收下的文件" } }, ["filename", "mime"]) },
       ["source", "filename"]), imported, write, "concurrent") },
   importExternal: define<ArtifactExternalImport, ArtifactImportResult>("import.external", "导入外部文档", "使用当前 Home 已连接的文档账号读取链接，保存个人快照；不写回来源，不自动同步", "local_write",
-    object({ source: sources, url: { ...text, minLength: 1, maxLength: 4096 }, connection_id: id }, ["source", "url"]), imported, [...write, "connectors:document:read"], "concurrent"),
-  importSources: define<Record<string, never>, { sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>("import.sources", "文档来源连接状态", "查看文档导入支持来源是否已连接，不返回凭据", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, title: text })), connections: array({ type: "object", additionalProperties: true }) })),
+    object({ source: { ...text, minLength: 1 }, url: { ...text, minLength: 1, maxLength: 4096 }, connection_id: id }, ["source", "url"]), imported, [...write, "connectors:document:read"], "concurrent"),
+  importSources: define<Record<string, never>, { sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>("import.sources", "文档来源连接状态", "查看文档导入支持来源是否已连接，不返回凭据", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA })), connections: array({ type: "object", additionalProperties: true }) })),
   subjectEmbeds: define<{ subject_id: string; supported_types?: ArtifactConsumerType[] }, { embeds: SubjectArtifactEmbed[] }>("subject.embeds", "读取对象的成果引用", "读取插件对象在 Ledger 里明确关联的输入和输出及固定版本，保留失效引用，不猜测关系", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
     object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, view: browser })) })),
   links: define<{ reference: ArtifactReference }, ArtifactReferences>("links", "这一版被谁引用", "按声明链接种类的插件分组，列出把这一版作为输入或产出（含提议的）的对象，以及其他引用的数量；不修改数据",
@@ -114,7 +112,7 @@ const artifactsContentActions = defineWorkflowContentActions({ id: "artifacts", 
 export const ARTIFACT_ACTIONS: readonly ActionDefinition[] = [...Object.values(artifactsActions), ...Object.values(artifactsContentActions)];
 export const ARTIFACT_ACTION_PERMISSIONS = [...new Set(ARTIFACT_ACTIONS.flatMap(value => value.action.permissions))];
 /** A document source a person can pick: what it is called, and the service whose connections read it. */
-export interface ArtifactDocumentSourceOffer { source: string; service_id: string; title: string }
+export interface ArtifactDocumentSourceOffer { source: string; service_id: string; plugin_id: string; label_ref: OwnedTextRef }
 export interface ArtifactActionPorts {
   projectId: string;
   artifacts: ArtifactsApplicationApi;

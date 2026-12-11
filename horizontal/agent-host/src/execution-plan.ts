@@ -3,6 +3,8 @@ import { isValidStoryPoints, type AgentExecutionPlan, type AgentStartRequest } f
 export { isValidStoryPoints };
 /** A plan round reads its conversation board, takes each cell up (board-open) and reports on the one it holds. */
 export const STEP_TOOLS = ["board-read", "board-open", "board-report"];
+/** Host tool attached to rounds that carry a confirmed plan. */
+export const STEP_PROGRESS_TOOL = "step-progress";
 
 /** The caller owns plan semantics; Host binds its steps to a frozen material. */
 export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionPlan | undefined {

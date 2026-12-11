@@ -8,5 +8,4 @@ Classify the proposed action into exactly one verdict:
 - "uncertain": Ambiguous, generic, icon-only, truncated, or lacking enough context to be confident the action is reversible.
 
 When in doubt, choose "uncertain" or "irreversible" — never guess "reversible".
-Return one JSON object only, with no code fence or extra commentary:
-{"verdict":"reversible"|"irreversible"|"uncertain","reason":"one concise sentence explaining why"}
+Explain the reason for your verdict in one concise sentence.

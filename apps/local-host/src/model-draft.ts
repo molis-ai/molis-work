@@ -9,6 +9,7 @@ import { reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
 import { prepareInstructionPrompt } from "./agent-definitions/instructions.js";
 import { modelRoundLocale, replyLanguagePrompt } from "./reply-language.js";
+import { pluginModelStructure, pluginModelValue } from "./plugin-model-output.js";
 
 const DRAFT_TASK_LINE: Record<string, (purpose: string) => string> = {
   zh: (purpose) => `${purpose}。只返回结果本身，不要加其他文字。`,
@@ -20,7 +21,7 @@ const DRAFT_TASK_LINE: Record<string, (purpose: string) => string> = {
 export async function draftText(options: HostTextOptions, input: AgentDraftTextRequest,
   execution: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "onProgress"> & { /** Trusted Host invocation identity, never request input. */ pluginId?: string } = {}): Promise<AgentDraftTextResult> {
   for (const key of ["purpose", "material"] as const) {
-    if (typeof input[key] !== "string" || !input[key].trim()) throw new ActionError("actions.input_invalid", "起草的说明或材料不能为空");
+    if (typeof input[key] !== "string" || !input[key].trim()) throw new ActionError("actions.input_invalid", "起草的说明或材料为空");
   }
   if (typeof input.prompt !== "string" || !/^[a-z0-9][a-z0-9.-]*$/u.test(input.prompt)) throw new ActionError("actions.input_invalid", "起草需要一份已登记的指令");
   if (!execution.pluginId) throw new ActionError("actions.host_context_missing", "登记指令需要原插件调用身份");
@@ -31,6 +32,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     const home = options.homeDirectory ?? resolveConfiguredHome(), locale = modelRoundLocale(home);
     const instruction = prepareInstructionPrompt(home, execution.pluginId, input.prompt, locale);
     const system = instruction.body + "\n\n" + replyLanguagePrompt(locale).body;
+    const structured = typeof input.output === "object" ? pluginModelStructure(structuredClone(input.output)) : undefined;
     await lifetime.wait(Promise.resolve(execution.beforeDispatch?.()));
     lifetime.assertActive();
     const generate = hostTextGeneration({ ...options, ...(input.model_selection ? { selection: input.model_selection } : {}) });
@@ -47,10 +49,11 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     const formatTask = DRAFT_TASK_LINE[matchLocale(locale, Object.keys(DRAFT_TASK_LINE), "zh")]!;
     const promptText = `${formatTask(purpose)}\n${material}`;
     const result = await generate(promptText,
-      { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress, ...(materials.length ? { text_materials: materials } : {}), system });
+      { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress, system,
+        ...(materials.length ? { text_materials: materials } : {}), ...(structured && { structured }) });
     instruction.recordUse();
     lifetime.assertActive();
     const used = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
-    return { text: result.value, usage: used !== undefined && output !== undefined ? { input: used, output } : null };
+    return { text: result.value, ...pluginModelValue(structured, result.structured), usage: used !== undefined && output !== undefined ? { input: used, output } : null };
   } finally { lifetime.dispose(); }
 }

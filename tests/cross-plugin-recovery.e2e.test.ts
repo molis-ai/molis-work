@@ -117,7 +117,7 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
     };
 })()`},sessionId);
   await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await click('[data-plugin-strip] [data-plugin-id=schedule]');
+  await click('[data-plugin-strip] [data-work-surface-open=schedule]');
   await child.click('[data-schedule-new]');
   await child.evaluate(`{ const form = document.querySelector('[data-schedule-create-form]');
     form.elements.title.value = '第二轮交互检查'; form.elements.instructions.value = '仅用于隔离测试'; form.elements.time.value = '23:59';

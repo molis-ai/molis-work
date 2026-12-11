@@ -1,8 +1,14 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePresentationValuesAction, PRESENTATION_VALUES_INPUT_SCHEMA, type PresentationDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PagesSql, PagesSqlValue } from "./store.js";
 
 export const PAGES_SUBJECT_KIND = "pages_document";
 export const PAGES_FOLDER_KIND = "pages_folder";
+
+export function pagesDisplayTitle(subject: { id: string; title: string }, kind = PAGES_SUBJECT_KIND): string {
+  const key = kind === PAGES_FOLDER_KIND ? "pages.folder.untitled" : "pages.doc.untitled";
+  return subject.title || tryUiText(key) || subject.id;
+}
 
 export const pagesPresentation: PresentationDeclaration = {
   objects: [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND].map(kind => ({ kind,
@@ -30,6 +36,6 @@ export function readPagesPresentation(db: PagesSql, input: PresentationValuesInp
     if (subject.kind !== PAGES_SUBJECT_KIND && subject.kind !== PAGES_FOLDER_KIND) return { subject, revision: "0", state: "forbidden" };
     const row = rows.get(JSON.stringify([subject.kind, subject.id]));
     if (!row) return { subject, revision: "0", state: "deleted" };
-    return { subject, revision: String(row.revision), state: "ok", values: input.fields.includes("title") ? { title: row.title } : {} };
+    return { subject, revision: String(row.revision), state: "ok", values: input.fields.includes("title") ? { title: pagesDisplayTitle({ id: subject.id, title: String(row.title) }, subject.kind) } : {} };
   }) };
 }

@@ -44,7 +44,7 @@ async function setup(t: test.TestContext, completeText: HostCompleteText | null 
       return result.document;
     } finally { LocalHost.prototype.actionRegistry = originalRegistry; }
   })();
-  const pass = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+  const pass = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
   return { home, host, reference, actions, release, pageId: document.id, pass };
 }
 

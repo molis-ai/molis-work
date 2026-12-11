@@ -197,6 +197,12 @@ test("BLIND-22 SDK wallet holds a single valid token and never exposes expired o
   assert.equal(wallet.take(), "tok-1");
   assert.equal(wallet.take(), undefined, "wallet take must be single-use");
 
+  wallet.beginClaim("press-2");
+  wallet.receive({ token: "focus-token", expiresAt: 10_000 });
+  assert.equal(wallet.take(), "focus-token", "a focus credential may arrive before the parent binds the press");
+  wallet.receive({ token: "focus-token", expiresAt: 10_000, claimId: "press-2" });
+  assert.equal(wallet.take(), undefined, "binding the press later cannot restore its spent token");
+
   wallet.receive({ token: "tok-2", expiresAt: 10_000 });
   clock = 10_001;
   assert.equal(wallet.hasValid(), false);
@@ -546,7 +552,7 @@ test("BLIND-21 locate-text roundtrips over MessagePort and highlights/scrolls ma
   }
 });
 
-test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId without FIFO races, blocks forgery, and handles preemptive parent mint", async () => {
+test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId without FIFO races, blocks forgery, and handles preemptive parent mint", async t => {
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
   const prevNavigator = globalThis.navigator;
@@ -577,6 +583,7 @@ test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId w
 
     const parentScope = makeScope(true);
     const childScope = makeScope(true);
+    t.after(() => { parentScope.dispose(); childScope.dispose(); parentPort.close(); childPort.close(); });
     const gate = createFrameInteractionGate({
       frame,
       port: parentPort,
@@ -654,10 +661,12 @@ test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId w
       { id: 7, ok: false },
     ]);
 
-    parentScope.dispose();
-    childScope.dispose();
-    parentPort.close();
-    childPort.close();
+    // A preemptive focus token and its later claim binding describe the same press.
+    assert.equal(childWallet.take(), undefined, "neither message restores a spent credential");
+    childWindow.dispatchEvent(trustedEvent("pointerdown"));
+    childPort.postMessage({ type: "copy", id: 8, text: "next-click", credential: childWallet.take() } satisfies FrameUp);
+    await flushPort();
+    assert.deepEqual(consumedResults.at(-1), { id: 8, ok: true });
   } finally {
     Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
     Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });

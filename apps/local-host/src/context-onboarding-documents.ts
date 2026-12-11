@@ -1,17 +1,9 @@
+import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";
 import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { readsWholeByKind, readWholeMaterial } from "./material-extraction.js";
 import type { ContextReference, ContextSourceKind, HeldSecretMaterial, ImportFile, SecretSendDecision } from "./context-onboarding-store.js";
 import { diskFull, readStagedFile, stageContextText, stageContextUpload, unreadableReason } from "./context-onboarding-staging.js";
-
-const MIME: Record<string, string> = {
-  pdf: "application/pdf",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  html: "text/html",
-  htm: "text/html",
-  md: "text/markdown",
-  markdown: "text/markdown",
-};
 
 /** True when a file had no suffix the reader reads by kind and was accepted by content inspection (ONB-37). */
 function isRecognizedByContent(filename: string): boolean {
@@ -104,10 +96,9 @@ type PreparedContextDocumentResult =
 
 function extractMaterialBody(
   filename: string,
-  extension: string,
   result: Awaited<ReturnType<typeof readWholeMaterial>>,
 ): { body: string; title: string } {
-  if (extension === "pdf" && result.coverage.status !== "sufficient") {
+  if (materialFormatOf(filename)?.extractor === "pdf" && result.coverage.status !== "sufficient") {
     throw new Error(result.coverage.issues.join("；") || "PDF 没有可读取的文本层");
   }
   const body = result.text.trim();
@@ -135,10 +126,9 @@ export async function prepareContextDocument(
     const original = file.bytes ? await stageContextUpload(home, journeyId, file.bytes) : null;
     const sha256 = original?.sha256 ?? file.staged!;
     const bytes = file.bytes ?? await readStagedFile(home, journeyId, sha256), filename = file.path.split("/").at(-1)!;
-    const extension = filename.toLowerCase().match(/\.([a-z0-9]+)$/u)?.[1] ?? "";
     const result = await readWholeMaterial({ file_name: filename, bytes }, signal);
     signal?.throwIfAborted();
-    const { body, title } = extractMaterialBody(filename, extension, result);
+    const { body, title } = extractMaterialBody(filename, result);
     const detected = detectMaterialSecret(file.path, body);
     let finalBody = body;
     let secretMode: "strip" | "raw" | undefined;
@@ -167,7 +157,6 @@ export async function prepareContextDocument(
       kind,
       path: file.path,
       filename,
-      extension,
       sha256,
       size_bytes: bytes.length,
       title,
@@ -185,7 +174,6 @@ interface ContextReferenceDraft {
   kind: ContextSourceKind;
   path: string;
   filename: string;
-  extension: string;
   sha256: string;
   size_bytes: number;
   title: string;
@@ -207,7 +195,7 @@ async function stageContextReference(
       title: draft.title,
       path: draft.path,
       text: await stageContextText(home, journeyId, draft.finalBody),
-      original: { filename: draft.filename, mime: MIME[draft.extension] ?? "text/plain", sha256: draft.sha256, size_bytes: draft.size_bytes },
+      original: { filename: draft.filename, mime: materialFormatOf(draft.filename)?.mime ?? "text/plain", sha256: draft.sha256, size_bytes: draft.size_bytes },
       ...(draft.recognizedByContent ? { recognized_by_content: true } : {}),
       ...(draft.secretMode ? { secret_mode: draft.secretMode } : {}),
     },
@@ -241,17 +229,15 @@ export async function readHeldSecretMaterialInMemory(
   try {
     const bytes = await readStagedFile(home, journeyId, held.sha256);
     const filename = held.path.split("/").at(-1)!;
-    const extension = filename.toLowerCase().match(/\.([a-z0-9]+)$/u)?.[1] ?? "";
     const result = await readWholeMaterial({ file_name: filename, bytes }, signal);
     signal?.throwIfAborted();
-    const { body, title } = extractMaterialBody(filename, extension, result);
+    const { body, title } = extractMaterialBody(filename, result);
     const finalBody = decision === "strip" ? stripMaterialSecrets(body) : body;
     return {
       draft: {
         kind: held.kind,
         path: held.path,
         filename,
-        extension,
         sha256: held.sha256,
         size_bytes: bytes.length,
         title,

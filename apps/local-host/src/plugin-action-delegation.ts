@@ -6,6 +6,7 @@ import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, Plu
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActionProvider, pluginActionView } from "./plugin-action-provider.js";
+import { snapshotDraftInput } from "./plugin-model-output.js";
 import { checkedReference, stripPluginDelegatedFields } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
 import { activeLocale } from "./web-locale.js";
@@ -88,6 +89,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     },
     invoke: async <Output>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) => {
       const ref = checkedReference(reference), scope = originOf(), original = scope.caller, { caller, check, source, retain } = delegate(scope, control);
+      const request = snapshotDraftInput(ref, input);
       await check();
       const pinned = { ...ref, provider_id: await pluginActionProvider(options.client, caller, ref) };
       await check();
@@ -97,7 +99,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       // result from the plugin.
       const retained = original.retainAuthority!([pinned], retain);
       await retained(); source();
-      const result = await options.client.invoke(caller, pinned, input);
+      const result = await options.client.invoke(caller, pinned, request);
       await retained(); await check(); retained.assertCurrent(); source();
       return result as Output;
     },

@@ -1,12 +1,10 @@
-import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, partitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
-import { UiHost } from "@molis-ai/molis-work-ui-host";
+import { partitionPluginScope, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
@@ -33,10 +31,10 @@ const grants = ["storage:private", "bl943:read", "bl943:write", "journal:project
 const PROBE = "bl943_probe_read";
 
 async function probeHome(t: TestContext) {
-  const home = await openTestHome(t), project = await home.createProject("BL-943 original caller");
   const parked = { read: false, journal: false, write: false, reread: false };
   const enter = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
+  t.after(() => release.resolve());
   let nativeReads = 0;
   const get = StatementSync.prototype.get;
   t.mock.method(StatementSync.prototype, "get", function (this: StatementSync, ...args: Parameters<StatementSync["get"]>) {
@@ -72,22 +70,15 @@ async function probeHome(t: TestContext) {
       ] };
     },
   };
-  const actions = { registry: home.host.actionRegistry(project.reference), client: { ...home.host.actionClient(project.reference, false), ...home.host.syncActionClient(project.reference) }, project_id: project.project_id };
-  const owner = await home.host.withProject(project.reference, opened => opened);
-  const scope = partitionPluginScope(home.home, project.project_id, definition.manifest.plugin_uuid, definition.manifest.plugin_uuid);
-  const platform = createPluginPlatform({
-    actions, project_id: project.project_id, actor_id: "owner", db: owner.store.db, journal: owner.store,
-    artifacts: owner.artifacts, processItems: owner.processItems, ui: new UiHost(),
-    home: testPluginPlatformHome(home.home, () => null), partitionScope: scope,
-    privateStorageFor: () => ({ get: () => null, set: () => assert.fail("no private values declared"), delete: () => false }),
-  });
-  const started = await platform.start([{ definition: registerHostCode(definition) }]);
-  assert.deepEqual(started.failed, []);
-  t.after(async () => {
-    release.resolve();
-    await platform.closeCoordination();
-    for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);
-  });
+  // A1 resolves the probe through the Host's partition directory, including on the MCP path.
+  const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
+  const project = await home.createProject("BL-943 original caller");
+  const pluginId = definition.manifest.plugin_uuid;
+  const platform = await home.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, pluginId), { activatePlugins: true });
+  const active = platform?.supervisor.state(pluginId);
+  assert.equal(active?.status, "running");
+  assert.ok(active?.install_id);
+  const scope = partitionPluginScope(home.home, project.project_id, pluginId, active.install_id);
   const seedDb = new DatabaseSync(scope.libraryPath());
   try { seedDb.exec("INSERT INTO bl943_notes(id) VALUES (1)"); } finally { seedDb.close(); }
   const clientId = "runtime:bl943-original-caller", otherId = "runtime:bl943-other-client";
@@ -106,7 +97,7 @@ async function probeHome(t: TestContext) {
     assert.equal(turnedOff?.effect, "deny");
     return { pending };
   };
-  return { home, project, owner, scope, mcp, other, invoke, revokedWhileRunning, release, reads: () => nativeReads };
+  return { scope, mcp, other, invoke, revokedWhileRunning, release, reads: () => nativeReads };
 }
 
 const code = (error: unknown) => (error as { code?: unknown } | undefined)?.code;

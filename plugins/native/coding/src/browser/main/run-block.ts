@@ -12,6 +12,7 @@ import { groupEntries, type Group } from "./run-entries.js";
 import { turnNode } from "./run-turn.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
+import { planProposalCard } from "../plans.js";
 import { planKey } from "../shapes.js";
 
 /** Where a round's plan graph stands among the rounds that came after it. */
@@ -171,6 +172,8 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   const cards = renderCards(block, run);
   if (cards) ordered.push(cards);
   markWriting(run, all, groups, ordered);
+  const proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
+  if (proposal) ordered.push(proposal);
   for (const detail of block.querySelectorAll(":scope > [data-coding-activity]")) if (!ordered.includes(detail as HTMLElement)) detail.remove();
   placeTray(page, block, run, all, ordered);
   settle(block, ordered);

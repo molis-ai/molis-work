@@ -1,3 +1,4 @@
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { defineErrorCodes, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginImageConnectionState, PluginImageGenerationClient, PluginImageGenerationDeclaration, PluginImageGenerationRequest, PluginImageTarget, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -12,6 +13,7 @@ export interface PluginImageGenerationDispatch {
   assertCurrent(): void;
 }
 export interface PluginImageGenerationPort {
+  templates: PluginImageGenerationClient["templates"];
   connections(): readonly ConnectorConnectionView[];
   inspect(target: PluginImageTarget): PluginImageConnectionState;
   bind(target: PluginImageTarget, connectionId: string): void;
@@ -63,6 +65,7 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
     requireSynchronous(caller.assert_authority_current?.(), "最终图片授权检查必须同步完成");
   };
   return Object.freeze({
+    templates() { read(); return port.templates(); },
     connections() { read(); return port.connections(); },
     inspect(target: PluginImageTarget) { read(true); return port.inspect(copyTarget(target)); },
     async bind(target: PluginImageTarget, connectionId: string) {
@@ -103,8 +106,8 @@ function copyTarget(target: PluginImageTarget): PluginImageTarget {
   return { slot_id: text(target.slot_id), base_url: text(target.base_url) };
 }
 function copyRequest(request: PluginImageGenerationRequest): PluginImageGenerationRequest {
-  if (request?.protocol !== "openai-images" && request?.protocol !== "gemini") throw errors.image_input_invalid("不支持这个图片协议");
-  if (request.protocol === "gemini" && request.size || request.protocol === "openai-images" && request.aspect_ratio) throw errors.image_input_invalid("尺寸与图片协议不匹配");
+  if (!isImageModelApiFormat(request?.protocol)) throw errors.image_input_invalid("不支持这个图片协议");
+  if (request.protocol === "gemini-images" && request.size || request.protocol === "openai-images" && request.aspect_ratio) throw errors.image_input_invalid("尺寸与图片协议不匹配");
   return { ...copyTarget(request), expected_revision: text(request.expected_revision), protocol: request.protocol,
     model: text(request.model), prompt: text(request.prompt),
     ...(request.size ? { size: text(request.size) } : {}), ...(request.aspect_ratio ? { aspect_ratio: text(request.aspect_ratio) } : {}) };

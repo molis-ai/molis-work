@@ -1,3 +1,4 @@
+import { watchPluginManifests } from "./effective-plugin-manifests.js";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -133,11 +134,12 @@ export async function developInPrivateHost(host: MolisWorkLocalHost, reference: 
         artifacts: runtime.artifacts, processItems: runtime.processItems, ui: new UiHost(),
         repository, bindInstallation: (view, grants) => {
           // The run's plugin counts as enabled in its project, while it is installed or running, as a supervisor's would (113 P 0a, C-09).
+          const leaveDirectory = watchPluginManifests(view, runtime.project_id, devHome ?? undefined);
           const releaseArtifacts = bindProjectArtifacts(runtime.store.db, view);
           const inEffect = (pluginId: string) => view.effectiveManifests().find(manifest => manifest.plugin_uuid === pluginId);
           const releaseEnabled = host.runsPluginsBeside(runtime.project_id, { enabledPluginIds: () => view.effectiveManifests().map(manifest => manifest.plugin_uuid),
             manifest: inEffect, grantsOf: pluginId => inEffect(pluginId) ? grants() : undefined });
-          return () => { releaseEnabled(); releaseArtifacts(); };
+          return () => { releaseEnabled(); releaseArtifacts(); leaveDirectory(); };
         },
         privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
         deleteInstallationData: id => privateStorage.deleteInstallationData(id) });

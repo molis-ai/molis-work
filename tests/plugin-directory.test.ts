@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // W5-06 remainder, slice 2 (BL-388, BL-542): the shell is drawn from the declarations of the plugins the Runtimes run in the project, one
 // shape for a built-in and for a plugin installed at run time; what such a plugin declares is text from its publisher and is written
 // into the page escaped.
@@ -15,7 +16,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import {
-  BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, creatableKinds, hostSurfaceDirectory,
+  BUILTIN_PLUGIN_CATALOG, builtinPluginDirectory, clientPluginDirectory, creatableKinds, hostSurfaceDirectory,
   islandEntries, pluginDirectoryFor, railEntries, renderPluginDirectoryData, sanitizePluginDirectory, scriptJson, settingsEntries, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -62,8 +63,8 @@ function view(directory?: readonly PluginDirectoryEntry[]): MolisWorkWebView {
     demo: false, active_goal_id: null, goals: [], archived_goals: [], trashed_goals: [], counts: {},
     input_bindings: [], policy_bindings: [], events: [],
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
-    enabled_plugins: [...EVERYTHING],
-    ...(directory ? { plugin_directory: directory } : {}),
+    enabled_plugins: [...EVERYTHING, ...(directory ?? []).map(entry => entry.plugin_id)],
+    ...(directory ? { plugin_directory: mergePluginDirectories(directory, builtinPluginDirectory()) } : {}),
   } as MolisWorkWebView;
 }
 
@@ -81,7 +82,7 @@ async function withGoal<T>(directory: readonly PluginDirectoryEntry[], run: (ren
     assert.ok(words);
     const db = store;
     const base = runWithRegisteredText(words, () => buildMolisWorkWebView(db, new GoalProjectApplication(db), { databasePath, projectId: DEMO_PROJECT_ID, demo: true }));
-    const shown = { ...base, enabled_plugins: [...EVERYTHING], plugin_directory: directory } as MolisWorkWebView;
+    const shown = { ...base, shown_plugins: [...EVERYTHING, ...directory.map(entry => entry.plugin_id)], plugin_directory: mergePluginDirectories(directory, builtinPluginDirectory()) } as MolisWorkWebView;
     // Post-SLIM-06 6B, Goals' document (including its 「为这个 Goal 新建」 buttons) renders via the Goal document fragment rather than inline in the workbench shell.
     return await run(() => renderGoalDocumentFragment(shown, base.goals[0]!.goal.goal_id)!);
   } finally { store?.close(); rmSync(folder, { recursive: true, force: true }); }
@@ -95,10 +96,11 @@ const createButtons = (html: string) => [...html.matchAll(/data-placement-create
 function railSections(html: string): Array<{ heading: string; tiles: string[] }> {
   const start = html.indexOf('class="plugin-rail-items"');
   assert.ok(start >= 0, "the page has a rail");
+  const byUuid = new Map((JSON.parse(directoryData(html)) as { uuid: string; id: string }[]).map(row => [row.uuid, row.id]));
   const items = html.slice(start, html.indexOf("data-rail-tools-toggle", start));
   return items.split(/<p class="plugin-rail-(?:group|subgroup)"[^>]*>/).slice(1).map(part => ({
     heading: part.slice(0, part.indexOf("</p>")),
-    tiles: [...part.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]!),
+    tiles: [...part.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => byUuid.get(match[1]!) ?? match[1]!),
   }));
 }
 const headingOf = (html: string, id: string) => railSections(html).find(section => section.tiles.includes(id))?.heading;
@@ -127,7 +129,7 @@ test("RAC-605 a plugin's name and declared texts come out escaped, and the direc
   assert.doesNotMatch(html, /<svg onload/u);
   assert.doesNotMatch(html, /evil\.example/u);
   assert.match(html, /&lt;\/script&gt;&lt;img src=x onerror=alert\(1\)&gt;&amp;/u, "the interface shows the text as it was written");
-  assert.equal(railEntries(EVERYTHING, pluginDirectoryFor([hostile])).find(entry => entry.id === "evil")?.label, HOSTILE, "the server still keeps the rail's declared display text");
+  assert.equal(railEntries([hostile.plugin_id], pluginDirectoryFor([hostile])).find(entry => entry.id === hostile.plugin_id)?.label, HOSTILE, "the server still keeps the rail's declared display text");
   assert.doesNotMatch(html, /data-home-starts/u, "the shell does not publish unverified homepage actions");
   // The one place text becomes script JSON escapes every case.
   assert.equal(scriptJson({ text: "a</script>&\u2028\u2029" }), '{"text":"a\\u003c/script\\u003e\\u0026\\u2028\\u2029"}');
@@ -169,7 +171,7 @@ test("U1 directory labels keep the full text and replace control characters with
   const [view] = entry!.ui.views;
   assert.equal(view!.title, display);
   assert.deepEqual(view!.creates, { station: "capture", title: display, label: display });
-  assert.equal(railEntries([], pluginDirectoryFor([plugin])).find(row => row.id === plugin.id)?.label, display);
+  assert.equal(railEntries([plugin.plugin_id], pluginDirectoryFor([plugin])).find(row => row.id === plugin.plugin_id)?.label, display);
 });
 
 test("FSS-06 PAS-08 the runtime directory keeps the declared focused-object binding for a side view", () => {
@@ -181,7 +183,7 @@ test("FSS-06 PAS-08 the runtime directory keeps the declared focused-object bind
   assert.deepEqual(entries.map(entry => entry.ui.views[0]!.context_binding), ["focused-object", undefined, undefined]);
 });
 
-test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refused to start (S-75) and its place keeps its own shell key and views and leaves the market entry intact", async () => {
+test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refused to start (S-75) and contributes no second route or action", async () => {
   const folder = mkdtempSync(join(tmpdir(), "directory-publisher-")), database = join(folder, "project.db");
   seedDemoBoard(database); const store = new LocalProjectDatabase(database);
   const ports = { db: store.db, appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (id: string) => store.eventCursor(id) };
@@ -206,17 +208,11 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
     assert.deepEqual(report.failed.map(entry => [entry.plugin_id, entry.code]), [[pluginId, "plugin.id_namespace_conflict"]]);
     assert.deepEqual(report.blocked, []); assert.deepEqual(report.running, []);
     const running = runningPluginDirectory(platform.supervisor);
-    assert.deepEqual(running.map(entry => [entry.id, entry.plugin_id, entry.chosen]), [[pluginId, pluginId, false]], "the real Host directory does not grant the built-in key or trust to a different publisher");
-    assert.equal(Object.hasOwn(running[0]!, "personal"), false);
-    const directory = pluginDirectoryFor(running), market = builtinPluginDirectory().find(entry => entry.id === "pages")!;
-    assert.deepEqual(directory.find(entry => entry.id === "pages"), market, "a different Runtime key does not remove the not-running built-in market entry");
-    const rail = railEntries(["pages"], directory);
-    assert.deepEqual(rail.filter(entry => entry.label === "Other publisher").map(entry => [entry.id, entry.surface, entry.chosen]), [[pluginId, pluginId, false]]);
-    assert.deepEqual(creatableKinds(["pages"], directory).filter(entry => entry.station === "publisher-notes"), [{ id: pluginId, plugin_id: pluginId, station: "publisher-notes", title: "Other note", label: "Other note" }]);
-    const html = renderMolisWorkWeb({ ...view(running), enabled_plugins: ["pages"] });
-    assert.ok(html.includes(`data-plugin-tile="${pluginId}"`), "the actual rail points to this publisher's shell surface");
-    assert.equal(html.includes(`data-plugin-toggle="${pluginId}"`), false, "sharing a Manifest id does not turn it into a built-in project choice");
-    assert.equal(headingOf(html, pluginId), "写与做");
+    assert.deepEqual(running, [], "a rejected publisher cannot supply any view or creation action");
+    const directory = pluginDirectoryFor([...running, ...builtinPluginDirectory()]);
+    const rail = railEntries([pluginId], directory).filter(entry => entry.id === pluginId);
+    assert.deepEqual(rail.map(entry => [entry.surface, entry.chosen]), [[builtin.project_plugin_id, true]]);
+    assert.equal(creatableKinds([pluginId], directory).some(entry => entry.station === "publisher-notes"), false);
   } finally {
     await platform.closeCoordination();
     for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);
@@ -224,42 +220,25 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
   }
 });
 
-test("RAC-605-KEY-02 equal Manifest ids retain each entry's slots, chosen state, view identity and the original ordering", () => {
-  const pluginId = "1f3cf3e8-ff31-4d04-80cd-bbe328f9657c";
-  const entry = (id: string, chosen: boolean, order: number): PluginDirectoryEntry => ({ id, plugin_id: pluginId, name: id, chosen, ui: { views: [
-    { view_id: "main", slot: "navigator", title: `${id} nav`, order },
-    { view_id: "island", slot: "island", title: `${id} island`, order },
-    { view_id: "details", slot: "side", title: `${id} details`, order },
-    { view_id: "preferences", slot: "settings", title: `${id} settings`, order },
-  ] } });
-  const alpha = entry("alpha", false, 4), beta = entry("beta", true, 2);
-  const stage: PluginDirectoryEntry = { id: "stage-runtime", plugin_id: pluginId, name: "Stage runtime", chosen: false,
-    ui: { views: [{ view_id: "main", slot: "stage", title: "Stage view", order: 0 }] } };
-  const other = installed("other", { order: 3 });
-  const directory = pluginDirectoryFor([alpha, stage, other, beta]);
-  const rail = railEntries(["beta"], directory);
-  assert.deepEqual(rail.map(item => [item.id, item.label, item.chosen]), [["beta", "beta nav", true], ["other", "Notes", false], ["alpha", "alpha nav", false], ["artifacts", "成果", false], ["sessions", "外部会话", false], ["stage-runtime", "Stage runtime", false]]);
-  assert.deepEqual(railEntries([], directory).map(item => item.id), ["other", "alpha", "artifacts", "sessions", "stage-runtime"], "only chosen entries need membership; the platform and other running entries still open their own stage");
-  assert.deepEqual(islandEntries(["beta"], directory).map(item => [item.id, item.label]), [["beta", "beta island"], ["alpha", "alpha island"]]);
-  assert.deepEqual(settingsEntries(["beta"], directory).map(item => [item.plugin_title, item.plugin_id, item.view_id, item.contribution_id]),
-    [["beta", pluginId, "preferences", `${pluginId}.preferences`], ["alpha", pluginId, "preferences", `${pluginId}.preferences`],
-      ["Shelf", "system.shelf", "settings", "io.molis.work.native.shelf.settings.v1"]], "shell keys do not rewrite Manifest or contribution identity; the platform's Shelf follows");
-  const tie = pluginDirectoryFor([entry("z-first", false, 1), entry("a-second", false, 1)]);
-  assert.deepEqual(railEntries([], tie).map(item => item.id), ["z-first", "a-second", "artifacts", "sessions"], "equal order, Manifest id and view id retain declaration order, rather than sorting by shell key");
-  const copied: PluginDirectoryEntry = { ...entry("copied-runtime", false, 1), name: "Same name", ui: { views: [{ view_id: "main", slot: "navigator", title: "Same title", order: 1 }] } };
-  assert.deepEqual(railEntries(["copied-market"], pluginDirectoryFor([copied, { ...copied, id: "copied-market", chosen: true }])).map(item => item.id),
-    ["copied-runtime", "copied-market", "artifacts", "sessions"], "identical untrusted names and view declarations still belong to their own shell keys");
+test("RAC-605-KEY-02 a second surface key cannot place another plugin under an existing UUID", () => {
+  const owner = installed("alpha", { group: "make" });
+  const second = { ...owner, id: "other-path", name: "Other publisher", chosen: true };
+  const directory = pluginDirectoryFor([owner, second]);
+  assert.deepEqual(directory.map(entry => entry.id), [owner.id]);
+  const placed = (enabled: string[]) => railEntries(enabled, directory).filter(item => item.id === owner.plugin_id);
+  assert.deepEqual(placed([owner.plugin_id]).map(item => item.surface), [owner.id]);
+  assert.deepEqual(placed([second.id]), []);
 });
 
 test("RAC-605-KEY-03 only a sanitized Runtime entry overrides its matching market key", () => {
   const market = builtinPluginDirectory().find(entry => entry.id === "pages")!;
   const valid: PluginDirectoryEntry = { ...market, name: "Running pages", ui: { views: [{ view_id: "main", slot: "navigator", title: "Running pages" }] } };
   const invalid: PluginDirectoryEntry = { ...valid, plugin_id: 'bad"id' };
-  assert.deepEqual(pluginDirectoryFor([invalid]).find(entry => entry.id === "pages"), market, "a rejected entry cannot hide the valid market fallback");
+  assert.deepEqual(pluginDirectoryFor([invalid, market]).find(entry => entry.id === "pages"), pluginDirectoryFor([market])[0], "a rejected entry cannot hide the valid market fallback");
   const directory = pluginDirectoryFor([invalid, valid, { ...valid, name: "Duplicate" }]);
   assert.deepEqual(directory.filter(entry => entry.id === "pages"), [valid], "the first valid Runtime declaration wins over duplicate keys and market data");
-  assert.equal(railEntries(["pages"], directory).find(entry => entry.id === "pages")?.label, "Running pages");
-  assert.equal(railEntries([], directory).some(entry => entry.id === "pages"), false);
+  assert.equal(railEntries([builtinPluginUuid("pages")], directory).find(entry => entry.surface === "pages")?.label, "Running pages");
+  assert.equal(railEntries([], directory).some(entry => entry.surface === "pages"), false);
 });
 
 test("RAC-619 the directory keeps declared companions and Home scope, and strips retired personal and always-on marks", () => {
@@ -340,10 +319,10 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
     const fixture = running.find(entry => entry.plugin_id === pluginId)!;
     assert.deepEqual([fixture.id, fixture.chosen, fixture.name], [pluginId, false, "Directory fixture"], "an installed plugin has the same shape, keyed by its Manifest id");
     // The directory the shell is given keeps every built-in's rail declarations whole once taken in.
-    const taken = pluginDirectoryFor(running);
+    const taken = pluginDirectoryFor([...running, ...builtinPluginDirectory()]);
     // The installed fixture's start is its station's blank create, so it is also one of the kinds; every built-in's stays as it was.
-    assert.deepEqual(creatableKinds(EVERYTHING, taken).filter(kind => kind.id !== pluginId), creatableKinds(EVERYTHING), "creates survive being taken in");
-    assert.deepEqual(creatableKinds(EVERYTHING, taken).filter(kind => kind.id === pluginId).map(kind => [kind.station, kind.title]), [["directory-notes", "笔记"]]);
+    assert.deepEqual(creatableKinds([...EVERYTHING, pluginId], taken).filter(kind => kind.plugin_id !== pluginId), creatableKinds(EVERYTHING), "creates survive being taken in");
+    assert.deepEqual(creatableKinds([...EVERYTHING, pluginId], taken).filter(kind => kind.plugin_id === pluginId).map(kind => [kind.station, kind.title]), [["directory-notes", "笔记"]]);
     // RAC-609: a plugin turned off leaves the directory at the next read.
     platform.supervisor.revoke(pluginId);
     assert.equal(directory().some(entry => entry.plugin_id === pluginId), false, "turned off, it has no entry");
@@ -403,7 +382,7 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   // ＋ (07-S2, 口径 8) also reads a rail plugin's position (`order`, a number) and the personal mark (only ever true); the tab
   // workspace reads where opening a plugin lands in the side panel (`side`, `side_item`: a side tab key) from the same data.
   for (const entry of parsed as Array<Record<string, unknown>>) {
-    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid", "deep_link_aliases", "record_views", "search_row", "record_row", "style_features"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
+    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid", "deep_link_aliases", "page_routes", "record_views", "search_row", "record_row", "style_features"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
     // A plugin's entry names its UUID, so a link made where this page's keys are not known still opens it; the platform's own places have none.
     if ("uuid" in entry) assert.match(String(entry.uuid), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
@@ -420,10 +399,7 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   assert.equal(parsed.find(entry => entry.id === "plain")?.accepts_objects, false);
   assert.equal(parsed.find(entry => entry.id === "pages")?.accepts_objects, true, "a built-in the Host did not list is the market's, read the same way");
   assert.deepEqual(clientPluginDirectory(builtinPluginDirectory()).map(entry => entry.id), ["home", "market", "artifacts", "sessions", ...BUILTIN_PLUGIN_CATALOG.map(entry => entry.project_plugin_id)]);
-  assert.match(CLIENT_SCRIPT, /script\[data-plugin-directory\]/u);
-  // The two platform tabs (成果, and 资料 since batch 06) lead; every plugin after them comes from the page's directory, never a literal.
-  assert.doesNotMatch(CLIENT_SCRIPT, /\["artifacts",\s*"(?!materials")/u);
-  assert.doesNotMatch(CLIENT_SCRIPT, /\["artifacts",\s*"materials",\s*"/u);
+
 });
 
 test("RAC-607 the rail lists an installed plugin under the group its view names, the one that names none under 更多", () => {
@@ -439,8 +415,8 @@ test("RAC-607 the rail lists an installed plugin under the group its view names,
   assert.deepEqual(railSections(marked).map(section => section.heading), [...headings, "更多"]);
   assert.equal(headingOf(marked, "own"), "写与做", "a Home installation keeps its declared group");
   assert.equal(headingOf(marked, "named"), "计划与整理", "the navigator uses its declared planning group within the project");
-  assert.match(html, /data-plugin-tile="makes"[^>]*>[^]*?data-plugin-id="makes"/u, "it opens its own surface");
-  assert.doesNotMatch(html, /data-plugin-toggle="makes"/u, "taking it out is not this list's");
+  assert.match(html, /data-work-surface-open="makes"/u, "it opens its own surface");
+  assert.doesNotMatch(html, new RegExp(`data-plugin-toggle="${installed("makes").plugin_id}"`), "taking it out is not this list's");
   assert.deepEqual(railSections(renderMolisWorkWeb(view([installed("order-a", { order: 5 }), installed("order-b", { order: 1 })]))).find(s => s.heading === "更多")!.tiles.filter(id => id.startsWith("order-")),
     ["order-b", "order-a"], "order is the declared order");
 });
@@ -448,7 +424,7 @@ test("RAC-607 the rail lists an installed plugin under the group its view names,
 test("RAC-608 creatableKinds reads an installed plugin like a built-in one, and the Goal's page writes its declared texts escaped", async () => {
   const notes = installed("notes", { creates: { station: "notes", title: "笔记" } });
   const directory = pluginDirectoryFor([notes]);
-  assert.deepEqual(creatableKinds(["goals"], directory).map(kind => [kind.id, kind.station, kind.title]), [["notes", "notes", "笔记"]]);
+  assert.deepEqual(creatableKinds([builtinPluginUuid("goals"), notes.plugin_id], directory).map(kind => [kind.plugin_id, kind.station, kind.title]), [[notes.plugin_id, "notes", "笔记"]]);
   await withGoal([notes], render => {
     const html = render();
     assert.ok(createButtons(html).some(button => button.station === "notes" && button.title === "笔记"), "the Goal's new buttons take it in");

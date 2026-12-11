@@ -1,7 +1,8 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -33,14 +34,16 @@ async function assistantHome(t: TestContext) {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   const replies: string[] = [], requests: unknown[] = [];
+  const compactionPrompt = (await readFile(new URL("../apps/local-host/prompts/assistant-compaction.md", import.meta.url), "utf8")).trim();
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
-    // Ending reviews and background memory extraction share this model, but must not consume the next business turn.
-    // The extraction is recognised by the opening of the registered prompt (memory.extract) and proposes nothing.
-    const ancillary = asideReply(raw) ?? (raw.includes("从这次工作里找值得长期记住的东西") ? '{"drafts":[]}' : undefined);
+    const body = JSON.parse(raw);
+    const system = typeof body.system === "string" ? [body.system] : (body.system ?? []).map((block: { text: string }) => block.text);
+    // Browsing the capability catalog may compact history before the next business turn.
+    const ancillary = system.some((text: string) => text.includes(compactionPrompt)) ? '{"selections":[]}' : asideReply(raw);
     if (ancillary) { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(undefined, ancillary)); return; }
-    requests.push(JSON.parse(raw));
+    requests.push(body);
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(replies.shift() ?? reply());
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
@@ -66,7 +69,7 @@ async function assistantHome(t: TestContext) {
   };
   // Issues runs in each partition it is added to (batch 108): the person adds it to the personal space and opens the Assistant there, so the
   // work runs in that partition. (Personal work outside any partition reaches the personal space only from batch 110.)
-  await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, "issues");
+  await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("issues"));
   const space = `/projects/${PERSONAL_SPACE_PROJECT_ID}`, issuesRoute = `${space}/api/plugins/${ISSUES_PLUGIN_ID}`;
   const list = () => request<IssueListResult>(`${issuesRoute}/list`);
   const state = async (id: string, predicate: (view: AssistantWorkView) => boolean) => {

@@ -1,3 +1,4 @@
+import { briefCollection } from "./replication.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -8,7 +9,6 @@ import { BRIEF_KIND } from "./identity.js";
 import { workBriefManifest } from "./manifest.js";
 import { createNextHandlers } from "./next.js";
 import { createPresentationHandlers } from "./presentation.js";
-import { workBriefSyncBindings } from "./replication.js";
 import { BriefStore } from "./store.js";
 import { workBriefUiContribution } from "./ui.js";
 
@@ -27,7 +27,9 @@ export const newBriefId = (prefix: string) => `${prefix}-${crypto.randomUUID().r
  * Without a library (no Home) the instance still starts and its actions answer `work_brief.unavailable`.
  */
 export function createWorkBriefPlugin(): PluginDefinition {
-  return { manifest: workBriefManifest, async start(context) {
+  return { manifest: workBriefManifest,
+    syncProjection: (_id, scope) => ({ records: briefCollection(scope.projectId) }),
+    async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "简报只属于一个分区");
@@ -44,7 +46,7 @@ export function createWorkBriefPlugin(): PluginDefinition {
         }
         context.services?.ui?.invalidate({ topics, subjects: [{ kind: BRIEF_KIND, id: brief.brief_id }] });
       } };
-    return { kind: "app", views: [workBriefUiContribution], sync: workBriefSyncBindings(context), actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports.read),
+    return { kind: "app", views: [workBriefUiContribution], actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports.read),
       ...(database ? createFixHandlers(ports, database, context.services?.artifacts, workBriefManifest.plugin_uuid) : [])] };
   } };
 }

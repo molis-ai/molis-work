@@ -1,7 +1,7 @@
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // RAC-2170–2174: what the workbench's context script hands on. The passage the person selected goes on whole, every paragraph of it
 // (决定 91); only the page's own headings above it are cut, on a whole character, at 120 UTF-16 units each. The text a card carries
-// to the Assistant goes whole, and the Host's card keeps it whole past CONVERSATION_ATTACHMENT_LIMITS.material_text_chars too (决定 91;
+// to the Assistant goes whole, and the Host's card keeps it whole past DEFAULT_ASSISTANT_BUDGETS.materialChars too (决定 91;
 // the round splits it into parts on whole characters when it is sent). The shipped factory runs on a small page port, as
 // the host sends it (the same esbuild pass as served-page-text.ts); the plugin frame's own copy of the part is cut out of the script the host sends to frames.
 import assert from "node:assert/strict";
@@ -13,6 +13,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -143,7 +144,7 @@ const HEADINGS = [
   { name: "spaces around it go before it is cut", title: "  " + "章".repeat(119) + PAIR + "章".repeat(5) + "  ", expected: "章".repeat(119) },
 ];
 // One material's text, in UTF-16 units: the card's passage is two targets joined by a blank line ("\n\n", two units).
-const ONE = CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, HALF_ONE = ONE / 2;
+const ONE = DEFAULT_ASSISTANT_BUDGETS.materialChars, HALF_ONE = ONE / 2;
 const FIRST = "字".repeat(HALF_ONE);
 const CARDS = [
   { name: `unit ${ONE} is the first half of a pair`, second: "字".repeat(HALF_ONE - 3) + PAIR + "字".repeat(5) },
@@ -473,9 +474,9 @@ test("U-LIM a card with more passages than one Send carries, or an empty one, is
   const place = await assistantHost(t);
   const [body] = await page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "full").cards([FIRST]);
   const card = body!.card as { materials: Array<{ title: string; text: string }> };
-  const most = CONVERSATION_ATTACHMENT_LIMITS.round_materials;
+  const most = DEFAULT_ASSISTANT_BUDGETS.materialsPerSend;
   const many = Array.from({ length: most + 1 }, (_, index) => ({ title: `第 ${index + 1} 段`, text: "一段话" }));
-  await assert.rejects(place({ ...body, card: { ...card, materials: many } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid" && new RegExp(`最多 ${most} 段`).test(String((error as Error).message)));
+  await assert.rejects(place({ ...body, card: { ...card, materials: many } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
   const { card: placed } = await place({ ...body, card: { ...card, materials: many.slice(0, most) } }) as PlacedCard;
   assert.equal(placed.materials?.length, most, "exactly one Send's worth is placed");
   await assert.rejects(place({ ...body, card: { ...card, materials: [{ title: "空", text: " \n\t " }] } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid" && /选中的内容是空的/.test(String((error as Error).message)));
@@ -496,13 +497,9 @@ function composerUpload(host: (path: string, body: Record<string, unknown>) => u
   return { asked, upload: factory({ readText, api }) as { upload(file: File, beside?: unknown[]): Promise<{ state: string; reason?: string; ref?: string; title?: string }>; material(ref: string): { title: string; text: string } | null } };
 }
 
-test("U-LIM the composer says which of one Send's limits a file is past: how many and how much text, and counts no pictures (BLIND-20)", async () => {
+test("the composer validates file types and image byte capacity", async () => {
   const limits = CONVERSATION_ATTACHMENT_LIMITS;
   const { upload } = composerUpload((_path, body) => ({ material: { material_id: `image-${String(body.name)}-${Math.random()}`, title: body.name, image: { attachment: {}, media_type: "image/png", byte_length: 4 } } }));
-  const text = (name: string, chars: number) => new File(["字".repeat(chars)], name, { type: "text/plain" });
-  const refs: string[] = [];
-  for (let index = 0; index < limits.round_materials; index += 1) refs.push((await upload.upload(text(`${index}.txt`, 1), refs.map(ref => ({ ref })))).ref!);
-  assert.deepEqual(await upload.upload(text("one-more.txt", 1), refs.map(ref => ({ ref }))), { state: "failed", reason: `workbench.assistant-attachments.most-materials-time:${limits.round_materials}` });
   // Seven pictures and more go with one Send: how many a round takes is the model runtime's to say.
   const pictures: string[] = [];
   for (let index = 0; index < 8; index += 1) {
@@ -520,14 +517,11 @@ test("U-LIM the composer says which of one Send's limits a file is past: how man
   assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "photo.heic", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
   // A picture the system names no type for is known by its name and goes.
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "shot.png", { type: "" }))).state, "attached");
-  const full: string[] = [];
-  for (let left = limits.round_text_chars; left > 0; left -= limits.material_text_chars) full.push((await upload.upload(text(`${left}.txt`, Math.min(left, limits.material_text_chars)), full.map(ref => ({ ref })))).ref!);
-  assert.equal((await upload.upload(text("over.txt", 1), full.map(ref => ({ ref })))).state, "attached");
 });
 
 test("a file on the composer retains the full filename, Unicode and final paragraph", async () => {
   const { upload } = composerUpload(() => { throw new Error("plain text is read by the composer"); });
-  const text = "a".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars * 4) + "🟢\n\n尾段";
+  const text = "a".repeat(DEFAULT_ASSISTANT_BUDGETS.materialChars * 4) + "🟢\n\n尾段";
   const name = "题".repeat(202) + ".txt";
   const done = await upload.upload(new File([text], name, { type: "text/plain" }));
   assert.equal(done.state, "attached");

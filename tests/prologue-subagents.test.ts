@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
@@ -6,7 +7,7 @@ import test from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, SUBAGENT_DEFAULT_TURNS } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -306,8 +307,8 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
   } finally { await adapter.close(); model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); await rm(root, { recursive: true, force: true }); }
 });
 
-// A subagent dispatched without a turn count gets the default the user chose (20), not the SDK's 8.
-test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { timeout: 60_000 }, async t => {
+test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 }, async t => {
+  const childTurns = 4;
   const root = await mkdtemp(join(tmpdir(), "molis-subagent-turns-"));
   await writeFile(join(root, "sample.txt"), "CHILD FILE");
   let parentCalls = 0;
@@ -337,7 +338,7 @@ test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { t
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "d7ab8854-71da-490f-8461-21ad6c2eeb5f", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
-    reviewQueue: queue,
+    budgets: { ...DEFAULT_ASSISTANT_BUDGETS, childTurns }, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only",
   });
@@ -347,7 +348,8 @@ test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { t
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
-    const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Delegate one long read." },
+    const max_turns = 123;
+    const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Delegate one long read.", budget: { max_turns } },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
     const decided = new Set<string>();
     for (const deadline = Date.now() + 40_000; ;) {
@@ -364,8 +366,9 @@ test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { t
     }
     const children = await adapter.subagents!.list(handle.ref);
     assert.equal(children.length, 1);
-    assert.equal(childCalls, SUBAGENT_DEFAULT_TURNS, "the child ran out of turns at 20, not at the SDK's 8");
-    assert.equal(SUBAGENT_DEFAULT_TURNS, 20);
+    assert.equal((await adapter.read(handle.ref)).frozen.budget?.max_turns, max_turns);
+    assert.equal(childCalls, childTurns);
+    assert.equal(children[0]!.budget.max_turns, childTurns);
   } finally {
     await adapter.close();
     await rm(root, { recursive: true, force: true });

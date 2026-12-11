@@ -31,6 +31,11 @@ export function deckContent<T extends { readonly slides: readonly PptSlide[] }>(
 
 export type PptSlideInput = Partial<PptSlide>;
 
+export interface PptOutline {
+  readonly title: string;
+  readonly slides: readonly Pick<PptSlide, "title" | "bullets" | "notes">[];
+}
+
 export interface PptRecord {
   readonly id: string;
   readonly project_id: string;
@@ -46,6 +51,4 @@ export interface PptRecord {
   readonly artifact_id: string;
   readonly artifact_version: number;
   readonly publication_pending?: { readonly version: number; readonly source_version: number };
-  /** The deck still has the store's default title (nobody gave it one), so an outline's own title may name it. */
-  readonly untitled?: true;
 }

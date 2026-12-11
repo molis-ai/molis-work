@@ -42,4 +42,12 @@ export const cogniaSyncProjection={
   },
 };
 
-export const cogniaSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'knowledge',title:'知识材料、历史与草稿',schema_version: 1,requires:[],tracking:cogniaCollection.tracking}]};
+export const cogniaSync: PluginSyncDeclaration = {
+  protocol_version: 1,
+  collections: [{
+    id: "knowledge", title: "知识材料、历史与草稿", schema_version: 1, requires: [],
+    // R8 owner catalog. These keys, projections and conflict rules describe this collection.
+    adapter: { projection: "owner", conflict: "keep-both", location: { surface: "cognia", project: false } },
+    tracking: cogniaCollection.tracking,
+  }],
+};

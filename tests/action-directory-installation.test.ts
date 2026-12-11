@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -13,7 +14,7 @@ test("AVC-2 directory reads installation once, while invocation and later discov
   const home = await mkdtemp(join(tmpdir(), "action-directory-install-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "Directory", actor_id: "owner" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "owner" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "owner" });
   let catalogReads = 0, writes = 0, providerChecks = 0;
   const policy = projectActionAvailability(async (_options, run) => { catalogReads++; return run(catalog); }, home);
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined }, actionAvailability: policy });
@@ -40,13 +41,13 @@ test("AVC-2 directory reads installation once, while invocation and later discov
     await client.invoke(caller, write, {}); assert.equal(writes, 1);
     assert.ok(catalogReads > 2, "execution reads live policy rather than borrowing the directory snapshot");
     assert.ok((await client.discover(caller)).every(view => view.availability.available), "a second listing before the switch-off");
-    catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "owner" });
+    catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "owner" });
     await assert.rejects(client.invoke(caller, write, {}), { code: "actions.plugin_disabled" });
     assert.equal(writes, 1);
     const before = catalogReads;
     assert.ok((await client.discover(caller)).every(view => !view.availability.available));
     assert.equal(catalogReads, before + 1);
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "owner" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "owner" });
     assert.ok((await client.discover(caller)).every(view => view.availability.available));
     await client.invoke(caller, write, {}); assert.equal(writes, 2);
   } finally { await host.close(); catalog.close(); await rm(home, { recursive: true, force: true }); }

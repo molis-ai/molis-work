@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import test from "node:test";
@@ -34,6 +35,9 @@ const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 
 test("I6-02: a real Node questionnaire refusal preserves each problem and the pending can still be answered", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-question-errors-"));
+  const app = { appId: "f5311a8f-1df7-4b28-a774-c262f905b89c", appVersion: "1.0.0" };
+  const storageRoot = join(home, "sdk");
+  const notes = "复盘记录：" + "x".repeat(1_000_001) + "原文末尾";
   let requests = 0;
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -43,13 +47,14 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
     if (requests === 1) return cogniaScriptedResponse({ name: "ask-user", input: { why: "确认本轮安排", questions: [
       { id: "format", prompt: "如何沟通", options: [{ label: "一起复盘" }, { label: "异步审阅" }] },
       { id: "minutes", type: "number", prompt: "安排多少分钟", min: 15, max: 120, integer: true },
+      { id: "notes", type: "text", prompt: "还有什么要说明？", required: false },
     ] } });
     assert.equal(requests, 2, "only an accepted answer resumes the real SDK model call");
     assert.match(JSON.stringify(body.messages), /45/);
     return cogniaModelResponse("安排已确认。");
   });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "f5311a8f-1df7-4b28-a774-c262f905b89c", appVersion: "1.0.0" },
-    storageRoot: join(home, "sdk"), questionTypes: ["choice", "number"], reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app,
+    storageRoot, questionTypes: ["choice", "number", "text"], reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
@@ -67,7 +72,7 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
     assert.ok(Date.now() < deadline, "the SDK did not reach the real questionnaire wait");
     await new Promise(resolve => setTimeout(resolve, 10));
   }
-  assert.deepEqual(question.questions?.map(item => [item.id, item.type]), [["format", "choice"], ["minutes", "number"]]);
+  assert.deepEqual(question.questions?.map(item => [item.id, item.type]), [["format", "choice"], ["minutes", "number"], ["notes", "text"]]);
   const expected = [{ question: 0, id: "format", reason: "required" }, { question: 1, id: "minutes", reason: "too-large" }];
   await assert.rejects(adapter.control(handle.ref, { kind: "answer", pending_id: question.pending_id, pending_revision: question.pending_revision,
     answers: [{ question: 0, indexes: [] }, { question: 1, value: 999 }],
@@ -87,7 +92,7 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
   assert.equal(stillWaiting.awaiting_input[0]?.answerable, true);
   assert.equal(requests, 1, "a rejected answer is not delivered to the SDK waiter");
   await adapter.control(handle.ref, { kind: "answer", pending_id: question.pending_id, pending_revision: question.pending_revision,
-    answers: [{ question: 0, indexes: [0] }, { question: 1, value: 45 }],
+    answers: [{ question: 0, indexes: [0] }, { question: 1, value: 45 }, { question: 2, value: notes }],
   });
   for (;;) {
     const view = await adapter.read(handle.ref);
@@ -100,6 +105,13 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.equal(requests, 2);
+  // Read the original settlement after restart, independent of the model's inline tool-result budget.
+  await adapter.close();
+  const reopened = await createRuntime({ app, host: createNodeHost({ storageRoot }) });
+  try {
+    const settled = await reopened.effects.pendings.readSettlement({ kind: "pending", id: question.pending_id, revision: question.pending_revision! });
+    assert.ok(settled?.picked?.[2]?.value === notes, "the entire long text answer survives restart");
+  } finally { await reopened.shutdown(); }
 });
 
 // W2-18-CODING-EFFECT-01: queued SDK effects keep the original checker after a failed/returned preparation scope.
@@ -199,7 +211,7 @@ for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session r
     const written = (await inspector.storage.list({ kind: appId + "~sessions" })).records;
     if (phase === "sdk-session" || written.length) { entered.resolve(); await release.promise; }
   }, assert_current: () => { if (!current) throw new Error("original session guard revoked"); } },
-    () => adapter.createSession({ project_id: "project", plugin_id: "coding", install_id: "install", actor_id: "person", title: "Held", directory: { canonical_path: home, realpath_verified: true } }));
+    () => adapter.createSession({ project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "install", actor_id: "person", title: "Held", directory: { canonical_path: home, realpath_verified: true } }));
   const rejected = assert.rejects(pending, { message: "original session guard revoked" }); await entered.promise;
   const before = (await inspector.storage.list({ kind: appId + "~sessions" })).records;
   assert.equal(before.length, phase === "owner-index" ? 1 : 0, "the second barrier is after the SDK's actual Session commit");
@@ -217,7 +229,7 @@ for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session r
   }
   const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   assert.deepEqual((await inspector.storage.list({ kind: indexKind })).records, []);
-  const fresh = await adapter.createSession({ project_id: "project", plugin_id: "coding", install_id: "install", actor_id: "person", title: "Fresh", directory: { canonical_path: home, realpath_verified: true } });
+  const fresh = await adapter.createSession({ project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "install", actor_id: "person", title: "Fresh", directory: { canonical_path: home, realpath_verified: true } });
   assert.equal((await adapter.readSession(fresh)).title, "Fresh");
   await adapter.close();
   const reopened = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: home }) });

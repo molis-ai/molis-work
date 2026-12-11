@@ -1,17 +1,8 @@
-import type { PluginConnectionLink, PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import type { ConnectorMethodKind, ConnectorMethodSupport } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { IntegrationConnectionGuide } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { setupLinksFor } from "./setup-links.js";
 
-export interface OfficialConnectorMethod {
-  readonly kind: ConnectorMethodKind;
-  readonly support: ConnectorMethodSupport;
-  readonly note: PluginConnectionWord;
-  readonly connected_note?: PluginConnectionWord;
-  readonly links: readonly PluginConnectionLink[];
-}
-
 /** Guide choices of the actual catalog service declarations. Dedicated integration packages own their own choices. */
-export const OFFICIAL_CONNECTOR_METHODS: Readonly<Record<string, readonly OfficialConnectorMethod[]>> = {
+export const OFFICIAL_CONNECTOR_METHODS: Readonly<Record<string, readonly IntegrationConnectionGuide[]>> = {
   "google-calendar": [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "google-calendar.guide.oauth-link" }, url: "https://console.cloud.google.com/apis/credentials" }] },
     { kind: "token", support: "paste", note: { key: "google-calendar.guide.token-note" }, links: [setupLinksFor("google-calendar")[2]!] },
@@ -230,6 +221,6 @@ export const OFFICIAL_CONNECTOR_METHODS: Readonly<Record<string, readonly Offici
   ],
 };
 
-export function officialMethodsFor(connectorId: string): readonly OfficialConnectorMethod[] {
+export function officialMethodsFor(connectorId: string): readonly IntegrationConnectionGuide[] {
   return Object.hasOwn(OFFICIAL_CONNECTOR_METHODS, connectorId) ? OFFICIAL_CONNECTOR_METHODS[connectorId]! : [];
 }

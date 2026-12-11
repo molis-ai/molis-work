@@ -12,10 +12,11 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
-import { toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { compactionAnswer, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 // These are engineering checks of the existing public owners, grants, reviews and final SDK requests.
@@ -46,13 +47,15 @@ const proposeInput = (key: string) => ({ action: "add" as const, kind: "constrai
 async function ownerFixture(t: TestContext) {
   const script: ModelStep[] = [], seen: ModelRequest[] = [];
   const f = await codingProductHost(t, async given => {
-    const request = given as ModelRequest, review = endingReviewAnswer(request, () => []);
+    const request = given as ModelRequest, review = compactionAnswer(request) ?? endingReviewAnswer(request, () => []);
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const selection = memorySelectionAnswer(request);
+    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     // Automatic extraction has its own registered structured prompt; no incidental learning is scripted here.
     const last = request.messages.at(-1)?.content;
     const text = typeof last === "string" ? last : Array.isArray(last) ? last.map(block => block.text ?? "").join("\n") : "";
     const fenced = extractFencedMaterials(text)?.data as { sources?: unknown; destinations?: unknown } | undefined;
-    if (fenced && Array.isArray(fenced.sources) && Array.isArray(fenced.destinations)) return cogniaScriptedResponse(undefined, JSON.stringify({ drafts: [] }));
+    if (fenced && Array.isArray(fenced.sources) && Array.isArray(fenced.destinations)) return cogniaScriptedResponse({ name: "submit_answer", input: { drafts: [] } });
     seen.push(request);
     const step = script.shift(); assert.ok(step, "only the declared main-task Provider calls may run");
     try {
@@ -209,7 +212,7 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     const skillWrite = /skill.*(create|update|save)|method.*(create|update)|^skills\.(authored|cases|trials|sources|lineage)\./i;
     assert.ok(!catalog.capabilities.some(item => skillWrite.test(item.capability_id)), "the Assistant writes no Skill, known answer or method");
     const mixed = await f.assistant(original, [
-      () => ({ name: "find-capabilities", input: { query: "Goals 长期说明" } }),
+      () => ({ name: "find-capabilities", input: { page_size: 8 } }),
       () => guidanceCall("projects.guidance.read", {}),
       // The message mixes four things and asks to keep none of them, so the Assistant suggests the preference rather than keeping it: a
       // `remember` of a line found in the person's message keeps that whole message as theirs (spoken.ts, decisions 90/91, #2798).
@@ -217,13 +220,14 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
       request => { assert.equal(toolField(request.messages, "memory_id"), undefined, "nothing was kept"); assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return proposeCall(input); },
       request => {
         assert.equal(typeof toolField(request.messages, "proposal_id"), "string", "the rule waits as a proposal");
-        return { name: "find-capabilities", input: { query: "Skill" } };
+        return { name: "find-capabilities", input: { page_size: 8 } };
       },
       request => {
         assert.equal(typeof toolField(request.messages, "found"), "number", "the Skill query really returned a directory result");
         const capabilities = toolField(request.messages, "capabilities");
         // No Skill write may be found (S-skill-authoring).
-        if (Array.isArray(capabilities)) assert.ok(capabilities.every(item => !skillWrite.test(String(item.capability_id))));
+        assert.ok(Array.isArray(capabilities));
+        assert.ok(capabilities.every(item => !skillWrite.test(String(item.capability_id))));
         return "偏好待你认可；项目规则已提议，等你在项目说明页确认；方法未保存（没有创作能力）；今天的要求只留本次会话。";
       },
     ]);

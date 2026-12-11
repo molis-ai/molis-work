@@ -43,7 +43,7 @@ export interface BackgroundTaskDecision {
   /** Why it is asked. */
   why?: string;
   /** What agreeing would change, one place a line. */
-  changes: Array<{ label: string; value: string }>;
+  changes: Array<{ label: string; value: string; format?: "diff" }>;
   answers: BackgroundTaskAnswer[];
 }
 
@@ -104,7 +104,7 @@ const phrase = { type: "object", properties: { text: nonemptyText }, required: [
 const command = (roles: readonly string[]) => ({ type: "object", properties: { role: { enum: roles }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: text },
   required: ["role", "action", "input", "summary"] });
 export const BACKGROUND_TASK_DECISION_SCHEMA = { type: "object", properties: { id, reference: REVIEW_REFERENCE_SCHEMA, ask: nonemptyText, why: nonemptyText,
-  changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: text }, required: ["label", "value"] } },
+  changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: text, format: { const: "diff" } }, required: ["label", "value"] } },
   answers: { type: "array", items: command(["approve", "revise", "reject"]) } }, required: ["id", "ask", "changes", "answers"] };
 const BACKGROUND_TASK_STATES: readonly StateRingState[] = STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {

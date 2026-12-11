@@ -235,6 +235,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly original_input?: HostOfferedOriginalInput;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
   readonly query_only?: true;
+  /** Host-bound plugin report. After dispatch, calls from its handler are read-only except for writes to its own private storage. */
+  readonly plugin_round_report?: ExactActionReference;
   /** Restrict execution to the listed effect classes without hiding directory metadata; read-only callers also refuse metered queries. */
   readonly allowed_effects?: readonly EffectClass[];
   readonly permissions: readonly string[];
@@ -440,6 +442,8 @@ export interface ActionMetadata {
     readonly state: string;
     readonly done: readonly string[];
     readonly failed: readonly string[];
+    /** Milliseconds from the start of follow-up. Omit to wait until the job resolves or the person stops following it. */
+    readonly deadline_ms?: number;
   };
   /**
    * How this change is taken back: another command declared in the same registration and scope, with its input read from this command's

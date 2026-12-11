@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { observePluginFrames, pluginFrameBrowser } from "./plugin-frame-browser.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ import { after, type TestContext } from "node:test";
 import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding, pressReadLost, type CdpListener, type ChromeContext, type PressBox } from "@molis-ai/molis-work-test-kit/browser";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, recordShippedEnabledConsentAtHome, type HostCompleteText, type LocalWebCatalogRunner, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, recordProjectEnabledConsentAtHome, type HostCompleteText, type LocalWebCatalogRunner, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
@@ -170,11 +171,11 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       if (catalogMode === "seeded" || catalogMode === "user") {
         const project = await catalog.createProject({ display_name: "目录交互验证", actor_id: "browser-test" });
         // What the person added to the project themselves (a new project enables no plugin of its own, batch 107).
-        for (const plugin_id of webOptions.projectPlugins ?? []) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "browser-test" });
+        for (const plugin_id of (webOptions.projectPlugins ?? []).map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "browser-test" });
         if (catalogMode === "seeded") {
           // Work Brief fills the project's home with its brief (WBR-22), so the seeded project keeps the basic home the journeys
           // here walk; the tests of Work Brief add it themselves (tests/work-brief-page.e2e.test.ts), as the demo project does.
-          for (const plugin_id of BUILTIN_PLUGIN_IDS.filter(id => id !== "work-brief")) {
+          for (const plugin_id of BUILTIN_PLUGIN_IDS.filter(id => id !== builtinPluginUuid("work-brief"))) {
             catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "browser-test" });
           }
         }
@@ -182,14 +183,14 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
         projectId = project.project_id;
       } else {
         const project = await catalog.createProject({ display_name: "Molis Work 示例项目", actor_id: "browser-test" });
-        for (const plugin_id of BUILTIN_PLUGIN_IDS.filter(id => id !== "diff" && id !== "git" && id !== "work-brief")) {
+        for (const plugin_id of BUILTIN_PLUGIN_IDS.filter(id => id !== builtinPluginUuid("diff") && id !== builtinPluginUuid("git") && id !== builtinPluginUuid("work-brief"))) {
           catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "browser-test" });
         }
         databasePath = project.database_path;
         projectId = project.project_id;
       }
       // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
-      await recordShippedEnabledConsentAtHome(directory, projectId!, catalog.listProjectPlugins(projectId!));
+      await recordProjectEnabledConsentAtHome(directory, projectId!, catalog.listProjectPlugins(projectId!));
     } finally { catalog.close(); }
     // A created project's database is replaced by the seed, under the project's own id.
     if (projectId) {
@@ -488,7 +489,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     await goals.waitFor("Boolean(document.querySelector('[data-goal-node-workspace]')?.getClientRects().length) && Boolean(document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal)");
   }
   async function showGoalStageList() {
-    await evaluate(`document.querySelector('[data-plugin-strip] [data-plugin-id="goals"]')?.click()`);
+    await evaluate(`document.querySelector('[data-plugin-strip] [data-work-surface-open="goals"]')?.click()`);
     await goals.clientReady();
     await goals.evaluate(`document.querySelector("[data-board-view-tab=list]")?.click()`);
     await goals.waitFor("document.querySelector('[data-goal-canvas-shell]') && !document.querySelector('[data-goal-canvas-shell]').hidden && document.querySelector('[data-goal-stage-chrome] [data-open-create]')?.getBoundingClientRect().width > 0");

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { writeHostEndpoint } from '@molis-ai/molis-work-app-local-host';
+import { openTestHome } from './fixtures/test-home.js';
 import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { PAGES_SUBJECT_KIND, pagesManifest } from '@molis-ai/molis-work-plugin-pages';
 import { PAGES_ARTIFACT_TYPE_ID } from '@molis-ai/molis-work-plugin-pages/contract';
-import { openServerDatabase, Identity, ServerEvents, ContinuityService } from '@molis-ai/molis-work-module-local-collab';
+import { openServerDatabase, Identity, ServerEvents, ContinuityService, memberClientId } from '@molis-ai/molis-work-module-local-collab';
 
 const launcher=new URL('../dist/cli/main.js',import.meta.url).pathname;
 function launch(args:string[],entry=launcher,nodeArgs:string[]=[]){
@@ -32,15 +34,22 @@ async function listening(server:ReturnType<typeof launch>){
     server.exited.then(code=>{clearTimeout(timer);reject(Error('standalone exited before listen: '+code+' '+server.errors()));});
   });
 }
-test('compiled standalone launcher starts headless, restores a real Catalog project and exits with resources closed',{timeout:120000},async()=>{
+test('compiled standalone launcher starts headless, restores a real Catalog project and exits with resources closed',{timeout:120000},async t=>{
   const directory=await mkdtemp(join(tmpdir(),'continuity-launcher-'));
   let server:ReturnType<typeof launch>|undefined;
   try {
-    const config=join(directory,'projects.json'),scope={id:'removed-project',title:'Shared',item_ids:[],artifacts:[]};
-    const startArgs=['serve','--state',join(directory,'server'),'--config',config,'--host-home',join(directory,'original-home'),'--port','0'];
-    await writeFile(config,JSON.stringify({projects:[scope]}));
+    const host=await openTestHome(t);
+    // The single-Home test server omits the resident launcher's presence lifecycle.
+    writeHostEndpoint(host.home, Number(new URL(host.origin).port));
+    const project=await host.createProject('Shared');
+    const config=join(directory,'projects.json'),scope={id:project.project_id,title:'Shared',item_ids:[],artifacts:[]};
+    const startArgs=['serve','--state',join(directory,'server'),'--config',config,'--host-home',host.home];
+    await writeFile(config,JSON.stringify({port:0,projects:[scope]}));
     server=launch(startArgs);let origin=await listening(server);
-    assert.match(await (await fetch(origin+'/continuity')).text(),/把工作接过来/);
+    const page = (language: string) => fetch(origin + '/continuity', { headers: { 'accept-language': language } }).then(response => response.text());
+    const ja = await page('ja-JP'), en = await page('en');
+    assert.match(ja, /<html lang="ja">/u);
+    assert.notEqual(ja.match(/<title>(.*?)<\/title>/u)?.[1], en.match(/<title>(.*?)<\/title>/u)?.[1]);
     assert.equal((await (await fetch(origin+'/continuity/api/session')).json()).member,null);
     assert.equal((await fetch(origin+'/im/api/session')).status,200);
     const post=(path:string,body:unknown,cookie='')=>fetch(origin+'/continuity/api'+path,{method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify(body)});
@@ -48,6 +57,12 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const connected=await post('/connect',{code:bootstrap.code,display_name:'Owner',device_label:'Owner device'});
     assert.equal(connected.status,200);const ownerCookie=connected.headers.get('set-cookie')!.split(';')[0]!;
     const ownerId=(await connected.json()).member.id;
+    // The standalone CLI must discover actions on this Home's actual listener.
+    await host.grant(memberClientId(ownerId), project.project_id, []);
+    const view = await fetch(origin+'/continuity/api/projects/'+scope.id,{headers:{cookie:ownerCookie}});
+    const body = await view.json();
+    assert.equal(view.status,200,body.code);
+    assert.deepEqual(body.artifacts, []);
     const storage=openServerDatabase(join(directory,'server')),identity=new Identity(storage.db);
     let joinCode:string,unusedCode:string;
     try {joinCode=identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;unusedCode=identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;}
@@ -55,7 +70,9 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const joined=await post('/connect',{code:joinCode,display_name:'Member',device_label:'Member device'});
     assert.equal(joined.status,200);const memberCookie=joined.headers.get('set-cookie')!.split(';')[0]!;
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
-    await writeFile(config,JSON.stringify({projects:[]}));server=launch(startArgs);origin=await listening(server);
+    const configuredPort=Number(new URL(origin).port);
+    await writeFile(config,JSON.stringify({port:configuredPort,projects:[]}));server=launch(startArgs);origin=await listening(server);
+    assert.equal(Number(new URL(origin).port),configuredPort);
     for(const cookie of [ownerCookie,memberCookie]){
       assert.deepEqual((await (await fetch(origin+'/continuity/api/session',{headers:{cookie}})).json()).projects,[]);
       for(const suffix of ['', '/assets','/events'])assert.equal((await fetch(origin+'/continuity/api/projects/'+scope.id+suffix,{headers:{cookie}})).status,403);
@@ -63,7 +80,7 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     }
     assert.equal((await post('/connect',{code:unusedCode,display_name:'Old invitation',device_label:'Denied'})).status,401);
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
-    await writeFile(config,JSON.stringify({projects:[scope]}));server=launch(startArgs);origin=await listening(server);
+    await writeFile(config,JSON.stringify({port:0,projects:[scope]}));server=launch(startArgs);origin=await listening(server);
     assert.equal((await (await fetch(origin+'/continuity/api/session',{headers:{cookie:ownerCookie}})).json()).projects.length,1);
     assert.deepEqual((await (await fetch(origin+'/continuity/api/session',{headers:{cookie:memberCookie}})).json()).projects,[]);
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;

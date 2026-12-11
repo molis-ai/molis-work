@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { CLEANUP_BATCH_ROWS, enforceDiskCap, measureStoredBytes } from "../horizontal/observation/dist/cleanup.js";
 import { readStoredSettings } from "../horizontal/observation/dist/management-state.js";
 import { RECORD_ROW_BYTES_SQL } from "../horizontal/observation/dist/queries.js";
@@ -318,7 +319,7 @@ test("OCL-01 OCL-02 OCL-04 OCL-06 OCL-14: records.query filters by work, subject
 
 test("OCL-05: real Host resolves live, rewritten and deleted subjects on records.query and owner refs on evidence.get without copying plugin tables", { timeout: 120_000 }, async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Subject resolution", ["todo"]);
+  const project = await served.createProject("Subject resolution", [builtinPluginUuid("todo")]);
   const client = typedActionClient(served.host.actionClient(project.reference));
   const personCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -648,7 +649,7 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
 
   // Real Host verification: cleaning up all work records in a project leaves the Todo business item intact!
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Cleanup keeps business", ["todo"]);
+  const project = await served.createProject("Cleanup keeps business", [builtinPluginUuid("todo")]);
   const client = typedActionClient(served.host.actionClient(project.reference));
   const caller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -868,6 +869,30 @@ test("L5-15 (P1-23 / A4-1): default 90-day rolling retention automatically sweep
   assert.equal(factsAfter.includes("notes.day95"), true, "freshly written record stays intact");
   assert.equal((f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n, 1, "unreferenced blob from expired record is reclaimed");
   assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "expired" && gap.reason === "retention_expired"));
+});
+
+test("Japanese UI date filters preview and delete the same local civil day across the DST change", async t => {
+  const previous = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+  const f = createFixture(t, { now: () => new Date("2026-11-04T12:00:00Z") });
+  const records = [
+    ["prior", "2026-11-01T06:59:59.999Z"],
+    ["first", "2026-11-01T07:00:00.000Z"],
+    ["last", "2026-11-02T07:59:59.999Z"],
+    ["next", "2026-11-02T08:00:00.000Z"],
+  ] as const;
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
+    facts: records.map(([name, occurred_at]) => ({ fact: "notes." + name, outcome: "succeeded", occurred_at })),
+  });
+  f.layer.flush();
+  const caller = person({ locale: "ja", project_id: null });
+  const range = { time_range: "custom" as const, since: "2026-11-01", until: "2026-11-01" };
+  const preview = await f.service.invoke(caller, observationActions.cleanupPreview, range);
+  assert.equal(preview.matching_records, 2);
+  const applied = await f.service.invoke(caller, observationActions.cleanupApply, range);
+  assert.equal(applied.deleted_records, preview.matching_records);
+  assert.deepEqual(readRecords(f.db()).map(row => row.fact).filter(fact => fact.startsWith("notes.")).sort(), ["notes.next", "notes.prior"]);
 });
 
 test("M11-05: the rolling retention sweep takes a long backlog in bounded batches, one per flush, each with its own stretch", async t => {

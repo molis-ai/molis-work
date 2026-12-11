@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -32,7 +33,7 @@ const deletion = (id: string) => ({ project_id: id, actor_id: "test-user", delet
 
 test("W5-01-WORKFLOWS-09 a project deleted while its Workflows plugin runs loses its workflows and runs and no other project's; the same deletion again is replayed complete", async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const projects = { gone: await served.createProject("要删除的项目", ["feed", "workflows"]), kept: await served.createProject("留下的项目", ["feed", "workflows"]) };
+  const projects = { gone: await served.createProject("要删除的项目", ["feed", "workflows"].map(builtinPluginUuid)), kept: await served.createProject("留下的项目", ["feed", "workflows"].map(builtinPluginUuid)) };
   /** A workflow with a run, made through the plugin's own routes, so the plugin is running with the project's data open. */
   const populate = async (project: typeof projects.gone) => {
     const seed = new LocalProjectDatabase(project.database_path);
@@ -68,13 +69,13 @@ test("W5-01-WORKFLOWS-09 a project deleted while its Workflows plugin runs loses
   const first = await send();
   assert.equal(first.deletion.cleanup_state, "complete");
   assert.ok(first.deletion.owner_steps.every(step => step.state === "complete"));
-  assert.ok(first.deletion.owner_steps.some(step => step.owner_id === "workflows"), "the confirmation and the receipt name the Workflows step");
+  assert.ok(first.deletion.owner_steps.some(step => step.owner_id === WORKFLOWS_PLUGIN_ID), "the confirmation and the receipt name the Workflows step");
   assert.equal(existsSync(library), false);
   assert.deepEqual(held(served.home, projects.gone.project_id), { workflows: 0, runs: 0 });
   assert.deepEqual(held(served.home, projects.kept.project_id), { workflows: 1, runs: 1 }, "another project's workflows and runs are untouched");
   const replay = await send();
   assert.equal(replay.replayed, true);
-  assert.equal(replay.deletion.owner_steps.find(step => step.owner_id === "workflows")?.state, "complete");
+  assert.equal(replay.deletion.owner_steps.find(step => step.owner_id === WORKFLOWS_PLUGIN_ID)?.state, "complete");
   // Sending it again changes nothing.
   assert.equal((await send()).deletion.cleanup_state, "complete");
   assert.deepEqual(held(served.home, projects.kept.project_id), { workflows: 1, runs: 1 });
@@ -102,7 +103,7 @@ test("W5-01-WORKFLOWS-09 with no Plugin Runtime in the process the same step cle
 
   const result = await catalog.deleteProject(deletion(gone));
   assert.equal(result.deletion.cleanup_state, "complete");
-  assert.equal(result.deletion.owner_steps.find(step => step.owner_id === "workflows")?.state, "complete");
+  assert.equal(result.deletion.owner_steps.find(step => step.owner_id === WORKFLOWS_PLUGIN_ID)?.state, "complete");
   assert.deepEqual(held(home, gone), { workflows: 0, runs: 0 }, "the hidden workflow and every run went with it");
   assert.deepEqual(held(home, kept), { workflows: 2, runs: 2 });
 });

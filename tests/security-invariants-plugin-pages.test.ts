@@ -47,6 +47,26 @@ test("ASR-07 page storage scopes isolate identical installations and projects by
   }
 });
 
+test("A5 C-10 a page cannot choose between two installations claiming one plugin UUID", t => {
+  const home = mkdtempSync(join(tmpdir(), "page-install-owner-"));
+  const pages = pluginPagesFor(home);
+  const manifest = { plugin_uuid: builtinPluginUuid("coding"), ui: {}, actions: [], routes: [] } as unknown as PluginManifest;
+  const original = { manifest, install_id: "original", actor_id: "web-user", project_id: "project", assertCurrent() {} };
+  const detach = pages.connect(original);
+  t.after(() => { detach(); rmSync(home, { recursive: true, force: true }); });
+  const open = () => pages.open(manifest.plugin_uuid, original.project_id, original.actor_id);
+  const first = open();
+  const withdraw = pages.connect({ ...original, install_id: "replacement" });
+  try {
+    assert.throws(open, { code: "actions.forbidden" });
+    assert.equal(pages.refreshOwner(manifest.plugin_uuid, original.project_id), undefined);
+  } finally { withdraw(); }
+  pages.close(first.page_id);
+  const again = open();
+  assert.equal(again.storage_scope, first.storage_scope);
+  pages.close(again.page_id);
+});
+
 test("SYS-15 S-47 page authority allows declared routes and refuses other plugins, lifecycle and owner services", async t => {
   // The probes run in each partition (batch 109-3): their pages are opened, and their routes asked, in one project.
   const a = partitionProbe("pagea"), b = partitionProbe("pageb");
@@ -109,7 +129,7 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
 
 test("SYS-15 S-47 project page cannot switch project or Home and deletion invalidates its authority", async t => {
   // Cognia and Todo run in each project they are added to (batch 108): both projects have them, so a refusal is the page binding's.
-  const f = await serveHomeRuntime(t), p = await f.project("Page owner", ["pages", "cognia", "todo"]), q = await f.project("Other page", ["pages", "cognia", "todo"]);
+  const f = await serveHomeRuntime(t), p = await f.project("Page owner", ["pages", "cognia", "todo"].map(builtinPluginUuid)), q = await f.project("Other page", ["pages", "cognia", "todo"].map(builtinPluginUuid));
   const prefix = `/projects/${p.project_id}`;
   const response = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" } });
   assert.equal(response.status, 200, await response.clone().text());
@@ -140,7 +160,7 @@ test("SYS-15 S-47 closing a page cancels a running command without revoking the 
 });
 
 test("SYS-15 S-47 toolbar callbacks retain the exact page, project and lifetime; an ordinary page cannot call them", async t => {
-  const f = await serveHomeRuntime(t), p = await f.project("Toolbar owner", ["pages", "cognia", "todo"]), q = await f.project("Other toolbar", ["pages", "cognia", "todo"]);
+  const f = await serveHomeRuntime(t), p = await f.project("Toolbar owner", ["pages", "cognia", "todo"].map(builtinPluginUuid)), q = await f.project("Other toolbar", ["pages", "cognia", "todo"].map(builtinPluginUuid));
   const prefix = `/projects/${p.project_id}`;
   const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" } });
   assert.equal(opened.status, 200);
@@ -173,7 +193,7 @@ test("SYS-15 S-47 toolbar callbacks retain the exact page, project and lifetime;
 });
 
 test("SYS-15-U14 S-47 object placement uses the owner's declared scope and rejects forged projects and kinds", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Object scope", ["pages"]);
+  const f = await serveHomeRuntime(t), project = await f.project("Object scope", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
   const open = async (id: string) => {
     const response = await f.request(prefix + "/api/host/plugin-pages", {method:"POST",body:{plugin_id:id}});
@@ -299,7 +319,7 @@ test("RAC-2516 S-47 own object presentation checks exactly the selected declarat
     const value = await start(context); if (value.kind !== "app") throw new Error("Expected app");
     return { ...value, actions: [...value.actions ?? [], { ...reader, handle: () => { reads++; return {}; } }], views: [{ descriptor: { contribution_id, kind: "embedded", label: "Object presentation", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }, { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => "<section>Object presentation</section>" }] };
   };
-  const f = await servePartition(t, [probe.definition], {}, "Object presentation", ["pages"]);
+  const f = await servePartition(t, [probe.definition], {}, "Object presentation", [builtinPluginUuid("pages")]);
   const prefix = "", mount = { contribution_id, surface: "workbench", target_slot_id: "workbench.main" };
   const open = async () => {
     const response = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id, mount } });
@@ -340,9 +360,9 @@ for (const transport of ["route", "action"] as const) test(`SYS-15 S-47 ${transp
 
 
 test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw foreign routes stay refused and Diff's compare is the page plugin's own in-space read", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Companion page previews", ["pages"]);
+  const f = await serveHomeRuntime(t), project = await f.project("Companion page previews", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
-  for (const plugin_id of ["coding", "git", "diff"]) {
+  for (const plugin_id of ["coding", "git", "diff"].map(builtinPluginUuid)) {
     const enabled = await f.request(`/api/settings/projects/${project.project_id}/plugins`, {method: "POST", body: {plugin_id, expected_revision: await projectPluginRevisionAt(f.origin, project.project_id) }});
     assert.equal(enabled.status, 200, await enabled.clone().text());
   }
@@ -952,7 +972,7 @@ test("A4-M S-47 memory settings retain only their four declared session navigati
 });
 
 test("S-skill-authoring a plugin page cannot call the authored Skills routes through its page authority", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Skills authoring page", ["pages"]);
+  const f = await serveHomeRuntime(t), project = await f.project("Skills authoring page", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
   // The project's Pages plugin (94020ba8-…) is the page here: any plugin page is refused the Skills routes.
   const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } });
@@ -974,7 +994,7 @@ test("P1-D2 S-47 declared project page route surfaces stageErrorsOf HTTP status 
       ? { available: false, code: "actions.forbidden", kind: "forbidden", reason: "目标舞台读取被拒绝" }
       : { available: true },
   });
-  const project = await f.project("Denied stage page", ["goals"]);
+  const project = await f.project("Denied stage page", [builtinPluginUuid("goals")]);
   const response = await f.request(`/projects/${project.project_id}/archive`, {
     headers: { accept: "text/html" },
   });
@@ -1085,9 +1105,15 @@ test("X1-04 C-11 a page invalidates only its own installation and cannot supply 
   assert.equal((await invalidate(one.id, { topics: ["search"], subjects: [{ kind: "note", id: "界".repeat(6000) }], revision: "wide" }, headers)).status, 200);
   const broad = await wide.promise;
   assert.deepEqual([broad.topics, broad.subjects, broad.partition_id, broad.plugin_uuid], [["search"], undefined, f.space.project_id, one.id]);
-  const oversized = await invalidate(one.id, { topics: ["search"], reason: "x".repeat(256000) }, headers);
+  // L5-16 bounds the whole buffered JSON request at 256 KiB.
+  const envelope = { topics: ["search"], reason: "" };
+  const reason = "x".repeat(256 * 1024 - Buffer.byteLength(JSON.stringify(envelope)));
+  assert.equal((await invalidate(one.id, { ...envelope, reason }, headers)).status, 200);
+  const cursor = events.cursor;
+  const oversized = await invalidate(one.id, { ...envelope, reason: reason + "x" }, headers);
+  assert.equal(oversized.status, 413);
   assert.equal((await oversized.json()).code, "actions.input_too_large");
-
+  assert.equal(events.cursor, cursor);
 });
 
 test("X1-04 a page grant identifies its mounted view when several views share the contribution", t => {

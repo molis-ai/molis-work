@@ -1,3 +1,5 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import { test as nodeTest, type TestContext } from "node:test";
@@ -7,7 +9,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
-import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
@@ -52,7 +53,7 @@ async function fixture(t: TestContext, todoModel: ((input: ModelPromptInput) => 
   };
   const ports = {
     withCatalog,
-    model: async () => ({ completeText: async () => "# 新版方案\n张总要求周五前发新版方案，预算等小李确认。[S1]" }),
+    model: async () => ({ completeText: async () => onboardingProposal("新版方案", "张总要求周五前发新版方案，预算等小李确认。", ["S1"]) }),
     actions: async (_home: string, projectId: string, original_file?: { path: string; install_id: string }) => {
       const project = await withCatalog({ homeDirectory: dir }, catalog => catalog.getProject(projectId));
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -70,7 +71,7 @@ async function fixture(t: TestContext, todoModel: ((input: ModelPromptInput) => 
     todoBatches: async (projectId = PERSONAL_SPACE_PROJECT_ID) => (await (await take(dir, projectId, todoOrganizeActions.list)).invoke(todoOrganizeActions.list, {})).items,
   };
   // Todo is in the personal space, where onboarding drafts: the platform adds no plugin there on its own (V6).
-  await withCatalog({ homeDirectory: dir }, catalog => catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "todo", actor_id: LOCAL_PERSON_ACTOR_ID }));
+  await withCatalog({ homeDirectory: dir }, catalog => catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: builtinPluginUuid("todo"), actor_id: LOCAL_PERSON_ACTOR_ID }));
   const id = randomUUID();
   withContextJourneys(dir, store => store.create(id));
   selectContextSources(dir, id, { sources: [{ kind: "browser", selected: true, text: MAIL }] });
@@ -99,7 +100,7 @@ test("onboarding gives an overview and todo drafts; the kept drafts become the n
     const items = store.list({ actor: "user", actorId: "test" });
     const send = items.find(item => item.title === "发送新版方案")!, wait = items.find(item => item.title === "等待小李确认预算")!;
     assert.equal(wait.status, "waiting");
-    assert.equal(send.sources[0]!.kind, "onboarding");
+    assert.deepEqual(send.sources[0]!.label_ref, { owner: send.sources[0]!.plugin_id, key: "todo.source.onboarding" });
     assert.deepEqual(send.links.map(link => link.subject.id), [wait.id]);
   } finally { store.close(); }
   await adoptContextJourney(dir, id, { title: "重复请求" }, ports);
@@ -179,7 +180,8 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
   const files = [await stageContextFile(dir, id, "long.md", Buffer.from("# Long\n" + "预算等小李确认。\n".repeat(15_000)))];
   for (let i = 0; i < 99; i++) files.push(await stageContextFile(dir, id, `m-${i}.md`, Buffer.from(`# 邮件 ${i}\n\n${MAIL}`)));
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: files.map(file => ({ path: file.path, staged: file.staged })) }] });
-  const summarize = async (input: ModelPromptInput) => `# 新版方案\n要点 [${/"labels":\["(S\d+)"/u.exec(modelPromptText(input))?.[1] ?? "S1"}]`;
+  const summarize = async (input: ModelPromptInput) => typeof input !== "string" && input.instruction.prompt_id === "onboarding.notes"
+    ? onboardingText("要点") : onboardingProposal("新版方案", "要点", ["S1"]);
   const signals: AbortSignal[] = [], titles: string[] = [];
   const run = { ...ports, model: async () => ({ completeText: summarize }), take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
     if (definition.capability_id !== "todo.onboarding.draft") return ports.take(home, projectId, definition, signal);
@@ -247,7 +249,8 @@ async function journeyOver(t: TestContext, files: [name: string, text: string][]
   for (const [name, text] of files) { const file = await stageContextFile(dir, id, name, Buffer.from(text)); staged.push({ path: file.path, staged: file.staged }); }
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: staged }] });
   const sent: { title: string; text: string }[] = [];
-  const summarize = async (input: ModelPromptInput) => `# 新版方案\n要点 [${/"labels":\["(S\d+)"/u.exec(modelPromptText(input))?.[1] ?? "S1"}]`;
+  const summarize = async (input: ModelPromptInput) => typeof input !== "string" && input.instruction.prompt_id === "onboarding.notes"
+    ? onboardingText("要点") : onboardingProposal("新版方案", "要点", ["S1"]);
   const run = { ...ports, model: async () => ({ completeText: summarize }), take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
     if (definition.capability_id !== "todo.onboarding.draft") return ports.take(home, projectId, definition, signal);
     const client = await ports.take(home, projectId, definition, signal!);
@@ -391,10 +394,10 @@ test("onboarding keeps an adopted dependency across choices 80 and 81", { timeou
   let calls = 0;
   const { dir, id, ports } = await fixture(t, async () => {
     const sample = JSON.parse(TODOS).candidates;
-    if (++calls === 1) return JSON.stringify({ candidates: Array.from({ length: 79 }, (_, index) => ({
+    if (++calls === 1) return JSON.stringify({ reference_only: [], candidates: Array.from({ length: 79 }, (_, index) => ({
       ...sample[0], ref: "p" + index, title: "前置样本 " + index, depends_on: [],
     })) });
-    return JSON.stringify({ candidates: sample.slice(0, 2).map((candidate: { evidence: { excerpt: string }[] }) =>
+    return JSON.stringify({ reference_only: [], candidates: sample.slice(0, 2).map((candidate: { evidence: { excerpt: string }[] }) =>
       ({ ...candidate, evidence: candidate.evidence.map(entry => ({ ...entry, material: 2 })) })) });
   });
   const files = await Promise.all(["一", "二"].map(name => stageContextFile(dir, id, name + ".md", Buffer.from(MAIL + name.repeat(22_000)))));

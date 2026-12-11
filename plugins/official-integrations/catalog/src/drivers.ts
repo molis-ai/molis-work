@@ -1,3 +1,5 @@
+import { bilibili } from "./material-sites/bilibili.js";
+import { xiaohongshu } from "./material-sites/xiaohongshu.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AccountDriver, IntegrationDrivers } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { CATALOG_CONNECTORS } from "./catalog.js";
@@ -59,6 +61,7 @@ export const drivers: IntegrationDrivers = Object.freeze({
     ...catalogIntegrations(ports),
   ],
   accounts: disjoint<AccountDriver>("account", githubDrivers.accounts, gmailDrivers.accounts, byService(account)),
+  material_sites: { bilibili, xiaohongshu },
   documents: {
     read: ({ source, url }, ports) => readExternalDocument({ source: source as ExternalDocumentSource, url }, ports),
     refused: error => error instanceof ActionError && error.code === DOCUMENT_REFUSED,

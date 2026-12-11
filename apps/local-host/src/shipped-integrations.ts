@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ConnectorGuide } from "./integration-declarations.js";
 
 /**
  * The official integrations this build bundles, read from `dist/builtin-plugins/integrations/manifests.json` (written by
@@ -13,7 +12,6 @@ export interface ShippedIntegrationRecord {
   readonly plugin_uuid: string;
   readonly manifest: PluginManifest;
   readonly locales: Readonly<Record<string, string>>;
-  readonly guides: Readonly<Record<string, readonly ConnectorGuide[]>>;
 }
 
 /** Same directory as `BUILTIN_PLUGINS_DIRECTORY` in `extension-host/launch.ts`, resolved from this module's own place in `src`/`dist`. */

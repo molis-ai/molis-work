@@ -143,7 +143,7 @@ export const gitManifest: PluginManifest = {
         ],
       }],
     },
-    style_features: ["coding-basics", "coding-companions"],
+    style_features: ["command-and-review", "companion-panels"],
     contributions: [GIT_UI_CONTRIBUTION_ID],
     views: [
       {

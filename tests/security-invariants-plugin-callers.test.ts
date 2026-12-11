@@ -11,6 +11,7 @@ import { assertPluginActionCurrent, registerPluginOffHere } from "@molis-ai/moli
 import { deferred, grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { CALLERS_READ as READ, CALLERS_WRITE as WRITE, callAs, callerPlugin, issuedCaller, probeActions, registerProbe, startProjectPlugins, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -86,9 +87,10 @@ function selfRelaying(name: string) {
 /** Everything Images and Feed declare, so the person sees and can read their actions; the plugins under test hold none of it. */
 const OWNER = ["images:read", "images:generate", "images:connections:read", "images:connections:write", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:invoke"];
 
-async function homeSetup(t: TestContext, consumers: readonly CallerPlugin[], plugins: readonly string[] = []) {
+async function homeSetup(t: TestContext, consumers: readonly CallerPlugin[], builtinKeys: readonly string[] = []) {
   const runtime = await serveHomeRuntime(t, { pluginFixtures: { project: consumers.map(item => item.definition) } });
-  const space = await runtime.project("Callers", plugins);
+  // A5 enables each bundled provider by its manifest UUID before testing the caller's own grants.
+  const space = await runtime.project("Callers", builtinKeys.map(builtinPluginUuid));
   await runtime.host.withProject(space.reference, () => undefined);
   const probe = registerProbe(runtime.host.actionRegistry(space.reference), "project");
   const platforms = new Map<string, Awaited<ReturnType<typeof grantPartitionFixture>>["platform"]>();

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // R-KERNEL-OWNER-01: this refusal comes from session authorship in the Kernel; missing Runtime identity remains an MCP refusal.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -28,8 +29,8 @@ async function fixture(t: TestContext) {
   const homeDirectory = join(directory, "home");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   const project = await catalog.createProject({ display_name: "署名", actor_id: "user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "workflows", actor_id: "user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("workflows"), actor_id: "user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" });
   catalog.close();
   const host = createMolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });
   t.after(async () => { await host.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -55,7 +56,7 @@ async function fixture(t: TestContext) {
   const step = (await workflowChoices(cursor => person.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === "fixture.sink.write")!;
   const { workflow } = await person.invoke(w.create, { title: "署名笔记流程", chain: { stations: [{ plugin: "authored-notes" },
     { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { title: { from: "title" } } } }],
-    links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } });
+    links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } });
   // The station's actions are registered on this Host, which is bound to this Home: it serves the access settings the grants go through.
   const served = await serveTestHost(t, { home: homeDirectory, host });
   await grantGoalsMcp(served, project, CLIENT, [...definitions, w.start]);

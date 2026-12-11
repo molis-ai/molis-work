@@ -256,7 +256,7 @@ export function mountSessionsSurface(
     openSession: (id, s) => openSurfaceSession(ctx, id, s), loadEarlier: () => loadEarlierEntries(ctx),
     clearDetail: () => { ++ctx.detailSeq; ctx.selectedKey = null; ctx.detail = null; root.dataset.expanded = "false"; renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, null); paintSurfaceList(ctx); },
     applyAttribution: async (row, decision) => {
-      const updated = await sessionsApi.attributionSet({ session_key: row.session_key, decision, expected_revision: row.attribution_revision });
+      const updated = await sessionsApi.attributionSet({ session_key: row.session_key, decision });
       ctx.dirtyChoices.delete(row.session_key);
       if (ctx.detail?.row.session_key === row.session_key) { ctx.detail = { ...ctx.detail, row: updated }; renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, ctx.detail); }
       await loadSurfaceList(ctx);

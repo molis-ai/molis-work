@@ -238,7 +238,7 @@ export const codingManifest: PluginManifest = {
         ],
       }],
     },
-    style_features: ["composer", "coding-basics", "coding-companions", "settings-document", "input-receipts", "interaction"],
+    style_features: ["composer", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [
       // Session changes arrive as notices (the store tells them, plugin.ts). The page reads again itself each time it is shown; on focus

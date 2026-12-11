@@ -130,13 +130,12 @@ export interface KnowledgeOrganizerOptions {
   sourceState?(projectId: string, source: KnowledgeSource, subject: ActionSubject): Promise<KnowledgeSourceState>;
   /** The project's text model now; null when there is none, and pending cards wait for one. */
   writer(): KnowledgeWriter | null;
-  /** Organizing allowed per project per day before it stops for the person (spec §12 Q3; numbers to be measured). */
+  /** An explicitly configured daily allowance. Without one, usage is recorded and organizing continues. */
   quota?: { pieces: number; chars: number };
   clock?: () => Date;
   onError?(error: unknown, where: string): void;
 }
 
-export const DEFAULT_KNOWLEDGE_QUOTA = { pieces: 100, chars: 600_000 } as const;
 /** Initial preview measured in K1 (§14); the full owner-provided text remains available for this Run. */
 export const ORGANIZE_TEXT_CHARS = 12_000;
 /** Text shorter than this gets a card but no outline. */
@@ -315,7 +314,7 @@ export class KnowledgeOrganizer {
   queue(projectId: string, subjects: readonly ActionSubject[] | undefined, confirm: boolean): number {
     if (this.closed || this.removed.has(projectId)) return 0;
     const store = this.options.store;
-    if (confirm) { const limits = this.limits(); store.addUsage(projectId, this.day(), { extra_pieces: limits.pieces, extra_chars: limits.chars }); }
+    if (confirm && this.options.quota) { const limits = this.options.quota; store.addUsage(projectId, this.day(), { extra_pieces: limits.pieces, extra_chars: limits.chars }); }
     const named = subjects?.length ? new Set(subjects.map(keyOf)) : null;
     let queued = 0;
     for (const card of store.list(projectId)) {
@@ -328,9 +327,9 @@ export class KnowledgeOrganizer {
   }
 
   quota(projectId: string): KnowledgeQuota {
-    const usage = this.options.store.usage(projectId, this.day()), limits = this.limits();
-    const limit_pieces = limits.pieces + usage.extra_pieces, limit_chars = limits.chars + usage.extra_chars;
-    return { day: usage.day, used_pieces: usage.pieces, used_chars: usage.chars, limit_pieces, limit_chars, reached: usage.pieces >= limit_pieces || usage.chars >= limit_chars };
+    const usage = this.options.store.usage(projectId, this.day()), limits = this.options.quota;
+    const limit_pieces = limits ? limits.pieces + usage.extra_pieces : null, limit_chars = limits ? limits.chars + usage.extra_chars : null;
+    return { day: usage.day, used_pieces: usage.pieces, used_chars: usage.chars, limit_pieces, limit_chars, reached: (limit_pieces !== null && usage.pieces >= limit_pieces) || (limit_chars !== null && usage.chars >= limit_chars) };
   }
 
   /** Whether there is a text model to organize with now. */
@@ -376,7 +375,7 @@ export class KnowledgeOrganizer {
       piece.assertCurrent?.();
       const input = draftInput(piece);
       const quota = this.quota(projectId);
-      if (quota.used_pieces + 1 > quota.limit_pieces || quota.used_chars + input.text.length > quota.limit_chars) {
+      if ((quota.limit_pieces !== null && quota.used_pieces + 1 > quota.limit_pieces) || (quota.limit_chars !== null && quota.used_chars + input.text.length > quota.limit_chars)) {
         // Stop for the person: every card still waiting says so, and nothing more goes to the model today.
         this.waitForQuota(projectId);
         return;
@@ -449,7 +448,7 @@ export class KnowledgeOrganizer {
         piece.assertRevision?.();
         const page = readTextRange(piece.content, offset, length);
         const quota = this.quota(projectId);
-        if (quota.used_chars + page.text.length > quota.limit_chars) { overQuota = true; throw new MaterialQuotaReached(); }
+        if (quota.limit_chars !== null && quota.used_chars + page.text.length > quota.limit_chars) { overQuota = true; throw new MaterialQuotaReached(); }
         this.options.store.addUsage(projectId, this.day(), { pieces: 0, chars: page.text.length });
         return page;
       } });
@@ -479,7 +478,6 @@ export class KnowledgeOrganizer {
     }
   }
 
-  private limits() { return this.options.quota ?? DEFAULT_KNOWLEDGE_QUOTA; }
   private clock(): Date { return this.options.clock?.() ?? new Date(); }
   /** The day the allowance counts, on this computer's calendar (the person's day, not UTC's). */
   private day(): string { const at = this.clock(); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`; }

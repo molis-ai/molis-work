@@ -68,7 +68,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   // there; the same plugin enabled at Home is served too, so its call from the Home shows the ruling's refusal.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
     shelf: () => ({ lifecycle: supervisor }), beside: id => id === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
-  const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
+  const rules = createFunctionsService({ home, credential: () => "fixture-only", provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
@@ -155,7 +155,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   // The person's rules are kept in the personal space (统筹 12-05 ruling 2): the managing plugin runs and calls there.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
     shelf: () => undefined, beside: partition => partition === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
-  const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
+  const rules = createFunctionsService({ home, credential: () => "fixture-only", provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
@@ -402,7 +402,7 @@ test("cancelling a registered trial forwards cancellation and does not persist a
 
 test("D0289 one fresh Host snapshot serves zero, one or many published usage rows", async t => {
   const home = await mkdtemp(join(tmpdir(), "rule-usage-snapshot-"));
-  const rules = createFunctionsService({ home, env: {}, credential: () => null });
+  const rules = createFunctionsService({ home, credential: () => null });
   let snapshots = 0, available = true;
   const service = new ActionService();
   service.registerProvider(functionsActionProvider({
@@ -432,7 +432,7 @@ test("D0289 one fresh Host snapshot serves zero, one or many published usage row
   } finally { rules.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("D0289 Host reads the bound connection once and refreshes disabled and overridden credentials", async t => {
+test("D0289 Host reads the bound connection once and respects a disabled binding even with a development key", async t => {
   const home = await mkdtemp(join(tmpdir(), "rule-connection-snapshot-"));
   try {
     const account = withConnectorConnections(home, store => {
@@ -448,9 +448,8 @@ test("D0289 Host reads the bound connection once and refreshes disabled and over
     withConnectorConnections(home, store => store.setEnabled(account.connection_id, false));
     assert.deepEqual(functionsConnectionSnapshot(home, { env: {} }), { connection_id: account.connection_id, available: false });
     assert.equal(binding.mock.callCount(), 2);
-    assert.deepEqual(functionsConnectionSnapshot(home, { env: { TYPESAFE_API_KEY: "fixture-env-key" } }), { connection_id: null, available: true });
+    assert.deepEqual(functionsConnectionSnapshot(home, { env: { TYPESAFE_API_KEY: "fixture-env-key" } }), { connection_id: account.connection_id, available: false });
     assert.deepEqual(functionsConnectionSnapshot(home, { env: {}, credential: () => null }), { connection_id: null, available: false });
-    assert.equal(binding.mock.callCount(), 2, "overrides never read or claim a saved account");
     withConnectorConnections(home, store => store.unbind("home", "functions", "typesafe"));
     assert.deepEqual(functionsConnectionSnapshot(home, { env: {} }), { connection_id: null, available: false });
   } finally { await rm(home, { recursive: true, force: true }); }

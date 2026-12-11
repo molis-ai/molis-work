@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { feedHomeJudgmentTrigger, HOME_JUDGMENT_EVALUATE } from "@molis-ai/molis-work-plugin-feed";
@@ -38,7 +39,7 @@ async function fixture(t: import("node:test").TestContext) {
     },
   } };
   const test = await openTestHome(t, { host: { functions: options } });
-  const project = await test.createProject("Home dock plugin caller", ["feed", "inbox"]), reference = project.reference, host = test.host;
+  const project = await test.createProject("Home dock plugin caller", ["feed", "inbox"].map(builtinPluginUuid)), reference = project.reference, host = test.host;
   const user: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PERSON, ...GOALS_ACTION_PERMISSIONS] };
   const runtime = await host.withProject(reference, runtime => runtime);
   const owned = new Set<string>();
@@ -74,6 +75,7 @@ async function fixture(t: import("node:test").TestContext) {
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command] },
       async start(value) { directory = value.services!.actions!.dependencies; return { kind: "app", actions: [{ ...command, handle: (caller) => { last = caller; return work(directory!); } }] }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    await test.withCatalog({ homeDirectory: test.home }, catalog => catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "owner" }));
     return { directory: () => directory!, run: (body: typeof work) => { work = body; return client.invoke({ ...user, actor_id: "person-with-extra-rights", permissions: ["unrelated:admin"] }, command, {}); } };
   };
   /** The person refuses one action or service to one plugin in this project, as from the permission settings (PW-4): only the person's refusal makes a same-space action or scope_default service unreachable (113 P 0a, P3, P1-06, PW-6). */

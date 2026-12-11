@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -16,7 +17,7 @@ test("standard Cognia MCP clients share real imports and fixed bytes, isolate Ho
   const logged: HostLogEntry[] = []; t.after(captureHostLog(logged));
   const homes = await Promise.all([openTestHome(t), openTestHome(t)]);
   // Cognia works in a partition (batch 108): each Home's clients are bound to one project that has it.
-  const projects = new Map(await Promise.all(homes.map(async home => [home, await home.createProject("Knowledge", ["cognia"])] as const)));
+  const projects = new Map(await Promise.all(homes.map(async home => [home, await home.createProject("Knowledge", [builtinPluginUuid("cognia")])] as const)));
   const clients: Client[] = [];
   const grant = residentMcpGrants();
   const connect = async (resident: TestHome, access = "write") => {

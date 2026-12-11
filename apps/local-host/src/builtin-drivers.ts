@@ -9,6 +9,7 @@ import type {
   IntegrationHostPorts,
   LocalMcpServerDeclaration,
   MailboxDriver,
+  MaterialSiteDriver,
   OAuthCallbackAlias,
   RepositoryDriver,
 } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
@@ -104,6 +105,7 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
   const localMcpServers = merged<LocalMcpServerDeclaration>(drivers => drivers.local_mcp_servers, "local MCP server");
   const cli = checkedCli(merged<CliDriver>(drivers => drivers.cli, "CLI")), publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
   const documents = collectDocuments();
+  const materialSites = Object.values(merged<MaterialSiteDriver>(drivers => drivers.material_sites, "material site reader"));
   const mailboxes = (() => {
     const byService: Record<string, MailboxDriver> = {};
     const ordered: MailboxDriver[] = [];
@@ -127,6 +129,7 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     /** How an account is read, by service. */
     accounts,
     documents: documents.single,
+    materialSiteFor: (url: URL) => materialSites.find(driver => driver.matches(url)),
     /** How an external document is read, by declared `document_source`. */
     documentDriver: (source: string): DocumentDriver | undefined => Object.hasOwn(documents.bySource, source) ? documents.bySource[source] : documents.fallback,
     documentsBySource: documents.bySource,
@@ -167,6 +170,7 @@ const loadDirectory = once(() => {
   return integrationDriverDirectory(loaded.drivers ?? []);
 });
 
+export const materialSiteFor = (url: URL): MaterialSiteDriver | undefined => loadDirectory().materialSiteFor(url);
 export const builtinDocumentDriverFor = (source: string): DocumentDriver | undefined => loadDirectory().documentDriver(source);
 export const builtinCliDrivers = (): Readonly<Record<string, CliDriver>> => loadDirectory().cli();
 export const builtinPublicFeedDriver = (): PublicFeedDriver => loadDirectory().publicFeed();

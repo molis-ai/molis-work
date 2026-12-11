@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 // BCC-08: a plugin a project took out is refused by routes and actions there and works again the very next call after it is added back.
 // Moved from security-invariants-hidden-personal-plugin.test.ts in batch 109-3: the cases of a Home plugin outside the build and of a Home
@@ -7,7 +8,7 @@ import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerPluginOffHere } from "@molis-ai/molis-work-plugin-runtime";
-import { LocalMcpServer, projectActionAvailability, availableProjectPluginIds } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
@@ -19,7 +20,7 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
 /**
  * S-72 (PG-013): a plugin a partition does not have (never added, or taken out) is out of reach there, for the action directory, MCP, the
  * Agent and the workflow engine alike (they all ask `projectActionAvailability`) and for the plugin's routes under the project's path. The one list they
- * share is `projectReachablePlugins`; every test here asserts a refusal, and that the owner's handler never ran. Since batch 108 no built-in
+ * share is `projectPluginJudge`; every test here asserts a refusal, and that the owner's handler never ran. Since batch 108 no built-in
  * plugin is personal (Todo, Issues, Cognia, Images and Jelly run per partition), so "hiding" one is taking it out of the project.
  */
 
@@ -55,25 +56,28 @@ const todoListTool = `molis_work_v1_action_${todoActions.list.capability_id}`;
 // `TestHome.host` is untyped (its fixture's initializer refers to itself), so the rows are named here.
 const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.recent(200).filter((row: CallRow) => row.capability_id === capabilityId);
 
-test("RAC-580 S-72 a plugin the project took out is never reachable through another enabled plugin", () => {
-  const goals = entry("goals"), todo = entry("todo");
-  // Without Todo (the person took it out): out of reach.
-  assert.deepEqual([...availableProjectPluginIds(["goals"], [goals, todo])], ["goals"]);
-  // With Todo: reached.
-  assert.deepEqual([...availableProjectPluginIds(["goals", "todo"], [goals, todo])].sort(), ["goals", "todo"]);
-  // Even Coding does not pull Git or Diff back into reach once taken out (C-10: no ui.embedded_plugins backdoor).
-  assert.deepEqual([...availableProjectPluginIds(["coding"])], ["coding"]);
-  assert.deepEqual([...availableProjectPluginIds([], [goals, todo])], []);
+test("A5 C-10 a friendly page path cannot add a second membership for the same plugin", async t => {
+  const home = await openTestHome(t), project = await home.createProject("One identity", [builtinPluginUuid("todo")]);
+  const judge = projectActionAvailability(home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), home.home);
+  const available = async () => (await judge(callerIn(project.project_id), view("todo"))).available;
+  assert.equal(await available(), true);
+  await hide(home, project, builtinPluginUuid("todo"));
+  await assert.rejects(home.web.post(projectPlugins(project.project_id), {
+    plugin_id: "todo", expected_revision: await projectPluginRevision(home.web, project.project_id),
+  }), error => (error as { status: number }).status >= 400);
+  assert.equal(await available(), false);
+  await unhide(home, project, builtinPluginUuid("todo"));
+  assert.equal(await available(), true);
 });
 
 test("RAC-580 S-72 Shelf, a platform part, stays in reach whatever the project took out; the reach list holds no name of it", async t => {
   const home = await openTestHome(t, { catalogPolicy: false });
-  const project = await home.createProject("Platform part", ["goals", "todo"]);
-  await hide(home, project, "todo");
+  const project = await home.createProject("Platform part", ["goals", "todo"].map(builtinPluginUuid));
+  await hide(home, project, builtinPluginUuid("todo"));
   const plugins = await home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog)({ homeDirectory: home.home }, (catalog: Parameters<Parameters<typeof withMolisWorkProjectCatalog>[1]>[0]) =>
     catalog.projectPluginMembership(project.project_id).plugins);
-  assert.ok(!plugins.includes("todo"), "what the person took out is no longer the project's");
-  assert.ok(!plugins.includes("shelf"), "Shelf is no project plugin, so the list never names it");
+  assert.ok(!plugins.includes(builtinPluginUuid("todo")), "what the person took out is no longer the project's");
+  assert.ok(!plugins.includes(SHELF_VIEW.provider.plugin_id!), "Shelf is no project plugin, so the list never names it");
   const availability = projectActionAvailability(home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), home.home);
   assert.deepEqual(await availability(callerIn(project.project_id), SHELF_VIEW), { available: true });
   assert.equal((await availability(callerIn(project.project_id), view("todo"))).available, false);
@@ -93,8 +97,8 @@ test("S-34 Shelf, a platform part, refuses every lifecycle operation and keeps a
 
 test("RAC-580 S-72 the availability both the action directory and discovery use refuses a plugin the project took out, only in that project", async t => {
   const home = await openTestHome(t, { catalogPolicy: false });
-  const hiding = await home.createProject("Hides Todo", ["goals", "todo"]), showing = await home.createProject("Shows Todo", ["goals", "todo"]);
-  await hide(home, hiding, "todo");
+  const hiding = await home.createProject("Hides Todo", ["goals", "todo"].map(builtinPluginUuid)), showing = await home.createProject("Shows Todo", ["goals", "todo"].map(builtinPluginUuid));
+  await hide(home, hiding, builtinPluginUuid("todo"));
   const availability = projectActionAvailability(home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), home.home);
   const refused = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" };
   const states = async (caller: ActionCallContext, plugin: string) => {
@@ -104,7 +108,7 @@ test("RAC-580 S-72 the availability both the action directory and discovery use 
   assert.deepEqual(await states(callerIn(hiding.project_id), "todo"), { live: refused, snapshot: refused });
   assert.deepEqual(await states(callerIn(showing.project_id), "todo"), { live: { available: true }, snapshot: { available: true } });
   // Shelf is a platform part: there is no project plugin of that name to take out, and it is reached whatever was taken out.
-  await assert.rejects(hide(home, hiding, "shelf"), { status: 400, code: "catalog.plugin_not_found" });
+  await assert.rejects(hide(home, hiding, SHELF_VIEW.provider.plugin_id!), { status: 400, code: "actions.input_invalid" });
   const shelfDiscovery = await availability.snapshotForDiscovery(callerIn(hiding.project_id));
   assert.deepEqual({ live: await availability(callerIn(hiding.project_id), SHELF_VIEW), snapshot: shelfDiscovery(callerIn(hiding.project_id), SHELF_VIEW) },
     { live: { available: true }, snapshot: { available: true } });
@@ -163,11 +167,11 @@ test("G3 S-72 search can report a disabled source without offering its actions o
 });
 
 test("RAC-581 S-72 the project's MCP lists no tool of a plugin the project took out, and calling it is refused before the owner's handler runs", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Hides Todo", ["todo"]);
+  const home = await openTestHome(t), project = await home.createProject("Hides Todo", [builtinPluginUuid("todo")]);
   await home.grant(clientId, project.project_id, [todoActions.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   assert.ok((await toolNames(mcp)).includes(todoListTool), "the grant is real: the tool is listed while the project has Todo");
-  await hide(home, project, "todo");
+  await hide(home, project, builtinPluginUuid("todo"));
   assert.ok(!(await toolNames(mcp)).includes(todoListTool));
   const result = (await mcp.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: todoListTool, arguments: {} } }))?.result as { isError: boolean; content: Array<{ text: string }> };
   assert.equal(result.isError, true);
@@ -180,32 +184,32 @@ test("RAC-581 S-72 the project's MCP lists no tool of a plugin the project took 
 });
 
 test("RAC-582 S-72 and RAC-583 the routes of a plugin the project took out refuse at once and work again as soon as it is added back; another project is not touched", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), hiding = await home.createProject("Hides Todo", ["todo"]), showing = await home.createProject("Shows Todo", ["todo"]);
+  const home = await openTestHome(t), hiding = await home.createProject("Hides Todo", [builtinPluginUuid("todo")]), showing = await home.createProject("Shows Todo", [builtinPluginUuid("todo")]);
   const created = await home.web.post<{ item: { id: string } }>(todoItems(hiding), { title: "项目里的待办" });
   assert.ok(created.item.id);
-  await hide(home, hiding, "todo");
+  await hide(home, hiding, builtinPluginUuid("todo"));
   await assert.rejects(home.web.get(todoItems(hiding)), { status: 403, code: "actions.plugin_disabled" });
   await assert.rejects(home.web.post(todoItems(hiding), { title: "隐藏后不得写入" }), { status: 403, code: "actions.plugin_disabled" });
   // A project that still has it is as before.
   await home.web.get(todoItems(showing));
   // Nothing is cached: added back, the very next call works; taken out again, the very next call is refused.
-  await unhide(home, hiding, "todo");
+  await unhide(home, hiding, builtinPluginUuid("todo"));
   await home.web.get(todoItems(hiding));
-  await hide(home, hiding, "todo");
+  await hide(home, hiding, builtinPluginUuid("todo"));
   await assert.rejects(home.web.get(todoItems(hiding)), { status: 403, code: "actions.plugin_disabled" });
-  await unhide(home, hiding, "todo");
+  await unhide(home, hiding, builtinPluginUuid("todo"));
   const listed = await home.web.get<{ counts: { all: number } }>(todoItems(hiding));
   assert.equal(listed.counts.all, 1, "the owner's facts were never touched while it was out");
 });
 
 // Since batch 107 Form runs per partition: a project adds it, and one that takes it out refuses its routes from the same list the actions read.
 test("RAC-582 S-72 a per-partition plugin's routes (Form) are refused in the project that took it out, from the same list the actions read, and work in one that did not", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), hiding = await home.createProject("Hides Form", ["form"]), showing = await home.createProject("Shows Form", ["form"]);
+  const home = await openTestHome(t), hiding = await home.createProject("Hides Form", [builtinPluginUuid("form")]), showing = await home.createProject("Shows Form", [builtinPluginUuid("form")]);
   await home.web.get(formList(hiding));
-  await hide(home, hiding, "form");
+  await hide(home, hiding, builtinPluginUuid("form"));
   await assert.rejects(home.web.get(formList(hiding)), { status: 403, code: "actions.plugin_disabled" });
   await assert.rejects(home.web.post(formList(hiding), { title: "隐藏后不得写入" }), { status: 403, code: "actions.plugin_disabled" });
   await home.web.get(formList(showing));
-  await unhide(home, hiding, "form");
+  await unhide(home, hiding, builtinPluginUuid("form"));
   await home.web.get(formList(hiding));
 });

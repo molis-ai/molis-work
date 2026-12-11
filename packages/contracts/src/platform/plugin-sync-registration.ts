@@ -34,18 +34,8 @@ export interface SyncDocumentStorage {
   compareAndSetChecked?(expected:string|null,value:string,validate:()=>void):boolean;
   withReadLock?<R>(read:(current:string|null)=>R):R;
 }
-/**
- * The platform's own Home binding (Shelf's copies, `system.shelf`). Declaring one never grants synchronization or execution authority. Its `path`
- * is one of the surface's declared top-level files (`owner_files`), relative to its own folder `<Home>/plugin-files/<plugin_uuid>/`; `open`
- * receives that folder. Partition content (platform tables, plugin libraries, partition files) is never bound here: a plugin's collections are
- * served by its running instance or read-only discovery, and the Home system store syncs through its own owner.
- */
-export interface BuiltinSyncBinding {
-  readonly scope: 'home-document';
-  readonly path: string;
-  readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec;
-  /** Visible conflict metadata and pending counts depend only on this document and the live Host scope. */
-  readonly statusScope?: 'document';
-  readonly locate?: (key:string)=>string|null;
-  open(root:string,context:{spaceId:string;storage:SyncDocumentStorage;authorize():void}):SyncReplicaAdapter;
+/** Business codec of a platform-owned Home document. The manifest names the top-level owner file and permissions; registration grants no sync or execution authority. Partition collections use the runtime or passive adapter. */
+export interface HostSyncDocument {
+  readonly content?: (context: {spaceId: string; authorize(): void}) => SyncContentCodec;
+  open(root: string, context: {spaceId: string; storage: SyncDocumentStorage; authorize(): void}): SyncReplicaAdapter;
 }

@@ -22,6 +22,7 @@ export type ComputerControlMode = "idle" | "assistant" | "paused" | "taken-over"
 export type ComputerAppTier = "forbidden" | "look-and-click" | "ask";
 
 export interface ComputerActivity {
+  readonly unchanged_repeats?: number;
   /** What the Assistant is doing, in the person's words (「在「备忘录」点击「新建」」). */
   readonly summary: string;
   /** Where in the target app's window, in points from its top-left corner, for the pointer marker. */

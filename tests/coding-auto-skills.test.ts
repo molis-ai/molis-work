@@ -111,7 +111,7 @@ test("SKP-10: the round hands its consumer and frozen named list to the action c
   assert.notEqual(seen[0]?.round, round, "each round has its own number");
 });
 
-/** The round requests the model actually received: those offering tools (the ending review and drafts carry none). */
+/** Tools offered to the model on a round. The fixture answers background title drafts separately. */
 const roundTools = (request: unknown): Array<{ name: string; description: string }> => ((request as { tools?: Array<{ name: string; description: string }> }).tools) ?? [];
 
 test("SKP-10: Coding's round lists the automatic Skills for Coding and offers the round's read tool only while some exist", { timeout: 120_000 }, async t => {

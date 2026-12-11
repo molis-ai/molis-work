@@ -94,6 +94,8 @@ export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el,
 export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText, el, card, group, stack, paintBlock, keepFocus, api, environmentBlock, toolsBlock }) => {
   let asked = "", held = null, at = 0, asking = false, last = null;
   const count = (text, value) => globalThis.t.text(text, { n: value });
+  // R8: the panel initially shows the existing 30-row preview and offers every subsequent page.
+  const pageQuery = "/surroundings?page_size=30";
   const CONNECTION = { connected: "workbench.assistant-side-context.connected", "needs-authorization": "workbench.assistant-side-context.needs-sign", failed: "workbench.assistant-side-context.connection-failed", disconnected: "workbench.assistant-side-context.disconnected", unchecked: "workbench.assistant-side-context.not-checked-yet", incomplete: "workbench.assistant-side-context.setup-not-finished", off: "workbench.assistant-side-context.switched-off" };
   const TOOLS = { callable: "workbench.assistant-side-context.tools-can-be-called", partial: "workbench.assistant-side-context.some-tools-can-be-called", blocked: "workbench.assistant-side-context.tools-cannot-be-called", "none-discovered": "workbench.assistant-side-context.no-tools-found-yet" };
   const paint = (work, read) => {
@@ -120,10 +122,26 @@ export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText
       if (read.connections_problem) linked.push(card({ icon: "link", tone: "attention", title: globalThis.t.text("workbench.assistant-side-context.connections-can-t-be-read-right-now"), sub: read.connections_problem, subTone: "attention" }));
       if (linked.length) box.append(group(globalThis.t.text("workbench.assistant-side-context.connections"), stack(linked, work.work_id + ":tools:connections")));
       const callable = can.callable.map((one) => card({ icon: "zap", title: one.provider, sub: count("workbench.assistant-side-context.n-available", one.count) }));
-      if (can.executor === "plugin") callable.unshift(card({ icon: "terminal", title: work.executor.title || globalThis.t.text("workbench.assistant-side-context.executor"), sub: can.callable.length || can.unavailable.length ? globalThis.t.text("workbench.assistant-side-context.its-own-file-command-tools-plus-mcp-tools") : globalThis.t.text("workbench.assistant-side-context.its-own-file-command-tools-mcp-tools-chosen") }));
+      if (can.executor === "plugin") callable.unshift(card({ icon: "terminal", title: work.executor.title || globalThis.t.text("workbench.assistant-side-context.executor"), sub: can.callable.length || can.unavailable.items.length ? globalThis.t.text("workbench.assistant-side-context.its-own-file-command-tools-plus-mcp-tools") : globalThis.t.text("workbench.assistant-side-context.its-own-file-command-tools-mcp-tools-chosen") }));
       if (can.problem) callable.push(card({ icon: "zap", tone: "attention", title: globalThis.t.text("workbench.assistant-side-context.tools-can-t-be-read-right-now"), sub: can.problem, subTone: "attention" }));
       if (callable.length) box.append(group(globalThis.t.text("workbench.assistant-side-context.can-call"), stack(callable, work.work_id + ":tools:callable")));
-      const blocked = can.unavailable.map((one) => card({ icon: "zap", tone: "blocked", title: one.title, sub: one.provider + (one.reason ? " · " + one.reason : ""), subTone: "blocked" }));
+      const blocked = can.unavailable.items.map((one) => card({ icon: "zap", tone: "blocked", title: one.title, sub: one.provider + (one.reason ? " · " + one.reason : ""), subTone: "blocked" }));
+      if (can.unavailable.next_cursor) {
+        const more = el("button", "mw-btn mw-btn--ghost");
+        more.type = "button";
+        more.textContent = count("workbench.assistant-side-kit.show-n-more", can.unavailable.total - can.unavailable.items.length);
+        more.onclick = async () => {
+          more.disabled = true;
+          try {
+            const next = await api("/works/" + encodeURIComponent(work.work_id) + pageQuery + "&cursor=" + encodeURIComponent(can.unavailable.next_cursor));
+            if (held?.read !== read || last?.work_id !== work.work_id) return;
+            const page = next.tools.unavailable;
+            held.read = { ...read, tools: { ...can, unavailable: { ...page, items: [...can.unavailable.items, ...page.items] } } };
+            paint(work, held.read);
+          } catch { more.textContent = globalThis.t.text("common.control.retry"); } finally { more.disabled = false; }
+        };
+        blocked.push(more);
+      }
       if (blocked.length) box.append(group(globalThis.t.text("workbench.assistant-side-context.not-usable-now"), stack(blocked, work.work_id + ":tools:blocked")));
       const needs = connections.filter((one) => ["needs-authorization", "failed"].includes(one.state)).length, total = can.callable.reduce((sum, one) => sum + one.count, 0);
       paintBlock(tools, globalThis.t.text("workbench.assistant-side-context.connections-tools"), "link", box.children.length ? box : null, needs ? count("workbench.assistant-side-context.n-handle", needs) : total ? count("workbench.assistant-side-context.n-available", total) : "", needs > 0);
@@ -136,7 +154,7 @@ export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText
     if (!work) { asked = ""; held = null; paint(null, null); return; }
     if (!asking && (key !== asked || (Date.now() - at > 15000 && side()?.checkVisibility()))) {
       asked = key; asking = true; at = Date.now();
-      api("/works/" + encodeURIComponent(work.work_id) + "/surroundings").then((read) => { if (asked === key) { held = { id: work.work_id, read }; paint(work, read); } })
+      api("/works/" + encodeURIComponent(work.work_id) + pageQuery).then((read) => { if (asked === key) { held = { id: work.work_id, read }; paint(work, read); } })
         .catch(() => { at -= 12000; }).finally(() => { asking = false; });
     }
     paint(work, held && held.id === work.work_id ? held.read : null);

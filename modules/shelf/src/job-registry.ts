@@ -11,11 +11,12 @@ export function isStaleJob(job: ShelfJobRecord, root: string): boolean {
   return !activeJobs.has(jobKey(root, job.job_id));
 }
 
+/** R8 one-way deletion veto: an active job still needs its input and output files. */
 export function assertNotBusy(catalog: CatalogFile, itemId: string, root: string): void {
   const busy = catalog.jobs.some((job) => (
     job.status === "running"
     && !isStaleJob(job, root)
     && (job.item_ids.includes(itemId) || job.item_id === itemId || job.result_item_id === itemId)
   ));
-  if (busy) throw shelfErrors.busy("运行中不能隐藏或删除");
+  if (busy) throw shelfErrors.busy("运行中不能删除作业使用的副本");
 }

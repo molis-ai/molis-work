@@ -280,3 +280,27 @@ test("F-host-subsystems-03 save rolls back DB row when enqueue fails and forward
   assert.deepEqual(followUps.list("w1"), [], "queue failure must leave no ghost follow-up in SQLite");
   db.close();
 });
+
+test("a scheduler that becomes ready long after startup attaches, then stops retrying", async t => {
+  const { attachWebAssistant } = await import("../apps/local-host/dist/web-assistant.js");
+  const { createServer } = await import("node:http");
+  const directory = await mkdtemp(join(tmpdir(), "molis-late-scheduler-"));
+  const server = createServer(), started = Promise.withResolvers<void>();
+  t.after(() => { server.emit("close"); return rm(directory, { recursive: true, force: true }); });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let available = false, attempts = 0, attached = false;
+  const notices = { hasTimedWork: () => true, attachSchedule: async () => { attempts++; attached = available; return attached; }, scanNewMaterial: async () => 0 };
+  attachWebAssistant(server, directory, () => ({ notices }) as never, { ready: Promise.resolve(), started: started.promise }, () => "ja");
+  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+  await turn();
+  for (let i = 0; i < 51; i++) { t.mock.timers.tick(60_000); await turn(); }
+  assert.equal(attached, false);
+  available = true;
+  t.mock.timers.tick(60_000); await turn();
+  assert.equal(attached, true);
+  const whenAttached = attempts;
+  t.mock.timers.tick(60_000); await turn();
+  assert.equal(attempts, whenAttached);
+  started.resolve();
+  await turn();
+});

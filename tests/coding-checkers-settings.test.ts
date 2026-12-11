@@ -185,8 +185,8 @@ test("PA-28 saving drops grants and an environment, and refuses {file} inside ot
     assert.deepEqual(await f.lists(), [{ workspace_id: "app", version: 0, checkers: [] }]);
     // A whole {file}, and paths with spaces and `;`, are kept exactly as written: each is one argument, never a shell's.
     const kept = await f.save({ workspace_id: "app", expected_version: 0,
-      checkers: [{ ...NODE, args: ["--config", "a b;c.json", "{file}"], cwd: "./tools", timeout_ms: 1_000 }] });
-    assert.deepEqual(kept.checkers, [{ ...KEPT, args: ["--config", "a b;c.json", "{file}"], cwd: "tools", timeout_ms: 1_000 }]);
+      checkers: [{ ...NODE, args: ["--config", "a b;c.json", "{file}"], cwd: "./tools", timeout_ms: 123_456 }] });
+    assert.deepEqual(kept.checkers, [{ ...KEPT, args: ["--config", "a b;c.json", "{file}"], cwd: "tools", timeout_ms: 123_456 }]);
     // Protected metadata is a whole path segment, not a prefix, and a drive is a letter, a colon and a separator, as in the SDK:
     // directories only named like them are kept.
     const alike = [{ ...NODE, checker_id: "workflows", cwd: ".github/workflows" }, { ...NODE, checker_id: "cache", cwd: "node_modules_cache" },

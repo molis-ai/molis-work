@@ -8,6 +8,7 @@ import {
   renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { builtinMarketDirectory, installHostUiText, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 installHostUiText();
 const primitives = { readText: t.text, escapeHtml, icon: (name: string) => `<svg data-icon="${name}"></svg>` };
@@ -85,10 +86,13 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
       manifest: id => records.find(item => item.plugin_uuid === id),
     }));
     assert.equal(directory.find(entry => entry.id === LEDGER)?.name, "Publisher’s ledger name");
-    assert.equal(railEntries([], directory).find(entry => entry.id === LEDGER)?.label, "导航原名");
-    assert.equal(islandEntries([], directory).find(entry => entry.id === LEDGER)?.label, "Original island brand");
-    assert.equal(railEntries([], directory).find(entry => entry.id === STAGE)?.label, "Stage publisher title");
-    assert.equal(railEntries([], directory).find(entry => entry.id === unknown.plugin_uuid)?.label, "原视图", "a registration of the same prefix cannot supply this instance's words");
+    // A5 places a plugin on the rail or island only when its UUID is enabled in this project.
+    const members = records.map(item => item.plugin_uuid), rail = railEntries(members, directory);
+    assert.ok(!railEntries([], directory).some(entry => entry.id === LEDGER));
+    assert.equal(rail.find(entry => entry.id === LEDGER)?.label, "导航原名");
+    assert.equal(islandEntries(members, directory).find(entry => entry.id === LEDGER)?.label, "Original island brand");
+    assert.equal(rail.find(entry => entry.id === STAGE)?.label, "Stage publisher title");
+    assert.equal(rail.find(entry => entry.id === unknown.plugin_uuid)?.label, "原视图", "a registration of the same prefix cannot supply this instance's words");
     assert.ok(!JSON.stringify(directory).includes("title_text"));
   });
   const raw: PluginDirectoryEntry = JSON.parse(JSON.stringify({ id: "raw", plugin_id: "a41f5b85-a5ae-4822-9161-967d8a5aa365", name: "  A\u0007B  ", chosen: false, ui: { views: [
@@ -105,15 +109,15 @@ const zh = { artifacts: "成果", "plugin-builder": "插件创作工作台", ima
 
 test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab names follow their exact registration", () => {
   for (const [locale, names] of [["zh", zh], ["en", en]] as const) runWithLocale(locale, () => {
-    const directory = builtinMarketDirectory(), titles = pluginTabTitles(directory), enabled = directory.map(item => item.id);
+    const directory = builtinMarketDirectory(), titles = pluginTabTitles(directory), enabled = directory.map(item => item.plugin_id);
     const rail = renderPluginRail(primitives, enabled, directory), market = renderPluginMarket(primitives, directory);
     const extend = renderPickerExtend(primitives, [], true);
     for (const [id, name] of Object.entries(names)) {
       assert.equal(titles[id], name);
       assert.match(id === "plugin-builder" ? extend : rail, new RegExp(`<span(?: [^>]*)?>${name}</span>`, "u"), id);
-      if (pluginMarketCards(directory).some(card => card.id === id)) assert.ok(market.includes(`<h2>${name}</h2>`), id);
+      if (pluginMarketCards(directory).some(card => card.surface === id)) assert.ok(market.includes(`<h2>${name}</h2>`), id);
     }
-    assert.equal(pluginMarketCards(directory).find(entry => entry.id === "todo")?.copy, locale === "en"
+    assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, locale === "en"
       ? "Write down what needs doing, what’s for today, and who you’re waiting on." : "记下要做的事，分清今天、在等谁。");
     assert.equal(t.text("workbench.documents-state.expand-directory"), locale === "en" ? "Expand directory" : "展开目录");
   });
@@ -130,7 +134,7 @@ test("RAC-1727 RAC-2732-2 publisher names are escaped in the rail and absent fro
   const evil = '<img src=x onerror="alert(1)">';
   const manifest = parsePluginManifest(manifestOf(LEDGER, "原名", [view(LEDGER, "nav", "navigator", "导航", { title_text: { literal: evil } })], {}, false));
   const projected = { ...projectDirectoryWords(manifest), id: LEDGER, plugin_id: LEDGER, chosen: false };
-  const rendered = renderPluginRail(primitives, [], pluginDirectoryFor([projected]));
+  const rendered = renderPluginRail(primitives, [LEDGER], pluginDirectoryFor([projected]));
   assert.doesNotMatch(rendered, /<img src=x/u);
   assert.match(rendered, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/u);
   const data = renderPluginDirectoryData([projected]);

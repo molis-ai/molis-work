@@ -1,11 +1,11 @@
 import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml, renderEnvCheckRow, t as uiText, type MwEnvCheckRowOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-/** Language names are the languages' own; an id the Host does not know shows as it is. */
+/** R8 catalog data: language names are the languages' own; an id the Host does not know shows as it is. */
 const NAMES: Readonly<Record<string, string>> = { typescript: "TypeScript", javascript: "JavaScript", python: "Python", rust: "Rust", go: "Go" };
 export const languageName = (id: string) => NAMES[id] ?? id;
 
-function languageRow(row: AgentRunCodeIntelligence["languages"][number]): MwEnvCheckRowOptions {
+export function languageRow(row: AgentRunCodeIntelligence["languages"][number]): MwEnvCheckRowOptions {
   const label = languageName(row.language);
   if (row.state === "ready") {
     return {

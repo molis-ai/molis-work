@@ -13,7 +13,6 @@ import {
   SCHEDULE_DATABASE,
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
   bindScheduleConversationJob,
-  composeScheduledTaskPrompt,
   createScheduleActionHandlers,
   createScheduleConversationTask,
   createScheduleActionPorts,
@@ -22,13 +21,11 @@ import {
   handleScheduleTaskWakeup,
   nextDailyLocalDue,
   ownedScheduleJobs,
-  parseScheduledAgentReply,
   pauseOrResumeConversationTask,
   registerConversationJob,
   rescheduleEnabledConversationTasks,
   scheduleActions,
   scheduleManifest,
-  schedulePrompts,
 } from "@molis-ai/molis-work-plugin-schedule";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { directScheduleActions } from "./schedule-direct-actions.js";
@@ -186,39 +183,6 @@ test("本地日历日：过了当天时刻就排到明天", () => {
   assert.equal(exact.getDate(), 21);
 });
 
-test("Agent 回复第一行 IMPORTANT 决定是否标重要，并切掉这一行", () => {
-  assert.deepEqual(parseScheduledAgentReply("IMPORTANT: yes\n有三封未读"), {
-    text: "有三封未读",
-    important: true,
-    marked: true,
-  });
-  assert.deepEqual(parseScheduledAgentReply("IMPORTANT: no\n一切正常"), {
-    text: "一切正常",
-    important: false,
-    marked: true,
-  });
-  assert.deepEqual(parseScheduledAgentReply("没有标记"), {
-    text: "没有标记",
-    important: false,
-    marked: false,
-  });
-  assert.equal(parseScheduledAgentReply("正文里写了 IMPORTANT: yes").marked, false);
-});
-
-// Handbook 12.4-3: one rule, one layer. The task is the person's words plus the one line the code reads back; when to say yes is the reader role's.
-test("a scheduled round's task is the person's title, instructions and history, ending with the output line the parser reads; when to say yes is only in the reader prompt", () => {
-  const message = composeScheduledTaskPrompt({ title: "周报汇总", instructions: "汇总本周进展", history: [{ kind: "user", text: "汇总本周进展" }] });
-  const contract = "输出格式：回复第一行单独写 IMPORTANT: yes 或 IMPORTANT: no，第二行起是正文。";
-  assert.equal(message, `任务标题：周报汇总\n任务说明：\n汇总本周进展\n历史对话：\nuser: 汇总本周进展\n\n${contract}`);
-  for (const answer of ["yes", "no"]) {
-    assert.ok(contract.includes(`IMPORTANT: ${answer}`));
-    assert.deepEqual(parseScheduledAgentReply(`IMPORTANT: ${answer}\n正文`), { text: "正文", important: answer === "yes", marked: true });
-  }
-  const reader = schedulePrompts.find((prompt) => prompt.prompt_id === "schedule-reader");
-  assert.ok(reader?.body.includes("写 yes"), "when to say yes is the reader role's");
-  assert.ok(!message.includes("写 yes"), "and is not repeated in the task");
-});
-
 test("创建任务会留下说明回合，到点 runner 写入助手回复并标有更新", async () => {
   const db = scheduleDatabase();
   const created = createScheduleConversationTask(db, {
@@ -236,7 +200,7 @@ test("创建任务会留下说明回合，到点 runner 写入助手回复并标
     async run(input) {
       assert.equal(input.title, "早上汇总");
       assert.match(input.history[0]?.text ?? "", /未读/);
-      return { text: "IMPORTANT: yes\n收件箱有三封要看。", important: false };
+      return { text: "收件箱有三封要看。", important: true };
     },
   }, () => new Date("2026-09-20T01:05:00.000Z"), undefined, undefined, async turn => {
     reportedTurn = getScheduleConversationTask(db, created.task_id)?.turns.find(t => t.turn_id === turn.turn_id)?.turn_id;
@@ -296,7 +260,7 @@ test("暂停后不再叫醒，恢复后重新挂下一拍", async () => {
     runs += 1;
     return handleScheduleTaskWakeup(db, input.object_ref, {
       async run() {
-        return { text: "IMPORTANT: no\n无事", important: false };
+        return { text: "无事", important: false };
       },
     }, () => clock.now);
   });
@@ -440,7 +404,7 @@ test("12-06 §5.1 Schedule has irreversible delete only (zero archive/restore ac
     assert.deepEqual(scheduleActions.deleteTask.action.invalidates, ["self", "search", "overview"]);
 
     const created = await harness.boundActions.invoke(scheduleActions.createTask, { title: "每日检查", instructions: "看看今天的事", time: "09:00" });
-    await handleScheduleTaskWakeup(db, created.task.task_id, { run: async () => ({ text: "IMPORTANT: no\n一切正常", important: false }) }, now);
+    await handleScheduleTaskWakeup(db, created.task.task_id, { run: async () => ({ text: "一切正常", important: false }) }, now);
     assert.equal(getScheduleConversationTask(db, created.task.task_id)!.turns.length, 2);
     assert.ok(schedule.get(created.task.job_id!));
 

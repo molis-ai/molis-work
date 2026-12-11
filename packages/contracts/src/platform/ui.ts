@@ -32,11 +32,11 @@ export interface UiRecordRowDeclaration {
   readonly id_dataset: string;
 }
 
-/** Named shared feature stylesheets a framed plugin may opt into via `manifest.ui.style_features` (PEQ, 102-1, 113-B1). */
+/** R8, directory data: named shared feature stylesheets a framed plugin may opt into via `manifest.ui.style_features` (PEQ, 102-1, 113-B1). */
 export const PLUGIN_FRAME_STYLE_FEATURES = [
   "artifact-embed",
-  "coding-basics",
-  "coding-companions",
+  "command-and-review",
+  "companion-panels",
   "composer",
   "context-toolbar",
   "detail-reading",
@@ -323,6 +323,9 @@ export interface UiStageDataDeclaration {
  * route's own rejection and never cuts it: a cut identifier would name another object.
  */
 export const UI_PAGE_ROUTE_PARAM_LIMIT = 256;
+
+/** R8, C-10: only content rendered by the declared route owner can be returned to its frame. */
+export const PLUGIN_ROUTE_OWNER_HEADER = "x-molis-route-owner";
 
 /**
  * A page the plugin answers at a GET path of the project (T-116, PG-060), declared as data so that the Host matches it with one matcher

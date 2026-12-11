@@ -8,7 +8,7 @@ import { pagesErrors } from "./error.js";
 import { PagesGenerationStore } from "./store-generations.js";
 import { pagesTemplateById } from "./templates.js";
 import { PAGES_DATABASE } from "./database.js";
-import { PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, readPagesPresentation } from "./presentation.js";
+import { PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, pagesDisplayTitle, readPagesPresentation } from "./presentation.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { allItems, pageSize, readPage } from "./pagination.js";
@@ -137,7 +137,7 @@ export class PagesStore extends PagesGenerationStore {
     const record: PagesRecord = {
       id: crypto.randomUUID(),
       project_id: this.partition,
-      title: normalizeTitle(input.title ?? template?.title ?? "未命名文档"),
+      title: (input.title ?? template?.title ?? "").trim(),
       body: written.body,
       folder_id,
       starred: Boolean(input.starred),
@@ -209,7 +209,7 @@ export class PagesStore extends PagesGenerationStore {
     const body = patch.body === undefined ? stored : mergeBody(stored, parsePagesBody(patch.body), patch.read_version, patch.edited_blocks, version);
     const next: PagesRecord = {
       ...current,
-      title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
+      title: patch.title !== undefined ? patch.title.trim() : current.title,
       body: body.body,
       folder_id: patch.folder_id !== undefined
         ? normalizeFolderId(patch.folder_id, this)
@@ -268,13 +268,13 @@ export class PagesStore extends PagesGenerationStore {
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM pages WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
-        if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: normalizeTitle(carried.title), body: carried.body })) return this.get(targetId);
+        if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title.trim(), body: carried.body })) return this.get(targetId);
         throw pagesErrors.conflict("目标位置已经有这份文档，而且内容不同；没有覆盖它");
       }
       this.db.run("DELETE FROM page_comments WHERE page_id = ?", [targetId]);
       const written = stampBody(null, carried.body, carried.version);
       this.db.run("INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, artifact_id, artifact_version, created_at, updated_at, version) VALUES (?, ?, ?, ?, '', ?, '', '', 0, ?, ?, ?)",
-        [targetId, normalizeTitle(carried.title), JSON.stringify(written.body), JSON.stringify(written.stamps), carried.starred ? 1 : 0, carried.created_at, carried.updated_at, carried.version]);
+        [targetId, carried.title.trim(), JSON.stringify(written.body), JSON.stringify(written.stamps), carried.starred ? 1 : 0, carried.created_at, carried.updated_at, carried.version]);
       for (const thread of carried.comments) {
         this.db.run("INSERT INTO page_comments (page_id, thread_id, body, created_at) VALUES (?, ?, ?, ?)",
           [targetId, thread.thread_id, JSON.stringify({ ...thread, page_id: targetId }), new Date().toISOString()]);
@@ -337,7 +337,7 @@ export class PagesStore extends PagesGenerationStore {
     const row = this.db.get("SELECT page_id, to_version, before_json FROM page_changes WHERE change_id = ?", [changeId]);
     if (!row) throw pagesErrors.not_found("这次修改已经撤销过，或记录已过期（保留 14 天）");
     const current = this.get(String(row.page_id));
-    if (current.version !== Number(row.to_version)) throw pagesErrors.conflict(`《${current.title || "未命名"}》在这次修改之后又改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己改回`);
+    if (current.version !== Number(row.to_version)) throw pagesErrors.conflict(`《${pagesDisplayTitle(current)}》在这次修改之后又改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己改回`);
     const before = JSON.parse(String(row.before_json)) as Pick<PagesRecord, "title" | "body" | "folder_id" | "starred" | "goal_id">;
     const restored = this.update(String(row.page_id), before);
     this.db.run("DELETE FROM page_changes WHERE change_id = ?", [changeId]);
@@ -357,7 +357,7 @@ export class PagesStore extends PagesGenerationStore {
       const current = this.get(id);
       const createdVersion = Number(row.created_version);
       if (current.version !== createdVersion) {
-        throw pagesErrors.conflict(`《${current.title || "未命名"}》在新建之后改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己删除`);
+        throw pagesErrors.conflict(`《${pagesDisplayTitle(current)}》在新建之后改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己删除`);
       }
       const consumed = this.db.run("DELETE FROM page_creations WHERE token = ? AND page_id = ?", [creationToken, id]);
       if (consumed.changes !== 1) {
@@ -385,7 +385,7 @@ export class PagesStore extends PagesGenerationStore {
     const folder: PagesFolder = {
       id: crypto.randomUUID(),
       project_id: this.partition,
-      title: normalizeFolderTitle(input.title ?? "未命名文件夹"),
+      title: (input.title ?? "").trim(),
       created_at: now,
       updated_at: now,
     };
@@ -404,7 +404,7 @@ export class PagesStore extends PagesGenerationStore {
     const current = this.getFolder(id);
     const next: PagesFolder = {
       ...current,
-      title: patch.title !== undefined ? normalizeFolderTitle(patch.title) : current.title,
+      title: patch.title !== undefined ? patch.title.trim() : current.title,
       updated_at: new Date().toISOString(),
     };
     if (next.title === current.title) return current;
@@ -461,15 +461,6 @@ function fromFolderRow(row: SqlRow, partition: string): PagesFolder {
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
-}
-
-function normalizeTitle(value: string): string {
-  return value.trim() || "未命名文档";
-}
-
-function normalizeFolderTitle(value: string): string {
-  const title = value.trim() || "未命名文件夹";
-  return title;
 }
 
 export function normalizeGoalId(value: string | undefined): string {

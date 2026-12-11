@@ -183,7 +183,7 @@ export interface KnowledgeGrepResponse {
 
 /**
  * Files in the project's linked folders whose path matches `pattern` (`*` within a folder, `**` across folders, `?`, `{a,b}`),
- * relative to the folder. Built and fetched folders (`WORKSPACE_SKIPPED_FOLDERS`) and dot folders are walked only when the
+ * relative to the folder. Built and fetched folders (the material catalog’s workspace walk) and dot folders are walked only when the
  * pattern names them. Each file is a `workspace_file` subject that `knowledge.outline`, `read` and `grep` take.
  */
 export interface KnowledgeGlobRequest { pattern: string; workspace_id?: string; limit?: number }
@@ -238,7 +238,7 @@ export interface KnowledgeCardRecord extends KnowledgeCardFields {
 }
 /** Organizing done in one project on one day, against the day's allowance (spec §5.2, Q3). */
 export interface KnowledgeUsage { day: string; pieces: number; chars: number; extra_pieces: number; extra_chars: number }
-export interface KnowledgeQuota { day: string; used_pieces: number; used_chars: number; limit_pieces: number; limit_chars: number; reached: boolean }
+export interface KnowledgeQuota { day: string; used_pieces: number; used_chars: number; limit_pieces: number | null; limit_chars: number | null; reached: boolean }
 export interface KnowledgeCardMatch { subject: ActionSubject; field: "title" | "card" }
 /**
  * One time original text of a piece reached a caller (`knowledge.read`, or lines found by `knowledge.grep`): who, in which round,
@@ -403,7 +403,7 @@ const cardRecord = { type: "object", properties: { project_id: text, subject: AC
   excluded: { type: "boolean" }, error: nullableText, updated_at: nullableText, organized_at: nullableText, open: openTarget },
   required: ["project_id", "subject", "source_key", "provider_id", "plugin_id", "plugin_title", "content_policy", "revision", "organized_revision", "state", "title", "brief",
     "keywords", "outline", "edited", "suggestion", "excluded", "error", "updated_at", "organized_at", "open"] };
-const quota = { type: "object", properties: { day: text, used_pieces: count, used_chars: count, limit_pieces: count, limit_chars: count, reached: { type: "boolean" } },
+const quota = { type: "object", properties: { day: text, used_pieces: count, used_chars: count, limit_pieces: { anyOf: [count, { type: "null" }] }, limit_chars: { anyOf: [count, { type: "null" }] }, reached: { type: "boolean" } },
   required: ["day", "used_pieces", "used_chars", "limit_pieces", "limit_chars", "reached"] };
 const receipt = { type: "object", properties: { project_id: text, at: text, subject: ACTION_SUBJECT_SCHEMA, revision: text, via: { enum: ["read", "grep"] }, chars: count,
   actor_id: text, agent: nullableText, audience: text, call_id: nullableText, runtime_session_id: nullableText },

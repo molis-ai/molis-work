@@ -198,7 +198,7 @@ export class ShelfPart {
       const artifacts = homePluginArtifactsFor(manifest, authorized, this.options.projectArtifacts, assertActive, () => copyOutTypes());
       const actions = pluginHostActions(authorized, manifest, { client: this.options.client, actor_id: actorId, assertActive, pluginCaller: caller });
       const hosted: PluginStartContext = Object.freeze({ ...authorized, ...(home.startedAt ? { host_started_at: home.startedAt } : {}), actor_id: actorId,
-        sync: syncActivation(homeDirectory, manifest, authorized, assertActive), services: Object.freeze({
+        sync: syncActivation(homeDirectory, manifest, authorized, assertActive, SHELF_SURFACE.syncDocuments), services: Object.freeze({
           ui: ui.client, interaction: pluginInteraction, ...(ownerFiles ? { ownerFiles: ownerFiles.client } : {}), ...(model ? { model } : {}),
           ...(projects ? { projects } : {}), ...(materials ? { materials } : {}), ...(artifacts ? { artifacts } : {}), ...(actions ? { actions } : {}),
         }) });

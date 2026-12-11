@@ -5,9 +5,8 @@
  */
 type Helper = { call<T>(op: string, payload?: Record<string, unknown>): Promise<T> };
 
-// macOS AX often exposes only a localized menu title. Window titles must also match this app’s window list.
-const WINDOW_MENU = /^(window|窗口)$/iu;
-const MAX_WINDOWS = 12;
+// R8 third-party format fallback: macOS AX often exposes only a localized menu title. Window titles must also match this app’s window list.
+const WINDOW_MENU = /^(window|窗口|ウインドウ)$/iu;
 
 export async function windowMenuHint(helper: Helper, pid: number, menus: readonly string[], windows: readonly string[]): Promise<string> {
   const menu = menus.find(title => WINDOW_MENU.test(title.trim()));
@@ -15,8 +14,7 @@ export async function windowMenuHint(helper: Helper, pid: number, menus: readonl
   if (!menu || titles.size < 2) return "";
   const opened = await helper.call<{ items?: readonly { title?: string; enabled?: boolean }[] }>("observe.menus", { pid, path: [menu] }).catch(() => null);
   const items = (opened?.items ?? [])
-    .filter((item): item is { title: string; enabled?: boolean } => item.enabled !== false && Boolean(item.title && titles.has(item.title)))
-    .slice(0, MAX_WINDOWS);
+    .filter((item): item is { title: string; enabled?: boolean } => item.enabled !== false && Boolean(item.title && titles.has(item.title)));
   if (items.length === 0) return "";
   // The menu path is matched exactly, so a window title in the example must not be shortened.
   const named = items.map(item => item.title);

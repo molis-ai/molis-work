@@ -145,6 +145,11 @@ test("RAC-25 S-60 RAC-235 an installed code package receives the Host's readers 
     // Every reader is issued (batch 113 P3, ruling 5); one the package did not declare is refused when called (asserted in RAC-25 above).
     const has = (keys: readonly string[], wanted: readonly string[]) => { for (const key of wanted) assert.ok(keys.includes(key), key); };
     has(Object.keys(materials), ["attach", "extract", "imageTextAvailable", "readAttachment", "readDocuments"]);
+    const tags = await materials.ocrLanguages!();
+    if (materials.imageTextAvailable!()) {
+      assert.ok(tags.length);
+      assert.deepEqual(Intl.getCanonicalLocales(tags), tags);
+    } else assert.deepEqual(tags, []);
     // A page on this machine and the saved original files are given (S-65): the Host's client has the methods that are declared.
     const local = materialsProbe("boxedlocal", { execution: "sandbox", permissions: ["materials:read", "materials:fetch_local", "materials:original"] });
     await platform.start([{ definition: local.definition, grants: local.permissions }]);

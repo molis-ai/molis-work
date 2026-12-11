@@ -33,6 +33,7 @@ export interface TimelineRun {
   activity: TimelineActivity[];
   usage?: { tokens?: { input?: number; output?: number } };
   stop_reason?: string | null;
+  error_code?: string;
   /** The Host's finding that the round only said what it would do and then called nothing (AgentRunView). */
   ended_without_acting?: boolean;
   /** What kind of end `stop_reason` describes, as the Host recorded it (AgentRunView). */
@@ -381,7 +382,8 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
    * A failure explained in the user's words, with what to do next. The original code stays visible so the
    * explanation never replaces the fact it explains.
    */
-  const explainFailure = (reason: string) => {
+  const explainFailure = (reason: string, errorCode?: string) => {
+    if (errorCode === "EFFECT_NOT_AUTHORIZED") return { title: uiText.text("coding.failure.not-authorized"), hint: uiText.text("coding.failure.not-authorized.hint") };
     const match = FAILURES.find(([pattern]) => pattern.test(reason));
     return match ? { title: uiText.text(match[1]), hint: uiText.text(match[2]) } : null;
   };
@@ -433,7 +435,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const facts = [escapeHtml(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escapeHtml)].filter(Boolean);
     // A plain stop or cancel only restates the title, whatever words its reason has: the category says which it was.
     const stated = (run.stop_reason ?? "").trim(), restates = run.stop_category === "stopped" || run.stop_category === "cancelled";
-    const explained = run.phase === "failed" && stated ? explainFailure(stated) : null;
+    const explained = run.phase === "failed" && stated ? explainFailure(stated, run.error_code) : null;
     const reason = tone !== "done" && stated && !restates
       ? explained ? `<p class="coding-run-reason"><strong>${escapeHtml(explained.title)}</strong>${escapeHtml(uiText.text("coding.timeline.colon"))}${escapeHtml(explained.hint)}<br><small>${escapeHtml(stated)}</small></p>` : `<p class="coding-run-reason">${escapeHtml(stated)}</p>`
       : "";

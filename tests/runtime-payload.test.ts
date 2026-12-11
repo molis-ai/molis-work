@@ -49,14 +49,14 @@ test("AC-03 payload creation preserves a dangling destination link and propagate
   await assert.rejects(exists(invalid), { code: "ENOTDIR" });
 });
 
-test("real workspace payload installs offline from an unrelated directory and preserves vendor sources", async () => {
+test("real release payload installs offline, preserves vendor sources and ignores developer model credentials", async () => {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-runtime-payload-"));
   try {
     const payload = join(directory, "payload");
     await exec(process.execPath, [
       join(process.cwd(), "apps", "desktop", "tooling", "prepare-runtime-payload.mjs"),
       process.cwd(), payload, process.execPath,
-    ], { env: { ...process.env, MOLIS_WORK_RELEASE_PROFILE: "dev" } });
+    ], { env: { ...process.env, MOLIS_WORK_RELEASE_PROFILE: "release" } });
     const provenance = "vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz.provenance.json";
     const sbom = "vendor/intelligence-client/sbom.cdx.json";
     for (const relative of [provenance, sbom, "LICENSE"]) {
@@ -106,9 +106,14 @@ test("real workspace payload installs offline from an unrelated directory and pr
       const db = openSqliteConnection(':memory:'); db.exec('CREATE TABLE probe(value TEXT)'); db.close();
       await import('node-pty');
       const { ProjectsModule } = await import('@molis-ai/molis-work-module-projects');
-      console.log(JSON.stringify({ projectType: typeof ProjectsModule }));
-    `], { cwd: installed.release_directory, env: { ...process.env, NODE_PATH: "" } });
-    assert.deepEqual(JSON.parse(moduleResult.stdout), { projectType: "function" });
+      const { hostCompleteText } = await import('@molis-ai/molis-work-app-local-host');
+      const { functionsConnectionStatus } = await import('./node_modules/@molis-ai/molis-work-app-local-host/dist/judgment-rules-host.js');
+      const home = process.env.MOLIS_WORK_HOME;
+      console.log(JSON.stringify({ projectType: typeof ProjectsModule, text: Boolean(hostCompleteText({ homeDirectory: home })),
+        judgment: functionsConnectionStatus(home) }));
+    `], { cwd: installed.release_directory, env: { ...process.env, NODE_PATH: "", MOLIS_WORK_HOME: home,
+      MOLIS_WORK_RELEASE_PROFILE: "dev", MINIMAX_API_KEY: "fixture-minimax", TYPESAFE_API_KEY: "fixture-typesafe" } });
+    assert.deepEqual(JSON.parse(moduleResult.stdout), { projectType: "function", text: false, judgment: { has_credential: false, source: "none" } });
     assert.ok((await stat(join(installed.skill_directory, "molis-plugin-dev", "SKILL.md"))).isFile());
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

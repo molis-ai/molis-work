@@ -1,10 +1,10 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { resultSubmissionTool } from "./prologue-result-submission.js";
 import { ROUND_TEXT_READER, roundTextReader } from "./prologue-text-reader.js";
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
-import { TIMER_MAX_MS } from "./prologue-inference.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childSetup } from "./prologue-child-setup.js";
@@ -12,13 +12,15 @@ import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session
 import { recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
+import { isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
+import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -119,9 +121,8 @@ function assertWorkspace(input: PrologueStartInput, index: SessionIndex | undefi
   if (!none && !business && !input.root_path) throw new Error("执行缺少已授权工作区");
 }
 
-/** The round's Prologue system tools. Suggesting is the round's own action pack tool (prologue-action-tools.ts), not one of them. */
-/** The role's own tools in the Host's words, and as Prologue names them. */
-const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== SUBMIT_RESULT_TOOL);
+/** The action pack and round-local tools register their own implementations. */
+const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== STEP_PROGRESS_TOOL && tool !== SUBMIT_RESULT_TOOL);
 const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<string, string>, excluded?: ReadonlySet<string>) =>
   hostSystemTools(input)
     // A round whose pack does not hold an extension-provided tool must not show a name the pack cannot resolve.
@@ -167,7 +168,7 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
   const earlier = earlierAttempt ? placeOf(earlierAttempt, await conversationBoards.open(session.ref.id)) : undefined;
   // The plan as it stands travels with this round's task, where it reads as newer than the conversation before it.
   const digest = stepBoard ? await stepBoards.digest(stepBoard, session.ref.id) : earlier ? await stepBoards.standing(earlier, session.ref.id) : "";
-  const blocks = (input.text_materials ?? []).map(item => ({ text: agentTextMaterialContent(item), label: "agent-material" }));
+  const blocks = (input.text_materials ?? []).map(item => ({ text: agentTextMaterialContent(item, deps.options.budgets?.untrustedChars), label: "agent-material" }));
   if (digest) blocks.push({ text: digest, label: "agent-board-digest" });
   // Where this conversation's board and its project's board are: the project board has a cell for every conversation with
   // unfinished work, and that cell's id is the conversation's board, which a round names to hand work to it.
@@ -244,8 +245,8 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   const tail = [...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
     (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? ""), ...(input.round_tail ?? [])].filter(Boolean);
   const delivery = rolePromptDelivery([...input.character.instructions, ...additional.map(body => ({ body }))],
-    input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(agentTextMaterialContent), ...tail], deferPrompts);
-  const instructions = await stageInstructions(runtime, delivery.instructions);
+    input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(item => agentTextMaterialContent(item, deps.options.budgets?.untrustedChars)), ...tail], deferPrompts, deps.options.budgets);
+  const instructions = await stageInstructions(runtime, delivery.instructions, deps.options.budgets?.instructionChars);
   const resolvedMcpTools = !none && !business
     ? await mcpLibrary.validate(index.owner, input.mcp_tools ?? [])
     : [];
@@ -265,7 +266,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
     ...(input.character.result_schema ? [SUBMIT_RESULT_TOOL] : []),
     ...((input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
-    ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
+    ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
   const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
@@ -457,7 +458,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
  * round's own words (reply language, plan progress) fill its keyword limit first. Only the search is bounded, never what the model is given.
  */
 function recallText(task: string): { taskText?: string } {
-  const text = task.trim().slice(0, MEMORY_TASK_TEXT_MAX_CHARS);
+  const text = cutHead(task.trim(), MEMORY_TASK_TEXT_MAX_CHARS);
   return text ? { taskText: text } : {};
 }
 
@@ -468,7 +469,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly work?: PrologueWorkDelegation; readonly attemptIndex: number; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly business: boolean; readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: Awaited<ReturnType<typeof childSetup>>["childMaterials"]; readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
   readonly character: { ref: ExactRef<"character"> }; readonly textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>;
-  readonly promptReader?: ReturnType<typeof rolePromptReader>;
+  readonly tools: DynamicTool[];
   readonly pinnedMemory: Awaited<ReturnType<typeof roundCharacter>>["pinnedMemory"];
   readonly tail: readonly string[];
   readonly binding: { board: string; node?: string; requestKey?: string } | undefined;
@@ -477,7 +478,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   const { session, root, business, credentialRef, childRoles, childRoots } = parts;
   const params = runModelParams(input.model, input.provenance.frozen.budget, input.provenance.frozen.reasoning_effort);
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
-  const tools = [parts.reader, parts.promptReader, parts.submitResult].filter(tool => tool !== undefined);
+  const tools = [parts.reader, parts.submitResult, ...parts.tools].filter(tool => tool !== undefined);
   return {
     session: deps.effects.session(session),
     ...(tools.length ? { tools } : {}),
@@ -514,8 +515,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
       // A round with a time budget keeps that budget; one without has no platform clock (Decision 88 D8). R8 (A2#35): the Host's
-      // user-adjustable idle watchdog stops a stream that stays silent too long (user 2026-12-10); TIMER_MAX_MS keeps the SDK timer finite.
-      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? TIMER_MAX_MS,
+      // user-adjustable idle watchdog stops a stream that stays silent too long (user 2026-12-10); MAX_TIMER_MS keeps the SDK timer finite.
+      timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
       // The round's own words ride at the tail of the dynamic system part, after the cached instructions (decision 92 ⑤).
       messages: [...parts.tail.map(text => ({ role: "system" as const, zone: "dynamic" as const, text })),
         { role: "user", text: input.task_material_id ? `请用 ${ROUND_TEXT_READER} 读取 ${input.task_material_id} 中的本轮请求，再按原文处理。` : input.task }],
@@ -961,14 +962,16 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const prepareRole = async (defer: boolean) => {
       const { character, runTools, pinnedMemory, delivery, tail } = await roundCharacter(deps, input, index, roleParts, defer);
       for (const material of delivery.materials) {
-        const ref = await stageTextResource(runtime, agentTextMaterialContent(material), "agent-material");
+        const ref = await stageTextResource(runtime, agentTextMaterialContent(material, deps.options.budgets?.untrustedChars), "agent-material");
         materials.textResources.push({ ref, as: "original" });
         const { material_id, title, delivery: mode } = material;
         input.provenance.frozen.text_materials.push({ material_id, title, delivery: mode });
       }
       // The SDK intersects a named child's tools with the parent ceiling. Each reader holds only its own role's text.
-      const promptReader = delivery.materials.length || childMaterials.size ? rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent, windowTokens) : undefined;
-      return { character, runTools, pinnedMemory, tail, promptReader, deferred: delivery.materials.length > 0 };
+      const tools: DynamicTool[] = [];
+      if (delivery.materials.length || childMaterials.size) tools.push(rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent, windowTokens, deps.options.budgets));
+      if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, assertDispatchCurrent));
+      return { character, runTools, pinnedMemory, tail, tools, deferred: delivery.materials.length > 0 };
     };
     let prepared = await prepareRole(false);
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
@@ -1001,7 +1004,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
           await recordMaterials(input.provenance.frozen.text_materials);
           return start();
         }
-      }), input.disposeDispatch).catch(async (error: unknown) => {
+      }), prepareDispatch, input.disposeDispatch).catch(async (error: unknown) => {
       onAborted(); actionController?.abort();
       // Not accepted by the SDK: refused while the context was still being packed (the runtime creates the run only after
       // that) is a settled refusal; anything else, or a caller no longer current, takes the intent back.
@@ -1040,7 +1043,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const role = request.character && childRoles.get(exactCharacterKey(request.character));
       if (!role || !request.character) throw agentErrors.role_not_declared("没有可用的子角色授权");
       const originals = childMaterials.get(request.character.id)?.originals;
-      const reader = originals && rolePromptReader(originals, request.childSessionId, assertDispatchCurrent, windowTokens);
+      const reader = originals && rolePromptReader(originals, request.childSessionId, assertDispatchCurrent, windowTokens, deps.options.budgets);
       const ref = { kind: "session", id: request.childSessionId, revision: 1 } as const;
       if (!mode.business) {
         if (reader) await runtime.sessions.open(ref, { tools: [reader] });
@@ -1066,6 +1069,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(surface.desktop_target ? [surface.desktop_target] : [])])];
     return { ...roundHandle(deps, input, { started, session, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, hostStop: lifecycle.hostStop }),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}),
+      ...(actionTools?.names.length ? { action_tool_scope: actionTools.scope } : {}),
       ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}), ...(instructions ? { instructions } : {}), ...(code_intelligence ? { code_intelligence } : {}) };
   } catch (error) {
     runDone.abort();

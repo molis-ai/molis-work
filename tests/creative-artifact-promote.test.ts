@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -39,7 +40,7 @@ test("四个创作插件的列表和顶栏都有存为固定版本（放进 Arti
 });
 
 test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑稿", async t => {
-  const h = await openTestHome(t), project = await h.createProject("Creative pins", ["form", "dataset", "ppt", "pages"]);
+  const h = await openTestHome(t), project = await h.createProject("Creative pins", ["form", "dataset", "ppt", "pages"].map(builtinPluginUuid));
   const person = await h.host.localPersonContext(project.reference);
   const actions = bindActionClient(h.host.actionClient(project.reference), () => person);
   const read = (artifact_id: string, version: number) => h.host.withProject(project.reference,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, type LocalWebCatalogRunner, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, type LocalWebCatalogRunner, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 
@@ -68,7 +68,7 @@ export async function registerProjectCopy(host: MolisWorkLocalHost, home: string
     assert.equal(catalog.getProject(projectId).database_path, target);
     return target;
   });
-  await recordShippedEnabledConsentAtHome(home, projectId, [...BUILTIN_PLUGIN_IDS]);
+  await recordProjectEnabledConsentAtHome(home, projectId, [...BUILTIN_PLUGIN_IDS]);
   return copy;
 }
 

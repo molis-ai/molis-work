@@ -8,7 +8,29 @@ import { personalConfigRegistrations, pluginImageNamespace, runWithLocale, withC
 import { ensureStorageSpace, personalStorageSpace, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openPersonSettings } from "@molis-ai/molis-work-app-local-host";
 import { imagesManifest, imagesActions as actions } from "@molis-ai/molis-work-plugin-images";
-import { imageRuntimeFixture, imageTerminal, pinImageAccountByCard } from "./fixtures/images-runtime.js";
+import { IMAGE_PNG, imageRuntimeFixture, imageTerminal, pinImageAccountByCard } from "./fixtures/images-runtime.js";
+
+test("a catalog image format dispatches a custom Gemini model and keeps an image alongside provider prose", async t => {
+  const model = "custom-image";
+  const requests: string[] = [];
+  const f = await imageRuntimeFixture(t, { respond(_input, response, request) {
+    requests.push(request.url!);
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ candidates: [{ content: { parts: [
+      { text: "Here is your image." }, { inlineData: { mimeType: "image/png", data: IMAGE_PNG } },
+    ] } }] }));
+  } });
+  const client = f.client();
+  const { connection } = await client.invoke(actions.saveConnection, { ...f.input, api_format: "gemini-images", model });
+  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "Image test", token: "fixture-key" }));
+  pinImageAccountByCard(f.home, connection, account.connection_id);
+  const { job } = await client.invoke(actions.start, { connection_id: connection.id, request_id: "catalog-dispatch", prompt: "A paper fox", aspect_ratio: "1:1" });
+  const terminal = await imageTerminal(client, job.id);
+  assert.deepEqual(requests, [`/v1/models/${model}:generateContent`]);
+  assert.equal(terminal.status, "succeeded");
+  const picture = await client.invoke(actions.image, { id: job.id, image_id: terminal.images[0]!.id });
+  assert.equal(picture.base64, IMAGE_PNG);
+});
 
 // W5-01-IMGPORT-01: the actual Host adapter supplies metadata and a revision; credentials remain outside the plugin.
 test("image port inspects without pinning, pins only an authorized binding and hides credentials", async t => {
@@ -170,8 +192,8 @@ test("SLIM-20-L1m RAC-2001 image settings beyond the old port limits still requi
   }
   await assert.rejects(service.generate(request({ size: WIDE.repeat(64) })), passes);
   await assert.rejects(service.generate(request({ size: WIDE.repeat(65) })), passes);
-  await assert.rejects(service.generate(request({ protocol: "gemini", aspect_ratio: WIDE.repeat(32) })), passes);
-  await assert.rejects(service.generate(request({ protocol: "gemini", aspect_ratio: WIDE.repeat(33) })), passes);
+  await assert.rejects(service.generate(request({ protocol: "gemini-images", aspect_ratio: WIDE.repeat(32) })), passes);
+  await assert.rejects(service.generate(request({ protocol: "gemini-images", aspect_ratio: WIDE.repeat(33) })), passes);
   const target = { slot_id: "slot", base_url: "http://127.0.0.1/v1" };
   await assert.rejects(service.bind(target, WIDE.repeat(160)), passes);
   await assert.rejects(service.bind(target, WIDE.repeat(161)), passes);

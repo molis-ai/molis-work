@@ -231,6 +231,17 @@ test("a record without its start time is skipped, so the others are still listed
   assert.equal(readFileSync(file, "utf8"), before, "the broken record is left as it is");
 });
 
+test("every computer step is still in the round after it finishes", t => {
+  const home = mkdtempSync(path.join(tmpdir(), "cu-long-record-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const records = new ComputerRecords(home);
+  const record = records.start({ session_id: "s", run_id: null, project_id: null, goal: "Document the review" });
+  const summaries = Array.from({ length: 410 }, (_, i) => `Reviewed entry ${i}`);
+  for (const summary of summaries) records.step(record.id, { kind: "note", app: null, summary });
+  records.finish(record.id, { outcome: "completed", unfinished: [] });
+  assert.deepEqual(new ComputerRecords(home).get(record.id)?.steps.map(step => step.summary), summaries);
+});
+
 test("decision 91: the round's request is kept whole in its record, in the record's body and in its title", async t => {
   const home = mkdtempSync(path.join(tmpdir(), "cu-records-goal-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));

@@ -48,7 +48,8 @@ export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapt
 export { isValidStoryPoints } from "./execution-plan.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
-export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
+export { ROUND_TEXT_READER } from "./adapters/prologue-text-reader.js";
+export { DELEGATION_TOOLS, assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
 export { effectiveContextWindow, effectiveCompactionAboveTokens, windowOutputCeiling } from "./adapters/prologue-frozen.js";
 export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js";
 export { createPrologueImageIntake } from "./adapters/prologue-images.js";
@@ -74,6 +75,7 @@ export {
   type ResolvedModelSelection,
 } from "./model-configuration.js";
 export { fetchModelList, listProviderModels, modelListErrors, modelListRequest, readModelListPage, type ListedModel, type ModelListPage, type ModelListSend } from "./model-list.js";
+export { truncateForModel } from "./model-text.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export { subagentExecution } from "./subagent-authority.js";
 export { waitForSubagentChange } from "./subagent-wait.js";
@@ -89,7 +91,7 @@ export type {
   AgentCapabilityRegistrar,
 } from "./capability-registration.js";
 export { PrologueAgentAdapter, PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
-export { createPrologueNodeAdapter, SUBAGENT_DEFAULT_TURNS } from "./adapters/prologue-node.js";
+export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
 export { createCommandDispatchGuard } from "./adapters/prologue-dispatch.js";
 export { observeRun, type RoundObserver, type RunObservationStart } from "./adapters/prologue-run-observation.js";
@@ -127,8 +129,10 @@ export type {
 } from "./adapters/prologue-approvals.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
 export { registerWriteChecks, writeCheckKey } from "./adapters/prologue-write-checks.js";
-export { codeIntelligenceReadiness, type FindProgram } from "./code-intelligence/readiness.js";
-export { BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, ensureTool, languageServersFrom, languageServerSettings, type CodeIntelligence, type LanguageServerSettings, type LanguageServerSpec, type ToolInstallSpec } from "./code-intelligence/index.js";
+export { documentSymbols } from "./code-intelligence/document-symbols.js";
+export { connectLanguageServer } from "./code-intelligence/lsp-client.js";
+export { codeIntelligenceReadiness, installedLanguageServer, type FindProgram } from "./code-intelligence/readiness.js";
+export { serverFor, BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, ensureTool, languageServersFrom, languageServerSettings, type CodeIntelligence, type LanguageServerSettings, type LanguageServerSpec, type ToolInstallSpec } from "./code-intelligence/index.js";
 export type {
   PrologueAdapterOptions,
   PrologueAdapterPorts,
@@ -562,7 +566,6 @@ export class AgentHost implements AgentHostApi {
 }
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal } from "./inference.js";
-export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, decodePrologueJsonOutput, checkPrologueLocalStructure } from "./inference.js";
-export { readKeptJson } from "./kept-json.js";
+export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, checkPrologueLocalStructure } from "./inference.js";
 export type { PrologueCredentialInput, PrologueProbeInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";

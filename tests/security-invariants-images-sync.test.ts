@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, readFileSync, mkdirSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import {createImagesSyncBindings,imagesActions,imagesManifest} from '@molis-ai/molis-work-plugin-images';
+import {createImagesPlugin,imagesActions,imagesManifest} from '@molis-ai/molis-work-plugin-images';
 import {ownerSyncFixture} from './fixtures/plugin-sync-stores.js';
 import {bindPersonalSpaceAuthority, openPartitionPluginDatabase, partitionPluginScope} from '@molis-ai/molis-work-app-local-host';
 import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace } from '@molis-ai/molis-work-storage';
@@ -74,7 +74,7 @@ test('S-128 PCSYNC-12 Images refuses a foreign storage space (C-11) with origina
   ensureStorageSpace(home,space);
   const file=partitionLibraryFile(home,'personal', IMAGES_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
   const db=new DatabaseSync(file);db.exec(currentSql);bindDatabaseSpace(db,foreign);db.exec('PRAGMA user_version = 1');db.close();const before=readFileSync(file);
-  assert.throws(()=>ownerSyncFixture(home,imagesManifest,createImagesSyncBindings,'personal'),/SPACE_OWNERSHIP_MISMATCH/u);
+  assert.throws(()=>ownerSyncFixture(home,createImagesPlugin(),'personal'),/SPACE_OWNERSHIP_MISMATCH/u);
   assert.deepEqual(readFileSync(file),before);
  }
  // SLIM-05 (Decision 70): same-space DB opens idempotently with CREATE TABLE/INDEX IF NOT EXISTS across user_version.

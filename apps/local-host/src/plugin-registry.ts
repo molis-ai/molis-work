@@ -5,6 +5,7 @@ import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.generated.js";
 import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { ARTIFACTS_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
@@ -75,45 +76,29 @@ export function catalogProblems(
 const CATALOG_PROBLEMS = catalogProblems(PLATFORM_PLUGIN_REGISTRATIONS);
 if (CATALOG_PROBLEMS.length > 0) throw new Error(`Built-in plugin catalog: ${CATALOG_PROBLEMS.join("; ")}`);
 
-const byManifestId = new Map<string, BuiltinPluginEntry>(), byProjectKey = new Map<ProjectPluginId, BuiltinPluginEntry>();
-for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
-  byManifestId.set(entry.manifest.plugin_uuid, entry);
-  byProjectKey.set(entry.project_plugin_id, entry);
-}
+const byManifestId = new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, entry]));
 
 export function builtinPluginByManifestId(pluginId: string): BuiltinPluginEntry | undefined {
   return byManifestId.get(pluginId);
 }
 
-export function builtinPluginByProjectKey(projectKey: ProjectPluginId): BuiltinPluginEntry | undefined {
-  return byProjectKey.get(projectKey);
+/** R8, C-10: only the build's own declaration supplies a bundled client or its human-facing route. */
+export function buildRegistration(manifest: PluginManifest): BuiltinPluginEntry | undefined {
+  const entry = builtinPluginByManifestId(manifest.plugin_uuid);
+  return entry && (manifest === entry.manifest || pluginManifestDigest(manifest) === pluginManifestDigest(entry.manifest)) ? entry : undefined;
 }
+
+/** A workbench surface for a link. Membership, grants and action calls always use the Manifest UUID. */
+export const pluginSurface = (manifest: PluginManifest): string => buildRegistration(manifest)?.project_plugin_id ?? manifest.plugin_uuid;
 
 /**
  * Every built-in plugin, in catalog order. Each is enabled per partition like any other (batch 108 removed the personal plugins that were
  * on everywhere); a partition shows what it enabled.
  */
-export const BUILTIN_PLUGIN_IDS: readonly ProjectPluginId[] = PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.project_plugin_id);
-
-/**
- * The plugins whose actions and routes a project may reach: strictly those enabled in the partition (`S-72`).
- * No installation or grant mutation.
- */
-export function availableProjectPluginIds(
-  shown: readonly string[], catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS,
-): ReadonlySet<string> {
-  const builtin = catalog === PLATFORM_PLUGIN_REGISTRATIONS;
-  const projectKeys = builtin ? byProjectKey : new Map(catalog.map(entry => [entry.project_plugin_id, entry]));
-  const available = new Set<string>();
-  for (const id of shown) {
-    if (projectKeys.has(id)) available.add(id);
-  }
-  return available;
-}
+export const BUILTIN_PLUGIN_IDS: readonly ProjectPluginId[] = PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
 
 /** A project instance a registration declares (PG-067): the factory the project supervisor starts. */
 export interface ProjectRuntimeDeclaration {
-  readonly key: ProjectPluginId;
   readonly manifest: PluginManifest;
   readonly create: () => PluginDefinition;
   readonly package_name: string;
@@ -122,9 +107,12 @@ export interface ProjectRuntimeDeclaration {
 
 /** Each project's built-in start list, in catalog order: every registration's project instance. */
 export function projectRuntimeDeclarations(): ProjectRuntimeDeclaration[] {
-  return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ key: entry.project_plugin_id, manifest: entry.manifest,
+  return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ manifest: entry.manifest,
     create: entry.create, package_name: entry.package_name, factory_export: entry.factory_export }));
 }
+
+/** The Projects registry reads membership and companion relationships from Manifest UUIDs. */
+export type ProjectPluginDeclaration = { manifest: Pick<PluginManifest, "plugin_uuid" | "ports" | "dependencies"> };
 
 /**
  * Plugins that must come along, worked out from the Manifests. A Plugin with a **required** input port needs somebody in this
@@ -132,25 +120,25 @@ export function projectRuntimeDeclarations(): ProjectRuntimeDeclaration[] {
  * computed here because the Projects service applies companions one level deep: it enables what this returns, not what that in
  * turn needs.
  */
-export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS): ProjectPluginId[] {
+export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: readonly ProjectPluginDeclaration[] = PLATFORM_PLUGIN_REGISTRATIONS): ProjectPluginId[] {
   const producers = new Map<string, ProjectPluginId>();
-  const manifestOf = (key: ProjectPluginId) => catalog === PLATFORM_PLUGIN_REGISTRATIONS ? builtinPluginByProjectKey(key)?.manifest : catalog.find(entry => entry.project_plugin_id === key)?.manifest;
+  const manifests = new Map(catalog.map(entry => [entry.manifest.plugin_uuid, entry.manifest]));
   for (const entry of catalog) {
     for (const port of entry.manifest.ports?.outputs ?? []) {
       const key = `${port.artifact_type_id}@${port.schema_version}`;
-      if (!producers.has(key)) producers.set(key, entry.project_plugin_id);
+      if (!producers.has(key)) producers.set(key, entry.manifest.plugin_uuid);
     }
   }
   const needed = new Set<ProjectPluginId>();
   const pending = [projectPluginId];
   while (pending.length > 0) {
     const current = pending.pop()!;
-    const manifest = manifestOf(current);
+    const manifest = manifests.get(current);
     if (manifest === undefined) continue;
     for (const port of manifest.ports?.inputs ?? []) {
       if (port.optional === true) continue;
       const producer = producers.get(`${port.artifact_type_id}@${port.schema_version}`);
-      // A required port with no producer in this build is left alone: enabling an unrelated Plugin would not help.
+      // A required port with no producer in the directory is left alone: enabling an unrelated Plugin would not help.
       if (producer === undefined || producer === projectPluginId || needed.has(producer)) continue;
       needed.add(producer);
       pending.push(producer);
@@ -161,27 +149,21 @@ export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: re
 
 /**
  * The plugins a Manifest turns on with it (`dependencies` with `enable_with`, V9): the same declaration for every plugin, in place of the
- * registration's old hard-coded companions. Each names a plugin by its Manifest id; what this build does not ship is left out.
+ * registration's old hard-coded companions. Each names a plugin by its Manifest id; absent plugins are left out.
  */
-export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS,
+export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly ProjectPluginDeclaration[] = PLATFORM_PLUGIN_REGISTRATIONS,
   only: "all" | "required" = "all"): ProjectPluginId[] {
-  const manifest = catalog.find(entry => entry.project_plugin_id === projectPluginId)?.manifest;
+  const manifest = catalog.find(entry => entry.manifest.plugin_uuid === projectPluginId)?.manifest;
   return (manifest?.dependencies ?? []).flatMap(dependency => {
     if (!dependency.enable_with || (only === "required" && dependency.optional)) return [];
     const other = catalog.find(entry => entry.manifest.plugin_uuid === dependency.plugin_uuid);
-    return other && other.project_plugin_id !== projectPluginId ? [other.project_plugin_id] : [];
+    return other && other.manifest.plugin_uuid !== projectPluginId ? [other.manifest.plugin_uuid] : [];
   });
 }
 
-/**
- * What a shipped plugin turns on with it (`all`) or cannot be left without (`required`): worked out once per plugin, since the catalog is the
- * build's and Projects asks for every member on each membership read.
- */
-const companionsOf = { all: new Map<ProjectPluginId, ProjectPluginId[]>(), required: new Map<ProjectPluginId, ProjectPluginId[]>() };
-function shippedCompanions(pluginId: ProjectPluginId, only: "all" | "required"): ProjectPluginId[] {
-  let known = companionsOf[only].get(pluginId);
-  if (!known) companionsOf[only].set(pluginId, known = [...new Set([...enabledWith(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, only), ...requiredCompanions(pluginId)])]);
-  return [...known];
+/** Required ports and explicit dependencies use the same catalog for every producer and consumer. */
+export function projectCompanions(pluginId: string, catalog: readonly ProjectPluginDeclaration[], only: "all" | "required") {
+  return [...new Set([...enabledWith(pluginId, catalog, only), ...requiredCompanions(pluginId, catalog)])];
 }
 
 /**
@@ -193,7 +175,7 @@ function shippedCompanions(pluginId: ProjectPluginId, only: "all" | "required"):
 export const BUILTIN_PLUGIN_REGISTRY: ProjectPluginRegistry = {
   has: pluginId => BUILTIN_PLUGIN_IDS.includes(pluginId),
   initial: () => defaultInitialProjectPluginIds(PLATFORM_PLUGIN_REGISTRATIONS, defaultProjectPluginUuids(activeReleaseProfile())),
-  companions: pluginId => shippedCompanions(pluginId, "all"),
+  companions: pluginId => projectCompanions(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, "all"),
   // Removing an optional companion leaves the plugin enabled (V10: Git may be removed alone; Coding then writes in one workspace).
-  requires: pluginId => shippedCompanions(pluginId, "required"),
+  requires: pluginId => projectCompanions(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, "required"),
 };

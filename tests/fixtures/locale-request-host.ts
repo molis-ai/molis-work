@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ const previous = phase === "replay" ? JSON.parse(await readFile(receiptPath, "ut
 const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
   if (previous) return catalog.getProject(previous.project_id);
   const created = await catalog.createProject({ display_name: "Locale retry", actor_id: LOCAL_PERSON_ACTOR_ID });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: LOCAL_PERSON_ACTOR_ID });
   return created;
 });
 const project_id = project.project_id;

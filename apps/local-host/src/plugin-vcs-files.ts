@@ -12,7 +12,6 @@ import { vcsErrors } from "./plugin-vcs-errors.js";
  */
 
 const POINTER_LIMIT = 4096;
-export const VCS_READ_FILE_LIMIT = 1024 * 1024;
 const WRITERS = ".molis-work-writers";
 
 export const vcsFingerprint = (content: Uint8Array | string) => createHash("sha256").update(content).digest("hex");
@@ -180,17 +179,26 @@ export async function assertNoPopulatedSubmodules(root: string, gitdir: string, 
   }
 }
 
-/** A text file of a derived directory or a run's frozen place (`readFile`): a regular file, at most 1 MiB, UTF-8 without NUL. */
-export async function readPlaceFile(root: string, file: string): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
+/** A text file of a derived directory or a run's frozen place (`readFile`): a regular file, within the requested byte budget, UTF-8 without NUL. */
+export async function readPlaceFile(root: string, file: string, maxBytes: number): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
   if (!validRepoPath(file)) throw vcsErrors.path_invalid("路径要在仓库里，不能是绝对路径、带 .. 或 .git");
   const { target, entry } = await walk(root, file.split("/"), false);
   if (!entry) throw vcsErrors.file_invalid("文件不存在");
-  if (!entry.isFile() || entry.size > VCS_READ_FILE_LIMIT) throw vcsErrors.file_invalid("不是可读的普通文本文件");
+  if (!entry.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
   const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const opened = await handle.stat();
-    if (!opened.isFile() || opened.size > VCS_READ_FILE_LIMIT) throw vcsErrors.file_invalid("不是可读的普通文本文件");
-    const bytes = await handle.readFile();
+    if (!opened.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
+    const tooLarge = () => vcsErrors.output_too_large(`文件超过本次读取的 ${maxBytes} 字节预算`);
+    if (opened.size > maxBytes) throw tooLarge();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of handle.createReadStream({ autoClose: false })) {
+      total += chunk.length;
+      if (total > maxBytes) throw tooLarge();
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.concat(chunks, total);
     if (bytes.includes(0)) throw vcsErrors.file_invalid("不是文本文件");
     let text: string;
     try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }

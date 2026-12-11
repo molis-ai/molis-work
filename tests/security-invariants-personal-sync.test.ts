@@ -21,7 +21,7 @@ import { COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import m_source_sync_assert from 'node:assert/strict';
 import m_source_sync_test from 'node:test';
 import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
-import { feedManifest, createFeedSyncBindings } from '@molis-ai/molis-work-plugin-feed';
+import { feedManifest, createFeedPlugin } from '@molis-ai/molis-work-plugin-feed';
 import { personalStorageSpace as m_source_sync_personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { SourcesModule, sourceContentReplicationDefinition, sourceDeletedAt, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
 import { pluginSyncNamespace } from '@molis-ai/molis-work-app-local-host';
@@ -193,7 +193,12 @@ for(const code of ['SYNC_READ_ONLY','SYNC_INVALID_WRITE_MODE'])test('PCSYNC-26/2
 
 test('S-125 PCSYNC-01 trusted cloud origin is explicit, HTTPS and canonical; local opt-in cannot leak into cloud config',()=>{
   assert.equal(resolveSyncEndpoint({local:false}),null);
-  assert.equal(resolveSyncEndpoint({local:true}),'http://127.0.0.1:8788');
+  assert.equal(new URL(resolveSyncEndpoint({local:true})!).hostname,'127.0.0.1');
+  const configured = 'http://127.0.0.1:45217';
+  assert.equal(resolveSyncEndpoint({local:true,origin:configured}),configured);
+  for (const origin of ['http://localhost:45217','http://127.0.0.2:45217','http://[::1]:45217',configured+'/path',configured+'?next=example.test']) {
+    assert.throws(()=>resolveSyncEndpoint({local:true,origin}), { code: "sync_replication.sync_invalid" });
+  }
   assert.equal(resolveSyncEndpoint({local:false,origin:'https://sync.example.test'}),'https://sync.example.test');
   for(const origin of ['http://sync.example.test','https://user:password@sync.example.test','https://sync.example.test/path','https://sync.example.test?x=1','https://sync.example.test/#x','https://127.0.0.1','https://localhost','http://127.0.0.1:8788','https://sync.example.test/']){
     assert.throws(()=>resolveSyncEndpoint({local:false,origin}), { code: "sync_replication.sync_invalid" });
@@ -201,16 +206,17 @@ test('S-125 PCSYNC-01 trusted cloud origin is explicit, HTTPS and canonical; loc
   assert.throws(()=>resolveSyncEndpoint({local:true,origin:'https://sync.example.test'}), { code: "sync_replication.sync_invalid" });
 });
 
-test('S-125 PCSYNC-01 coordinator sends only to its configured origin and forbids redirect following',async t=>{
+for (const destination of [{endpoint:'https://sync.example.test'}, {endpoint:'http://127.0.0.1:45217',localOrigin:'http://127.0.0.1:45217'}])
+test('S-125 PCSYNC-01 coordinator sends only to its configured '+new URL(destination.endpoint).protocol+' origin and forbids redirect following',async t=>{
   const home=mkdtempSync(join(tmpdir(),'sync-cloud-endpoint-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   const destinations:{url:string;redirect?:RequestRedirect;authorization:string|null}[]=[];
-  const service=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',registrations:[],authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},fetch:async(input,init)=>{
+  const service=new PersonalSync({home,spaceId:space.spaceId,...destination,registrations:[],authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},fetch:async(input,init)=>{
     destinations.push({url:String(input),redirect:init?.redirect,authorization:new Headers(init?.headers).get('Authorization')});
     throw new TypeError('redirect refused');
   }});t.after(()=>service.close());
   await service.run();assert.equal(service.status().error?.[0]?.code,'sync.offline');
-  assert.deepEqual(destinations,[{url:'https://sync.example.test/v1/round',redirect:'error',authorization:'Bearer synthetic-only'}]);
+  assert.deepEqual(destinations,[{url:destination.endpoint+'/v1/round',redirect:'error',authorization:'Bearer synthetic-only'}]);
 });
 
 for(const usedBytes of [0,100000000])test('PCSYNC-10 coordinator pauses positive uploads without dropping queue after quota admission '+usedBytes,async t=>{
@@ -390,7 +396,7 @@ const source=(label:string):SourceRecord=>({project_id:'project',source_id:'sour
 const LIBRARY_PROJECT_SQL=`(SELECT project_id FROM ${pluginSyncNamespace(feedManifest,'source_descriptions')}_context WHERE id=1)`;
 const underRoot=(definition:ProjectReplicaDefinition):ProjectReplicaDefinition=>({...definition,tables:definition.tables.map(table=>({...table,where:`? = ${LIBRARY_PROJECT_SQL}`}))});
 function fixture(){
- const library=partitionPluginSyncFixture({space:m_source_sync_personalStorageSpace('https://auth.example','work','user'),projectId:'project',manifest:feedManifest,bindings:createFeedSyncBindings,collectionId:'source_descriptions'}),db=library.db;
+ const library=partitionPluginSyncFixture({space:m_source_sync_personalStorageSpace('https://auth.example','work','user'),projectId:'project',definition:createFeedPlugin(),collectionId:'source_descriptions'}),db=library.db;
  const port:ReplicaDatabase={exec:sql=>db.exec(sql),prepare:sql=>db.prepare(sql) as unknown as ReturnType<ReplicaDatabase['prepare']>};
  const owner=new SourcesModule({...fromProjectConnection(db),transaction:<T>(op:()=>T)=>replicaTransaction(port,op)});
  return {...library,owner,port,section:createProjectReplicaSection(port,underRoot(sourceContentReplicationDefinition()),'project')};

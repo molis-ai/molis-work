@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
@@ -127,7 +128,7 @@ test("Workbench routes call only the selected owner with exact inputs and retain
 test("Goal document HTTP routes retain bad-encoding, collection, offset, missing-content and response-header behavior", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
-  const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "Document routes", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" }); return created; });
+  const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "Document routes", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" }); return created; });
   const DEMO_PROJECT_ID = project.project_id;
   await seedDemoGoals(project.database_path, DEMO_PROJECT_ID);
   const origin = served.origin;
@@ -218,7 +219,7 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
   assert.equal(wrongCollection.status, 404);
   assert.deepEqual(await wrongCollection.json(), { error: "找不到这个 Goal: CORE" });
   assert.deepEqual(await (await fetchProject(origin + "/api/board")).json(), beforeReads);
-  const empty = await served.createProject("Refresh without a selection", ["goals"]);
+  const empty = await served.createProject("Refresh without a selection", [builtinPluginUuid("goals")]);
   const emptyOrigin = `${origin}/projects/${empty.project_id}`;
   const emptyBefore = await (await globalThis.fetch(emptyOrigin + "/api/board")).json();
   for (const collection of ["current", "archive", "trash"] as const) await checkRefresh(emptyOrigin, empty.project_id, collection);

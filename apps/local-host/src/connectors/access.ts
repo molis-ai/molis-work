@@ -1,3 +1,4 @@
+import { catalogLabel } from "../integration-declarations.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -222,7 +223,7 @@ export async function checkCandidateKey(home: string, input: { serviceId: string
   const driver = accountDriver(serviceId);
   if (!driver) return null;
   assertCandidateDestination(home, serviceId, token, target);
-  const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(caller.signal ? [caller.signal] : [])]);
+  const signal = caller.signal ?? new AbortController().signal;
   // A replacement stops when its connection changes (removed, renamed, another key put in) while the service is asked.
   const current = () => {
     signal.throwIfAborted();
@@ -272,7 +273,7 @@ export async function checkConnectorConnection(home: string, id: string, remembe
   // A check neither asks the service (the access token may still pass for a while, which would clear the mark) nor writes over the mark
   // when it fails for another reason; it answers that the account needs logging in again.
   if (row.auth_method === "oauth" && refreshRefused(home, row)) throw new ApiOAuthError("这个账号的登录已失效，请重新登录", row.service_id, true);
-  const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(control.signal ? [control.signal] : [])]);
+  const signal = control.signal;
   let result: Awaited<ReturnType<typeof inspectMcpConnection | typeof inspectCliConnection | typeof inspectApiConnection>>;
   try {
     result = row.auth_method === "mcp"
@@ -379,12 +380,15 @@ export interface PluginConnectionsPortOptions {
 export function createPluginConnectionsPort(home: string, options: PluginConnectionsPortOptions = {}): PluginConnectionsPort {
   return {
     async request(target, dispatch) {
+      if (target.service_kind === "source") throw pluginRequestErrors.service_unknown("来源目录连接槽仅供账号来源拉取");
       const service = options.resolveService ? options.resolveService(target.service_id) : declaredRequestService(target.service_id, home);
       if (!service) throw pluginRequestErrors.service_unknown(`平台没有登记服务 ${target.service_id} 的请求来源`);
       const what = `连接槽 ${target.slot_id}`, origin = reachable(service, dispatch.url, what);
       return sendThrough(home, target.service_id, service, boundConnection(home, target, service, origin), dispatch, what, options);
     },
     describe(target) {
+      if (target.service_kind === "source") return homeIntegrationRegistry(home).then(registry =>
+        registry.hasSource(target.service_id) ? describeBinding(home, target, options, registry) : { bound: false });
       return describeBinding(home, target, options);
     },
     release(target) {
@@ -577,13 +581,14 @@ async function noteRequest(home: string, connection_id: string, revision: string
  * Whether the slot has an account, its name and how it stands, and for a tenant's service the origin its requests go to; never the
  * connection's id or anything about its credential.
  */
-function describeBinding(home: string, target: PluginConnectionTarget, options: PluginConnectionsPortOptions = {}): PluginConnectionDescription {
+function describeBinding(home: string, target: PluginConnectionTarget, options: PluginConnectionsPortOptions = {}, sourceRegistry?: IntegrationRegistry): PluginConnectionDescription {
   if (!hasConnectorsStore(home)) return { bound: false };
   const service = options.resolveService ? options.resolveService(target.service_id) : declaredRequestService(target.service_id, home);
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     if (!connection) return { bound: false };
-    if (pinnedToAnother(store, connection.connection_id, target.install_id)) return { bound: true, state: "disconnected" };
+    const accountOwner = sourceRegistry ? sourceRegistry.connectionDeclarer(target.service_id)?.install_id : target.install_id;
+    if (pinnedToAnother(store, connection.connection_id, accountOwner)) return { bound: true, state: "disconnected" };
     const state = connection.service_id === target.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
     const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
     const needsReconnect = state === "connected" && !origin && Boolean(service?.tenant);
@@ -620,7 +625,7 @@ function boundConnection(home: string, target: PluginConnectionTarget, service: 
 }
 
 /** A connection bound to a plugin UUID may be used only by that installation (S-104). */
-export function pinnedToAnother(store: ConnectorConnectionStore, connection_id: string, install_id: string): boolean {
+export function pinnedToAnother(store: ConnectorConnectionStore, connection_id: string, install_id: string | undefined): boolean {
   const pin = store.declarers.get(connection_id);
   return pin !== null && pin.install_id !== install_id;
 }
@@ -718,23 +723,31 @@ const RESERVED = new Set(["token_refs", "connection_id", "credential_ref", "conf
 
 export function createConnectorSourcePort(options: ConnectorSourcePortOptions): PluginConnectorPort {
   const { home } = options;
-  const integrationOf = async (integration_id: string, service_id: string) => {
-    const registry = await options.registry(), entry = registry.integration(integration_id);
+  const requireSource = (registry: IntegrationRegistry, integration_id: string, service_id: string) => {
+    const entry = registry.integration(integration_id);
     if (!entry || entry.declaration.kind !== "source" || entry.declaration.service_id !== service_id) {
       throw connectorSourcePullErrors.integration_unavailable(`集成 ${integration_id} 不是连接槽所用服务 ${service_id} 的账号来源`);
     }
-    return registry;
   };
   return {
+    async catalog() {
+      const registry = await options.registry();
+      return registry.listIntegrations("source").flatMap(({ declaration: { integration_id, service_id } }) => {
+        const service = registry.connectionService(service_id);
+        return service ? [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category }] : [];
+      });
+    },
     async open(service_id, integration_id) {
-      const registry = await integrationOf(integration_id, service_id);
+      const registry = await options.registry();
+      requireSource(registry, integration_id, service_id);
       return (await registry.bind(integration_id, "source", noAccount("-"))).signal_adapter.adapter;
     },
     async pull(target, request, run) {
-      const registry = await integrationOf(request.integration_id, target.service_id), source_id = target.record_key!;
+      const registry = await options.registry(), source_id = target.record_key!;
+      requireSource(registry, request.integration_id, target.service_id);
       run.current();
       const source = pullClass(request.cursor, request.intent);
-      const account = accountOf(home, target);
+      const account = accountOf(home, target, registry);
       if (!account) {
         const receipt = refusal(request.integration_id);
         recordPull(home, target, null, request.integration_id, source, receipt);
@@ -743,9 +756,13 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       const marker = markerOf(account);
       // Register synchronously after reading the binding, before the first wait. A slot's ABA cannot revive this controller.
       return withConnectorRequest(home, account.connection_id, run.signal, async signal => {
+        // Pin the account rights to the same installation we are about to bind, across every subsequent await.
+        const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
+        if (!scope) throw connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 不可用`);
         const current = () => {
           signal.throwIfAborted(); run.current();
-          const now = accountOf(home, target);
+          requireSource(registry, request.integration_id, target.service_id);
+          const now = accountOf(home, target, registry);
           if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
         };
         const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
@@ -774,9 +791,6 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
             }
             owned(current);
           } };
-        // The account's scope is the registry's, read now for the instance this pull goes through; nothing of it comes from the integration.
-        const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
-        if (!scope) throw connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 不可用`);
         const accountClient = sourceAccountClientForScope(home, scope, account.connection_id, call, options.requests);
         // The Host refusing the declared origin because it resolves to this computer or a private network is the source's setup, not a
         // passing fault: noted here, on the Host's own side of the account, however the driver then fails (BL-1008).
@@ -820,18 +834,18 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       }, { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id });
     },
     async adapt(target, integration_id, event) {
-      const registry = await integrationOf(integration_id, target.service_id);
+      const registry = await options.registry();
+      requireSource(registry, integration_id, target.service_id);
       const adapter = (await registry.bind(integration_id, "source", noAccount(target.record_key!), undefined, target.project_id ?? undefined)).signal_adapter;
       return adapter.toSignalDraft(event, { project_id: target.project_id!, source_id: target.record_key! });
     },
     async accounts(service_ids) {
       const [registry, titles] = await Promise.all([options.registry(), options.titles?.() ?? Promise.resolve(new Map<string, string>())]);
-      // Pullable as the account source pulls it: the source integration whose id is the service's (the slot), not merely one for that service.
-      const pullable = new Set(registry.listIntegrations("source").filter(entry => entry.declaration.integration_id === entry.declaration.service_id)
-        .map(entry => entry.declaration.service_id));
+      const pullable = new Set(registry.listIntegrations("source").map(entry => entry.declaration.service_id));
       const bound = hasConnectorsStore(home)
         ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
-          && supportsAccountSource(row) && shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) === "connected"))), true) ?? new Set<string>()
+          && supportsAccountSource(row) && !pinnedToAnother(store, row.connection_id, registry.connectionDeclarer(id)?.install_id)
+          && shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) === "connected"))), true) ?? new Set<string>()
         : new Set<string>();
       return Object.fromEntries(service_ids.map(id => [id, { bound: bound.has(id), pullable: pullable.has(id), title: titles.get(id) ?? id }]));
     },
@@ -887,11 +901,12 @@ function recordPull(home: string, target: PluginConnectionTarget, connectionId: 
 }
 
 /** The connection bound to this record's slot, when it can be used as it is: of the slot's service, enabled, connected. */
-function accountOf(home: string, target: PluginConnectionTarget): ConnectorConnectionRecord | null {
+function accountOf(home: string, target: PluginConnectionTarget, registry: IntegrationRegistry): ConnectorConnectionRecord | null {
   // A Home that has never saved an account has bound nothing; reading must not create its registry.
   if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
+    if (connection && target.service_kind === "source" && pinnedToAnother(store, connection.connection_id, registry.connectionDeclarer(target.service_id)?.install_id)) return null;
     return connection && connection.service_id === target.service_id && connection.enabled && !connection.disconnected_at
       && supportsAccountSource(connection)
       && shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) === "connected" ? connection : null;
@@ -951,11 +966,13 @@ function sourceAccountClientForScope(
     install_id: scope.install_id,
     granted: permission => scope.granted(permission),
   }, requests);
+  // A detached installation's account handle loses its grant even if the catalog now names a replacement for the same source.
+  const accountCall = { ...call, current() { requireAccountGrant(scope); call.current(); } };
   const allowPost = scope.readMethods?.includes("POST") === true;
   const includeOrigin = Boolean(scope.requestService?.tenant);
   return allowPost || includeOrigin
-    ? createDeclaredSourceAccountClient(sending, call, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
-    : createSourceAccountClient(sending, call);
+    ? createDeclaredSourceAccountClient(sending, accountCall, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
+    : createSourceAccountClient(sending, accountCall);
 }
 
 /** Source account client for integrations whose Manifest declares `read_methods` (e.g. GraphQL/RPC `POST`) or `tenant` origin. */

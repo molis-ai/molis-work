@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AcceptanceReadResult } from "@molis-ai/molis-work-contracts/modules/acceptance";
@@ -31,7 +32,7 @@ test("S-work-line-person-doors WLN-39 PWA-144: a plugin's page gets nothing thro
   const { projects: listedProjects } = await pluginsRes.json() as { projects: Array<{ project_id: string; revision: string }> };
   const revision = listedProjects.find(item => item.project_id === project.project_id)?.revision;
   assert.ok(revision);
-  assert.equal((await f.request(`/api/settings/projects/${project.project_id}/plugins`, { method: "POST", body: { plugin_id: "goals", expected_revision: revision } })).status, 200);
+  assert.equal((await f.request(`/api/settings/projects/${project.project_id}/plugins`, { method: "POST", body: { plugin_id: builtinPluginUuid("goals"), expected_revision: revision } })).status, 200);
   const opened = await post("/api/host/plugin-pages", { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" });
   assert.equal(opened.status, 200, await opened.clone().text());
   const { page_id } = await opened.json() as { page_id: string };

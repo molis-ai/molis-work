@@ -18,7 +18,7 @@ const provider: TypeSafeProvider = { async evaluate() { return { primitive: "cho
 
 async function fixture(t: TestContext, name: string) {
   const home = await mkdtemp(join(tmpdir(), `functions-versions-${name}-`));
-  const store = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
+  const store = createFunctionsService({ home, credential: () => "fixture-only", provider });
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   return { store, home };
 }
@@ -117,8 +117,8 @@ test("AIC-09: undo cannot take a key another rule took meanwhile", async (t) => 
 test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remote edits and deletes, rejects score+UI scene, and reports key_conflict", async (t) => {
   const homeA = await mkdtemp(join(tmpdir(), "functions-sync-a-"));
   const homeB = await mkdtemp(join(tmpdir(), "functions-sync-b-"));
-  const storeA = createFunctionsService({ home: homeA, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
-  const storeB = createFunctionsService({ home: homeB, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
+  const storeA = createFunctionsService({ home: homeA, credential: () => "fixture-only", provider });
+  const storeB = createFunctionsService({ home: homeB, credential: () => "fixture-only", provider });
   const dbA = new DatabaseSync(homeSqlitePath(homeA, FUNCTIONS_HOME_TABLES.block));
   const dbB = new DatabaseSync(homeSqlitePath(homeB, FUNCTIONS_HOME_TABLES.block));
   t.after(async () => {
@@ -183,4 +183,14 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
   replicaB.acknowledge(outboundB.key, outboundB.operationId, 7);
   replicaB.receive({ ...out2, operationId: "delete-2", base: 7, revision: 8, value: null });
   assert.equal((dbB.prepare("SELECT COUNT(*) AS n FROM personal_judgment_rules_replica_extras").get() as { n: number }).n, 0);
+});
+
+test("untitled scores retain their default endpoints and distinguish person-authored labels", async t => {
+  const { store } = await fixture(t, "score-endpoints");
+  const score = store.create({ primitive: "score" });
+  assert.equal(store.get(score.id).name, "");
+  assert.deepEqual(score.criteria, [{ endpoint: "low" }, { endpoint: "high" }]);
+  store.update(score.id, { name: "未命名评分", criteria: ["low", { endpoint: "high" }] });
+  assert.deepEqual(store.get(score.id).criteria, ["low", { endpoint: "high" }]);
+  assert.equal(store.get(score.id).name, "未命名评分");
 });

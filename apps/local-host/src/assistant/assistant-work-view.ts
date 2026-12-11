@@ -53,7 +53,7 @@ export function roundModel(run: AgentRunView | undefined): Pick<AssistantRound, 
 }
 
 type WorkViewLinks = {
-  reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "publicWork" | "workObjects">;
+  reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "publicWork" | "workObjectPage">;
   dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent">;
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts">;
@@ -65,8 +65,7 @@ type WorkViewLinks = {
   offers: Pick<AssistantOffers, "sweep">;
 };
 
-export async function listWorkViews(store: AssistantStore, ports: AssistantServicePorts, actorId: string, reads: Pick<AssistantWorkReads, "stateFor" | "publicWork" | "named">, notices: Pick<AssistantNotices, "notice">): Promise<AssistantWork[]> {
-    const works = store.list(actorId);
+export async function listWorkViews(works: readonly StoredWork[], ports: AssistantServicePorts, reads: Pick<AssistantWorkReads, "stateFor" | "publicWork" | "named">, notices: Pick<AssistantNotices, "notice">): Promise<AssistantWork[]> {
     if (!works.length) return [];
     const host = await ports.host();
     return Promise.all(works.map(async work => {
@@ -103,8 +102,9 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const usage = work.executor.kind === "plugin" ? null : await link.usage.forWork(work).catch(() => null);
     const sweepFailed = await swept;
     if (sweepFailed) throw sweepFailed.error;
+    const objects = await link.reads.workObjectPage(work, {});
     return { work: link.reads.publicWork(shown, state), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
-      cards: store.cards(work.work_id).map(card => cardView(card)), objects: await link.reads.workObjects(work), ...(delegated.length ? { delegated } : {}),
+      cards: store.cards(work.work_id).map(card => cardView(card)), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
       ...(scheduled.length ? { scheduled } : {}), ...(claim ? { schedule_survives_close: claim.survives_window_close } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
       ...(usage?.rounds ? { usage } : {}), ...(problem ? { problem } : {}),
       ...assistant?.queued, ...(plugin?.queued_inputs ? { queued_inputs: plugin.queued_inputs } : {}) };

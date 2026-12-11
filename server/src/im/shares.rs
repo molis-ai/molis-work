@@ -16,7 +16,7 @@ pub(super) async fn handle(
             .find(|(k, _)| k == "tenantId")
             .map(|(_, v)| v.into_owned())
             .ok_or(Failure(400, "INVALID_TENANT"))?;
-        access::team(auth, &tenant, false).await?;
+        access::team(auth, db, user, &tenant, false).await?;
         let result=db.prepare("SELECT project_id AS projectId,title,owner_id AS ownerId FROM im_project_shares WHERE tenant_id=? ORDER BY project_id").bind(&[tenant.into()])?.all().await?;
         return Ok(Response::from_json(
             &json!({"projects":result.results::<Value>()?}),
@@ -34,18 +34,22 @@ pub(super) async fn handle(
                     .as_bytes(),
             )
             .await?;
-            access::team(auth, tenant, true).await?;
-            db.prepare("INSERT INTO im_project_shares(tenant_id,project_id,owner_id,title) VALUES(?,?,?,?) ON CONFLICT(tenant_id,project_id) DO UPDATE SET title=excluded.title WHERE owner_id=excluded.owner_id")
-                .bind(&[tenant.into(),(&id).into(),(&user.id).into(),title.into()])?.run().await?;
+            let member = access::team(auth, db, user, tenant, true).await?;
+            db.batch(vec![member.guard(db)?, db.prepare("INSERT INTO im_project_shares(tenant_id,project_id,owner_id,title) VALUES(?,?,?,?) ON CONFLICT(tenant_id,project_id) DO UPDATE SET title=excluded.title WHERE owner_id=excluded.owner_id")
+                .bind(&[tenant.into(),(&id).into(),(&user.id).into(),title.into()])?]).await.map_err(access::transaction_error)?;
             Ok(Response::from_json(
                 &json!({"projectId":id,"tenantId":tenant,"title":title}),
             )?)
         }
         "/v1/im/shares/revoke" => {
             let project = string(input, "projectId", 500)?;
-            access::team(auth, tenant, true).await?;
-            db.prepare("DELETE FROM im_project_shares WHERE tenant_id=? AND project_id=? AND owner_id=? RETURNING project_id")
-                .bind(&[tenant.into(),project.into(),(&user.id).into()])?.first::<Value>(None).await?.ok_or(Failure(403,"FORBIDDEN"))?;
+            let member = access::team(auth, db, user, tenant, true).await?;
+            let sets = db.batch(vec![member.guard(db)?, db.prepare("DELETE FROM im_project_shares WHERE tenant_id=? AND project_id=? AND owner_id=? RETURNING project_id")
+                .bind(&[tenant.into(),project.into(),(&user.id).into()])?]).await.map_err(access::transaction_error)?;
+            sets[1]
+                .results::<Value>()?
+                .pop()
+                .ok_or(Failure(403, "FORBIDDEN"))?;
             Ok(Response::empty()?.with_status(204))
         }
         _ => Err(Failure(404, "NOT_FOUND")),

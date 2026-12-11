@@ -6,7 +6,6 @@ import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginIns
 
 /** Sending a request to the model: the action declares it, the installation holds it. */
 const MODEL_INVOKE = "model:invoke";
-/** The longest a JavaScript timer waits (signed 32-bit milliseconds): a longer timeout waits this long. */
 /** Reading the list of models and whether one can be reached, and nothing more: no request goes out under it. */
 const MODEL_READ = "model:read";
 
@@ -20,7 +19,7 @@ export const pluginModelErrors = defineErrorCodes("plugin", {
   model_action_not_concurrent: "forbidden",
   /** The prompt or system is not an instruction this plugin registered. */
   model_instruction_refused: "invalid",
-  /** A malformed request: an output kind other than text, JSON or a schema object, a timeout or token count that is not a positive integer, an image without bytes. */
+  /** A malformed request: an output kind other than text or a schema object, a timeout or token count that is not a positive integer, an image without bytes. */
   model_request_invalid: "invalid",
   /** An explicit selection must name both an existing provider and a model, never a partial default. */
   model_selection_invalid: "invalid",
@@ -32,6 +31,7 @@ export interface PluginModelDispatch {
   /** The admitted action's caller and the installation spending model usage, as resolved by the Runtime. */
   readonly origin: ActionCallContext;
   readonly images?: readonly PluginModelImage[];
+  readonly text_materials?: PluginModelRequest["text_materials"];
   /** Copied before the first wait; the caller cannot change this request's target while authority is checked. */
   readonly selection?: PluginModelSelection;
   /** The running action's signal joined with the call's own; it always exists. */
@@ -145,6 +145,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       let receiving = true;
       const dispatch: PluginModelDispatch = { origin: { ...caller, plugin_install_id: gate.install_id }, signal,
         ...(images ? { images } : {}), ...(selection ? { selection } : {}),
+        ...(checked.text_materials?.length ? { text_materials: checked.text_materials } : {}),
         beforeDispatch: () => authority(caller),
         ...(checked.timeout_ms === undefined ? {} : { timeout_ms: checked.timeout_ms }),
         ...(checked.max_output_tokens === undefined ? {} : { max_output_tokens: checked.max_output_tokens }),
@@ -208,15 +209,30 @@ function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: Plu
   if (!own(prompt.prompt_id)) throw pluginModelErrors.model_instruction_refused(`指令 ${prompt.prompt_id} 不在本插件 Manifest 的 prompts 里，只能发送自己声明的指令`);
   if (request.system !== undefined && !own(request.system)) throw pluginModelErrors.model_instruction_refused(`system 指令 ${String(request.system)} 不在本插件 Manifest 的 prompts 里，只能发送自己声明的指令`);
   const output = schemaOutput(request.output ?? "text");
+  const text_materials = copyTextMaterials(request.text_materials);
   const positive = (value: number | undefined) => value === undefined || Number.isSafeInteger(value) && value > 0;
   if (!positive(request.timeout_ms)) throw pluginModelErrors.model_request_invalid("timeout_ms 要是正整数");
   if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens 要是正整数");
   // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
   const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, MAX_TIMER_MS);
-  return { output, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
+  return { output, text_materials, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
 }
 
-/** "text", or the plugin's schema copied as data: a schema that is not a plain object, or a name that is not text, is refused. */
+function copyTextMaterials(materials: PluginModelRequest["text_materials"]): PluginModelRequest["text_materials"] {
+  if (materials === undefined) return undefined;
+  if (!Array.isArray(materials)) throw pluginModelErrors.model_request_invalid("按需材料须是列表");
+  const ids = new Set<string>();
+  return materials.map(item => {
+    if (!item || item.delivery !== "on-demand" || typeof item.material_id !== "string" || !item.material_id.trim()
+      || ids.has(item.material_id) || typeof item.title !== "string" || typeof item.text !== "string") {
+      throw pluginModelErrors.model_request_invalid("按需材料需要唯一的标识、标题和完整正文");
+    }
+    ids.add(item.material_id);
+    return { material_id: item.material_id, title: item.title, text: item.text, delivery: "on-demand" };
+  });
+}
+
+/** The plugin's schema is copied as data before any authority wait. */
 function schemaOutput(output: PluginModelRequest["output"]): "text" | PluginModelSchemaOutput {
   if (output === "text") return output;
   const invalid = () => pluginModelErrors.model_request_invalid(`output 只能是 "text" 或 { schema, name? }`);

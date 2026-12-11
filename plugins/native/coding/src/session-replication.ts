@@ -16,13 +16,14 @@ const errors=defineErrorCodes('coding',{sync_invalid:'invalid',sync_active:'unav
 const sessionColumns=['session_id','title','delegated','state','archived','goal_id','runtime_id','runtime_session_id','created_at','updated_at','steps_json','background_json'];
 const privateColumns=['state','runtime_id','runtime_session_id','steps_json','background_json'] as const;
 const invalid=():never=>{throw errors.sync_invalid('编码会话同步内容或归属无效');};
-const text=(value:unknown,max=200):value is string=>typeof value==='string'&&!!value.trim()&&value.length<=max;
+const nonblank=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
+const text=(value:unknown,max=200):value is string=>nonblank(value)&&value.length<=max;
 const stamp=(value:unknown)=>typeof value==='string'&&Number.isFinite(Date.parse(value));
 function portablePlan(input:string):CodingPlanDraft{
   const value:unknown=JSON.parse(input);if(!value||typeof value!=='object'||Array.isArray(value))invalid();
   const draft=value as CodingPlanDraft;
   if(!Number.isSafeInteger(draft.revision)||draft.revision<0||!draft.source||typeof draft.source!=='object'
-    ||!text(draft.source.session_id)||!text(draft.source.run_id)||typeof draft.source.task!=='string'||draft.source.task.length>100000)invalid();
+    ||!text(draft.source.session_id)||!text(draft.source.run_id)||typeof draft.source.task!=='string')invalid();
   return {revision:0,content:parseCodingPlan(draft.content),source:{session_id:draft.source.session_id,run_id:draft.source.run_id,task:draft.source.task,workspace_path:''},confirmed:null};
 }
 function nextRevision(value:number):number{if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(value+1))invalid();return value+1;}
@@ -43,7 +44,7 @@ export function codingContentReplicationDefinition(validateHistory?:(json:string
     validate(rows){
       if(rows.coding_plan_versions!.length||rows.coding_input_versions!.length)invalid();const ids=new Set<string>();
       for(const row of rows.coding_sessions!){
-        if(!text(row.session_id)||!text(row.title,1000)||row.state!=='idle'||!text(row.runtime_id)
+        if(!text(row.session_id)||!nonblank(row.title)||row.state!=='idle'||!text(row.runtime_id)
           ||row.runtime_session_id!==null||row.steps_json!==null||row.background_json!==null||row.archived!==0&&row.archived!==1||row.delegated!==0&&row.delegated!==1
           ||row.goal_id!==null&&!text(row.goal_id)||!stamp(row.created_at)||!stamp(row.updated_at))invalid();ids.add(String(row.session_id));
       }

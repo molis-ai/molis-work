@@ -89,9 +89,10 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
       ...(memoryAccess.recaller ? { "memory-recaller": { implementation: memoryAccess.recaller.algorithm, version: "1.0.0", impl: memoryAccess.recaller } } : {}),
       ...(memoryAccess.extractor ? { "memory-extractor": { implementation: "molis-host-memory-extractor", version: "1.0.0", impl: memoryAccess.extractor } } : {}),
     },
+    // The SDK requires numeric limits. Leave whole letters and original inputs within the JS string capacity.
     // Background commands belong to the session and keep running after its round (the person's decision).
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
-    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: budgets.peopleBodyChars }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
       ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: budgets.instructionChars, maxUntrustedChars: budgets.untrustedChars }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: budgets.imagesPerResponse } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
@@ -332,7 +333,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     restore: id => deps.recovery.restore(id),
     originalInput: (id, input) => resolveOriginalInput(deps.index, id, input),
     readOriginalInput: ref => readOriginalInput(deps.index, ref),
-    notify: sessionNotifier(deps.runtime, deps.index, deps.effects, deps.options.budgets?.peopleBodyChars),
+    notify: sessionNotifier(deps.runtime, deps.index, deps.effects),
     async inputIdByKey(sessionId, key) {
       const index = await deps.index.read(sessionId), session = index && await deps.runtime.sessions.open(index.ref);
       return index && session ? originalInputIdByKey(index, session, key) : undefined;

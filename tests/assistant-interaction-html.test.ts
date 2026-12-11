@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   agentQuestionHtml, assistantCardHtml, assistantOutcomeSteps, assistantStepRow, drawAssistantReply, questionErrors,
 } from "@molis-ai/molis-work-app-local-host";
 import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
+import { ASSISTANT_STRIP_PART } from "../apps/workbench/dist/scripts/client/assistant-strip.js";
 import { cardInputValues, instantIn, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -182,6 +184,26 @@ const view = (phase: string, extra: Partial<AssistantWorkView> = {}): AssistantW
   rounds: [{ run_id: "run-1", text: "整理周报", phase, awaiting_input: [], turns: [], activity: [], materials: [], context: null, started_at: "", ended_at: null }],
   ...extra } as AssistantWorkView);
 
+test("the closed Assistant side pane leaves the single-choice waiting question visible in the strip", () => {
+  const shown = view("awaiting-input");
+  const work = { ...shown.work, state: "waiting-input" as const };
+  const prompt = "Which room should I book?";
+  shown.rounds[0]!.awaiting_input = [{ ...questionnaire, prompt, questions: [{ index: 0, prompt, type: "choice", required: true,
+    multiple: false, allow_other: false, options: [{ index: 0, label: "Small" }, { index: 1, label: "Large" }] }] }];
+  const steps = assistantStepRow(shown, say);
+  assert.ok(steps.next_html);
+  assert.equal(steps.has_waiting_step, false, "single choices are answer buttons without an individual waiting flag");
+  const stage = { dataset: {} }, now = { textContent: "" };
+  const strip = { hidden: true, dataset: {}, querySelector: (selector: string) => selector === "[data-assistant-strip-state]" ? stage : now };
+  runInNewContext(`${ASSISTANT_STRIP_PART}\npaintStrip();`, {
+    island: { querySelector: () => strip }, panel: { hidden: false }, sideOpen: () => false, curId: work.work_id,
+    view: { ...shown, ...steps, work }, WAITING: new Set([work.state]), stepRow: undefined, browserHeld: new Set(),
+    clip: (text: string) => text, stateLabel: (state: string) => state, ringState: (state: string) => state,
+  });
+  assert.equal(strip.hidden, false);
+  assert.equal(now.textContent, prompt);
+});
+
 test("FSS-36: Assistant next steps carry fixed words separately from original titles and options", () => {
   const raw = "From an action card", option = "原选项 <raw>", pending: AgentPendingQuestion = { ...questionnaire, pending_id: "one", prompt: raw,
     questions: [{ index: 0, prompt: raw, type: "choice", required: true, multiple: false, allow_other: false, options: [{ index: 0, label: option, recommended: true }] }] };
@@ -218,12 +240,16 @@ test("SLOT-01: the outcome slot follows whatever waits on the person; the row st
   const crowded = view("completed", { cards: done.cards, objects: done.objects,
     reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "change", summary: "删除「报销」", fields: [], requested_at: "" }] });
   const row = assistantStepRow(crowded, say);
+  assert.equal(row.has_waiting_step, true);
   assert.deepEqual(ids(row.next_html), ["review:r1", "card:card-1:run", "open:page:a"]);
   assert.match(row.next_html, /data-ix-steps-more="1" data-secondary>还有 1 项</, "an outcome never pushes what waits out of the first three");
   const delegated = assistantStepRow(view("completed", { objects: done.objects, reviews: crowded.reviews,
     delegated: [{ work_id: "child-1", title: "查价格", state: "waiting-input", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }] }), say);
   assert.deepEqual(ids(delegated.next_all_html), ["review:r1", "work:child-1", "open:page:a", "open:page:b"]);
   assert.deepEqual(ids(delegated.next_html), ["review:r1", "work:child-1", "open:page:a"], "nor a sub-task that waits on the person");
+  const delivered = assistantStepRow(view("completed", { objects: [made("data-waiting: design notes")] }), say);
+  assert.ok(delivered.next_html, "there is an outcome to open");
+  assert.equal(delivered.has_waiting_step, false, "the outcome's title cannot make the work wait");
   const shut = made("b"); delete shut.open;
   const missing = view("completed", { objects: [{ ...made("a"), state: "missing" }, shut] });
   assert.deepEqual(assistantOutcomeSteps(missing, say), [], "a result that is gone or cannot be opened is not a step");
@@ -287,7 +313,7 @@ test("FLOW-04, FLOW-05: the row above the input puts what waits first, shows thr
   assert.deepEqual(ids(next_html), ids(next_all_html).slice(0, 3));
   assert.match(next_html, /data-ix-steps-more="2" data-secondary>还有 2 项</);
   assert.doesNotMatch(next_all_html, /card:card-2:run|card:card-3/, "an unknown card is only reached; a done one is not a step");
-  assert.deepEqual(assistantStepRow(view("running"), say), { next_html: "", next_all_html: "" });
+  assert.deepEqual(assistantStepRow(view("running"), say), { next_html: "", next_all_html: "", has_waiting_step: false });
 });
 
 test("AC-21, AC-23: a reply's views and cards are drawn wherever it carries them, with each question's draft", () => {
@@ -300,7 +326,8 @@ test("AC-21, AC-23: a reply's views and cards are drawn wherever it carries them
   assert.match(optionTag(drawn.html ?? "", "q1", "0"), /aria-pressed="false"/);
   assert.equal((waiting.cards[0] as AssistantCard & { html?: string }).html, "<card card-1>");
   // FLOW-02, FLOW-01: two questions are only reached; the ready card's step is its own run button, by the card's title.
-  const row = waiting as AssistantWorkView & { next_html?: string; next_all_html?: string };
+  const row = waiting as AssistantWorkView & Partial<ReturnType<typeof assistantStepRow>>;
+  assert.equal(row.has_waiting_step, true);
   assert.deepEqual([...(row.next_html ?? "").matchAll(/data-ix-step-id="([^"]*)"/g)].map(match => match[1]), ["question:pending-1", "card:card-1:run"]);
   assert.match(row.next_html ?? "", /aria-label="下一步"/);
   assert.equal(row.next_all_html, row.next_html, "nothing folded, so unfolding shows the same");

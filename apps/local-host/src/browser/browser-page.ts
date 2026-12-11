@@ -14,7 +14,6 @@ export interface BrowserListener {
   copied?(text: string): void;
 }
 
-const MAX_CAPTURE_CHARS = 20_000;
 const DEFAULT_VIEWPORT: BrowserViewport = { width: 1024, height: 720, dpr: 1 };
 
 function inputFailure(error: unknown, method: string): never {
@@ -510,7 +509,7 @@ export class BrowserPage {
   /** The page's selected text, for the person's own clipboard. */
   async selectedText(): Promise<string> {
     const value = await this.evaluate("String(getSelection?.() ?? '')");
-    return typeof value === "string" ? value.slice(0, 200_000) : "";
+    return typeof value === "string" ? value : "";
   }
 
   async answerDialog(id: string, accept: boolean, promptText?: string): Promise<void> {
@@ -560,7 +559,7 @@ export class BrowserPage {
     const parsed = typeof value === "string" ? JSON.parse(value) as { selection: boolean; text: string; title: string } : { selection: false, text: "", title: "" };
     const text = parsed.selection ? parsed.text : parsed.text.replace(/\n{3,}/gu, "\n\n").trim();
     return { url: this.url, origin: originOf(this.url), title: parsed.title || this.title, captured_at: new Date().toISOString(),
-      selection: parsed.selection, text: parsed.selection ? text : cutHead(text, MAX_CAPTURE_CHARS), truncated: !parsed.selection && text.length > MAX_CAPTURE_CHARS };
+      selection: parsed.selection, text };
   }
 
   /** Evaluate an expression in the shown page; the value must be JSON-serializable. */

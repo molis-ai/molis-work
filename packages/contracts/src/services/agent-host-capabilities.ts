@@ -245,7 +245,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
 /** Offered to plugins only, which reach them through `services.actions` as the permission service allows. */
 const mcpServerInput = { type: "object", required: ["expected_version", "label", "enabled", "timeout_ms", "transport"], properties: {
   id: entryId, expected_version: { type: "integer", minimum: 0 }, label: string, enabled: { type: "boolean" }, timeout_ms: { type: "integer", minimum: 1, maximum: 3_600_000 },
-  transport: { enum: ["stdio", "http"] }, directory: directoryInput, executable: text(4096), argv: { type: "array", items: string }, endpoint: text(4096),
+  transport: { enum: ["stdio", "http"] }, directory: directoryInput, executable: text(4096), argv: { type: "array", items: string }, endpoint: string,
   auth: { type: "object", required: ["kind"], properties: { kind: { enum: ["none", "keep-existing", "replace-secret", "connection"] }, secret: text(65_536), connection_id: entryId } } } } as const;
 /** What ending a conversation stopped. */
 const conversationEndedOutput = { type: "object", required: ["cancelled"], properties: { cancelled: { type: "array", items: { type: "object", required: ["cell", "title"],

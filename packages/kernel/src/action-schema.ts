@@ -261,8 +261,11 @@ export function validateActionValue(validate: ActionValidator, value: unknown, s
   const detail = errors.map(e => `${e.instancePath || "/"} ${e.keyword}`).join(", ");
   // An input is the caller's to fix, so it also names the shared words that say which field and why (a mismatch of the whole input, the
   // kind's own sentence), and an exit reads those, never this sentence; a result that does not fit is ours.
-  const words = side === "input" ? inputMismatchWords(errors) ?? { text_key: "common.error.invalid" } : undefined;
-  throw new ActionError(`actions.${side}_invalid`, `${side === "input" ? "输入" : "结果"}不符合能力合同：${detail}`, words ?? {});
+  const inputError = side === "input" ? errors.find(row => !GATHERING_KEYWORDS.has(row.keyword)) ?? errors[0] : undefined;
+  const words = side === "input" ? inputMismatchWords(inputError) ?? { text_key: "common.error.invalid" } : undefined;
+  throw new ActionError(`actions.${side}_invalid`, `${side === "input" ? "输入" : "结果"}不符合能力合同：${detail}`, {
+    ...words, ...(inputError ? { details: { instance_path: inputError.instancePath } } : {}),
+  });
 }
 
 /** The rules a person can be told about by name; any other is `other`. */
@@ -279,8 +282,7 @@ const GATHERING_KEYWORDS: ReadonlySet<string> = new Set(["anyOf", "oneOf", "allO
  * The shared words for an input that does not fit (batch 113 B-14): the first field that does not fit, by its path in the input, and the
  * rule it breaks with the schema's bound. A mismatch of the whole input names no field: undefined, and the caller names the kind's own sentence.
  */
-function inputMismatchWords(errors: readonly ErrorObject[]): { text_key: string; text_args: Record<string, string | number> } | undefined {
-  const error = errors.find(row => !GATHERING_KEYWORDS.has(row.keyword)) ?? errors[0];
+function inputMismatchWords(error: ErrorObject | undefined): { text_key: string; text_args: Record<string, string | number> } | undefined {
   if (!error) return undefined;
   const path = error.instancePath.split("/").slice(1).map(segment => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
   const named = Object.hasOwn(INPUT_MISMATCH_RULES, error.keyword) ? INPUT_MISMATCH_RULES[error.keyword]! : "other";

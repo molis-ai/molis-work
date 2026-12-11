@@ -31,7 +31,7 @@ export class ContinuityService {
   /** Local operator API, never exposed as a browser mutation. Existing ids are required. */
   registerProject(scope: ProjectScope, ownerId: string): void {
     textInput(scope.id, "项目", 128);
-    textInput(scope.title, "项目名称", 200);
+    textInput(scope.title, "项目名称");
     if (!Array.isArray(scope.item_ids) || scope.item_ids.length > 100 || !Array.isArray(scope.artifacts) || scope.artifacts.length > 100) {
       throw new ImError("im.continuity.invalid_scope", "请选择不超过 100 个工作项和成果");
     }

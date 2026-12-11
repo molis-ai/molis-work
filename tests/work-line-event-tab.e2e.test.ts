@@ -724,6 +724,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   const item = store.create({ title: "给王总回电话", planned_date: today() }, { actor: "user" as const, actorId: "test" }).item;
   store.close();
   const PRESS = `[data-work-line] [data-work-event*="todo-planned:${item.id}"]`, KEY = `todo_item:${item.id}`;
+  const choice = "给王总发一封确认邮件，主题写 work-decision-changes";
   await command("Page.addScriptToEvaluateOnNewDocument", { source: `window.__asks = []; window.__decided = []; (() => { const real = window.fetch; window.fetch = async function (input, init) {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     if (url.pathname.endsWith('/api/mainline/tasks/decide')) {
@@ -734,7 +735,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
     try {
       if (!window.__asks.length || !url.pathname.endsWith('/api/attention')) return response;
       const body = await response.clone().json();
-      for (const task of body.tasks?.tasks ?? []) if (task.serves.some(one => one.id === ${JSON.stringify(item.id)})) Object.assign(task, { state: 'approval', waiting: true, decisions: window.__asks.map(id => ({ id, ask: id === 'q1' ? '把回电时间改到下午三点' : '给王总发一封确认邮件',
+      for (const task of body.tasks?.tasks ?? []) if (task.serves.some(one => one.id === ${JSON.stringify(item.id)})) Object.assign(task, { state: 'approval', waiting: true, decisions: window.__asks.map(id => ({ id, ask: id === 'q1' ? '把回电时间改到下午三点' : ${JSON.stringify(choice)},
         why: '这一步会改动内容，照你的设置先问你', changes: id === 'q1' ? [{ label: '计划时间', value: '上午十点 → 下午三点' }, { label: '提醒', value: '提前十分钟' }] : [],
         answers: ['approve', 'revise', 'reject'].map(role => ({ role, action: { capability_id: 'assistant.background.decide', version: 1, provider_id: task.source.provider_id }, input: {}, summary: role })) })) });
       return new Response(JSON.stringify(body), { status: response.status, headers: { "content-type": "application/json" } });
@@ -759,11 +760,13 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   const again = "document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))";
   await evaluate(`window.__asks = ['q1', 'q2']; ${again}`);
   await waitFor(`${CARD} && ${ASKS}.length === 2`, 15_000);
+  const tone = `${CARD}.querySelector('[data-card-ask]').dataset.tone`;
+  assert.equal(await evaluate(tone), "approve");
   assert.deepEqual(await evaluate(`${ASKS}.map(part => ({ ask: part.querySelector('.work-decision-ask').textContent, why: part.querySelector('.work-decision-why').textContent,
     changes: [...part.querySelectorAll('.work-decision-changes > li')].map(line => line.querySelector('b').textContent + '：' + line.querySelector('span').textContent.slice(line.querySelector('b').textContent.length).trim()),
     answers: [...part.querySelectorAll('[data-decision-answer]')].map(button => button.textContent.trim() + (button.classList.contains('mw-btn--primary') ? '*' : '')) }))`), [
     { ask: "把回电时间改到下午三点", why: "「先问预算」在问 · 为什么问：这一步会改动内容，照你的设置先问你", changes: ["计划时间：上午十点 → 下午三点", "提醒：提前十分钟"], answers: ["同意*", "改一下", "拒绝"] },
-    { ask: "给王总发一封确认邮件", why: "「先问预算」在问 · 为什么问：这一步会改动内容，照你的设置先问你", changes: [], answers: ["同意", "改一下", "拒绝"] }]);
+    { ask: choice, why: "「先问预算」在问 · 为什么问：这一步会改动内容，照你的设置先问你", changes: [], answers: ["同意", "改一下", "拒绝"] }]);
   assert.deepEqual(await evaluate(`(() => { const card = ${CARD}, asks = card.querySelector('[data-card-decisions]'), body = card.querySelector('.work-card-now'); return { first: asks.getBoundingClientRect().bottom <= body.getBoundingClientRect().top + 1, fits: card.scrollWidth <= card.clientWidth + 1,
     edged: [...asks.querySelectorAll('.mw-btn')].every(button => getComputedStyle(button).borderTopWidth !== '0px' || button.classList.contains('mw-btn--primary')) }; })()`), { first: true, fits: true, edged: true }, "the questions stand first, fit the card, and every answer has an edge");
   assert.equal(await evaluate(`Boolean(${CARD}.querySelector('[data-card-tasks] [data-task-control="decide"]'))`), false, "the row offers no second way to decide what the card already asks");
@@ -786,6 +789,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   assert.equal(await evaluate(`${NOTE}.value`), "改到下午四点", "what was being written survives the redraw");
   await evaluate(`${NOTE}.focus(); ${NOTE}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await waitFor(`window.__decided.length === 1 && ${ASKS}.length === 2`, 15_000);
+  assert.equal(await evaluate(tone), "decide", "the remaining questions have no changes even when their text names the styling class");
   // 同意 on the next one: that question, and only it.
   await evaluate(`${CARD}.querySelector('[data-task-decision="q2"] [data-decision-answer="approve"]').click()`);
   await waitFor(`window.__decided.length === 2 && ${ASKS}.length === 1`, 15_000);

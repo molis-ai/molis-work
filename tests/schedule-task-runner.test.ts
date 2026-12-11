@@ -22,7 +22,7 @@ import { observed } from "./fixtures/observation-block.js";
 import { fireScheduleDue, openScheduleDatabase } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspace?: boolean; model?: boolean; report?: unknown; reply?: string } = {}) {
+async function scheduledAgent(t: TestContext, options: { hold?: boolean; failedFollowUp?: boolean; workspace?: boolean; model?: boolean; report?: unknown; reply?: string } = {}) {
   const f = await openTestHome(t, { host: { evaluation: true } }), project = await f.createProject("Scheduled Agent");
   // Every project has an output folder; the one a task cannot use is an output that is gone from disk.
   const gone = join(f.home, "removed-output");
@@ -33,15 +33,22 @@ async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspa
     : catalog.addWorkspaceProject({ project_id: project.project_id, canonical_path: f.home, actor_id: "web-user" })));
   if (options.workspace === false) rmSync(gone, { recursive: true });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), disconnected = Promise.withResolvers<void>(), prompts: string[] = [];
+  let followUpRefusals = 0;
   const model = createServer(async (request, response) => {
     let body = "";
     for await (const part of request.setEncoding("utf8")) body += part;
     const aside = asideReply(body);
-    if (!aside) { prompts.push(body); entered.resolve(); response.on("close", () => disconnected.resolve()); if (options.hold) await release.promise; }
-    if (response.destroyed) return;
-    response.writeHead(200, { "content-type": "text/event-stream" });
     const messages = JSON.parse(body).messages as Array<{ content: string | Array<{ type: string }> }>;
     const afterTool = messages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === "tool_result"));
+    if (!aside && !afterTool) { prompts.push(body); entered.resolve(); response.on("close", () => disconnected.resolve()); if (options.hold) await release.promise; }
+    if (response.destroyed) return;
+    if (!aside && afterTool && options.failedFollowUp) {
+      followUpRefusals++;
+      response.writeHead(400, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "Fixture refuses the follow-up after the tool submission" } }));
+      return;
+    }
+    response.writeHead(200, { "content-type": "text/event-stream" });
     const answer = !aside && options.report !== undefined && !afterTool
       ? cogniaScriptedResponse({ name: "report-round", input: options.report })
       : cogniaModelResponse(aside ?? options.reply ?? "有三项工作需要处理。");
@@ -61,6 +68,7 @@ async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspa
   const agents = f.host.ensureAgentService(f.home, () => { throw new Error("The served Home must already own its Agent service"); });
   const starts = t.mock.method(agents.agentHost, "start");
   return { ...f, project, store, client, caller, agents, starts, prompts, entered: entered.promise, disconnected: disconnected.promise, release: () => release.resolve(),
+    followUpRefusals: () => followUpRefusals,
     task: () => getScheduleConversationTask(scheduleStorage.db, created.task.task_id)!,
     tick: () => {
       const current = getScheduleConversationTask(scheduleStorage.db, created.task.task_id)!;
@@ -164,6 +172,16 @@ for (const missing of ["workspace", "model"] as const) test(`Schedule persists a
   assert.deepEqual([run.funnel.executed, run.funnel.completed], [1, 0]);
   // A missing folder is the output deleted from disk: the agent runtime refuses to start in it and says so (its own sentence).
   assert.match(f.task().last_error ?? "", missing === "workspace" ? /folder does not exist/i : /还没有配置可用的模型/);
+});
+
+test("Schedule keeps and delivers the submitted answer when the next Agent turn fails", { timeout: 60_000 }, async t => {
+  const report = { important: true, why: "三项工作需要处理。" };
+  const f = await scheduledAgent(t, { failedFollowUp: true, report });
+  await f.tick();
+  assert.ok(f.followUpRefusals() > 0);
+  const task = f.task(), turn = task.turns.at(-1);
+  assert.equal(task.last_error, null);
+  assert.deepEqual([turn?.kind, turn?.text, turn?.why, turn?.important, task.unread], ["assistant", "", report.why, true, true]);
 });
 
 test("SYS-15-S7/A3: disabling Schedule during the actual model request cancels it and writes no late task result or notification", { timeout: 60_000 }, async t => {

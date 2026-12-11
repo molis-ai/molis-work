@@ -19,10 +19,10 @@ export const CODING_INPUTS_SCHEMA_SQL=`
 `;
 
 export function validateCodingInputs(draft:unknown,questions:unknown):{draft:string;question_drafts:Record<string,unknown>}{
- if(typeof draft!=='string'||draft.length>100000||!questions||typeof questions!=='object'||Array.isArray(questions)||Object.keys(questions).length>20)
-  throw errors.inputs_invalid('草稿格式无效或超过长度限制');
- let encoded:string;try{encoded=JSON.stringify(questions);}catch{throw errors.inputs_invalid('草稿格式无效或超过长度限制');}
- if(encoded.length>100000||!isDeepStrictEqual(questions,JSON.parse(encoded)))throw errors.inputs_invalid('草稿格式无效或超过长度限制');
+ if(typeof draft!=='string'||!questions||typeof questions!=='object'||Array.isArray(questions)||Object.keys(questions).length>20)
+  throw errors.inputs_invalid('草稿格式无效');
+ let encoded:string;try{encoded=JSON.stringify(questions);}catch{throw errors.inputs_invalid('草稿格式无效');}
+ if(!isDeepStrictEqual(questions,JSON.parse(encoded)))throw errors.inputs_invalid('草稿格式无效');
  return {draft,question_drafts:questions as Record<string,unknown>};
 }
 

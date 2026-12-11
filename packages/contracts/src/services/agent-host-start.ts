@@ -140,8 +140,8 @@ export interface AgentImageMaterial {
 export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChars;
 /** R8 protocol catalog: maximum size of the round text reader's material identifier. */
 export const AGENT_TEXT_MATERIAL_ID_CHARS = 240;
+export const AGENT_INLINE_MATERIAL_TITLE_CHARS = 2_000;
 
-const inlineTitleChars = 2000;
 const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_artifact_id !== undefined
   ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version }
   : { title: material.title, material_id: material.material_id });
@@ -149,7 +149,7 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
 /** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
   checkTextMaterial(material);
-  if (material.read_by_range || (material.title.length <= inlineTitleChars
+  if (material.read_by_range || (material.title.length <= AGENT_INLINE_MATERIAL_TITLE_CHARS
     && inlineMaterialHeader(material).length + 2 + material.text.length <= maxChars)) return material;
   return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
 }
@@ -172,7 +172,7 @@ function checkTextMaterial(material: AgentTextMaterial): void {
 /** Metadata and verbatim body share one data resource, never a role/system prompt. */
 export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
   checkTextMaterial(material);
-  if (!material.read_by_range && material.title.length > inlineTitleChars) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
+  if (!material.read_by_range && material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." });
   const header = inlineMaterialHeader(material);
   const content = `${header}\n\n${material.text}`;

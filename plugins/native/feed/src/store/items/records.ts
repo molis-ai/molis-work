@@ -28,7 +28,7 @@ export class FeedRecords {
   list(projectId: string, page: FeedItemPage): FeedItemRecord[] {
     const selected = feedPageSelection(page);
     // Lists never need article bodies; select their metadata before material hydration.
-    const columns = "item_id,source_id,signal_id,signal_revision,kind,title,summary,source_kind,source_label,external_id,url,origin_status,priority,tags_json,author,disposition,read_at,revision,source_created_at,source_updated_at,imported_at,updated_at";
+    const columns = "item_id,source_id,signal_id,signal_revision,kind,title,summary,source_kind,source_label,provider,external_id,url,origin_status,priority,tags_json,author,disposition,read_at,revision,source_created_at,source_updated_at,imported_at,updated_at";
     const items = this.db.all(`SELECT ${columns} FROM feed_items${selected.where} ORDER BY ${selected.order} LIMIT ? OFFSET ?`, ...selected.values, Math.max(1, page.limit), Math.max(0, page.offset)) as Row[];
     if (!items.length) return [];
     // One owner query for this page: no full ledger scan and no per-item authorization/query loop.

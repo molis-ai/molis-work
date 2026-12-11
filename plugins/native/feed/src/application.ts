@@ -12,6 +12,7 @@ import { feedItemRecord, sourceRunRecord } from "./application-projection.js";
 import type { FeedApplicationPorts } from "./application-ports.js";
 import { FeedCapture } from "./application-capture.js";
 import { FeedOutRules } from "./application-out-rules.js";
+import { feedSourceUiKind } from "./source-presentation.js";
 import { FeedSources } from "./application-sources.js";
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { JudgmentQueue } from "./judgment-queue.js";
@@ -185,6 +186,7 @@ export class FeedApplication {
       source_id: input.source.source_id,
       source_kind: input.source.kind,
       source_label: input.source.name,
+      provider: feedSourceUiKind(input.source),
       external_id: input.externalId,
       signal: input.signal,
       refresh: input.refresh,

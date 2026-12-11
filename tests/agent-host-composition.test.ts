@@ -519,7 +519,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
   });
   const composition = localHost.ensureAgentService(home, () => { throw new Error("The Host binds its Home's Agent service when it is built"); });
   served = await serveTestHost(null, { home, host: localHost });
-  const rounds: Array<{ gateway: AgentActionClient | undefined; tools: boolean }> = [];
+  const rounds: Array<{ gateway: AgentActionClient | undefined; tools: boolean; title: string; task: string }> = [];
   const sessions = new Map<string, AgentSessionView>();
   let during: RoundCalls | undefined;
   await composition.ready;
@@ -546,7 +546,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
       const frozenRole = given.role;
       assert.ok(frozenRole, "the Host froze the role");
       const gateway = frozenRole.action_gateway?.client;
-      rounds.push({ gateway, tools: frozenRole.actions !== undefined });
+      rounds.push({ gateway, tools: frozenRole.actions !== undefined, title: sessions.get(given.session.session_id)!.title, task: given.task });
       await during?.(gateway, frozenRole.action_gateway?.report);
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
       return { ref, frozen: { role_id: frozenRole.role_id, execution: frozenRole.execution,
@@ -790,6 +790,16 @@ test("S-17 a plugin's round that writes is given no action gateway and no tools:
   const w = await roundWorld(t), a = await w.open("Operator");
   await a.run({ role_id: "operator" });
   assert.deepEqual(w.rounds.map(round => [round.gateway === undefined, round.tools]), [[true, false]]);
+});
+
+test("Decision 91: a plugin Agent receives the original task and session title past the old caps", async t => {
+  const world = await roundWorld(t), project = await world.open("Long background round");
+  const title = "Long scheduled  title\n".repeat(16) + "Last line";
+  const task = "Original instruction with  spacing.\r\n".repeat(5_800) + "Final line 🟢";
+  await project.run({ task, title });
+  assert.equal(world.rounds.length, 1);
+  assert.equal(world.rounds[0]!.title, title);
+  assert.ok(world.rounds[0]!.task === task, "the whole task reaches the runtime that handles on-demand delivery");
 });
 
 test("P1-05 ai-01: composeAgentHost and assistantRoundActions fail closed when UnifiedPermissionService is unavailable", async t => {

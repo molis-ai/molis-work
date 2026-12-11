@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { browserErrors } from "./errors.js";
 import type { BrowserPage } from "./browser-host.js";
 import type { SurfaceElementOutline as ElementOutline, SurfaceOutline } from "./surface-node-types.js";
-export { ELEMENT_LIMIT } from "./surface-node-types.js";
 
 type PageSession = Awaited<ReturnType<BrowserPage["session"]>>;
 interface Outline extends Omit<SurfaceOutline, "elements"> {
@@ -21,7 +20,7 @@ const RESOLVE_NODE = readFileSync(new URL("./surface-resolve.js", import.meta.ur
 
 const unavailable = () => browserErrors.load_failed("先前观察的页面目标已不可用，请重新观察页面后再操作。");
 
-/** One bounded observation owned by this browser driver, shared by approval description and pointer injection. */
+/** One observation owned by this browser driver, shared by approval description and pointer injection. */
 export class BrowserSurfaceNodes {
   private retained: Retained | null = null;
   private generation = 0;

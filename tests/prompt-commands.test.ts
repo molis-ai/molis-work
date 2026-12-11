@@ -22,11 +22,23 @@ test("Coding A2 a command's name is its file's, one folder down as folder:name, 
 test("Coding A2 front matter gives only a description and an argument hint; a broken one, a long file or bytes are unreadable", () => {
   const command = at("tests.md", "---\ndescription: \"Add tests\"\nargument-hint: file\nallowed-tools: Bash(rm:*)\nmodel: other\n---\nAdd tests for $ARGUMENTS.\n");
   assert.deepEqual(command, { name: "tests", location: ".molis/commands", path: "tests.md", description: "Add tests", argument_hint: "file", takes_arguments: true, text: "Add tests for $ARGUMENTS.\n" });
-  assert.deepEqual(at("plain.md", "# Run the linters\r\nThen fix them."), { name: "plain", location: ".molis/commands", path: "plain.md", description: "Run the linters", argument_hint: null, takes_arguments: false, text: "# Run the linters\nThen fix them." });
+  const plain = "# Run the linters\r\nThen fix them.";
+  assert.deepEqual(at("plain.md", plain), { name: "plain", location: ".molis/commands", path: "plain.md", description: "Run the linters", argument_hint: null, takes_arguments: false, text: plain });
   assert.equal((at("broken.md", "---\ndescription: never closed\n") as { unreadable?: string }).unreadable, "front-matter");
   assert.equal((at("big.md", "x", 64 * 1024 + 1) as { unreadable?: string }).unreadable, "too-large");
   assert.equal((at("bytes.md", null) as { unreadable?: string }).unreadable, "not-text");
   assert.equal((at("nul.md", "a\u0000b") as { unreadable?: string }).unreadable, "not-text");
+});
+
+test("Decision 91: front matter consumes only its own lines and the command keeps its original line endings", () => {
+  const body = "\r\nStart here.\r\n\t$ARGUMENTS\r  Last line.\n";
+  for (const eol of ["\n", "\r\n", "\r"]) {
+    const command = at("inspect.md", ["---", "description: Inspect the file", "---", body].join(eol));
+    assert.ok(command && "text" in command);
+    assert.equal(command.description, "Inspect the file");
+    assert.equal(command.text, body);
+    assert.equal(fillPromptCommand(command, "src/file.ts"), body.replace("$ARGUMENTS", "src/file.ts"));
+  }
 });
 
 test("Coding A2 the description and argument hint the author wrote are kept whole (decision 91)", () => {

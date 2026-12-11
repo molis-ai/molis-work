@@ -1,5 +1,6 @@
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentRunRef, AgentMemoryExecutionControl } from "./agent-host.js";
+import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
 /**
  * Who wrote a supplement. Only `person` is the person's own words. `host` is the Host relaying something on their behalf
@@ -167,7 +168,9 @@ export interface AgentTurnSteer {
   questions?: AgentInputQuestion[];
 }
 
-export type AgentInputSendRequest = Omit<AgentInputSend, "original"> & { runtime_id: string; session_id: string; run_id: string };
+/** A supplement selects exact material references; their text is read separately on demand. */
+export type AgentInputMaterial = { readonly via: "materials.read" | "knowledge.read"; readonly ref: MaterialRef; readonly read_revision: string };
+export type AgentInputSendRequest = Omit<AgentInputSend, "original"> & { runtime_id: string; session_id: string; run_id: string; materials?: readonly AgentInputMaterial[] };
 /** `run_id`: the round the caller saw it in, or the session's latest; a supplement no round took is the session's. */
 export type AgentInputWithdrawRequest = { runtime_id: string; session_id: string; run_id: string; input_id: string };
 
@@ -181,7 +184,8 @@ export const agentInputActions = {
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "text"], properties: {
         runtime_id: id, session_id: id, run_id: id, text: { type: "string", minLength: 1, pattern: "\\S" },
-        source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN }, mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: id } },
+        source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN }, mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: id,
+        materials: { type: "array", items: { type: "object", required: ["via", "ref", "read_revision"], properties: { via: { enum: ["materials.read", "knowledge.read"] }, ref: MATERIAL_REF_SCHEMA, read_revision: id } } } } },
       output_schema: { type: "object", required: ["input_id", "replayed", "delivered"], properties: {
         input_id: { type: "string" }, replayed: { type: "boolean" }, delivered: { enum: ["run", "queued"] } } } },
   } as ActionDefinition<AgentInputSendRequest, AgentSteerReceipt>,

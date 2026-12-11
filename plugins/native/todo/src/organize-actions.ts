@@ -128,25 +128,23 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       // The specialist works by the basic rules and then its own: the rules go first, in the person's version when they edited them.
       const basic = "todo.organize.basic", organizer = input.method === "organizer", method = organizer ? "todo.organize.organizer" : basic;
       const parts = organizeParts(input.materials);
-      const prompts = parts.map(pieces => organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me }));
-      // One organizing call's data (its part of the materials, the existing todos, the request) over the data position would be refused by the
-      // Host only after dispatch, as a model failure; refuse it here, before any model call or batch record, saying how much over it is.
-      // Materials are split into parts (a long one into pieces) by organizeParts, so a large batch still works unless one part's data cannot fit.
-      for (const prompt of prompts) {
-        const chars = [...prompt.data].length;
-        if (chars > TODO_ORGANIZE_DATA_MAX_CHARS) throw todoErrors.invalid(`这批材料与已有待办转成提示后 ${chars} 字，超过数据位 ${TODO_ORGANIZE_DATA_MAX_CHARS} 字，多 ${chars - TODO_ORGANIZE_DATA_MAX_CHARS} 个字；请减少材料，或先整理、归档一些已有待办后重试`);
-      }
       // Materials of a part whose replies stayed unusable: the parts that worked are kept (paid for), these are marked, with why, to organize again (Q4).
       const unorganized = new Map<number, TodoMaterialFailure>();
       let failure: unknown;
-      for (const [part] of parts.entries()) {
+      for (const [part, pieces] of parts.entries()) {
         caller.signal?.throwIfAborted();
         caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
         let parsed, reason: TodoMaterialFailure = "other", unread: string | undefined;
         // One model call per part (113-6 ③ C12): a reply that is not the requested JSON is not paid for twice. It is kept as it came
         // and this part is marked; a model call that fails (not a cancel) marks this part too, so the parts already organized are kept.
         try {
-          const reply = await ports.complete(prompts[part]!, { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" } });
+          const prompt = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
+          const material = prompt.data.length > TODO_ORGANIZE_DATA_MAX_CHARS
+            ? { material_id: "organize-input", title: "Todo organizing input", text: prompt.data, delivery: "on-demand" as const }
+            : undefined;
+          const reply = await ports.complete(material ? { ...prompt,
+            data: `Read all of ${material.material_id} with read_text_material, following next_cursor until null. It contains the person's request, if given, followed by the fenced untrusted data.` } : prompt,
+            { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(material ? { text_materials: [material] } : {}) });
           if (reply.json_invalid) unread = reply.text;
           else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
         } catch (error) {

@@ -239,11 +239,8 @@ const SHIPPED_HINTS = {
   completed: "They just checked this step off as completed: they are more likely to log progress or look at what to move forward next.",
   comparing: "They placed two pieces of content side by side: they are more likely trying to compare, relate, or merge them.",
 } as const;
-// Around words the person wrote in Chinese, the program's own are Chinese too.
-const FROZEN_OPENING = (many: boolean) => `用户在文档里${many ? "选中了几段内容" : "选中了一段内容"}，想对它做一件事。`;
-const FROZEN_HINTS = { word: "他只选中了一个词：更可能想弄清它的意思或查证它。", completed: "他刚把这一步勾选为完成：更可能想记下进展，或者看接下来该推进什么。" } as const;
 const frozenNext = (many: boolean, hint = "") =>
-  [`The user selected ${many ? "several passages" : "a passage"} in the document and wants to act on it.`, FROZEN_FIRST, hint, FROZEN_SECOND].filter(Boolean).join(" ");
+  [`The user selected ${many ? "several passages" : "a passage"} in the document and wants to act on it.`, DEFAULT_JUDGMENT_WORDING.next, hint].filter(Boolean).join("\n\n");
 const nextOf = (questions: Record<string, unknown>) => (questions.next as { instructions: string }).instructions;
 
 test("the judgment's default wording is what the questions ask, in English whatever the page's language; the program adds the opening and the hint around it", () => {
@@ -272,21 +269,27 @@ test("the judgment's default wording is what the questions ask, in English whate
   assert.deepEqual(Object.keys(questions.surface.criteria), ["none", "suggest", "options", "preview", "compare"], "the five forms of the Assistant are not part of the wording");
 });
 
-test("the wording the person left is what is asked: the hint goes at the first blank line, or last when there is none; the forms and the options stay", () => {
+test("Decision 91: the model receives the person's prompt verbatim in each locale, with the hint in its own paragraph", () => {
   const candidates = fragmentCandidates(directory(), focus());
-  const edited: JudgmentWording = { next: "只读这段话本身。\n\n选最贴近的一项。", surface: "助手要不要出面？不确定就选 none。" };
+  const text = "Compare the passage.\r\n \t\r\n\n  この違いを考えてください。";
+  const edited: JudgmentWording = { next: `  ${text}  `, surface: "助手要不要出面？不确定就选 none。" };
   const questions = judgmentQuestions(candidates, focus({ granularity: "word" }), edited) as { next: { criteria: Record<string, string> }; surface: { instructions: string; criteria: Record<string, string> } };
-  assert.equal(nextOf(questions), FROZEN_OPENING(false) + "只读这段话本身。" + FROZEN_HINTS.word + "选最贴近的一项。");
-  assert.equal(questions.surface.instructions, "助手要不要出面？不确定就选 none。");
+  assert.equal(questions.surface.instructions, edited.surface);
   assert.deepEqual(Object.keys(questions.next.criteria).sort(), candidates.map(item => item.key).sort());
   assert.deepEqual(Object.keys(questions.surface.criteria), ["none", "suggest", "options", "preview", "compare"]);
   // Each question is framed in its own language: an edit to one leaves the words around the other as they were.
   const half = judgmentQuestions(candidates, focus(), { ...DEFAULT_JUDGMENT_WORDING, surface: edited.surface }) as { surface: { criteria: Record<string, string> } };
   assert.equal(nextOf(half as Record<string, unknown>), frozenNext(false));
   assert.match(half.surface.criteria.none!, /\p{Script=Han}/u);
-  // No blank line: one paragraph, and the hint follows it. Extra blank lines and trailing space do not leak in.
-  assert.equal(nextOf(judgmentQuestions(candidates, focus({ activity: "completed" }), { ...edited, next: "只看内容。\n" }) as Record<string, unknown>), FROZEN_OPENING(false) + "只看内容。" + FROZEN_HINTS.completed);
-  assert.equal(nextOf(judgmentQuestions(candidates, focus({ activity: "completed" }), { ...edited, next: "一。\n \n\n二。\n\n三。\n" }) as Record<string, unknown>), FROZEN_OPENING(false) + "一。" + FROZEN_HINTS.completed + "二。\n\n三。");
+  for (const locale of ["en", "ja", "zh"]) {
+    const instructions = nextOf(judgmentQuestions(candidates, focus({ granularity: "word" }), edited, locale));
+    const [opening, hint] = instructions.split(`\n\n${text}\n\n`);
+    assert.ok(opening && hint, `${locale}: the complete prompt sits between the opening and the hint`);
+  }
+  // Each question is framed in its own language: an edit to one leaves the words around the other as they were.
+  const half = judgmentQuestions(candidates, focus(), { ...DEFAULT_JUDGMENT_WORDING, surface: edited.surface }) as { surface: { criteria: Record<string, string> } };
+  assert.equal(nextOf(half as Record<string, unknown>), frozenNext(false));
+  assert.match(half.surface.criteria.none!, /\p{Script=Han}/u);
 });
 
 test("the judgment service asks with the wording the person left and reads its text only when it really asks; a changed wording is asked again", async () => {
@@ -312,7 +315,7 @@ test("the judgment service asks with the wording the person left and reads its t
   wording = { ...DEFAULT_JUDGMENT_WORDING, next: "只看第一句。\n\n选一个。" };
   const judged = await service.judge(request, "me");
   assert.deepEqual([asked.length, texts], [2, 2], "the person changed it: asked again, and the text is read once");
-  assert.equal(nextOf(asked[1]!), FROZEN_OPENING(false) + "只看第一句。选一个。");
+  assert.ok(nextOf(asked[1]!).endsWith(wording.next));
   assert.equal(judged.plan.basis, "judgment");
   await service.judge(request, "me");
   assert.deepEqual([asked.length, texts], [2, 2], "and cached again under the new wording");

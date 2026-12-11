@@ -275,6 +275,7 @@ export interface ExternalSessionSourceAdapter {
 }
 
 export function sourceStatusFromFailure(failure: unknown): ExternalSessionSourceStatus {
+  if (failure instanceof ActionError && failure.code === "sessions.file_too_large") return { state: "failed", reason: "file_too_large" };
   const info = readSessionSourceFailure(failure);
   if (info) {
     switch (info.kind) {

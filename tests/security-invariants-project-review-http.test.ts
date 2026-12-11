@@ -8,7 +8,7 @@ import { LocalMcpServer, partitionPluginScope, pluginInstallActions } from "@mol
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRulePage, type ProjectTrustedDecision, type TrustedReviewLookup, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRulePage, type ProjectTrustedDecision, type TrustedReviewLookup, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -28,6 +28,7 @@ function notePlugin() {
   let wait: (() => Promise<void>) | undefined;
   let holdNextRead: (() => Promise<void>) | undefined;
   let mapOffer: ((offer: TrustedReviewOffer) => TrustedReviewOffer) | undefined;
+  let lastDraft: TrustedReviewLookup["draft"];
   const libraries = new Map<string, NonNullable<NonNullable<Parameters<PluginDefinition["start"]>[0]["services"]>["database"]>>();
   const ports = (projectId: string | null | undefined) => libraries.get(projectId ?? "") ?? assert.fail("project instance was never started");
   const read = { capability_id: "approval-notes.review" };
@@ -46,7 +47,8 @@ function notePlugin() {
   });
   const reader = defineAction({ ...read, operation: "query", action: { title: "Read review", description: "Read the original pending note.",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [permission], subject_kinds: ["note"],
-    input_schema: TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } }, async (caller, { request_id }: { request_id: string }) => {
+    input_schema: TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA } }, async (caller, { request_id, draft }: Pick<TrustedReviewLookup, "request_id" | "draft">) => {
+    lastDraft = draft;
     const pending = holdNextRead;
     holdNextRead = undefined;
     await pending?.();
@@ -71,6 +73,7 @@ function notePlugin() {
     return { kind: "app", views: [], actions: [apply.handler, reader.handler] };
   } };
   return { definition, apply, pluginId,
+    lastDraft: () => lastDraft,
     wait(value?: () => Promise<void>) { wait = value; },
     nextRead(value?: () => Promise<void>) { holdNextRead = value; },
     present(value?: typeof mapOffer) { mapOffer = value; },
@@ -107,10 +110,12 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
     return body as ProjectApprovalRulePage;
   };
   await assert.rejects(env.web.get(settings()), { code: "actions.forbidden" });
-  const edit = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Review project writes" };
+  const ruleReason = "Review project writes\r\n  With evidence.\n\n".repeat(70) + "Last condition.";
+  const edit = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: ruleReason };
   // An `actor_id` in the body is dropped before the action reads it (batch 113 W1-b): the entry stamps who acted.
   const revisedRules = await env.web.post<ProjectApprovalRulePage>(settings(), { ...edit, actor_id: "forged-rule-author" });
   assert.equal(revisedRules.rules[0]?.created_by, LOCAL_PERSON_ACTOR_ID);
+  assert.equal((await readRules()).rules[0]?.reason, ruleReason);
   // SUP-07 / D6: repeated local rule saves succeed LWW without CAS conflict, and projects remain isolated.
   const repeatedRules = await env.web.post<ProjectApprovalRulePage>(settings(), edit);
   assert.equal(repeatedRules.project_default_requires_person, true);
@@ -125,6 +130,11 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
     { database_path: project.database_path, project_id: pid, ...input })) as T;
   const readBack = (id: string) => env.host.withProject(ref, runtime => projectReviewDecisions(runtime.store.db, pid).read(id));
   const notes = async () => withNoteDb(db => db.prepare("SELECT id,accepted FROM review_notes WHERE accepted IS NOT NULL ORDER BY id").all().map(row => ({ ...(row as { id: string; accepted: string }) })));
+  const reason = "A reason with  spaces.\r\n".repeat(4_800) + "Final line";
+  const longDraft = await env.web.post<ReviewRequest>(prefix() + "/request", { ...lookup("web"), draft: { reason } });
+  assert.ok(fixture.lastDraft()?.reason === reason, "the review owner receives the full draft from the web entry");
+  await env.web.post<ReviewRequest>(prefix() + "/request", { reference: longDraft.reference });
+  assert.ok(fixture.lastDraft()?.reason === reason, "a reference reopens the same draft");
   const webReview = await read("web");
   const webCommand = { reference: webReview.reference, choice_id: "accept", request_key: "same-click" };
   const originalOwner = webReview.target.owner;

@@ -332,6 +332,8 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
 test("PWA-149 every round runs the one read-only reader role: project files and the project's reads; its prompts name no action id or version", () => {
   assert.deepEqual(scheduleAgentManifest.roles, [{ role_id: SCHEDULE_READER_ROLE, name: "只读执行", execution: "read-only", prompts: ["schedule-base", "schedule-reader"], host_tools: ["read-file", "search"] }]);
   assert.deepEqual(schedulePrompts.map(prompt => prompt.prompt_id), ["schedule-base", "schedule-reader"]);
+  const reader = schedulePrompts.find(prompt => prompt.prompt_id === "schedule-reader")!.body;
+  assert.match(reader.split("\n")[0]!, /只读/u, "the round is told it only reads");
   // Batch 02 (N27, N29): a prompt names no action id and no version; the Agent finds what it may read in the catalog.
   for (const prompt of schedulePrompts) {
     assert.doesNotMatch(prompt.body, /\b[a-z][a-z_-]*(?:\.[a-z][a-z_-]*)+\b/u, `${prompt.prompt_id} names no action id`);
@@ -348,13 +350,14 @@ test("PWA-149 a due round starts the reader role with the task's title, and a fa
     const agents = { run: async (input: unknown) => {
       if (fails) throw new Error("后台 Agent 暂时不可用");
       runs.push(input as Record<string, unknown>);
-      return { phase: "completed", text: "今天没有到期的待办。", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1", session_id: "s" } } as const;
+      return { phase: "completed", report: { important: true }, text: "IMPORTANT: no\n今天没有到期的待办。", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1", session_id: "s" } } as const;
     } };
     const brief = createScheduleConversationTask(db, { title: "晨报", instructions: "列出到期待办", hour: 8, minute: 0, notify_important: true });
     await handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents));
     assert.deepEqual(runs.map(({ role_id, title, report_action }) => ({ role_id, title, report_action })), [{ role_id: "reader", title: "晨报", report_action: "schedule.round.report" }]);
     const turnsOf = (kind: string) => getScheduleConversationTask(db, brief.task_id)!.turns.filter(turn => turn.kind === kind).map(turn => turn.text);
-    assert.deepEqual(turnsOf("assistant"), ["今天没有到期的待办。"]);
+    assert.deepEqual(turnsOf("assistant"), ["IMPORTANT: no\n今天没有到期的待办。"]);
+    assert.equal(getScheduleConversationTask(db, brief.task_id)!.unread, true);
     fails = true;
     await assert.rejects(handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents)), /后台 Agent 暂时不可用/u);
     assert.ok(turnsOf("system").some(text => /后台 Agent 暂时不可用/u.test(text)), turnsOf("system").join(" / "));

@@ -260,7 +260,7 @@ test("T405-S4-02 T405-S4-03 browser node tokens keep the real object through mov
   const observeNode = async () => {
     const expected = await surfaceTarget(driver, context);
     const outline = new TextDecoder().decode(await driver.observe("accessibility-tree", context, expected));
-    const node = /^node=(\S+) button「移动目标」/mu.exec(outline)?.[1];
+    const node = /^node=(\S+)/u.exec(outline.split("\n").find(line => line.includes("移动目标")) ?? "")?.[1];
     assert.ok(node, outline);
     assert.match(node, /^node_[a-f0-9]{32}$/u, "the token is opaque, not the current element's index");
     targets.set(node, { expected, control: context });
@@ -426,7 +426,7 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
     const blank = createBrowserSurfaceDriver(page, () => false);
     const context = surfaceContext("s1");
     assert.equal(await blank.scope(context), "about:blank");
-    assert.match(new TextDecoder().decode(await observeSurface(blank, "accessibility-tree", context)), /空白页[\s\S]*navigate/u);
+    assert.match(new TextDecoder().decode(await observeSurface(blank, "accessibility-tree", context)), /blank page[\s\S]*navigate/u);
     await blank.close();
 
     await page.navigate(`${site.origin}/`);
@@ -461,7 +461,7 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
     assert.equal(await driver.scope(context), site.origin);
     const expected = await surfaceTarget(driver, context);
     const outline = new TextDecoder().decode(await driver.observe("accessibility-tree", context, expected));
-    assert.match(outline, /button「提交」 @\(100,220\)/u, outline);
+    assert.match(outline.split("\n").find(line => line.includes("提交") && line.startsWith("node=")) ?? "", /@\(100,220\)/u, outline);
     assert.doesNotMatch(outline, /secret-value/u, "a password's value never enters the outline");
     assert.equal(state!.control.mode, "assistant", "looking shows in the panel");
     await driver.perform({ what: "pointer", x: 100, y: 220, button: "left", clicks: 1 }, context, expected);

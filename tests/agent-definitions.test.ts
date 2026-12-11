@@ -147,7 +147,6 @@ const pagesView = (capability_id: string, extra: Partial<ActionView["action"]> =
 const selection = (): SurfaceFocus => ({ context_id: "ctx-wording", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }] });
 
-const [FROZEN_FIRST, FROZEN_SECOND] = DEFAULT_JUDGMENT_WORDING.next.split("\n\n") as [string, string];
 const instructionsOf = (questions: Record<string, unknown>, which: "next" | "surface") => (questions[which] as { instructions: string }).instructions;
 
 test("over HTTP: what the person saved in 设置 › 提示词 for the selection bar is what Jev is asked, the default is asked before, and a restored default again", { timeout: 60_000 }, async t => {
@@ -180,12 +179,12 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
     return { status: response.status, body: await response.json() as { plan: { basis: string }; receipt: unknown } };
   };
   const definitions = agentDefinitionsFor(home, builtinRegistrations);
-  const opening = "用户在文档里选中了一段内容，想对它做一件事。", shippedOpening = "The user selected a passage in the document and wants to act on it.";
 
   const first = await judge();
   assert.equal(first.status, 200);
   assert.equal(first.body.plan.basis, "judgment", JSON.stringify(first.body.receipt));
-  assert.equal(instructionsOf(asked[0]!, "next"), [shippedOpening, FROZEN_FIRST, FROZEN_SECOND].join(" "), "before any edit the questions read as they always did");
+  const defaultNext = instructionsOf(asked[0]!, "next");
+  assert.ok(defaultNext.endsWith(DEFAULT_JUDGMENT_WORDING.next), "the registered wording is sent verbatim");
   assert.equal(instructionsOf(asked[0]!, "surface"), DEFAULT_JUDGMENT_WORDING.surface);
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "the question that was really asked records one use");
   await judge();
@@ -197,19 +196,20 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
     const account = store.createToken({ serviceId: "model-api", displayName: "My contextual judgments", token: "fixture-ui-key" });
     store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: account.connection_id });
   });
-  const saved = definitions.prompts.save(NEXT_KEY, "只看这段话。\n\n选一个。", "web-user");
+  const revisedNext = "只看这段话。\n\n选一个。";
+  const saved = definitions.prompts.save(NEXT_KEY, revisedNext, "web-user");
   definitions.prompts.save(SURFACE_KEY, "要不要出面？", "web-user");
   const changed = await judge();
   assert.equal(changed.body.plan.basis, "judgment");
   assert.equal(credentials.at(-1), "fixture-ui-key");
   assert.equal(asked.length, 2, "an edit in settings takes effect on the next judgment");
-  assert.equal(instructionsOf(asked[1]!, "next"), opening + "只看这段话。选一个。");
+  assert.equal(instructionsOf(asked[1]!, "next"), defaultNext.slice(0, -DEFAULT_JUDGMENT_WORDING.next.length) + revisedNext);
   assert.equal(instructionsOf(asked[1]!, "surface"), "要不要出面？");
   assert.equal(definitions.prompts.uses(NEXT_KEY).at(0)?.user_revision, saved.user!.revision, "the use says it ran the person's version");
 
   definitions.prompts.reset(NEXT_KEY, "web-user");
   await judge();
-  assert.equal(instructionsOf(asked[2]!, "next"), [shippedOpening, FROZEN_FIRST, FROZEN_SECOND].join(" "), "restoring the default takes effect too");
+  assert.equal(instructionsOf(asked[2]!, "next"), defaultNext, "restoring the default takes effect too");
 });
 
 test("the person's edit is kept apart from the default: saved, the last save winning, restorable, and flagged when the default moves on", () => {
@@ -264,7 +264,7 @@ function reply(text: string): Response {
 }
 
 test("A role instruction that outgrows its model window is readable in full only within its session", async () => {
-  const body = "章节📚\n\t".repeat(6000) + "末尾", part = { prompt_id: "editor", user_revision: 1, body };
+  const body = "章节📚\n\t".repeat(6000) + "末尾", part = { on_demand_id: "editor", body };
   const { originals, materials, instructions } = rolePromptDelivery([part, { body: "protected" }], 4000);
   assert.ok(materials.some(item => item.delivery === "on-demand") && instructions.includes("protected"));
   const reader = rolePromptReader(originals, "mine", () => {}, 4000);

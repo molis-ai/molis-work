@@ -1,11 +1,11 @@
-import {feedErrors,FEED_CONTENT_REPLICA_ID} from '../../contract/feed.js';
+import {feedErrors,FEED_CONTENT_REPLICA_ID,FEED_ITEM_PROVIDERS,type FeedItemProvider} from '../../contract/feed.js';
 import type {ProjectReplicaDefinition,ProjectReplicaRow,ProjectReplicaRows} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 const dispositions=['inbox','saved','promoted','archived'];
 const date=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v));
 const id=(v:unknown)=>typeof v==='string'&&!!v.trim();
 const nullableText=(v:unknown)=>v===null||typeof v==='string';
 const evidence=/^molis-work-evidence\/sha256\/[a-f0-9]{64}$/;
-const itemColumns='item_id source_id signal_id signal_revision kind title summary body source_kind source_label external_id url origin_status priority tags_json author disposition read_at revision source_created_at source_updated_at imported_at updated_at'.split(' ');
+const itemColumns='item_id source_id signal_id signal_revision kind title summary body source_kind source_label provider external_id url origin_status priority tags_json author disposition read_at revision source_created_at source_updated_at imported_at updated_at'.split(' ');
 const materialColumns='material_id item_id canonical_url title source_name published_at preview content_hash content_ref content_available content_type character_count captured_at provenance_json imported_at updated_at'.split(' ');
 /**
  * Only saved messages/materials/dispositions and fixed history. No Provider/Listener/Attention or execution facts.
@@ -28,6 +28,7 @@ function validate(rows:ProjectReplicaRows):void{
  const items=new Map<string,ProjectReplicaRow>(),dedupe=new Set<string>(),signals=new Set<string>();
  for(const r of rows.feed_items!){
   strings(r,['kind','title','summary','source_kind','source_label','origin_status','priority']);
+  if(!FEED_ITEM_PROVIDERS.includes(r.provider as FeedItemProvider))invalid();
   if(!id(r.item_id)||items.has(String(r.item_id))||!dispositions.includes(String(r.disposition))||!Number.isSafeInteger(r.revision)||Number(r.revision)<1||['source_id','signal_id','body','external_id','url','author'].some(k=>!nullableText(r[k]))||['source_created_at','source_updated_at','imported_at','updated_at'].some(k=>!date(r[k]))||r.read_at!==null&&!date(r.read_at))invalid();
   if(r.signal_id===null?r.signal_revision!==null:!Number.isSafeInteger(r.signal_revision)||Number(r.signal_revision)<1)invalid();
   const tags:unknown=JSON.parse(String(r.tags_json));if(!Array.isArray(tags)||tags.some(v=>typeof v!=='string'))invalid();

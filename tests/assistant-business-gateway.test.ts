@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
-import { ActionService, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
+import { ActionService, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -322,10 +322,9 @@ test("a project work finds, reads and — after the person approves the exact in
     assert.equal(sent.outcome, "started");
     assert.deepEqual(sent.work.scope, { kind: "project", project_id: "project" });
     await until(() => f.requests[0], "first model request");
-    // The model saw only the gateway and root-free tools: no file, command or per-action tools. The conversation's own
-    // board (open, plan, revise, wait) travels with every top-level round.
+    // The gateway and root-free tools include the board and the reader for this round's on-demand supplements.
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
-    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "steer-subagent", "suggest-action", "update-todo"]);
+    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
     assert.ok(JSON.stringify(f.requests[0]).includes("可用能力目录"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.equal(view.work.state, "waiting-review");
@@ -1152,6 +1151,22 @@ test("a round with a structured write-claim signal has its ending reviewed again
     // The run says so as a fact other readers can take, without reading the reply's words (decision 90).
     const run = await f.adapter.read({ session_id: f.store.get("web-user", sent.work.work_id).session_id!, run_id: sent.run_id! });
     assert.equal(run.ended_without_acting, true);
+  } finally { await f.close(); }
+});
+
+// CQ §8 R2: the ending review reads only the reply's last part, and says how much of it was left out.
+test("the ending review is told how much of a long reply it was not shown", { timeout: 60_000 }, async t => {
+  const long = "前".repeat(3500);
+  const f = await fixture(t, [() => reply(undefined, `[change-capability]\n${long}接入已完成。\n[/change-capability]`), () => reply(undefined, reviewAnswer([]))], { review: true });
+  try {
+    const sent = await f.service.send({ text: "Save a note saying hi", request_id: "req-00000032" }, {});
+    await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
+    const review = f.requests.find(request => /AI 助理在这一轮结束时/.test(JSON.stringify(request)));
+    assert.ok(review, "the ending was reviewed");
+    const data = JSON.stringify(review.messages);
+    assert.match(data, /接入已完成/, "the reply's end is shown");
+    const omitted = /reply_omitted_leading_chars\\":(\d+)/.exec(data);
+    assert.ok(omitted && Number(omitted[1]) > 0, "the cut is marked with how many leading characters were left out");
   } finally { await f.close(); }
 });
 
@@ -2020,21 +2035,27 @@ test("ASC-28: malformed capability identity names the field and type before disc
 test("a revision or other number written as text is passed on as written, and the refusal names the place and what was there (adoption §6.0g)", async () => {
   const schema = { type: "object", properties: { id: { type: "string" }, expected_revision: { type: "integer" }, due_date: { type: "string" },
     priority: { anyOf: [{ type: "number" }, { type: "null" }] }, done: { type: "boolean" }, code: { type: "string" },
-    patch: { type: "object", properties: { expected_version: { type: ["integer", "null"] } } }, tags: { type: "array", items: { type: "integer" } } }, required: ["id", "expected_revision"] };
+    patch: { type: "object", properties: { "version/~": { type: ["integer", "null"] } } }, tags: { type: "array", items: { type: "integer" } } }, required: ["id", "expected_revision"] };
   const view = { capability_id: "fixture.todo.update", operation: "command", provider: { provider_id: "efba883a-7685-4698-b35b-47ca86569935", kind: "plugin", title: "Todo" },
     action: { ...write.action, input_schema: schema }, availability: { available: true } } as unknown as ActionView;
   // Once turned into the numbers and yes/no they meant; with each found capability's input typed, the model writes them as such (§6.0f).
-  const written = { id: "t1", expected_revision: "1", due_date: "2026-10-06", priority: "2.5", done: "false", code: "007", patch: { expected_version: "3" }, tags: ["4", "x"] };
+  const written = { id: "t1", expected_revision: "1", due_date: "2026-10-06", priority: "2.5", done: "false", code: "007", patch: { "version/~": "3" }, tags: ["4", "x"] };
   assert.deepEqual(capabilityInput(view, written), written);
   // Blank text is not "nothing given": only an input left out is {}.
   const none = { ...view, action: { ...view.action, input_schema: { type: "object", properties: {} } } } as ActionView;
   assert.equal(capabilityInput(none, ""), "");
   assert.deepEqual(capabilityInput(none, undefined), {});
   // The refusal names the place and what was there, so the next attempt fixes that value instead of blaming the transport.
-  const client = { discover: async () => [view], check: async () => { throw new Error("输入不符合能力合同：/expected_revision type"); } };
-  const problem = await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.todo.update", provider_id: "efba883a-7685-4698-b35b-47ca86569935",
-    input: { id: "t1", expected_revision: "1" } });
-  assert.match(problem?.why ?? "", /At \/expected_revision you sent the text "1"\./);
+  const badVersion = "version entered as text";
+  const client = { discover: async () => [view], check: async (_ref: unknown, input: unknown) => { assertActionInput(schema, input); } };
+  const args = { capability_id: view.capability_id, provider_id: view.provider.provider_id,
+    input: { id: "x".repeat(200), expected_revision: 1, patch: { "version/~": badVersion } } };
+  const problem = await gatewayProblem({ client, operate: true } as never, "change-capability", args);
+  assert.equal(problem?.code, "actions.input_invalid");
+  assert.ok(problem?.why.includes(JSON.stringify(badVersion)), "the value outside the input excerpt is found by its JSON Pointer");
+  const textOnly = { ...client, async check() { throw new ActionError("actions.input_invalid", "Invalid property /patch/version~1~0"); } };
+  const unrelated = await gatewayProblem({ client: textOnly, operate: true } as never, "change-capability", args);
+  assert.ok(unrelated && !unrelated.why.includes(JSON.stringify(badVersion)), "message text cannot select a field to quote");
 });
 
 test("a change held for review names the object this work knows by its title, not its identifier (seen with MiniMax-M3)", { timeout: 60_000 }, async t => {

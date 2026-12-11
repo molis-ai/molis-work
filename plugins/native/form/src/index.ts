@@ -11,5 +11,5 @@ export { formErrors } from "./error.js";
 
 export { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers } from "./actions.js";
 export type { FormActionPorts } from "./actions.js";
-export { formContentActions, formMarkdown, questionsFromText, createFormContentHandlers } from "./content-actions.js";
+export { formContentActions, formMarkdown, createFormContentHandlers } from "./content-actions.js";
 export { formFillPageHtml, formResultsCsv, FORM_ANSWER_FORMAT } from "./fillpage.js";

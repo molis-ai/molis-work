@@ -78,7 +78,7 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
     const {projectId,id,definition:d}=decode(key);
     const wire=splitFields(value,['format','spaceId','project','record','children'],invalid),envelope=wire.fields;
     const project=splitFields(envelope.project,['id','title'],invalid),named=project.fields;
-    if(envelope.format!==1||envelope.spaceId!==context.spaceId||named.id!==projectId||typeof named.title!=='string'||named.title.length>120)invalid();
+    if(envelope.format!==1||envelope.spaceId!==context.spaceId||named.id!==projectId||typeof named.title!=='string'||!named.title.trim())invalid();
     const recordSplit=splitFields(envelope.record,d.columns,invalid),record=present(recordSplit.fields);
     if(record.id!==id||aggregateNamesProject(d)&&record.project_id!==projectId)invalid();
     const tables=splitFields(envelope.children,d.children.map(c=>c.table),invalid);

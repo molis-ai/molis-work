@@ -42,9 +42,11 @@ import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/char
 test('Host exposes and transfers all registered creative collections through the shared coordinator',{timeout:60000},async t=>{
   const f=personalSyncFixture(t),previous=process.env.MOLIS_WORK_SYNC_LOCAL;process.env.MOLIS_WORK_SYNC_LOCAL='1';
   t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previous;});t.mock.method(globalThis,'fetch',f.transport);
+  const name='多插件项目\r\n  '.repeat(500)+'末行';
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async c=>{
     const p=await c.createProject({display_name:'多插件项目',actor_id:'alice'});
-    for(const plugin_id of ['form','dataset','ppt','lingguang','workflows','schedule','feed','todo','jelly'].map(builtinPluginUuid))c.addProjectPlugin({project_id:p.project_id,plugin_id,actor_id:'alice'});return p;
+    for(const plugin_id of ['form','dataset','ppt','lingguang','workflows','schedule','feed','todo','jelly'].map(builtinPluginUuid))c.addProjectPlugin({project_id:p.project_id,plugin_id,actor_id:'alice'});
+    c.renameProject(p.project_id,name,'alice',p.display_name);return c.getProject(p.project_id);
   });
   await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async c=>{await c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});for(const plugin_id of ['form','dataset','ppt','lingguang','workflows','schedule','feed','todo','jelly'].map(builtinPluginUuid))c.addProjectPlugin({project_id:project.project_id,plugin_id,actor_id:'alice'});});
   const sourceRuntime=await runtimePersonalSync(f.homes[0],f.space),targetRuntime=await runtimePersonalSync(f.homes[1],f.space);f.closeWith(()=>sourceRuntime.close());f.closeWith(()=>targetRuntime.close());const a=sourceRuntime.sync,b=targetRuntime.sync;

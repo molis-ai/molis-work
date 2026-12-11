@@ -120,7 +120,7 @@ test("a request body that is too large answers 413 and one that is not JSON answ
       };
     })() : await (async () => { const edge = await factories[owner](t); return (body: string) => edge.raw("", body); })();
     const large = await raw(JSON.stringify({ padding: " ".repeat(BODY_LIMIT[owner] + 100_000) }));
-    assert.deepEqual([owner, large.status, large.body], [owner, 413, { error: "请求内容过大", code: "actions.input_too_large" }]);
+    assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: BODY_LIMIT[owner] }]);
     const broken = await raw("{not json");
     assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: "请求不是有效 JSON", code: "actions.input_invalid" }]);
   }
@@ -325,7 +325,7 @@ test("real routes: a publish in an environment with no publisher is refused by t
 test("W5-01-PPT-02: real routes: PPT's Runtime edge reads up to the 1 MB its routes declare, answers more with 413 and a broken body with 400", async t => {
   const decks = await pptRoutes(t);
   const large = await decks.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
-  assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
+  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
   const broken = await decks.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
   const created = await decks.post("", { title: "边界" });
@@ -335,7 +335,7 @@ test("W5-01-PPT-02: real routes: PPT's Runtime edge reads up to the 1 MB its rou
 test("W5-01-WORKFLOWS-02: real routes: Workflows' Runtime edge reads up to the 400,000 bytes its routes declare, answers more with 413 and a broken body with 400", async t => {
   const flows = await workflowsRoutes(t);
   const large = await flows.raw("", JSON.stringify({ title: "大", padding: " ".repeat(400_000) }));
-  assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
+  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 400_000 }]);
   const broken = await flows.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
   // Below the route's 400,000 (smaller than the 12 MiB plugin route default) a request still comes in, and the route passes on only the fields it names.
@@ -346,7 +346,7 @@ test("W5-01-WORKFLOWS-02: real routes: Workflows' Runtime edge reads up to the 4
 test("W5-01-PAGES-02: real routes: Pages' Runtime edge reads up to the 1 MB its routes declare, answers more with 413 and a broken body with 400", async t => {
   const documents = await pagesRoutes(t);
   const large = await documents.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
-  assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
+  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
   const broken = await documents.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
   const created = await documents.post("", { title: "边界" });
@@ -357,7 +357,7 @@ test("real routes: Form's Runtime edge reads up to the 1 MB its routes declare, 
   // The Host's Form edge read 1,000,000 bytes; on the Runtime each route declares it (`max_body_bytes`), below the 12 MiB plugin route default.
   const forms = await formRoutes(t);
   const large = await forms.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
-  assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
+  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
   const broken = await forms.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
   // Between the two limits a request still comes in: an answer file of 300,000 characters, which the action takes up to 400,000.
@@ -372,7 +372,7 @@ test("real routes: Dataset's Runtime edge reads up to the 8 MB its table routes 
   const datasets = await datasetRoutes(t);
   // Create, update and import carry a whole table, so they take up to 8,000,000 bytes; the other routes keep 1,000,000.
   const large = await datasets.raw("", JSON.stringify({ title: "大", padding: " ".repeat(8_000_000) }));
-  assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
+  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 8_000_000 }]);
   const broken = await datasets.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
   // Below the route's 8,000,000, a CSV of 300,000 characters still comes in.

@@ -4,7 +4,7 @@ import { materialsActions, type MaterialRef, type MaterialsReadResult } from "@m
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_TEXT_MATERIAL_ID_CHARS, agentTextMaterialContent, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentTextMaterialContent, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
@@ -34,7 +34,7 @@ const subjectOf = (material: CodingMaterial) => material.ref.subject;
 export function materialSelection(value: unknown): CodingMaterial[] {
   if (!Array.isArray(value) || value.length > CODING_MATERIALS_MAX) throw new Error(`材料选择无效，每轮最多 ${CODING_MATERIALS_MAX} 份`);
   const picks = value.map((item): CodingMaterial => {
-    if (!item || typeof item !== "object" || typeof item.title !== "string" || item.title.length > 1000) throw new Error("材料无效，请重新选择");
+    if (!item || typeof item !== "object" || typeof item.title !== "string") throw new Error("材料无效，请重新选择");
     try { assertMaterialRef(item.ref); } catch { throw new Error("材料无效，请重新选择"); }
     return { ref: item.ref as MaterialRef, title: (item.title as string).trim() || (item.ref as MaterialRef).subject.id };
   });
@@ -96,7 +96,7 @@ function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" 
  *   pieces `31..N` travel as one structured on-demand directory resource with pinned `read_revision`s so mid-round `knowledge.read`
  *   still enforces single-revision consistency (`C13`, `C14`).
  */
-export async function resolveMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control): Promise<AgentTextMaterial[]> {
+async function resolveMaterialEntries(context: PluginStartContext, materials: readonly CodingMaterial[], inlineCount: number, control?: Control) {
   const actions = context.services?.actions;
   if (materials.length && !actions) {
     throw Object.assign(codingMaterialErrors.material_unreadable("现在读不到项目资料，请稍后再试或移除材料"), {
@@ -123,7 +123,7 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
       // Only the first 30 travel with their text (`C14`). A material after them is checked without reading its body:
       // `materials.read` head returns the current revision, and `knowledge.read` asks only for the first 200 characters. A body is
       // read when the model actually continues reading it through the pointer in the directory.
-      if (index < CODING_INLINE_MATERIALS_MAX) {
+      if (index < inlineCount) {
         if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
           const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "text" }, control);
           assertMaterialUnchanged(read);
@@ -163,6 +163,21 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
       : `材料「${first.title}」等 ${failed.length} 份读不到（${first.reason}），请移除不可读项或重新选择`;
     throw Object.assign(codingMaterialErrors.material_unreadable(summary), { details: { failed_materials: failed } });
   }
+  return resolved;
+}
+
+/** A live supplement carries the checked references only. It does not expand the selection in the user's message. */
+export async function resolveSupplementMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control: Control): Promise<import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputMaterial[]> {
+  const checked = await resolveMaterialEntries(context, materials, 0, control);
+  return checked.map(({ material, overflow }) => ({
+    via: material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot" ? "materials.read" : "knowledge.read",
+    ref: overflow!.material_ref!,
+    read_revision: overflow!.read_revision!,
+  }));
+}
+
+export async function resolveMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control): Promise<AgentTextMaterial[]> {
+  const resolved = await resolveMaterialEntries(context, materials, CODING_INLINE_MATERIALS_MAX, control);
   if (materials.length <= CODING_INLINE_MATERIALS_MAX) {
     return resolved.map(entry => entry.inline!).filter(Boolean);
   }
@@ -305,13 +320,13 @@ function envelope(
   meta: { delivery: "full" | "clipped"; total_chars: number; delivered_chars: number },
 ): AgentTextMaterial {
   const fixed = materialArtifact(material), subject = subjectOf(material);
-  const plain = {
+  const plain: AgentTextMaterial = {
     material_id: frozenMaterialId(material, revision),
     subject: { kind: subject.kind, id: subject.id },
     title, text, read_revision: revision,
-    delivery: meta.delivery,
-    total_chars: meta.total_chars,
-    delivered_chars: meta.delivered_chars,
+    ...(title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS
+      ? { read_by_range: true, delivery: "on-demand", total_chars: meta.total_chars, delivered_chars: 0 }
+      : meta),
     material_ref: readRef(material.ref, revision),
   };
   const result: AgentTextMaterial = fixed ? { ...plain, source_artifact_id: fixed.artifact_id, source_version: fixed.version } : plain;

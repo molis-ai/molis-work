@@ -418,8 +418,11 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const bgA = bgListA[0]!;
   assert.equal(bgA.state, "running");
 
-  const mA = await actionsA.invoke(agent.sendPeopleMessage, ["prologue", { from_session: sA1.session_id, to_session: sA2.session_id, kind: "request", body: "A的内部委派" }]);
+  const body = "A 的内部委派\r\n\r\n" + "保留  每一段\n".repeat(10_000) + "最后一行";
+  const mA = await actionsA.invoke(agent.sendPeopleMessage, ["prologue", { from_session: sA1.session_id, to_session: sA2.session_id, kind: "request", body }]);
   assert.equal(mA.state, "queued");
+  assert.equal(mA.body, body);
+  assert.equal((await actionsA.invoke(agent.readMessages, ["prologue", sA2.session_id])).find(letter => letter.message_id === mA.message_id)?.body, body);
 
   // Plugin B (same project, same actor, different plugin) is refused across all 7 actions and sees nothing of Plugin A.
   await assert.rejects(actionsB.invoke(agent.readMessages, ["prologue", sA1.session_id]), { code: "agent.session_unknown" });

@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import type { HostSurfaceObservationKind, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { browserErrors } from "./errors.js";
-import { ELEMENT_LIMIT } from "./surface-nodes.js";
+import type { SurfaceElementOutline } from "./surface-node-types.js";
 import type { BrowserSurfaceRound, BrowserSurfaceSession } from "./surface-round.js";
+
+// Inline preview sizes. The round retains the uncut observation for range reads.
+const OBSERVATION_PREVIEW_UNITS = 20_000;
+const VIEWPORT_TEXT_PREVIEW_UNITS = 6_000;
+const ELEMENT_PREVIEW_LIMIT = 300;
+const encoder = new TextEncoder();
 
 export async function surfaceValue(session: BrowserSurfaceSession, expression: string): Promise<unknown> {
   const result = await session.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
@@ -96,24 +105,45 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
   }
 }
 
+function textObservation(reference: ReturnType<BrowserSurfaceRound["beginObservation"]>, original: string, preview = original): Uint8Array {
+  const sample = cutHead(preview, OBSERVATION_PREVIEW_UNITS);
+  if (sample === original) return encoder.encode(sample);
+  reference.retain(original);
+  const offset = original.startsWith(sample) ? sample.length : 0;
+  // Put the reference before page content so it survives a downstream tool preview.
+  return encoder.encode(`[Partial browser observation. Use ${ROUND_TEXT_READER} with the arguments below and follow next until null. Offset 0 reads the full capture.]\n${JSON.stringify({ id: reference.id, offset })}\n\n${sample}`);
+}
+
+function elementText(element: SurfaceElementOutline & { node: string }, preview: boolean): string {
+  const name = preview ? cutWithEllipsis(element.name, 80) : element.name;
+  const value = preview ? cutWithEllipsis(element.value, 60) : element.value;
+  return `node=${element.node} ${element.role} ${JSON.stringify(name || "unnamed")}${value ? ` value=${JSON.stringify(value)}` : ""}${element.href ? ` → ${element.href}` : ""}${element.states.length ? ` (${element.states.join(", ")})` : ""} @(${element.x},${element.y})`;
+}
+
 export async function observeBrowserSurface(round: BrowserSurfaceRound, kind: HostSurfaceObservationKind, expected: HostSurfaceExpectedTarget): Promise<Uint8Array> {
   const session = await round.session(expected); session.assertCurrent();
+  const reference = round.beginObservation(session.assertCurrent);
   const generation = await round.nodes.clear(); session.assertCurrent();
   const state = round.page.snapshot();
-  round.mark(`正在查看 ${state.origin || "空白页"}`, null);
-  if (!state.origin && kind !== "screenshot") return new TextEncoder().encode("侧栏浏览器现在是空白页，还没有打开任何网站。\n要打开网站：用 surface-act 的 navigate，带上这次观察，填完整网址（https://…）；用户确认后才会打开。");
+  const looking = readWorkbenchText("workbench.assistant-process.browser-look.started");
+  round.mark(state.origin ? `${looking} · ${state.origin}` : looking, null);
+  if (!state.origin && kind !== "screenshot") return encoder.encode("The side-panel browser is on a blank page. To open a site, use navigate in surface-act with this observation and the full HTTP or HTTPS URL. The site opens after the person confirms.");
   if (kind === "screenshot") { const bytes = await screenshot(round, session); session.assertCurrent(); return bytes; }
-  if (kind === "window-metadata") return new TextEncoder().encode(JSON.stringify({ site: state.origin, title: state.title, viewport: state.viewport, loading: state.loading, popup: state.popup_depth > 0 }));
+  if (kind === "window-metadata") return textObservation(reference, JSON.stringify({ site: state.origin, title: state.title, viewport: state.viewport, loading: state.loading, popup: state.popup_depth > 0 }));
   if (kind === "dom") {
     const capture = await round.page.capture(session.assertCurrent); session.assertCurrent();
-    return new TextEncoder().encode(`页面：${capture.title}\n网站：${capture.origin}\n\n${capture.text}${capture.truncated ? "\n[页面正文较长，只取了开头]" : ""}`);
+    return textObservation(reference, `Page: ${capture.title}\nSite: ${capture.origin}\n\n${capture.text}`);
   }
   const outline = await round.nodes.observe(generation, session.assertCurrent); session.assertCurrent();
-  return new TextEncoder().encode([
-    `页面：${outline.title || "（无标题）"}`, `地址：${outline.path}`,
-    `视口：${outline.vw}×${outline.vh}，已向下滚动 ${outline.sy}/${outline.max}`, "",
-    "可操作的元素（点击元素时把完整标识填入 node；@ 后是当前中心坐标）：",
-    ...outline.elements.map(element => `node=${element.node} ${element.role}「${element.name || "无名称"}」${element.value ? ` 值=${element.value}` : ""}${element.href ? ` → ${element.href}` : ""}${element.states.length ? ` (${element.states.join(", ")})` : ""} @(${element.x},${element.y})`),
-    ...(outline.elements.length >= ELEMENT_LIMIT ? ["（元素较多，只列出前 300 个）"] : []), "", "视口里的文字：", ...outline.text,
-  ].join("\n"));
+  const header = [
+    `Page: ${outline.title || "(untitled)"}`, `Address: ${outline.path}`,
+    `Viewport: ${outline.vw}×${outline.vh}, scroll position ${outline.sy}/${outline.max}`, "",
+    "Interactive elements (use the full node ID to click; @ shows the current center):",
+  ].join("\n");
+  const format = (preview: boolean) => {
+    const elements = preview ? outline.elements.slice(0, ELEMENT_PREVIEW_LIMIT) : outline.elements;
+    const text = preview ? cutHead(outline.text, VIEWPORT_TEXT_PREVIEW_UNITS) : outline.text;
+    return [header, ...elements.map(element => elementText(element, preview)), "", "Visible text:", text].join("\n");
+  };
+  return textObservation(reference, format(false), format(true));
 }

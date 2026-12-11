@@ -11,6 +11,7 @@ import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { reply } from "./fixtures/fixture-replies.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -25,6 +26,60 @@ function completionResponse(text = "Fixture complete."): Response {
   emit("message_stop", {});
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
+
+test("a long Character delivers its complete frozen instructions, rules, and Skill files through the role reader", { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-character-material-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const ownInstructions = "Give a verifiable result.\r\n\r\n".repeat(500) + "Final instruction.";
+  const savedRule = "Keep the local notes as evidence.\n".repeat(1_000) + "End of rule.";
+  const savedSkill = "Report each  finding.\n".repeat(1_000) + "End of Skill, 📚.";
+  const skillName = "Review the evidence in detail · ".repeat(10) + "📚";
+  const skillDescription = "Keep the original evidence and its  spacing.\n".repeat(220) + "End of description.";
+  const profile: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "material-profile" }, character_id: "material-profile",
+    title: "Verifier", instructions: ownInstructions, host_tools: null, project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z",
+    import_snapshot: { runtime_id: "codex", config_root: root, captured_at: "2026-09-22T00:00:00Z",
+      rules: [{ path: join(root, "AGENTS.md"), scope: "global", content: savedRule }],
+      skills: [{ id: "review", name: skillName, description: skillDescription, path: join(root, "review"), compatibility: "portable",
+        files: [{ path: "SKILL.md", encoding: "utf8", content: savedSkill }] }] } };
+  type Block = { type: string; content?: string };
+  let received = "", next: number | null = 0, pages = 0;
+  const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as { system: unknown; tools: Array<{ name: string }>; messages: Array<{ content: string | Block[] }> };
+    const last = body.messages.flatMap(message => typeof message.content === "string" ? [] : message.content).filter(block => block.type === "tool_result").at(-1);
+    if (last) {
+      const page = JSON.parse(last.content!) as { text: string; next_offset: number | null };
+      received += page.text;
+      next = page.next_offset;
+      pages++;
+    } else {
+      assert.ok(body.tools.some(tool => tool.name === "read-role-prompt"));
+      assert.ok(!JSON.stringify(body.system).includes("End of Skill"));
+    }
+    return next === null ? reply() : reply({ name: "read-role-prompt", input: { prompt: `Character ${profile.character_id}`, offset: next, characters: 12_000 } });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.character-material-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  try {
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
+    const session = await adapter.createSession({ ...owner, directory, title: "Character materials" });
+    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
+      characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
+      prompts: [agentPrompt("base", "Review the evidence.")], authorizedDirectories: [root],
+      resolveCharacter: () => profile, readCharacter: () => profile };
+    const handle = await host.start("prologue", { ...owner, directory, session, role_id: "reader", character: profile.ref, task: "Use the frozen role.", budget: { max_turns: 20 } }, authority);
+    const view = await new Promise<AgentRunView>(resolve => {
+      const off = adapter.observe(handle.ref, value => {
+        if (["completed", "failed", "cancelled"].includes(value.phase)) { queueMicrotask(() => off()); resolve(value); }
+      });
+    });
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.ok(pages > 1 && next === null);
+    for (const original of [savedRule, savedSkill, skillName, skillDescription, ownInstructions]) assert.ok(received.includes(original), "every original is readable verbatim");
+    assert.ok(view.frozen.text_materials.some(material => material.delivery === "on-demand"));
+  } finally { await adapter.close(); }
+});
 
 test("packed SDK consumes the Host-frozen Character instructions and narrowed tools, and restores the exact source after restart", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-character-sdk-")), requests: any[] = [];

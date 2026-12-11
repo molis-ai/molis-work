@@ -1,5 +1,5 @@
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-role-materials.js";
+import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-role-materials.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -28,7 +28,7 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
 });
 
 export function childPromptDelivery(role: ChildRole, windowTokens?: number, budgets = DEFAULT_ASSISTANT_BUDGETS) {
-  return rolePromptDelivery([...role.prompts, TASKBOARD_PROMPT_TEXT], windowTokens, [], false, budgets);
+  return rolePromptDelivery([...role.prompts.map(promptInstruction), TASKBOARD_PROMPT_TEXT], windowTokens, [], false, budgets);
 }
 
 async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {

@@ -39,14 +39,17 @@ export const mcpToolVersion = (tool: { readonly name: string; readonly inputShap
   createHash("sha256").update(canonicalJsonText({ name: tool.name, input: tool.inputShape }, "null")).digest("hex");
 interface Saved extends Omit<AgentMcpServerInput, "auth" | "expected_version">, AgentSkillOwner {
   id: string; credential_ref?: ExactRef<"credential">; auth_connection_id?: string; removed?: boolean;
+  /** Canonical HTTP URL used for dispatch and credential binding. `endpoint` is the person's spelling. */
+  endpoint_url?: string;
 }
 const sameOwner = (a: AgentSkillOwner, b: AgentSkillOwner) => a.project_id === b.project_id && a.plugin_id === b.plugin_id;
-function text(value: unknown, label: string, max = 4096) {
-  if (typeof value !== "string" || !value.trim() || value.length > max || /[\x00\r\n]/.test(value)) throw new Error(`${label}格式无效`);
+function text(value: unknown, label: string, max?: number) {
+  if (typeof value !== "string" || !value.trim() || (max !== undefined && value.length > max) || /[\x00\r\n]/.test(value)) throw new Error(`${label}格式无效`);
   return value.trim();
 }
-function endpoint(value: unknown) {
-  const url = new URL(text(value, "MCP 地址"));
+function canonicalEndpoint(value: string) {
+  const url = new URL(value);
+  // Decision 90, C-02: credential-shaped query keys only make the address validation stricter.
   if (url.username || url.password || url.hash || [...url.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/i.test(key))) throw new Error("地址不能包含凭据；请使用独立认证字段");
   if (url.protocol !== "https:" && !isLoopbackHttpUrl(url)) throw new Error("外部 MCP 使用 HTTPS；HTTP 仅用于本机回环地址");
   return url.toString();
@@ -56,7 +59,7 @@ async function prepareMcpAuthentication(input: AgentMcpServerInput, previous: Sa
   options: McpLibraryOptions, control: McpControl): Promise<{ connection_id?: string; discard?: () => void | Promise<void>; assertCurrent?: () => void }> {
   if (input.auth?.kind === "none") return {};
   if (input.auth?.kind === "keep-existing") {
-    if (previous?.endpoint !== address || !previous.auth_connection_id) throw new Error("地址变化或没有可恢复的旧凭据，请重新输入认证信息");
+    if (previous?.endpoint_url !== address || !previous.auth_connection_id) throw new Error("地址变化或没有可恢复的旧凭据，请重新输入认证信息");
     return { connection_id: previous.auth_connection_id };
   }
   if (input.auth?.kind === "replace-secret") {
@@ -158,7 +161,7 @@ function serverView(runtime: Runtime, saved: Saved, version: number, busy: Reado
 }
 
 async function resolveHostCredential(options: McpLibraryOptions, saved: Saved, control?: McpControl) {
-  const resolved = await options.resolveConnection?.(saved.auth_connection_id!, saved.endpoint!, control);
+  const resolved = await options.resolveConnection?.(saved.auth_connection_id!, saved.endpoint_url!, control);
   if (!resolved) throw new Error("所选 MCP 连接不可用，请在服务连接中重新授权");
   const ref = typeof resolved === "string" ? resolved : resolved.credentialRef;
   if (ref && !options.credentialRefFor) throw new Error("MCP 凭据解析不可用");
@@ -172,16 +175,17 @@ async function resolveHostCredential(options: McpLibraryOptions, saved: Saved, c
 
 /** The configuration a save stores, checked per transport; an HTTP server's new credential is handed back to discard if the save fails. */
 async function savedConfiguration(owner: AgentSkillOwner, id: string, input: AgentMcpServerInput, previous: Saved | undefined, options: McpLibraryOptions, control: McpControl): Promise<{ saved: Saved; discard?: () => void | Promise<void>; assertCurrent?: () => void }> {
-  const base = { ...owner, id, label: text(input.label, "名称", 128), enabled: input.enabled, timeout_ms: input.timeout_ms };
+  const base = { ...owner, id, label: text(input.label, "名称"), enabled: input.enabled, timeout_ms: input.timeout_ms };
   if (input.transport === "stdio") {
     if (!input.directory?.realpath_verified || !input.directory.canonical_path) throw new Error("请指定已授权工作区");
     if (!Array.isArray(input.argv) || input.argv.length > 64 || input.argv.some(arg => typeof arg !== "string" || arg.length > 4096 || arg.includes("\0"))) throw new Error("参数必须是最多 64 项的文本数组");
-    return { saved: { ...base, transport: "stdio", directory: { ...input.directory }, executable: text(input.executable, "可执行文件"), argv: [...input.argv] } };
+    return { saved: { ...base, transport: "stdio", directory: { ...input.directory }, executable: text(input.executable, "可执行文件", 4096), argv: [...input.argv] } };
   }
   if (input.transport === "http") {
-    const address = endpoint(input.endpoint);
+    const endpoint = text(input.endpoint, "MCP 地址");
+    const address = canonicalEndpoint(endpoint);
     const prepared = await prepareMcpAuthentication(input, previous, address, options, control);
-    return { saved: { ...base, transport: "http", endpoint: address, ...(prepared.connection_id ? { auth_connection_id: prepared.connection_id } : {}) }, discard: prepared.discard, assertCurrent: prepared.assertCurrent };
+    return { saved: { ...base, transport: "http", endpoint, endpoint_url: address, ...(prepared.connection_id ? { auth_connection_id: prepared.connection_id } : {}) }, discard: prepared.discard, assertCurrent: prepared.assertCurrent };
   }
   throw new Error("不支持这个 MCP 传输方式");
 }
@@ -253,10 +257,10 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     };
     const identity = !saved.auth_connection_id || revision && sourceCurrent
       ? connectionDigest([connectionId, saved.transport, saved.auth_connection_id, revision]) : undefined;
-    const transport: McpTransport = { source: id, connection: connectionId, kind: "http", endpoint: saved.endpoint!, credential: credentialRef, identity,
+    const transport: McpTransport = { source: id, connection: connectionId, kind: "http", endpoint: saved.endpoint_url!, credential: credentialRef, identity,
       control: { beforeEffect: assertCurrent, assertCurrent } };
     await connectTransport(state, transport, dispatch,
-      () => runtime.connectMcp({ ref: conn.ref, signal: abort.signal, transport: { kind: "http", endpoint: saved.endpoint!, requestTimeoutMs: saved.timeout_ms,
+      () => runtime.connectMcp({ ref: conn.ref, signal: abort.signal, transport: { kind: "http", endpoint: saved.endpoint_url!, requestTimeoutMs: saved.timeout_ms,
         guard: state.requestGuard(transport), ...(credentialRef ? { credentialRef } : {}) } }));
   }
   if (invalidated.has(id)) { await closeConnections(state, id).catch(() => undefined); throw new Error("MCP 账号已改变，请重新连接"); }

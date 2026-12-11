@@ -24,11 +24,11 @@ function insertRssFeedItem(store: LocalProjectDatabase, itemId: string): void {
   feedDb.prepare(`
     INSERT INTO feed_items (
       item_id, source_id, kind, title, summary, body,
-      source_kind, source_label, external_id, url, origin_status, priority,
+      source_kind, source_label, provider, external_id, url, origin_status, priority,
       tags_json, author, disposition, read_at, revision,
       source_created_at, source_updated_at, imported_at, updated_at
     ) VALUES (?, 'source-rss', 'update', '第一条 Feed', '一个真实摘要', '一段正文',
-      'rss', '少数派', 'external-1', 'https://example.com/item', 'inbox', 'medium',
+      'rss', '少数派', 'rss', 'external-1', 'https://example.com/item', 'inbox', 'medium',
       '[]', '作者', 'inbox', NULL, 1, ?, ?, ?, ?)
   `).run(itemId, now, now, now, now);
 }
@@ -113,11 +113,11 @@ test("Attention overlay no longer changes Feed Item type or blocks markRead", as
       feedDatabaseOf(store.db).prepare(`
         INSERT INTO feed_items (
           item_id, source_id, kind, title, summary, body,
-          source_kind, source_label, external_id, url, origin_status, priority,
+          source_kind, source_label, provider, external_id, url, origin_status, priority,
           tags_json, author, disposition, read_at, revision,
           source_created_at, source_updated_at, imported_at, updated_at
         ) VALUES ('inbox-message-1', NULL, 'github_issue', ?, ?, NULL,
-          'github', 'GitHub', 'issue-1', 'https://example.com/issues/1', 'open', 'high',
+          'github', 'GitHub', 'github', 'issue-1', 'https://example.com/issues/1', 'open', 'high',
           '[]', 'octocat', 'inbox', NULL, 1, ?, ?, ?, ?)
       `).run("需要处理的 Issue", "这是一条待判断消息", now, now, now, now);
       const feed = createLocalFeedApplication(store.db);

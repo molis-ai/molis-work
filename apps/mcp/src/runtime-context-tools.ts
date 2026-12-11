@@ -1,6 +1,7 @@
 import type { RuntimeProjectCatalogProvider, RuntimeProjectConnectionState, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { McpPresentationErrorFactory } from "./goal-presentation.js";
 import type { McpToolCallContext } from "./protocol.js";
 
@@ -52,12 +53,16 @@ async function listRuntimeProjects(ports: McpRuntimeContextPorts, callContext: M
         next_action: current.next_action,
         current_project: current.project,
         suggested_projects: current.suggested_projects,
-        // The person's projects only: binding an external tool to the personal space comes with S-mcp-personal-binding (batch 110).
         projects: catalog.listProjects().map((project) => ({
           project_id: project.project_id,
           display_name: project.display_name,
           source: project.source,
         })),
+        // The personal space is never a default (S-mcp-personal-binding): it binds for this session only, after the person allows it on their screen.
+        personal_space: {
+          project_id: PERSONAL_SPACE_PROJECT_ID,
+          binding: "Bind with binding_scope \"session\" only, and only when the person asks for their personal space; Molis Work asks them to confirm first.",
+        },
       },
       null,
       2,

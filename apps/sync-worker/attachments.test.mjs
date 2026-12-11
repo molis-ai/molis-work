@@ -14,6 +14,7 @@ import {GoalProjectApplication,boardSnapshot} from '../../tests/fixtures/goal-ap
 import {runtimeGoalSync,goalSyncSelection} from '../../tests/fixtures/runtime-goal-sync.ts';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {cloudFixture} from './testing.mjs';
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 
 test('PCSYNC-11/12/13 a large Goal fact unit restores atomically through real WASM D1/R2',async t=>{
   const f=await cloudFixture(t),root=mkdtempSync(join(tmpdir(),'molis-large-goal-'));
@@ -21,12 +22,12 @@ test('PCSYNC-11/12/13 a large Goal fact unit restores atomically through real WA
   const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b','damaged'].map(n=>join(root,n));homes.forEach(home=>ensureStorageSpace(home,space));
   const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{
     const p=await c.createProject({display_name:'Large Goals',actor_id:'alice'});
-    c.addProjectPlugin({project_id:p.project_id,plugin_id:'goals',actor_id:'alice'});
+    c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('goals'),actor_id:'alice'});
     return p;
   });
   for(const home of homes.slice(1))await withMolisWorkProjectCatalog({homeDirectory:home},async catalog=>{
     await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});
-    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'goals',actor_id:'alice'});
+    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('goals'),actor_id:'alice'});
   });
   runtimes.push(...homes.map(home=>runtimeGoalSync(home,space.spaceId,'alice',()=>{})));for(const runtime of runtimes)await runtime.registration.refresh();
   const store=new LocalProjectDatabase(project.database_path);

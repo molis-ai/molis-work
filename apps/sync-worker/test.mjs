@@ -19,6 +19,7 @@ import {LocalProjectDatabase,projectApprovalSyncSelection} from '@molis-ai/molis
 import {GoalProjectApplication,boardSnapshot} from '../../tests/fixtures/goal-application.ts';
 import {applyMigrations} from './testing.mjs';
 import {goalSyncSelection} from '../../tests/fixtures/runtime-goal-sync.ts';
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 
 test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and isolation',{timeout:120000},async t=>{
   const {Miniflare,Response:RuntimeResponse,convertV4MiniflareOptions}=await import(process.env.MOLIS_SYNC_MINIFLARE_MODULE||'miniflare');
@@ -123,13 +124,13 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
 async function verifyGoalsTransport({homes,check,clients,runtimes}) {
   const project=await runtimes[0].withCatalog({homeDirectory:homes[0]},async c=>{
     const p=await c.createProject({display_name:'Goals through D1',actor_id:'alice'});
-    c.addProjectPlugin({project_id:p.project_id,plugin_id:'goals',actor_id:'alice'});
+    c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('goals'),actor_id:'alice'});
     return p;
   });
   const selection=goalSyncSelection,sync=clients;
   await runtimes[1].withCatalog({homeDirectory:homes[1]},async catalog=>{
     await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);
-    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'goals',actor_id:'alice'});
+    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('goals'),actor_id:'alice'});
   });
   for(const runtime of runtimes)await runtime.openProjects();
   const store=new LocalProjectDatabase(project.database_path);

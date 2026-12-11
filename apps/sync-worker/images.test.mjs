@@ -17,6 +17,7 @@ import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginLibraryPath } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 
 const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 test('PCSYNC-IMG-READ-01 Images transfers saved bytes/history through actual D1/R2 and reads via actions without services or runners',async t=>{
@@ -27,8 +28,8 @@ test('PCSYNC-IMG-READ-01 Images transfers saved bytes/history through actual D1/
  const provider=await httpsImageProvider(t,async(req,res)=>{for await(const _ of req){}executions++;res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({data:[{b64_json:PNG.toString('base64')}]}));});
  const previous=process.env.MOLIS_WORK_SYNC_ORIGIN;process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previous;});const nativeFetch=globalThis.fetch;t.mock.method(globalThis,'fetch',(url,init)=>new URL(String(url)).origin==='https://sync.example.test'?f.transport(url,init):nativeFetch(url,init));
  // Images runs in each partition it is added to (batch 108): both Homes add it to the project, and its library is that partition's.
- const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const created=await c.createProject({display_name:'Pictures',actor_id:'alice'});await c.addProjectPlugin({project_id:created.project_id,plugin_id:'images',actor_id:'alice'});return created;});
- const target=await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{const synced=await c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});await c.addProjectPlugin({project_id:project.project_id,plugin_id:'images',actor_id:'alice'});return synced;});
+ const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const created=await c.createProject({display_name:'Pictures',actor_id:'alice'});await c.addProjectPlugin({project_id:created.project_id,plugin_id:builtinPluginUuid('images'),actor_id:'alice'});return created;});
+ const target=await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{const synced=await c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});await c.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('images'),actor_id:'alice'});return synced;});
  const library=index=>join(partitionRoot(homes[index],project.project_id),pluginLibraryPath(imagesManifest.plugin_uuid));
  const runtimes=await Promise.all(homes.map(home=>runtimePersonalSync(home,space,()=>{},{accessToken:async()=>'alice',authOrigin:'https://auth.example.test'}))),hosts=runtimes.map(runtime=>runtime.host);t.after(async()=>{try{for(const runtime of runtimes)await runtime.close();}finally{rmSync(root,{recursive:true,force:true});}});
  const actions=hosts.map((host,i)=>bindActionClient(host.actionClient(molisWorkHostProjectReference({databasePath:[project,target][i].database_path,projectId:project.project_id})),()=>({actor_id:LOCAL_PERSON_ACTOR_ID,project_id:project.project_id,audience:'user',principal:{kind:'human',entry:'workbench'},permissions:IMAGES_ACTION_PERMISSIONS})));

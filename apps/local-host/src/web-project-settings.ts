@@ -12,6 +12,7 @@ import { createProjectDeletionHttp, removeDemoThroughService, sendDeletionFailur
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 import { hostLog } from "./host-log.js";
 import { projectPluginMembershipForPage } from "./web-owner-unavailable.js";
+import { readCatalogAccess } from "./team-catalog-access.js";
 import type { WebServerOptions } from "./web-types.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { hostErrors } from "./host-errors.js";
@@ -148,10 +149,14 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
 
 async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalogRunner, request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, setProjectPlugin: SetProjectPluginFromWeb): Promise<boolean> {
   if (request.method === "GET" && url.pathname === "/api/settings/project-plugins") {
-    const projects = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listPartitions().map(project => ({
-      project_id: project.project_id, display_name: project.display_name,
-      ...projectPluginMembershipForPage(catalog, project.project_id),
-    })));
+    const projects = await withMolisWorkProjectCatalog({ homeDirectory }, async catalog => {
+      const access = await readCatalogAccess(catalog.homeDirectory);
+      return catalog.listPartitions().map(project => ({
+        project_id: project.project_id, display_name: project.display_name,
+        ...projectPluginMembershipForPage(catalog, project.project_id),
+        canManagePlugins: access.allows("manageProjectPlugins"),
+      }));
+    });
     const unavailable = projects.find(project => "unavailable" in project)?.unavailable;
     const failure = unavailable ? actionErrorResponse(new ActionError("actions.execution_failed", unavailable, { kind: "unavailable" })) : null;
     sendJson(response, failure?.status ?? 200, { projects, ...failure?.body });

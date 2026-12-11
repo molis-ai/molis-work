@@ -2,6 +2,7 @@ import type {SyncEvent,SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/
 import type {SyncRegistration} from './index.js';
 export type SyncMutationScope =
  | {kind:'receive';event:SyncEvent;retry:boolean}
+ | {kind:'reject-upload';key:string;operationId:string;current:SyncEvent|null}
  | {kind:'retry-waiting'}
  | {kind:'resolve';key:string;choice:'local'|'remote';revision:number;state:string}
  | {kind:'restore-recovery';id:string;choice:'local'|'remote';revision:number};

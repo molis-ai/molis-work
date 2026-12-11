@@ -24,9 +24,9 @@ function open(home:string,authorize:()=>void){
   }catch(error){store.close();throw error;}
 }
 const borrow = syncOwnerConnection<ReturnType<typeof open>>();
-export type SyncedPluginMembership = (projectId: string, before: readonly string[], after: readonly string[]) => void;
+export type SyncedProjectCatalogChange = (projectId: string, before: readonly string[], after: readonly string[], membershipChanged: boolean) => void;
 export function withProjectCatalogReplica<T>(home:string,authorize:()=>void,protection:SyncLocalProtection,run:(replica:SqliteReplica)=>T,
-  authorizeLifecycle?:(key:string,recycled:boolean)=>void,membershipChanged?:SyncedPluginMembership):T{
+  authorizeLifecycle?:(key:string,recycled:boolean)=>void,catalogChanged?:SyncedProjectCatalogChange):T{
   authorize();
   const {db:{store,space},release}=borrow(home,()=>open(home,authorize),join(home,'projects','catalog.db'));
   try {
@@ -34,16 +34,19 @@ export function withProjectCatalogReplica<T>(home:string,authorize:()=>void,prot
       spaceId: space.spaceId, authorize, authorizeLifecycle, excludedProjectIds: [PERSONAL_SPACE_PROJECT_ID],
       ...(space.kind === 'team' ? { teamPluginAvailable: homeProjectPlugins(home).has } : {}),
     });
-    const membership = new Map<string, readonly string[]>();
+    const beforeApply = new Map<string, {membership:readonly string[]; value:string}>();
     const apply = (key: string, value: unknown) => {
-      if (space.kind === 'team' && membershipChanged && value !== null && !membership.has(key)) membership.set(key, owner.readMembership(key));
+      if (space.kind === 'team' && catalogChanged && !beforeApply.has(key)) {
+        beforeApply.set(key, {membership:owner.readMembership(key), value:JSON.stringify(owner.read(key))});
+      }
       owner.apply(key, value);
     };
     const result = run(createSqliteReplica(journal(store.db), { ...owner, apply, protection, conflictState: createSyncConflictState }));
     // Receive can roll back an attempted apply and record a conflict. Publish only the committed difference.
-    for (const [id, before] of membership) {
+    for (const [id, before] of beforeApply) {
       const after = owner.readMembership(id);
-      if (before.length !== after.length || before.some((plugin, i) => plugin !== after[i])) membershipChanged?.(id, before, after);
+      const membershipChanged=before.membership.length!==after.length||before.membership.some((plugin,i)=>plugin!==after[i]);
+      if(membershipChanged||before.value!==JSON.stringify(owner.read(id)))catalogChanged?.(id,before.membership,after,membershipChanged);
     }
     return result;
   } finally { release(); }

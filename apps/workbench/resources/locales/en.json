@@ -9706,6 +9706,7 @@
     "workbench.desktop-shelf.files-empty": "No selected files found. Select a file in Finder or open a local file first.",
     "common.error.invalid": "Some details are missing or look off. Check your input and try again.",
     "common.error.forbidden": "You don’t have permission for this action right now. Check your settings to update access.",
+    "common.error.team-policy-denied": "Your team permissions don’t allow this action.",
     "common.error.not-found": "Couldn’t find this item. It may have been deleted or moved.",
     "common.error.judgment-deleted": "This judgment rule was deleted, so this use does not run.",
     "common.error.conflict": "This item just changed. Refresh to check the latest state and try again.",

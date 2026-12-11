@@ -43,6 +43,10 @@ export interface SyncRegistration {
   hasLocalProjectChanges?(projectId:string):boolean;
   /** An owner may recheck recycled keys even after the delete event was consumed. */
   reconcilePurges?(read:(keys:readonly string[])=>Promise<readonly {key:string;revision:number;server_purged_at:number}[]>,check:()=>void):Promise<void>;
+  /** Opt-in reconciliation for a frozen team write rejected by cloud policy. */
+  reconcileRejectedUpload?(key:string,operationId:string,current:SyncEvent|null,check:()=>void):Promise<boolean>;
+  /** Conflict-held inline team operations may be sent only to the read-only policy check. */
+  nextConflictedUpload?(excludeKeys:readonly string[]):SyncMutation|null;
   /** Hold owner lifecycle admission across asynchronous waits; invoke commit exactly once under that reservation. */
   withMutation?<T>(scope:SyncMutationScope,commit:()=>T):Promise<T>;
 }
@@ -72,7 +76,8 @@ import {parseSyncRound} from './round.js';
 import {conflictPage, syncProgress} from './progress.js';
 import {syncScheduler,waitForSyncContinuation} from './scheduler.js';
 import {isTransportBackoff,syncTransportBackoff} from './transport-backoff.js';
-import {RejectedChangeBatch,syncTransport} from './transport.js';
+import {RejectedChangeBatch,TeamPolicyDenied,syncTransport} from './transport.js';
+import {parseCurrentChange} from './current-change.js';
 export { resolveSyncEndpoint } from './endpoint.js';
 
 type ChangePage = {events:SyncEvent[];more:boolean};
@@ -309,12 +314,13 @@ export class PersonalSync {
     const signal=AbortSignal.any([this.options.authority.signal,this.controller.signal]);
     const transfer=this.trackTransfer('cycle');
     const confirmedUploads=new Set<string>();
+    const checkedConflicts=new Map<string,Set<string>>();
     this.running=(async()=>{
       let stalled=0,active=false;
       try{
         for(;;){
           const result=await this.exclusive(()=>withSyncCycleDatabase(this.options.home,signal,async()=>{
-            try{return await this.cycle(transfer,confirmedUploads,mode==='manual');}
+            try{return await this.cycle(transfer,confirmedUploads,checkedConflicts,mode==='manual');}
             finally{
               // Keep status discovery off the resident indicator's polling path.
               if(!signal.aborted)try{this.status();}catch{this.lastProgress=null;}
@@ -353,7 +359,7 @@ export class PersonalSync {
     });
     return this.running;
   }
-  private async cycle(transfer:ReturnType<PersonalSync['trackTransfer']>,confirmedUploads:Set<string>,refreshQuota:boolean){
+  private async cycle(transfer:ReturnType<PersonalSync['trackTransfer']>,confirmedUploads:Set<string>,checkedConflicts:Map<string,Set<string>>,refreshQuota:boolean){
     await this.registry.refresh();
     const registrations=this.registry.current();
     const locallySelected=new Set(this.policy().selections.map(syncNamespace));
@@ -448,6 +454,26 @@ export class PersonalSync {
       let prefetched:WriteFollowup|undefined;
       let pulls=40,pushes=40,first=true,more=false;
       let singleWrites=false,uploadsPaused=false;
+      const {reconcileRejectedUpload,nextConflictedUpload}=registration;
+      const reconcileDenied=reconcileRejectedUpload&& (async(key:string,operationId:string)=>{
+        try{
+          const params=new URLSearchParams({namespace,key});
+          const response=await this.request(`/v1/changes?${params}`,undefined,'GET',check,undefined,registration.transportSignal);
+          const current=parseCurrentChange(response,this.options.spaceId,namespace,key);
+          if(await reconcileRejectedUpload(key,operationId,current,check)){
+            received=true;
+            if(registration.restoreTier==='catalog')catalogChanged=true;
+          }
+          check();
+          failures.forgetAttempt(namespace,key,operationId);
+          progressed=true;
+        }catch(error){
+          check();
+          if(isTransportBackoff(error))throw error;
+          transientKeys.add(key);
+          errors.push(registration.title+': '+(error instanceof Error?error.message:'暂时无法核对云端内容'));
+        }
+      });
       const handleUploadError=(key:string,error:unknown,operationId?:string)=>{
         check();
         if(isTransportBackoff(error))throw error;
@@ -590,6 +616,10 @@ export class PersonalSync {
             continue;
           }
           if(batch.length!==1)throw error;
+          if(error instanceof TeamPolicyDenied&&reconcileDenied){
+            await reconcileDenied(firstChange.key,firstChange.operationId);
+            continue;
+          }
           handleUploadError(firstChange.key,isSyncItemTooLarge(error)?syncItemTooLarge(firstChange.valueBytes):error,firstChange.operationId);
           continue;
         }
@@ -615,6 +645,28 @@ export class PersonalSync {
         }
         // Receipts settle frozen prefixes, but every remote event is still consumed in log order.
         uploadsPaused ||= uploadPaused;
+      }
+      if(!summary.readOnly&&this.options.authority.team&&reconcileDenied&&nextConflictedUpload){
+        const checked=checkedConflicts.get(namespace)??new Set<string>();
+        checkedConflicts.set(namespace,checked);
+        while(pushes>0){
+          check();
+          const mutation=nextConflictedUpload([...checked,...transientKeys,...failures.keys(namespace)]);
+          if(!mutation)break;
+          checked.add(mutation.key);pushes--;
+          try{
+            const result=await this.transport.checkChangePolicy({namespace,policyRevision:policy.revision,mutation,attachments:[]},check,registration.transportSignal);
+            if(result.allowed!==true)throw syncError('invalid','云端权限检查结果无效，原件已保留');
+            progressed=true;
+          }catch(error){
+            check();
+            if(isTransportBackoff(error))throw error;
+            if(error instanceof TeamPolicyDenied)await reconcileDenied(mutation.key,mutation.operationId);
+            else if(error instanceof RejectedChangeBatch&&error.status===409&&error.responseCode==='SYNC_CONFLICT')progressed=true;
+            else errors.push(registration.title+': '+(error instanceof Error?error.message:'暂时无法核对云端权限'));
+          }
+          if(pushes===0)hasMoreWork=true;
+        }
       }
       check();registration.withReplica(r=>r.maintain?.());check();
       hasMoreWork ||= !drained;

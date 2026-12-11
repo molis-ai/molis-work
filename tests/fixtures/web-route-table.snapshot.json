@@ -445,6 +445,7 @@
     "status": 200,
     "type": "application/json",
     "keys": [
+      "can_manage_project_plugins",
       "demo",
       "plugin_directory",
       "plugin_overlays",
@@ -955,6 +956,7 @@
     "status": 200,
     "type": "application/json",
     "keys": [
+      "can_manage_project_plugins",
       "demo",
       "plugin_directory",
       "plugin_overlays",

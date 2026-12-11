@@ -13,6 +13,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { checkWorkspaceFile } from "./workspace-files.js";
 import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
+import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
@@ -160,12 +161,18 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
     read: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved): Promise<Saved> => {
       const projectId = caller.project_id!;
       await caller.beforeEffect();
+      let access: CatalogAccess;
       const { before, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
+        access.require("manageProjectPlugins");
         const before = catalog.projectPluginMembershipWithRevision(projectId);
         requireSynchronous(caller.assert_authority_current?.());
         caller.signal?.throwIfAborted();
         return { before, saved: write(catalog, projectId) };
-      }, caller.beforeEffect));
+      }, async () => {
+        await caller.beforeEffect();
+        access = await readCatalogAccess(catalog.homeDirectory);
+        access.require("manageProjectPlugins");
+      }));
       const home = catalogOwner()?.home;
       const moved = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins) : { packages: false };
       if (moved.packages) {

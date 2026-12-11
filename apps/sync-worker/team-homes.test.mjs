@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -107,6 +108,27 @@ for(const withdrawal of ['membership','seat']) test('two signed-in Homes synchro
     const {projects} = await b.http.json('/api/settings/projects');
     assert.ok(projects.some(row => row.project_id === id && row.display_name === title));
     assert.equal(projects.some(row => row.project_id === source.project_id), false);
+  });
+  await t.test('T2-04 owner recycle and restore reach both Homes within ten seconds without a manual sync', async () => {
+    await put(a.http, '/api/sync/device', {automatic:true});
+    const path = '/api/settings/projects/' + id + '/recycle';
+    for (const recycled of [true, false]) {
+      const {items:[before]} = await a.http.json(path);
+      const start = performance.now();
+      await a.http.json(path, {recycled, confirmed:true, expected_state:before.state, operation_id:randomUUID()});
+      await until(async () => {
+        const homes = await Promise.all([a,b].map(async side => {
+          const [{items:[item]}, {projects}] = await Promise.all([side.http.json(path), side.http.json('/api/settings/projects')]);
+          return item.recycled===recycled && projects.some(row=>row.project_id===id)===!recycled;
+        }));
+        return homes.every(Boolean);
+      }, Math.max(0, 10_000 - (performance.now() - start)));
+      const elapsed = Math.round(performance.now() - start);
+      assert.ok(elapsed<=10_000, `owner lifecycle change took ${elapsed} ms`);
+      t.diagnostic(`${recycled ? 'Recycle' : 'Restore'} reached both Homes in ${elapsed} ms`);
+    }
+    assert.deepEqual(await projectPlugins(b), await projectPlugins(a));
+    assert.ok((await projectPlugins(b)).includes('pages'));
   });
   await t.test('signed-in project collaboration', async t => {
     await verifyCollaboration(t, f, id, {id:pageId, owner:PAGES_PLUGIN_ID});

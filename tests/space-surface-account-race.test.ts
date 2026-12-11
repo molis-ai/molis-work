@@ -348,7 +348,8 @@ test('team switch validates the seat, fences old credentials and returns to the 
     if(seatUnconfirmed)return Response.json({error:'TEAM_SEAT_UNCONFIRMED'},{status:503});
     return revoked
       ? Response.json({error:'TEAM_SEAT_REVOKED'},{status:403})
-      : Response.json({teamId,role:'MEMBER',active:!readOnly,seatAssigned:true,syncEnabled:!readOnly,readOnly,usedBytes:100,limitBytes:1000,planCode:'team',creditBalance:5});
+      : Response.json({teamId,role:'MEMBER',active:!readOnly,seatAssigned:true,syncEnabled:!readOnly,readOnly,usedBytes:100,limitBytes:1000,planCode:'team',creditBalance:5,
+        abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}});
   }) as typeof fetch);
   try {
     await f.login('alice');
@@ -454,8 +455,9 @@ test('Pages starts in a regranted team Home after seat revocation evicts its rep
     if (url.pathname !== '/v1/team/status') return Response.json({}, {status: 404});
     assert.equal(new Headers(init?.headers).get('x-molis-team-id'), teamId);
     return revoked ? Response.json({error: 'TEAM_SEAT_REVOKED'}, {status: 403})
-      : Response.json({teamId, role: 'MEMBER', active: true, seatAssigned: true, readOnly: false,
-        syncEnabled: false, usedBytes: 0, limitBytes: 1000});
+      : Response.json({teamId, role: 'ADMIN', active: true, seatAssigned: true, readOnly: false,
+        syncEnabled: false, usedBytes: 0, limitBytes: 1000,
+        abilities:{deleteProject:true,restoreProject:true,purgeProject:true,manageProjectPlugins:true}});
   }) as typeof fetch);
   try {
     await f.login('alice');

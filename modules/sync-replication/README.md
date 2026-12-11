@@ -21,6 +21,8 @@ When automatic sync is enabled, the first local change starts a 250 ms coalescin
 
 每个集合每轮最多读 40 页、处理 40 次上传。处理上限和附件请求预算只结束当前批次，同一次手动或自动同步会在短暂等待后沿已提交游标和冻结操作继续。同步期间保留累计附件进度；两次批次连续没有新分块、游标推进或确认回执时结束该次续传并提示重试。退避、停用和撤权仍适用。分批未排干时不更新成功时间。
 
+Team owners may opt in to reconciliation when the Worker returns `403 TEAM_POLICY_DENIED` for a frozen upload. Retry an atomic rejected batch one operation at a time. If a download already held the same key as a conflict, send its frozen operation only to the policy check. A permit or an unverifiable result keeps both sides for review. For a refused operation, verify the current head with a scoped point read before applying it under the owner's usual lifecycle reservation. Settle only the matching frozen prefix. If a later edit superseded that prefix, keep it queued, and leave the shared download cursor in place.
+
 `status().progress` 只统计空间策略已选的集合：待上传、非等待冲突、等待关联资产、失败项及逐身份不可用数。未勾选的本机队列不混入。`complete` 只在存在选择、已有成功检查、当前未运行且无错误/剩余项时为真；新设备、未配置、达到轮次上限、离线或仍有冲突都不能据连接时间冒充完成。它是只读观察，不是回执，不保证最后检查之后远端没有新写入。
 
 `prepare(event, {retry})` 收到与随后接收完全相同的重试语义，普通流、临时延迟重放和显式失败重试均传递此选项。准备不得删除或恢复业务内容；Projects 先复用 Storage 的只读接收判定，忽略事件、本人回执或已有本机冲突不创建缺失项目。准备后的接收仍重新检查日志；此步骤尚不等于完整异步项目生命周期接纳。

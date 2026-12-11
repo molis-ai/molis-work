@@ -8942,6 +8942,7 @@
     "workbench.desktop-shelf.files-empty": "没读到选中的文件。可以在 Finder 里选中，或先打开一份本地文件。",
     "common.error.invalid": "填写的内容还不完整或格式不对，检查后再试一次。",
     "common.error.forbidden": "当前没有这项操作的权限，可以在设置里检查授权。",
+    "common.error.team-policy-denied": "你当前的团队权限不允许此操作。",
     "common.error.not-found": "找不到这项内容，可能已被删除或移动。",
     "common.error.judgment-deleted": "这条判断规则已删除，这条用途暂不运行。",
     "common.error.conflict": "这项内容刚刚有更新，刷新页面核对后再试一次。",

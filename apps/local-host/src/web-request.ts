@@ -29,6 +29,7 @@ import { t as uiText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import fs from "node:fs";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { cachedMolisWorkWebView, type MolisWorkWebView, type MolisWorkWebViewCache } from "./web-view.js";
+import { readCatalogAccess } from "./team-catalog-access.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ensureProjectPlugins } from "./project-plugins.js";
 import { handleSurfaceHomeHttp } from "./surface-home-http.js";
@@ -239,13 +240,18 @@ function projectRuntimeContext(context: ProjectRequestContext, runtime: MolisWor
 }
 
 /** What the project page shows: the shell view and the stages of the plugins this project shows (PEQ-01, PEQ-03). */
-function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, url, composition, pluginPorts }: Omit<ProjectRuntimeContext, "readWebView">,
+function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, url, composition, pluginPorts, serverOptions }: Omit<ProjectRuntimeContext, "readWebView">,
   { scope = "shell", withMembershipRevision = false }: { scope?: "shell" | "page"; withMembershipRevision?: boolean } = {}) {
   return async (): Promise<MolisWorkWebView> => {
     let view = await cachedMolisWorkWebView(webViewCache, options);
     // The page, its refresh and its fragments use the current membership and the project halves supplied by the Host.
     const { shown, revision } = await shownPluginSelection(options.projectId, withMembershipRevision);
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
+    if (scope === "shell" && serverOptions.homeDirectory) {
+      const access = await readCatalogAccess(serverOptions.homeDirectory);
+      view = { ...view, can_manage_project_plugins: access.allows("manageProjectPlugins"),
+        project: view.project && { ...view.project, can_delete: access.allows("deleteProject") } };
+    }
     // Each shown plugin's stage reads its own data, as the person and with only that read's permissions (T-133).
     // A stage is given only the request parameters it names in `stage_data.input`, from its own plugin's declared page route (T-116).
     const pageMatch = matchPageRoute(url);

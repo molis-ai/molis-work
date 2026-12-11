@@ -16,6 +16,7 @@ import { createPersonalAccountHttp } from './personal-http.js';
 import { createPersonalNativeSession } from './personal-native-session.js';
 import type { PersonalAccountLease } from './personal-auth.js';
 import { accountSpace, listTeamSpaces, nextCachedTeam, prepareReplicaHome, readTeamStatus, replicaHome, TeamAccessRevoked, TeamSeatUnconfirmed } from './team-spaces.js';
+import { bindTeamCatalogAuthority } from './team-catalog-access.js';
 import { markTeamRevoked, resumeTeamEvictions } from './team-revocation.js';
 import { controlTokenMatches, resolveWebControlToken, sendWebHealth } from './web-control-token.js';
 import { shouldNotifySync, authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, type LocalMutationState } from './web-http.js';
@@ -419,7 +420,15 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
             selectedAccountSpace(initialLease).spaceId !== space.spaceId) throw new ActionError("actions.forbidden", "团队 AI 需要当前发起人的页面授权");
         },
       }) : undefined;
-      current.releaseAuthority=()=>{releaseAi?.();release();};
+      const releaseCatalog = space.kind === 'team' && space.teamId && initialLease ? bindTeamCatalogAuthority(directory, {
+        readStatus: () => readTeamStatus(initialLease, space.teamId!),
+        assertCurrent: () => {
+          initialLease.assertCurrent();
+          if (stopping || surfaces.get(space.spaceId) !== current || selectedAccountSpace(initialLease).spaceId !== space.spaceId)
+            throw new Error('SPACE_CHANGED');
+        },
+      }) : undefined;
+      current.releaseAuthority=()=>{releaseCatalog?.();releaseAi?.();release();};
     }
     surfaces.set(space.spaceId,result);
     return result;
@@ -712,6 +721,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             spaceId: selected.space.spaceId,
             local: selected.space.kind === 'local',
             team: selected.space.kind === 'team',
+            teamHome: selected.space.kind === 'team' ? selected.directory : undefined,
             readOnly: () => surfaces.get(selected.space.spaceId)?.readOnly()===true,
             expired: () => Boolean(selected.session?.auth.expired()),
             service: () => syncFor(selected, request),

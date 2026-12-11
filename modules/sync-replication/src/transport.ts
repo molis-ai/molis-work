@@ -25,6 +25,10 @@ export class RejectedChangeBatch extends Error {
   constructor(readonly responseCode:unknown,readonly status:number){super(syncResponseMessage(responseCode));}
 }
 
+export class TeamPolicyDenied extends RejectedChangeBatch {
+  constructor(){super('TEAM_POLICY_DENIED',403);}
+}
+
 export function syncTransport(ports:{
   endpoint():string;
   fetch():typeof fetch;
@@ -67,7 +71,7 @@ export function syncTransport(ports:{
     const attempt=async(token:string)=>{
       signal.throwIfAborted();
       canSend();
-      const finishWrite=method==='GET'?undefined:ports.onWrite();
+      const finishWrite=method==='GET'||route==='/v1/changes/check'?undefined:ports.onWrite();
       try{
         return await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
           method,signal,redirect:'error',headers:{...(authority.team ? {[TEAM_ID_HEADER]:authority.team.id} : {}),Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
@@ -128,6 +132,7 @@ export function syncTransport(ports:{
       result=parsed as Record<string,unknown>;
     }catch{throw syncError('invalid','同步响应格式无效');}
     if(!response.ok){
+      if(method==='POST'&&(route==='/v1/changes'||route==='/v1/changes/check')&&ports.authority().team&&response.status===403&&result.error==='TEAM_POLICY_DENIED')throw new TeamPolicyDenied();
       if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(result.error,response.status);
       if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','云端内容已过保留期或永久删除，本机原件仍保留');
       if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseMessage(result.error));
@@ -171,6 +176,8 @@ export function syncTransport(ports:{
     requestJson<T>(route,body===undefined?undefined:JSON.stringify(body),method,check,after,false,signal);
   const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number,signal?:AbortSignal)=>
     requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection,signal);
+  const checkChangePolicy=(body:unknown,check:()=>void,signal?:AbortSignal)=>
+    requestJson<{allowed:true}>('/v1/changes/check',JSON.stringify(body),'POST',check,undefined,true,signal);
   const optionalBillingRead=async(route:string)=>{
     try {
       return await requestJson(route,undefined,'GET',ports.assert,undefined,false,undefined,true);
@@ -186,5 +193,5 @@ export function syncTransport(ports:{
     }
     return {value:await request('/v1/round?quota=0'),includeQuota:false};
   };
-  return {binary,request,postChanges,round,quotaObservation:()=>optionalBillingRead('/v1/quota')};
+  return {binary,request,postChanges,checkChangePolicy,round,quotaObservation:()=>optionalBillingRead('/v1/quota')};
 }

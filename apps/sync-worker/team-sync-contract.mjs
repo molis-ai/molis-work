@@ -28,6 +28,8 @@ export async function teamSyncContract(t, cloudFixture) {
       assert.equal(req.headers.get('Authorization'),null);
       const grants=Object.fromEntries(axes.map(cap=>[cap,{...roles}]));
       grants['work.project.delete'].MEMBER='SELF';grants['work.plugin.manage'].MEMBER='NONE';
+      grants['work.sync.restore'].MEMBER='NONE';
+      grants['work.plugin.manage'].ADMIN='NONE';
       return Response.json({data:{scopeId:'molis-work',policyVersion:1,grants}});
     },
     billing(req,Response){
@@ -84,13 +86,23 @@ export async function teamSyncContract(t, cloudFixture) {
   role='MEMBER';
   const {revision}=await ok(call('/v1/changes',write));
   const read='/v1/changes?'+new URLSearchParams({namespace,after:'0'});
+  const current=key=>'/v1/changes?'+new URLSearchParams({namespace,key});
   assert.equal((await ok(call(read,undefined,'GET','t','bob'))).events[0].key,'p');
+  assert.deepEqual(await ok(call(current('p'),undefined,'GET','t','bob')),{spaceId:space('t'),namespace,key:'p',event:{...write.mutation,revision,attachments:[]}});
+  assert.deepEqual(await ok(call(current('missing'))),{spaceId:space('t'),namespace,key:'missing',event:null});
+  await error(call(current('p'),undefined,'GET','second'),403,'COLLECTION_DISABLED');
   assert.equal((await ok(call('/v1/quota',undefined,'GET','second'))).usedBytes,0);
   assert.equal((await ok(call('/v1/quota',undefined,'GET',''))).usedBytes,0);
   await error(call('/v1/changes',{...write,mutation:{...write.mutation,base:revision,operationId:'plugins',value:{...value,plugins:['editor']}}}),403,'TEAM_POLICY_DENIED');
   const remove={...write,mutation:{...write.mutation,base:revision,operationId:'delete',value:null}};
   await error(call('/v1/changes',remove),403,'TEAM_POLICY_DENIED');
+  const check='/v1/changes/check';
+  await error(call(check,remove),403,'TEAM_POLICY_DENIED');
+  await error(call(check,remove,'POST',''),400,'TEAM_ID_REQUIRED');
   role='OWNER';
+  await error(call(check,{...remove,policyRevision:0}),409,'SYNC_POLICY_CONFLICT');
+  assert.deepEqual(await ok(call(check,remove)),{allowed:true});
+  assert.equal((await ok(call(current('p')))).event.revision,revision,'policy check neither writes nor acknowledges a mutation');
   const deleted=await ok(call('/v1/changes',remove));
   const secondProject={...value,project:{...value.project,id:'q'}};
   const added=await ok(call('/v1/changes',{...write,mutation:{key:'q',base:0,value:secondProject,operationId:'create-q'}}));
@@ -100,6 +112,14 @@ export async function teamSyncContract(t, cloudFixture) {
   mySeatAssigned=true;
   const paid=await ok(call('/v1/team/status'));
   assert.equal(paid.readOnly,false);assert.equal(paid.planCode,'work-team');assert.equal(paid.creditBalance,74);
+  assert.deepEqual(paid.abilities, {deleteProject:true,restoreProject:true,purgeProject:true,manageProjectPlugins:true});
+  role='ADMIN';
+  assert.deepEqual((await ok(call('/v1/team/status'))).abilities,
+    {deleteProject:true,restoreProject:true,purgeProject:true,manageProjectPlugins:false});
+  role='MEMBER';
+  assert.deepEqual((await ok(call('/v1/team/status'))).abilities,
+    {deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false});
+  role='OWNER';
   for (const contradictory of [false, 'true']) {
     mySeatAssigned=contradictory;
     await error(call(read),503,'SYNC_BILLING_UNAVAILABLE');
@@ -134,8 +154,11 @@ export async function teamSyncContract(t, cloudFixture) {
   }
   mySeatAssigned=true;
   await ok(call('/v1/trash/purge',purge));
+  const purged=(await ok(call(current('p')))).event;
+  assert.equal(purged.revision,deleted.revision);
+  assert.equal(purged.value,null);
   mySeatAssigned=false;
-  for(const path of ['/v1/team/status','/v1/round',read,'/v1/quota','/v1/history/keys','/v1/blobs/status'])
+  for(const path of ['/v1/team/status','/v1/round',read,current('p'),'/v1/quota','/v1/history/keys','/v1/blobs/status'])
     await error(call(path),403,'TEAM_SEAT_REVOKED');
   await error(call('/v1/maintenance',{}),403,'TEAM_SEAT_REVOKED');
   await error(call('/v1/changes',write),403,'TEAM_SEAT_REVOKED');

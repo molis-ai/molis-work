@@ -91,6 +91,8 @@ export async function readTeamStatus(lease: PersonalAccountLease, teamId: string
   if (response.status === 503 && data?.error === 'TEAM_SEAT_UNCONFIRMED') throw new TeamSeatUnconfirmed();
   if (!response.ok || !data || data.teamId !== teamId || data.seatAssigned !== true || !['OWNER','ADMIN','MEMBER'].includes(data.role)
     || typeof data.readOnly !== 'boolean' || typeof data.active !== 'boolean' || typeof data.syncEnabled !== 'boolean'
+    || !data.abilities || typeof data.abilities.deleteProject !== 'boolean' || typeof data.abilities.restoreProject !== 'boolean'
+    || typeof data.abilities.purgeProject !== 'boolean' || typeof data.abilities.manageProjectPlugins !== 'boolean'
     || !Number.isSafeInteger(data.usedBytes) || !Number.isSafeInteger(data.limitBytes) || data.usedBytes < 0 || data.limitBytes < 0) throw new Error('SYNC_TEAM_UNAVAILABLE');
   return data;
 }

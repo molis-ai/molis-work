@@ -40,7 +40,7 @@ import { partitionStageEntries, readRuntimeStageData, renderPartitionPluginStage
 import { handlePluginStageFragmentHttp } from "./plugin-stage-fragment-http.js";
 import { handleSubjectContextHttp } from "./subject-context-http.js";
 import { declaredStageRequests } from "./project-stage-data.js";
-import { matchPageRoute } from "./page-routes.js";
+import { matchPageRoute, type ProjectPageRoute } from "./page-routes.js";
 import { handleLocalProjectReferenceHttp } from "./web-project-reference.js";
 import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
 import { isCatalogIndexPath, redirectFunctionsPage, resolveWebRequest } from "./web-routing.js";
@@ -50,7 +50,7 @@ import { handleShelfHttp } from "./shelf-part-http.js";
 import { pagePluginDirectory } from "./plugin-directory.js";
 import { dispatchWebRoutes, type WebRequestContext, type WebRoute } from "./web-route-table.js";
 import { assistantPortsFor, CATALOG_INDEX_ROUTES } from "./web-catalog-index-routes.js";
-import { homeRouteProjectPlugins, projectPluginServices, projectRequestContext, projectRoutePrefix, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
+import { homeRouteProjectPlugins, projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
 import type { ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -232,29 +232,31 @@ function projectRuntimeContext(context: ProjectRequestContext, runtime: MolisWor
   const pluginServices = projectPluginServices(context);
   const pluginPorts: ProjectPluginSurfacePorts = { ...pluginServices, routeCaller: () => localWebActionContext(localHost, hostReference, LOCAL_OWNER_PERMISSIONS), store, artifacts, processItems, projectId: options.projectId, routePrefix: projectRoutePrefix(options),
     actorId: LOCAL_PERSON_ACTOR_ID, escapeHtml: (value) => String(value) };
-  const withoutView = { ...context, store, homeActions, webEntryActions, pluginServices, pluginPorts, readArtifactDisplay: readArtifactDisplayFor({ store, localHost, hostReference }) };
+  let route: Promise<ProjectPageRoute | null> | undefined;
+  const readPageRoute = () => route ??= readProjectUi(context).then(async ({ state, directory }) =>
+    matchPageRoute(context.url, state, directory, await context.shownPlugins(options.projectId)));
+  const withoutView = { ...context, readPageRoute, store, homeActions, webEntryActions, pluginServices, pluginPorts, readArtifactDisplay: readArtifactDisplayFor({ store, localHost, hostReference }) };
   return { ...withoutView, readWebView: projectWebView(withoutView) };
 }
 
 /** What the project page shows: the shell view and the stages of the plugins this project shows (PEQ-01, PEQ-03). */
-function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, url, composition, pluginPorts }: Omit<ProjectRuntimeContext, "readWebView">,
+function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, composition, pluginPorts }: Omit<ProjectRuntimeContext, "readWebView">,
   { scope = "shell", withMembershipRevision = false }: { scope?: "shell" | "page"; withMembershipRevision?: boolean } = {}) {
-  return async (): Promise<MolisWorkWebView> => {
+  return async (pageMatch?: ProjectPageRoute | null): Promise<MolisWorkWebView> => {
     let view = await cachedMolisWorkWebView(webViewCache, options);
     // The page, its refresh and its fragments use the current membership and the project halves supplied by the Host.
     const { shown, revision } = await shownPluginSelection(options.projectId, withMembershipRevision);
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
     // Each shown plugin's stage reads its own data, as the person and with only that read's permissions (T-133).
     // A stage is given only the request parameters it names in `stage_data.input`, from its own plugin's declared page route (T-116).
-    const pageMatch = matchPageRoute(url);
-    const stage_request = declaredStageRequests(view.shown_plugins ?? [], pageMatch);
+    const owner = pageMatch?.owner;
+    const stage_request = pageMatch && owner ? declaredStageRequests([owner.entry.project_plugin_id], pageMatch, [owner.entry]) : {};
     view = { ...view, ...(pageMatch && !pageMatch.rejected ? { page_owner: pageMatch.plugin_id } : {}),
       ...(Object.keys(stage_request).length > 0 ? { stage_request } : {}) };
     const plugins = await ensureProjectPlugins(pluginPorts);
-    const stagePlugins = scope === "page" ? shown.filter(key =>
-      stageEntryFor(plugins, key)?.manifest.plugin_uuid === pageMatch?.plugin_id) : shown;
+    const stagePlugins = scope === "page" ? (owner ? [owner.entry.project_plugin_id] : []) : shown;
     const prepared = await readRuntimeStageData(plugins, stagePlugins,
-      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request);
+      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner);
     view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
     if (scope === "page") return setStageErrors({ ...view, plugin_directory: pagePluginDirectory() }, prepared.errors);
@@ -314,7 +316,9 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 /** Project shell pages; the project page is tried last, before the 404. */
 const projectPageRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "project-reference", handle: context => handleLocalProjectReferenceHttp(context.request, context.response, context.url, asPerson(context, ARTIFACT_ACTION_PERMISSIONS)) },
-  { id: "project-page", handle: context => context.composition.projectPagesHttp.page(context.request, context.response, context.url, context.options, context.serverOptions.homeDirectory,
+  { id: "project-fragments", handle: context => context.composition.projectPagesHttp.fragments(context.request, context.response, context.url, context.readPageRoute, projectWebView(context, { scope: "page" }),
+    asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay) },
+  { id: "project-page", handle: context => context.composition.projectPagesHttp.page(context.request, context.response, context.url, context.readPageRoute, context.options, context.serverOptions.homeDirectory,
     projectWebView(context, { withMembershipRevision: true }), context.controlToken,
     asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay, context.store,
     { ...context.pluginServices, artifacts: context.pluginPorts.artifacts, processItems: context.pluginPorts.processItems }) },
@@ -331,8 +335,6 @@ const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   workspaceMembershipRoute,
   ...projectSettingsRoutes,
   ...projectProbeRoutes,
-  { id: "project-fragments", handle: context => context.composition.projectPagesHttp.fragments(context.request, context.response, context.url, projectWebView(context, { scope: "page" }),
-    asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay) },
   agentReviewsRoute,
   { id: "project-approvals", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
     handleProjectReviewHttp(request, response, url, localHost, hostReference, serverOptions.assertAccountCurrent) },

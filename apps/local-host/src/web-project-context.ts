@@ -3,6 +3,8 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
+import { currentProjectPluginState } from "./project-plugins.js";
+import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
 import { BUILTIN_PLUGIN_IDS } from "./plugin-registry.js";
 import { observeReviewSettlements } from "./review-settlement-events.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
@@ -52,8 +54,17 @@ export interface ProjectRuntimeContext extends ProjectRequestContext {
   readonly webEntryActions: ReturnType<typeof bindWebEntryActions>;
   readonly pluginServices: ProjectPluginServices;
   readonly pluginPorts: ProjectPluginSurfacePorts;
+  readonly readPageRoute: () => Promise<ProjectPageRoute | null>;
   readonly readWebView: () => Promise<MolisWorkWebView>;
   readonly readArtifactDisplay: ReadArtifactDisplay;
+}
+
+/** Cold links use the same prepared partition as a page reached from the shell. */
+export function readProjectUi(context: ProjectRequestContext) {
+  return context.localHost.withProject(context.hostReference, runtime => {
+    const state = currentProjectPluginState(runtime.store, runtime.project_id) ?? {};
+    return { state, directory: partitionUiDirectory(state) };
+  }, { activatePlugins: true });
 }
 
 /** The services every project plugin surface is given: the unified action client, the Home, its plugins and settled reviews. */

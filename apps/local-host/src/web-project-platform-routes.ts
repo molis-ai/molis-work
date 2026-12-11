@@ -13,6 +13,9 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
+import { projectPluginPlatform } from "./project-plugins.js";
+import { runtimeSideView } from "./project-plugin-stages.js";
+import { installedStagePath } from "./installed-stage-identity.js";
 import { projectPluginJudge, switchedOffInProject } from "./project-action-availability.js";
 import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -52,7 +55,7 @@ import { serviceProcessId } from "./web-runtime-settings.js";
 import { sendLocalWebJson as sendJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 import { assistantPortsFor } from "./web-catalog-index-routes.js";
-import { contextualPorts, projectRoutePrefix, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
+import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { WebRoute } from "./web-route-table.js";
 import { handleObservationShellHttp } from "./observation-shell-entry.js";
 import { handleObservationHttp } from "./observation-http.js";
@@ -68,15 +71,28 @@ export const directoryGrantRoute: WebRoute<ProjectRequestContext> = { id: "direc
   handle: context => handleDirectoryGrantHttp(context, context.hostReference) };
 
 /** A plugin's side panel tab (specs/archive/side-panel D13): the declared `side` view, served for a plugin enabled here. */
-export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view", handle: async ({ request, response, url, options, shownPlugins, composition, controlToken }) => {
+export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view", handle: async context => {
+  const { request, response, url, options, shownPlugins, composition, controlToken } = context;
   const sideView = /^\/side\/([^/]+)\/([^/]+)$/u.exec(url.pathname);
   if (!sideView || request.method !== "GET" || !options.project) return false;
   const { PAGE_CSP, workbenchRenderer } = composition;
   const projectId = options.project.project_id;
   // The same plugins the page shows: the ones this partition has.
-  const enabled = await shownPlugins(projectId);
+  const { state, directory } = await readProjectUi(context);
+  const enabled = await shownPlugins(projectId), routePrefix = projectRoutePrefix(options);
   const html = workbenchRenderer.renderSideViewDocument({ projectPluginId: decodeURIComponent(sideView[1]!), viewId: decodeURIComponent(sideView[2]!),
-    projectId, routePrefix: `/projects/${encodeURIComponent(projectId)}`, enabled, controlToken });
+    projectId, routePrefix, enabled, controlToken, directory,
+    resolve(view, model) {
+      const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
+      const bound = manifest && runtimeSideView(platform, { project_plugin_id: view.project_plugin_id, manifest }, view.view_id);
+      if (!bound) return;
+      const { owner, mount } = bound;
+      owner.assertCurrent();
+      if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, view.view_id) };
+      const html = owner.view.render({ contribution_id: mount.contribution_id, surface: mount.surface, model });
+      owner.assertCurrent();
+      return { mount, producer: owner.producer, html };
+    } });
   if (!html) {
     // Shown inside the panel's frame: a sentence in the panel's colours, not a JSON body.
     response.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP });

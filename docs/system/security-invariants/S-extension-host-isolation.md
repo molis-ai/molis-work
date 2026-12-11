@@ -7,3 +7,5 @@
 Linux 的挂载遮罩在文件权限档启动时建立。整个安装数据根（含以后新建的账户空间和凭据）一直被遮住。按名称筛选的遮罩只覆盖当时用户目录顶层、已关联项目与代码根中发现的路径。后续新增或改名的文件、新关联的项目、未扫描目录和指向扫描范围外的其他路径（如硬链接别名）没有全盘按名拦截。项目树中无权列出的目录整体遮住，扫描不沿目录符号链接展开。经 Host 文件服务读取时，每次仍核验真实路径。
 
 Seatbelt 的路径段格式由 [Seatbelt 凭据规则](../../../apps/local-host/src/extension-host/seatbelt-credentials.ts) 生成。运行实例的授权读取和撤销订阅见[已安装插件的本机权限](../../../apps/local-host/src/installed-local-access.ts)。
+
+项目侧栏使用分区运行实例的视图。打包随附插件也通过该实例取得侧栏内容。见 `tests/security-invariants-project-plugin-views.test.ts`「side documents use the resolved partition view and frame」。

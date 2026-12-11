@@ -6,10 +6,10 @@ import { packageAuthor, PACKAGE_ACTIONS, codeBundle, withSubjectReader } from ".
 /**
  * A signed code package that presents its notes: an overview on the project's first page, and with `editorDialog` the subject context and
  * field readers for its notes. Its page (`client.mjs`) lists the notes it keeps and, when the workbench opens one of them
- * (`molis-work:select-item`), marks and focuses that record. The old component tree with its dialog editor, component submit and
- * homepage start forms went with the sandbox format (batch 113 X-2a): a note is kept by calling the package's own action.
+ * (`molis-work:select-item`), marks and focuses that record. With `startPanel` its stage declares the editor overlay named
+ * by the add action's intake. A note is kept by calling the package's own action.
  */
-export function presentingPackage(scope: "project" | "home", options: { editorDialog?: boolean; distinctForms?: boolean; objectCard?: boolean } = {}) {
+export function presentingPackage(scope: "project" | "home", options: { editorDialog?: boolean; distinctForms?: boolean; objectCard?: boolean; startPanel?: boolean } = {}) {
   const { editorDialog, distinctForms, objectCard } = options;
   const kind = "sandbox-home-note", secondKind = "sandbox-home-appendix";
   const prefix = "fixture.notes";
@@ -36,7 +36,8 @@ export function presentingPackage(scope: "project" | "home", options: { editorDi
       overview: { capability_id: overview.capability_id, start: [start] },
     } as PluginManifest["presentation"];
     const descriptor = { contribution_id: contributionId, kind: "primary-page", label: "Notes",
-      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] };
+      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+        ...(options.startPanel ? [{ surface_id: "editor", target_slot_id: "workbench.overlay", format: "declarative-html" }] : [])], slots: [] };
     files[PLUGIN_PACKAGE_FILES.entry] = withSubjectReader(`const P = ${JSON.stringify(prefix)}, descriptor = ${JSON.stringify(descriptor)}, declared = new Set(${JSON.stringify((actions as Array<{ capability_id: string }>).map(action => action.capability_id))});
 const noteKind = ${JSON.stringify(kind)}, appendixKind = ${JSON.stringify(distinctForms ? secondKind : null)};
 const overview = ${JSON.stringify(output)};

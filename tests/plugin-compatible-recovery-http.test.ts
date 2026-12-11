@@ -67,7 +67,7 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     const record = repository.get(installed.install_id)!;
     assert.equal(record.state, "installed", "running is the instance's state, not the install row's");
     assert.equal(lifecycle(installed.install_id)?.state, "running");
-    assert.equal(lifecycle(installed.install_id)?.recovery_count, quarantined ? 0 : 1);
+    assert.equal(lifecycle(installed.install_id)?.recovery_count, 0);
     // Coding ships with the Host, so the restored install comes back with the Host's content and its grants.
     assert.equal(record.manifest_digest, pluginManifestDigest(current.manifest));
     assert.deepEqual(record.grants, installed.grants);

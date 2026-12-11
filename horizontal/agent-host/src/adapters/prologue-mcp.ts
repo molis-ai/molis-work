@@ -519,7 +519,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
       return conn?.health === "connected" && runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool);
     },
     call: (...args) => callMcpTool(state, library, prepare, ...args),
-    validate: (owner, selected) => validateMcpTools(state, owner, selected),
+    validate: (owner, selected, control) => validateMcpTools(state, owner, selected, control),
   };
   return Object.assign(library, {
     holdTransport: (owner: AgentSkillOwner, ref: AgentMcpSourceRef) => holdMcpTransport(state, owner, ref),
@@ -558,7 +558,7 @@ async function callMcpTool(state: McpState, library: AgentMcpLibrary,
     assertSourceCurrent?.();
     await prepare(owner, ref, callOptions);
     assertSourceCurrent?.();
-    const [checked] = await validateMcpTools(state, owner, [ref], { ...callOptions, beforeDispatch, assertCurrent });
+    const [checked] = await library.validate(owner, [ref], { ...callOptions, beforeDispatch, assertCurrent });
     assertSourceCurrent?.();
     let dispatched = false;
     const tool = { ...await holdMcpTool(state, owner, checked!, args), onDispatch: () => {

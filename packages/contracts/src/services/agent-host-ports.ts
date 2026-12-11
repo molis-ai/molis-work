@@ -66,7 +66,8 @@ export interface AgentMcpLibrary {
   save(owner: AgentSkillOwner, input: AgentMcpServerInput, options?: AgentMcpOperationControl): Promise<AgentMcpServerView>;
   control(owner: AgentSkillOwner, id: string, action: "connect" | "refresh" | "disconnect" | "cancel" | "remove", options?: AgentMcpOperationControl & { expected_version?: number }): Promise<void>;
   validateSources(owner: AgentSkillOwner, selected: readonly AgentMcpSourceRef[]): Promise<AgentMcpSourceRef[]>;
-  validate(owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[]): Promise<AgentMcpToolRef[]>;
+  /** A credential refresh during validation carries the caller's original lifetime in `options`. */
+  validate(owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[], options?: AgentMcpOperationControl): Promise<AgentMcpToolRef[]>;
   /** Connected tools with the input shape the server declared, for the shared action directory. */
   tools?(owner: AgentSkillOwner): Promise<AgentMcpToolDescriptor[]>;
   /** Whether this exact tool version is callable right now (connected, same configuration and shape). Synchronous. */

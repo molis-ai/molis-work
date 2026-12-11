@@ -61,7 +61,7 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
     requireWritable() {
       if (!status || status.teamId !== space.teamId) throw denied();
       try { current(); } catch { throw denied(); }
-      if (status.readOnly) throw new ActionError("TEAM_SYNC_READ_ONLY", "This team space is read-only.", {
+      if (status.readOnly) throw new ActionError("host.team_sync_read_only", "This team space is read-only.", {
         kind: "conflict", text_key: "common.error.sync-read-only",
       });
     },

@@ -28,6 +28,13 @@ export type SetProjectPluginFromWeb = (projectId: string, input: SetProjectPlugi
 const acceptsSetProjectPlugin = compileActionSchema(projectPluginActions.set.action.input_schema);
 const isSetProjectPluginInput = (value: unknown): value is SetProjectPluginInput => acceptsSetProjectPlugin(value);
 
+function projectSettingsFailure(error: unknown) {
+  const failure = localizeActionErrorResponse(error);
+  return failure.body.code === "host.team_sync_read_only"
+    ? { ...failure, body: { ...failure.body, code: "TEAM_SYNC_READ_ONLY" } }
+    : failure;
+}
+
 async function renameProjectFromHttp(request: IncomingMessage, response: ServerResponse, projectId: string, homeDirectory: string | undefined, withCatalog: LocalWebCatalogRunner): Promise<void> {
   const body = await readBody(request);
   const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
@@ -54,7 +61,7 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
       sendJson(response, 200, { project: settingsProject(project) });
     });
   } catch (error) {
-    const failure = localizeActionErrorResponse(error);
+    const failure = projectSettingsFailure(error);
     sendJson(response, failure.status, failure.body);
   }
 }
@@ -95,7 +102,7 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
           });
         });
       } catch (error) {
-        const failure = error instanceof ActionError ? localizeActionErrorResponse(error)
+        const failure = error instanceof ActionError ? projectSettingsFailure(error)
           : { status: 400, body: { error: localizeWebErrorMessage(error, "common.error.invalid") } };
         sendJson(response, failure.status, failure.body);
       }

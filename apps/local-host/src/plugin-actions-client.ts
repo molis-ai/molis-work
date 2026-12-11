@@ -16,16 +16,17 @@ import { pluginActionDependencies } from "./plugin-action-dependencies.js";
 import { activeLocale } from "./web-locale.js";
 import { entryUserAction, type EntryMessage } from "./entry-user-action.js";
 import { routedMaterialLinks } from "./material-paste-entry.js";
-import { matchingActions, type HostActionClient } from "./local-host-types.js";
+import { matchingActions, resolveForCall, type HostActionClient } from "./local-host-types.js";
 
 type CommandPage = { readonly plugin_id: string; readonly origin_page?: string };
 const pageCommands = new WeakMap<NonNullable<ActionCallContext["validate_authority"]>, CommandPage>();
 
 /** Only the direct invocation through this routed client owns the page echo. Nested calls get their own control. */
-function pageCommandClient(client: ActionClient, page: CommandPage): ActionClient {
+function pageCommandClient(client: HostActionClient, page: CommandPage): HostActionClient {
   return {
     discover: caller => client.discover(caller),
     discoverOne: (caller, reference) => client.discoverOne(caller, reference),
+    resolveForCall: (caller, reference) => resolveForCall(client, caller, reference),
     async invoke(caller, reference, input) {
       const guard = caller.validate_authority;
       if (!guard) return client.invoke(caller, reference, input);
@@ -354,6 +355,7 @@ export function withPreparedActions(client: HostActionClient, prepare: (caller: 
       await ready(caller);
       return client.discoverOne(caller, reference);
     },
+    resolveForCall: async (caller, reference) => { await ready(caller); return resolveForCall(client, caller, reference); },
     invoke: async (caller, capability, input) => {
       try { await ready(caller); }
       catch (error) { return refuse(caller, capability, error); }
@@ -373,6 +375,7 @@ export function homePluginActions(host: Pick<import("./local-host.js").LocalHost
   return {
     discover: caller => client(caller).discover(caller),
     discoverOne: (caller, reference) => client(caller).discoverOne(caller, reference),
+    resolveForCall: (caller, reference) => resolveForCall(client(caller), caller, reference),
     invoke: (caller, reference, input) => client(caller).invoke(caller, reference, input),
   };
 }

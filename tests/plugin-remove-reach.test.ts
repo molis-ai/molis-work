@@ -58,11 +58,7 @@ test("RAC-1116 BL-088 removing Pages from a project takes it out of the project'
   // The personal space's own Pages (every Home has it since batch 106) is a source of its own and stays; this project's is the one turned off.
   const sources = removed.sources.filter(source => source.plugin_id === PAGES && source.scope === "project");
   assert.ok(sources.length > 0 && sources.every(source => source.state === "disabled"), JSON.stringify(sources));
-  const assistantViews = await pagesViews(assistant);
-  assert.deepEqual(assistantViews.filter(view => view.availability.available).map(view => view.capability_id), [], "the assistant is offered no Pages action there");
-  const refusals = Object.fromEntries(assistantViews.filter(view => before.includes(view.capability_id))
-    .map(view => [view.capability_id, view.availability.available ? "available" : view.availability.code]));
-  assert.deepEqual(refusals, Object.fromEntries(before.map(id => [id, "actions.plugin_disabled"])), "what it was offered is refused because Pages is off there");
+  assert.deepEqual(await pagesViews(assistant), [], "the assistant's directory contains no Pages actions there");
   for (const caller of [person, assistant]) await assert.rejects(client.invoke(caller, pagesActions.list, {}), { code: "actions.plugin_disabled" });
   assert.ok(!(await mcpTools()).includes(pagesListTool), "the grant stays, but the tool is not listed while Pages is off");
   assert.equal(await panelLists(), false, "the Assistant panel does not list a removed plugin's actions");
@@ -196,13 +192,13 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     // S-72: a plugin removed from the project is immediately unreachable across direct, agent, and MCP callers (no embedded_plugins backdoor).
     const shown = await enabled();
     const installedView = (await client.discover(person) as ActionView[]).find(row => row.provider.provider_id === ref.provider_id && row.capability_id === ref.capability_id);
-    const refused = installedView ? "actions.plugin_disabled" : "actions.missing";
+    assert.equal(installedView, undefined, "a disabled plugin offers no actions");
+    const refused = "actions.plugin_disabled";
     await assert.rejects(client.invoke(person, ref, input), { code: refused });
     if (!ownerBound.has(agentId + "/" + id)) await assert.rejects(callAsAgent(ref, input), { code: refused });
     const denied = await callTool(ref, input);
-    // An action the runtime client was never granted (only its owner may call it) was never in that client's directory, so its name stays
-    // unknown there whether or not the plugin's switched-off provider is still listed (a plugin with a library in each partition keeps one).
-    const wireRefusals = installedView && !ownerBound.has(runtimeId + "/" + id) ? [refused, "actions.mcp_unavailable", "mcp.action_revoked"] : ["mcp.tool_unknown", refused];
+    // Owner-only actions may be unknown to this client. Its other grants still identify the disabled installation.
+    const wireRefusals = ownerBound.has(runtimeId + "/" + id) ? ["mcp.tool_unknown", refused] : [refused];
     assert.ok(denied.failed && wireRefusals.includes(denied.value.code), `${id}: ${JSON.stringify(denied.value)}`);
     const survivor = probes.find(other => other.id !== id && shown.includes(other.id) && !ownerBound.has(runtimeId + "/" + other.id) && !ownerBound.has(agentId + "/" + other.id));
     assert.ok(survivor, "at least one other installed plugin remains callable");

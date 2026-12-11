@@ -345,10 +345,9 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.deepEqual(visible, internal, "MCP writes must be visible through the actual HTTP entry");
 
   await withCatalog({ homeDirectory }, catalog => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" }));
-  // Inbox runs per-partition (113-4): removed from this partition, its actions stay visible as unavailable (`actions.plugin_disabled`, BL-088) and refuse invocation.
-  assert.deepEqual((await actions.discover(caller)).find(action => action.capability_id === inboxActions.list.capability_id)?.availability,
-    { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" });
-  await assert.rejects(actions.invoke(caller, inboxActions.list, {}), { code: "actions.plugin_disabled" });
+  // Decision 92 ②: removing Inbox withdraws its offer while callers holding the reference get the disabled answer.
+  assert.equal((await actions.discover(caller)).some(action => action.capability_id === inboxActions.list.capability_id), false);
+  await assert.rejects(actions.invoke(caller, inboxActions.list, {}), { code: "actions.plugin_disabled", message: "此项目未启用该插件" });
   assert.ok(!(await mcp.tools).some(tool => tool.name === statusName));
   assert.equal((await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).status, 403);
   assert.equal((await webFetch(`${origin}${prefix}/api/stage/inbox`)).status, 403);

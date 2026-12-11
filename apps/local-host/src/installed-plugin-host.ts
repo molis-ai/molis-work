@@ -348,7 +348,9 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         // uninstall stays revoked. One stopped while another partition moves its libraries starts again only when that switch is over (`reload`).
         const known = platformNow(pluginId).supervisor.state(pluginId);
         const back = takenOut.has(pluginId) && (known == null || known.code === 'plugin.revoked') && record.state !== 'uninstalled';
-        if (recoveryErrors.has(pluginId) || known != null && !back) continue;
+        // The partition recovered its failed start. Publish this running release just as on a successful first open.
+        const recovered = known?.status === 'running' && record.state === 'running' && recoveryErrors.code(pluginId) === 'plugin.executor_failed';
+        if (!recovered && (recoveryErrors.has(pluginId) || known != null && !back)) continue;
         const release = releaseFor(pluginId);
         if (!release) continue;
         // Taken out of this partition and a member again: its record here was stopped as a 「停用」 stops one, so it comes back as 「启用」 brings
@@ -356,7 +358,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         takenOut.delete(pluginId);
         const rejoined = back && record.state === 'disabled' && !switchedOff.has(pluginId);
         const start = startingFrom.run(new Set([...startingFrom.getStore() ?? [], pluginId]), () => rejoined ? lifecycle('enable', release, {}) : recovery.restoreOne(record))
-          .then(() => {}, (error: unknown) => { recoveryErrors.set(pluginId, error); })
+          .then(() => { recoveryErrors.delete(pluginId); }, (error: unknown) => { recoveryErrors.set(pluginId, error); })
           .finally(() => { if (startingHere.get(pluginId) === start) startingHere.delete(pluginId); });
         startingHere.set(pluginId, start);
         await start;
@@ -369,7 +371,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
        * stands. One the Home already has from another partition is enabled here at the version it is, under the permissions its installation was confirmed with, or
        * upgraded first when the package is newer (its partition libraries then move in every partition, ruling (a)).
        */
-      installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string) => Promise<void>; onlyHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
+      installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string, newInstallation: boolean) => Promise<void>; onlyHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
         const { enableHere, onlyHere, ...control } = input, pluginId = release.pluginId, next = release.packaged.manifest;
         const standing = platform.runtime.list().find(item => item.plugin_id === pluginId && hasStoredPackage(item) && item.state !== 'uninstalled');
         const wasPersonal = standing && isPersonalScopePackage(packages.installedManifest(standing));
@@ -387,7 +389,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
             await lifecycle(standing ? 'upgrade' : 'install', release, { ...control, refresh: refreshPublicActions });
           }
           if (wasPersonal && !isPersonalScopePackage(next)) await onlyHere?.(pluginId);
-          await enableHere?.(pluginId);
+          await enableHere?.(pluginId, standing === undefined);
           if (here) here = new Set([...here, pluginId]);
         } finally { installing.delete(pluginId); releaseHold?.(); }
         // What it enabled with it here (`dependencies[].enable_with`) starts too.
@@ -565,11 +567,10 @@ function installedPackageRecovery(ctx: {
         await ctx.expose(release);
         return;
       }
-      // Its start in this instance already failed and the Runtime recorded it (the partition's own round starts members first): a crashed or
-      // quarantined installation comes back only through an explicit restart or release (`C-09`), and the reason kept is that first failure's.
+      // The partition owns startup retries. Restoring the same release here must not spend another attempt.
       if (liveRow && liveRow.package_digest === record.package_digest && (liveRow.state === 'crashed' || liveRow.state === 'quarantined') && liveState?.status === 'failed') {
         ctx.registerPrompts(release, 'disabled');
-        throw new ActionError('actions.plugin_unavailable', liveState.message ?? '安装插件未能恢复');
+        throw new ActionError(liveRow.last_error_code ?? liveState.code ?? 'actions.plugin_unavailable', liveState.message ?? '安装插件未能恢复');
       }
       const definition = ctx.definition(release);
       const report = await platform.start([{ definition, grants: record.grants }], { assertCurrent });

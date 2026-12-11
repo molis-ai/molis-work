@@ -74,6 +74,8 @@ export function personalSpaceMembershipOf(
 /** Which of a partition's plugins it enables now, and whether that was read from the catalog at all. */
 export interface PartitionPluginMembers {
   readonly members: readonly string[];
+  /** Plugins offered by this partition but currently off. Omit packages installed only in a different partition. */
+  readonly off: ReadonlySet<string>;
   /** False when the membership is unknown (`PartitionMembershipRead`): nothing is stopped or disabled because of it. */
   readonly known: boolean;
 }
@@ -87,21 +89,27 @@ export async function partitionPluginMembers(
   home: string,
   partitionId: string,
   entries: ReadonlyMap<string, Pick<PluginPlatformEntry, "definition">>,
+  declaredIds: ReadonlySet<string>,
   fixtures: ReadonlySet<string>,
   everyWithoutCatalog = false,
+  disabledInInstance: (pluginId: string) => boolean = () => false,
 ): Promise<PartitionPluginMembers> {
   const read = await readPartitionPluginMembershipSet(home, partitionId, everyWithoutCatalog);
   const pluginIds = [...entries.keys()];
-  if (read.state === "every") return { members: pluginIds, known: true };
+  if (read.state === "every") {
+    // This disposable Host has no catalog to remember switches. The running instance still knows a person's disable.
+    const off = new Set(pluginIds.filter(disabledInInstance));
+    return { members: pluginIds.filter(id => !off.has(id)), off, known: true };
+  }
   if (read.state === "unknown") {
-    return { members: pluginIds.filter(id => fixtures.has(id)), known: false };
+    return { members: pluginIds.filter(id => fixtures.has(id)), off: new Set(), known: false };
   }
   const { members: catalogMembers, disabled } = read.value;
-  return {
-    members: pluginIds.filter(id => partitionReachesPlugin(id, entries.get(id)!.definition.manifest,
-      catalogMembers, disabled, fixtures.has(id))),
-    known: true,
-  };
+  const members = pluginIds.filter(id => partitionReachesPlugin(id, entries.get(id)!.definition.manifest,
+    catalogMembers, disabled, fixtures.has(id)));
+  const off = new Set([...declaredIds, ...disabled]);
+  for (const id of members) off.delete(id);
+  return { members, off, known: true };
 }
 
 /** Compare what the supervisor is expected to run on either side of the committed Catalog change. */

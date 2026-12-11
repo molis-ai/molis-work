@@ -501,6 +501,7 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
         // 2026-11-28), so the installation is off again and the rejected request leaves no action published.
         assert.equal(runtime.get(row.install_id).state, "disabled");
         assert.equal(await h.operation("notes.list"), undefined, "the rejected request publishes no action");
+        await assert.rejects(h.client.invoke(h.person, { capability_id: PACKAGE_ACTIONS.list }, {}), { code: "actions.plugin_disabled" });
         assert.equal(notifications, 0);
       } finally { gate.release.resolve(); }
     }

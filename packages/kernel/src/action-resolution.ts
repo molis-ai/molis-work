@@ -18,7 +18,7 @@ export interface ActionCandidate {
 export type ActionResolution =
   | { readonly kind: "found"; readonly descriptor: HostCapabilityDescriptor }
   | { readonly kind: "ambiguous"; readonly candidates: readonly ActionCandidate[] }
-  | { readonly kind: "refused"; readonly code: "actions.missing"; readonly reason: string; readonly error_kind?: ActionErrorKind; readonly text_key?: string; readonly text_args?: Readonly<Record<string, string | number>> };
+  | { readonly kind: "refused"; readonly code: string; readonly reason: string; readonly error_kind?: ActionErrorKind; readonly text_key?: string; readonly text_args?: Readonly<Record<string, string | number>> };
 
 export interface ActionResolutionSource {
   /** Every registration with this exact identity and version, in any project. */
@@ -60,16 +60,20 @@ export type ActionCandidateFilter = (descriptor: HostCapabilityDescriptor) => bo
  * never a way to learn another provider's id or title.
  */
 export function resolveAction(registry: ActionResolutionSource, context: { readonly project_id?: string | null },
-  reference: ActionResolutionReference, seen?: ActionCandidateFilter): ActionResolution {
+  reference: ActionResolutionReference, seen?: ActionCandidateFilter, registrations?: "offered"): ActionResolution {
   const all = registry.candidates(reference);
   const providerId = referencedProviderId(reference);
   const named = providerId === undefined ? all : all.filter(descriptor => descriptor.action_provider?.provider_id === providerId);
-  const visible = named.filter(descriptor => visibleIn(descriptor, context.project_id));
+  const visible = named.filter(descriptor => visibleIn(descriptor, context.project_id) && !(registrations === "offered" && descriptor.action_provider?.call_refusal));
   if (visible.length === 1) return { kind: "found", descriptor: visible[0]! };
   // A registration only another project can see is, for this caller, not there: the same code, text and path as one that
   // exists nowhere, so no answer tells a caller what another project has registered.
   if (!visible.length) return MISSING;
-  const shown = seen ? visible.filter(seen) : visible;
+  // A call without a provider must remain unambiguous. Only offered providers may appear in the list of candidates.
+  const offered = visible.filter(descriptor => !descriptor.action_provider?.call_refusal);
+  const refusal = visible[0]?.action_provider?.call_refusal;
+  if (!offered.length && refusal) return !seen || visible.some(seen) ? { kind: "refused", code: refusal.code, reason: refusal.reason } : MISSING;
+  const shown = seen ? offered.filter(seen) : offered;
   // Several providers, none of which this caller may see: to the caller there is nothing there, the same answer as a capability that
   // exists nowhere, so an ambiguity with no one to name never tells a caller that hidden providers registered this identity.
   if (!shown.length) return MISSING;

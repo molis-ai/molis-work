@@ -96,8 +96,7 @@ test("headless runtime companions are discovered and called by the official MCP 
         catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("diff"), actor_id: "owner" });
         assert.equal((await reader.callTool({ name: compareName, arguments: tiny })).isError, true);
         const disabledView = (await client.discover(caller)).find(row => row.capability_id === diffActions.compare.capability_id);
-        assert.equal(disabledView?.availability.available, false, "the resident Host marks the disabled Runtime's actions unavailable");
-        assert.equal(disabledView?.availability.code, "actions.plugin_disabled");
+        assert.equal(disabledView, undefined, "the resident Host withdraws disabled actions from discovery");
         await assert.rejects(client.invoke(caller, diffActions.compare, tiny), { code: "actions.plugin_disabled" });
         const kept = (await clientGrants(host, caller.actor_id)).filter(row => row.effect === "allow").map(row => row.capability).sort();
         const actions = [...rows, fileAction].map(row => capability.mcpAction(row.provider.provider_id, row.capability_id));

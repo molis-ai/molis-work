@@ -6,9 +6,14 @@ import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { registerPluginOffHere } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalMcpServer, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { person } from "./fixtures/home-runtime.js";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 
@@ -115,6 +120,50 @@ test("RAC-580 S-72 the availability both the action directory and discovery use 
     assert.deepEqual(await states(caller, "todo"), { live: refused, snapshot: refused });
     assert.deepEqual(await states(caller, "goals"), { live: refused, snapshot: refused });
   }
+});
+
+test("G3 S-72 a disabled provider cannot appear in discovery or redirect an unqualified call to its same-named peer", async () => {
+  const service = new ActionService(), projectId = "two-providers";
+  const manifest = entry("todo").manifest, action = todoActions.list;
+  const caller = { ...callerIn(projectId), permissions: action.action.permissions };
+  const off = { provider_id: manifest.plugin_uuid, plugin_install_id: manifest.plugin_uuid, project_id: projectId };
+  const drop = registerPluginOffHere(service, manifest, off);
+  const exact = { capability_id: action.capability_id, provider_id: off.provider_id };
+  assert.deepEqual(service.discover(caller), []);
+  assert.equal(await service.discoverOneAsync(caller, exact), undefined);
+  await assert.rejects(service.invoke(caller, exact, {}), { code: "actions.plugin_disabled" });
+  const second = { ...entry("goals").manifest, actions: [action] };
+  const removeSecond = registerPluginOffHere(service, second, { ...off, provider_id: second.plugin_uuid, plugin_install_id: second.plugin_uuid });
+  assert.deepEqual(await service.discoverAsync(caller), []);
+  await assert.rejects(service.lookupOneAsync(caller, action, "call"), { code: "actions.plugin_disabled" });
+  await assert.rejects(service.invoke(caller, action, {}), { code: "actions.plugin_disabled" });
+  removeSecond();
+  let calls = 0;
+  const peer = { ...off, provider_id: "peer", plugin_id: "peer", kind: "plugin" as const, title: "Peer" };
+  service.registerProvider({ provider: peer, definitions: [action], handlers: [{ ...action, handle: () => { calls++; return []; } }] });
+  assert.deepEqual((await service.discoverAsync(caller)).map(row => row.provider.provider_id), ["peer"]);
+  assert.equal(service.discoverOne(caller, action)?.provider.provider_id, "peer");
+  await assert.rejects(service.invoke(caller, action, {}), { code: "actions.provider_ambiguous" });
+  await assert.rejects(service.invoke(caller, exact, {}), { code: "actions.plugin_disabled" });
+  assert.equal(calls, 0, "the other provider never received either call");
+  drop();
+  await assert.rejects(service.invoke(caller, exact, {}), { code: "actions.provider_changed" });
+});
+
+test("G3 S-72 search can report a disabled source without offering its actions or returning its data", async t => {
+  const home = await openTestHome(t), project = await home.createProject("Disabled search source");
+  const pages = entry("pages").manifest.plugin_uuid;
+  const caller = person([...searchActions.query.action.permissions, ...pagesActions.searchEntries.action.permissions], project.project_id);
+  const client = home.host.actionClient(project.reference);
+  assert.equal(await client.discoverOne(caller, pagesActions.list), undefined);
+  const search = async (who: ActionCallContext) => await client.invoke(who, searchActions.query,
+    { query: "budget", scope: "project", plugins: [pages] }) as SearchQueryResponse;
+  const result = await search(caller);
+  assert.deepEqual(result.hits, []);
+  assert.ok(result.sources.length > 0);
+  assert.ok(result.sources.every(source => source.plugin_id === pages && source.state === "disabled" && source.entries === 0));
+  const restricted = await search({ ...caller, allowed_actions: [{ capability_id: searchActions.query.capability_id }] });
+  assert.deepEqual(restricted.sources, [], "a caller restricted to the search action cannot see the plugin's source");
 });
 
 test("RAC-581 S-72 the project's MCP lists no tool of a plugin the project took out, and calling it is refused before the owner's handler runs", { timeout: 60_000 }, async t => {

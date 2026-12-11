@@ -1,7 +1,7 @@
 import type { RuntimeProjectCatalogProvider, RuntimeProjectConnectionState, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { McpPresentationErrorFactory } from "./goal-presentation.js";
 import type { McpToolCallContext } from "./protocol.js";
 
@@ -19,9 +19,10 @@ export interface McpRuntimeContextPorts {
   requireHost(context: McpToolCallContext): MolisWorkRuntimeContextHost;
   /** Who these tools act as: the MCP client and the Runtime Session of this call, taken from the host and never from the arguments. */
   actorFor(host: MolisWorkRuntimeContextHost, context: McpToolCallContext): string;
+  authorizeBinding(projectId: string, host: MolisWorkRuntimeContextHost, context: McpToolCallContext): void;
   /** Deleting a project is the Host's one deletion service; it records `actorFor` as the actor. */
   deleteProject(request: McpProjectDeletionRequest, host: MolisWorkRuntimeContextHost, context: McpToolCallContext): Promise<ProjectDeletionResult>;
-  presentResolution(resolution: MolisWorkRuntimeContextResolution, host: MolisWorkRuntimeContextHost): Promise<string>;
+  presentResolution(resolution: MolisWorkRuntimeContextResolution, host: MolisWorkRuntimeContextHost, context: McpToolCallContext): Promise<string>;
 }
 
 const IDENTITY_FIELDS = ["actor_id", "actor_kind", "audit_actor_id", "runtime_actor_id"];
@@ -33,7 +34,7 @@ async function resolveRuntimeContext(ports: McpRuntimeContextPorts, callContext:
   return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
     return ports.presentResolution(
       catalog.resolveRuntimeContext(host.runtimeContext),
-      host,
+      host, callContext,
     );
   });
 }
@@ -107,16 +108,18 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
     refuseIdentity(ports, arguments_);
     const host = ports.requireHost(callContext);
     const actorId = ports.actorFor(host, callContext);
+    const projectId = arguments_.project_id;
+    if (typeof projectId !== "string" || !projectId || projectId !== projectId.trim()) throw new ActionError("actions.input_invalid", "Invalid project ID");
     return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
       const resolution = catalog.bindRuntimeContext({
         context: host.runtimeContext,
-        project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : "",
+        project_id: projectId,
         actor_id: actorId,
         binding_scope: arguments_.binding_scope === "workspace_default" || arguments_.binding_scope === "session"
           ? arguments_.binding_scope
           : undefined,
-      });
-      return ports.presentResolution(resolution, host);
+      }, id => ports.authorizeBinding(id, host, callContext));
+      return ports.presentResolution(resolution, host, callContext);
     });
   }
 
@@ -156,7 +159,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
           : undefined,
         idempotency_key: typeof arguments_.idempotency_key === "string" ? arguments_.idempotency_key : "",
       });
-      return ports.presentResolution(resolution, host);
+      return ports.presentResolution(resolution, host, callContext);
     });
   }
 

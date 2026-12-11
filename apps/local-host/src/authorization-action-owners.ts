@@ -1,11 +1,11 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { capability, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AuthorizationChange, AuthorizationDetail, AuthorizationEntry } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import type { PermissionGrantRecord, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
 import { assistantActionPolicyView, writeAssistantActionPolicy } from "./assistant/assistant-action-policy.js";
 import type { AssistantStore } from "./assistant/assistant-store.js";
@@ -32,9 +32,13 @@ function parsedArray(id: string): unknown[] {
  * 113 BLIND-14). An allow can be taken back here; a refusal is the person's own and is lifted only where it was set.
  */
 export function mcpAuthorization(grant: PermissionGrantRecord, title?: string, actorName?: string): AuthorizationEntry {
-  const allow = grant.effect === "allow";
-  return { owner: "mcp-client", id: grant.grantId, expected: grant.grantId, project_id: grantProjectId(grant), title: title ?? grant.capability,
-    actor: actorName ?? grantClientId(grant), scope: [grant.capability], mode: allow ? "automatic" : "confirm", lifetime: "ongoing", expires_at: null,
+  const allow = grant.effect === "allow", client = actorName ?? grantClientId(grant);
+  const clientSwitch = grant.capability === capability.clientUse;
+  const reason = grant.lifespan === "conversation" ? t.text("workbench.authorization.client-conversation", { conversation: grant.conversationId })
+    : clientSwitch ? t.text("workbench.authorization.ongoing") : undefined;
+  return { owner: "mcp-client", id: grant.grantId, expected: grant.grantId, project_id: grantProjectId(grant), title: clientSwitch ? t.text("workbench.authorization.client-space-access", { client }) : title ?? grant.capability,
+    actor: client, scope: [grant.capability], mode: allow ? "automatic" : "confirm", lifetime: grant.lifespan === "conversation" ? "conversation" : "ongoing", expires_at: null,
+    ...(reason ? { reason } : {}),
     status: allow ? "active" : "revoked", source, recent_use_at: null, changes: allow ? ["revoke"] : [] };
 }
 

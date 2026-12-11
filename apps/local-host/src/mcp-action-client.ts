@@ -1,7 +1,8 @@
-import { requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isExternalRuntimeClient } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { assertMcpActionAuthority, captureMcpRevocationFence, isExternalRuntimeClient, mcpGrantErrors, personalConfirmationNeeded, personalConfirmationPending, resolveMcpActionContext } from "./mcp-client-calls.js";
+import { assertMcpActionAuthority, captureMcpRevocationFence, mcpGrantErrors, personalConfirmationNeeded, personalConfirmationPending, resolveMcpActionContext } from "./mcp-client-calls.js";
 import { mcpBackgroundAuthority } from "./mcp-background-authority.js";
 
 type ActionCatalogRow = Omit<ActionView, "availability">;
@@ -22,9 +23,17 @@ export function requirePersonalConfirmation(host: PermissionsHost, caller: Actio
   throw personalConfirmationPending();
 }
 
+/** Both discovery paths authorize the actual partition opened by the Host, including at subsequent revocation checks. */
+function resolvedCaller(caller: ActionCallContext, reference?: LocalHostProjectReference): ActionCallContext {
+  const projectId = reference?.project_id ?? caller.project_id;
+  if (projectId !== null && (!projectId || projectId !== projectId.trim())) throw new ActionError("actions.input_invalid", "Invalid project ID");
+  return projectId === caller.project_id ? caller : { ...caller, project_id: projectId };
+}
+
 /** One already selected Agent proposal: the action is asked of the permission service again at its final check. */
 export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "prepareActionReview"> & PermissionsHost, caller: ActionCallContext,
   view: ActionView, input: unknown, project: LocalHostProjectReference, beforeEffect: () => void | Promise<void>, assertCurrent: () => void) {
+  caller = resolvedCaller(caller, project);
   await beforeEffect();
   const permissions = servicesOf(host), fence = captureMcpRevocationFence(permissions());
   const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
@@ -39,6 +48,7 @@ export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "pre
 /** Shared by direct MCP and its authenticated local transport. Neither grants itself authority: the permission service answers each check. */
 export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCallContext,
   reference?: LocalHostProjectReference, checkTransport?: () => void | Promise<void>, assertTransportCurrent?: () => void, backgroundHostCurrent?: () => void) {
+  caller = resolvedCaller(caller, reference);
   requirePersonalConfirmation(host, caller);
   const permissions = servicesOf(host);
   const fence = captureMcpRevocationFence(permissions());
@@ -89,6 +99,7 @@ export async function authorizeMcpAction(
   checkTransport?: () => void | Promise<void>,
   assertTransportCurrent?: () => void,
 ) {
+  caller = resolvedCaller(caller, reference);
   requirePersonalConfirmation(host, caller);
   const permissions = servicesOf(host);
   const fence = captureMcpRevocationFence(permissions());

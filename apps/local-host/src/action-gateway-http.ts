@@ -76,14 +76,14 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
     const clientId = identity.clientId;
     const fields = ["operation", "home_id", "project_id", "instance_id", "capability", "input", "runtime_session_id", "call_id"];
     if (Object.keys(body).some(key => !fields.includes(key)) || !["discover", "discoverOne", "invoke"].includes(String(body.operation))
-      || !(body.project_id === null || typeof body.project_id === "string" && body.project_id.trim())
+      || !(body.project_id === null || typeof body.project_id === "string" && body.project_id.length > 0 && body.project_id === body.project_id.trim())
       || (body.instance_id !== undefined && typeof body.instance_id !== "string")
       || (body.operation !== "invoke" && body.input !== undefined)
       || (body.operation === "discover" && body.capability !== undefined)) throw new ActionError("actions.input_invalid", "动作传输参数无效");
     if (body.runtime_session_id !== undefined && (typeof body.runtime_session_id !== "string" || !body.runtime_session_id.trim()
       || !clientId.startsWith("runtime:"))) throw new ActionError("actions.input_invalid", "Runtime 会话元数据无效");
-    // Grants are matched by client id alone, and `agent:` ids are the Host's own runtimes (the built-in Agent, later a task's grant
-    // subject): a forwarding process naming one would borrow that client's grants. Nothing outside the Host may speak as them.
+    // Client grants belong to the authenticated client. A personal-space conversation grant also checks its reported session.
+    // The Host owns `agent:` identities; a forwarding process may never borrow their grants.
     if (actionClientAudience(clientId) === "agent") throw new ActionError("actions.input_invalid", "内部 Agent 的身份不能经网关使用");
     // The number of the operation an invocation belongs to is the forwarding process's own and takes this one shape; a discovery has none.
     if (body.operation === "invoke" ? !isUuid(body.call_id) : body.call_id !== undefined) throw new ActionError("actions.input_invalid", "调用编号无效");
@@ -103,7 +103,7 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
         };
         checkTransport();
         const locale = lastUsedLocale(home);
-        const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [], signal: abortSignal, locale,
+        const caller: ActionCallContext = { actor_id: clientId, project_id: project?.project_id ?? null, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [], signal: abortSignal, locale,
           ...(body.operation === "invoke" ? { call_id: body.call_id as string } : {}),
           ...(body.runtime_session_id === undefined ? {} : { audit_actor_id: `${clientId}:${body.runtime_session_id}`, runtime_session_id: body.runtime_session_id as string }) };
         await runBackgroundWork(locale, async () => {

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { IntegrationDriverDefinition, WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
@@ -30,12 +29,12 @@ import { homeKey, homePermissionServiceFor, recordHomeEnabledConsent, servicePer
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { hostLog } from "./host-log.js";
 import { integrationCodeDefinition } from "./installed-code-definition.js";
+import { readShippedIntegrations, shippedIntegrationManifests, type ShippedIntegrationRecord } from "./shipped-integrations.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,
   IntegrationDeclarations,
   assertConnectorText,
   builtinConnectorText,
-  type ConnectorGuide,
   type ConnectorWordReader,
   type IntegrationDeclarationsView,
   type RegisteredConnectionService,
@@ -566,28 +565,7 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
   };
 }
 
-/** Static Manifest + locale + guide metadata built by `scripts/build-builtin-plugins.mjs` into `dist/builtin-plugins/integrations/manifests.json`. */
-interface ShippedIntegrationRecord {
-  readonly plugin_uuid: string;
-  readonly manifest: PluginManifest;
-  readonly locales: Readonly<Record<string, string>>;
-  readonly guides: Readonly<Record<string, readonly ConnectorGuide[]>>;
-}
-
-let cachedShipped: readonly ShippedIntegrationRecord[] | undefined;
-
-function readShippedIntegrations(): readonly ShippedIntegrationRecord[] {
-  if (!cachedShipped) {
-    const file = join(BUILTIN_PLUGINS_DIRECTORY, "integrations", "manifests.json");
-    cachedShipped = JSON.parse(readFileSync(file, "utf8")) as ShippedIntegrationRecord[];
-  }
-  return cachedShipped;
-}
-
-/** The Manifests of every official integration bundled into this build, read from `manifests.json` with zero worker spawns. */
-export function shippedIntegrationManifests(): readonly PluginManifest[] {
-  return readShippedIntegrations().map(entry => entry.manifest);
-}
+export { shippedIntegrationManifests };
 
 function shippedConnectionText(entry: ShippedIntegrationRecord) {
   return {

@@ -57,7 +57,7 @@ export function refreshOnDelivery(contribution: PluginContribution,
       try {
         await runRefreshAction(live.owner.lifetime.signal, { input, reference: definition, project_id: partition, signal: delivery.signal,
           assertCurrent: delivery.beforeEffect, beforeEffect: async () => delivery.beforeEffect(), beforeBackgroundEffect: async () => delivery.beforeEffect() },
-        request => actions.invoke(definition, request.input, { signal: request.signal, beforeEffect: request.beforeEffect }));
+        request => actions.invoke(definition, request.input, { signal: request.signal, beforeEffect: request.beforeEffect, assert_authority_current: request.assertCurrent }));
       } catch { /* The subscriber already processed this event. A failed refresh cannot turn it into a redelivery. */ }
     }
   } } satisfies typeof contribution;

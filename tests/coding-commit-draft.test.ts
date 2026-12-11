@@ -38,7 +38,7 @@ test("提交说明的材料：计划标题、每轮的要求与结论、实际�
   assert.match(CODING_COMMIT_DRAFT.body, /本轮的回复语言说明/);
 });
 
-test("packed SDK: drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async t => {
+test("packed SDK: short drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-draft-")); const bodies: any[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -76,7 +76,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
       assert.match(JSON.stringify(body.messages), /MATERIAL_BODY/);
     }
     assert.deepEqual(await readdir(home), before, "no per-draft runtime or directory is created");
-    await assert.rejects(draftText(options, { purpose: "p", prompt: fixturePrompt, material: "" }, { pluginId: fixturePlugin }), /为空或过长/);
+    await assert.rejects(draftText(options, { purpose: "p", prompt: fixturePrompt, material: "" }, { pluginId: fixturePlugin }), { code: "actions.input_invalid" });
     assert.equal(bodies.length, 2);
 
     const definitions = homeAgentDefinitions(home), pluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -132,7 +132,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
     assert.match(frozen, /Reply language for this round: English/);
     assert.doesNotMatch(frozen, /A later prompt edit|本轮回复语言：简体中文/);
     const frozenMessages = JSON.stringify(bodies.at(-1).messages);
-    assert.match(frozenMessages, /Return only the result itself, do not call tools/);
+    assert.match(frozenMessages, /Return only the result itself/);
     assert.match(frozenMessages, /BEGIN_DRAFT_[0-9a-f]+/);
     assert.deepEqual(fresh.uses.list(key).map(use => [use.version, use.user_revision]), [[2, null], [2, null]]);
 

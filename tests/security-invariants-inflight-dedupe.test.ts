@@ -21,12 +21,12 @@ test("C-09 C-11 S-inflight-dedupe: runRefreshAction isolates revoked and aborted
   const allCancelFollow = Promise.withResolvers<string>();
   const wave2SignalReady = Promise.withResolvers<AbortSignal>();
   let invokes = 0;
-  let followSignal: AbortSignal | undefined;
+  const followStarted = Promise.withResolvers<AbortSignal>();
   const invoke = async (req: { signal: AbortSignal }) => {
     invokes += 1;
     if (invokes === 1) return firstGate.promise;
     if (invokes === 2) {
-      followSignal = req.signal;
+      followStarted.resolve(req.signal);
       return followGate.promise;
     }
     if (invokes === 3) return allCancelLead.promise;
@@ -56,9 +56,10 @@ test("C-09 C-11 S-inflight-dedupe: runRefreshAction isolates revoked and aborted
   firstGate.resolve("lead-data");
   assert.equal(await lead, "lead-data");
   await assert.rejects(revokedCall, { code: "actions.forbidden" });
+  const followSignal = await followStarted.promise;
   abortA.abort(new Error("caller A left"));
   await assert.rejects(callA, /caller A left/);
-  assert.equal(followSignal?.aborted, false, "aborting caller A must not abort shared in-flight call while caller B waits");
+  assert.equal(followSignal.aborted, false, "aborting caller A must not abort shared in-flight call while caller B waits");
   followGate.resolve("fresh-data");
   assert.equal(await callB, "fresh-data");
   assert.equal(invokes, 2, "callers A and B shared one merged follow-up invoke");
@@ -79,6 +80,42 @@ test("C-09 C-11 S-inflight-dedupe: runRefreshAction isolates revoked and aborted
   await assert.rejects(callD, /caller D left/);
   assert.equal(wave2Signal.aborted, true, "shared signal aborts once all waiting callers cancel");
   allCancelFollow.resolve("late-ignored");
+});
+
+test("C-09 merged refresh dispatches only subjects with live callers", async t => {
+  for (const withdrawal of ["before input", "before effect", "before result"] as const) {
+    const leadGate = Promise.withResolvers<void>(), dispatch = Promise.withResolvers<void>();
+    const merged = Promise.withResolvers<void>();
+    const effects: unknown[] = [];
+    let withdrawn = false;
+    const request = (id: string) => ({
+      reference: { capability_id: "demo.refresh", provider_id: "demo" }, project_id: "p1", signal: t.signal,
+      input: { trigger: "manual", topics: ["home"], subjects: [{ kind: "row", id }] },
+      beforeEffect: async () => {
+        if (id === "withdrawn" && withdrawn) throw new ActionError("actions.forbidden", "withdrawn");
+      }, assertCurrent() {}, async beforeBackgroundEffect() {},
+    });
+    const lead = runRefreshAction(t.signal, request("lead"), () => leadGate.promise);
+    const invoke: Parameters<typeof runRefreshAction>[2] = async req => {
+      const captured = withdrawal === "before input" ? undefined : req.input;
+      merged.resolve(); await dispatch.promise;
+      if (withdrawal === "before result") return captured;
+      await req.beforeEffect();
+      effects.push(captured ?? req.input);
+    };
+    const refused = runRefreshAction(t.signal, request("withdrawn"), invoke);
+    const kept = runRefreshAction(t.signal, request("kept"), invoke);
+    leadGate.resolve(); await lead; await merged.promise;
+    withdrawn = true; dispatch.resolve();
+    await assert.rejects(refused, { code: "actions.forbidden" });
+    if (withdrawal !== "before input") {
+      await assert.rejects(kept, { code: "actions.forbidden" });
+      assert.deepEqual(effects, []);
+    } else {
+      await kept;
+      assert.deepEqual(effects, [request("kept").input]);
+    }
+  }
 });
 
 test("C-09 C-11 S-inflight-dedupe: PluginRuntime.start isolates a caller whose beforeEffect fails without cancelling a concurrent authorized caller", async () => {

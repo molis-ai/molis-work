@@ -11,8 +11,10 @@ import { localeChain } from "./text-lookup.js";
 const PLURAL_FORMS = new Set(["zero", "one", "two", "few", "many", "other"]);
 const ARG_NAME = /^[A-Za-z_]\w*$/u;
 const BRACED = /\{([^{}]*)\}/gu;
-const MARKUP = /[<>&"']/u;
-const MARKUP_FIX = "换成 ’、“ ”、and、›，或者把这部分写成字符串参数";
+// C-05: reject tag openers in code-package copy. Renderers still escape the entire resolved string.
+const MARKUP = /<(?:\/?[a-z][\w:.-]*(?=[\s/>])|[!?])/i;
+const MARKUP_FIX = "请用纯文字描述，标记示例可作为字符串参数传入";
+const MARKUP_REASON = "界面文字里不许有 HTML 标记";
 
 export interface LocalePackOptions {
   /**
@@ -23,9 +25,7 @@ export interface LocalePackOptions {
   /** Which file, for the problems. */
   readonly file?: string;
   /**
-   * `true` only for a content pack, decided by its parsed `manifest.kind === "content"` and never by the language file. Everywhere else a word has to be
-   * free of `<`, `>`, `&`, `"`, `'`, which is what lets `${t()}` go straight into HTML. A content pack's words come from Skill frontmatter and from a
-   * person's own text, where `don't`, `<file>` and `R&D` are ordinary. They never reach `t`'s index, and `say` and `createTextReader` escape the whole text.
+   * Content-pack prose can include literal tag examples. The manifest determines the kind.
    */
   readonly contentPack?: boolean;
 }
@@ -39,7 +39,7 @@ function textProblems(sink: ProblemSink, path: string, text: unknown, contentPac
     if (inner!.includes("|")) sink.add(path, "ui.locale_old_plural", `{${inner}} 是旧的单复数写法，语言文件不收`, `写成 { "plural_arg": "<参数名>", "forms": { "one": "…", "other": "…" } }，每种形式写整句`);
     else if (!ARG_NAME.test(inner!)) sink.add(path, "ui.locale_placeholder", `占位符 {${inner}} 不合规`, "参数名用英文字母、数字和下划线，以字母或下划线开头");
   }
-  if (!contentPack && MARKUP.test(text)) sink.add(path, "ui.locale_markup", "文字里不许有 <、>、&、\"、'：t 的结果要能直接拼进 HTML", MARKUP_FIX);
+  if (!contentPack && MARKUP.test(text)) sink.add(path, "ui.locale_markup", MARKUP_REASON, MARKUP_FIX);
 }
 
 function messageProblems(sink: ProblemSink, path: string, message: unknown, contentPack: boolean): void {
@@ -125,7 +125,7 @@ export interface LocaleSetOptions {
 
 function messageSetProblems(message: UiMessage, locale: string, contentPack: boolean): ReadonlyArray<Pick<LocaleSetProblem, "code" | "reason" | "fix" | "blocking">> {
   const problems: Array<Pick<LocaleSetProblem, "code" | "reason" | "fix" | "blocking">> = [];
-  if (!contentPack && textsOf(message).some((text) => MARKUP.test(text))) problems.push({ code: "ui.locale_markup", reason: "文字里有 <、>、&、\"、'", fix: MARKUP_FIX, blocking: true });
+  if (!contentPack && textsOf(message).some(text => MARKUP.test(text))) problems.push({ code: "ui.locale_markup", reason: MARKUP_REASON, fix: MARKUP_FIX, blocking: true });
   if (typeof message === "string") return problems;
   const missing = new Intl.PluralRules(locale).resolvedOptions().pluralCategories.filter((form) => message.forms[form] === undefined);
   if (missing.length > 0) problems.push({ code: "ui.locale_plural_forms", reason: `${locale} 还缺 ${missing.join("、")} 这几种形式，缺的会用 other`, fix: "补上这几种形式", blocking: false });

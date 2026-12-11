@@ -17,7 +17,6 @@ import {
 } from "@molis-ai/molis-work-service-sessions";
 import { PRODUCT_VERSION } from "./product-version.js";
 
-const COMMAND_TIMEOUT_MS = 15_000;
 const COMMAND_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 const UNREAD_ATTACHMENT_NOTE = "[附件未读取]";
 
@@ -67,7 +66,6 @@ async function callCodexAppServer<T>(
     let totalBytes = 0;
 
     const cleanup = () => {
-      clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
       try { child.kill("SIGTERM"); } catch { /* exited */ }
     };
@@ -98,11 +96,6 @@ async function callCodexAppServer<T>(
 
     const onAbort = () => fail(signal.reason instanceof Error ? signal.reason : new Error("Aborted"));
     signal.addEventListener("abort", onAbort, { once: true });
-
-    const timer = setTimeout(() => {
-      fail(sessionSourceFailure("timed_out", "Codex app-server 响应超时", true));
-    }, COMMAND_TIMEOUT_MS);
-    timer.unref?.();
 
     child.on("error", () => fail(sessionSourceFailure("read_error", "无法启动 Codex app-server", true)));
     child.stdin.on("error", () => fail(sessionSourceFailure("read_error", "Codex app-server 输入流中断", true)));

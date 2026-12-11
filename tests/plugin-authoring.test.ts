@@ -206,7 +206,7 @@ test("create --kind app escapes --name markup, packs bundled index.mjs + prompts
   const titleText = enLocale.messages[`${pluginId}.main.title`] ?? "";
   assert.equal(titleText.includes("<"), false, `unescaped '<' in locale: ${titleText}`);
   assert.equal(titleText.includes(">"), false, `unescaped '>' in locale: ${titleText}`);
-  assert.ok(titleText.includes("Field") && titleText.includes("Tracker"), titleText);
+  assert.equal(titleText, 'Field (Tracker)  & "App"');
 
   const bundlePath = join(work, "field-tracker.bundle.json");
   const bundle = await packPluginProject(projectDir, bundlePath);

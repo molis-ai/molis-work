@@ -39,7 +39,7 @@
 | H11 | `plugins/native/ppt/src/store.ts:278-281` | 把「未命名演示稿」存进数据 | §8 R4 | 写死整改会话 | 待做（原负责会话已结束） |
 | H12 | `apps/local-host/src/assistant/assistant-surroundings.ts:15,117,129` | 不可用列表截到 30 条，不报省略了多少 | §8 R2 | 写死整改会话 | 待做 |
 | H13 | `contracts/services/im.ts:72`、`modules/shelf/src/admissions.ts:28`、`shelf/src/surface/routes.ts:31`、`web-search.ts:61`、`cloud-im-http.ts:139-141` | 几处小上限没登记；一个常量没人用；`has_more` 差一 | §4、§8 R8 | 写死整改会话 | 待做 |
-| A1 | `horizontal/agent-host/src/run-start.ts:108`、`adapters/prologue-run-start.ts:78-82`、`adapters/prologue-run.ts:235-241` | 回复语言和每轮状态拼进了缓存的固定前缀 | 决定 92 ⑤；Prologue AI Skill「KV-Cache」 | SDK 每轮尾部会话 | 在途 #3033（不用改 SDK：已有的 `start.messages` `zone: "dynamic"` 就够；切换界面语言仍会改前缀，等第 127 批提示词改为只有英文） |
+| A1 | `horizontal/agent-host/src/run-start.ts:108`、`adapters/prologue-run-start.ts:78-82`、`adapters/prologue-run.ts:235-241` | 回复语言和每轮状态拼进了缓存的固定前缀 | 决定 92 ⑤；Prologue AI Skill「KV-Cache」 | SDK 每轮尾部会话 | 已合 #3033（不用改 SDK：已有的 `start.messages` `zone: "dynamic"` 就够；切换界面语言仍会改前缀，等第 127 批提示词改为只有英文） |
 | A2 | `horizontal/agent-host/src/adapters/prologue-action-gateway.ts:134-148` | 能力搜索按手写词权重打分，一个词都没命中的直接丢掉 | §8 R3、Context over Control | 写死整改会话 | 待做 |
 | A3 | `apps/local-host/src/assistant/assistant-work-title.ts:39-41`、`prompts/assistant.work-title.en.md` | 自动标题让模型写「一行」再用正则判断 | §8 R3 | 113.3 收口会话 | 在途 #3032（结构化 `{ title }`，不合的保留并标 `title_kept`） |
 | A7 | `horizontal/agent-host/src/adapters/ending-review.ts:50` | 只取回复的最后 3,000 字，不标截断 | §8 R2 | 决定 90/91 复查会话 | 待做（第 62 批会整体退场） |

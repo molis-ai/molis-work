@@ -15,7 +15,9 @@ test('T6 team-memory requires an explicit publication, revalidates moderation, a
     return teamAuth.member(req, Response);
   }, origin, 'work', {teamAuth});
   t.after(worker.close);
-  worker.sql.exec(readFileSync('server/migrations/0003_team_memory.sql', 'utf8'));
+  for (const migration of ['0003_team_memory.sql', '0005_team_memory_revision.sql']) {
+    worker.sql.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
+  }
   state.grants['work.memory.manage'].MEMBER = 'NONE';
   const call = async (member, route, data, tenant='team1') => {
     const result = await worker.request('https://sync.test/v1/team-memory' + route, {
@@ -68,7 +70,29 @@ test('T6 team-memory requires an explicit publication, revalidates moderation, a
   assert.deepEqual((await ok(call('alice',''))).entries, []);
   assert.equal(worker.sql.prepare('SELECT count(*) AS n FROM team_memory WHERE text IS NOT NULL OR reviewed_by IS NOT NULL').get().n,0);
   state.active=true; state.grants['work.sync.use'].MEMBER='ALL';
+  state.grants['work.memory.manage'].OWNER='ALL';
   await refusal(call('bob','/publish',publish),409,'TEAM_PUBLICATION_CHANGED');
+  const publications = await Promise.all(Array.from({length:104}, (_, i) =>
+    ok(call('bob','/publish',{...publish,clientId:'concurrent-' + i}))));
+  const removed = publications.at(-1);
+  await Promise.all([
+    ok(call('bob','/retract',removed)),
+    ...publications.slice(0, 4).map(entry => ok(call('alice','/review',entry))),
+  ]);
+  const firstPage = await ok(call('alice','?after=' + delta.cursor));
+  assert.equal(firstPage.hasMore,true);
+  const secondPage = await ok(call('alice','?after=' + firstPage.cursor));
+  assert.equal(secondPage.hasMore,false);
+  const entries = [...firstPage.entries,...secondPage.entries];
+  assert.deepEqual(new Set(entries.map(entry => entry.id)),new Set(publications.slice(0, -1).map(entry => entry.id)));
+  assert.equal(entries.length,103);
+  const revisions = entries.map(entry => entry.revision);
+  assert.ok(revisions.every((revision, i) => revision > (revisions[i - 1] ?? delta.cursor)));
+  assert.deepEqual([...firstPage.removed,...secondPage.removed],[removed.id]);
+  const scope = worker.sql.prepare('SELECT space, revision FROM team_memory WHERE id=?').get(removed.id);
+  assert.throws(() => worker.sql.prepare(
+    "INSERT INTO team_memory(space,id,publisher,revision) VALUES(?, 'collision', 'bob', ?)",
+  ).run(scope.space,scope.revision), /UNIQUE constraint failed/);
   state.seat=false;
   await refusal(call('bob',''),403,'TEAM_SEAT_REVOKED');
 });

@@ -15,3 +15,9 @@ A team catalog project opens with `POST /v1/im/rooms/ensure` using its tenant an
 Discussion write bodies are read through the same streaming bound as sync batches: above 2 MiB they are refused with 413 `ITEM_TOO_LARGE` before being buffered. Errors return stable codes in `{"error":code}`; the desktop Host turns them into localized messages.
 
 Under `/v1/im/rooms/{roomId}/`, use `bootstrap` to open, `changes?afterSequence=…` with `If-None-Match` to catch up, and `messages`, `threads`, `read` and `search` for discussion operations. Messages and topic creation use a stable client ID per author and room. A client advances its cursor only through the messages it has consumed.
+
+## Team sync policy and memory
+
+A team `PUT /v1/policy` requires an owner or administrator with a current seat and sync permission. Members with sync permission can still read the team's policy.
+
+Team memory assigns each new row or update the next team revision in the same D1 write statement. A unique index backs the per-team cursor, including body-free withdrawal records. Apply `server/migrations/0005_team_memory_revision.sql` through the normal D1 migration flow.

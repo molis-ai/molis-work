@@ -147,6 +147,13 @@ impl Team {
 
     pub fn authorize(&self, method: Method, path: &str) -> ApiResult<()> {
         self.grant("work.sync.use")?;
+        if method == Method::Put && path == "/v1/policy" {
+            require(
+                matches!(self.role.as_str(), "OWNER" | "ADMIN"),
+                403,
+                "TEAM_POLICY_DENIED",
+            )?;
+        }
         let purge = cleanup(&method, path);
         if method != Method::Get && self.entitlement.read_only() && !purge {
             return Err(Failure(409, "TEAM_SYNC_READ_ONLY"));

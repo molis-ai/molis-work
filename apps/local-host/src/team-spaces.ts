@@ -7,6 +7,7 @@ import type { TenantView } from '@molis-ai/molis-work-contracts/services/account
 import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
 import type { PersonalAccountLease } from './personal-auth.js';
 import type { WebAccountSession } from './personal-web-sessions.js';
+import { requestTeamJson } from './team-cloud-request.js';
 
 export function accountSpace(lease: PersonalAccountLease, teamId?: string): StorageSpace {
   return teamId === undefined
@@ -82,20 +83,13 @@ export async function readTeamStatus(lease: PersonalAccountLease, teamId: string
   const origin = cloudServiceEndpoint();
   if (!origin) throw new Error('SYNC_UNAVAILABLE');
   const signal = AbortSignal.any([lease.signal, AbortSignal.timeout(15_000)]);
-  const get = (token: string) => fetch(new URL('/v1/team/status', origin), {
+  const response = await requestTeamJson(lease, signal, token => fetch(new URL('/v1/team/status', origin), {
     signal, redirect: 'error', headers: {Authorization: 'Bearer ' + token, [TEAM_ID_HEADER]: teamId},
-  });
-  const token = await lease.accessToken();
-  let response = await get(token);
-  if (response.status === 401) {
-    await response.body?.cancel();
-    response = await get(await lease.accessToken(token));
-  }
-  const data = await response.json() as TeamSpaceStatus & {error?: string};
-  lease.assertCurrent();
-  if (response.status === 403 && (data.error === 'TEAM_MEMBERSHIP_REVOKED' || data.error === 'TEAM_SEAT_REVOKED')) throw new TeamAccessRevoked(data.error);
-  if (response.status === 503 && data.error === 'TEAM_SEAT_UNCONFIRMED') throw new TeamSeatUnconfirmed();
-  if (!response.ok || data.teamId !== teamId || data.seatAssigned !== true || !['OWNER','ADMIN','MEMBER'].includes(data.role)
+  }));
+  const data = response.data as (Record<string, unknown> & TeamSpaceStatus & {error?: string}) | undefined;
+  if (response.status === 403 && (data?.error === 'TEAM_MEMBERSHIP_REVOKED' || data?.error === 'TEAM_SEAT_REVOKED')) throw new TeamAccessRevoked(data.error);
+  if (response.status === 503 && data?.error === 'TEAM_SEAT_UNCONFIRMED') throw new TeamSeatUnconfirmed();
+  if (!response.ok || !data || data.teamId !== teamId || data.seatAssigned !== true || !['OWNER','ADMIN','MEMBER'].includes(data.role)
     || typeof data.readOnly !== 'boolean' || typeof data.active !== 'boolean' || typeof data.syncEnabled !== 'boolean'
     || !Number.isSafeInteger(data.usedBytes) || !Number.isSafeInteger(data.limitBytes) || data.usedBytes < 0 || data.limitBytes < 0) throw new Error('SYNC_TEAM_UNAVAILABLE');
   return data;

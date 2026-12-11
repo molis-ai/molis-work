@@ -1,6 +1,8 @@
 import {aiAccessRequest, reply} from './gateway.mjs';
 import {billing, GatewayError, inference, meteredResult, unavailable} from './bindings.mjs';
 
+const RESULT_TTL_MS = 24 * 60 * 60 * 1000;
+
 const cancelled = () => new GatewayError(409, 'TEAM_AI_CANCELLED');
 const interrupted = () => new GatewayError(503, 'TEAM_AI_INTERRUPTED');
 const fail = error => ({status:error instanceof GatewayError ? error.status : 503,
@@ -36,8 +38,8 @@ export class TeamAIInvocation {
     const op = this.enqueue(async () => {
       if (cancel) {
         const old = await this.store.get('op');
-        if (!old) await this.store.put('op', {phase:'done', actorUserId:body.actor.userId, failure:fail(cancelled())});
-        else if (old.phase !== 'done') await this.finish(old, cancelled());
+        if (!old) await this.saveCompleted({failure:fail(cancelled())});
+        else if (old.phase !== 'done' && old.phase !== 'expired') await this.finish(old, cancelled());
         return reply({requestId:body.requestId, ...attribution(body.actor)});
       }
       const controller = this.controller = new AbortController();
@@ -65,7 +67,13 @@ export class TeamAIInvocation {
   async alarm() {
     await this.enqueue(async () => {
       const state = await this.store.get('op');
-      if (!state || state.phase === 'done') return;
+      if (!state || state.phase === 'expired') return;
+      if (state.phase === 'done') {
+        if (state.expiresAt === undefined) return;
+        if (state.expiresAt > Date.now()) await this.store.setAlarm(state.expiresAt);
+        else await this.expire(state);
+        return;
+      }
       // Keep a fresh alarm even if the platform exhausts retries after a long outage.
       await this.store.setAlarm(Date.now() + 60_000);
       await this.finish(state, interrupted());
@@ -91,6 +99,11 @@ export class TeamAIInvocation {
     const modelInput = {prompt, system, maxOutputTokens};
     const digest = await hash(JSON.stringify(modelInput));
     let state = await this.store.get('op');
+    if (state?.phase === 'expired') throw new GatewayError(410, 'TEAM_AI_RESULT_EXPIRED');
+    if (state?.phase === 'done' && state.expiresAt <= Date.now()) {
+      await this.expire(state);
+      throw new GatewayError(410, 'TEAM_AI_RESULT_EXPIRED');
+    }
     if (state?.digest && state.digest !== digest) throw new GatewayError(409, 'TEAM_AI_REQUEST_CONFLICT');
     if (!state) {
       if (signal.aborted) throw cancelled();
@@ -129,7 +142,12 @@ export class TeamAIInvocation {
         state.segments = result.segments;
         state.configuredModel = result.configuredModel;
         state.phase = result.segments.length ? 'settle' : 'release';
-      } catch (error) { failure = signal.aborted ? cancelled() : error; }
+      } catch (error) {
+        // An expired access token before model dispatch can be refreshed against
+        // the same held request. The recovery alarm still releases an abandoned hold.
+        if (!signal.aborted && state.phase === 'held' && error instanceof GatewayError && error.status === 401) throw error;
+        failure = signal.aborted ? cancelled() : error;
+      }
       if (failure) {
         state.failure = fail(failure);
         state.phase = 'release';
@@ -177,8 +195,23 @@ export class TeamAIInvocation {
       for (let i = 0; i < state.chunks; i++) await this.store.delete('text:' + i);
       state.chunks = 0;
     }
-    await this.store.put('op', {phase:'done', actorUserId:state.usage.actorUserId, digest:state.digest,
-      chunks:state.chunks ?? 0, configuredModel:state.configuredModel ?? null, failure:state.failure ?? null});
-    await this.store.deleteAlarm();
+    await this.saveCompleted({digest:state.digest, chunks:state.chunks ?? 0,
+      configuredModel:state.configuredModel ?? null, failure:state.failure ?? null});
+  }
+
+  async saveCompleted(result) {
+    const expiresAt = Date.now() + RESULT_TTL_MS;
+    // These storage writes share a transaction when issued without an intervening await.
+    await Promise.all([
+      this.store.put('op', {...result, phase:'done', expiresAt}),
+      this.store.setAlarm(expiresAt),
+    ]);
+  }
+
+  async expire(state) {
+    for (let i = 0; i < state.chunks; i++) await this.store.delete('text:' + i);
+    // The object name binds the request ID, actor and tenant. Keep one marker so
+    // replay cannot create a new reservation or call the paid model again.
+    await this.store.put('op', {phase:'expired'});
   }
 }

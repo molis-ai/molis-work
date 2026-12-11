@@ -9,7 +9,7 @@ import { configuredModelChoices } from "./configured-models.js";
 import { hostTextGeneration, textModelRequired } from "./host-complete-text.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { accountSpace, replicaHome } from "./team-spaces.js";
-import { invokeManaged, recordTeamInference, teamAiRequest, type TeamAiAuthority } from "./team-ai.js";
+import { invokeManaged, readTeamAiAccess, recordTeamInference, type TeamAiAuthority } from "./team-ai.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson } from "./web-http.js";
 
 export function teamAiInput(body: Record<string, unknown>) {
@@ -51,7 +51,7 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   }
   const check = async () => {
     signal.throwIfAborted();
-    return teamAiRequest(authority, "access", {}, signal);
+    return readTeamAiAccess(authority, signal);
   };
   const identity = await check();
   const directory = memberModelHome(installation, authority);

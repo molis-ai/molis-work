@@ -9,6 +9,8 @@ use sha2::{Digest, Sha256};
 use worker::{D1Database, Env, Method, Request, Response, Url};
 
 const BASE: &str = "/v1/team-memory";
+// SQLite evaluates this increment inside the write statement, while holding the
+// writer lock. A unique index also enforces the cursor invariant in D1.
 const NEXT: &str = "(SELECT COALESCE(MAX(revision),0)+1 FROM team_memory WHERE space=?1)";
 
 async fn changes(db: &D1Database, space: &str, url: &Url) -> ApiResult<Value> {

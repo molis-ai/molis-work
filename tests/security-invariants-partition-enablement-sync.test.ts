@@ -75,7 +75,7 @@ test('S-sync-enablement-own-choice a received on turns a plugin on (a missing pa
   const f=moduleFixture(t),p=f.create('project-a');f.drain();
   const missing='a9aae3ce-a316-4218-8198-f2ee2ab87167',keyMissing=partitionEnablementKey(p.project_id,missing),keyGoals=partitionEnablementKey(p.project_id,'goals');
   f.replica.receive({key:keyMissing,operationId:'remote:1',base:null,revision:1,value:entry(p.project_id,missing,true)});
-  assert.deepEqual(projectPluginRequirements(f.db,p.project_id,id=>['goals','pages'].includes(id)).filter(r=>r.plugin_id===missing),[{plugin_id:missing,installed:false,active:true}],'not installed: shows as needing install, starts nothing');
+  assert.deepEqual(projectPluginRequirements(f.db,p.project_id,id=>['goals','pages'].includes(id)).filter(r=>r.plugin_id===missing),[{plugin_id:missing,installed:false,active:false}],'not installed: shows as needing install and not active, starts nothing');
   f.replica.receive({key:keyGoals,operationId:'remote:2',base:null,revision:2,value:entry(p.project_id,'goals',false)});
   assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id).sort(),[missing,'goals'].sort(),'off elsewhere keeps the membership');
   const goals=(f.members(p.project_id) as {plugin_id:string;disabled_at:string|null}[]).find(m=>m.plugin_id==='goals');
@@ -99,4 +99,43 @@ test('S-sync-enablement-own-choice Host: personal space included, other accounts
   assert.throws(()=>createPersonalEnablementRegistration(local,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog),{code:'actions.forbidden'});
   await assert.rejects(async()=>registration.prepare({key:partitionEnablementKey('project-absent','feed'),value:entry('project-absent','feed',true,later,f.space.spaceId)} as never),{code:'catalog.sync_enablement_waiting'});
   await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.throws(()=>c.getProject('project-absent'),{code:'catalog.project_not_found'}));
+});
+
+test('S-sync-enablement-own-choice adding a member already here records nothing: a 「停用」 member stays stopped and what goes up matches it',t=>{
+  const f=moduleFixture(t),p=f.create('project-a');f.drain();const key=partitionEnablementKey(p.project_id,'goals');
+  f.projects.commands.setPartitionPluginDisabled(p.project_id,'goals','alice',true);assert.deepEqual(f.drain(),[key]);
+  f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:'goals',actor_id:'alice'});
+  assert.deepEqual(f.drain(),[],'no join, no record');assert.equal(f.owner.read(key)!.entry.enabled,false);
+  assert.notEqual((f.members(p.project_id) as {plugin_id:string;disabled_at:string|null}[]).find(m=>m.plugin_id==='goals')?.disabled_at,null,'still stopped here, as the record says');
+});
+
+test('S-sync-enablement-own-choice a staged or recycled partition keeps its records pending until it is live; one recycled on the receiving device still takes a record',t=>{
+  const f=moduleFixture(t),p=f.create('project-staged'),key=partitionEnablementKey(p.project_id,'goals');
+  // As stageHidden does inside the copy's creation transaction: the catalog sends nothing for it yet, so neither does this kind.
+  f.db.prepare('INSERT INTO project_recycle(project_id,recycled,generation,observed_at) VALUES(?,1,1,?)').run(p.project_id,at);
+  assert.deepEqual(f.drain(),[],'held back while staged');
+  f.db.prepare('UPDATE project_recycle SET recycled=0 WHERE project_id=?').run(p.project_id);
+  assert.deepEqual(f.drain(),[key],'goes up once live');
+  const q=f.create('project-recycled');f.drain();f.db.prepare('INSERT INTO project_recycle(project_id,recycled,generation,observed_at) VALUES(?,1,1,?)').run(q.project_id,at);
+  f.replica.receive({key:partitionEnablementKey(q.project_id,'pages'),operationId:'remote:1',base:null,revision:1,value:entry(q.project_id,'pages',true)});
+  assert.deepEqual(f.members(q.project_id).map((m:{plugin_id:string})=>m.plugin_id),['goals','pages'],'taken, not retried: in place when restored');
+  assert.equal(f.replica.counts().pending,0);
+});
+
+test('S-sync-enablement-own-choice Host receive end to end: prepare, then the mutation commits and membership follows; a failure following it is logged, never a failed receive',async t=>{
+  const f=homes(t),home=f.make('a');let breakFollow=false;
+  const runner:typeof withMolisWorkProjectCatalog=((options:never,run:never)=>{if(breakFollow){breakFollow=false;return Promise.reject(new Error('follow failed'));}return withMolisWorkProjectCatalog(options,run);}) as never;
+  await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{await c.ensurePersonalSpace('alice');c.addProjectPlugin({project_id:'personal',plugin_id:'feed',actor_id:'alice'});});
+  const registration=createPersonalEnablementRegistration(home,f.space.spaceId,'alice',()=>{},runner);await registration.refresh();
+  registration.withReplica(r=>{for(let n=r.next(),i=1;n;n=r.next(),i++)r.acknowledge(n.key,n.operationId,i);});
+  const key=partitionEnablementKey('personal','feed');
+  const receive=async(event:{key:string;operationId:string;base:number|null;revision:number;value:unknown},breakFollowing=false)=>{
+    await registration.prepare(event as never,{retry:false});await registration.refresh();breakFollow=breakFollowing;
+    await registration.withMutation!({kind:'receive',event:event as never,retry:false},()=>registration.withReplica(r=>r.receive(event as never)));
+  };
+  await receive({key,operationId:'remote:1',base:100,revision:101,value:entry('personal','feed',false,later,f.space.spaceId)});
+  await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.deepEqual(c.disabledPartitionPlugins('personal'),['feed'],'off elsewhere is 「停用」 here'));
+  await receive({key,operationId:'remote:2',base:101,revision:102,value:entry('personal','feed',true,'2026-12-10T02:00:00.000Z',f.space.spaceId)},true);
+  assert.equal(breakFollow,false,'following the record was attempted');
+  await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.deepEqual(c.disabledPartitionPlugins('personal'),[],'the committed record stands'));
 });

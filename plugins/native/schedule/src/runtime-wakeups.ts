@@ -45,7 +45,7 @@ export function scheduledTaskRunner(agents: PluginAgentClient | undefined): Sche
   return { run: async task => {
     if (!agents) throw new ActionError("actions.connection_required", "当前 Home 的后台 Agent 尚未接通");
     const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task) });
-    return parseScheduledAgentReply(result.text);
+    return result.phase === "completed" ? parseScheduledAgentReply(result.text) : result;
   } };
 }
 
@@ -66,6 +66,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
   if (missed) return missed;
   if (input.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY) {
     return handleScheduleTaskWakeup(runtime.db, input.object_ref, scheduledTaskRunner(services.agents), undefined, control, write, async turn => {
+      if (turn.kind === "awaiting-input" || turn.kind === "awaiting-review") return;
       const delivered = turn.kind === "assistant";
       // The round's answer, or the sentence that it did not run and why, is written; the open pages are told once this wakeup
       // ends, after the round is reported (by the Host on success, createSchedulePlugin on failure, 96-2).

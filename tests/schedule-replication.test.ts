@@ -31,7 +31,7 @@ function task(db: SqliteDatabase, enabled = 1, jobId: string | null = "local-job
     "task-1", "每日回顾", "检查今天的进展", 9, 30, 1, enabled, 1, jobId,
     null, null, "2026-10-14T00:00:00.000Z", "2026-10-14T00:00:00.000Z",
   );
-  db.prepare("INSERT INTO schedule_conversation_turns VALUES (?,?,?,?,?,?)").run(
+  db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,created_at) VALUES (?,?,?,?,?,?)").run(
     "turn-1", "task-1", "user", "检查今天的进展", 0, "2026-10-14T00:00:00.000Z",
   );
 }
@@ -55,7 +55,7 @@ test("Schedule task transfers without its run transcript, and no destination job
     assert.equal(a.replica.next(), null);
     assert.equal(a.db.prepare<[], { enabled: number; job_id: string | null }>("SELECT enabled,job_id FROM schedule_conversation_tasks").get()?.job_id, "local-job");
     assert.equal(a.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns").get()?.n, 1, "receiving never drops the local transcript");
-    a.db.prepare("INSERT INTO schedule_conversation_turns VALUES (?,?,?,?,?,?)").run("turn-2", "task-1", "assistant", "完成", 0, "2026-10-14T00:01:00.000Z");
+    a.db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,created_at) VALUES (?,?,?,?,?,?)").run("turn-2", "task-1", "assistant", "完成", 0, "2026-10-14T00:01:00.000Z");
     assert.equal(a.replica.next(), null, "a new transcript turn is not an outbound change");
   } finally { a.close(); b.close(); }
 });
@@ -93,7 +93,7 @@ test("F-plugins-rest-01: Schedule sync counts Unicode code points and a long loc
       "task-1", title, instructions, 9, 30, 1, 0, 0, null,
       null, null, "2026-10-14T00:00:00.000Z", "2026-10-14T00:00:00.000Z",
     );
-    const insertTurn = a.db.prepare("INSERT INTO schedule_conversation_turns VALUES (?,?,?,?,?,?)");
+    const insertTurn = a.db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,created_at) VALUES (?,?,?,?,?,?)");
     for (let i = 0; i < 1_005; i++) {
       insertTurn.run(`turn-${i}`, "task-1", i % 2 === 0 ? "user" : "assistant", i === 0 ? "长".repeat(100_050) : `轮次 ${i}`, 0, "2026-10-14T00:00:00.000Z");
     }

@@ -104,8 +104,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
           return service;
         })(),
         boardPermission: hostBoardPermission(localHost.permissions?.service),
-        resolveCredential: (ref, channel) => {
-          if (channel === "mcp") return connectors.resolveMcpCredential(ref);
+        resolveCredential: (ref, channel, control) => {
+          if (channel === "mcp") return connectors.resolveMcpCredential(ref, control);
           return models(store => {
             const provider = store?.list().find(entry => entry.credential_ref === ref);
             return provider ? store?.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null : null;

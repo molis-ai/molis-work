@@ -7,6 +7,8 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 export function scheduleWakeupNoteText(detail: string): string {
   switch (detail) {
     case "ok": return uiText.text("schedule.wakeup.ok");
+    case "awaiting-input": return uiText.text("schedule.wakeup.awaiting-input");
+    case "awaiting-review": return uiText.text("schedule.wakeup.awaiting-review");
     case "important": return uiText.text("schedule.wakeup.important");
     case "missed": return uiText.text("schedule.wakeup.missed");
     case "task_stopped": return uiText.text("schedule.wakeup.task-stopped");

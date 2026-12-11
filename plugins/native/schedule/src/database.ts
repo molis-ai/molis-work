@@ -29,7 +29,10 @@ export const SCHEDULE_TASKS_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS schedule_conversation_turns (
       turn_id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL,
-      kind TEXT NOT NULL CHECK (kind IN ('user', 'assistant', 'system')),
+      kind TEXT NOT NULL CHECK (kind IN ('user', 'assistant', 'system', 'awaiting-input', 'awaiting-review')),
+      runtime_id TEXT,
+      session_id TEXT,
+      run_id TEXT,
       text TEXT NOT NULL,
       important INTEGER NOT NULL CHECK (important IN (0, 1)),
       created_at TEXT NOT NULL,

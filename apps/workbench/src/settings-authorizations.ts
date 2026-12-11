@@ -1,3 +1,4 @@
+import { AUTHORIZATION_SCOPE_LISTS, exactParameterView } from "./authorization-scope-view.js";
 import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
@@ -376,6 +377,8 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     } finally { saving = false; }
   }
 
+  ${AUTHORIZATION_SCOPE_LISTS}
+  const exactView = ${exactParameterView.toString()};
   function paintNarrowDetail(current, feedback) {
     detail.hidden = false;
     detail.replaceChildren();
@@ -395,30 +398,30 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     if (current.candidates?.length) {
       const operationKey = (item, index) => item.scope_index + ":" + index;
       const valueKey = (key, target, value) => JSON.stringify([key, target.key, value.id]);
-      for (const item of current.candidates) {
+      scope.append(scopeList(current.candidates, item => {
         const group = el("section", "authorization-candidate"); group.append(el("h3", "", item.title));
-        if (item.operations) item.operations.forEach((operation, index) => {
+        if (item.exact_parameters) group.append(exactView(el, item.exact_parameters, text("exact-parameters")));
+        if (item.operations) group.append(scopeList(item.operations, (operation, index) => {
           const key = operationKey(item, index);
           const field = el("fieldset", "authorization-operation");
           const toggle = check(titleOf(operation), allowed(key), on => { setAllowed(key, on); targets.disabled = !on; });
           const targets = el("fieldset", "authorization-targets"); targets.disabled = !allowed(key);
           field.append(toggle, targets);
-          operation.targets.forEach(target => {
-            const label = titleOf(target);
-            if (target.values.length < 2) targets.append(muted(label + " · " + word(target.values[0].label)));
-            else {
-              const options = el("fieldset", "authorization-targets"); options.append(el("legend", "", label));
-              target.values.forEach(value => {
-                const id = valueKey(key, target, value);
-                options.append(check(word(value.label), allowed(id), on => setAllowed(id, on)));
-              });
-              targets.append(options);
-            }
-          });
-          group.append(field);
-        });
-        scope.append(group);
-      }
+          targets.append(scopeList(operation.targets, target => {
+            const options = el("fieldset", "authorization-targets");
+            options.append(el("legend", "", titleOf(target)), scopeList(target.values, value => {
+              const name = word(value.label);
+              if (target.values.length === 1) return value.id ? targetId(value.id, name) : muted(name);
+              const id = valueKey(key, target, value), row = el("div");
+              row.append(check(name, allowed(id), on => setAllowed(id, on)), targetId(value.id, text("object-id")));
+              return row;
+            }));
+            return options;
+          }));
+          return field;
+        }));
+        return group;
+      }));
       selection = () => current.candidates.flatMap(item => {
         if (!item.operations) return allowed(item.scope_index) ? [{ scope_index: item.scope_index }] : [];
         const operations = item.operations.flatMap((operation, index) => {

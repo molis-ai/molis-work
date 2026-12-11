@@ -87,11 +87,11 @@ const date = { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }
 const digest = { type: "string", pattern: "^[a-f0-9]{64}$" } as const;
 const object = (properties: Record<string, ActionSchema>, required: string[] = Object.keys(properties)): ActionSchema => ({ type: "object", properties, required });
 const action = object({ capability_id: id, provider_id: id });
-const target = object({ key: id, ids: { type: "array", minItems: 1, maxItems: 50, uniqueItems: true, items: { type: "string", maxLength: 300 } } });
-const targets = { type: "array", minItems: 1, maxItems: 16, items: target };
-const choices = { type: "array", maxItems: 24, items: { oneOf: [
+const target = object({ key: id, ids: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", maxLength: 300 } } });
+const targets = { type: "array", minItems: 1, items: target };
+const choices = { type: "array", items: { oneOf: [
   object({ action, kind: { const: "exact" }, input: { type: "object" } }),
-  object({ action, kind: { const: "objects" }, operations: { type: "array", minItems: 1, maxItems: 24, items: object({ key: id, targets }) } }),
+  object({ action, kind: { const: "objects" }, operations: { type: "array", minItems: 1, items: object({ key: id, targets }) } }),
 ] } } as const;
 const at = { work_id: id, lifetime: { type: "string", enum: ["work", "ongoing"] } };
 const proposal = { ...at, choices };
@@ -104,9 +104,9 @@ const candidateTarget = { type: "object", required: ["key", "title", "values"], 
 const candidateOperation = { type: "object", required: ["key", "title", "targets"], properties: {
   key: id, title: { type: "string" }, title_text: TEXT_REF_SCHEMA, targets: { type: "array", items: candidateTarget },
 } } as const;
-const index = { type: "integer", minimum: 0, maximum: 23 };
-const keep = { type: "array", maxItems: 24, items: { type: "object", required: ["scope_index"], properties: {
-  scope_index: index, operations: { type: "array", minItems: 1, maxItems: 24, items: object({ row_index: index, targets }) },
+const index = { type: "integer", minimum: 0 };
+export const DELEGATION_KEEP_SCHEMA = { type: "array", items: { type: "object", required: ["scope_index"], properties: {
+  scope_index: index, operations: { type: "array", minItems: 1, items: object({ row_index: index, targets }) },
 } } };
 const projection = {
   storage_version: grant.expected_version, lifecycle: { type: "string", enum: ["open", "ending", "ended"] },
@@ -114,10 +114,10 @@ const projection = {
   selection: { anyOf: [{ type: "null" }, object({ id, revision: number, mode, expires_at: date, revoked_at: date })] },
 };
 const selectionOutput = object(projection);
-const prepareOutput = object({ ...projection, candidate_digest: digest, candidates: { type: "array", maxItems: 24,
+const prepareOutput = object({ ...projection, candidate_digest: digest, candidates: { type: "array",
   items: { type: "object", required: ["action", "title", "provider_title", "state"], properties: {
     action, title: { type: "string" }, provider_title: { type: "string" }, state: { type: "string", enum: ["ready", "unavailable"] },
-    reason: { type: "string" }, exact_parameters: { type: "string", maxLength: 12000 }, operations: { type: "array", items: candidateOperation },
+    reason: { type: "string" }, exact_parameters: { type: "string" }, operations: { type: "array", items: candidateOperation },
   } },
 } });
 
@@ -134,7 +134,7 @@ function definition<I, O>(name: string, title: string, description: string, oper
 export const agentDelegationActions = {
   prepare: definition<AgentDelegationProposal, AgentDelegationPreparation>("agent.delegations.prepare", "查看工作权限候选", "按当前工作范围与候选动作读取可授予的有限操作与目标摘要，不修改任何已存权限。", "query", object(proposal), prepareOutput),
   grant: definition<AgentDelegationGrantInput, AgentDelegationProjection>("agent.delegations.grant", "保存工作权限", "确认候选摘要后保存本次工作或持续生效的有限委托选择，并返回最新权限投影。", "command", object(grant), selectionOutput),
-  narrow: definition<AgentDelegationNarrowInput, AgentDelegationProjection>("agent.delegations.narrow", "收窄现有权限", "收窄已保存的有限委托操作范围或收紧方式，并立即失效超出的在途许可；可选版本字段仅作观察信息。", "command", object({ ...at, ...token, keep, mode, expires_at: date }, [...Object.keys(at), "id", "keep", "mode", "expires_at"]), selectionOutput),
+  narrow: definition<AgentDelegationNarrowInput, AgentDelegationProjection>("agent.delegations.narrow", "收窄现有权限", "收窄已保存的有限委托操作范围或收紧方式，并立即失效超出的在途许可；可选版本字段仅作观察信息。", "command", object({ ...at, ...token, keep: DELEGATION_KEEP_SCHEMA, mode, expires_at: date }, [...Object.keys(at), "id", "keep", "mode", "expires_at"]), selectionOutput),
   revoke: definition<AgentDelegationUpdateInput, AgentDelegationProjection>("agent.delegations.revoke", "撤销现有权限", "立即撤销这条工作或持续委托，并拒绝尚未派出的受控操作；可选版本字段仅作观察信息。", "command", object({ ...at, ...token }, [...Object.keys(at), "id"]), selectionOutput),
   settle: definition<AgentDelegationUpdateInput, AgentDelegationProjection>("agent.delegations.settle", "核对原执行停止回执", "重试核对撤权或停止时的原执行运行取消回执，确认收口后更新待结算状态。", "command", object({ ...at, ...token }, [...Object.keys(at), "id"]), selectionOutput),
   mode: definition<AgentDelegationModeInput, AgentDelegationProjection>("agent.delegations.mode", "收紧权限方式", "把当前工作的权限方式收紧为只读协助或修改前确认，立即停止沿用更宽的自动执行。", "command", object({ ...at, ...token, mode: { type: "string", enum: ["read-only", "confirm"] } }, [...Object.keys(at), "id", "mode"]), selectionOutput),

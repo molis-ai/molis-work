@@ -1398,6 +1398,8 @@
     "workbench.authorization.save": "保存权限",
     "workbench.authorization.saved": "权限已保存。继续工作后将按新权限执行。",
     "workbench.authorization.saving": "正在保存权限…",
+    "workbench.authorization.exact-parameters": "完整参数",
+    "workbench.authorization.object-id": "对象编号",
     "workbench.authorization.separator": "、",
     "workbench.authorization.work": "仅这项工作",
     "workbench.authorization.work-end": "跨轮次和重启有效，在停止、归档或撤销时结束。",

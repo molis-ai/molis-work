@@ -1438,6 +1438,8 @@
     "workbench.authorization.save": "Save permissions",
     "workbench.authorization.saved": "Permissions saved. The new scope applies when you continue the work.",
     "workbench.authorization.saving": "Saving permissions…",
+    "workbench.authorization.exact-parameters": "Exact parameters",
+    "workbench.authorization.object-id": "Object ID",
     "workbench.authorization.separator": ", ",
     "workbench.authorization.work": "This work only",
     "workbench.authorization.work-end": "Survives turns and restarts. Ends when you stop or archive the work, or revoke access.",

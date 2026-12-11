@@ -1378,6 +1378,8 @@
     "workbench.authorization.save": "権限を保存",
     "workbench.authorization.saved": "権限を保存しました。ワークを続行すると新しい権限で実行されます。",
     "workbench.authorization.saving": "権限を保存中…",
+    "workbench.authorization.exact-parameters": "パラメーターの全文",
+    "workbench.authorization.object-id": "オブジェクト ID",
     "workbench.authorization.separator": "、",
     "workbench.authorization.work": "このワークのみ",
     "workbench.authorization.work-end": "ターンや再起動をまたいで有効で、ワークの停止・アーカイブまたは取り消し時に終了します。",

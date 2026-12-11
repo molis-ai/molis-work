@@ -1,3 +1,4 @@
+import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { inflateRawSync } from "node:zlib";
 import { unzipSync, zipSync } from "fflate";
 import mammoth from "mammoth";
@@ -9,9 +10,6 @@ const MAX_EXPANDED_BYTES = 20 * MIB;
 const MAX_ENTRY_BYTES = 5 * MIB;
 const MAX_ENTRIES = 1000;
 const MAX_COMPRESSION_RATIO = 200;
-const FORMATS: Record<string, MaterialDocument["format"]> = {
-  md: "markdown", markdown: "markdown", html: "html", htm: "html", txt: "text", csv: "csv",
-};
 
 interface ArchiveEntry {
   name: string;
@@ -25,10 +23,6 @@ interface ImportBudget { expandedBytes: number; entries: number }
 
 function invalid(message: string): never {
   throw materialErrors.invalid_document(message);
-}
-
-function extension(name: string): string {
-  return name.split(/[\\/]/).at(-1)?.split(".").at(-1)?.toLowerCase() ?? "";
 }
 
 function archivePath(name: string, source: string): string {
@@ -175,16 +169,15 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
   const budget: ImportBudget = { expandedBytes: 0, entries: 0 };
 
   async function addDocument(name: string, data: Buffer, fromArchive: boolean): Promise<void> {
-    const ext = extension(name);
-    const format = Object.hasOwn(FORMATS, ext) ? FORMATS[ext] : undefined;
-    if (!format && ext !== "docx") {
-      result.warnings.push(ext === "zip" ? `已跳过嵌套压缩包 ${name}，请解压后单独导入。` : `已跳过不支持的文件或附件 ${name}。`);
+    const format = materialFormatOf(name)?.document;
+    if (!format || format === "archive") {
+      result.warnings.push(format === "archive" ? `已跳过嵌套压缩包 ${name}，请解压后单独导入。` : `已跳过不支持的文件或附件 ${name}。`);
       return;
     }
     try {
       let content: string, documentFormat: MaterialDocument["format"];
       const warnings: string[] = [];
-      if (ext === "docx") {
+      if (format === "word") {
         const entries = unpackArchive(data, name, budget);
         if (!entries.some((entry) => entry.name === "[Content_Types].xml")
           || !entries.some((entry) => entry.name === "word/document.xml")) invalid(`${name}：不是有效的 Word DOCX 文档`);
@@ -204,10 +197,9 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
         for (const message of html.messages) warnings.push(`Word 转换提示：${message.message}`);
         content = html.value; documentFormat = "html";
       } else {
-        if (!format) invalid(`${name}：不支持这种文档格式`);
         content = decodeMaterialText(data, { allowUtf16Bom: true }); documentFormat = format;
       }
-      if (fromArchive || ext === "docx") {
+      if (fromArchive || format === "word") {
         archiveOutputBytes += Buffer.byteLength(content);
         if (archiveOutputBytes > MAX_EXPANDED_BYTES) invalid("解析后的文档正文合计不能超过 20 MiB");
       }
@@ -223,7 +215,7 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
   }
 
   for (const upload of sources) {
-    if (extension(upload.file_name) !== "zip") {
+    if (materialFormatOf(upload.file_name)?.document !== "archive") {
       await addDocument(upload.file_name, Buffer.from(upload.bytes), false);
       continue;
     }
@@ -239,6 +231,6 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
     }
     if (metadataCount) result.warnings.push(`${upload.file_name}：已忽略 ${metadataCount} 个系统元数据文件。`);
   }
-  if (!result.documents.length) invalid("没有可导入的文档；请选择 Markdown、HTML、TXT、CSV、DOCX 或包含这些文件的 ZIP");
+  if (!result.documents.length) invalid(`没有可导入的文档。可导入的文件类型为 ${documentExtensions.join("、")}`);
   return result;
 }

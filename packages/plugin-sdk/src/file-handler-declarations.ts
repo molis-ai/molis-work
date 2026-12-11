@@ -83,6 +83,17 @@ export function fileHandlerDeclarationProblems(manifest: PluginManifest): string
       }
     }
 
+    if (entry.extract_action !== undefined) {
+      hasTarget = true;
+      if (typeof entry.extract_action !== "string" || !declaredActions.has(entry.extract_action)) {
+        problems.push(`${at}.extract_action must reference a declared action`);
+      }
+    }
+    if (entry.skip_directories !== undefined && (!entry.extract_action || !Array.isArray(entry.skip_directories)
+      || entry.skip_directories.some(name => typeof name !== "string" || !name || name === "." || name === ".." || /[\/\\\0]/u.test(name)))) {
+      problems.push(`${at}.skip_directories must name individual directories of an extract_action`);
+    }
+
     if (entry.export_action !== undefined) {
       hasTarget = true;
       if (typeof entry.export_action !== "string" || !entry.export_action.trim()) {
@@ -93,7 +104,7 @@ export function fileHandlerDeclarationProblems(manifest: PluginManifest): string
     }
 
     if (!hasTarget) {
-      problems.push(`${at} 至少需要声明 preview_view、import_action 或 export_action 之一`);
+      problems.push(`${at} 至少需要声明 preview_view、extract_action、import_action 或 export_action 之一`);
     }
   }
 

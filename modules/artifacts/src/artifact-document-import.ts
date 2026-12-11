@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { IMPORTED_DOCUMENT_SCHEMA_VERSION, isImportedDocumentVersion, type ArtifactsApplicationApi, type ArtifactJsonValue, type ImportedDocumentWarning } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
+import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { ownedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARTIFACT_PRODUCER } from "./artifact-provider.js";
 import { artifactVersionPath } from "./artifact-browser.js";
@@ -176,17 +176,16 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
     url: ports.routePrefix + artifactVersionPath(result.artifact), warnings, ...told() };
 }
 
-const mediaExtension = /\.(?:mp3|wav|wave|m4a|aac|aiff?|flac|ogg|opus|mp4|mov|m4v|webm|avi|mkv)$/iu;
 const mediaType = /^(?:audio|video)\//iu;
 
 async function readFileDocument(input: Record<string, unknown>, ports: Pick<ArtifactDocumentImportPorts, "readHtml" | "readFileText" | "offered">): Promise<{ document: ImportedArtifactDocument; pendingOriginal?: PendingOriginal }> {
   const filename = requiredString(input.filename, "请选择一个文档文件", 255);
   if (/[\\/\u0000-\u001f]/u.test(filename)) throw documentErrors.filename_invalid("文件名无效");
-  // Words and web pages (`materialTypeOf`: text, html) become the version's own text. Any other file is kept as it is: its original
+  // Words and web pages (the text and HTML readers) become the version's own text. Any other file is kept as it is: its original
   // bytes and media type, no text read out of it (A3).
-  const type = materialTypeOf(filename), html = type === "html";
+  const format = materialFormatOf(filename), type = format?.extractor, html = type === "html";
   const originalType = (input.original_file as { mime?: unknown } | null)?.mime;
-  const media = mediaExtension.test(filename) || (typeof originalType === "string" && mediaType.test(originalType));
+  const media = mediaType.test(format?.mime ?? "") || (typeof originalType === "string" && mediaType.test(originalType));
   if ((type !== "text" && !html) || media) {
     const resolved = await originalFileOf(input.original_file, ports.offered);
     // The Host reads the text of what it can (PDF, DOCX); the original stays the snapshot, and its text is what agents find and read.
@@ -235,7 +234,7 @@ async function readFileDocument(input: Record<string, unknown>, ports: Pick<Arti
       source_id: input.source_id === undefined ? `${filename}:${digest(original)}` : requiredString(input.source_id, "文档来源标识无效", 512),
       source_url: null, title,
       content: extracted?.content ?? original,
-      format: /\.txt$/iu.test(filename) ? "text" : "markdown",
+      format: format?.document === "text" ? "text" : "markdown",
       warnings: [...html ? [{ key: "workbench.import.warning-html-snapshot" }] : [],
         ...cut ? [{ key: "workbench.import.warning-text-truncated" }] : []],
       ...(html ? { original_html: original } : {}),

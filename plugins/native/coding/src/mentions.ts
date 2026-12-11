@@ -1,3 +1,4 @@
+import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materials";
 import { workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -15,7 +16,6 @@ export const workspaceFileReader = (context: PluginStartContext): ReadFile => as
   if (!context.services?.actions) throw new ActionError("actions.unredeemed", "宿主未提供系统动作调用入口");
   return context.services.actions.invoke(workspaceReadActions.file, query);
 };
-const SKIPPED = new Set(["node_modules", ".git", "dist", "build", "out", "coverage", ".next", ".nuxt", "target", "__pycache__", ".turbo", ".cache", ".venv", "venv", ".idea", ".vscode", ".molis-work"]);
 const FILE_LIMIT = 4_000, DIRECTORY_LIMIT = 400, DEPTH_LIMIT = 10;
 const PER_FILE = 24_000, TOTAL = 60_000;
 
@@ -33,7 +33,7 @@ export async function workspaceFileIndex(read: ReadFile, workspaceId: string): P
     if (result.outcome !== "directory") continue;
     if (result.truncated) truncated = true;
     for (const entry of result.entries) {
-      if (entry.kind === "directory") { if (!SKIPPED.has(entry.name) && entry.path.length < DEPTH_LIMIT) { queue.push([...entry.path]); folders.push(entry.path.join("/") + "/"); } }
+      if (entry.kind === "directory") { if (!isSkippedFolder(entry.name, "mentions") && entry.path.length < DEPTH_LIMIT) { queue.push([...entry.path]); folders.push(entry.path.join("/") + "/"); } }
       else if (entry.kind === "file") { files.push(entry.path.join("/")); if (files.length >= FILE_LIMIT) { truncated = true; queue.length = 0; break; } }
     }
   }

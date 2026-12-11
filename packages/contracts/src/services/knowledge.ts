@@ -183,7 +183,7 @@ export interface KnowledgeGrepResponse {
 
 /**
  * Files in the project's linked folders whose path matches `pattern` (`*` within a folder, `**` across folders, `?`, `{a,b}`),
- * relative to the folder. Built and fetched folders (`WORKSPACE_SKIPPED_FOLDERS`) and dot folders are walked only when the
+ * relative to the folder. Built and fetched folders (the material catalog’s workspace walk) and dot folders are walked only when the
  * pattern names them. Each file is a `workspace_file` subject that `knowledge.outline`, `read` and `grep` take.
  */
 export interface KnowledgeGlobRequest { pattern: string; workspace_id?: string; limit?: number }

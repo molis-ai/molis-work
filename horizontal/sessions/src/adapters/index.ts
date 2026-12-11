@@ -1,4 +1,4 @@
-import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { EXTERNAL_TOOLS, type ExternalSessionAdapterName, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { ExternalSessionSourceAdapter } from "../ports.js";
 import { claudeCodeAdapter } from "./claude-code.js";
 import { codexAdapter } from "./codex.js";
@@ -11,27 +11,29 @@ import { piAgentAdapter } from "./pi-agent.js";
 import { qoderCnAdapter } from "./qoder-cn.js";
 import { qwenCodeAdapter } from "./qwen-code.js";
 
-const BUILTIN_ADAPTER_INSTANCES: readonly ExternalSessionSourceAdapter[] = [
-  codexAdapter,
+// R8 catalog data: the implementations of the reader protocols named by the tool register.
+const readers = {
   claudeCodeAdapter,
-  piAgentAdapter,
-  geminiCliAdapter,
+  codexAdapter,
   copilotCodingAgentAdapter,
   droidAdapter,
-  qwenCodeAdapter,
-  qoderCnAdapter,
+  geminiCliAdapter,
   kimiCodeAdapter,
   minimaxCodeAdapter,
-];
+  piAgentAdapter,
+  qoderCnAdapter,
+  qwenCodeAdapter,
+} satisfies Record<ExternalSessionAdapterName, ExternalSessionSourceAdapter>;
 
-const ADAPTER_BY_ENTRY = new Map<ExternalToolId, ExternalSessionSourceAdapter>(
-  BUILTIN_ADAPTER_INSTANCES.map(adapter => [adapter.entry_id, adapter]),
-);
+const adapters = new Map<ExternalToolId, ExternalSessionSourceAdapter>();
+for (const tool of EXTERNAL_TOOLS) {
+  if (tool.session_adapter) adapters.set(tool.id, readers[tool.session_adapter]);
+}
 
 export function getSessionAdapter(entryId: ExternalToolId): ExternalSessionSourceAdapter | undefined {
-  return ADAPTER_BY_ENTRY.get(entryId);
+  return adapters.get(entryId);
 }
 
 export function hasSessionAdapter(entryId: ExternalToolId): boolean {
-  return ADAPTER_BY_ENTRY.has(entryId);
+  return adapters.has(entryId);
 }

@@ -2,6 +2,8 @@
 //! openat/O_NOFOLLOW prevents a changed directory or symlink from redirecting access.
 use crate::context_directories::{DirectoryPreview, FilePreview, SkippedReasons};
 use crate::native_language::{text, words};
+use serde::Deserialize;
+use std::collections::HashSet;
 use std::ffi::{CStr, CString};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{Read, Write};
@@ -10,6 +12,7 @@ use std::os::macos::fs::MetadataExt as _;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 // Onboarding reads any number of files of any size (user 2026-10-22); the page asks for them one at a time. The walk emits live
@@ -20,47 +23,54 @@ const MAX_DEPTH: usize = 16;
 const PROGRESS_STRIDE: usize = 250;
 const MAX_IGNORED_RULES: usize = 24;
 
-// Which entries onboarding takes in: the same rule as `contextFileSkip` in the contracts' services/materials (the Host checks the
-// selection with that one; this is the shell's copy for its own walk, as the shell keeps its own loopback test). A folder that is
-// never material is not walked; a file is taken unless it is a secret by its name, a hidden file other than one that only says how
-// the project is kept, or a kind whose body cannot be read as text. Any other file, a stranger suffix or none, is read for what
-// it holds (ONB-37). `tests/context-onboarding.test.ts` and `file_rule_matches_the_hosts` below hold the same cases.
-const IGNORED_FOLDERS: [&str; 11] = [
-    "node_modules",
-    "vendor",
-    "dist",
-    "build",
-    "target",
-    "out",
-    "coverage",
-    "__pycache__",
-    "venv",
-    "pods",
-    "carthage",
-];
-const HIDDEN_KEPT: [&str; 9] = [
-    ".gitignore",
-    ".gitattributes",
-    ".editorconfig",
-    ".dockerignore",
-    ".prettierrc",
-    ".eslintrc",
-    ".nvmrc",
-    ".node-version",
-    ".tool-versions",
-];
-const UNREADABLE: [&str; 67] = [
-    "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "ico", "icns",
-    "psd", "sketch", "fig", "mp3", "wav", "m4a", "aac", "aiff", "aif", "flac", "ogg", "mp4", "mov",
-    "m4v", "webm", "avi", "mkv", "zip", "gz", "tgz", "bz2", "xz", "7z", "rar", "tar", "dmg", "pkg",
-    "iso", "jar", "war", "exe", "dll", "so", "dylib", "a", "o", "obj", "class", "pyc", "wasm",
-    "bin", "dat", "db", "sqlite", "sqlite3", "woff", "woff2", "ttf", "otf", "eot", "doc", "xls",
-    "ppt", "numbers", "pages",
-];
+// R8 catalog data: the native walk and the Host read the same directory and file-format declarations.
+#[derive(Deserialize)]
+struct Catalog {
+    directories: Vec<DirectoryGroup>,
+    formats: Vec<FileFormat>,
+    hidden_files_kept: Vec<String>,
+}
+#[derive(Deserialize)]
+struct DirectoryGroup {
+    walks: Vec<String>,
+    names: Vec<String>,
+}
+#[derive(Deserialize)]
+struct FileFormat {
+    extensions: Vec<String>,
+    #[serde(default)]
+    skip_onboarding: bool,
+}
+struct FileRules {
+    directories: HashSet<String>,
+    unreadable: HashSet<String>,
+    hidden_kept: Vec<String>,
+}
+static FILE_RULES: LazyLock<FileRules> = LazyLock::new(|| {
+    let catalog: Catalog = serde_json::from_str(include_str!(
+        "../../../../../packages/contracts/src/services/material-catalog.json"
+    ))
+    .expect("invalid material catalog");
+    FileRules {
+        directories: catalog
+            .directories
+            .into_iter()
+            .filter(|group| group.walks.iter().any(|walk| walk == "material"))
+            .flat_map(|group| group.names)
+            .collect(),
+        unreadable: catalog
+            .formats
+            .into_iter()
+            .filter(|format| format.skip_onboarding)
+            .flat_map(|format| format.extensions)
+            .map(|ext| ext.trim_start_matches('.').to_owned())
+            .collect(),
+        hidden_kept: catalog.hidden_files_kept,
+    }
+});
 
-/// A folder that is never material: hidden, dependencies, build output.
 fn ignored_folder(name: &str) -> bool {
-    name.starts_with('.') || IGNORED_FOLDERS.contains(&name.to_ascii_lowercase().as_str())
+    name.starts_with('.') || FILE_RULES.directories.contains(&name.to_ascii_lowercase())
 }
 /// Why a file is not taken in by its name alone (`secret`, `ignored`, or `unreadable`).
 fn file_skip_reason(name: &str) -> Option<&'static str> {
@@ -90,13 +100,14 @@ fn file_skip_reason(name: &str) -> Option<&'static str> {
     }
     let hidden = !env_template
         && lower.starts_with('.')
-        && !HIDDEN_KEPT
+        && !FILE_RULES
+            .hidden_kept
             .iter()
             .any(|kept| lower == *kept || lower.starts_with(&format!("{kept}.")));
     if hidden {
         return Some("ignored");
     }
-    if UNREADABLE.contains(&extension) {
+    if FILE_RULES.unreadable.contains(extension) {
         return Some("unreadable");
     }
     None

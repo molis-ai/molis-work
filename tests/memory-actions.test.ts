@@ -194,7 +194,9 @@ test("memory is one system.memory provider in the shared directory: the person m
   const pluginUuid = "36c0caec-8f06-4e7a-b6a8-e3842d06334e";
   const refusals: Array<[string, ActionCallContext, string]> = [
     ["an agent run", currentAgent, "memory.forbidden"],
-    ["a plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "memory.forbidden"],
+    // An Agent round a plugin started also answers to that plugin's live grants (P0-B, #3021): this plugin holds none, so the call is
+    // refused before Memory is asked; nothing is erased either way.
+    ["a plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "actions.plugin_permission"],
     ["another person", { ...person, actor_id: "another-person" }, "memory.forbidden"],
     ["a call from another space", { ...currentAgent, project_id: "another-project" }, "actions.scope_mismatch"],
     // Built as the Host builds a plugin's hand-on of the person's direct entry (P0-B: it carries the entry's proof).

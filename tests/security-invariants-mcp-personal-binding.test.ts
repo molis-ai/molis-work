@@ -4,13 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PERSONAL_CLIENT_PROMPT_KEY, capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { PERSONAL_CLIENT_PROMPT_KEY, capability, type PermissionGrantRecord } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { AuthorizationEntry, AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isRuntimeContextMcpTool, RUNTIME_MCP_TOOLS, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createHostPermissions, hostEnabledPlugins, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostEnabledPlugins, LocalMcpServer, onAttentionChange, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
 import { assertMcpActionAuthority, clientSubjectKey, personalConfirmationNeeded, resolveMcpActionContext, settingsPerson } from "../apps/local-host/dist/mcp-client-calls.js";
-import { authorizeMcpAction } from "../apps/local-host/dist/mcp-action-client.js";
+import { authorizeMcpAction, authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { answerPersonalAccess } from "../apps/local-host/dist/personal-access-http.js";
 import { createPersonalAccessRequests, REQUEST_TTL_MS } from "../apps/local-host/dist/personal-access-requests.js";
+import { forwardMcpContext } from "../apps/local-host/dist/mcp-context-client.js";
+import { settingsReader } from "../apps/local-host/dist/mcp-action-access.js";
+import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { homeProbe } from "./fixtures/home-runtime.js";
+import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // S-mcp-personal-binding (batch 110-3; user decisions 2026-12-10): the personal space is never an outside client's default. Its first call
@@ -52,6 +60,11 @@ test("S-mcp-personal-binding a client the person has not answered is refused in 
     capability: capability.clientUse, effect: "read" });
   assert.equal(decision.verdict, "prompt");
   assert.equal(decision.verdict === "prompt" && decision.promptKey, PERSONAL_CLIENT_PROMPT_KEY);
+  for (const effect of ["read", "destructive"] as const) {
+    const action = held.service.check({ scope: PERSONAL, subject: { kind: "mcp_client", clientId: CLIENT }, caller: callerIn("conv-1"),
+      capability: capability.mcpAction(read.provider.provider_id, read.capability_id), effect });
+    assert.equal(action.verdict === "deny" && action.floorId, "C-09", "no individual action can be enabled while the switch is off");
+  }
   assert.deepEqual(allowed(held, callerIn("conv-1")), [], "nothing in the personal space is discovered before the person answers");
   assert.throws(() => assertMcpActionAuthority(callerIn("conv-1"), [read], held.service, ref), refused("mcp.personal_confirmation_pending"));
   await assert.rejects(authorizeMcpAction(host, callerIn("conv-1"), ref), refused("mcp.personal_confirmation_pending"));
@@ -85,7 +98,7 @@ test("S-mcp-personal-binding don't allow is remembered: the client is refused wi
   await answerPersonalAccess(home, { permissions: held } as never, CLIENT, "conversation", "conv-1", noControl);
   held.personalRequests.ask(CLIENT, "conv-2");
   await answerPersonalAccess(home, { permissions: held } as never, CLIENT, "deny", null, noControl);
-  assert.equal(personalConfirmationNeeded(held.service, callerIn("conv-1")), false);
+  assert.throws(() => personalConfirmationNeeded(held.service, callerIn("conv-1")), refused("mcp.action_revoked"));
   assert.deepEqual(allowed(held, callerIn("conv-1")), [], "the conversation's allow ends with the deny");
   assert.throws(() => assertMcpActionAuthority(callerIn("conv-2"), [read], held.service, ref), refused("mcp.action_revoked"));
   assert.deepEqual(held.personalRequests.pending(), [], "a remembered no puts nothing on the page");
@@ -103,6 +116,9 @@ test("S-mcp-personal-binding only the person records a conversation's allow, onl
   const person = settingsPerson(PERSONAL_SPACE_PROJECT_ID);
   await assert.rejects(held.service.recordGrant(person, grant({ capability: capability.action("fixture.read") })), refused("actions.input_invalid"), "not for another switch");
   await assert.rejects(held.service.recordGrant(person, grant({ scope: { kind: "partition", partitionId: "p1" } })), refused("actions.input_invalid"), "not in a project");
+  for (const id of ["runtime:cross-device:member", "agent:assistant", "local-mcp"]) {
+    await assert.rejects(held.service.recordGrant(person, grant({ subjectKey: clientSubjectKey(id) })), refused("actions.input_invalid"));
+  }
   await assert.rejects(held.service.recordGrant(person, grant({ effect: "deny" })), refused("actions.input_invalid"), "a no is lasting");
   await assert.rejects(held.service.recordGrant(person, grant({ conversation_id: "" })), refused("actions.input_invalid"), "it names its conversation");
   assert.deepEqual(allowed(held, callerIn("conv-1")), [], "nothing refused was recorded");
@@ -136,6 +152,7 @@ test("S-mcp-personal-binding an answer is taken once, for the card's own convers
 test("S-mcp-personal-binding one card per client, gone when unanswered, and none for a client the card cannot answer", async t => {
   let clock = Date.parse("2026-12-10T00:00:00.000Z");
   const requests = createPersonalAccessRequests(() => new Date(clock));
+  t.after(() => requests.close());
   for (let index = 0; index < 50; index += 1) requests.ask(CLIENT, `conv-${index}`);
   requests.ask("runtime:claude-code", "c-1");
   assert.deepEqual(requests.pending().map(request => [request.client_id, request.conversation_id]), [[CLIENT, "conv-0"], ["runtime:claude-code", "c-1"]],
@@ -146,7 +163,7 @@ test("S-mcp-personal-binding one card per client, gone when unanswered, and none
   // A cross-device member is not a Runtime session on this computer: no card is put up that its answer could not store.
   const { held } = await withPermissions(t);
   const member = { ...callerIn("conv-1"), actor_id: "runtime:cross-device:m1", principal: { kind: "mcp_client", client_id: "runtime:cross-device:m1" } } as ActionCallContext;
-  assert.equal(personalConfirmationNeeded(held.service, member), false);
+  assert.throws(() => personalConfirmationNeeded(held.service, member), refused("mcp.action_revoked"));
   assert.throws(() => assertMcpActionAuthority(member, [read], held.service, ref), refused("mcp.action_revoked"));
   assert.deepEqual(held.personalRequests.pending(), []);
 });
@@ -187,4 +204,190 @@ test("S-mcp-personal-binding the personal space binds to one Runtime session, ne
     catalog.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("S-mcp-personal-binding the action gateway rejects padded project IDs and both discovery paths check the resolved partition", async t => {
+  const h = await openTestHome(t);
+  for (const padded of [" personal", "personal "]) await assert.rejects(h.mcp(CLIENT, padded), refused("actions.input_invalid"));
+  assert.deepEqual(h.host.permissions!.personalRequests.pending(), []);
+  await assert.rejects(h.mcp(CLIENT, PERSONAL_SPACE_PROJECT_ID), refused("mcp.personal_confirmation_pending"));
+  const project = await h.withCatalog({ homeDirectory: h.home }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
+  const target = { project_id: project.project_id, storage_key: project.database_path };
+  const caller = callerIn("conv", "different");
+  await assert.rejects(authorizeMcpAction(h.host, caller, ref, target), refused("mcp.personal_confirmation_pending"));
+  await assert.rejects(authorizeMcpActions(h.host, caller, target), refused("mcp.personal_confirmation_pending"));
+  assert.deepEqual(h.host.permissions!.personalRequests.pending().map(row => row.client_id), [CLIENT]);
+});
+
+test("S-mcp-personal-binding resident and embedded binding validate the session then require the same personal access decision", async t => {
+  const h = await openTestHome(t);
+  const requests = h.host.permissions!.personalRequests;
+  const tool = "molis_work_v1_context_bind";
+  const noSession: McpToolCallContext = { runtimeSessionId: null, runtimeSessionIdSource: null };
+  const session: McpToolCallContext = { runtimeSessionId: "conv-bound", runtimeSessionIdSource: "threadId" };
+  for (const mode of ["resident", "embedded"] as const) {
+    const runtime = { homeDirectory: h.home, webBaseUrl: h.origin, runtimeContext: { runtime_id: mode, stable_work_context_id: null,
+      host_declares_stable: false, workspace: { canonical_path: h.home, realpath_verified: false } } };
+    const client = "runtime:" + mode;
+    const embedded = mode === "embedded" ? new LocalMcpServer(h.withCatalog, "runtime", null, runtime, h.host) : undefined;
+    const bind = (projectId: string, scope: string, context: McpToolCallContext) => {
+      const args = { project_id: projectId, binding_scope: scope };
+      return embedded ? embedded.callTool(tool, args, context) : forwardMcpContext({ url: h.origin, controlToken: h.controlToken, host: runtime,
+        context, operation: "tool", tool: { name: tool, arguments: args }, signal: new AbortController().signal, checkCurrent() {}, updateCache() {} });
+    };
+    const bindings = () => h.withCatalog({ homeDirectory: h.home }, catalog => catalog.listRuntimeContextBindings().filter(row => row.runtime_id === mode));
+    try {
+      await assert.rejects(bind(" personal", "session", session), refused("actions.input_invalid"));
+      await assert.rejects(bind("personal", "workspace_default", session), refused("work.context.personal_session_only"));
+      await assert.rejects(bind("personal", "session", noSession), refused("work.context.personal_session_only"));
+      assert.deepEqual(requests.pending(), []);
+      await assert.rejects(bind("personal", "session", session), refused("mcp.personal_confirmation_pending"));
+      assert.deepEqual(requests.pending().map(row => [row.client_id, row.conversation_id]), [[client, session.runtimeSessionId]]);
+      assert.deepEqual(await bindings(), []);
+      await h.web.post("/api/settings/mcp/personal-access", { client_id: client, answer: "deny" });
+      await assert.rejects(bind("personal", "session", session), refused("mcp.action_revoked"));
+      assert.deepEqual(requests.pending(), []);
+      assert.deepEqual(await bindings(), []);
+      await h.host.permissions!.service.patchToggle(settingsPerson("personal"), { scope: PERSONAL, subjectKey: clientSubjectKey(client), capability: capability.clientUse, enabled: true });
+      await bind("personal", "session", session);
+      assert.deepEqual((await bindings()).map(row => [row.project_id, row.stable_work_context_id]), [["personal", session.runtimeSessionId]]);
+    } finally { await embedded?.close(); }
+  }
+});
+
+test("S-mcp-personal-binding a missing permission service refuses an external binding before the catalog writes", async t => {
+  const h = await openTestHome(t);
+  const runtime = { homeDirectory: h.home, runtimeContext: { runtime_id: "codex", host_declares_stable: true, stable_work_context_id: "unavailable" } };
+  const permissions = h.host.permissions!;
+  const absent = t.mock.getter(h.host, "permissions", () => undefined);
+  try {
+    await assert.rejects(forwardMcpContext({ url: h.origin, controlToken: h.controlToken, host: runtime, operation: "tool",
+      tool: { name: "molis_work_v1_context_bind", arguments: { project_id: "personal" } }, context: { runtimeSessionId: null, runtimeSessionIdSource: null },
+      signal: new AbortController().signal, checkCurrent() {}, updateCache() {} }), refused("actions.service_unavailable"));
+    assert.deepEqual(await h.withCatalog({ homeDirectory: h.home }, catalog => catalog.listRuntimeContextBindings()), []);
+    assert.deepEqual(permissions.personalRequests.pending(), []);
+  } finally { absent.mock.restore(); }
+});
+
+test("S-mcp-personal-binding tools/list keeps connection tools and a waiting hint until its own conversation is allowed", async t => {
+  const h = await openTestHome(t);
+  const project = await h.withCatalog({ homeDirectory: h.home }, catalog => catalog.getProject("personal"));
+  const server = new LocalMcpServer(h.withCatalog, "runtime", { projectId: project.project_id, databasePath: project.database_path, webBaseUrl: h.origin },
+    { homeDirectory: h.home, runtimeContext: { runtime_id: "codex", stable_work_context_id: null, host_declares_stable: false } }, h.host);
+  const list = async (sessionId: string) => {
+    const message = await server.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta: { threadId: sessionId } } });
+    assert.ok(message?.result, JSON.stringify(message));
+    return message.result as { tools: { name: string }[]; _meta?: { "molis-work/personal-access": { code: string; message: string } } };
+  };
+  try {
+    const pending = await list("first");
+    assert.deepEqual(pending.tools.map(tool => tool.name), RUNTIME_MCP_TOOLS.map(tool => tool.name));
+    assert.equal(pending._meta?.["molis-work/personal-access"].code, "mcp.personal_confirmation_pending");
+    assert.ok(pending._meta["molis-work/personal-access"].message);
+    const projects = JSON.parse(await server.callTool("molis_work_v1_context_list_projects", {}));
+    assert.equal(projects.personal_space.project_id, "personal");
+    await h.web.post("/api/settings/mcp/personal-access", { client_id: CLIENT, answer: "conversation", conversation_id: "first" });
+    const granted = await list("first");
+    assert.equal(granted._meta, undefined);
+    assert.ok(granted.tools.some(tool => !isRuntimeContextMcpTool(tool.name)));
+    assert.deepEqual((await list("other")).tools, pending.tools);
+    assert.deepEqual(h.host.permissions!.personalRequests.pending().map(row => row.conversation_id), ["other"]);
+  } finally { await server.close(); }
+});
+
+test("S-mcp-personal-binding a plugin page cannot read waiting clients from GET attention", async t => {
+  const probe = homeProbe("personalcard", undefined, "project");
+  const h = await servePartition(t, [probe.definition]);
+  await h.grant(probe);
+  const opened = await h.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
+  assert.equal(opened.status, 200, await opened.clone().text());
+  const { page_id } = await opened.json();
+  h.host.permissions!.personalRequests.ask(CLIENT, "private-session");
+  const person = await h.request("/api/attention");
+  assert.equal(person.status, 200);
+  assert.deepEqual((await person.json()).personal_access.map((row: { conversation_id: string }) => row.conversation_id), ["private-session"]);
+  const plugin = await h.request("/api/attention", { headers: { "x-molis-plugin-page": page_id } });
+  assert.equal(plugin.status, 403);
+  const body = await plugin.json();
+  assert.equal(body.code, "actions.forbidden");
+  assert.equal(Object.hasOwn(body, "personal_access"), false);
+});
+
+test("S-mcp-personal-binding the twenty-first waiting client displaces the oldest card and idle expiry notifies the page", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-12-10T00:00:00Z") });
+  const requests = createPersonalAccessRequests();
+  t.after(() => requests.close());
+  const clients = Array.from({ length: 21 }, (_, index) => "runtime:client-" + index);
+  for (const client of clients) { requests.ask(client, "session"); t.mock.timers.tick(1); }
+  assert.deepEqual(requests.pending().map(row => row.client_id), clients.slice(1));
+  assert.equal(requests.take(clients[0]!), null);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  let changes = 0;
+  const stop = onAttentionChange(null, () => { changes++; });
+  t.after(stop);
+  t.mock.timers.tick(REQUEST_TTL_MS);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(changes, 1, "expiry wakes the page without a client call or a pending-list read");
+  assert.deepEqual(requests.pending(), []);
+});
+
+test("S-mcp-personal-binding a failed stored answer restores the original card and preserves earlier consent until retry", async t => {
+  const h = await openTestHome(t), held = h.host.permissions!;
+  const answer = (choice: "conversation" | "deny", conversation: string) => answerPersonalAccess(h.home, h.host, CLIENT, choice, conversation, noControl);
+  held.personalRequests.ask(CLIENT, "already-allowed");
+  await answer("conversation", "already-allowed");
+  held.personalRequests.ask(CLIENT, "waiting");
+  const original = held.personalRequests.pending();
+  const sql = (statement: string) => withHomeDatabase(h.home, PERMISSIONS_HOME_TABLES, library => library.writer.exec(statement));
+  sql("CREATE TEMP TRIGGER refuse_card BEFORE INSERT ON permission_grants BEGIN SELECT RAISE(ABORT, 'card write failed'); END");
+  try {
+    await assert.rejects(answer("deny", "waiting"), /card write failed/);
+    assert.deepEqual(held.personalRequests.pending(), original);
+    assert.deepEqual(allowed(held, callerIn("already-allowed")), ["fixture.read"]);
+    assert.deepEqual(allowed(held, callerIn("waiting")), []);
+  } finally { sql("DROP TRIGGER refuse_card"); }
+  await answer("deny", "waiting");
+  assert.deepEqual(held.personalRequests.pending(), []);
+  assert.deepEqual(allowed(held, callerIn("already-allowed")), []);
+});
+
+test("S-mcp-personal-binding settings list and revoke an individual conversation by grant ID and a fresh Host keeps only lasting grants", async t => {
+  const h = await openTestHome(t), held = h.host.permissions!;
+  const query = { scopeKey: "partition:personal", subjectKey: clientSubjectKey(CLIENT) } as const;
+  const reader = settingsReader("personal"), person = settingsPerson("personal");
+  await held.service.recordGrant(person, { scope: PERSONAL, subjectKey: query.subjectKey, capability: capability.mcpAction("fixture", "fixture.read"), origin: "explicit_grant" });
+  for (const session of ["first", "second"]) {
+    held.personalRequests.ask(CLIENT, session);
+    await h.web.post("/api/settings/mcp/personal-access", { client_id: CLIENT, answer: "conversation", conversation_id: session });
+  }
+  const grants: PermissionGrantRecord[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await held.service.listGrants(reader, query, { page_size: 1, cursor });
+    assert.equal(page.items.length, 1);
+    grants.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  assert.equal(new Set(grants.map(row => row.grantId)).size, 3);
+  assert.deepEqual(grants.flatMap(row => row.lifespan === "conversation" ? [row.conversationId] : []).sort(), ["first", "second"]);
+  assert.deepEqual((await held.service.listGrants(reader, { ...query, effect: "deny" })).items, []);
+  assert.deepEqual((await held.service.listGrants(reader, { ...query, scopeKey: "home" })).items, []);
+  const first = grants.find(row => row.lifespan === "conversation" && row.conversationId === "first")!;
+  const path = "/api/settings/authorizations";
+  const list = () => h.web.get<AuthorizationList>(path + "?owner=mcp-client&project=personal");
+  const entry = (await list()).entries.find(row => row.id === first.grantId)!;
+  assert.equal(entry.lifetime, "conversation");
+  assert.ok(entry.reason?.includes("first"));
+  assert.ok(entry.title.length && !entry.title.includes(capability.clientUse));
+  assert.deepEqual(entry.changes, ["revoke"]);
+  const revoked = await h.web.post<AuthorizationEntry>(path, { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "revoke" });
+  assert.equal(revoked.status, "revoked");
+  assert.ok(!(await list()).entries.some(row => row.id === first.grantId));
+  assert.deepEqual(allowed(held, callerIn("first")), []);
+  assert.deepEqual(allowed(held, callerIn("second")), ["fixture.read"]);
+  const reopened = createHostPermissions(h.home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }), { register: false });
+  try {
+    assert.deepEqual((await reopened.service.listGrants(reader, query)).items.map(row => row.lifespan), ["permanent"]);
+    assert.deepEqual(allowed(reopened, callerIn("second")), []);
+  } finally { reopened.close(); }
 });

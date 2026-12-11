@@ -7,7 +7,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
+import { fencedMaterials, type OwnedPrompt, type ResolvedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SKILL_LIMITS, type PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
@@ -165,14 +165,14 @@ export async function saveOwnSkill(service: SkillAuthoringService, cases: SkillC
  * marked `json_invalid`. Only a cancel or a withdrawn model connection (C-09) ends it without an answer.
  */
 export async function draftSkill(intent: string, complete: HostTextForCommit | undefined, authority: HostTextRequestOptions | undefined,
-  resolve: (prompt: InstructedPrompt) => string = value => composeInstructedPrompt(value.instruction.body, value.data),
+  resolve: (prompt: OwnedPrompt, data: string) => Pick<ResolvedPrompt, "system" | "user">,
   declared: (appliesTo: unknown) => boolean = appliesTo => skillAudienceActive(appliesTo, builtinActiveSkillScenes())): Promise<SkillFieldsProposal> {
   const asked = intent.trim();
   if (!asked) throw skillErrors.authored_invalid('请说想让这个技能做什么', { field: 'intent' });
   if (!complete) throw textModelRequired('起草技能');
   await authority?.beforeDispatch?.();
-  const answer = await complete(resolve(instructed(SKILL_DRAFT, fencedMaterials({ intent: asked }, randomBytes(8).toString('hex')))),
-    { ...authority, structured: SKILL_DRAFT_OUTPUT });
+  const prompt = resolve(SKILL_DRAFT, fencedMaterials({ intent: asked }, randomBytes(8).toString('hex')));
+  const answer = await complete(prompt.user, { ...authority, system: prompt.system, structured: SKILL_DRAFT_OUTPUT });
   await authority?.beforeDispatch?.();
   answer.validateResult();
   const fields = answer.structured as SkillFieldReply | undefined;

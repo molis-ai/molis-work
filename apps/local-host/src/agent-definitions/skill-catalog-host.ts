@@ -9,7 +9,7 @@ import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostTextForCommit, type HostCompleteText } from "../host-complete-text.js";
-import { resolveModelPrompt } from "./instructions.js";
+import { platformPrompt } from "./instructions.js";
 import { SkillWorkshop } from "./skill-workshop.js";
 import { PluginPackageStore } from "../plugin-package-store.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
@@ -40,7 +40,7 @@ export function skillCatalogProviderFor(home: string, source: ProjectPluginHost,
   const definitions = homeAgentDefinitions(home);
   const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
   const model = () => hostTextForCommit(home, completion);
-  const workshop = new SkillWorkshop({ cases: definitions.skillCases, withSkills: ports.withSkills, model, resolve: prompt => resolveModelPrompt(home, prompt, SKILLS_PROVIDER_ID) }, home);
+  const workshop = new SkillWorkshop({ cases: definitions.skillCases, withSkills: ports.withSkills, model, resolve: (prompt, data) => platformPrompt(home, prompt, data, SKILLS_PROVIDER_ID) }, home);
   return skillCatalogProvider(ports, workshop);
 }
 

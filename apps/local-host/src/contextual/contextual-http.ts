@@ -8,7 +8,7 @@ import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/
 import type { ContextualJudgeRequest, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { contextualCandidates, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { registeredInstructionBody, registeredInstructionRevision } from "../agent-definitions/instructions.js";
+import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
 import { draftPorts } from "../drafting/draft-wiring.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
@@ -125,10 +125,10 @@ const WORDING_CALLER = "contextual.judgment";
 
 /** One short string that changes whenever the person saves or restores either question; `-` stands for the default. */
 export const judgmentWordingRevision = (home: string): string =>
-  `${registeredInstructionRevision(home, CONTEXTUAL_NEXT) ?? "-"}.${registeredInstructionRevision(home, CONTEXTUAL_SURFACE) ?? "-"}`;
+  `${promptRevision(home, CONTEXTUAL_NEXT) ?? "-"}.${promptRevision(home, CONTEXTUAL_SURFACE) ?? "-"}`;
 
 export const judgmentWording = (home: string): JudgmentWording =>
-  ({ next: registeredInstructionBody(home, CONTEXTUAL_NEXT, WORDING_CALLER), surface: registeredInstructionBody(home, CONTEXTUAL_SURFACE, WORDING_CALLER) });
+  ({ next: platformPrompt(home, CONTEXTUAL_NEXT, "", WORDING_CALLER).system, surface: platformPrompt(home, CONTEXTUAL_SURFACE, "", WORDING_CALLER).system });
 
 /** One service per Home: per-pane cancellation and the judgment cache outlive a single request. */
 function serviceFor(home: string | undefined): ContextualJudgmentService<Caller> {

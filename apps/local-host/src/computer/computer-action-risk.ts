@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import { resolveModelPrompt } from "../agent-definitions/instructions.js";
+import { platformPrompt } from "../agent-definitions/instructions.js";
 import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
 import { isRefused } from "./computer-errors.js";
@@ -165,7 +165,9 @@ export function createDesktopActionRiskAssessor(
     try {
       const generate = generation();
       if (!generate) return { irreversible: true, why: FAIL_CLOSED_UNAVAILABLE };
+      const prompt = platformPrompt(homeDirectory, COMPUTER_ACTION_RISK, data);
       const request: HostTextRequestOptions = {
+        system: prompt.system,
         structured: { name: "desktop_action_risk", schema: RISK_VERDICT_SCHEMA },
         timeoutMs: "until-cancelled",
         maxOutputTokens: "model-window",
@@ -173,7 +175,7 @@ export function createDesktopActionRiskAssessor(
         ...(beforeDispatch !== undefined ? { beforeDispatch } : {}),
       };
       const result = await generate(
-        resolveModelPrompt(homeDirectory, instructed(COMPUTER_ACTION_RISK, data), "computer.action-risk"),
+        prompt.user,
         request,
       );
       signal.throwIfAborted();

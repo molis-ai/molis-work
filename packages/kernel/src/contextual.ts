@@ -178,13 +178,11 @@ function framingLocaleOf(locale?: string): FramingLocale {
 
 function wordingLocaleOf(wording: JudgmentWording, requested?: string): FramingLocale {
   const target = framingLocaleOf(requested);
-  if (target === "ja") {
-    const sample = `${wording.next}\n${wording.surface}`;
-    if (!/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(sample)) {
-      return /\p{Script=Han}/u.test(sample) ? "zh" : "en";
-    }
-  }
-  return target;
+  const sample = `${wording.next}\n${wording.surface}`;
+  const han = /\p{Script=Han}/u.test(sample), kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(sample);
+  // The shipped wording is English, whatever language the page is in; only words the person wrote in another script change the framing.
+  if (!han && !kana) return "en";
+  return target === "ja" && !kana ? "zh" : target;
 }
 
 /**
@@ -404,10 +402,10 @@ export interface JudgmentWording {
 /** What the questions said before the wording could be edited, word for word (the registered default in 设置 › 提示词 is this). */
 export const DEFAULT_JUDGMENT_WORDING: JudgmentWording = {
   next: [
-    "先看内容本身是什么：观点或判断（需要检验或推敲）、事实或数据（可以作为依据）、计划或步骤（需要落地跟踪）、风险、进展、用户原话、结论、术语，或者是正在写的草稿。",
-    "再结合所在位置和当前对象，从选项里选出他此刻最可能要做的一件事。不要只看选区的长短。",
+    "First identify what the content is: an opinion or judgment (to be tested or refined); a fact or data (usable as evidence); a plan or steps (to be carried out and tracked); a risk; progress; the person's exact words; a conclusion; a term; or a draft in progress.",
+    "Then, from where it appears and the object it is in, choose the one option the person is most likely to want right now. Do not decide only from the length of the selection.",
   ].join("\n\n"),
-  surface: "助手应该以什么形式参与？如果用户只是在浏览、或者动作已经很明确，选 none。",
+  surface: "How should the Assistant take part? Choose none if the person is only browsing or the next action is already clear.",
 };
 
 /** The first blank line splits `next` into what comes before the hint and what comes after it. */

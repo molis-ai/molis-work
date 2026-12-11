@@ -11,7 +11,7 @@ import { builtinActiveSkillScenes, skillAudienceActive, type ActiveSkillScene } 
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type OwnedPrompt, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { skillEntriesOf, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { skillErrors,
   type SkillAuthoredFields, type SkillFieldsProposal, type SkillCase, type SkillCaseFields, type SkillCaseListRequest, type SkillCasePutRequest, type SkillCaseRemoveRequest, type SkillCatalogEntry,
@@ -32,7 +32,7 @@ export interface SkillWorkshopPorts {
   /** The configured text model; absent when there is none. */
   model(): HostTextForCommit | undefined;
   /** The registered instructions as the person may have changed them, with their data. */
-  resolve(prompt: InstructedPrompt): string;
+  resolve(prompt: OwnedPrompt, data: string): Pick<ResolvedPrompt, "system" | "user">;
 }
 
 /** The entries a Skill is tried in: the Assistant and the active plugin scenes `applies_to` names. */
@@ -150,7 +150,8 @@ export class SkillWorkshop {
       onReceipt: observeHostTextUsage(this.home, caller, SKILL_REVISE.prompt_id) };
     await authority.beforeDispatch();
     const data = fencedMaterials({ skill: input.fields, instruction: asked }, randomBytes(8).toString("hex"));
-    const answer = await complete(this.ports.resolve(instructed(SKILL_REVISE, data)), { ...authority, structured: SKILL_REVISE_OUTPUT });
+    const prompt = this.ports.resolve(SKILL_REVISE, data);
+    const answer = await complete(prompt.user, { ...authority, system: prompt.system, structured: SKILL_REVISE_OUTPUT });
     await caller.beforeEffect();
     answer.validateResult();
     if (answer.structured === undefined) return { ...input.fields, json_invalid: true, answer: answer.value };
@@ -176,14 +177,16 @@ export class SkillWorkshop {
     const sides: Array<{ side: SkillTrialCell["side"]; fields: SkillAuthoredFields }> = [...live ? [{ side: "live" as const, fields: skillFields(live) }] : [], { side: "editing", fields }];
     const runs = consumersOf(fields.applies_to, scopeScenes).flatMap(consumer => sides.map(side => ({ consumer, ...side })));
     // Each request owns its trial scope, even if another cell fails first.
-    const tryOne = (prompt: InstructedPrompt, options?: Pick<HostTextRequestOptions, "structured" | "beforeDispatch">) => withObservationSource("trial", () =>
-      complete(this.ports.resolve(prompt), { ...authority, ...options, onReceipt: observeHostTextUsage(this.home, caller, prompt.instruction.prompt_id) }));
+    const tryOne = (prompt: OwnedPrompt, data: string, options?: Pick<HostTextRequestOptions, "structured" | "beforeDispatch">) => withObservationSource("trial", () => {
+      const sent = this.ports.resolve(prompt, data);
+      return complete(sent.user, { ...authority, ...options, system: sent.system, onReceipt: observeHostTextUsage(this.home, caller, prompt.prompt_id) });
+    });
     await authority.beforeDispatch();
     // Every cell is waited for on its own: one that fails or runs out of time does not lose the others' results, which are paid for.
     const settled = await Promise.allSettled(runs.map(run => {
       const data = fencedMaterials({ role: roleOf(run.consumer, scopeScenes), skill: { name: run.fields.name, body: run.fields.body }, task: known.task, ...(known.material ? { material: known.material } : {}) },
         randomBytes(8).toString("hex"));
-      return tryOne(instructed(SKILL_TRIAL, data));
+      return tryOne(SKILL_TRIAL, data);
     }));
     const outputs = settled.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
     const failures = settled.flatMap(result => result.status === "rejected" ? [result.reason as unknown] : []);
@@ -202,7 +205,7 @@ export class SkillWorkshop {
     const data = fencedMaterials({ expected: known.expected, results: arrived.map(({ output }, index) => ({ index, output })) }, randomBytes(8).toString("hex"));
     let judged: Array<Pick<SkillTrialCell, "verdict" | "differences">>, answer: HostTextCommitResult | undefined;
     try {
-      answer = await tryOne(instructed(SKILL_TRIAL_JUDGE, data), { beforeDispatch: stillCurrent, structured: { name: "skill_trial_judge", schema: TRIAL_JUDGEMENT_SCHEMA } });
+      answer = await tryOne(SKILL_TRIAL_JUDGE, data, { beforeDispatch: stillCurrent, structured: { name: "skill_trial_judge", schema: TRIAL_JUDGEMENT_SCHEMA } });
       judged = judgement(answer.structured as TrialJudgement | undefined, arrived.length);
     } catch (error) {
       // The results arrived and are paid for: a judge that failed or ran out of time leaves them unjudged. A cancel or a withdrawal

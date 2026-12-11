@@ -1,26 +1,15 @@
-import type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { AgentPromptRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ASSISTANT_WORK_TITLE, AUTOMATION_FIT, COMPUTER_ACTION_RISK, CONTEXTUAL_DRAFT, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY, ONBOARDING_NOTES, ONBOARDING_PROPOSAL, SESSIONS_SUGGEST, SKILL_DRAFT, SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
-import { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "@molis-ai/molis-work-service-agent-host";
+import { TASKBOARD_PROMPT } from "@molis-ai/molis-work-service-agent-host";
 
 /**
- * Every instruction a model call the Host makes itself uses: its own modules', which sit beside the code that calls the model. A running plugin's
- * come with its definition (`PluginDefinition.instructions`, PG-051). `tests/prompt-registration.test.ts` fails when a call's
- * instructions are in neither, or when a call sends a raw prompt string.
+ * Every prompt of the Host's own modules: what their direct model calls are told, and the fixed text the Agent Host gives a round itself
+ * (the task board's). A plugin's are in its Manifest. `tests/prompt-registration.test.ts` fails when a call names a prompt that is in neither.
  */
-export const BUILTIN_INSTRUCTIONS: readonly InstructionPrompt[] = [
+export const PLATFORM_PROMPTS: readonly OwnedPrompt[] = [
   ONBOARDING_NOTES, ONBOARDING_PROPOSAL, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY,
   CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, CONTEXTUAL_DRAFT, KNOWLEDGE_ORGANIZE, KNOWLEDGE_LOCATE, SKILL_DRAFT, SKILL_TRIAL, SKILL_TRIAL_JUDGE, SKILL_REVISE, SESSIONS_SUGGEST, AUTOMATION_FIT, COMPUTER_ACTION_RISK, ASSISTANT_WORK_TITLE,
-];
-
-/**
- * Role prompts of Agents the Host starts itself, outside any Plugin manifest, with the owner their runs resolve under. Registered so the
- * person can see them like every other prompt.
- */
-export const BUILTIN_INLINE_AGENT_PROMPTS: ReadonlyArray<{ owner_id: string; prompt: AgentPromptRegistration }> = [
-  // How a round uses the task board: the Agent Host adds it to every round on a board itself. Registered here and protected (not
-  // edited); whether protected prompts are shown in settings is decided once for all of them (U line).
-  { owner_id: TASKBOARD_PROMPT_OWNER, prompt: TASKBOARD_PROMPT },
+  TASKBOARD_PROMPT,
 ];
 
 /** The platform's own owners of instructions and Agents, by owner id: the Host's modules. */

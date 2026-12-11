@@ -58,7 +58,7 @@ export function characterPluginTemplates(home: string, project: string, rows: Pl
       const { definitions, roles } = offered();
       const { role, assertCurrent } = pickScopedRole(roles, ref.plugin_id, ref.role_id, { gone, twice });
       return { origin: { source: { kind: "package", plugin_id: role.owner_id }, part_id: role.role_id }, name: role.name,
-        body: definitions.roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body, assertCurrent };
+        body: definitions.roleMaterial(role.install_id, role.owner_id, role.role_id, "package").body, assertCurrent };
     },
   };
 }

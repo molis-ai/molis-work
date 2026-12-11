@@ -1,3 +1,4 @@
+import { PROMPT_HOME_TABLES } from "@molis-ai/molis-work-service-prompts";
 import { CLOUD_IM_TABLES } from "./cloud-im-cache.js";
 import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
@@ -59,6 +60,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   ASSISTANT_HOME_TABLES,
   PLACEMENT_HOME_TABLES,
   AGENT_DEFINITIONS_HOME_TABLES,
+  PROMPT_HOME_TABLES,
   AGENT_DECLARATIONS_HOME_TABLES,
   CONNECTORS_HOME_TABLES,
   OUTBOUND_MCP_HOME_TABLES,

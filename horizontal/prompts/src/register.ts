@@ -113,6 +113,9 @@ export class PromptRegister {
 
   registrations(): PromptOwnerRegistration[] { return [...this.owners.values()]; }
 
+  /** One owner's prompts as settings see them, across its installations. */
+  registration(ownerId: string): PromptOwnerRegistration | undefined { return this.owners.get(ownerId); }
+
   has(ownerId: string, promptId: string): boolean { return this.find(ownerId, promptId) !== undefined; }
 
   /** The declaration settings and calls without their own installation use. */

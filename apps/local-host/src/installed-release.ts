@@ -3,7 +3,6 @@
  * installed with. A code package runs in the ExtensionHost; a content package is declared and never started.
  */
 import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
@@ -35,8 +34,8 @@ export interface InstalledRelease {
     readonly agentBodies?: readonly PluginAgentBody[];
     /** A code package's own `agent.skills` bodies (`skills/<id>/SKILL.md`), read with its Manifest before the install. */
     readonly agentSkillBodies?: readonly PluginAgentBody[];
-    /** A code package's Agent prompt bodies (`prompts/`), read with its Manifest before the install. */
-    readonly agentPrompts?: readonly AgentPromptText[];
+    /** A code package's prompt bodies (`prompts/`), by prompt id, read with its Manifest before the install. */
+    readonly promptBodies?: Readonly<Record<string, string>>;
     readonly blueprint?: ContentPackage['blueprint'];
     readonly localePacks?: PluginLocaleReader | null;
     /** Sanitized `data:image/svg+xml;charset=utf-8,...` URIs for packaged SVG icons (`C-05`), keyed by `svg_path`. */

@@ -10,7 +10,7 @@ import {
   type ExternalToolId,
   type ExternalToolPath,
 } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ExternalSessionConnectionChoice } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
   externalSessionConnectionRoute,
@@ -35,7 +35,7 @@ import {
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
-import { resolveModelPrompt } from "./agent-definitions/instructions.js";
+import { platformPrompt, promptFingerprint } from "./agent-definitions/instructions.js";
 import { CONNECTOR_CLIS, connectorCli } from "./connectors/cli.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
@@ -415,16 +415,15 @@ export function createHostSessionsSuggester(
     const generate = generation();
     if (!generate) return null;
     return {
-      promptVersion: () => SESSIONS_SUGGEST.version,
+      promptFingerprint: () => promptFingerprint(homeDirectory, SESSIONS_SUGGEST),
       async suggest(input: SessionSuggestInput, signal: AbortSignal, beforeDispatch?: () => void | Promise<void>): Promise<SessionSuggestDraft> {
         const projectCount = input.project_catalog?.count ?? input.projects.length;
         if (input.groups.length === 0 || projectCount === 0) return { items: [] };
         const outputSchema = buildSuggestionOutputSchema(input.groups.length, projectCount);
-        const wrapped = instructed(SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
-        const prompt = resolveModelPrompt(homeDirectory, wrapped, SESSIONS_SUGGEST.prompt_id);
+        const prompt = platformPrompt(homeDirectory, SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
         // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
-        const result = await generate(prompt, {
-          structured: { name: "session_attribution_suggestions", schema: outputSchema },
+        const result = await generate(prompt.user, {
+          system: prompt.system, structured: { name: "session_attribution_suggestions", schema: outputSchema },
           signal, maxOutputTokens: "model-window", beforeDispatch,
           ...(input.text_materials ? { text_materials: input.text_materials } : {}),
         });

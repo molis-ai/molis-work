@@ -7,8 +7,8 @@ import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveConfiguredHome } from "./product-home.js";
 import { reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
-import { prepareInstructionPrompt } from "./agent-definitions/instructions.js";
-import { modelRoundLocale, replyLanguagePrompt } from "./reply-language.js";
+import { preparePrompt } from "./agent-definitions/instructions.js";
+import { modelRoundLocale } from "./reply-language.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-model-output.js";
 
 const DRAFT_TASK_LINE: Record<string, (purpose: string) => string> = {
@@ -30,8 +30,8 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
   try {
     lifetime.assertActive();
     const home = options.homeDirectory ?? resolveConfiguredHome(), locale = modelRoundLocale(home);
-    const instruction = prepareInstructionPrompt(home, execution.pluginId, input.prompt, locale);
-    const system = instruction.body + "\n\n" + replyLanguagePrompt(locale).body;
+    // Taken before the wait for authority: an edit saved meanwhile does not change what this draft was admitted with.
+    const prompt = preparePrompt(home, { owner_id: execution.pluginId, prompt_id: input.prompt, data: "", caller: execution.pluginId });
     const structured = typeof input.output === "object" ? pluginModelStructure(structuredClone(input.output)) : undefined;
     await lifetime.wait(Promise.resolve(execution.beforeDispatch?.()));
     lifetime.assertActive();
@@ -49,9 +49,9 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     const formatTask = DRAFT_TASK_LINE[matchLocale(locale, Object.keys(DRAFT_TASK_LINE), "zh")]!;
     const promptText = `${formatTask(purpose)}\n${material}`;
     const result = await generate(promptText,
-      { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress, system,
+      { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress, system: prompt.system,
         ...(materials.length ? { text_materials: materials } : {}), ...(structured && { structured }) });
-    instruction.recordUse();
+    prompt.recordUse();
     lifetime.assertActive();
     const used = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
     return { text: result.value, ...pluginModelValue(structured, result.structured), usage: used !== undefined && output !== undefined ? { input: used, output } : null };

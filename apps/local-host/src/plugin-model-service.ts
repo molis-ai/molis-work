@@ -1,11 +1,11 @@
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { composeInstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginModelClient, pluginModelErrors, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
 import { checkPrologueLocalStructure, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { declaredInstructionBody } from "./agent-definitions/instructions.js";
+import { preparePrompt } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, textModelAvailability, textModelMissing, textModelRequired, type HostTextRequestOptions, type HostTextGenerationFailure } from "./host-complete-text.js";
 import { observeHostTextUsage } from "./host-text-observation.js";
 import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
@@ -13,7 +13,8 @@ import { withPluginModelImages } from "./plugin-model-images.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-model-output.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import type { PluginPlatformHome } from "./home-side.js";
-import { modelRoundLocale } from "./reply-language.js";
+import { pluginPrompts } from "./plugin-instructions.js";
+import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
 
 /**
  * `services.model` for a plugin this Host runs: declared `model:read` or `model:invoke`, on a platform that reaches a Home. A
@@ -25,7 +26,7 @@ export function pluginModelFor(home: PluginPlatformHome | null | undefined, defi
   assertActive: () => void): PluginModelClient | undefined {
   if (!home) return undefined;
   const gate = { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
-  return Object.freeze(createPluginModelClient(definition.manifest, createPluginModelPort(home, () => definition.instructions ?? []), gate));
+  return Object.freeze(createPluginModelClient(definition.manifest, createPluginModelPort(home, () => pluginPrompts(definition)), gate));
 }
 
 /** Either builds the service: `model:read` for the list and availability, `model:invoke` for those and requests. */
@@ -35,11 +36,9 @@ const unavailable = (reason: string): ActionAvailability => ({ available: false,
 /**
  * The Host's model for one Home. What the Host was built with decides first, read when a call needs it and never kept: a function
  * stands in for the model (tests), `null` says there is none; otherwise the Home's own configuration, as for every other caller.
- * A call sends only instructions the calling definition carries, read at the call: a code package's are known only once it has started
- * in the ExtensionHost. The register also keeps other installations' and not-running ones (PG-051 Q1 b), which are not this one's to send.
+ * A call sends only prompts the calling definition declares, with the bodies its package ships. The register also keeps other installations' and not-running ones (PG-051 Q1 b), which are not this one's to send.
  */
-export function createPluginModelPort(home: PluginPlatformHome, carried: () => readonly InstructionPrompt[]): PluginModelPort {
-  const own = (instruction: InstructionPrompt) => carried().find(item => item.owner_id === instruction.owner_id && item.prompt_id === instruction.prompt_id);
+export function createPluginModelPort(home: PluginPlatformHome, declared: () => readonly PromptDefinition[]): PluginModelPort {
   const configured = (selection?: PluginModelSelection) => hostTextGeneration({ homeDirectory: home.directory, selection });
   return {
     choices: () => configuredModelChoices(home.directory),
@@ -65,24 +64,19 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
       });
     },
     complete(owner, prompt, dispatch) {
-      const locale = modelRoundLocale(home.directory);
-      const requireOwn = (instruction: InstructionPrompt) => {
-        const declaration = own(instruction);
-        if (!declaration) throw pluginModelErrors.model_instruction_refused(`指令 ${instruction.prompt_id} 不在本插件的定义里：在 PluginDefinition.instructions 里登记这段指令`);
-        return declaration;
-      };
-      const primary = requireOwn(prompt.instruction), systemPrompt = dispatch.system && requireOwn(dispatch.system);
+      const sent = resolved(home.directory, owner, prompt, dispatch.system, declared());
       return runWithMolisWorkHome(home.directory, () => withPluginModelImages(dispatch, async images => {
         const injected = home.completeText();
         if (injected === null) throw textModelRequired();
-        const { text, system } = resolved(home.directory, owner, primary, prompt.data, systemPrompt, locale);
+        const text = sent.user;
+        sent.recordUse();
         // The plugin's schema goes the way every Host caller's does: the Agent Host asks for it by what the protocol declares (decision Q7).
         const structured = dispatch.structured && pluginModelStructure(dispatch.structured);
         // What the plugin gave is used as given; what it left out comes from the model: no clock of the call's own (its signal ends
         // the wait) and a reply sized from the selected model's window (D-30).
         const options: HostTextRequestOptions = { ...(images ? { images } : {}), signal: dispatch.signal, beforeDispatch: dispatch.beforeDispatch,
-          ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window", ...(system === undefined ? {} : { system }),
-          onReceipt: observeHostTextUsage(home.directory, dispatch.origin, primary.prompt_id),
+          ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window", system: sent.system,
+          onReceipt: observeHostTextUsage(home.directory, dispatch.origin, prompt.prompt_id),
           ...(dispatch.onText ? { onProgress: event => { if (event.type === "text-delta") dispatch.onText!(event.text); } } : {}) };
         if (injected) {
           const answer = await injected(text, options);
@@ -115,12 +109,12 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
   };
 }
 
-/** The text a call sends: the registered instruction as the person left it, then the call's data; and the same for system. */
-function resolved(home: string, owner: string, primary: InstructionPrompt, data: string, system: InstructionPrompt | undefined, locale: string) {
+/** What the call sends: the plugin's own prompt as the person left it with the reply language, after the one it names as `system`; and its data. */
+function resolved(home: string, owner: string, prompt: PromptCall, system: string | undefined, declared: readonly PromptDefinition[]): PreparedPrompt {
   try {
-    return { text: composeInstructedPrompt(declaredInstructionBody(home, primary, owner, locale), data), system: system && declaredInstructionBody(home, system, owner, locale) };
+    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, ...(system === undefined ? {} : { before: [system] }) });
   } catch (error) {
-    if (error instanceof ActionError && ["agent_definitions.not_found", "agent_definitions.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 PluginDefinition.instructions 里登记这段指令`);
+    if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 Manifest 的 prompts 里声明这段指令`);
     throw error;
   }
 }

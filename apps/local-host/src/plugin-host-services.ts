@@ -306,7 +306,7 @@ function hostPluginCaller(options: PluginHostExecutorOptions, definition: Plugin
   return Object.freeze({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: options.actor_id,
     project_id: options.actions.project_id,
-    declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }),
+    declaration: structuredClone({ manifest, prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }),
     signal,
     assertActive: () => {
       assertActive();

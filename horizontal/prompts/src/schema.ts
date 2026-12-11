@@ -1,5 +1,5 @@
 import { personalConfigJournal } from "@molis-ai/molis-work-sync-journal";
-import type { HomeTables } from "@molis-ai/molis-work-storage";
+import type { HomeTables, SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 /** The person's edits are one of their own settings: each change is journalled for their other devices. */
 export const PROMPT_EDITS_NAMESPACE = "personal_prompt_edits";
@@ -24,3 +24,4 @@ CREATE INDEX IF NOT EXISTS prompt_calls_by_key ON prompt_calls(key, at);
 ${promptEditsJournal.schema}`;
 
 export const PROMPT_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/prompts", schema: PROMPT_TABLES_SQL };
+export const PROMPT_BASELINE: SqliteBaseline = { version: 1, schema: PROMPT_TABLES_SQL };

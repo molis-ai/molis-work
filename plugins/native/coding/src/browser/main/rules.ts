@@ -52,7 +52,7 @@ function drawRules(page: Page): void {
   const body = q("[data-coding-rules-body]");
   drawRulesLabel(page);
   const project = (run?.frozen.prompts ?? []).filter(prompt => prompt.layer === "project");
-  const projectRows = project.map(() => row({ kind: "txt", name: readText("coding.rules.project-prompt") }));
+  const projectRows = project.map(() => row({ kind: "txt", name: readText("coding.rules.project-prompt"), size: "" }));
   body.innerHTML = group({ glyph: "book", title: readText("coding.rules.project"), count: project.length ? String(project.length) : "",
     rows: projectRows, note: run ? project.length ? "" : readText("coding.rules.project-none") : readText("coding.rules.no-round") }) + files(page, run);
 }

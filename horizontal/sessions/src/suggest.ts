@@ -51,7 +51,7 @@ function computeGroupInputDigest(
   tools: readonly string[],
   titles: readonly string[],
   projects: readonly SessionSuggestProjectMaterial[],
-  promptVersion: number,
+  promptFingerprint: string,
 ): string {
   return createHash("sha256")
     .update(
@@ -62,7 +62,7 @@ function computeGroupInputDigest(
         // Invalidate suggestions made from the old newest-page sample without rereading transcripts on every cache hit.
         opening_sample: "first-user-messages",
         projects: projects.map(p => ({ name: p.name, directories: [...p.directories].sort() })),
-        prompt_version: promptVersion,
+        prompt_fingerprint: promptFingerprint,
       }, "null"),
     )
     .digest("hex")
@@ -131,7 +131,7 @@ async function readOpeningMessages(
 
 function prepareSuggestionGroups(
   input: ExternalSessionAttributionSuggestInput,
-  promptVersion: number,
+  promptFingerprint: string,
   store: SessionsStore,
   ports: SessionsPorts,
 ): Promise<InitialSuggestionPlan> {
@@ -171,12 +171,12 @@ function prepareSuggestionGroups(
         const title = redactSecrets(r.title);
         if (title && !titles.includes(title)) titles.push(title);
       }
-      const digest = computeGroupInputDigest(directory, tools, titles, projectMaterials, promptVersion);
+      const digest = computeGroupInputDigest(directory, tools, titles, projectMaterials, promptFingerprint);
       const group: PreparedGroup = { group_id: groupKey, directory, sessions: rows, tools, titles, input_digest: digest };
 
       if (!input.retry && rows.every(row => {
         const existing = store.decisions.getSuggestion(row.session_key);
-        return Boolean(existing && existing.status !== "failed" && existing.input_digest === digest && existing.prompt_version === promptVersion);
+        return Boolean(existing && existing.status !== "failed" && existing.input_digest === digest && existing.prompt_fingerprint === promptFingerprint);
       })) {
         for (const row of rows) cachedKeys.add(row.session_key);
         continue;
@@ -302,9 +302,9 @@ export async function runAttributionSuggest(
 ): Promise<ExternalSessionAttributionSuggestOutput> {
   const signal = caller.signal ?? AbortSignal.any([]);
   const suggester = typeof ports.suggester === "function" ? ports.suggester() : ports.suggester;
-  const promptVersion = suggester ? suggester.promptVersion() : 0;
+  const promptFingerprint = suggester ? suggester.promptFingerprint() : "";
 
-  const initial = await prepareSuggestionGroups(input, promptVersion, store, ports);
+  const initial = await prepareSuggestionGroups(input, promptFingerprint, store, ports);
   if (initial.inScopeOrder.length === 0) return { suggestions: [] };
 
   const beforeDispatch = async () => {
@@ -358,7 +358,7 @@ export async function runAttributionSuggest(
             ...(reason_code ? { reason_code } : {}),
             evidence: sanitized.evidence,
             input_digest: group.input_digest,
-            prompt_version: promptVersion,
+            prompt_fingerprint: promptFingerprint,
             created_at: nowIso,
           };
           store.decisions.upsertSuggestion(stored);

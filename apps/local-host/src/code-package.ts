@@ -1,6 +1,6 @@
 /**
  * Reads a code package (the install format in `PLUGIN_PACKAGE_FILES`: the standard Manifest, the plugin's code as `index.mjs`, its page as
- * an optional `client.mjs`, its words under `locales/`, the bodies its Manifest's methods name, and its Agent prompts under `prompts/`) into what the Host keeps and runs.
+ * an optional `client.mjs`, its words under `locales/`, the bodies its Manifest's methods name, and its prompts under `prompts/`) into what the Host keeps and runs.
  * It is the format every plugin is built to (the plugin studio's build writes it), and an installed plugin runs it in the ExtensionHost
  * (`extension-host/`), as any plugin does. It writes nothing: it runs after the package is checked and before the first
  * record of an install is written, and a package that does not fit stops here with `plugin.declaration_invalid`.
@@ -11,7 +11,6 @@
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { manifestSvgIconPaths, parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, skillTranslationPath, svgIconToDataUri } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
@@ -23,8 +22,8 @@ export interface CodePackage {
   readonly agentBodies: PluginAgentBody[];
   /** Each declared `agent.skills` entry with the body the package ships. */
   readonly agentSkillBodies?: PluginAgentBody[];
-  /** The body of each Agent prompt and child role the Manifest's `agent` block declares, as the package ships it under `prompts/`. */
-  readonly agentPrompts: AgentPromptText[];
+  /** The body of each of the Manifest's `prompts`, by prompt id, as the package ships it under `prompts/`. */
+  readonly promptBodies: Readonly<Record<string, string>>;
   /** The plugin's code (`index.mjs`), as the package ships it. */
   readonly code: Uint8Array;
   /** The plugin's page (`client.mjs`), when it has one. */
@@ -118,7 +117,7 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   const agentSkillBodies = packagedMethodBodies(declaredAgentSkills.filter(skill => Boolean(skill.body)), agentSkills.bodies);
   return { manifest, localePacks: signedLocalePacks(manifest, files), agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies),
     ...(agentSkillBodies.length ? { agentSkillBodies } : {}),
-    agentPrompts: prompts.prompts, code,
+    promptBodies: prompts.bodies, code,
     ...(client ? { client } : {}),
     ...(Object.keys(iconDataUris).length ? { iconDataUris } : {}) };
 }

@@ -25,7 +25,6 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
-import { modelRoundLocale } from "../reply-language.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-host.js";
 import { bindLocalWebActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
@@ -240,7 +239,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(),
           () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
       },
-      readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId, modelRoundLocale(ports.homeDirectory)),
+      readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),
       recordRoleUse: (material, caller) => definitions().recordRoleUse(material, caller),
       recordSkillUse: use => definitions().skills.recordUse(use),
       skills: async project => (await skillReader(project, [])).invoke(skillCatalogActions.list, { applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),

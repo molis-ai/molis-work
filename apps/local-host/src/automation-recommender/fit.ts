@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { AutomationEvidence } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
-import { registeredInstructionRevision, resolveModelPrompt } from "../agent-definitions/instructions.js";
+import { preparePrompt, promptFingerprint } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { modelRoundLocale, replyLanguagePrompt } from "../reply-language.js";
+import { modelRoundLocale } from "../reply-language.js";
 import type { AutomationCandidate } from "./match.js";
 
 /** The text model's verdict on one skill or role for one project: whether it fits, why in one line, and the evidence it rests on. */
@@ -75,14 +75,12 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
   const generate = generation();
   if (!generate) return null;
   return {
-    wording: () => JSON.stringify([AUTOMATION_FIT.version, registeredInstructionRevision(home, AUTOMATION_FIT), modelRoundLocale(home)]),
+    wording: () => JSON.stringify([promptFingerprint(home, AUTOMATION_FIT), modelRoundLocale(home)]),
     async judge(question, request) {
-      let recordUse: (() => void) | undefined;
-      const prompt = resolveModelPrompt(home, instructed(AUTOMATION_FIT, fencedMaterials(fitMaterials(question), `MATERIALS_${randomUUID().replaceAll("-", "")}`)),
-        AUTOMATION_FIT.prompt_id, { onDispatch: record => { recordUse = record; } });
-      const result = await generate(prompt, { system: replyLanguagePrompt(modelRoundLocale(home)).body,
+      const prompt = preparePrompt(home, { ...AUTOMATION_FIT, data: fencedMaterials(fitMaterials(question), `MATERIALS_${randomUUID().replaceAll("-", "")}`) });
+      const result = await generate(prompt.user, { system: prompt.system,
         structured: { name: "automation_fit", schema: FIT_SCHEMA as never }, maxOutputTokens: "model-window",
-        ...request.signal ? { signal: request.signal } : {}, beforeDispatch: () => { request.beforeDispatch(); recordUse?.(); } });
+        ...request.signal ? { signal: request.signal } : {}, beforeDispatch: () => { request.beforeDispatch(); prompt.recordUse(); } });
       // A withdrawn model or connection, or the person's cancel, drops the answer (C-09); one that does not fit the schema gives no verdicts.
       result.validateResult();
       return readFitVerdicts(result.structured, question);

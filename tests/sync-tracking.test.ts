@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { compileSyncTrackingSql, syncTrackingSeedSql, replicaSchemaSql } from '@molis-ai/molis-work-storage';
+import { replicaSchemaSql } from '@molis-ai/molis-work-sync-journal';
+import { compileSyncTrackingSql, syncTrackingSeedSql } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncTrackedTable } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 
 test('declarative tracking follows old and new parents atomically and ignores receiver writes', () => {

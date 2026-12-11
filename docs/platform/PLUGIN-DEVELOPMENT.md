@@ -573,15 +573,11 @@ Builder 的截图评审把 presentation、design、host、unverified 问题分�
 
 旧 Work 会话及其交接同步已随 SC-4 移除，当前 Host 个人空间同步目录里不再有「工作会话与交接」集合；外部 AI 会话由 `horizontal/sessions` 在本机管理、原文不落库也不进入个人空间同步目录。
 
-固定版本在同一内置目录条目声明 `scope:'project-fixed-versions'` 与 `store:'library'|'process'`。成果和过程项由原 Artifacts Module 的同一个版本引擎处理，但分别勾选，使用各自的表、日志与游标；过程项不进入成果库。Host 完整解码并通过 owner 的纯校验后才可创建缺失项目；同版本正文不同、跨项目身份与迟到撤权拒绝。恢复固定计划、变更集等内容不安装、启用或执行生产者，也不继承批准。此集合不包括插件私有草稿或 Work 会话。
+成果与过程项的固定版本是平台集合（`PLATFORM_SYNC_COLLECTIONS` 的 `artifacts` 主人，`store:'library'|'process'`），属于分区主库平台表（`partition-platform`），不是插件绑定。成果和过程项由原 Artifacts Module 的同一个版本引擎处理，但分别勾选，使用各自的表、日志与游标；过程项不进入成果库。Host 完整解码并通过 owner 的纯校验，但**从不创建目标分区**：分区只由目录集合建立，目标分区未到时这条内容记为暂时不可用、等目录同步后自动重试。同版本正文不同、跨项目身份与迟到撤权拒绝。恢复固定计划、变更集等内容不安装、启用或执行生产者。
 
-内置目录的同步接线按集合 ID 配置工厂表，例如 `sync: { documents: { scope: 'projects', open, content } }`，由 `builtinSyncBindings` 派生。Manifest 顺序不决定使用哪个适配器，缺实现的集合不注册，未声明及继承属性不授予接入。每个集合隔离自身日志与游标；新集合仍需主动选择。该内置目录能力不替代独立 Runtime 的实例生命周期发现，后者仍在实施。
+同步范围按分区 3 种（`PARTITION_SYNC_SCOPES`：分区主库平台表、插件独立库、分区文件）+ Home 2 种（`HOME_SYNC_SCOPES`：`home-document` 归 `system.shelf`、`home-store` 归系统），定义在 `@molis-ai/molis-work-contracts/modules/sync-replication`。平台自带界面（目前只有 Shelf 的 `copies`）用 `BuiltinSyncBinding` 给 `home-document` 绑定，按集合 ID 配置，例如 `sync: { copies: { scope: 'home-document', path, open, content } }`，由 `builtinSyncBindings` 派生；它不建分区、不启用插件。插件的集合一律由运行实例（`PluginAppContribution.sync` / `partitionSync`）或只读发现提供，不经这张表。Manifest 顺序不决定使用哪个适配器，缺实现的集合不注册，未声明及继承属性不授予接入。每个集合隔离自身日志与游标；新集合仍需主动选择。
 
-项目数据库集合可声明 `install(db, projectId)`，Host 在个人项目库 schema 校验后、业务变更前安装 owner 日志，不等第一次同步。项目 sections 的 `owners` 接受 Module owner ID 或插件自有 `{ create(services), prepareUpload?(db, context) }`：前者由组合根解析 Module，后者直接由插件声明，不再在 Host 点名插件。空、未知、重复 owner 拒绝；`create` 仅获得纯历史校验函数。上传准备只在所选集合与已启用项目执行，`readSavedHistory` 由 Host 绑定声明中的插件身份、项目、本人与原授权，等待前后复核；插件实际提交仍要复核。状态发现、下载和回收检查不读取 SDK 历史。详见 [Sync & Replication](../modules/sync-replication.md)。
-
-项目私有库可用同一条目的 `scope: 'project-library'`、固定 `kind`、owner `open(home,projectId)`。Host 复用共同分区与当前项目授权，owner 在首次业务写入前安装事务日志，绑定不可重写的空间和项目并验证当前库基线。前台模型等待或后台任务活动时暂拒覆盖。不是逐插件 Host 名单，也不自动授予集合同步许可。
-
-Module 项目内容的 `ProjectReplicaDefinition` 明确声明 `assetKind`、可携带字段及范围、语义校验，可提供纯 `project`/`restore` 投影：导出删除本机连接状态，恢复只合并同事务捕获的目标本机状态，不把这些状态传给云端。唯一内置目录用 `scope:'project-sections'`、公开 `owners` 身份、`kind` 和 `namespace` 描述；Host 在现有项目库组合根解析 owner 定义，公共 Storage `createProjectContentReplicaFactory` 负责事务技术，日志安装也从同一目录派生。工作台不新增 Module 实现依赖，Host 不另维护逐插件名单。没有自己根表的 owner 经可信组合根传入明确的项目 ID 安装日志，不能借用别人的根表声明。Sources、Attention、Feed/Signal 使用此路径。
+Module 项目内容的 `ProjectReplicaDefinition` 明确声明 `assetKind`、可携带字段及范围、语义校验，可提供纯 `project`/`restore` 投影：导出删除本机连接状态，恢复只合并同事务捕获的目标本机状态，不把这些状态传给云端。Host 在可信组合根解析 owner 定义，公共 Storage `createProjectContentReplicaFactory` 负责事务技术。工作台不新增 Module 实现依赖，Host 不另维护逐插件名单。没有自己根表的 owner 经可信组合根传入明确的项目 ID 安装日志，不能借用别人的根表声明。Sources、Attention、Feed/Signal 使用此路径。
 
 `contentRefs` 是 owner 对已选字段中确切证据正文引用的声明，不是扫描任意 JSON 的提示。Feed/Signal 经共同 JSON/R2 投影传递原字节，Host 校验归属、字段、固定历史、摘要和全部内容后复查授权，目标使用自己的 Home 密钥重加密；密钥、密文路径与监听状态不传。未知引用或缺失正文不能假报同步成功。Storage `receiveProjectReplicaRows` 按本版本读收到的副本（决定 105）：在场的单元格检查类型、`_json`、键与归属；缺的表与列在应用时沿用本机值（新行取列默认值，`NOT NULL` 又无默认值则成冲突）；本版本不认识的表、列与部分原样保存并随本机副本回传。它不授予内容读取权。写入按键原地比对：先在同事务捕获本机行交 owner 的 `beforeClear`/`restore`，再删副本里没有的行、更新变了的行、插入新行，本版本不认识的表不动。
 

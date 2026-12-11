@@ -29,7 +29,7 @@ export function renderWriteCheckersSection(_L: Say): string {
         control: act("add", uiText.text("workbench.write-checkers-section.add-checker"), uiText.text("workbench.write-checkers-section.add-checker-folder")) })}
       <p class="mw-field__hint" data-if="empty">${uiText("workbench.write-checkers-section.folder-has-no-after-write-checkers-configured-yet")}</p>
     </div></template>`;
-  const row = `<template data-wc="row">${renderSettingRow({ name: "{name}", detail: `<code>{command}</code><span>${uiText("workbench.write-checkers-section.extensions-folder-cwd-seconds-s-limit")}</span>`,
+  const row = `<template data-wc="row">${renderSettingRow({ name: "{name}", detail: `<code>{command}</code><span>${uiText("workbench.write-checkers-section.extensions-folder")}</span><span data-if="timed">${uiText("workbench.write-checkers-section.seconds-limit")}</span>`,
       control: `${act("edit", uiText.text("workbench.write-checkers-section.change"), uiText.text("workbench.write-checkers-section.edit-name"))}${act("up", uiText.text("workbench.write-checkers-section.move-up"), uiText.text("workbench.write-checkers-section.move-name-up"), "secondary", ' data-if="movable"')}${act("remove", uiText.text("common.control.delete"), uiText.text("workbench.write-checkers-section.delete-name"), "danger-outline")}` })}</template>`;
   const remove = `<template data-wc="remove">${renderAlertDialog({
     labelledBy: "write-checkers-remove-title", title: uiText.text("workbench.write-checkers-section.delete-checker-name"), closeLabel: uiText.text("common.control.close"),
@@ -44,7 +44,7 @@ export function renderWriteCheckersSection(_L: Say): string {
       field(uiText.text("workbench.write-checkers-section.arguments"), uiText.text("workbench.write-checkers-section.separate-spaces-quote-arguments-containing-spaces-inside-quotes"), { name: "args", required: true, placeholder: "--check {file}", attrs: text }),
       field(uiText.text("workbench.write-checkers-section.file-extensions"), uiText.text("workbench.write-checkers-section.separate-spaces-commas"), { name: "applies_to", required: true, placeholder: ".js .mjs", attrs: text }),
       field(uiText.text("workbench.write-checkers-section.run-folder"), uiText.text("workbench.write-checkers-section.path-relative-workspace-root-leave-empty-root"), { name: "cwd", placeholder: ".", attrs: text }),
-      field(uiText.text("workbench.write-checkers-section.time-limit-seconds"), uiText.text("workbench.write-checkers-section.value-1-60-seconds-leave-empty-30"), { name: "timeout_seconds", type: "number", placeholder: "30", attrs: { min: 1, max: 60, step: "0.001" } }),
+      field(uiText.text("workbench.write-checkers-section.time-limit-seconds"), uiText.text("workbench.write-checkers-section.runner-default-deadline"), { name: "timeout_seconds", type: "number", attrs: { min: 0.001, step: "0.001" } }),
     ].join(""),
     footer: `<p class="form-error" data-wc="error" role="alert" hidden></p>${cancel()}${renderButton({ variant: "primary", size: "md", type: "submit", label: uiText.text("common.control.save") })}`,
   });

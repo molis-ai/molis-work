@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SpaceSyncPolicy, SpaceSyncProgress } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { syncNamespace } from './namespace.js';
-import type { ReplicaConflictCursor, ReplicaConflictPage } from '@molis-ai/molis-work-storage';
+import type { ReplicaConflictCursor, ReplicaConflictPage } from '@molis-ai/molis-work-sync-journal';
 
 type Conflict = { key: string; reason: string; waiting?: boolean };
 
@@ -26,7 +26,7 @@ export function syncProgress(input: {
   policy: SpaceSyncPolicy;
   collections: readonly { selection: SpaceSyncPolicy['selections'][number]; pending: number; waitingCount: number; decisionCount: number; failures: readonly unknown[] }[];
   running: boolean;
-  error: string | null;
+  error: readonly import('./sync-errors.js').SyncProblem[] | null;
   lastSuccess: string | null;
 }): SpaceSyncProgress {
   const selected = new Set(input.policy.selections.map(syncNamespace));

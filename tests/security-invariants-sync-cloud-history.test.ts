@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
@@ -74,5 +75,5 @@ for(const mode of ['response','decoded-content'] as const)test('S-134 S-127 PCSY
   const ref={digest:createHash('sha256').update(broken).digest('hex'),size:broken.length};f.encoded.blobs.splice(0,f.encoded.blobs.length,{...ref,bytes:broken});
   f.version.event.attachments=[ref];f.version.event.value={sync_content:1,spaceId:f.space.spaceId,key:'asset',...ref,parts:[ref]};f.setVersion(f.version);
  }
- await assert.rejects(()=>f.client.history.inspect(f.namespace,'asset',2),error=>{assert.ok(error instanceof Error);assert.match(error.message,/格式无效/);assert.ok(!error.message.includes(privateText));return true;});assert.deepEqual(f.counts(),{prepared:0,applied:0});
+ await assert.rejects(()=>f.client.history.inspect(f.namespace,'asset',2),error=>{assert.ok(error instanceof Error);syncRefusal(mode==='response'?'sync.response_invalid':'sync.content_format_invalid')(error);assert.ok(!error.message.includes(privateText));return true;});assert.deepEqual(f.counts(),{prepared:0,applied:0});
 });

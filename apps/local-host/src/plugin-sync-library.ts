@@ -4,8 +4,10 @@ import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plu
 import type { PluginSyncClient, PluginSyncBusinessDatabase, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createPluginSyncService } from '@molis-ai/molis-work-plugin-runtime';
-import { createAggregateReplica, createAggregateCopy, createSqliteReplica, createCollectionCopy, readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { createPluginSyncService } from '@molis-ai/molis-work-module-sync-replication';
+import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
+import { createAggregateReplica, createAggregateCopy, createCollectionCopy } from '@molis-ai/molis-work-module-sync-replication';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import { databaseStamp, passiveSyncRevisions } from './sync-status-revision.js';
@@ -156,8 +158,8 @@ export function combinePluginSyncLibraries(manifest: PluginManifest, library?: P
   if (!library) return undefined;
   const select = (id: string) => {
     const collection = manifest.sync?.collections.find(row => row.id === id);
-    const scope = collection?.database ?? (manifest.databases?.partition ? 'partition' : undefined);
-    const client = scope === 'partition' ? library : undefined;
+    // Every sync collection lives in the plugin's own partition library (110-2 ①).
+    const client = manifest.databases?.partition ? library : undefined;
     if (!collection || !client) throw new ActionError('actions.forbidden', '当前实例没有这个同步集合所属的库');
     return client;
   };

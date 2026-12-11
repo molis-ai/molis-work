@@ -69,3 +69,10 @@ export function blankPng(): Uint8Array {
   const rows = Buffer.alloc(8 * 9, 255).map((value, index) => index % 9 === 0 ? 0 : value);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
 }
+
+export function wordDocument(text: string): Uint8Array {
+  return zipSync({
+    "[Content_Types].xml": OOXML_TYPES({ "/word/document.xml": "wordprocessingml.document.main+xml" }),
+    "word/document.xml": b(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`),
+  });
+}

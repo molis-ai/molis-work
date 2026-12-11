@@ -140,7 +140,7 @@ test('S-126 PCSYNC-11 common coordinator rejects an undeclared body reference be
     if(url.pathname==='/v1/policy')return Response.json({spaceId:space.spaceId,revision:1,selections:[selection]});
     if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
     assert.equal(url.searchParams.get('namespace'),namespace);return Response.json({events:[{operationId:'saved',key,base:0,revision:1,value:encoded.value,attachments:[]}],more:false});
-  }});t.after(()=>client.close());await client.run();assert.match(client.status().error??'',/未声明/);assert.equal(commits,0);assert.equal(blobRequests,0);
+  }});t.after(()=>client.close());await client.run();assert.ok(client.status().error?.some(problem=>problem.details?.reasons?.includes('sync.attachment_undeclared')));assert.equal(commits,0);assert.equal(blobRequests,0);
 });
 
 test('PCSYNC-OPT-08 staging keeps sync.db under 1 MB across 24 MiB downloads and reports byte transfer progress',async t=>{

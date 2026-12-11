@@ -1,3 +1,5 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';
 import { personalSyncFixture as fixture, pagesSyncSelection as selection } from './fixtures/personal-sync-coordinator.js';
 import {openDatasetStore,openFormStore,openLingguangStore,openPptStore,openTodoSyncStore,openWorkflowsStore} from "./fixtures/plugin-sync-stores.js";
@@ -10,7 +12,7 @@ import {readdirSync,readFileSync} from 'node:fs';
 
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import { namespacedReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { namespacedReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 
 import {PersonalSync,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 
@@ -46,7 +48,7 @@ for(const concurrent of [false,true])test('PCSYNC-10 full quota keeps uploads qu
   const pending=f.withStore(0,s=>s.create({title:'retained locally'}));
   f.withStore(0,s=>s.delete(old.id));
   if(concurrent)f.afterQuotaSnapshot(()=>f.used(100000000));else f.used(100000000);
-  await f.clients[0].run();assert.match(f.clients[0].status().error??'',/云端容量已满/);
+  await f.clients[0].run();assert.equal(f.clients[0].status().error?.[0]?.code,'sync.quota_full');
   assert.equal(f.clients[0].status().collections[0].pending,1);
   assert.equal(f.withStore(0,s=>s.get(pending.id).title),'retained locally');
   await f.clients[1].run();assert.equal(f.withStore(1,s=>s.list().length),0);
@@ -102,9 +104,9 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
   const [a,b]=runtimes.map(runtime=>runtime.sync);
   await a.save({spaceId:f.space.spaceId,revision:0,selections:[selection]});await a.run();await b.run();assert.equal(b.status().error,null);
   const waiting=b.status().collections.find(c=>c.selection.plugin_uuid===selection.plugin_uuid)!.conflicts;
-  assert.equal(waiting.length,1);assert.equal(waiting[0].waiting,true);assert.match(waiting[0].reason,/成果/);
+  assert.equal(waiting.length,1);assert.equal(waiting[0].waiting,true);assert.equal(waiting[0].reason,'pages.error.sync_artifact_pending');
   assert.equal(f.withStore(1,s=>s.list().length,project.project_id),0);
-  await assert.rejects(()=>b.resolve(syncNamespace(selection),waiting[0].key,'local'),/尚未到达/);
+  await assert.rejects(()=>b.resolve(syncNamespace(selection),waiting[0].key,'local'),syncRefusal('sync.dependency_pending'));
   // Artifact history is a platform owner; selecting it does not install or enable a plugin.
   await a.save({...a.policy(),selections:[selection,artifactSyncSelection]});await a.run();assert.equal(a.status().error,null);
   await b.run();assert.equal(b.status().error,null);
@@ -114,7 +116,7 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
     try{const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e),eventCursor:id=>db.eventCursor(id)});assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);assert.equal(owner.query.getArtifactVersion(p.project_id,{artifact_id:'linked-artifact',version:1})!.lifecycle_state,'archived');}finally{db.close();}
   });
   assert.ok(b.status().collections.filter(c=>b.policy().selections.some(s=>syncNamespace(s)===syncNamespace(c.selection))).every(c=>c.conflicts.length===0&&c.pending===0));
-  assert.equal(b.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1')!.pending,0,'unselected project metadata is not read through its adapter');
+  assert.equal(b.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects')!.pending,0,'unselected project metadata is not read through its adapter');
   assert.equal(b.status().progress.pending,0,'PCSYNC-27 aggregate progress excludes unselected local queues');assert.equal(b.status().progress.complete,true);
   const n=f.events.length;await b.run();await a.run();assert.equal(f.events.length,n,'receipt/apply must not create a replication echo');
 });
@@ -132,9 +134,9 @@ test('an unavailable collection does not block unrelated selected collections',a
   // Enable through the synthetic server, as another device may have selected this known collection.
   await f.transport('http://127.0.0.1:8788/v1/policy',{method:'PUT',body:JSON.stringify({...f.clients[0].policy(),selections:[selection,artifactSyncSelection]})});
   const good:SyncRegistration={selection,title:'文档与文件夹',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(1,run)};
-  const bad:SyncRegistration={...good,selection:artifactSyncSelection,title:'成果及固定版本',refresh:async()=>{throw new Error('UNSUPPORTED_CONTENT');}};
+  const bad:SyncRegistration={...good,selection:artifactSyncSelection,title:'成果及固定版本',refresh:async()=>{throw new ActionError('fixture.unsupported_content','UNSUPPORTED_CONTENT');}};
   const c=new PersonalSync({home:f.homes[1],spaceId:f.space.spaceId,endpoint:'http://127.0.0.1:8788',fetch:f.transport,authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[bad,good]});t.after(()=>c.close());
-  await c.run();assert.match(c.status().error!,/UNSUPPORTED_CONTENT/);assert.equal(f.withStore(1,s=>s.get(page.id).title),'Still syncs');
+  await c.run();assert.deepEqual(c.status().error,[{code:'fixture.unsupported_content',collection:bad.title,namespace:syncNamespace(bad.selection)}]);assert.equal(f.withStore(1,s=>s.get(page.id).title),'Still syncs');
 });
 
 test('Artifact Host refuses an account or space that does not own its Home',t=>{
@@ -205,7 +207,7 @@ test('T5 Artifact Host exposes the selected project journal through bounded conf
   assert.throws(()=>sync.listConflicts(namespace), /owner revoked/);
 });
 
-test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any target project',async t=>{
+test('S-140 PCSYNC-14 Host refuses malformed fixed content and never creates the target project; valid content waits for the catalog',async t=>{
   const f=fixture(t),check=()=>{};
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},c=>c.createProject({display_name:'Validated before creation',actor_id:'alice'}));
   const source=new LocalProjectDatabase(project.database_path);t.after(()=>source.close());
@@ -223,8 +225,10 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any t
   const wrong=structuredClone(event);wrong.value.artifact.identity.artifact_id='another-report';
   await assert.rejects(()=>target.prepare!(wrong), { code: "artifacts.sync_invalid" });
   assert.deepEqual(await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects()),[]);
+  await assert.rejects(()=>target.prepare!(event),{code:'host.version_sync_unavailable'},'valid content for an absent partition waits');
+  assert.deepEqual(await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects()),[],'only the catalog collection creates a partition');
+  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check));
   await target.prepare!(event);
-  assert.equal((await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects())).length,1,'valid complete content may provision its target');
 });
 
 test('P1-09 data-11 & data-12: personal artifact replica preserves unknown fields via replica_extras and resolves conflicts via remote replace', async t => {
@@ -252,6 +256,7 @@ test('P1-09 data-11 & data-12: personal artifact replica preserves unknown field
     },
   };
   const remoteEvent = { key, operationId: 'op-ext-1', deviceId: 'dev-a', base: 0, revision: 1, value: extendedValue };
+  await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1] }, c => c.ensureSyncedProject({ project_id: projectA.project_id, display_name: projectA.display_name, actor_id: 'alice' }, check));
   await target.prepare!(remoteEvent);
   await target.refresh();
   // Create a conflicting local version on device B before receiving device A's event.
@@ -303,7 +308,7 @@ test('two devices: durable offline edits, per-item deltas, folders, deletion and
   assert.equal(f.withReplica(1,r=>r.counts().pending),0,'remote apply does not enqueue');
   const baseline=f.events.length;
   f.offline();f.withStore(0,s=>s.update(page.id,{title:'离线修改'}));await f.clients[0].run();
-  assert.match(f.clients[0].status().error!,/OFFLINE/);
+  assert.equal(f.clients[0].status().error?.[0]?.code,'sync.offline');
   assert.equal(f.withReplica(0,r=>r.counts().pending),1);
   f.online();await f.clients[0].run();await f.clients[1].run();
   assert.equal(f.events.length,baseline+1,'one changed item, not whole collection');
@@ -475,21 +480,21 @@ for(const failure of ['quota','offline','invalid-receipt','remote-changed'] as c
   if(failure==='quota')f.used(100000000);
   else if(failure==='offline')f.offline();
   else f.onRetention(async()=>Response.json(failure==='invalid-receipt'?{accepted:true,revision:conflict.revision}:{error:'CONFLICT'},{status:failure==='invalid-receipt'?200:409}));
-  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state),{quota:{code:'sync_replication.sync_limit'},offline:{code:'sync_replication.transport_backoff'},'invalid-receipt':{code:'sync_replication.sync_invalid'},'remote-changed':{message:/同步版本已变化/}}[failure]);
+  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state),{quota:{code:'sync_replication.sync_limit'},offline:{code:'sync_replication.transport_backoff'},'invalid-receipt':{code:'sync_replication.sync_invalid'},'remote-changed':{code:'sync.version_changed'}}[failure]);
   assert.equal(f.withStore(1,s=>s.get(page.id).title),'local B');assert.equal(f.withReplica(1,r=>r.conflicts().length),1);assert.equal(f.clients[1].recoveries(namespace).length,0);assert.deepEqual(f.retained,[]);
 });
 
 test('PCSYNC-15 a stale inspected revision or state is rejected before any history request',async t=>{
   const {f,namespace,conflict}=await conflictedPages(t);let calls=0;f.onRetention(async()=>{calls++;return undefined;});
-  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision+1,conflict.state),/版本已变化/);
-  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'local',conflict.revision,conflict.state+'stale'),/比较内容已变化/);
+  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision+1,conflict.state),syncRefusal('sync.conflict_version_changed'));
+  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'local',conflict.revision,conflict.state+'stale'),syncRefusal('sync.comparison_changed'));
   assert.equal(calls,0);assert.equal(f.withReplica(1,r=>r.conflicts().length),1);
 });
 
 for(const change of ['edit','device-stop'] as const)test('PCSYNC-15 delayed retention never authorizes a newer local state: '+change,async t=>{
   const {f,page,namespace,conflict}=await conflictedPages(t);
   f.onRetention(async()=>{if(change==='edit')f.withStore(1,s=>s.update(page.id,{title:'newer local C'}));else await f.clients[1].setDevice(false);return undefined;});
-  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state),/内容已变化|状态已变化/);
+  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state),syncRefusal(change==='edit'?'sync.comparison_changed':'sync.state_changed'));
   // A stop cancels the request at once (#2345 serialises the stop behind the resolve); the cloud still finishes its retention afterwards.
   if(change==='device-stop')await new Promise(resolve=>setImmediate(resolve));
   assert.equal(f.withStore(1,s=>s.get(page.id).title),change==='edit'?'newer local C':'local B');assert.equal(f.withReplica(1,r=>r.conflicts().length),1);
@@ -504,7 +509,7 @@ for(const change of ['edit','device-stop'] as const)test('PCSYNC-15 delayed rete
 test('disable retains data; stale policy fails; account revocation blocks late writes',async t=>{
   const f=fixture(t);f.withStore(0,s=>s.create({title:'keep'}));await f.enable();await f.clients[1].run();
   const old=f.clients[1].policy();await f.clients[0].save({...f.clients[0].policy(),selections:[]});await f.clients[0].run();
-  await assert.rejects(()=>f.clients[1].save(old),{message:/同步版本已变化/});
+  await assert.rejects(()=>f.clients[1].save(old),{code:'sync.version_changed'});
   f.withStore(0,s=>s.create({title:'not uploaded'}));await f.clients[0].run();
   assert.equal(f.events.length,1);assert.equal(f.withStore(1,s=>s.list().length),1);
   f.revoke();assert.throws(()=>f.withReplica(0,r=>r.next()),/REVOKED/);
@@ -588,10 +593,10 @@ test('PCSYNC-20 aggregate and workflow owners report only their own project chan
 test('upload preparation runs only for selected uploads and isolates an unavailable derived-history key',async t=>{
  const f=fixture(t),a=f.withStore(0,store=>store.create({title:'waiting archive'})),b=f.withStore(0,store=>store.create({title:'healthy archive'}));let preparations=0,maintenance=0,waiting=true;
  const key=JSON.stringify(['project','document',a.id]);
- const registration:SyncRegistration={selection,title:'derived exports',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(0,replica=>run({...replica,maintain(){maintenance++;}})),prepareUploads:async()=>{preparations++;return waiting?[{key,error:new Error('SDK history still active')}]:[];}};
+ const registration:SyncRegistration={selection,title:'derived exports',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(0,replica=>run({...replica,maintain(){maintenance++;}})),prepareUploads:async()=>{preparations++;return waiting?[{key,error:new ActionError('fixture.history_active','SDK history still active')}]:[];}};
  const client=new PersonalSync({home:f.homes[0],spaceId:f.space.spaceId,endpoint:'http://127.0.0.1:8788',fetch:f.transport,authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[registration]});t.after(()=>client.close());
  await client.run();assert.equal(preparations,0,'an unselected owner does not export histories or initialize a Runtime');assert.equal(maintenance,0,'unselected owners do not collect files');
- await client.save({...client.policy(),selections:[selection]});await client.run();assert.ok(preparations>0);assert.ok(maintenance>0,'selected owners run bounded cleanup after processing uploads');assert.match(client.status().error!,/SDK history still active/);await f.clients[1].run();
+ await client.save({...client.policy(),selections:[selection]});await client.run();assert.ok(preparations>0);assert.ok(maintenance>0,'selected owners run bounded cleanup after processing uploads');assert.deepEqual(client.status().error,[{code:'fixture.history_active',collection:registration.title,namespace:syncNamespace(registration.selection)}]);await f.clients[1].run();
  assert.equal(f.withStore(1,store=>store.get(b.id).title),'healthy archive');assert.equal(f.withStore(1,store=>store.list().some(page=>page.id===a.id)),false);assert.ok(f.withReplica(0,replica=>replica.counts().pending)>0);
  waiting=false;await client.run();await f.clients[1].run();assert.equal(f.withStore(1,store=>store.get(a.id).title),'waiting archive');
 });

@@ -29,7 +29,7 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
     try { parts = JSON.parse(key); } catch { return invalid(); }
     if (!Array.isArray(parts) || parts.length !== 3 || parts.some(part => typeof part !== "string" || !part || exceedsCharacters(part, 80)) ||
       !["workflow", "instance"].includes(parts[1])) invalid();
-    if (parts[0] !== partition) throw syncError("scope", "流程同步标识不属于这个位置");
+    if (parts[0] !== partition) throw syncError("scope", "workflows.error.sync_key_scope");
     return { projectId: parts[0] as string, kind: parts[1] as Kind, id: parts[2] as string };
   };
   const local = (kind: Kind, id: string): Row | null =>
@@ -52,7 +52,7 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
       context.project(projectId);
       const current = local(kind, id);
       if (kind === "instance" && current?.status === "active" && !isImportedWorkflowInstance(db, id)) {
-        throw syncError("busy", "本机运行中的流程实例不能被远端覆盖");
+        throw syncError("busy", "workflows.error.sync_instance_running");
       }
       const table = kind === "workflow" ? "workflows" : "instances";
       const identity = kind === "workflow" ? "workflow_id" : "instance_id";
@@ -69,7 +69,7 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
       if (record[identity] !== id) invalid();
       validate(kind, record);
       if (kind === "instance") {
-        if (!db.prepare("SELECT 1 FROM workflows WHERE workflow_id=?").get(record.workflow_id as string)) throw syncError("dependencies", "等待流程定义");
+        if (!db.prepare("SELECT 1 FROM workflows WHERE workflow_id=?").get(record.workflow_id as string)) throw syncError("dependencies", "workflows.error.sync_definition_pending");
         record.updated_at = new Date(Math.max(Date.now(), Date.parse(record.updated_at as string),
           current ? Date.parse(current.updated_at as string) + 1 : 0)).toISOString();
       } else {
@@ -119,7 +119,7 @@ function recordOf(value: unknown, fields: readonly string[]): Record<string, unk
   if (Object.keys(row).length !== fields.length || fields.some(field => !Object.hasOwn(row, field))) invalid();
   return row;
 }
-function invalid(): never { throw syncError("invalid", "工作流程同步数据不合法"); }
+function invalid(): never { throw syncError("invalid", "workflows.error.sync_record_invalid"); }
 
 export const workflowsSync: PluginSyncDeclaration = {
   protocol_version: 1,

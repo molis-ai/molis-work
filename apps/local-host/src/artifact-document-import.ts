@@ -92,7 +92,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
       assertConnection();
     },
     async readHtml(html) {
-      try { const parsed = await readMaterialHtml(html, { signal: ports.signal, timeoutMs: 12_000 }); return { title: parsed.title ?? "", content: parsed.text }; }
+      try { const parsed = await readMaterialHtml(html, { signal: ports.signal }); return { title: parsed.title ?? "", content: parsed.text }; }
       catch { ports.signal?.throwIfAborted(); throw artifactImportErrors.html_invalid("无法读取这个 HTML 文件，请改用 Markdown 或 TXT 导出"); }
     },
     readFileText: file => readOriginalText(file, ports.signal ? { signal: ports.signal } : {}),

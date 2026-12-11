@@ -87,6 +87,10 @@ test("RAC-1081 each declaration error fails the whole Manifest before anything i
   refused("slack", method({ token_url: "https://user:pass@auth.example.com/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://auth.example.com:8443/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://203.0.113.9/token" }), /token_url/u);
+  for (const host of ["login.lan", "login.corp", "login.home", "login.onion", "login.arpa"]) {
+    assert.throws(() => parsePluginManifest(manifest("slack", method({ token_url: `https://${host}/token` }))), { code: "plugin.declaration_invalid" });
+  }
+  assert.ok(parsePluginManifest(manifest("slack", method({ token_url: "https://login.corp.example/token" }))));
   refused("slack", method({ token_url: "https://localhost/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://auth.example.com/token?x=1" }), /token_url/u);
   refused("slack", method({ authorize_url: "https://{setting.host}.example.com/authorize", settings: [{ key: "host", label: "h", use: "path", pattern: "[a-z]+" }] }), /只能写在路径里/u);

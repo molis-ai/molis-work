@@ -1,3 +1,4 @@
+import { PROLOGUE_APP_ID } from "../product-version.js";
 import { isDeepStrictEqual } from "node:util";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -39,7 +40,6 @@ export interface MemorySessionPurgeRequest {
 
 export type { MemoryForgettingPhase };
 
-const APP_ID = "io.molis.work";
 /** The matrix grants the SDK's three actions; `judge` below narrows each operation (save, propose, manage-read, delete…) on live facts. */
 const ACTIONS = ["read", "write", "approve"] as const;
 const KINDS = ["preference", "convention", "fact", "experience", "habit", "project-decision"] as const;
@@ -192,7 +192,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
   /** One operation, judged synchronously on the current facts; `revoked` re-runs it before each return and commit. */
   const judge = (caller: AgentMemoryCaller, request: Request, state: State, session?: { owner: SessionOwner }, target?: Target): Omit<Decision, "current"> => {
     const deny = { allowed: false };
-    if (request.appId !== APP_ID) return deny;
+    if (request.appId !== PROLOGUE_APP_ID) return deny;
     if (request.purgeSelection) return { allowed: inspection(caller, request, state, session) };
     const operation = request.operation, managing = caller.person === true && caller.purpose === "management";
     // An erase (user decision 61), marked by the memory owner's code only, writes its cleaned copy and purges the one memory it replaces

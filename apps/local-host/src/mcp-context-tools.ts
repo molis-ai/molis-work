@@ -10,17 +10,12 @@ export function localMcpContextTools(ports: Omit<McpRuntimeContextPorts, "create
   contextSignal(): AbortSignal;
   contextActions(): Promise<BoundActionClient>;
 }) {
-  const present = createMcpContextPresenter({ connection: ports.connection, createError: createPresentationError,
+  const presentResolution = createMcpContextPresenter({ homeHostUrl, connection: ports.connection, createError: createPresentationError,
     contextSignal: ports.contextSignal,
     readGuidance: async () => (await ports.contextActions()).invoke(pinnedProjectGuidanceRead, {}),
     readResumeSections: async () => readResumeSections(await ports.contextActions()),
   });
-  return createMcpRuntimeContextHandlers({ ...ports, createError: createPresentationError,
-    // A Runtime host that did not name its URL still points at this Home's Host, which may be on a
-    // port the address file names (resident-runtime-design §6): fall back to it, not to 4173.
-    presentResolution: (resolution, host) => present(resolution,
-      host.webBaseUrl || !host.homeDirectory ? host : { ...host, webBaseUrl: homeHostUrl(host.homeDirectory) }),
-  });
+  return createMcpRuntimeContextHandlers({ ...ports, createError: createPresentationError, presentResolution });
 }
 
 export function lookupContextTool(tools: ReturnType<typeof localMcpContextTools>, name: string):

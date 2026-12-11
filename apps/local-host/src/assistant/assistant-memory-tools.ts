@@ -1,3 +1,4 @@
+import { PROLOGUE_APP_ID } from "../product-version.js";
 import type { MemoryCandidate, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AssistantMemoryCandidate } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentMemoryExecutionControl, AgentMemorySourceSnapshot, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -89,7 +90,7 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
     if (sources.length && (!scope || !owner || !input.sources || !await input.sources.check({
       actor_id: input.actorId, project_id: projectId, consumer: "assistant", current_scene: "assistant", source_use: "explicit", purpose: "management",
       ...(work.session_id ? { session_id: work.session_id } : {}), ...(input.caller.character ? { character_id: input.caller.character.id } : {}),
-    }, { app_id: "io.molis.work", target: { scope: scope === "personal" ? "user" : scope, owner }, signal,
+    }, { app_id: PROLOGUE_APP_ID, target: { scope: scope === "personal" ? "user" : scope, owner }, signal,
       identities: sources.map(({ text: _text, ...identity }) => identity) }))) throw memoryErrors.forbidden("原始输入已撤回或不再允许使用，停止记忆写入");
     assertCurrent();
   };

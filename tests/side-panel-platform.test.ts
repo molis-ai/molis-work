@@ -146,6 +146,10 @@ test("LH4D: a browser whose DevTools connection or first command fails is stoppe
 test("the address bar opens web addresses, searches the rest and refuses other schemes", () => {
   assert.deepEqual(browserAddress("example.com/docs"), { url: "https://example.com/docs" });
   assert.deepEqual(browserAddress("localhost:3000"), { url: "http://localhost:3000/" });
+  for (const host of ["127.0.0.2", "localhost.example", "127.example"]) {
+    assert.deepEqual(browserAddress(host + ":80/docs"), { url: `https://${host}:80/docs` });
+  }
+  assert.deepEqual(browserAddress("[0:0:0:0:0:0:0:1]:443/docs"), { url: "http://[::1]:443/docs" });
   assert.deepEqual(browserAddress("https://example.com/a?b=1"), { url: "https://example.com/a?b=1" });
   assert.deepEqual(browserAddress(""), { url: "about:blank" });
   assert.match((browserAddress("怎么写周报") as { url: string }).url, /^https:\/\/www\.bing\.com\/search\?q=/u);

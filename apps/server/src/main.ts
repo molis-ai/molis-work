@@ -1,7 +1,6 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { parseArgs } from "node:util";
-import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { openServerDatabase, transaction, Identity, ServerEvents, ContinuityService, startServer, createImDomain, memberClientId, CONTINUITY_BASE_ACTIONS, type ProjectScope } from "@molis-ai/molis-work-module-local-collab";
 import type { ServerCompositionPorts } from "./ports.js";
 
@@ -32,12 +31,11 @@ if(command === "members") {
   const state=resolve(values.state);await mkdir(state,{recursive:true,mode:0o700});
   const storage=openServerDatabase(state),identity=new Identity(storage.db),events=new ServerEvents(storage.db);
   const continuityActions = ports.continuityActions ?? CONTINUITY_BASE_ACTIONS;
-  const hostUrl = values["host-url"] ?? loopbackOrigin(DEFAULT_HOST_PORT);
   const hostHome = resolve(values["host-home"]);
   const continuity=new ContinuityService(storage.db,identity,events,({ projectId, memberId, validate, signal }) => {
     const clientId = memberClientId(memberId);
     return {
-      client: createActionGatewayClient({ url: hostUrl, homeDirectory: hostHome, clientId, projectId }),
+      client: createActionGatewayClient({ url: values["host-url"] ?? ports.homeHostUrl(hostHome), homeDirectory: hostHome, clientId, projectId }),
       caller: { actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId },
         permissions: [], allowed_actions: continuityActions, validate_authority: validate, signal },
     };
@@ -47,6 +45,10 @@ if(command === "members") {
   catch(error){if(!(error && typeof error === "object" && "code" in error && error.code === "ENOENT"))throw error;owner=identity.createMember(values.name ?? "我");await writeFile(ownerFile,JSON.stringify(owner),{mode:0o600,flag:"wx"});}
   const config:unknown=JSON.parse(await readFile(resolve(values.config),"utf8"));
   if(!config || typeof config!=="object" || !("projects" in config) || !Array.isArray(config.projects))throw Error("config.projects must list explicitly selected project/artifact references");
+  const listenPort = values.port === undefined ? ("port" in config ? config.port : undefined) : Number(values.port);
+  // R8: TCP ports are unsigned 16-bit values. Zero asks the OS for an available listener.
+  if (listenPort !== undefined && (typeof listenPort !== "number" || !Number.isInteger(listenPort) || listenPort < 0 || listenPort > 65535))
+    throw Error("Invalid collaboration server port");
   const configuredProjects=config.projects;
   transaction(storage.db,()=>{
     const allowed=new Set<string>();
@@ -57,7 +59,7 @@ if(command === "members") {
   });
   const bootstrap=identity.code("bootstrap",owner.id);await writeFile(join(state,"connect.json"),JSON.stringify(bootstrap,null,2),{mode:0o600});
   const tls=values.cert && values.key ? {cert:await readFile(resolve(values.cert),"utf8"),key:await readFile(resolve(values.key),"utf8")} : undefined;
-  const running=await startServer({identity,continuity,events,im:createImDomain({db:storage.db,identity,events}),port:Number(values.port ?? 4187),hostname:values.hostname,
+  const running=await startServer({identity,continuity,events,im:createImDomain({db:storage.db,identity,events}),port:listenPort,hostname:values.hostname,
     publicOrigin:values.origin,tls});
   const address = running.server.address();
   if (address && typeof address === "object") diagnostics.debug("listening", { address: address.address, port: address.port, tls: Boolean(tls) });
@@ -79,7 +81,7 @@ if(command === "members") {
   };
   process.on("SIGINT", () => close("SIGINT")); process.on("SIGTERM", () => close("SIGTERM"));
   return "serving";
-} else writeOutput(`serve --state DIR --config FILE --host-home DIR [--host-url ${loopbackOrigin(DEFAULT_HOST_PORT)}] [--port 4187]\nFor LAN add --hostname ADDRESS --origin https://ADDRESS:PORT --cert FILE --key FILE\nmembers --state DIR\nrestore --bundle FILE --destination DIR\nread-assets --destination DIR --project SOURCE_PROJECT_ID\n`);
+} else writeOutput(`serve --state DIR --config FILE --host-home DIR [--host-url URL] [--port PORT]\nFor LAN add --hostname ADDRESS --origin https://ADDRESS:PORT --cert FILE --key FILE\nmembers --state DIR\nrestore --bundle FILE --destination DIR\nread-assets --destination DIR --project SOURCE_PROJECT_ID\n`);
 
 await new Promise<void>((resolve, reject) => process.stdout.write("", error => {
   if (error && (!("code" in error) || error.code !== "EPIPE")) reject(error); else resolve();

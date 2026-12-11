@@ -234,6 +234,8 @@ test("RAC-1753: what the RSS integration refuses, YouTube channels included (fol
     try { run(); } catch (error) { assert.ok(error instanceof ActionError, "an ActionError"); const { status, body } = actionErrorResponse(error); return [body.code, status]; }
     return assert.fail("expected a refusal");
   };
+  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://Feeds.Corp./rss")), ["rss.custom_url_invalid", 400]);
+  assert.equal(rss.normalizeCustomRssFeedUrl("https://feeds.corp.example/rss"), "https://feeds.corp.example/rss");
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("http://127.0.0.1/feed.xml")), ["rss.custom_url_invalid", 400]);
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl(`https://example.com/${"a".repeat(rss.CUSTOM_RSS_MAX_URL_LENGTH)}`)), ["rss.custom_url_invalid", 400]);
   assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv")), ["rss.use_youtube_channel", 400]);

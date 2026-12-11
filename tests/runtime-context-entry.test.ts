@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { RuntimeProjectConnection } from "@molis-ai/molis-work-app-local-host";
+import { homeHostUrl, RuntimeProjectConnection, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
 import { createMcpContextPresenter, createMcpRuntimeContextHandlers } from "@molis-ai/molis-work-app-mcp";
 import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -86,7 +86,10 @@ test("context handlers preserve a denied binding and hold the catalog open throu
       project_id: project.project_id, permissions: ["goals:read", "projects:guidance-read"] }));
     let failGuidance = true;
     const calls: string[] = [];
+    const recordedPort = 47123;
+    writeHostEndpoint(homeDirectory, recordedPort);
     const presentResolution = createMcpContextPresenter({
+      homeHostUrl,
       connection,
       createError: (code, message, details) => new ActionError(code, message, { details }),
       readGuidance: async () => {
@@ -117,7 +120,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     const presented = JSON.parse(await actual.molis_work_v1_context_resolve({}, context));
     assert.deepEqual(calls, ["guidance", "resume"]);
     assert.equal(presented.connection.project_id, project.project_id);
-    assert.equal(presented.connection.project_url, `http://127.0.0.1:4173/projects/${project.project_id}`);
+    assert.equal(presented.connection.project_url, `http://127.0.0.1:${recordedPort}/projects/${project.project_id}`);
     // PEQ-04: the connection names no plugin's address; each resume item carries its own.
     assert.equal(Object.hasOwn(presented.connection, "goal_url_template"), false);
     // Sessions are retired (BL-177): the connection summary no longer reads or reports one.

@@ -2,12 +2,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { id, loadProperties, oneOf } from './environment-properties.mjs';
 import { isMainScript } from './script-paths.mjs';
-import { isLoopbackHostname } from '@molis-ai/molis-work-contracts/platform/loopback';
+import { DEFAULT_HOST_PORT, isLocalServiceOrigin, isLoopbackHostname, loopbackOrigin } from '@molis-ai/molis-work-contracts/platform/loopback';
 
 const root = new URL('../', import.meta.url);
 export const port = 4207;
-const installedPort = 4173;
-const localSyncOrigin = 'http://127.0.0.1:8788';
 const authOrigins = {
   dev: 'http://127.0.0.1:8787',
   test: 'https://auth.test.molis.ai',
@@ -19,7 +17,7 @@ export function workSettings(name, configRoot = root, { publicOnly = false, inst
     environmentId: id, applicationId: id, clientId: id,
     desktopClientId: name === 'test' ? id : oneOf(undefined),
     authOrigin: oneOf(authOrigins[name]),
-    syncOrigin: name === 'dev' ? oneOf('', localSyncOrigin) : value => {
+    syncOrigin: name === 'dev' ? value => value === '' || (typeof value === 'string' && value !== authOrigins.dev && isLocalServiceOrigin(value)) : value => {
       if (value === '') return true;
       try {
         const url = new URL(value);
@@ -33,7 +31,7 @@ export function workSettings(name, configRoot = root, { publicOnly = false, inst
   const { syncOrigin, desktopClientId, ...identity } = config;
   if (name === 'test' && desktopClientId === identity.clientId)
     throw new Error('Work test needs distinct source and installed registrations');
-  const productOrigin = `http://127.0.0.1:${installed ? installedPort : port}`;
+  const productOrigin = loopbackOrigin(installed ? DEFAULT_HOST_PORT : port);
   const account = Object.freeze({
     ...identity,
     clientId: installed && name === 'test' ? desktopClientId : identity.clientId,

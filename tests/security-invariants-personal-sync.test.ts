@@ -192,7 +192,12 @@ for(const code of ['SYNC_READ_ONLY','SYNC_INVALID_WRITE_MODE'])test('PCSYNC-26/2
 
 test('S-125 PCSYNC-01 trusted cloud origin is explicit, HTTPS and canonical; local opt-in cannot leak into cloud config',()=>{
   assert.equal(resolveSyncEndpoint({local:false}),null);
-  assert.equal(resolveSyncEndpoint({local:true}),'http://127.0.0.1:8788');
+  assert.equal(new URL(resolveSyncEndpoint({local:true})!).hostname,'127.0.0.1');
+  const configured = 'http://127.0.0.1:45217';
+  assert.equal(resolveSyncEndpoint({local:true,origin:configured}),configured);
+  for (const origin of ['http://localhost:45217','http://127.0.0.2:45217','http://[::1]:45217',configured+'/path',configured+'?next=example.test']) {
+    assert.throws(()=>resolveSyncEndpoint({local:true,origin}), { code: "sync_replication.sync_invalid" });
+  }
   assert.equal(resolveSyncEndpoint({local:false,origin:'https://sync.example.test'}),'https://sync.example.test');
   for(const origin of ['http://sync.example.test','https://user:password@sync.example.test','https://sync.example.test/path','https://sync.example.test?x=1','https://sync.example.test/#x','https://127.0.0.1','https://localhost','http://127.0.0.1:8788','https://sync.example.test/']){
     assert.throws(()=>resolveSyncEndpoint({local:false,origin}), { code: "sync_replication.sync_invalid" });
@@ -200,16 +205,17 @@ test('S-125 PCSYNC-01 trusted cloud origin is explicit, HTTPS and canonical; loc
   assert.throws(()=>resolveSyncEndpoint({local:true,origin:'https://sync.example.test'}), { code: "sync_replication.sync_invalid" });
 });
 
-test('S-125 PCSYNC-01 coordinator sends only to its configured origin and forbids redirect following',async t=>{
+for (const destination of [{endpoint:'https://sync.example.test'}, {endpoint:'http://127.0.0.1:45217',localOrigin:'http://127.0.0.1:45217'}])
+test('S-125 PCSYNC-01 coordinator sends only to its configured '+new URL(destination.endpoint).protocol+' origin and forbids redirect following',async t=>{
   const home=mkdtempSync(join(tmpdir(),'sync-cloud-endpoint-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   const destinations:string[]=[];
-  const service=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',registrations:[],authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},fetch:async(input,init)=>{
+  const service=new PersonalSync({home,spaceId:space.spaceId,...destination,registrations:[],authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},fetch:async(input,init)=>{
     destinations.push(String(input));assert.equal(init?.redirect,'error');assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer synthetic-only');
     throw new TypeError('redirect refused');
   }});t.after(()=>service.close());
   await service.run();assert.match(service.status().error??'',/redirect refused/);
-  assert.deepEqual(destinations,['https://sync.example.test/v1/round']);
+  assert.deepEqual(destinations,[destination.endpoint+'/v1/round']);
 });
 
 for(const usedBytes of [0,100000000])test('PCSYNC-10 coordinator pauses positive uploads without dropping queue after quota admission '+usedBytes,async t=>{

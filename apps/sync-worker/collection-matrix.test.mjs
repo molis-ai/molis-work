@@ -53,7 +53,7 @@ const plugins = [
 test('A1 / X-03 all personal Host collections support two cursors, CAS, branch recovery, trash and account isolation', async t => {
   const cloud = await cloudFixture(t, {rateLimit: 2000});
   const installed = BUILTIN_PLUGIN_CATALOG.filter(entry => 'create' in entry && entry.manifest.sync?.collections.length)
-    .map(entry => entry.project_plugin_id);
+    .map(entry => entry.manifest.plugin_uuid);
   const {source, target} = await syncOwnerPair(t, installed);
   const discover = async side => {
     await side.sync.refreshCatalog();

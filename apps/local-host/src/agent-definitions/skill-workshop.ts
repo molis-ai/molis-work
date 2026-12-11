@@ -289,9 +289,16 @@ function revisedFields(answer: string, before: SkillAuthoredFields, audienceActi
   const text = (key: keyof SkillAuthoredFields) => typeof parsed?.[key] === "string" ? (parsed[key] as string).trim() : undefined;
   const keys = ["name", "description", "when_not_to_use", "applies_to", "body"] as const;
   if (!keys.some(key => text(key) !== undefined)) return { ...before, json_invalid: true, answer: answer.trim() };
-  const name = (text("name") || before.name).replace(/\s+/gu, " "), description = text("description") || before.description;
-  const body = (text("body") || before.body).replace(/\r\n?/gu, "\n");
-  const whenNot = text("when_not_to_use") ?? before.when_not_to_use ?? "";
-  const applies = audienceActive(text("applies_to")) ? text("applies_to") as SkillAppliesTo : before.applies_to;
-  return { name, description, applies_to: applies, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(before.argument_hint ? { argument_hint: before.argument_hint } : {}) };
+  const name = text("name"), body = text("body"), applies = text("applies_to"), whenNot = text("when_not_to_use");
+  const proposed = { ...before,
+    name: name ? name.replace(/\s+/gu, " ") : before.name,
+    description: text("description") || before.description,
+    applies_to: audienceActive(applies) ? applies as SkillAppliesTo : before.applies_to,
+    body: body ? body.replace(/\r\n?/gu, "\n") : before.body,
+  };
+  if (whenNot !== undefined) {
+    if (whenNot) proposed.when_not_to_use = whenNot;
+    else delete proposed.when_not_to_use;
+  }
+  return proposed;
 }

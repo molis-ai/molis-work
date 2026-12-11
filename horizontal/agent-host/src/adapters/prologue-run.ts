@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { ROUND_TEXT_READER, roundTextReader } from "./prologue-text-reader.js";
+import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { roundTextReader } from "./prologue-text-reader.js";
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
 import { TIMER_MAX_MS } from "./prologue-inference.js";
 import { markDispatchRefusal } from "../inference.js";
@@ -259,7 +259,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   mcpTools.sort(compareCodeUnits);
   const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
     ...(input.output ? [MODEL_SUBMIT_ANSWER_TOOL] : []),
-    ...(!none || (input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
+    ...(!none || surface.readObservationText || (input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
     ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
@@ -905,21 +905,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : undefined);
     if (bindActions && session) state.actionToolSessions.add(input.session_id);
     if (session === undefined) throw agentErrors.session_unknown("找不到这条会话");
-    const reader = mode.none && !originals.size ? undefined : roundTextReader(async (id, offset, length, runId) => {
-      const fence = await prepareDispatch();
-      runDone.signal.throwIfAborted();
-      fence();
-      let text = originals.get(id);
-      if (text === undefined && !mode.none && runId) {
-        // Read the currently acting Run's ledger only. A queued or withdrawn supplement cannot be reached by guessing its key.
-        const events = await originalRunEvents(session, { kind: "run", id: runId, revision: 1 });
-        text = projectInputReceipts(events).find(item => item.key === id && item.applied && item.state !== "withdrawn")?.original?.text;
-      }
-      runDone.signal.throwIfAborted();
-      fence();
-      if (text === undefined) throw new Error("本轮没有这份原文");
-      return readTextRange(text, offset, length);
-    }, index.ref.id);
     // A read-only round's directory is read-only in the runtime itself: a write, an edit or a command there is refused by the
     // directory, whatever tools the round holds (a coordinator holds the writing tools only to hand them to children in their own trees).
     const root = mode.none || mode.business ? undefined : await runtime.workspace.authorize({ path: input.root_path!,
@@ -935,6 +920,23 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(actionTools?.names ?? [])]);
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
+    const readObservationText = surface.readObservationText;
+    const reader = !mode.none || originals.size || readObservationText ? roundTextReader(async (id, offset, length, runId) => {
+      const fence = await prepareDispatch();
+      runDone.signal.throwIfAborted();
+      fence();
+      let text = originals.get(id);
+      if (text === undefined && !mode.none && runId) {
+        // Read the currently acting Run's ledger only. A queued or withdrawn supplement cannot be reached by guessing its key.
+        const events = await originalRunEvents(session, { kind: "run", id: runId, revision: 1 });
+        text = projectInputReceipts(events).find(item => item.key === id && item.applied && item.state !== "withdrawn")?.original?.text;
+      }
+      runDone.signal.throwIfAborted();
+      fence();
+      if (text !== undefined) return readTextRange(text, offset, length);
+      if (readObservationText) return { ...await readObservationText(id, offset, length), source: "untrusted-browser-observation" };
+      throw new Error("本轮没有这份原文");
+    }, index.ref.id) : undefined;
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
     // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or
     // stopped by now leaves the queue as it was: the start's check comes first, so the cell is not cancelled for a start that

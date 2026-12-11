@@ -118,5 +118,4 @@ export interface BrowserPageCapture {
   readonly captured_at: string;
   readonly selection: boolean;
   readonly text: string;
-  readonly truncated: boolean;
 }

@@ -284,6 +284,10 @@ function safeError(error: unknown): Error {
   if (error instanceof PrologueInferenceError || isDispatchRefusal(error)) return error;
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "agent.inference.failed";
   const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" && Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
+  if (code === "MODEL_HTTP_ERROR" && (status === 413 || (status === undefined || status === 400 || status === 422)
+    && typeof error === "object" && error !== null && "providerReason" in error && error.providerReason === "context-overflow")) {
+    return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "模型请求超出可用的上下文，原材料已保留", status);
+  }
   return new PrologueInferenceError(code, "模型请求失败，原材料已保留", status);
 }
 

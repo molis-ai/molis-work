@@ -6,8 +6,8 @@ import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionReference, 
 import type { ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
-import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { draftIntake, draftRequest, handleContextualHttp, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host";
+import { screenModelMaterial, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+import { draftIntake, draftRequest, handleContextualHttp, hostTextGeneration, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host";
 /** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
 const live = new AbortController().signal;
 
@@ -83,14 +83,30 @@ test("decision 91: the passage placed in a field is whole; one the field does no
   assert.deepEqual([listed.input.lines, listed.missing], [[HUGE], ["lines"]], "a list item is the whole passage too");
 });
 
-test("decision 91: the passage and the person's sentence reach the drafting model whole; the neighbourhood keeps whole characters", async () => {
-  const { generate, calls } = fake(() => ({ title: "t" }));
-  const draft = await draftIntake({ target: target(), request_id: "r", material: material({ text: HUGE, said: `${HUGE}补充`,
+test("decision 91: drafting sends oversized input whole as readable materials on its first model call", async () => {
+  const dispatched: PrologueTextInput[] = [];
+  const generate = hostTextGeneration({ env: { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: "http://127.0.0.1:1", MOLIS_WORK_TEXT_MODEL: "fixture" },
+    resolveInference: async () => ({ async completeTextResult(input: PrologueTextInput) {
+      dispatched.push(input);
+      return { state: "completed", run_ref: { kind: "run", id: "draft", revision: 1 }, configuredModel: input.model, reportedModels: [], usage: [], structured: { title: "Draft" }, value: '{"title":"Draft"}' };
+    } } as never) });
+  assert.ok(generate);
+  const passage = HUGE + "\r\n  最后一行", said = `${HUGE}补充`;
+  const draft = await draftIntake({ target: target(), request_id: "r", material: material({ text: passage, said,
     source: { kind: "pages_document", title: "z".repeat(199) + "🙂" + "tail", heading_path: ["风险"] } }) }, ports(generate), live);
-  const data = JSON.parse(calls[0]!.prompt) as { 材料: string; 补充: string; 来源: { 标题: string } };
-  assert.deepEqual([data.材料, data.补充], [HUGE, `${HUGE}补充`], "nothing of what the person selected or said is cut");
-  assert.equal(draft.kept, HUGE);
+  assert.equal(dispatched.length, 1);
+  const { prompt, text_materials } = dispatched[0]!;
+  const data = JSON.parse(prompt) as { 材料: { material_id: string }; 补充: { material_id: string }; 来源: { 标题: string }; 字段: { properties: object } };
+  const materials = new Map(text_materials?.map(item => [item.material_id, item]));
+  assert.deepEqual([materials.get(data.材料.material_id)?.text, materials.get(data.补充.material_id)?.text], [passage, said]);
+  assert.ok([...materials.values()].every(item => item.delivery === "on-demand"));
+  assert.ok(!prompt.includes("最后一行"));
+  assert.deepEqual(Object.keys(data.字段.properties), ["title", "notes", "due_date"]);
+  assert.deepEqual([draft.basis, draft.fallback, draft.kept, draft.said], ["model", undefined, passage, said]);
   assert.equal(LONE_HALF.test(data.来源.标题), false, "no half of a character in the neighbourhood's title");
+});
+
+test("T-230: a drafting request id is bounded in whole characters", async () => {
   // The request id is cut to the same bound the schema counts (maxLength, in characters), in whole characters.
   const split = await draftIntake({ target: target(), request_id: `${"r".repeat(159)}🙂尾`, material: material({ text: "材料" }) }, ports(), live);
   const requestId = split.input.request_id as string;
@@ -216,7 +232,7 @@ test("W1-07/S-13: material is screened before it reaches a model, sent as data a
   const sent = calls[0]!.prompt;
   assert.ok(!sent.includes("abcdefghijklmnopqrstuvwxyz0123456789"), "the secret did not leave");
   const data = JSON.parse(sent) as PromptData;
-  assert.deepEqual(Object.keys(data), ["声明", "今天", "去处", "材料", "来源"], "forged markers stay inside one string; no key of ours is replaced");
+  assert.deepEqual(Object.keys(data), ["声明", "今天", "去处", "字段", "材料", "来源"], "forged markers stay inside the input string");
   assert.equal(data.去处.名称, "待办");
   assert.ok(draft.notes.some(note => note.includes("密钥")) && draft.notes.some(note => note.includes("像指令的文字")), "what screening did is in the receipt");
   assert.ok(!("important" in draft.input), "an instruction in the material changed nothing");

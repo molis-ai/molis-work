@@ -97,7 +97,7 @@ test("§7 AUT-02: skills and roles are suggested on the text model's verdict, as
     if (answer === "fail") throw new Error("model unreachable");
     const cited = question.evidence.map(entry => JSON.stringify([entry.workspace_id, entry.path]));
     return new Map(question.candidates.map(row => [JSON.stringify([row.category, row.key]),
-      { fits: row.key !== "slides", confidence: "high" as const, reason: "verdict on " + row.key, evidence: cited }]));
+      { fits: row.key !== "slides", already_configured: false, confidence: "high" as const, reason: "verdict on " + row.key, evidence: cited }]));
   } };
   let current: AutomationFitPort | null = port;
   const service = new AutomationRecommender(home, () => current);

@@ -278,9 +278,12 @@ export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentS
   }
   if (character && request.character_skill_ids !== undefined) {
     const ids = request.character_skill_ids;
-    if (!Array.isArray(ids) || ids.length > 200 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== "string" || !character!.import_snapshot?.skills.some(skill => skill.id === id))) throw new Error("本轮选择的 Skill 不在本轮角色中");
+    if (!Array.isArray(ids)) throw new Error("本轮选择的 Skill 不在本轮角色中");
+    const selected = new Set(ids), snapshot = character.import_snapshot;
+    const skills = snapshot?.skills.filter(skill => selected.has(skill.id)) ?? [];
+    if (selected.size !== ids.length || skills.length !== ids.length) throw new Error("本轮选择的 Skill 不在本轮角色中");
     // Keep only selected skill bodies in this Run's immutable record.
-    if (character.import_snapshot) character.import_snapshot.skills = character.import_snapshot.skills.filter(skill => ids.includes(skill.id));
+    if (snapshot) snapshot.skills = skills;
   }
   return { character, hostTools };
 }

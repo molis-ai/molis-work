@@ -30,11 +30,13 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
   const ownInstructions = "Give a verifiable result.\r\n\r\n".repeat(500) + "Final instruction.";
   const savedRule = "Keep the local notes as evidence.\n".repeat(1_000) + "End of rule.";
   const savedSkill = "Report each  finding.\n".repeat(1_000) + "End of Skill, 📚.";
+  const skillName = "Review the evidence in detail · ".repeat(10) + "📚";
+  const skillDescription = "Keep the original evidence and its  spacing.\n".repeat(220) + "End of description.";
   const profile: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "material-profile" }, character_id: "material-profile",
     title: "Verifier", instructions: ownInstructions, host_tools: null, project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z",
     import_snapshot: { runtime_id: "codex", config_root: root, captured_at: "2026-09-22T00:00:00Z",
       rules: [{ path: join(root, "AGENTS.md"), scope: "global", content: savedRule }],
-      skills: [{ id: "review", name: "Review", description: "Review the evidence", path: join(root, "review"), compatibility: "portable",
+      skills: [{ id: "review", name: skillName, description: skillDescription, path: join(root, "review"), compatibility: "portable",
         files: [{ path: "SKILL.md", encoding: "utf8", content: savedSkill }] }] } };
   type Block = { type: string; content?: string };
   let received = "", next: number | null = 0, pages = 0;
@@ -71,7 +73,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
     });
     assert.equal(view.phase, "completed", view.stop_reason);
     assert.ok(pages > 1 && next === null);
-    for (const original of [savedRule, savedSkill, ownInstructions]) assert.ok(received.includes(original), "every original is readable verbatim");
+    for (const original of [savedRule, savedSkill, skillName, skillDescription, ownInstructions]) assert.ok(received.includes(original), "every original is readable verbatim");
     assert.ok(view.frozen.text_materials.some(material => material.delivery === "on-demand"));
   } finally { await adapter.close(); }
 });

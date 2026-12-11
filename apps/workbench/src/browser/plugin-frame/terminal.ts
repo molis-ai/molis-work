@@ -1,5 +1,6 @@
 import type { UiPageTerminal, UiTerminalCommand, UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
+import { sendTerminalMessage, terminalMessageTooLarge } from "../../terminal/message.js";
 import { mountPageTerminal } from "./terminal-renderer.js";
 
 export function childTerminal(port: MessagePort, scope: FrameScope, origin: string): UiPageTerminal {
@@ -40,11 +41,12 @@ export function frameTerminal(port: MessagePort, scope: FrameScope, pageId: stri
       } else sendEvent(value);
     };
     next.onerror = () => { if (!ready) reject(new Error("Terminal connection failed")); };
-    next.onclose = () => {
+    next.onclose = event => {
       clearTimeout(deadline); connecting = undefined;
       if (!ready) reject(new Error("Terminal connection closed"));
       if (scope.alive) {
         sendEvent({ type: "disconnected" });
+        if (event.code === 1009) sendEvent({ type: "error", message: terminalMessageTooLarge() });
         if (attached.size) retry = setTimeout(() => { void connect().catch(() => { /* close schedules the next reconnect. */ }); }, 1500);
       }
     };
@@ -56,7 +58,7 @@ export function frameTerminal(port: MessagePort, scope: FrameScope, pageId: stri
       const connected = await connect(); scope.assertCurrent();
       if (command.type === "attach") attached.set(command.panelId, command);
       if (command.type === "resize" && attached.has(command.panelId)) attached.set(command.panelId, { ...command, type: "attach" });
-      connected.send(JSON.stringify(command.type === "attach" ? { ...command, type: "spawn", attachOnly: true } : command));
+      sendTerminalMessage(connected, command.type === "attach" ? { ...command, type: "spawn", attachOnly: true } : command);
       port.postMessage({ type: "terminal-sent", id: message.id } satisfies FrameDown);
     } catch (error) { if (scope.alive) port.postMessage({ type: "terminal-sent", id: message.id, error: error instanceof Error ? error.message : String(error) } satisfies FrameDown); }
   };

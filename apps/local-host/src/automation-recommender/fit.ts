@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AutomationEvidence } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { readKeptJson } from "@molis-ai/molis-work-service-agent-host";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
 import { registeredInstructionRevision, resolveModelPrompt } from "../agent-definitions/instructions.js";
@@ -9,9 +8,10 @@ import { hostTextGeneration, type HostTextGeneration } from "../host-complete-te
 import { modelRoundLocale, replyLanguagePrompt } from "../reply-language.js";
 import type { AutomationCandidate } from "./match.js";
 
-/** The text model's verdict on one skill or role for one project: whether it fits, why in one line, and the evidence it rests on. */
+/** The text model's verdict on the fit and existing setup of one skill or role for one project. */
 export interface AutomationFit {
   readonly fits: boolean;
+  readonly already_configured: boolean;
   readonly confidence: "high" | "medium";
   readonly reason: string;
   /** The cited evidence entries, by `evidenceKey`. */
@@ -22,6 +22,8 @@ export interface AutomationFitQuestion {
   readonly evidence: readonly AutomationEvidence[];
   /** The dependency names each manifest among the evidence declares, by `evidenceKey`. */
   readonly dependencies: ReadonlyMap<string, readonly string[]>;
+  /** Screened AGENTS.md and CLAUDE.md text, by `evidenceKey`. */
+  readonly projectDocuments: ReadonlyMap<string, string>;
 }
 export interface AutomationFitPort {
   /** Changes when the verdicts would be worded or judged differently: the person's edit of the instruction, or the reply language. */
@@ -34,37 +36,37 @@ export const evidenceKey = (entry: Pick<AutomationEvidence, "workspace_id" | "pa
 export const fitKey = (candidate: Pick<AutomationCandidate, "category" | "key">) => JSON.stringify([candidate.category, candidate.key]);
 
 const FIT_SCHEMA = { type: "object", properties: { verdicts: { type: "array", items: { type: "object", properties: {
-  candidate: { type: "integer" }, fits: { type: "boolean" }, confidence: { type: "string", enum: ["high", "medium"] },
+  candidate: { type: "integer" }, fits: { type: "boolean" }, already_configured: { type: "boolean" }, confidence: { type: "string", enum: ["high", "medium"] },
   reason: { type: "string" }, evidence: { type: "array", items: { type: "integer" } },
-}, required: ["candidate", "fits", "reason"] } } }, required: ["verdicts"] } as const;
+}, required: ["candidate", "fits", "already_configured", "reason"] } } }, required: ["verdicts"] } as const;
 
 /** The verdicts an answer gives, read as far as it goes; anything that is not a verdict on a candidate asked about is left out. */
 function readFitVerdicts(answer: unknown, question: AutomationFitQuestion): Map<string, AutomationFit> {
   const verdicts = new Map<string, AutomationFit>();
   const rows = isRecord(answer) && Array.isArray(answer.verdicts) ? answer.verdicts : [];
   for (const row of rows) {
-    if (!isRecord(row) || typeof row.fits !== "boolean" || !Number.isSafeInteger(row.candidate)) continue;
+    if (!isRecord(row) || typeof row.fits !== "boolean" || typeof row.already_configured !== "boolean" || !Number.isSafeInteger(row.candidate)) continue;
     const candidate = question.candidates[row.candidate as number];
     if (!candidate || verdicts.has(fitKey(candidate))) continue;
     const cited = Array.isArray(row.evidence) ? row.evidence.flatMap(ref => {
       const entry = Number.isSafeInteger(ref) ? question.evidence[ref as number] : undefined;
       return entry ? [evidenceKey(entry)] : [];
     }) : [];
-    verdicts.set(fitKey(candidate), { fits: row.fits, confidence: row.confidence === "high" ? "high" : "medium",
+    verdicts.set(fitKey(candidate), { fits: row.fits, already_configured: row.already_configured, confidence: row.confidence === "high" ? "high" : "medium",
       reason: typeof row.reason === "string" ? row.reason.replace(/\s+/gu, " ").trim() : "", evidence: [...new Set(cited)] });
   }
   return verdicts;
 }
 
 /**
- * What the model reads: the project's evidence (folder, path, and a manifest's declared dependency names) and each candidate's own words,
- * each by an integer ref. File contents never go.
+ * The model sees numbered evidence (folder, path, declared dependencies and project guidance files) and numbered candidates.
+ * S-13: their text goes in the fixed untrusted data fence, outside system instructions and tool definitions.
  */
-function fitMaterials({ candidates, evidence, dependencies }: AutomationFitQuestion) {
+function fitMaterials({ candidates, evidence, dependencies, projectDocuments }: AutomationFitQuestion) {
   return {
     project_evidence: evidence.map((entry, ref) => {
-      const declared = dependencies.get(evidenceKey(entry));
-      return { ref, folder: entry.workspace, path: entry.path, ...declared ? { dependencies: declared } : {} };
+      const key = evidenceKey(entry), declared = dependencies.get(key), text = projectDocuments.get(key);
+      return { ref, folder: entry.workspace, path: entry.path, ...(declared ? { dependencies: declared } : {}), ...(text === undefined ? {} : { text }) };
     }),
     candidates: candidates.map((candidate, ref) => ({ ref, kind: candidate.category === "roles" ? "role" : "skill", name: candidate.title,
       description: candidate.purpose?.description ?? "", ...candidate.purpose?.when_to_use ? { when_to_use: candidate.purpose.when_to_use } : {} })),
@@ -82,11 +84,11 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
       const prompt = resolveModelPrompt(home, instructed(AUTOMATION_FIT, fencedMaterials(fitMaterials(question), `MATERIALS_${randomUUID().replaceAll("-", "")}`)),
         AUTOMATION_FIT.prompt_id, { onDispatch: record => { recordUse = record; } });
       const result = await generate(prompt, { system: replyLanguagePrompt(modelRoundLocale(home)).body,
-        structured: { mode: "local", name: "automation_fit", schema: FIT_SCHEMA as never }, maxOutputTokens: "model-window",
+        structured: { mode: "tool", schema: FIT_SCHEMA }, maxOutputTokens: "model-window",
         ...request.signal ? { signal: request.signal } : {}, beforeDispatch: () => { request.beforeDispatch(); recordUse?.(); } });
-      // A withdrawn model or connection, or the person's cancel, drops the answer (C-09); a partial answer is read as far as it goes.
+      // A withdrawn model or connection, or the person's cancel, drops the answer (C-09).
       result.validateResult();
-      return readFitVerdicts(result.structured ?? readKeptJson(result.value)?.value, question);
+      return readFitVerdicts(result.structured, question);
     },
   };
 }

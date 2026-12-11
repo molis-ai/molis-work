@@ -38,7 +38,7 @@ export async function takeBackAssistantWork(child: StoredWork, parent: StoredWor
 }
 
 /** Controls both a live round and a parked work. Stopping a wait does not pretend its already committed effects vanished. */
-export async function controlAssistantWork(work: StoredWork, control: Exclude<AssistantControl, { kind: "withdraw" }>, ports: {
+export async function controlAssistantWork(work: StoredWork, control: Exclude<AssistantControl, { kind: "withdraw" | "stop-following" }>, ports: {
   actorId: string; store: AssistantStore; continuations: AssistantContinuations; delegations: AssistantDelegations;
   host(): Promise<AgentHost>; executor(work: StoredWork, control: ExecutorControl): Promise<WorkExecutor>;
   latest(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;

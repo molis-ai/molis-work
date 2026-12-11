@@ -26,7 +26,7 @@
 | G11 | `plugin-manifest.ts:348` `adopts`；`package-manifest.ts:22-27` | `adopts` 声明了却没人读，外装包一律拒绝 | 决定 70、零迁移 | 写死整改会话 | 已合 #3013 |
 | G13 | `plugin-integrations.ts:3`、SDK `integration-declarations.ts:23` | 平台合同里写着厂商名 `"feishu"` | 决定 70、§8 | 写死整改会话 | 已合 #3013 |
 | G14 | `apps/local-host/src/agent-question-surfaces.ts:41-63` | 项目可见性只对自带插件判断；`:44` 注释过时 | §8 R1 | 写死整改会话 | 已合 #3013 |
-| H1 | `apps/local-host/src/assistant/assistant-jobs.ts:14,69` | 跟进插件后台任务写死 6 小时，到点判失败；`background_job` 不能声明期限 | §4 A7、§8 R2 | 写死整改会话 | 待 SDK 支持无截止时间的后台等待 |
+| H1 | `apps/local-host/src/assistant/assistant-jobs.ts:14,69` | 跟进插件后台任务写死 6 小时，到点判失败；`background_job` 不能声明期限 | §4 A7、§8 R2 | 写死整改会话 | 已合 #3013 |
 | H2 | `apps/local-host/src/plugin-vcs-files.ts:15,188,192` | 读文件写死 1 MiB，超出时报成「不是文本文件」；调用方给不了预算 | §8 R2、§4 L5-16 | 写死整改会话 | 已合 #3013 |
 | H3 | `apps/local-host/src/character-import-scan.ts:155-156`；`contracts/modules/character-import.ts:23` | 导入角色时静默截名称与描述；规则、Skill、文件数有上限 | 决定 91、§4 A7 | 决定 90/91 复查会话 | 待做 |
 | H4 | `contracts/services/agent-delegation-actions.ts`、`agent-authorizations.ts`；`assistant-delegation-candidates.ts:140,176` | 授权确认卡的条数上限，以及 12,000 字「不可用」 | 决定 92 ④ | 113.3 收口会话 | 待做 |
@@ -68,5 +68,5 @@ G12 已由 #3013 改掉。
 
 - 十几条的代码与 #3013 改的是同一处，在 #3013 合入之后、基于它改，冲突最少：G3、G5、G6、G13、A1、A7、H5、H6、D4、D6、D7、D8。
 - A1 先出 SDK 的 vendor 补丁 PR，宿主再接。
-- H1 的后台任务由 Prologue 的持久化等待跟进。当前 SDK 的 `waits.arm` 强制校验有限的未来截止时间，到期会结束任务步骤。需要 SDK 先支持无期限等待，再移除宿主六小时默认值和三语到期说明。
+- H1 的后台任务由 Prologue 的持久化等待跟进。Prologue #248 支持省略期限。插件可用 `background_job.deadline_ms` 声明从开始跟进起的时长，省略时等结果或由人停止跟进。
 - 每条做完把「状态」改为「已合 #N」；全部结清后删除本条目。

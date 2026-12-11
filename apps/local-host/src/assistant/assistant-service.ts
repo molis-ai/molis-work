@@ -353,7 +353,9 @@ export class AssistantService {
   async control(workId: string, control: AssistantControl, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     if (control.subtask) return this.workSubtasks.stop(workId, control, caller);
-    if (control?.kind === "withdraw") {
+    if (control?.kind === "stop-following") {
+      await this.jobs.stopFollowing(work, control.node_id, caller);
+    } else if (control?.kind === "withdraw") {
       await withdrawInput(work, this.store.rounds(work.work_id), control, { executor: () => this.dispatcher.executorOf(work), runtime: async () => inputsOf((await this.ports.host()).adapter(RUNTIME)),
         beforeWithdraw: (session_id, input_id) => { const source = memoryInputSource({ actor_id: this.actorId, session_id, input_id, kind: "supplement" }); for (const cancel of this.memorySourceWithdrawals) cancel(source.event_id); } });
     } else await controlAssistantWork(work, control, this.controlPorts(), caller);

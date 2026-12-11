@@ -441,6 +441,8 @@ export interface ActionMetadata {
     readonly state: string;
     readonly done: readonly string[];
     readonly failed: readonly string[];
+    /** Milliseconds from the start of follow-up. Omit to wait until the job resolves or the person stops following it. */
+    readonly deadline_ms?: number;
   };
   /**
    * How this change is taken back: another command declared in the same registration and scope, with its input read from this command's

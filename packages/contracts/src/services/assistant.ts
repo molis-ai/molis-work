@@ -584,6 +584,7 @@ export type AssistantControl = (
   | { kind: "pause" }
   | { kind: "resume" }
   | { kind: "stop"; keep_connections?: boolean }
+  | { kind: "stop-following"; node_id: string }
   | { kind: "withdraw"; run_id: string; input_id: string }) & { subtask?: AssistantSubtaskBinding; request_id?: string };
 
 /** What one provider contributes for the Assistant (read from the action directory), and the gaps that limit it. */
@@ -612,6 +613,8 @@ export interface AssistantContribution {
 /** Background work a round or a card started in a plugin (a research run…), followed until it ends. */
 export interface AssistantBackgroundJob {
   job_id: string;
+  /** This follow-up step, unique even when different providers return the same job id. */
+  node_id: string;
   work_id: string;
   /** The capability that started it, as the person reads it. */
   title: string;

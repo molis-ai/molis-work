@@ -38,8 +38,10 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
   const clients = await Promise.all(homes.map(home => createPersonalSync(home, space, lease, withMolisWorkProjectCatalog, check)));
   t.after(() => clients.forEach(client => client.close()));
   const selected = clients[0].status().collections.find(row => row.selection.collection_id === 'process_items');
-  assert.ok(selected); assert.equal(clients[0].policy().selections.length, 0);
-  await clients[0].save({ ...clients[0].policy(), selections: [selected.selection] });
+  // Only the project catalog makes a partition on another device (110-2 ①); content for it is taken once the catalog has landed.
+  const catalogSelection = clients[0].status().collections.find(row => row.selection.plugin_uuid === 'io.molis.work.module.projects.v1' && row.selection.collection_id === 'projects');
+  assert.ok(selected); assert.ok(catalogSelection); assert.equal(clients[0].policy().selections.length, 0);
+  await clients[0].save({ ...clients[0].policy(), selections: [catalogSelection.selection, selected.selection] });
   await clients[0].run(); await clients[1].run(); clients.forEach(client => assert.equal(client.status().error, null));
   const received = await clients[1].withCatalog({ homeDirectory: homes[1] }, catalog => ({
     project: catalog.listProjects().find(row => row.project_id === project.project_id),

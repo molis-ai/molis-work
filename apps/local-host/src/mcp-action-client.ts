@@ -1,7 +1,7 @@
 import { requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { assertMcpActionAuthority, captureMcpRevocationFence, isExternalRuntimeClient, mcpGrantErrors, resolveMcpActionContext } from "./mcp-client-calls.js";
+import { assertMcpActionAuthority, captureMcpRevocationFence, isExternalRuntimeClient, mcpGrantErrors, personalConfirmationNeeded, personalConfirmationPending, resolveMcpActionContext } from "./mcp-client-calls.js";
 import { mcpBackgroundAuthority } from "./mcp-background-authority.js";
 
 type ActionCatalogRow = Omit<ActionView, "availability">;
@@ -11,6 +11,16 @@ type McpInspectHost = Pick<MolisWorkLocalHost, "inspectActions" | "actionClient"
 
 /** The permission service as it is now (a Home restore may replace it): every check asks the current one. */
 const servicesOf = (host: PermissionsHost) => () => host.permissions?.service;
+
+/**
+ * An outside client's first call into the personal space puts its request on the person's card and is refused until they answer
+ * (S-mcp-personal-binding): the personal space is never a client's default, whatever its working folder resolved to.
+ */
+export function requirePersonalConfirmation(host: PermissionsHost, caller: ActionCallContext): void {
+  if (!personalConfirmationNeeded(host.permissions?.service, caller)) return;
+  host.permissions?.personalRequests.ask(caller.actor_id, caller.runtime_session_id ?? null);
+  throw personalConfirmationPending();
+}
 
 /** One already selected Agent proposal: the action is asked of the permission service again at its final check. */
 export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "prepareActionReview"> & PermissionsHost, caller: ActionCallContext,
@@ -29,6 +39,7 @@ export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "pre
 /** Shared by direct MCP and its authenticated local transport. Neither grants itself authority: the permission service answers each check. */
 export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCallContext,
   reference?: LocalHostProjectReference, checkTransport?: () => void | Promise<void>, assertTransportCurrent?: () => void, backgroundHostCurrent?: () => void) {
+  requirePersonalConfirmation(host, caller);
   const permissions = servicesOf(host);
   const fence = captureMcpRevocationFence(permissions());
   const inspectCatalog = (source: ActionCallContext): Promise<readonly ActionCatalogRow[]> =>
@@ -78,6 +89,7 @@ export async function authorizeMcpAction(
   checkTransport?: () => void | Promise<void>,
   assertTransportCurrent?: () => void,
 ) {
+  requirePersonalConfirmation(host, caller);
   const permissions = servicesOf(host);
   const fence = captureMcpRevocationFence(permissions());
   const inspectCatalog = (source: ActionCallContext): Promise<readonly ActionCatalogRow[]> =>

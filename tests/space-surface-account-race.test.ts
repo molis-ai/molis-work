@@ -4,7 +4,10 @@ import {basename,join} from 'node:path';
 import {existsSync,readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {acquireStorageOwner,ensureStorageSpace,personalStorageSpace,teamStorageSpace} from '@molis-ai/molis-work-storage';
+import {projectPluginRevision} from '@molis-ai/molis-work-test-kit/local-host-http';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
+import {builtinPluginUuid} from './fixtures/builtin-plugin-uuids.js';
+import {createSingleHomeTestWebServer} from './fixtures/local-web-core.js';
 
 test('ASR-01/02/03/08 account handoff keeps the public listener and waits for every old resource',async t=>{
  let release!:()=>void,closed!:()=>void;const disposed=new Promise<void>(resolve=>{release=resolve;});const oldClosed=new Promise<void>(resolve=>{closed=resolve;});
@@ -434,6 +437,69 @@ test('inactive team eviction runs with sync off and preserves the live personal 
     assert.equal(f.control,credential);
   } finally {
     if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previous;
+    await f.close();
+  }
+});
+
+test('Pages starts in a regranted team Home after seat revocation evicts its replica in the same process', async t => {
+  const f = await accountRefreshFixture(t, (_home, options) => createSingleHomeTestWebServer(options));
+  const previous = process.env.MOLIS_WORK_SYNC_ORIGIN;
+  const syncOrigin = 'https://sync.example.test', teamId = 'team-pages';
+  process.env.MOLIS_WORK_SYNC_ORIGIN = syncOrigin;
+  const fetchFromHost = fetch;
+  let revoked = false;
+  t.mock.method(globalThis, 'fetch', (async (input, init) => {
+    const url = new URL(String(input));
+    if (url.origin !== syncOrigin) return fetchFromHost(input, init);
+    if (url.pathname !== '/v1/team/status') return Response.json({}, {status: 404});
+    assert.equal(new Headers(init?.headers).get('x-molis-team-id'), teamId);
+    return revoked ? Response.json({error: 'TEAM_SEAT_REVOKED'}, {status: 403})
+      : Response.json({teamId, role: 'MEMBER', active: true, seatAssigned: true, readOnly: false,
+        syncEnabled: false, usedBytes: 0, limitBytes: 1000});
+  }) as typeof fetch);
+  try {
+    await f.login('alice');
+    const personal = personalStorageSpace(f.authOrigin, 'work', 'alice'), team = teamStorageSpace(f.authOrigin, 'work', teamId);
+    const directory = join(f.home, 'teams', personal.spaceId, team.spaceId);
+    const selectTeam = async () => {
+      const prepared = await f.prepare('switch');
+      const response = await f.request('/api/personal/space?kind=team&teamId='+teamId+prepared, 'POST');
+      assert.equal(response.status, 200, await response.text());
+      return {'x-molis-work-control-token': readFileSync(join(directory, 'config', 'web-control-token'), 'utf8').trim()};
+    };
+    const writePage = async (proof: Awaited<ReturnType<typeof selectTeam>>, title: string) => {
+      const json = async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
+        const response = await f.request(path, method, proof, body);
+        assert.ok(response.ok, `${method} ${path}: ${response.status} ${await response.clone().text()}`);
+        return response.json();
+      };
+      const {project: {project_id: projectId}} = await json<{project: {project_id: string}}>('/api/settings/projects', 'POST',
+        {display_name: title, user_confirmed: true});
+      const expected_revision = await projectPluginRevision({get: json}, projectId);
+      await json(`/api/settings/projects/${projectId}/plugins`, 'POST', {plugin_id: 'pages', expected_revision});
+      const pages = `/projects/${projectId}/api/plugins/${builtinPluginUuid('pages')}/pages`;
+      const {document: {id}} = await json<{document: {id: string}}>(pages, 'POST', {title, markdown: title});
+      const {document} = await json<{document: {title: string}}>(`${pages}/${id}`);
+      assert.equal(document.title, title);
+      return `${pages}/${id}`;
+    };
+    const listener = f.server.address(), oldProof = await selectTeam();
+    const oldPage = await writePage(oldProof, 'Before revocation');
+    revoked = true;
+    const status = await f.request('/api/personal/status', 'GET', oldProof);
+    assert.equal(status.status, 200);
+    assert.equal((await status.json()).teamSpace, false);
+    assert.equal(existsSync(directory), false, 'the old team Home was evicted');
+
+    revoked = false;
+    const newProof = await selectTeam();
+    assert.notDeepEqual(newProof, oldProof);
+    assert.equal((await f.request(oldPage, 'GET', oldProof)).status, 409);
+    await writePage(newProof, 'After regrant');
+    assert.deepEqual(f.server.address(), listener);
+  } finally {
+    if (previous === undefined) delete process.env.MOLIS_WORK_SYNC_ORIGIN;
+    else process.env.MOLIS_WORK_SYNC_ORIGIN = previous;
     await f.close();
   }
 });

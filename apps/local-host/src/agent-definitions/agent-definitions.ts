@@ -111,6 +111,8 @@ export class AgentDefinitions {
     this.uses = new PromptUses(db);
   }
 
+  close(): void { this.db.close(); }
+
   /** Renew one declaration. Installed plugins supply a Host-owned scope so another installation cannot withdraw it. */
   register(registration: AgentDefinitionRegistration, scope = ""): void {
     const ids = new Set<string>();
@@ -530,6 +532,15 @@ export function agentDefinitionsFor(homeDirectory: string, registrations: () => 
     for (const kept of agentDeclarationsFor(home).all()) registry.register(notRunning(kept.registration), kept.install_id);
   }
   return registry;
+}
+
+/** The Host releases both stores after its plugins and agents stop, before the Home's files can be replaced. */
+export function closeHomeAgentDefinitions(homeDirectory: string): void {
+  const home = path.resolve(homeDirectory);
+  registries.get(home)?.close();
+  registries.delete(home);
+  declarations.get(home)?.close();
+  declarations.delete(home);
 }
 
 /**

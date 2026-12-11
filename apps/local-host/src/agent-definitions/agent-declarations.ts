@@ -46,6 +46,8 @@ export class AgentDeclarations {
     return new AgentDeclarations(openHomeSqliteDatabase(homeDirectory, AGENT_DECLARATIONS_STORE));
   }
 
+  close(): void { this.db.close(); }
+
   /** The installation's declaration for an owner, whole: a new version replaces the earlier one, nothing of it is kept. */
   remember(installId: string, registration: AgentDefinitionRegistration): void {
     const { prompts, methods, ...owner } = registration;

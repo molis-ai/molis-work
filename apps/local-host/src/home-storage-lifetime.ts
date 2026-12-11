@@ -136,7 +136,7 @@ export async function closeHomeStorageResources(host: object): Promise<void> {
 
 /** The Home's release boundary: an explicit attempt shares pending work and never turns a failed close into success. */
 export function closeHomeStorageLifetime(host: object, state: CleanupAttempt & { started?: boolean; completed: Set<string> },
-  steps: ReadonlyArray<readonly [string, () => unknown]>, closeCatalog: () => unknown,
+  steps: ReadonlyArray<readonly [string, () => unknown]>, closeStores: () => unknown,
   earlySteps: ReadonlyArray<readonly [string, () => unknown]> = []): Promise<void> {
   state.started = true;
   return closeHomeAttempt(state, async () => {
@@ -147,7 +147,7 @@ export function closeHomeStorageLifetime(host: object, state: CleanupAttempt & {
     const failures = results.filter(result => result.status === "rejected").map(result => result.reason);
     if (failures.length === 1) throw failures[0];
     if (failures.length) throw new AggregateError(failures, "Home 的关闭尚未完成，仍保留存储所有权");
-    await closeCatalog();
+    await closeStores();
     releaseHomeStorageOwner(host);
   });
 }

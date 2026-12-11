@@ -1,14 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isExternalRuntimeClient, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { mcpErrors } from "./mcp-errors.js";
-import { asksPersonalSpaceCard, clientSubjectKey, settingsPerson } from "./mcp-client-calls.js";
+import { clientSubjectKey, settingsPerson } from "./mcp-client-calls.js";
 import { settingsReader } from "./mcp-action-access.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import { readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
-import { ADAPTERS } from "./installer/runtime-config-adapters.js";
+import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import { readErrorWord } from "./ui-error-words.js";
 import type { PersonalAccessRequest } from "./personal-access-requests.js";
 
@@ -24,9 +24,12 @@ export interface PersonalAccessAttention extends PersonalAccessRequest {
 const PERSONAL: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };
 
 /** What the card on the person's page lists: the outside clients waiting to use the personal space, named as the person knows them. */
-export function personalAccessAttention(host: Pick<MolisWorkLocalHost, "permissions">): () => readonly PersonalAccessAttention[] {
-  return () => (host.permissions?.personalRequests.pending() ?? []).map(request => ({ ...request,
-    client_title: ADAPTERS.find(adapter => `runtime:${adapter.id}` === request.client_id)?.displayName ?? request.client_id }));
+export function personalAccessAttention(host: Pick<MolisWorkLocalHost, "permissions">, integrations: Pick<RuntimeIntegrationService, "clientDescriptors">): () => readonly PersonalAccessAttention[] {
+  return () => {
+    const clients = integrations.clientDescriptors();
+    return (host.permissions?.personalRequests.pending() ?? []).map(request => ({ ...request,
+      client_title: clients.find(client => client.id === request.client_id)?.title ?? request.client_id }));
+  };
 }
 
 /**
@@ -74,7 +77,7 @@ export async function handlePersonalAccessHttp(request: IncomingMessage, respons
     const input = await readBody(request);
     const { client_id: clientId, answer, conversation_id: conversationId } = input;
     if (Object.keys(input).some(key => !["client_id", "answer", "conversation_id"].includes(key)) || typeof clientId !== "string"
-      || !asksPersonalSpaceCard(clientId) || !PERSONAL_ACCESS_ANSWERS.includes(answer as PersonalAccessAnswer)
+      || !isExternalRuntimeClient(clientId) || !PERSONAL_ACCESS_ANSWERS.includes(answer as PersonalAccessAnswer)
       || (conversationId !== undefined && conversationId !== null && (typeof conversationId !== "string" || !conversationId.trim()))
       || (answer === "conversation" && typeof conversationId !== "string")) {
       throw mcpErrors.grant_invalid(readErrorWord("common.error.invalid"));

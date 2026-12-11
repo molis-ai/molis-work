@@ -1,15 +1,14 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { personalAccessAttention } from "./personal-access-http.js";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { handlePluginPageHttp } from "./plugin-page-http.js";
 import { handleDirectoryGrantHttp } from "./plugin-directory-http.js";
 import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
 import { handlePluginPermissionSettingsHttp } from "./plugin-permission-settings-http.js";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { projectOrNull } from "./catalog-lookup.js";
 import { assistantNotices, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { installedPagesPort } from "./assistant/assistant-pages.js";
+import { personalAccessAttention } from "./personal-access-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
 import { handleMemoryHttp } from "./memory/memory-host.js";
 import { handleUnscopedAgentReviews } from "./agent-review-http.js";
@@ -46,8 +45,8 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
       { localHost, ...(assistant ? { personalSpace: () => assistant.projectReference(PERSONAL_SPACE_PROJECT_ID), assistantBinding: id => assistantServiceFor(assistant).service.memorySessionBinding(id) } : {}) }) },
   { id: "assistant", handle: async ({ request, response, url, assistant, serverOptions }) =>
     Boolean(assistant) && url.pathname.startsWith("/api/assistant/") && await handleAssistantHttp(request, response, url, assistant!, serverOptions.assertAccountCurrent) },
-  { id: "attention", handle: async ({ request, response, url, assistant, localHost }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,
-    { ...backgroundTaskAttention(localHost), notices: surface => assistantNotices(assistant!, surface), personalAccess: personalAccessAttention(localHost) }) },
+  { id: "attention", handle: async ({ request, response, url, assistant, localHost, runtimeIntegrations }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,
+    { ...backgroundTaskAttention(localHost), notices: surface => assistantNotices(assistant!, surface), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
   { id: "side-files", handle: async ({ request, response, url, serverOptions }) => Boolean(serverOptions.homeDirectory)
     && url.pathname.startsWith("/api/side/files/") && await handleUnscopedComputerFiles(request, response, url, serverOptions.homeDirectory!) },
   { id: "agent-reviews", handle: ({ request, response, url, serverOptions, agentHost, localHost, agentReady }) => handleUnscopedAgentReviews(request, response, url,

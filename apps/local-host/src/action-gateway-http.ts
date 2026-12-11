@@ -76,7 +76,7 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
     const clientId = identity.clientId;
     const fields = ["operation", "home_id", "project_id", "instance_id", "capability", "input", "runtime_session_id", "call_id"];
     if (Object.keys(body).some(key => !fields.includes(key)) || !["discover", "discoverOne", "invoke"].includes(String(body.operation))
-      || !(body.project_id === null || typeof body.project_id === "string" && body.project_id.trim())
+      || !(body.project_id === null || typeof body.project_id === "string" && body.project_id.length > 0 && body.project_id === body.project_id.trim())
       || (body.instance_id !== undefined && typeof body.instance_id !== "string")
       || (body.operation !== "invoke" && body.input !== undefined)
       || (body.operation === "discover" && body.capability !== undefined)) throw new ActionError("actions.input_invalid", "动作传输参数无效");
@@ -103,7 +103,7 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
         };
         checkTransport();
         const locale = lastUsedLocale(home);
-        const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [], signal: abortSignal, locale,
+        const caller: ActionCallContext = { actor_id: clientId, project_id: project?.project_id ?? null, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [], signal: abortSignal, locale,
           ...(body.operation === "invoke" ? { call_id: body.call_id as string } : {}),
           ...(body.runtime_session_id === undefined ? {} : { audit_actor_id: `${clientId}:${body.runtime_session_id}`, runtime_session_id: body.runtime_session_id as string }) };
         await runBackgroundWork(locale, async () => {

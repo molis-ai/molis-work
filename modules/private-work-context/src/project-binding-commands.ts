@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { ProjectsQueryApi } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { projectCatalogErrors, type ProjectsQueryApi } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { RuntimeWorkContext, NormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext, MolisWorkRuntimeContextResolution, RejectRuntimeContextSuggestionInput, MolisWorkRuntimeContextSuggestionRejectionResult, BindRuntimeWorkContextInput, UnbindRuntimeWorkContextInput, MolisWorkRuntimeContextUnbindResult, RuntimeContextBindingRecord as MolisWorkRuntimeContextBinding } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { RuntimeContextBindingRepository } from "./context-bindings.js";
 import type { RuntimeBindingRecords } from "./runtime-binding-records.js";
 import { boundResolution, type RuntimeProjectResolution } from "./project-resolution.js";
 import type { RuntimeProjectBindingValidation } from "./project-binding-validation.js";
 import { bindingErrors, personRelationKept } from "./binding-errors.js";
-import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export interface RuntimeProjectBindingPorts {
   query: Pick<ProjectsQueryApi, "getProject" | "listWorkspaceMemberships" | "workspaceIdAt">;
@@ -73,30 +72,27 @@ export class RuntimeProjectBindingCommands {
     });
   }
 
-  bindRuntimeContext(input: BindRuntimeWorkContextInput): MolisWorkRuntimeContextResolution {
-    const normalized = this.validation.requireRoutableRuntimeWorkContext(input.context);
-    const actorId = this.validation.requiredActorId(input.actor_id);
+  bindRuntimeContext(input: BindRuntimeWorkContextInput, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution {
     const projectId = input.project_id.trim();
+    const normalized = projectId === PERSONAL_SPACE_PROJECT_ID ? this.validation.normalizeRuntimeWorkContext(input.context)
+      : this.validation.requireRoutableRuntimeWorkContext(input.context);
+    const actorId = this.validation.requiredActorId(input.actor_id);
     if (!projectId) {
       throw projectCatalogErrors.project_not_found("绑定时必须选择一个 Molis Work 项目");
     }
-    if (input.binding_scope === "workspace_default" && !normalized.workspace) {
+    if (projectId !== PERSONAL_SPACE_PROJECT_ID && input.binding_scope === "workspace_default" && !normalized.workspace) {
       throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
     }
 
     const bindingScope = input.binding_scope
       ?? (normalized.stable_work_context_id ? "session" : "workspace_member");
-    // The personal space is never anyone's default (S-mcp-personal-binding): it binds to one Runtime session, never to a working folder.
-    if (projectId === PERSONAL_SPACE_PROJECT_ID && bindingScope !== "session") {
-      throw bindingErrors.personal_session_only("个人空间只能绑定到当前这次对话，不能设成工作目录的默认项目；没有稳定会话编号的工具不能绑定个人空间");
-    }
     return this.transaction(() => {
       return this.bindRuntimeContextInTransaction({
         normalized,
         projectId,
         actorId,
         bindingScope,
-      });
+      }, authorizeProject);
     });
   }
 
@@ -159,8 +155,13 @@ export class RuntimeProjectBindingCommands {
     projectId: string;
     actorId: string;
     bindingScope: "session" | "workspace_member" | "workspace_default";
-  }): MolisWorkRuntimeContextResolution {
+  }, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution {
     const project = this.projects.query.getProject(input.projectId);
+    if (project.project_id === PERSONAL_SPACE_PROJECT_ID && (input.bindingScope !== "session" || !input.normalized.stable_work_context_id)) {
+      throw bindingErrors.personal_session_only("Bind the personal space to a stable Runtime session. It cannot be a working folder’s default.");
+    }
+    // MCP checks its client against the resolved partition after validation and before the first binding or membership write.
+    authorizeProject?.(project.project_id);
     if (input.bindingScope === "workspace_default") {
       if (!input.normalized.workspace) {
         throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");

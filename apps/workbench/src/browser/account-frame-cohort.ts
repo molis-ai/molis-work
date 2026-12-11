@@ -28,7 +28,7 @@ export function accountFrameCohort(prepare: (signal: AbortSignal, intent: Accoun
   };
   void join();
   return {
-    pageId: '', revision: 0, async connect() {}, observe() {}, async cancel() {},
+    pageId: '', revision: 0, registerStatus() {}, async connect() {}, observe() {}, async cancel() {},
     async begin() { throw new Error(globalThis.t.text('workbench.personal-account.main-window')); },
     close() { closed = true; unwatch?.(); controller.abort(); detach?.(); },
   };

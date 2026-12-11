@@ -202,7 +202,7 @@ const init = () => {
     checking = true;
     try {
       const statusQuery = new URLSearchParams();
-      if (cohort.pageId) statusQuery.set('page',cohort.pageId);
+      cohort.registerStatus(statusQuery);
       if (desktop) statusQuery.set('desktop','1');
       if (attempt) { statusQuery.set('pending','1'); statusQuery.set('attempt',attempt); }
       const preparationRevision = cohort.revision, statusAttempt = attempt;

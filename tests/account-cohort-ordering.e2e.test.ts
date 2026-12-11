@@ -95,3 +95,29 @@ test('ASR-04 a current start failure still reports its original error and does n
   assert.equal(await evaluate('window.currentStartFailure.popupClosed'),true);
   assert.equal(await evaluate('molisWorkAccountTransition.preparing'),false,'an unchanged failed start keeps the original error and leaves editing available');
 });
+
+test('ASR-04 a page that closes while its first status reply is pending leaves the logout cohort', {timeout:90_000}, async t => {
+  const browser = await openGoalBrowser(t, true);
+  if (!browser) return;
+  const {command,sessionId,navigate,origin,projectId,waitFor,evaluate} = browser;
+  await command('Page.addScriptToEvaluateOnNewDocument', {source:`{
+    const original = window.fetch.bind(window);
+    const probe = window.pendingStatus = {page: null, left: null};
+    window.fetch = (input, init) => {
+      const url = new URL(String(input), location.href);
+      if (url.pathname === '/api/personal/status' && url.searchParams.has('page')) {
+        probe.page = url.searchParams.get('page');
+        return new Promise(() => {});
+      }
+      if (url.pathname === '/api/personal/prepare' && url.searchParams.get('action') === 'leave') {
+        probe.left = url.searchParams.get('page');
+        return Promise.resolve(Response.json({preparation:null}));
+      }
+      return original(input, init);
+    };
+  }`}, sessionId);
+  await navigate(() => command('Page.navigate', {url:origin+'/projects/'+projectId+'/'}, sessionId));
+  await waitFor('Boolean(window.pendingStatus.page)');
+  await evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))");
+  await waitFor('window.pendingStatus.left === window.pendingStatus.page');
+});

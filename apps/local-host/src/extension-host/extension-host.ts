@@ -39,7 +39,7 @@ import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 export const EXTENSION_HOST_SILENCE_MS = 30_000;
 
 /** The members of a definition the Host calls as the plugin's activation rather than as one call. */
-const ACTIVATION_MEMBERS = ["start", "stop", "health", "partitionSync"] as const;
+const ACTIVATION_MEMBERS = ["start", "stop", "health", "syncProjection"] as const;
 
 const kinds = new Set<string>(ACTION_ERROR_KIND_NAMES);
 // A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too.

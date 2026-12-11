@@ -21,7 +21,7 @@ import { COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import m_source_sync_assert from 'node:assert/strict';
 import m_source_sync_test from 'node:test';
 import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
-import { feedManifest, createFeedSyncBindings } from '@molis-ai/molis-work-plugin-feed';
+import { feedManifest, createFeedPlugin } from '@molis-ai/molis-work-plugin-feed';
 import { personalStorageSpace as m_source_sync_personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { SourcesModule, sourceContentReplicationDefinition, sourceDeletedAt, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
 import { pluginSyncNamespace } from '@molis-ai/molis-work-app-local-host';
@@ -395,7 +395,7 @@ const source=(label:string):SourceRecord=>({project_id:'project',source_id:'sour
 const LIBRARY_PROJECT_SQL=`(SELECT project_id FROM ${pluginSyncNamespace(feedManifest,'source_descriptions')}_context WHERE id=1)`;
 const underRoot=(definition:ProjectReplicaDefinition):ProjectReplicaDefinition=>({...definition,tables:definition.tables.map(table=>({...table,where:`? = ${LIBRARY_PROJECT_SQL}`}))});
 function fixture(){
- const library=partitionPluginSyncFixture({space:m_source_sync_personalStorageSpace('https://auth.example','work','user'),projectId:'project',manifest:feedManifest,bindings:createFeedSyncBindings,collectionId:'source_descriptions'}),db=library.db;
+ const library=partitionPluginSyncFixture({space:m_source_sync_personalStorageSpace('https://auth.example','work','user'),projectId:'project',definition:createFeedPlugin(),collectionId:'source_descriptions'}),db=library.db;
  const port:ReplicaDatabase={exec:sql=>db.exec(sql),prepare:sql=>db.prepare(sql) as unknown as ReturnType<ReplicaDatabase['prepare']>};
  const owner=new SourcesModule({...fromProjectConnection(db),transaction:<T>(op:()=>T)=>replicaTransaction(port,op)});
  return {...library,owner,port,section:createProjectReplicaSection(port,underRoot(sourceContentReplicationDefinition()),'project')};

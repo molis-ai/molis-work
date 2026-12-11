@@ -4,10 +4,10 @@ import { syncAggregateDeclaration } from '@molis-ai/molis-work-plugin-sdk';
 import { validateSyncTracking } from './sync-tracking-validation.js';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { PluginSyncClient, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
+import type { PluginSyncLibrary, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 
 /** Supplied by the verified library owner, never by a plugin. The owner installs journals as part of the current baseline. */
-export interface PluginSyncServicePort extends PluginSyncClient {
+export interface PluginSyncServicePort extends PluginSyncLibrary {
   readonly manifest: PluginManifest;
   readonly tables: ReadonlyMap<string, ReadonlySet<string>>;
   assertActive(): void;
@@ -16,7 +16,7 @@ const identifier = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 function denied(): never { throw new ActionError('actions.input_invalid', '同步声明超出当前插件的数据归属'); }
 
 /** The same admission for built-in and independently installed Runtime plugins. No SQL string or connection crosses this boundary. */
-export function createPluginSyncService(port: PluginSyncServicePort): PluginSyncClient {
+export function createPluginSyncService(port: PluginSyncServicePort): PluginSyncLibrary {
   const prepare = (collectionId: string, definitions: readonly SyncAggregateDefinition[]): readonly SyncAggregateDefinition[] => {
     port.assertActive();
     if (!port.manifest.sync?.collections.some(row => row.id === collectionId) || !Array.isArray(definitions) || !definitions.length) denied();
@@ -82,9 +82,12 @@ function validateSyncAggregates(definitions: readonly SyncAggregateDefinition[],
       if (!definition || !identifier.test(definition.kind) || kinds.has(definition.kind) || typeof definition.validate !== 'function' || !Array.isArray(definition.children)) denied();
       kinds.add(definition.kind);
       // The root names its project exactly when its table has a project column (a shared library); a partition's own library has none.
-      if (tables.get(definition.table)?.has('project_id') !== definition.columns.includes('project_id')) denied();
+      if (!definition.columns.includes('id') || tables.get(definition.table)?.has('project_id') !== definition.columns.includes('project_id')) denied();
       columns(definition.table, ['id', ...definition.columns, ...[definition.versionColumn, definition.timestampVersionColumn, definition.busyColumn].filter((value): value is string => value !== undefined)]);
-      const children = definition.children.map(child => {
+      const children = definition.children.map((child: SyncAggregateDefinition['children'][number]) => {
+        // R8 C-11: both the parent key and any partition column must participate in the portable identity.
+        if (!child.columns.includes(child.parent) || (child.identityColumns ?? ['id']).some(key => !child.columns.includes(key))
+          || tables.get(child.table)?.has('project_id') !== child.columns.includes('project_id')) denied();
         columns(child.table, [child.parent, ...child.columns, ...child.identityColumns ?? []]);
         for (const item of child.orderBy.split(',')) {
           const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s+(?:ASC|DESC))?\s*$/iu.exec(item);

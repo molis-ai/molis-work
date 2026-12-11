@@ -1,5 +1,5 @@
-import { createSyncJsonContent, overviewRows, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
-import type { PluginStartContext, PluginSyncBinding, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { workBriefErrors } from "./error.js";
 import { WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
@@ -22,7 +22,10 @@ const tracking: SyncTrackedTable[] = [{ table: "briefs", key,
 ...childTables.map(table => ({ table, key, lookup: { table: "briefs", match: [{ column: "id", rowColumn: "brief_id" }] } }))];
 
 export const workBriefSync: PluginSyncDeclaration = { protocol_version: 1, collections: [
-  { id: collection, title: "简报", schema_version: 1, requires: [], tracking },
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  { id: collection,
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", location: { surface: WORK_BRIEF_PROJECT_PLUGIN_ID, project: true, record: 2 } },
+    title: "简报", schema_version: 1, requires: [], tracking },
 ] };
 
 type BriefKey = { projectId: string; briefId: string };
@@ -168,13 +171,3 @@ export const briefCollection = (partition: string): PluginSyncCollectionDefiniti
     },
   };
 } });
-
-/** Each partition's instance owns its library's journal: its briefs, keyed by the partition the platform bound the library to. */
-export function workBriefSyncBindings(context: PluginStartContext): PluginSyncBinding[] {
-  const scope = context.sync, service = context.services?.sync;
-  if (!scope || !service) return [];
-  const projectLocation = syncTupleLocation(WORK_BRIEF_PROJECT_PLUGIN_ID, true, 2);
-  return [{ collection_id: collection, replica: service.collection(collection, briefCollection(context.project_id!)),
-    content: createSyncJsonContent({ spaceId: scope.spaceId, authorize: scope.assertActive }),
-    locate: projectLocation }];
-}

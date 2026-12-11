@@ -1,4 +1,4 @@
-import { syncBindings } from "./sync-binding.js";
+import { codingSyncProjection } from "./session-replication.js";
 import { tellSessionChanged } from "./session-notice.js";
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type HostAgentContinuationReadyPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
@@ -39,6 +39,7 @@ export interface CodingPluginPorts {
 export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinition {
   return {
     manifest: codingManifest,
+    syncProjection: codingSyncProjection,
     event_types: codingEventTypes,
     agent_prompts: codingPrompts,
     agent_skills: codingSkills,
@@ -64,9 +65,6 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       const startedAt = context.host_started_at;
       return {
         kind: "app",
-        // Only the running instance syncs: received saved histories are checked by the agent service it is lent, which the passive
-        // path (`partitionSync`) does not have, so Coding offers none and a partition without it running waits for its next start.
-        sync: syncBindings(context),
         // The page's session directory is read from this store at render, not by the Host from Coding's tables.
         views: [codingUiView(() => toDirectoryEntries(sessions.list(context.project_id ?? ""), goalTitles.known)), codingSettingsContribution],
         routes: surface.routes,

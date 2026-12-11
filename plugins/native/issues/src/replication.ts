@@ -102,5 +102,8 @@ function invalid(key = "issues.error.sync-invalid", code: Parameters<typeof sync
 
 export const issuesSync: PluginSyncDeclaration = {
   protocol_version: 1,
-  collections: [{ id: "issues", title: "Issue 记录", schema_version: 1, requires: [], tracking: issuesCollection.tracking }],
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  collections: [{ id: "issues",
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "issues", project: false, record: 1 } },
+      title: "Issue 记录", schema_version: 1, requires: [], tracking: issuesCollection.tracking }],
 };

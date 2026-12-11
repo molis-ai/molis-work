@@ -12,5 +12,3 @@ export { issueNamingErrors, type IssueNaming, type IssueNamingInput } from "./na
 
 export { IssueCaptures, type IssueDraft, type IssueCapture, type IssueNamed } from "./capture.js";
 export { ISSUE_BODY_BYTES } from "./images.js";
-
-export { syncBindings as createIssuesSyncBindings } from "./sync-binding.js";

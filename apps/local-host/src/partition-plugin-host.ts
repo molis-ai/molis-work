@@ -1,5 +1,5 @@
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PartitionSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { attentionSyncBindings, declaresAttentionSync } from "./attention-sync.js";
+import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { existsSync, realpathSync } from "node:fs";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -355,11 +355,9 @@ export class PartitionPluginHost {
 
   syncOwner(pluginId: string) {
     const definition = this.entryOf(pluginId)?.definition;
-    // Both built-ins and installed external packages participate equally in personal sync (P1-11 / Decision 70 / P0-1).
-    if (!definition || (!definition.partitionSync && !declaresAttentionSync(definition.manifest))) return null;
+    if (!definition?.manifest.sync?.collections.some(collection => servesSyncCollection(collection, "passive"))) return null;
     const installId = installIdentity(definition.manifest);
-    const bindings = (context: PartitionSyncContext) => [...(definition.partitionSync?.(context) ?? []), ...attentionSyncBindings(definition.manifest, context)];
-    return { definition, bindings, installId,
+    return { definition, installId,
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }
 

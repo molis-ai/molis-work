@@ -191,4 +191,3 @@ export type { CodingCharacterChoice } from "./characters.js";
 export { codingSkills } from "./skills.js";
 
 export { CODING_DATABASE } from "./database.js";
-export { syncBindings as createCodingSyncBindings } from "./sync-binding.js";

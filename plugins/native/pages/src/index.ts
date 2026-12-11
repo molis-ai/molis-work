@@ -162,5 +162,3 @@ export { pageAnnotations } from "./comments-store.js";
 export {createPagesSyncContent} from './sync-content.js';
 
 export { pagesCollection } from "./replication.js";
-
-export { syncBindings as createPagesSyncBindings } from "./sync-binding.js";

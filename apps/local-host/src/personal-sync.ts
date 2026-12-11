@@ -15,8 +15,7 @@ import type { PersonalAccountLease } from './personal-auth.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
 import {createPersonalFixedVersionBindings} from './personal-artifact-sync.js';
-import {createPersonalPluginRegistrations,createPersonalCharacterRegistration} from './personal-plugin-sync.js';
-import {createPersonalProjectRegistrations} from './personal-project-sync.js';
+import {personalDocumentRegistrations,createPersonalCharacterRegistration} from './personal-plugin-sync.js';
 import {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
 import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,createProjectGuidanceSyncRegistration} from './personal-project-approval-sync.js';
 import { personalConfigRegistrations } from './personal-config-sync.js';
@@ -40,12 +39,10 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const hasArtifact=(projectId:string,id:string,version?:number)=>artifacts.hasReference(projectId,{owner:'artifacts',assetId:id,version});
   const hasReference=(projectId:string,reference:Parameters<typeof hasPluginReference>[1])=>reference.owner==='artifacts'
     ? hasArtifact(projectId,reference.assetId,reference.version) : hasPluginReference(projectId,reference);
-  const plugins=createPersonalPluginRegistrations(home,space.spaceId,lease.userId,check,withCatalog,hasArtifact,hasReference);
+  const plugins=personalDocumentRegistrations(home,space.spaceId,lease.userId,check);
   plugins.push(createPersonalCharacterRegistration(home,space.spaceId,lease.userId,check));
   for(const plugin of plugins)await plugin.refresh();
   const catalog=createPersonalCatalogRegistration(home,space.spaceId,lease.userId,check,withCatalog,lifecycleService?{service:lifecycleService,refreshChildren:async()=>{for(const child of [...children,...discovered]){await child.refresh();check();}},assertChildrenSettled:projectId=>assertProjectSyncChildren([...children,...discovered],projectId,check)}:undefined);await catalog.refresh();
-  const projectPlugins=createPersonalProjectRegistrations(home,space.spaceId,lease.userId,check,withCatalog,readCatalog);
-  for(const plugin of projectPlugins)await plugin.refresh();
   let service: LocalPersonalSync;
   const approvals=createProjectApprovalSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy());
   await approvals.refresh();
@@ -61,14 +58,14 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
     .filter(row => row.owner === 'surfaces' || row.owner === 'home-layouts' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
-  children = [approvals, guidance, acceptance, ...projectPlugins, ...versions, ...plugins,
+  children = [approvals, guidance, acceptance, ...versions, ...plugins,
     ...configuration.filter(row => projectConfiguration.has(syncNamespace(row.selection)))];
   const runtimeAuthority=personalRuntimeSyncAuthority({home,spaceId:space.spaceId,authorize:check,policy:()=>service.policy(),withCatalog,readCatalog,hasArtifact,hasReference});
   const tagGroup = (registration: SyncRegistration): SyncRegistration => ({
     ...registration,
     group: isPlatformSyncSelection(registration.selection) ? 'platform' : 'plugin',
   });
-  const staticRegistrations = [{ ...catalog, restoreTier: 'catalog' as const }, approvals, guidance, acceptance, ...projectPlugins, ...versions, ...plugins, ...configuration].map(tagGroup);
+  const staticRegistrations = [{ ...catalog, restoreTier: 'catalog' as const }, approvals, guidance, acceptance, ...versions, ...plugins, ...configuration].map(tagGroup);
   const platformConfiguration = new Set(configuration.map(row => syncNamespace(row.selection)));
   service = new LocalPersonalSync({
     home,

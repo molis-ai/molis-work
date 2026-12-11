@@ -1,4 +1,5 @@
-import { syncBindings } from './sync-binding.js';
+import { cogniaCollection, cogniaSyncProjection } from "./replication.js";
+import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createCogniaActionHandlers } from "./actions.js";
@@ -12,7 +13,9 @@ import { cogniaUiContribution } from "./ui.js";
 
 /** Cognia in one partition (specs/unified-partition-plugins §4.2, batch 108): the knowledge library of the personal space or of a project it is enabled in. */
 export function createCogniaPlugin(): PluginDefinition {
-  return { manifest: cogniaManifest, partitionSync: syncBindings, instructions: COGNIA_INSTRUCTIONS, async start(context) {
+  return { manifest: cogniaManifest,
+    syncProjection: (_id, scope) => ({ records: cogniaCollection, content: createSyncJsonContent({ ...scope, ...cogniaSyncProjection }) }),
+    instructions: COGNIA_INSTRUCTIONS, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, actions = context.services?.actions;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供知识库");
@@ -28,7 +31,7 @@ export function createCogniaPlugin(): PluginDefinition {
         complete: (prompt, request) => service!.complete(prompt, { ...request, system: COGNIA_EVIDENCE }),
       } : { unavailableReason: state && !state.available ? state.reason : "请先在「模型设置」里连接文字模型" };
     };
-    return { kind: "app", sync: syncBindings(context), views: [cogniaUiContribution], routes: cogniaRoutes(context),
+    return { kind: "app", views: [cogniaUiContribution], routes: cogniaRoutes(context),
       actions: createCogniaActionHandlers({ ...stores, model, ai: caller => ({ ...model(), retrieval: context.services?.retrieval, signal: caller.signal }), actions,
         scan: (grantId, path, signal) => scanCogniaDirectory(context.services?.directory, grantId, path, signal) }) };
   } };

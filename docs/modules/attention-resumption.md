@@ -10,7 +10,7 @@ Attention 保存需要用户关注的对象引用、原因和处置状态。状�
 
 全部声明关注项的主人（含 Feed、Goals 等内置插件与已安装外部包）均已统一使用各自独立 WAL 分区库（`databases.partition`）中的 `molis_attention_entries` 表；原共享项目库中的 `attention_entries` / `attention_events` 与旧 `join` 事务路径已彻底删除。
 
-同步：自有分区库的主人在 `sync.collections` 原样列 `ATTENTION_SYNC_COLLECTION`（`molis_attention_entries`），不写同步代码；Local Host 把这个集合的绑定（`apps/local-host/src/attention-sync.ts`）加进主人自己的分区同步，条目随主人的库同步，收到的修订不回退（内容不同则越过本机修订，内容相同保持本机修订）。人的处置（`attention_dispositions`）随平台身份 `system.attention` 的 `attention_replica_*` 流水同步（项目库基线）。
+同步：自有分区库的主人在 `sync.collections` 原样列 `ATTENTION_SYNC_COLLECTION`（`molis_attention_entries`），不写同步代码；Local Host 从集合声明选择平台定义的条目投影（`apps/local-host/src/attention-sync.ts`），经同一适配器读写主人的分区库，条目随主人的库同步，收到的修订不回退（内容不同则越过本机修订，内容相同保持本机修订）。人的处置（`attention_dispositions`）随平台身份 `system.attention` 的 `attention_replica_*` 流水同步（项目库基线）。
 
 完整 snooze、系统通知和定时唤醒仍未实现。真实 Session 恢复属于 Private Work Context／Runtime Host；completed/cancelled Goal 的明确继续属于 Goals `resumeWork`，必须有原因。切换关注对象不会自动改绑终端或发送消息。
 

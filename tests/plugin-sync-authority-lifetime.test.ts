@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { personalRuntimeSyncAuthority, pluginSyncAuthority, withPluginSyncAuthority, type LocalWebCatalogRunner } from '@molis-ai/molis-work-app-local-host';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
-import { goalsManifest } from '@molis-ai/molis-work-plugin-goals';
+import { goalsManifest, createGoalsPlugin } from '@molis-ai/molis-work-plugin-goals';
 import { personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { pagesSyncSelection, personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
 import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
@@ -247,15 +247,11 @@ for (const [manifest, collectionId, permissions] of [
     const owner = partitionPluginSyncFixture({
       space: personalStorageSpace('https://auth.example', 'work', 'user'),
       projectId: 'project',
-      manifest,
+      definition: createGoalsPlugin(),
       collectionId,
       authorize(permission) {
         if (permission === denied && denied) throw new Error('grant revoked: ' + permission);
       },
-      bindings: context => [context.services!.sync!.sections(collectionId, {
-        ...definition,
-        business: definition.business.map(section => ({ ...section, validate: rows => rows })),
-      })],
     });
     t.after(() => owner.close());
     owner.replica.counts();

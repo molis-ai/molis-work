@@ -1,4 +1,5 @@
-import { syncBindings } from "./sync-binding.js";
+import { pagesCollection } from "./replication.js";
+import { createPagesSyncContent } from "./sync-content.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -21,7 +22,9 @@ import { PagesChanges } from "./refresh.js";
  * own (`databases.partition`); the 成果 it pins, the model and the uploaded-file reader come from the Runtime's services.
  */
 export function createPagesPlugin(): PluginDefinition {
-  return { manifest: pagesManifest, instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
+  return { manifest: pagesManifest,
+    syncProjection: (_id, scope) => ({ records: pagesCollection(scope.projectId), content: createPagesSyncContent(scope) }),
+    instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, artifacts = context.services?.artifacts, actions = context.services?.actions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");
@@ -68,7 +71,7 @@ export function createPagesPlugin(): PluginDefinition {
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
       prepareImport: (files, caller) => prepareImport(context.services?.materials, files, caller),
     };
-    return { kind: "app", sync: syncBindings(context), views: [pagesUiContribution],
+    return { kind: "app", views: [pagesUiContribution],
       actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(actions)],
       routes: pagesRoutes(context) };
   } };

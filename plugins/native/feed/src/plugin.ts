@@ -1,3 +1,4 @@
+import { feedSyncProjection, liveFeedProjections } from "./sync-projection.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { overviewRows, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
@@ -5,7 +6,6 @@ import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
 import { FEED_INSTRUCTIONS } from "./prompts.js";
 import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./missed-pulls.js";
 import { releaseHistoryPages } from "./history-pages.js";
-import { syncBindings } from "./sync-binding.js";
 import { ActionError, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFeedPresentationHandlers } from "./presentation.js";
@@ -80,7 +80,9 @@ const WAKE_SENSITIVE = new Set([
  * bodies are read through the platform (`services.sourcePull.evidence`). Writes happen only inside `createFeedWriter`'s commit.
  */
 export function createFeedPlugin(): PluginDefinition {
-  return { manifest: feedManifest, partitionSync: syncBindings, instructions: FEED_INSTRUCTIONS, async start(context) {
+  return { manifest: feedManifest,
+    syncProjection: feedSyncProjection,
+    instructions: FEED_INSTRUCTIONS, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a pull the person has not allowed (or turned off) is refused on its own and the rest of Feed runs.
     const projectId = context.project_id, services = context.services;
@@ -276,7 +278,7 @@ export function createFeedPlugin(): PluginDefinition {
     } }));
     return {
       kind: "app",
-      sync: syncBindings(context, {
+      syncProjections: liveFeedProjections({
         ...(services?.background && evidence
           ? { holdSyncedBodies: (groups) => watch.enqueueHold(groups) }
           : {}),

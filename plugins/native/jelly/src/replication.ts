@@ -64,5 +64,8 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
 
 export const jellySync: PluginSyncDeclaration = {
   protocol_version: 1,
-  collections: [{ id: "entries", title: "Jelly 日程与随手记", schema_version: 1, requires: [], tracking: jellyTracking }],
+  // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
+  collections: [{ id: "entries",
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "jelly", project: false } },
+      title: "Jelly 日程与随手记", schema_version: 1, requires: [], tracking: jellyTracking }],
 };

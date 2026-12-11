@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, personalRuntimeSyncAuthority, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
+import { declaredActivationSync, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, personalRuntimeSyncAuthority, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeProbe } from './fixtures/home-runtime.js';
@@ -31,7 +31,8 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spa
       starts++;
       const hosted = { ...context, sync: { spaceId, assertActive() { if (!account) throw new Error('ACCOUNT_REVOKED'); context.requireGrant('storage:private'); } },
         services: { storage: storage.forPlugin(context, definition.manifest), ui: { register() { throw new Error('UI_NOT_DECLARED'); }, unregister() {}, invalidate() {} } } };
-      const contribution=await definition.start(hosted);
+      const started = await definition.start(hosted);
+      const contribution = started.kind === 'app' ? declaredActivationSync(definition, hosted, started) : started;
       if(contribution.kind==='app')ownerContent=contribution.sync?.[0]?.content;
       return { contribution:maintain&&contribution.kind==='app'?{...contribution,sync:contribution.sync?.map(binding=>({...binding,replica:{...binding.replica,maintain}}))}:contribution };
     },

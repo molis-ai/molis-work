@@ -60,6 +60,11 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
   const local=(d:AggregateDefinition,id:string,projectId:string) => {
     const row=db.prepare(`SELECT * FROM ${d.table} WHERE id=?`).get(id);
     if(row&&aggregateNamesProject(d)&&row.project_id!==projectId)throw syncError("scope",'资产标识已属于其他项目');
+    // C-11: neither a snapshot nor a cascading remove can include another partition's child with the same parent key.
+    for (const child of d.children) {
+      if (child.columns.includes('project_id') && db.prepare(`SELECT 1 FROM ${child.table} WHERE ${child.parent}=? AND project_id IS NOT ? LIMIT 1`).get(id,projectId))
+        throw syncError('scope','子记录不属于当前分区');
+    }
     if(row&&d.busyColumn&&row[d.busyColumn])throw syncError("busy",'请先恢复本机尚未完成的发布');
     return row;
   };
@@ -85,7 +90,8 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
       parsed.children[c.table]=(given as unknown[]).map(input=>{
         const split=splitFields(input,c.columns,invalid),result=present(split.fields);
         const values=(c.identityColumns??['id']).map(k=>result[k]),identity=JSON.stringify(values);
-        if(result[c.parent]!==id||values.some(v=>typeof v!=='string'||!v||v.length>200)||seen.has(identity))invalid();
+        if(result[c.parent]!==id || (c.columns.includes('project_id') && result.project_id!==projectId)
+          || values.some(v=>typeof v!=='string'||!v||v.length>200)||seen.has(identity))invalid();
         seen.add(identity);if(Object.keys(split.rest).length)put(kept,identity,split.rest);
         return result;
       });

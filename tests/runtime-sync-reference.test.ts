@@ -95,27 +95,15 @@ test('BCDR-01 rows synced into an installation that lists into search reach the 
   assert.deepEqual(await titles('Lighthouse'), [], 'a synced discard leaves search');
 });
 
-test('B2R-07 a sleeping partition can synchronize a legal collection without optional recovery hooks', { timeout: 90_000 }, async t => {
+test('B2R-07 a sleeping member partition can read and retry its declared collection without starting the app', { timeout: 90_000 }, async t => {
   const { target } = await syncOwnerPair(t, ['todo']);
   const project = target.project(), host = existingPartitionPluginHost(target.home)!;
   await target.host.closeProject(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }));
   await host.assembly.stopPlugin(todoManifest.plugin_uuid, project.project_id);
-  const owner = host.syncOwner(todoManifest.plugin_uuid)!;
-  let passiveReads = 0;
-  host.declare([{ definition: { ...owner.definition, partitionSync(context) {
-    return owner.bindings(context).map(binding => {
-      passiveReads++;
-      const replica = { ...binding.replica };
-      delete replica.retryWaiting;
-      delete replica.recoveries;
-      return { ...binding, replica };
-    });
-  } } }]);
   const registration = await target.bind(todoManifest.plugin_uuid);
   registration.withReplica(replica => {
     replica.retryWaiting?.();
     assert.deepEqual(replica.recoveries?.(), []);
   });
-  assert.ok(passiveReads > 0);
   assert.equal(host.platform(todoManifest.plugin_uuid, project.project_id), undefined);
 });

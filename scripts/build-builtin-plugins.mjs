@@ -118,7 +118,6 @@ for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
   const meta = {
     plugin_uuid: uuid,
     entry_sha256: entrySha256,
-    has_partition_sync: typeof definition.partitionSync === "function",
     has_health: typeof definition.health === "function",
     has_event_types: Array.isArray(definition.event_types) && definition.event_types.length > 0,
     ...(definition.agent_prompts !== undefined ? { agent_prompts: definition.agent_prompts } : {}),

@@ -9,7 +9,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { observeReviewSettlements, type AgentWritePlaces } from "./review-settlement-events.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
-import { ensureInstalledPlugins, runningInstalledPlugins } from "./installed-plugin-host.js";
+import { ensureInstalledPlugins, runningInstalledPlugins, type InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { InstalledPluginEntry } from "./plugin-installed-view.js";
@@ -30,7 +30,7 @@ import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { projectReachStamp } from "./project-action-availability.js";
-import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet, type PartitionMembershipRead } from "./project-plugin-enablement.js";
+import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-release.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -81,11 +81,10 @@ function readPartitionMembers(catalog: MolisWorkProjectCatalog, projectId: strin
   return members;
 }
 
-/** The partition's membership as installed packages take it: the same read, and the same rule, as the built-in plugins (C-09). */
-function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<PartitionMembershipRead<PartitionMembers>>) | undefined {
-  const home = source.options.homeDirectory;
-  if (!home) return undefined;
-  return () => readPartitionMembership(home, catalog => readPartitionMembers(catalog, projectId));
+/** A project page and a prepared action can each be first to open this owner. Both restore only this partition's installations and switches. */
+export function ensureProjectInstalledPlugins(options: InstalledPluginHostOptions) {
+  return ensureInstalledPlugins({ ...options, membership: () => readPartitionMembership(options.homeDirectory,
+    catalog => readPartitionMembers(catalog, options.projectId)) });
 }
 
 /**
@@ -113,16 +112,16 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
  * Enables a package in the partition it was installed into, with what its Manifest turns on with it (`dependencies[].enable_with`, V9): the
  * catalog's registry knows the package once its installation stands, and enables its companions in the same change.
  */
-function enableInPartition(source: ProjectPluginHost, projectId: string, moved: (members: { builtins: boolean }) => void): ((pluginId: string) => Promise<void>) | undefined {
+function enableInPartition(source: ProjectPluginHost, projectId: string, moved: (members: { builtins: boolean }) => void): ((pluginId: string, newInstallation: boolean) => Promise<void>) | undefined {
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
-  return async pluginId => {
+  return async (pluginId, newInstallation) => {
     const change = await runner({ homeDirectory: home }, catalog => {
       if (!catalogProject(catalog, projectId)) return null;
       const current = catalog.projectPluginMembershipWithRevision(projectId);
-      // Installed into it now: an earlier 「停用」 of the same plugin here (kept with the member row across an uninstall) does not hold the new installation off.
       if (current.plugins.includes(pluginId)) {
-        catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false);
+        // A fresh install clears a switch left by an uninstall. Replacing the package keeps this member’s current switch.
+        if (newInstallation) catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false);
         return null;
       }
       const saved = catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
@@ -201,8 +200,7 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
   const { host, options } = source;
   // The installed plugins run on the project's one platform (47-1 B): open it with the Runtime's own stores first, unless this request already did.
   if (!platformOpen) await ensureProjectPlugins(projectPluginPorts(source, reference, runtime));
-  const membership = partitionMembership(source, runtime.project_id);
-  return ensureInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID, ...membership ? { membership } : {},
+  return ensureProjectInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID,
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
@@ -271,12 +269,12 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       await caller.beforeEffect();
       const installation = current(), release = installed.packageOf(pluginId);
       if (!release) throw pluginErrors.state_invalid("这个项目里没有从包装进来的这个插件");
-      await installed.lifecycle(action, release, { enable: { installation, beforeEffect: caller.beforeEffect, assertCurrent: current } });
-      await caller.beforeEffect();
-      if (current().state !== "running") throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
-      // Running again here: the person's 「停用」 no longer holds it off after a restart.
-      await remember?.(pluginId, false);
-      installed.noteSwitchedOff(pluginId, false);
+      await installed.lifecycle(action, release, { enable: { installation, beforeEffect: caller.beforeEffect, assertCurrent: current }, onEnabled: async () => {
+        await caller.beforeEffect();
+        if (current().state !== "running") throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
+        await remember?.(pluginId, false);
+        installed.noteSwitchedOff(pluginId, false);
+      } });
       return controlOutcome("running");
     }
     // Taken off from its trusted row alone (BL-915): its package, gone or altered as it may be, is not read.

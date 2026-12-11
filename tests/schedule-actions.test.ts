@@ -82,11 +82,11 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
     const resumed = (await bound.invoke(s.setTaskEnabled, { task_id: task.task_id, enabled: true })).task;
     assert.equal(resumed.enabled, true);
 
-    // Disabling the plugin in the project withdraws access without deleting tasks; re-enabling restores them (BL-088: per-partition disabled actions stay listed as plugin_disabled).
+    // Disabling Schedule withdraws its offers. A saved reference gets the disabled refusal until it is enabled again.
     catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" });
-    assert.ok(!(await client.discover(caller)).some(row => row.capability_id === s.list.capability_id && row.availability.available), "the stopped Runtime withdraws its actions");
+    assert.ok(!(await client.discover(caller)).some(row => row.capability_id === s.list.capability_id), "the stopped Runtime withdraws its actions");
     await assert.rejects(bound.invoke(s.list, {}), { code: "actions.plugin_disabled" });
-    const reminders = (await client.discover(plugin)).filter(row => row.capability_id.startsWith("reminders.") && row.availability.available);
+    const reminders = (await client.discover(plugin)).filter(row => row.capability_id.startsWith("reminders."));
     assert.deepEqual(reminders, [], "SYS-15-S2: reminders share Schedule's explicitly chosen enablement and are withdrawn with its Runtime");
     catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "schedule", actor_id: "owner" });
     await host.closeProject(ref);

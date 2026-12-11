@@ -1,5 +1,6 @@
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isExternalRuntimeClient } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { matchesMcpActionTool } from "@molis-ai/molis-work-app-mcp";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { assertMcpActionAuthority, captureMcpRevocationFence, mcpGrantErrors, personalConfirmationNeeded, personalConfirmationPending, resolveMcpActionContext } from "./mcp-client-calls.js";
@@ -23,11 +24,26 @@ export function requirePersonalConfirmation(host: PermissionsHost, caller: Actio
   throw personalConfirmationPending();
 }
 
-/** Both discovery paths authorize the actual partition opened by the Host, including at subsequent revocation checks. */
+/** Every path below authorizes the actual partition opened by the Host, including at subsequent revocation checks. */
 function resolvedCaller(caller: ActionCallContext, reference?: LocalHostProjectReference): ActionCallContext {
   const projectId = reference?.project_id ?? caller.project_id;
   if (projectId !== null && (!projectId || projectId !== projectId.trim())) throw new ActionError("actions.input_invalid", "Invalid project ID");
   return projectId === caller.project_id ? caller : { ...caller, project_id: projectId };
+}
+
+/** A named MCP call may outlive its offer. Match only this project's refusals that this client is still authorized to call. */
+export async function refuseUnlistedMcpTool(host: MolisWorkLocalHost, caller: ActionCallContext, project: LocalHostProjectReference | undefined,
+  name: string, pinned?: ActionReference, checkCurrent?: () => void) {
+  caller = resolvedCaller(caller, project);
+  requirePersonalConfirmation(host, caller);
+  const fence = captureMcpRevocationFence(host.permissions?.service);
+  await host.refuseUnlistedAction(caller, project, (definition, provider) => {
+    const ref = { capability_id: definition.capability_id, provider_id: provider.provider_id };
+    if (pinned && (pinned.capability_id !== ref.capability_id || pinned.provider_id !== ref.provider_id)) return false;
+    if (!matchesMcpActionTool(name, ref)) return false;
+    checkCurrent?.();
+    return resolveMcpActionContext(caller, [{ ...definition, provider }], host.permissions?.service, fence).allowed_actions?.length === 1;
+  });
 }
 
 /** One already selected Agent proposal: the action is asked of the permission service again at its final check. */

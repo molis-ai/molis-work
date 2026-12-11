@@ -26,6 +26,11 @@ function providerQualified(reference: ActionReference & { readonly provider?: { 
   return { capability_id: `${providerId}.${reference.capability_id}`, provider_id: providerId };
 }
 
+/** A named call can carry the plain name or the provider-qualified name the client previously saw. */
+export function matchesMcpActionTool(name: string, reference: ActionReference, toolName = molisWorkActionToolName): boolean {
+  return name === toolName(reference) || name === toolName(providerQualified(reference));
+}
+
 /** One action's tool: its name, and whether that name had to carry its provider because another action or a platform tool has the plain one. */
 export interface ActionMcpToolName<V extends ActionView = ActionView> {
   readonly view: V;
@@ -108,7 +113,7 @@ export function createActionMcpPorts(options: {
   const one = async (caller: ActionCallContext, name: string) => {
     const reference = options.known?.(name);
     if (reference?.provider_id && injectiveToolName && options.service.discoverOne
-      && (toolName(reference) === name || toolName(providerQualified(reference)) === name)) {
+      && matchesMcpActionTool(name, reference, toolName)) {
       const view = await options.service.discoverOne(caller, { capability_id: reference.capability_id, provider_id: reference.provider_id });
       return view?.provider.provider_id === reference.provider_id ? view : undefined;
     }

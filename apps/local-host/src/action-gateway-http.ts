@@ -5,7 +5,7 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, ACTION_GATEWAY_PATH, actionGatewayHomeId, type ActionGatewayOperation } from "./action-gateway.js";
 import { recordedCallIdField } from "./call-id-response.js";
-import { authorizeMcpAction, authorizeMcpActions } from "./mcp-action-client.js";
+import { authorizeMcpAction, authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
 import { actionClientAudience } from "./mcp-client-calls.js";
 import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
@@ -74,10 +74,11 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
     if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "连接的系统服务属于另一个 Home");
     const identity = authenticateMcpClientProof(credentialHome, home, host.instanceId, request.headers["x-molis-work-client-proof"], body.operation === "invoke");
     const clientId = identity.clientId;
-    const fields = ["operation", "home_id", "project_id", "instance_id", "capability", "input", "runtime_session_id", "call_id"];
+    const fields = ["operation", "home_id", "project_id", "instance_id", "capability", "input", "runtime_session_id", "call_id", "unlisted_tool"];
     if (Object.keys(body).some(key => !fields.includes(key)) || !["discover", "discoverOne", "invoke"].includes(String(body.operation))
       || !(body.project_id === null || typeof body.project_id === "string" && body.project_id.length > 0 && body.project_id === body.project_id.trim())
       || (body.instance_id !== undefined && typeof body.instance_id !== "string")
+      || (body.unlisted_tool !== undefined && (body.operation !== "invoke" || typeof body.unlisted_tool !== "string" || body.input !== undefined))
       || (body.operation !== "invoke" && body.input !== undefined)
       || (body.operation === "discover" && body.capability !== undefined)) throw new ActionError("actions.input_invalid", "动作传输参数无效");
     if (body.runtime_session_id !== undefined && (typeof body.runtime_session_id !== "string" || !body.runtime_session_id.trim()
@@ -111,6 +112,12 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
             const capability = parseGatewayCapability(body.capability);
             const { context, service } = await authorizeMcpAction(host, caller, capability, reference, checkTransport, checkTransport);
             sendJson(response, 200, { instance_id: instance, action: await service.discoverOne(context, capability) ?? null });
+            return;
+          }
+          if (typeof body.unlisted_tool === "string") {
+            const pinned = body.capability === undefined ? undefined : parseGatewayCapability(body.capability);
+            await refuseUnlistedMcpTool(host, caller, reference, body.unlisted_tool, pinned, checkTransport);
+            sendJson(response, 200, { instance_id: instance });
             return;
           }
           const capability = body.operation === "invoke" ? parseGatewayCapability(body.capability) : undefined;

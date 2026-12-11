@@ -10,13 +10,13 @@ import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost } from "@m
 import { bindActionClient, ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   MCP_SERVER_INFO as SERVER_INFO,
-  createActionMcpPorts, isRuntimeContextMcpTool, molisWorkActionToolName,
+  createActionMcpPorts, isRuntimeContextMcpTool, MOLIS_WORK_ACTION_TOOL_PREFIX, molisWorkActionToolName,
   type McpToolResult, type McpToolCallContext, type McpRuntimeContextPorts } from "@molis-ai/molis-work-app-mcp";
 import { createMolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
 import { RuntimeProjectConnection } from "./runtime-project-connection.js";
 import { runtimeContextHostFromEnvironment } from "./runtime-context.js";
-import { assertMcpToolAllowed, requireMcpRuntimeContextHost } from "./mcp-authority.js";
+import { assertMcpProjectConnected, assertMcpToolAllowed, requireMcpRuntimeContextHost } from "./mcp-authority.js";
 import { isPlatformMcpTool } from "./mcp-platform-tools.js";
 import { runtimeConnectionIdentity, runtimeSessionActor } from "./mcp-event-identity.js";
 import { ProjectDeletionService } from "./project-deletion-service.js";
@@ -24,7 +24,7 @@ import { assembleMcpCatalog, findAssembledMcpTool, type AssembledMcpCatalog } fr
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { LocalActionGatewayClient } from "./action-gateway.js";
-import { authorizeMcpActions } from "./mcp-action-client.js";
+import { authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
 import { callMcpV1Tool } from "./mcp-v1-tool.js";
 import { handleLocalMcpRequest, mcpRequestSignal, ensureMcpRequestResident, mcpResidentManagement } from "./mcp-request-lifetime.js";
 import { assertMcpStartInput, mcpResidentUnavailable } from "./mcp-start-preflight.js";
@@ -362,8 +362,22 @@ export class LocalMcpServer {
       : fromCache ? cached!.catalog : await this.ensureCatalog(callContext);
     if (catalog.actionServiceError && !isRuntimeContextMcpTool(name) && !(this.audience === "management" && isPlatformMcpTool(name))) throw catalog.actionServiceError;
     const connection = this.runtimeConnection;
-    assertMcpToolAllowed({ audience: this.audience, connectionState: this.connectionState,
-      runtimeConnection: this.runtimeConnection, runtimeContextHost: this.runtimeContextHost }, name, callContext, catalog);
+    const checkTool = async (current: AssembledMcpCatalog, pinned?: ActionReference) => {
+      const state = { audience: this.audience, connectionState: this.connectionState, runtimeConnection: this.runtimeConnection, runtimeContextHost: this.runtimeContextHost };
+      if (connection && name.startsWith(MOLIS_WORK_ACTION_TOOL_PREFIX) && (pinned || !findAssembledMcpTool(current, name))) {
+        const check = () => {
+          if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("The client's project connection changed; discover capabilities again");
+          assertMcpProjectConnected(state, callContext);
+        };
+        check();
+        const actions = await this.authorizedActions(callContext, undefined, fromCache ? cached!.instanceId : this.catalogCache?.instanceId);
+        if (actions.service instanceof LocalActionGatewayClient) await actions.service.refuseUnlistedTool(actions.context, name, pinned);
+        else await refuseUnlistedMcpTool(this.localHost, actions.context, molisWorkHostProjectReference(connection), name, pinned, check);
+        check();
+      }
+      assertMcpToolAllowed(state, name, callContext, current);
+    };
+    await checkTool(catalog);
     if (!managementTool && this.actionServiceUrl && this.runtimeContextHost?.panelId && callContext.runtimeSessionId) await this.forwardContext("alias", callContext);
     else if (!managementTool) await this.linkPanelSession(this.runtimeContextHost, callContext.runtimeSessionId);
     const entry = cachedEntry ?? findAssembledMcpTool(catalog, name);
@@ -388,13 +402,12 @@ export class LocalMcpServer {
           this.catalogCache = undefined;
           throw error;
         }
-        if (fromCache && error instanceof ActionError && error.code === "actions.mcp_unavailable") {
+        if (error instanceof ActionError && error.code === "actions.mcp_unavailable") {
           this.catalogCache = undefined;
           if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("The client's project connection changed; discover capabilities again");
           const fresh = await this.ensureCatalog(callContext);
           if (fresh.actionServiceError) throw fresh.actionServiceError;
-          assertMcpToolAllowed({ audience: this.audience, connectionState: this.connectionState,
-            runtimeConnection: this.runtimeConnection, runtimeContextHost: this.runtimeContextHost }, name, callContext, fresh);
+          await checkTool(fresh, listed && { capability_id: listed.capability_id, provider_id: listed.provider.provider_id });
           throw error;
         }
         throw error;

@@ -115,19 +115,17 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
 const OFF_HERE = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" } as const satisfies ActionAvailability;
 
 /**
- * What a plugin offers in a project that does not enable it, where it runs one instance per project and none is started there (BL-088,
- * batch 107): the actions its Manifest declares, under the provider id its instance there would register, each listed as off here and
- * refused as such before anything of the plugin runs. Withdrawn by the returned function, before its own instance registers.
+ * Keep the current manifest's references while the plugin is off in this project (decision 92 ②). The directory offers none of them.
+ * A direct call gets the project's refusal before any plugin code runs. Enabling the plugin withdraws this registration.
  */
 export function registerPluginOffHere(registry: ActionRegistryPort, manifest: PluginManifest,
   provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string; readonly official?: boolean }): () => void {
   const refuse = () => { throw new ActionError(OFF_HERE.code, OFF_HERE.reason); };
   const actions = manifest.actions ?? [];
   return registry.registerProvider({
-    provider: { ...provider, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin", ...(manifest.summary ? { summary: manifest.summary } : {}) },
+    provider: { ...provider, call_refusal: OFF_HERE, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin", ...(manifest.summary ? { summary: manifest.summary } : {}) },
     definitions: actions,
-    handlers: actions.map(definition => ({ capability_id: definition.capability_id, handle: refuse, availability: () => OFF_HERE })),
-    availability: () => OFF_HERE,
+    handlers: actions.map(definition => ({ capability_id: definition.capability_id, handle: refuse })),
   });
 }
 

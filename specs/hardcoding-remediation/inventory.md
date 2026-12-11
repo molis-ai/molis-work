@@ -104,7 +104,7 @@
 | 45 | `horizontal/agent-host/src/model-list.ts`（`MAX_BODY`、`TIMEOUT_MS`） | 模型列表响应限 4 MiB，防腐规范 §4 未登记。请求满 15 秒就中止（D8） | 大列表会被拒收，慢服务即使在传数据也会超时。按 §4 核定并登记缓冲上限的依据，去掉墙钟时限，让人可以取消请求 | C3（Agent Host） | 已合 #3013（C3） |
 | 46 | `apps/local-host/src/computer/computer-progress.ts`（`StepProgress`） | 桌面操控把相同动作重复了几次写进模型回执，尚缺总规范 §5.9 第 6 条要求的界面提醒 | 窗口一直没变化时，本人看不到重复次数。把计数也发给工作台，在提醒里提供一键停止 | 桌面操控 / 工作台 | 待做 |
 | 47 | `apps/local-host/src/assistant/assistant-work-title.ts:13-17` | 本人给助理工作改名时，`checkText` 拒收超过 120 字的标题 | 长标题无法保存。按决定 91 去掉改名的字数上限，保留本人输入的完整标题 | C1（助理） | 已合 #3013（C1） |
-| 48 | `vendor/prologue-sdk/` 的 SDK 包内 `dist/tool/core/system-ask-user.js` | 内建 `ask-user` 仍向模型提供文本回答的 `maxLength`，说明写着最多 2000 字 | Molis 已按决定 91 去掉回答字数限制（见 #40），模型仍会以为可以限字。由上游移除这项工具参数，Molis 随 SDK 升级采用 | 上游 Prologue SDK | 待做 |
+| 48 | `vendor/prologue-sdk/` 的 SDK 包内 `dist/tool/core/system-ask-user.js` | 原工具说明写着文本回答最多 2000 字 | 按决定 91，Work 采用 SDK 默认的不限长文本题，继续在开题时丢弃模型给出的单题 `maxLength`（见 #40） | 上游 Prologue SDK、agent-host | 本分支已采用 Prologue #247（`4d5cd8c768`），Work 省略 `questionnaire.maxTextChars` |
 
 A2#38～41 的用户裁定和落实情况见[输入上限待办](../backlog/BL-decision-91-remaining-input-caps.md)。
 

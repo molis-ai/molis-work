@@ -391,7 +391,7 @@ export class PersonalSync {
         }
         if(pull&&more&&!result.events.length)throw new ActionError('sync.empty_page', 'SYNC_EMPTY_PAGE', {kind: 'internal'});
         if(pushes===0){
-          if(!more||pulls===0){drained=summary.readOnly&&!more;break;}
+          if(!more||pulls===0){drained=summary.readOnly===true&&!more;break;}
           continue;
         }
         await registration.refresh();check();await withSyncMutation(registration,{kind:'retry-waiting'},check,r=>r.retryWaiting?.());

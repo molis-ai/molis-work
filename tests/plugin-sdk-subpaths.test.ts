@@ -104,6 +104,41 @@ test("W5-01-CODING-62: redactSecrets masks copied credentials and leaves the res
   assert.equal(redactSecrets("plain words, no secrets: 42"), "plain words, no secrets: 42");
 });
 
+test("C-02 redactSecrets removes credentials after a marker and preserves exact markers", () => {
+  const samples = [
+    ['password="[REDACTED] hunter2"', "password=[REDACTED]"],
+    ["password='[REDACTED] hunter2' user=pat", "password=[REDACTED] user=pat"],
+    ['Saved password="[REDACTED] hunter2".', 'Saved password="[REDACTED]".'],
+    ["token=[REDACTED]suffix&safe=1", "token=[REDACTED]&safe=1"],
+    [String.raw`log {\"password\":\"[REDACTED] hunter2\"}`, String.raw`log {\"password\":\"[REDACTED]\"}`],
+    ["Bearer [REDACTED]abcdef123456", "Bearer [REDACTED]"],
+    ["Basic [REDACTED]x", "Basic [REDACTED]"],
+    ["https://[REDACTED]x:pass@host/path", "https://[REDACTED]@host/path"],
+    ["https://[REDACTED]suffix@host", "https://[REDACTED]@host"],
+    ...["Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie"].map(header => [
+      `${header}: [REDACTED] realtoken123\r\nkeep this line`, `${header}: [REDACTED]\r\nkeep this line`,
+    ] as const),
+  ] as const;
+  for (const [input, expected] of samples) {
+    assert.equal(redactSecrets(input), expected);
+    assert.equal(redactSecrets(expected), expected);
+  }
+
+  for (const exact of [
+    'password="[REDACTED]"', "password='[REDACTED]'", "token=[REDACTED] user=pat",
+    String.raw`log {\"password\":\"[REDACTED]\"}`, "Authorization: [REDACTED]",
+    "Cookie:\t[REDACTED]", "Bearer [REDACTED]", "https://[REDACTED]@host",
+  ]) assert.equal(redactSecrets(exact), exact);
+
+  for (const mixed of [
+    'password="[REDACTED] hunter2" token=[REDACTED]\nAuthorization: [REDACTED] realtoken123',
+    "Basic [REDACTED]x https://[REDACTED]x:pass@host\nCookie: [REDACTED]",
+  ]) {
+    const once = redactSecrets(mixed);
+    assert.equal(redactSecrets(once), once);
+  }
+});
+
 test("W5-01-CODING-63: there is one copy: Coding and Feed hold and export none of it", () => {
   for (const gone of ["plugins/native/coding/src/highlight.ts", "plugins/native/feed/src/rich-content.ts", "plugins/native/feed/src/context.ts"]) {
     assert.equal(existsSync(join(root, gone)), false, gone);

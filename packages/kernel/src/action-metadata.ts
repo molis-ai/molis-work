@@ -21,13 +21,13 @@ export interface RetainedActionDirectory {
  * (`action`, `provider`), which stay frozen. `also` narrows further, as the directory's visibility does.
  */
 export function registeredActionMetadata(registry: Pick<CapabilityRegistry<ActionCallContext>, "descriptors">, context: ActionCallContext,
-  also?: (definition: ActionDefinition, provider: ActionProvider) => boolean): RegisteredActionMetadata[] {
+  also?: (definition: ActionDefinition, provider: ActionProvider) => boolean, registrations: "offered" | "refused" = "offered"): RegisteredActionMetadata[] {
   const listed = (d: Readonly<HostCapabilityDescriptor>) => {
     const provider = d.action_provider;
     return !!d.action && !!provider && !!context.actor_id && (!provider.project_id || provider.project_id === context.project_id)
       && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
   };
-  return registry.descriptors(listed).map(definition => ({ capability_id: definition.capability_id, 
+  return registry.descriptors(listed, registrations).map(definition => ({ capability_id: definition.capability_id,
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
 }
 
@@ -38,7 +38,7 @@ export function registeredOneActionMetadata(
   reference: ActionReference,
   also?: (definition: ActionDefinition, provider: ActionProvider) => boolean,
 ): RegisteredActionMetadata | undefined {
-  const descriptor = registry.descriptor(reference, context.project_id, callerSees(context)), provider = descriptor?.action_provider;
+  const descriptor = registry.descriptor(reference, context.project_id, callerSees(context), "offered"), provider = descriptor?.action_provider;
   if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
     || !actionReachesAudience(descriptor.action, context.audience)
     || (also && !also(descriptor as ActionDefinition, provider))) return undefined;

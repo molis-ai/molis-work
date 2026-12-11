@@ -23,7 +23,8 @@ import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost,
 import { htmlLang } from "./web-locale.js";
 import { captureWebSessionAuthority, shellPageRead } from "./web-sessions.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
-import { ensureInstalledPlugins, type InstalledPluginHostOptions } from "./installed-plugin-host.js";
+import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
+import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import type { InstalledRelease } from "./installed-release.js";
 import { installedRepairStage, installedStageSurface } from "./installed-stage-section.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
@@ -195,7 +196,7 @@ function installedPluginPage(input: {
 export async function installedPluginStages(options: InstalledPluginHttpOptions): Promise<InstalledPluginStage[]> {
   if (!options.homeDirectory) return [];
   const home = options.homeDirectory;
-  const installed = await ensureInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
+  const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
   return installed.records().flatMap((item): InstalledPluginStage[] => {
     const damaged = installed.recovery.damaged(item);
     const repair = damaged && installedRepairStage(damaged, "project", prefix);
@@ -235,7 +236,7 @@ function recoveryHtml(error: string): string {
 async function serveInstalledClient(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string) {
   const missing = () => { response.writeHead(404, { "cache-control": "no-store", vary: "Origin" }); response.end(); return true; };
   if (!codeClientRequest(request.headers) || !options.homeDirectory) return missing();
-  const installed = await ensureInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
+  const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
   const record = installed.records().find(item => item.plugin_id === pluginId);
   if (!record || record.state !== "running") return missing();
   const release = installed.releaseFor(pluginId);
@@ -288,7 +289,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     if (!options.homeDirectory) throw new ActionError("actions.unavailable", "安装插件需要本机数据目录");
     const expected = installedPage && method === "GET" ? requestedStageInstallation(url) : undefined;
     if (expected?.scope === "home") throw new ActionError("actions.provider_changed", "原舞台安装已变化，请重新打开");
-    const installed = await ensureInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
+    const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
     assertCurrent();
     const current = () => installed.records().find(item => item.plugin_id === pluginId);
     const record = current();

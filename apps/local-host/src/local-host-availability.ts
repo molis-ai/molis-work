@@ -53,8 +53,8 @@ export class HostAvailability {
     });
   }
 
-  async discoverOne(caller: ActionCallContext, reference: ActionReference): Promise<ActionView | undefined> {
-    const view = await this.actionService.discoverOneAsync(caller, reference);
+  async lookupOne(caller: ActionCallContext, reference: ActionReference, purpose: "offered" | "call"): Promise<ActionView | undefined> {
+    const view = await this.actionService.lookupOneAsync(caller, reference, purpose);
     if (!view || (reference.provider_id && view.provider.provider_id !== reference.provider_id)) return undefined;
     const [resolved] = await this.views(caller, [view]);
     return resolved;
@@ -212,9 +212,7 @@ export class HostAvailability {
     admitPluginCall(caller, definition.action);
     const availability = await this.capabilities.availabilityAsync(caller, definition);
     if (!availability.available) {
-      // Off in this project is the Host's own answer about the project, given before authority as the project's list gives it below
-      // (BL-088): a per-partition plugin's stand-in in a project that does not enable it says so itself. Any other refusal is the
-      // dispatcher's, after authority.
+      // A disabled plugin has no directory entry. Its saved reference still gets the project's own refusal before dispatch (decision 92 ②).
       if (availability.code === "actions.plugin_disabled") throw new ActionError(availability.code, availability.reason);
       return;
     }

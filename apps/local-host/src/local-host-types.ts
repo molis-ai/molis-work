@@ -5,6 +5,8 @@ import type { ActionAvailability, ActionCallContext, ActionClient, ActionDefinit
 /** Host composition can project a subset of its directory without changing the caller's authority. */
 export interface HostActionClient extends ActionClient {
   discoverMatching?(caller: ActionCallContext, select: ActionSelection): ReturnType<ActionClient["discover"]>;
+  /** Resolve an explicit target for a Host-bound call, including its current refusal. */
+  resolveForCall?: ActionClient["discoverOne"];
 }
 
 /** Host-internal scene client supporting narrow single-scene lookup without changing public contracts. */
@@ -14,6 +16,11 @@ export interface HostSceneClient extends ActionSceneClient {
     judgment?: ActionReference,
     reference?: { readonly scene_id: string; readonly version: number; readonly provider_id?: string },
   ): readonly ActionSceneView[] | Promise<readonly ActionSceneView[]>;
+}
+
+/** Host adapters that pin an owner before calling must use invocation resolution. */
+export function resolveForCall(client: HostActionClient, caller: ActionCallContext, reference: ActionReference) {
+  return client.resolveForCall ? client.resolveForCall(caller, reference) : client.discoverOne(caller, reference);
 }
 
 /** Standalone consumers can select from the ordinary client's authorized directory. */

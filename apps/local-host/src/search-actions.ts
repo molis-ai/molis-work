@@ -1,4 +1,5 @@
 import { ActionError, isSearchEntriesSource, isSubjectReader, type ActionCallContext, type ActionSubject, type ActionClient, type ActionHandlerBinding, type ActionProvider, type ActionRegistryPort, type ActionView, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { callerSees, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { selectedActionClient, type HostActionClient } from "./local-host-types.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { SEARCH_PROVIDER_ID, prepareSearchFragmentOffers, searchActions, type SearchOpenRequest, type SearchQueryRequest, type SearchRebuildRequest, type SearchReferencesRequest, type SearchScope } from "@molis-ai/molis-work-contracts/services/search";
@@ -22,6 +23,7 @@ interface SearchHostPorts {
   homeDirectory: string;
   sessionLifecycle?: import("./knowledge-actions.js").KnowledgeHostPorts["sessionLifecycle"];
   registry: ActionRegistryPort;
+  refusedActions(caller: ActionCallContext, project: LocalHostProjectReference, select: ActionSelection): readonly (ActionView & { availability: { available: false } })[];
   /** The open project behind a caller, or undefined when it is not open (or the caller has none). */
   project(projectId: string): LocalHostProjectReference | undefined;
   /** Open project eligible for background search/knowledge catch-up (excludes partitions opened only for a single due wakeup). */
@@ -77,6 +79,13 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
   const backgroundProject = ports.backgroundProject ?? ports.project;
   const service = new SearchService({
     index,
+    disabledSources: caller => {
+      const project = caller.project_id && ports.project(caller.project_id);
+      if (!project) return [];
+      const visible = callerSees(caller);
+      return ports.refusedActions(caller, project, (definition, provider) =>
+        isSearchEntriesSource(definition.action) && visible({ ...definition, action_provider: provider }));
+    },
     background: refresh => outsidePluginAction(() => outsideWebSessionRequest(() => runBackgroundWorkIn(ports.homeDirectory, refresh))),
     canBackgroundRefresh: projectId => projectId === null || Boolean(backgroundProject(projectId)),
     indexer: async projectId => {

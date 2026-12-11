@@ -62,6 +62,15 @@ export class LocalActionGatewayClient implements ActionClient {
     if (reply.instance_id !== instance) throw new ActionError("actions.host_replaced", "系统服务已更换，请重新发现；不会重发原调用");
     return reply.result as Output;
   }
+  /** Only a refusal may be returned for an unlisted tool. The resident Host checks the client's current grant. */
+  async refuseUnlistedTool(caller: ActionCallContext, name: string, pinned?: ActionReference): Promise<void> {
+    this.checkCaller(caller);
+    if (!this.instance) throw new ActionError("actions.discovery_required", "请先发现当前系统服务的能力");
+    const instance = this.instance, callId = caller.call_id ?? currentCallId() ?? newCallId();
+    const reply = await this.request({ operation: "invoke", instance_id: instance, call_id: callId, unlisted_tool: name,
+      ...(pinned ? { capability: pinned } : {}) }, caller, callId);
+    if (reply.instance_id !== instance) throw new ActionError("actions.host_replaced", "系统服务已更换，请重新发现");
+  }
   private checkCaller(caller: ActionCallContext) {
     if (caller.actor_id !== this.options.clientId || caller.project_id !== this.options.projectId || caller.audience !== "mcp") {
       throw new ActionError("actions.scope_mismatch", "动作连接不属于当前客户端或项目");

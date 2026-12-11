@@ -1,3 +1,4 @@
+import { shippedPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -10,9 +11,9 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { composeInstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import type { PluginModelClient, PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_INSTRUCTIONS } from "@molis-ai/molis-work-module-shelf/surface";
+import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import { createExtractablePdf, openShelfStore, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -82,12 +83,12 @@ async function fixture(run: (f: {
 
 test("Shelf Action -> registered prompt override -> shared Prologue -> result and truthful receipt", async () => fixture(async f => {
   const definitions = agentDefinitionsFor(f.home, builtinRegistrations);
-  const prompt = SHELF_INSTRUCTIONS.find(row => row.prompt_id === "shelf.summarize.short")!;
+  const prompt = shippedPrompts(createShelfPart()).find(row => row.prompt_id === "shelf.summarize.short")!;
   const key = `${SHELF_PLUGIN_ID}/${prompt.prompt_id}`;
   const { item } = await f.actions.invoke(a.admit, { text: "周五交付，预算 12 万元。", title: "计划"});
   // Shelf's instructions are registered by its running definition (PG-051): the person edits them once it runs.
-  const registered = definitions.prompt(key);
-  definitions.save(registered.key, "OVERRIDDEN_SHELF: summarize the supplied material.", "owner");
+  const registered = definitions.prompts.view(key);
+  definitions.prompts.save(registered.key, "OVERRIDDEN_SHELF: summarize the supplied material.", "owner");
   const outcome = await f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id, option_id: "short" });
   assert.equal(outcome.job.runtime, "prologue"); assert.equal(outcome.job.execution?.state, "completed");
   assert.equal(outcome.job.execution?.configuredModel, "text"); assert.deepEqual(outcome.job.execution?.reportedModels, ["actual-fixture-model"]);
@@ -95,7 +96,7 @@ test("Shelf Action -> registered prompt override -> shared Prologue -> result an
   assert.equal(outcome.job.execution?.usage[0]?.cost.source, "unknown"); assert.equal(outcome.job.execution?.usage[0]?.cost.amount, undefined);
   const sent = JSON.stringify(f.requests[0]!.messages);
   assert.match(sent, /OVERRIDDEN_SHELF/); assert.match(sent, /周五交付/); assert.doesNotMatch(sent, /把完整结果写成文件|\/shelf\/files/);
-  assert.equal(definitions.uses.list(registered.key).length, 1);
+  assert.equal(definitions.prompts.uses(registered.key).length, 1);
   assert.match(openTestShelfStore(f.home).readFile(outcome.result!.item_id).bytes.toString(), /周五/);
   const saved = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
   assert.deepEqual(saved.jobs[0].execution, JSON.parse(JSON.stringify(outcome.job.execution)));
@@ -209,7 +210,7 @@ function fixtureModel(f: { requests: Request[] }, answer: (request?: PluginModel
   return { choices: () => [{ provider_id: "fixture", model_id: "text", label: "Fixture", vision: false, reasoning_effort: false }],
     availability: () => ({ available: true }),
     async complete(prompt, request) {
-      f.requests.push({ model: "text", messages: [{ role: "user", content: composeInstructedPrompt(prompt.instruction.body, prompt.data) }] });
+      f.requests.push({ model: "text", messages: [{ role: "user", content: prompt.data }] });
       return { ...answer(request), validateResult: () => {} };
     } };
 }

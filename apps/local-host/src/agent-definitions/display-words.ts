@@ -11,10 +11,21 @@ interface DisplaySource { reader: PluginTextReader; namespace: string; source: A
 // Only the current trusted construction binds these objects. JSON declarations and user edits carry no marker.
 const sources = new WeakMap<object, DisplaySource>();
 
+/**
+ * Says whose words a declaration's rows are read in. Each prompt also takes its owner's default-language words along as the fallback of its
+ * keys: a declaration remembered for a plugin that is not running has no reader, and would otherwise be listed by its ids.
+ */
 export function bindAgentDisplayWords(registration: AgentDefinitionRegistration, reader: PluginTextReader, namespace = ""): AgentDefinitionRegistration {
   const source = { reader, namespace, source: registration.source };
-  for (const row of [...registration.roles, ...registration.prompts]) sources.set(row, source);
-  return registration;
+  const kept = <Ref extends PromptPlaceText>(ref: Ref): Ref => {
+    if (!("key" in ref) || ref.fallback !== undefined) return ref;
+    const [text] = resolvePromptPlaces(source, registration.source, [ref]);
+    return text === undefined ? ref : { ...ref, fallback: text };
+  };
+  const prompts = registration.prompts.map(prompt => ({ ...prompt, title: kept(prompt.title as PromptPlaceText) as TextRef,
+    ...(prompt.purpose ? { purpose: kept(prompt.purpose as PromptPlaceText) as TextRef } : {}), ...(prompt.used_by ? { used_by: prompt.used_by.map(kept) } : {}) }));
+  for (const row of [...registration.roles, ...prompts]) sources.set(row, source);
+  return { ...registration, prompts };
 }
 
 /** Keep the provenance of each selected object across the register's normal copies, without adding serialized fields. */

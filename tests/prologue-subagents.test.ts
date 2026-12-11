@@ -1,3 +1,4 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -8,7 +9,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -165,8 +166,8 @@ test('a named child role brings its own tools: an empty tools list still gives t
   const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   try{
-    const host=new AgentHost({reviews:queue, prompts: { effective: (_owner, prompt) =>
-      prompt.prompt_id === 'coding-reader' ? { ...prompt, user_revision: 1, body: prefix + tail } : prompt } });host.register(adapter);
+    const host=new AgentHost({reviews:queue, prompts: { inForce: (owner, id, declared) => ({ body: id === 'coding-reader' ? prefix + tail : declared!.body,
+      use: { key: `${owner}/${id}`, hash: 'h', user_revision: id === 'coding-reader' ? 1 : null } }), recordUse: () => {} } });host.register(adapter);
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate two inspections.'},

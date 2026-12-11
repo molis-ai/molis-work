@@ -1,3 +1,5 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -10,11 +12,10 @@ import {
   orderPromptsByLayer,
   promptLayerOf,
   type AgentManifest,
-  type AgentPromptText,
-} from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+  type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentFrozenRole, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts, projectCodingIdentity, renderCodingIdentity as drawCodingIdentity } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest, projectCodingIdentity, renderCodingIdentity as drawCodingIdentity } from "@molis-ai/molis-work-plugin-coding";
 
 const renderCodingIdentity: typeof drawCodingIdentity = (...args) => withPageText("zh", ["coding"], () => drawCodingIdentity(...args));
 
@@ -56,7 +57,6 @@ test("排序只决定哪一组在前，不打乱组内顺序", () => {
 test("包里不能声明 task 层的 prompt：任务是用户这一次写的", () => {
   const manifest: AgentManifest = {
     roles: [{ role_id: "r", name: "r", prompts: ["p"] }],
-    prompts: [{ prompt_id: "p", version: 1, layer: "task" }],
   };
   assert.match(manifestProblems(declarationManifest({ agent: manifest })), /不能声明为 task 层/);
 });
@@ -64,7 +64,6 @@ test("包里不能声明 task 层的 prompt：任务是用户这一次写的", (
 test("不认识的层级被拒，而不是当成默认值收下", () => {
   const manifest = {
     roles: [{ role_id: "r", name: "r", prompts: ["p"] }],
-    prompts: [{ prompt_id: "p", version: 1, layer: "whatever" }],
   } as unknown as AgentManifest;
   assert.match(manifestProblems(declarationManifest({ agent: manifest })), /层级不合法/);
 });
@@ -113,7 +112,7 @@ function hostFor(projectPrompts?: readonly AgentPromptText[]) {
 
 test("项目那一层由宿主补，而且被强制标成 project —— 不管来的人管它叫什么", async () => {
   const { host, authority } = hostFor([
-    { prompt_id: "project-guidance", version: 3, layer: "role", body: "这个仓库先跑 typecheck" },
+    resolvedPrompt("project-guidance", "这个仓库先跑 typecheck", { layer: "role" }),
   ]);
   const captured: Array<{ prompt_id: string; layer?: string }> = [];
   const capabilities = Object.fromEntries(
@@ -149,7 +148,7 @@ test("项目那一层由宿主补，而且被强制标成 project —— 不管�
           execution: request.role.execution,
           model_id: "m",
           prompts: request.role.prompts.map((prompt) => ({
-            prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt),
+            prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt),
           })),
           skills: [], mcp_tools: [], host_tools: [...request.role.host_tools],
           text_materials: [], budget: null,
@@ -185,8 +184,8 @@ test("项目没确认过指引时，这一层是空的而不是塞一句「没�
     frozen: {
       role_id: "reader", execution: "read-only", model_id: "m",
       prompts: [
-        { prompt_id: "coding-base", version: 1, layer: "base" },
-        { prompt_id: "coding-reader", version: 1, layer: "role" },
+        { prompt_id: "coding-base", hash: "h", layer: "base" },
+        { prompt_id: "coding-reader", hash: "h", layer: "role" },
       ],
       skills: [], mcp_tools: [], host_tools: ["read-file"], text_materials: [], budget: null,
       directory: { canonical_path: "/tmp/ws", realpath_verified: true },
@@ -205,7 +204,7 @@ test("四层都出现，任务排在最后，而且任务不是包里带的", ()
   const view = projectCodingIdentity({
     frozen: {
       role_id: "reader", execution: "read-only", model_id: "m",
-      prompts: [{ prompt_id: "coding-base", version: 1, layer: "base" }],
+      prompts: [{ prompt_id: "coding-base", hash: "h", layer: "base" }],
       skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
       directory: { canonical_path: "/tmp/ws", realpath_verified: true },
     },
@@ -244,7 +243,7 @@ test("身份面是只读的：渲染出来不含任何控件", () => {
   const view = projectCodingIdentity({
     frozen: {
       role_id: "writer", execution: "text-edit", model_id: "m",
-      prompts: [{ prompt_id: "coding-writer", version: 1, layer: "role" }],
+      prompts: [{ prompt_id: "coding-writer", hash: "h", layer: "role" }],
       skills: [], mcp_tools: [], host_tools: ["edit-file"], text_materials: [], budget: null,
       directory: { canonical_path: "/tmp/ws", realpath_verified: true },
     },

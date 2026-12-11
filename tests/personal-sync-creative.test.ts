@@ -162,7 +162,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     });
   });
   const definitions = homeAgentDefinitions(source.home);
-  definitions.save(promptKey, personalPrompt, owner);
+  definitions.prompts.save(promptKey, personalPrompt, owner);
   const blueprints = new AdoptionStore(source.home);
   const scope = { actor_id: owner, project_id: null };
   const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
@@ -182,7 +182,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
         createSurfaceCorrections(db, caller).read(configSlot).corrections.map(row => row.position),
         new AttentionDispositions(db).get(projectId, GOALS_PLUGIN_ID, 'persisted-attention')?.status ?? null,
       ] as const);
-      const prompt = homeAgentDefinitions(side.home).prompt(promptKey);
+      const prompt = homeAgentDefinitions(side.home).prompts.view(promptKey);
       const present = decisions.getByKey(rule.function_key);
       let blueprint = null;
       try { blueprint = new AdoptionStore(side.home).draft(scope, draftId).blueprint.title; }
@@ -193,9 +193,9 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
   async function editAll() {
     const selection = await appearance.client.invoke(appearanceSelectionActions.apply, { choice: { kind: 'restore' } });
     await pin(3, '1');
-    const prompt = definitions.prompt(promptKey).user;
+    const prompt = definitions.prompts.view(promptKey).user;
     assert.ok(prompt);
-    definitions.save(promptKey, 'Recheck the saved facts.', owner);
+    definitions.prompts.save(promptKey, 'Recheck the saved facts.', owner);
     const title = { literal: 'Updated planning' };
     blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
     const decisions = createFunctionsService({ home: source.home, credential: () => null });

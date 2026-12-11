@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf, bodiesOf } from "./agent-prompts.js";
 import { ActionError, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -157,7 +158,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     ui: { contributions: [] },
     agent: {
       roles: [{ role_id: "reader", name: "Alt Coder Reader", execution: "read-only" }],
-      prompts: [{ prompt_id: "reader", version: 1 }],
     },
     actions: [bindingAction, runAction, enqueueAction, learningRunAction],
     routes: [
@@ -166,8 +166,8 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
   };
 
   const definition: PluginDefinition = {
-    manifest,
-    agent_prompts: [{ prompt_id: "reader", version: 1, body: "你是共享 coding 场景的独立插件，只阅读并简洁回复。" }],
+    manifest: { ...manifest, prompts: declarationsOf([agentPrompt("reader", "你是共享 coding 场景的独立插件，只阅读并简洁回复。")]) },
+    prompt_bodies: bodiesOf([agentPrompt("reader", "你是共享 coding 场景的独立插件，只阅读并简洁回复。")]),
     async start(context) {
       const projectId = context.project_id!;
       contexts.set(projectId, context);

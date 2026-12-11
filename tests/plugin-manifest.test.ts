@@ -6,6 +6,7 @@ import { assertManifest, inspectActionDeclarations, parsePluginManifest } from "
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 // An earlier import of the package root can hide an initialization cycle in these handlers.
@@ -85,11 +86,6 @@ function currentManifest(): Record<string, unknown> {
       roles: [
         { role_id: "reader", name: "Reader" },
         { role_id: "writers", name: "Writers", subagent_workspaces: "required" },
-      ],
-      prompts: [
-        { prompt_id: "reader", version: 1 },
-        { prompt_id: "writers", version: 1 },
-        { prompt_id: "subagent-writer", version: 1 },
       ],
       subagents: {
         parent_role_ids: ["writers"],
@@ -197,8 +193,7 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
   // instructions at all, so it is still rejected — only the wording moved once
   // roles were allowed to name their own prompts.
   rejects((manifest) => {
-    const agent = manifest.agent as { prompts: unknown[] };
-    agent.prompts = [{ prompt_id: "writers", version: 1 }, { prompt_id: "subagent-writer", version: 1 }];
+    manifest.prompts = declarationsOf([agentPrompt("writers", ""), agentPrompt("subagent-writer", "")]);
   }, "既没有声明 prompts，也没有同名 Prompt");
   // Naming a prompt the Manifest never declared is its own error.
   rejects((manifest) => {
@@ -206,8 +201,8 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
     agent.roles[0]!.prompts = ["nowhere"];
   }, "引用了未声明的 Prompt");
   // A child in the main workspace may run commands (each reviewed) but never write files.
-  const checker = currentManifest(), declared = checker.agent as { prompts: unknown[]; subagents: { parent_role_ids: string[]; roles: Array<Record<string, unknown>> } };
-  declared.subagents.parent_role_ids.push("reader");declared.prompts.push({ prompt_id: "checker", version: 1 });
+  const checker = currentManifest(), declared = checker.agent as { subagents: { parent_role_ids: string[]; roles: Array<Record<string, unknown>> } };
+  declared.subagents.parent_role_ids.push("reader");(checker.prompts as unknown[]).push(...declarationsOf([agentPrompt("checker", "")]));
   declared.subagents.roles.push({ role_id: "checker", name: "Checker", execution: "workspace-write", parent_role_ids: ["reader"], host_tools: ["read-file", "run-command"] });
   assert.doesNotThrow(() => parsePluginManifest(checker));
   (declared.subagents.roles.at(-1)!.host_tools as string[]).push("write");

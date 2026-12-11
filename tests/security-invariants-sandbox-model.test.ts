@@ -1,3 +1,4 @@
+import { instructionPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineInstructionPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type PluginDefinition, type PluginManifest, type PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -26,9 +27,9 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 const MODEL_INVOKE = "model:invoke";
 const PLUGIN_ID = "f01fa9ec-2cea-4986-ba5f-544135b3c26d";
 
-const summarize = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: [{ literal: "探针" }], body: "把下面的材料压成一句话。" });
-const tone = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: [{ literal: "探针" }], body: "回答要平实、简短。" });
-const foreign = defineInstructionPrompt({ owner_id: "d81a4999-98b8-4591-b491-d0ab858a3f9c", prompt_id: "summarize", version: 1, title: "别人的", purpose: "不是本插件的", used_by: [{ literal: "探针" }], body: "别人的指令正文。" });
+const summarize = instructionPrompt("summarize", "把下面的材料压成一句话。");
+const tone = instructionPrompt("tone", "回答要平实、简短。");
+const foreign = instructionPrompt("summarize", "别人的指令正文。");
 /** One of the plugin's own ids that its definition does not register. */
 const freeform = { ...summarize, prompt_id: "freeform" };
 
@@ -83,7 +84,7 @@ function standIn(reply: string | ((prompt: string, options: HostTextRequestOptio
  * for the installation (and a probe of the test's own); `invoke` calls through the platform's actions as a person does, `call` calls the
  * worker's handler in the installation's own action with a caller the test shapes (a guard of its own, a cancelled signal), or outside any.
  */
-async function rig(t: TestContext, model = standIn(), options: { instructions?: readonly InstructionPrompt[]; readonly permissionService?: true } = {}) {
+async function rig(t: TestContext, model = standIn(), options: { instructions?: readonly PromptDefinition[]; readonly permissionService?: true } = {}) {
   const ext = await codePackageServices(t);
   const directory = mkdtempSync(join(tmpdir(), "sandbox-model-")), file = join(mkdtempSync(join(directory, "board-")), "board.db");
   seedDemoBoard(file);
@@ -116,7 +117,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
   const manifest: PluginManifest = { plugin_uuid: PLUGIN_ID, name: "Model probe", kind: "app", publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: MODEL_INVOKE, reason: "让模型把材料压成一句话" }, { permission: "storage:private", reason: "记下结果" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ASK, SERIAL, PLAIN] };
-  const definition = { manifest, execution: "sandbox", instructions: options.instructions ?? [summarize, tone],
+  const definition = { manifest: { ...manifest, prompts: declarationsOf(options.instructions ?? [summarize, tone]) }, execution: "sandbox", prompt_bodies: bodiesOf(options.instructions ?? [summarize, tone]),
     async start(context) {
       const model = context.services?.model ?? assert.fail("this start was given no services.model");
       const started = await ext.start(CODE, { model, storage: context.services?.storage, probe },

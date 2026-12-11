@@ -1,3 +1,5 @@
+import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -12,7 +14,7 @@ import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work
 import { createPrologueNodeAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { CALLERS_WRITE, callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -382,9 +384,8 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const authority = {
     manifest: {
       roles: [{ role_id: "worker", name: "Worker", execution: "workspace-write" as const, prompts: ["worker"], host_tools: ["start-command"] }],
-      prompts: [{ prompt_id: "worker", version: 1 }],
     },
-    prompts: [{ prompt_id: "worker", version: 1, body: "Work on the requested file.", layer: "role" as const }],
+    prompts: [agentPrompt("worker", "Work on the requested file.", { layer: "role" as const })],
     authorizedDirectories: [workspaceDir],
   };
 
@@ -768,7 +769,7 @@ test("RAC-181 a wait under way when the person revokes a permission is refused o
 const DIRECTORY = [agent.listRuntimes, agent.availableRoles, agent.listActions];
 const MCP = [agent.listMcp, agent.saveMcp, agent.controlMcp];
 const LIBRARY = "fixture-library";
-const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }], mcp: true };
+const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], mcp: true };
 const server = (id: string) => ({ id, version: 1, label: id, enabled: true, transport: "http" as const, timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
 
 async function librarySetup(t: TestContext, home = false) {
@@ -823,11 +824,11 @@ async function librarySetup(t: TestContext, home = false) {
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = callerPlugin("library", {}), other = callerPlugin("library-other", {}), bystander = callerPlugin("library-bystander");
   // A plugin carrying Coding's own agent declaration, `mcp: true` included: what the product's Coding asks the library with.
-  const coder = callerPlugin("library-coding", {}, { block: codingAgentManifest, agent_prompts: codingPrompts });
+  const coder = callerPlugin("library-coding", {}, { block: codingAgentManifest, prompts: codingPrompts });
   consumer.definition.manifest.agent = READER;
-  consumer.definition.agent_prompts = [{ prompt_id: "reader", version: 1, body: "Answer from the supplied context only.", layer: "role" }];
+  const reader = [agentPrompt("reader", "Answer from the supplied context only.", { layer: "role" })];
+  for (const { definition } of [consumer, other]) { Object.assign(definition.manifest, { prompts: declarationsOf(reader) }); definition.prompt_bodies = bodiesOf(reader); }
   other.definition.manifest.agent = { ...READER, roles: [{ ...READER.roles[0]!, role_id: "drafter" }] };
-  other.definition.agent_prompts = consumer.definition.agent_prompts;
   const started = [];
   for (const plugin of [consumer, other, bystander, coder]) started.push(await startPlugin(localHost, reference, store, plugin, { actorId: "web-user" }));
   const ownerOf = (plugin: typeof consumer) => ({ project_id: PROJECT, plugin_id: plugin.id, install_id: plugin.context(PROJECT).install_id, actor_id: "web-user" });

@@ -1379,7 +1379,6 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
   const manifest = makeManifest({
     name: "SVG Pack Test",
     agent: {
-      prompts: [{ prompt_id: "role", version: 1 }],
       roles: [{ role_id: "role", name: "Role", workspace: "none" }],
       skills: [{
         skill_id: "helper",

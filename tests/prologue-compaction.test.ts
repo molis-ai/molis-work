@@ -1,10 +1,12 @@
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { compactionSelection, createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createRequire } from "node:module";
@@ -75,8 +77,8 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
     const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
     const handle = await adapter.start({ project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
       role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"],
-        compaction: { above_tokens: 1000, prompt: { prompt_id: "compact", version: 1, layer: "base", body: "SELECT_ONLY: select original excerpts." } },
-        prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Preserve this role instruction. ".repeat(500) }] } });
+        compaction: { above_tokens: 1000, prompt: resolvedPrompt("compact", "SELECT_ONLY: select original excerpts.", { layer: "base" }) },
+        prompts: [resolvedPrompt("base", "Preserve this role instruction. ".repeat(500), { layer: "base" })] } });
     const deadline = Date.now() + 20_000;
     let view = await adapter.read(handle.ref);
     while (!["completed", "failed", "stopped", "cancelled"].includes(view.phase)) {

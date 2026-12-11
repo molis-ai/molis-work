@@ -80,7 +80,7 @@ test("S-package-install-sheet PBU-47-2 the sheet shows the package requests and 
   // Batch 113 X-3 review item 5: what a package's Agent prompts tell the AI is on this sheet as on the settings page's, by title and opening.
   const withRole = codeBundle(packageAuthor(), (files, manifest) => {
     files["prompts/reviewer.md"] = "Check each claim against the source.";
-    return { ...manifest, agent: { roles: [{ role_id: "reviewer", version: 1, name: "Reviewer", prompts: ["reviewer"] }], prompts: [{ prompt_id: "reviewer", version: 1 }] } };
+    return { ...manifest, agent: { roles: [{ role_id: "reviewer", version: 1, name: "Reviewer", prompts: ["reviewer"] }] } };
   }, { pluginId: ID });
   const roles = await previewed(await c.sheet(page, { operation: "preview", bundle: withRole }));
   assert.deepEqual(roles.agent_prompts, [{ prompt_id: "reviewer", title: "Reviewer", excerpt: "Check each claim against the source." }]);

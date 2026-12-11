@@ -1,3 +1,4 @@
+import { instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -6,7 +7,7 @@ import {
   assertPluginActionCurrent, createPluginBackgroundClient, createPluginModelClient, MemoryPluginRuntimeRepository, PluginRuntime, type PluginModelPort,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ownersOf } from "./fixtures/isolated-host.js";
 
@@ -20,8 +21,7 @@ import { ownersOf } from "./fixtures/isolated-host.js";
 
 const PLUGIN = "718eaa84-cbb5-4a05-820f-0369f09359ed";
 const MODEL = "model:invoke";
-const prompt = instructed(defineInstructionPrompt({ owner_id: PLUGIN, prompt_id: "probe", version: 1, title: "探针", purpose: "测试",
-  used_by: [{ literal: "模型结果探针" }], body: "回答。" }), "数据");
+const prompt = promptCall(instructionPrompt("probe", "回答。"), "数据");
 const empty = { type: "object" } as const;
 const idInput = { type: "object", required: ["id"], properties: { id: { type: "string" } } } as const;
 

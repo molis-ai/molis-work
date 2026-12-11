@@ -1,3 +1,4 @@
+import { agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -251,7 +252,7 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
     assert.throws(authority, /reply-language\/en-GB\.md/, "the platform cannot choose a reply language with no fixed instruction for it");
     const rule = "Reply to the person in British English unless they explicitly ask for another language this round.";
     writeFileSync(path.join(host, "prompts/reply-language/en-GB.md"), rule + "\n");
-    assert.deepEqual(authority(), { prompt_id: "reply-language", version: 2, body: rule });
+    assert.deepEqual(authority(), agentPrompt("reply-language", rule));
     const messages = { ...registeredPack.messages }; delete messages["workbench.language.retry"];
     writeFileSync(packPath, JSON.stringify({ ...registeredPack, messages }));
     assert.throws(probe, /workbench\.language\.retry/, "an incomplete selected platform pack is refused");

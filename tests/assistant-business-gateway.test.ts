@@ -500,7 +500,7 @@ test("activity and review read in the person's terms", () => {
 
 test("business roles are declared narrowly and the Host keeps directories, MCP and per-action tools out of them", { timeout: 30_000 }, async t => {
   const role = { role_id: "helper", name: "Helper", workspace: "business" as const, execution: "operate" as const, prompts: ["base"], host_tools: ["ask-user"] };
-  const declare = (roles: unknown[]) => manifestProblems(declarationManifest({ agent: { prompts: [{ prompt_id: "base", version: 1 }], roles } }));
+  const declare = (roles: unknown[]) => manifestProblems(declarationManifest({ agent: { roles } }));
   assert.equal(declare([role]), "");
   assert.match(declare([{ ...role, host_tools: ["read-file"] }]), /业务角色/, "a file tool is not a business tool");
   assert.match(declare([{ ...role, workspace: undefined }]), /operate/, "operate belongs to business roles only");

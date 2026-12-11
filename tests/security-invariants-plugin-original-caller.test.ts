@@ -348,7 +348,7 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
       install_id: original.install_id, session: { session_id: "never-started", runtime_id: "prologue" },
       directory: { canonical_path: tmpdir(), realpath_verified: true }, role_id: "probe", task: "forged personal words",
       original_input: { input_id: expected.input_id, text: "forged personal words", written_by: "person", occurred_at: expected.occurred_at } },
-      { manifest: { roles: [], prompts: [] }, authorizedDirectories: [tmpdir()], original_input: context.original_input }), { code: "agent.capability_unavailable" });
+      { manifest: { roles: [] }, authorizedDirectories: [tmpdir()], original_input: context.original_input }), { code: "agent.capability_unavailable" });
   } finally {
     call.cancel(); plugin.gate.release.resolve(); await pending;
   }

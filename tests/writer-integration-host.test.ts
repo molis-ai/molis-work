@@ -1,3 +1,5 @@
+import { declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -10,7 +12,7 @@ import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/s
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { codingAgentManifest, codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { registration as codingRegistration } from "@molis-ai/molis-work-plugin-coding/registration";
 import { reviewPlugins } from "./fixtures/review-plugins.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
@@ -47,7 +49,7 @@ async function settleRound(composition:AgentHostComposition,project:string,ref:{
  * with prompts the Home has registered.
  */
 function registerCodingAgent(home:string,install_id:string){
- const registration=pluginAgentRegistration({manifest:{...codingManifest,agent:codingAgentManifest},agent_prompts:codingPrompts,async start(){return{kind:"app"};}});
+ const registration=pluginAgentRegistration({manifest:{ prompts: declarationsOf(codingPrompts),...codingManifest,agent:codingAgentManifest},prompt_bodies: bodiesOf(codingPrompts),async start(){return{kind:"app"};}});
  assert.ok(registration);homeAgentDefinitions(home).register(registration,install_id);
 }
 /**

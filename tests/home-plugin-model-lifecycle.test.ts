@@ -1,6 +1,7 @@
+import { promptCall } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import { captureHostLog, type HostCompleteText, type HostLogEntry, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { deferred, homeProbe, person } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
@@ -30,10 +31,10 @@ test("W3-06-F-03 Home model actions use the shared instruction registry and loca
   assert.equal(typeof calls[0]!.options.beforeDispatch, "function");
   assert.equal(Object.hasOwn(calls[0]!.options, "call_id"), false, "the model binding receives no Host diagnostic number");
   await assert.rejects(client.invoke(caller, probe.serial, {}), { code: "plugin.model_action_not_concurrent" });
-  await assert.rejects(probe.contexts.at(-1)!.services!.model!.complete(instructed(probe.instruction, "outside action")), { code: "plugin.model_action_required" });
+  await assert.rejects(probe.contexts.at(-1)!.services!.model!.complete(promptCall(probe.instruction, "outside action")), { code: "plugin.model_action_required" });
   const finished = deferred();
   let later: Promise<unknown> | undefined;
-  probe.behavior.ask = async context => { later = finished.promise.then(() => context.services!.model!.complete(instructed(probe.instruction, "after return"))); return "returned"; };
+  probe.behavior.ask = async context => { later = finished.promise.then(() => context.services!.model!.complete(promptCall(probe.instruction, "after return"))); return "returned"; };
   assert.equal(await client.invoke(caller, probe.ask, {}), "returned");
   finished.resolve();
   await assert.rejects(later!, { code: "actions.expired" });
@@ -54,7 +55,7 @@ for (const invalidation of ["cancel", "disable", "revoke"] as const) {
     const { probe, client, as, platform, install, host, space } = await served(t, { completeText }), abort = new AbortController();
     probe.behavior.ask = async context => {
       try {
-        const result = await context.services!.model!.complete(instructed(probe.instruction, "original input"));
+        const result = await context.services!.model!.complete(promptCall(probe.instruction, "original input"));
         handed = true; context.services!.storage!.set("late", result.text); return result.text;
       } catch (error) { rejected = error; throw error; }
       finally { over.resolve(); }
@@ -89,7 +90,7 @@ async function stoppedWhileAnswering(t: TestContext, invalidation: "disable" | "
   const { probe, client, as, platform, install, host, space } = await served(t, { completeText });
   probe.behavior.ask = async context => {
     try {
-      const result = await context.services!.model!.complete(instructed(probe.instruction, "original input"));
+      const result = await context.services!.model!.complete(promptCall(probe.instruction, "original input"));
       handed = true; context.services!.storage!.set("late", result.text); return result.text;
     } finally { over.resolve(); }
   };
@@ -151,7 +152,7 @@ test("W3-06-F-07 a disconnected real Home HTTP request cancels the model and can
   const { probe, request } = await served(t, { completeText });
   probe.behavior.ask = async context => {
     try {
-      const result = await context.services!.model!.complete(instructed(probe.instruction, "original HTTP input"));
+      const result = await context.services!.model!.complete(promptCall(probe.instruction, "original HTTP input"));
       handed = true; context.services!.storage!.set("late-http", result.text); return result.text;
     } finally { over.resolve(); }
   };

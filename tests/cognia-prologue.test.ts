@@ -61,7 +61,7 @@ test("Cognia discovery never decrypts or starts Prologue; the packed SDK receive
   const get = f.secrets.get.bind(f.secrets); t.mock.method(f.secrets, "get", (ref: Parameters<typeof get>[0]) => { reads++; return get(ref); });
   assert.equal((await f.bound.discover()).find(d => d.capability_id === actions.synthesize.capability_id)!.availability.available, true);
   // Cognia's instructions are registered by its running definition (PG-051): the person edits them once it runs.
-  agentDefinitionsFor(f.home, builtinRegistrations).save("1057ecf4-58a6-4c70-9d49-8f55c16483f6/cognia-evidence", "COGNIA_ROLE_OVERRIDE", "person");
+  agentDefinitionsFor(f.home, builtinRegistrations).prompts.save("1057ecf4-58a6-4c70-9d49-8f55c16483f6/cognia-evidence", "COGNIA_ROLE_OVERRIDE", "person");
   const workspace = await f.bound.invoke(actions.workspace, {}); assert.equal(workspace.ai_runtime, "Cognia model · fixture-model");
   assert.equal(reads, 0); assert.equal(requests, 0); assert.equal(existsSync(join(f.home, "cognia", "runtime")), false);
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Selected", body: "ORIGINAL_FIXED_EVIDENCE" });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
-import { composeInstructedPrompt, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { openTestHome } from "./fixtures/test-home.js";
 import { startModelStandIn } from './fixtures/model-stand-in.js';
 
@@ -15,8 +15,8 @@ test('model stand-in answers background cards without counting them as checks, a
   });
   const probe = 'Reply with exactly MOLIS_OK.';
   const home = await openTestHome(t);
-  const instruction = homeAgentDefinitions(home.home).prompt("system:knowledge/knowledge.organize").default_body;
-  const card = composeInstructedPrompt(instruction, fencedMaterials({ title: "背景资料", summary: "简介", text: "正文", sections: [] }, "fixture-nonce"));
+  const instruction = homeAgentDefinitions(home.home).prompts.view("system:knowledge/knowledge.organize").default_body;
+  const card = [instruction, fencedMaterials({ title: "背景资料", summary: "简介", text: "正文", sections: [] }, "fixture-nonce")].join("\n\n");
   assert.equal((await send(probe, 'fixture-rejected')).status, 401);
   assert.equal((await (await send(probe)).json()).choices[0].message.content, 'MOLIS_OK');
   const cardAnswer = await (await send(card)).json();

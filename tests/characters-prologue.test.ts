@@ -1,3 +1,5 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -40,10 +42,9 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     const original: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
       instructions: "CHARACTER_FIXED_V2: cite actual evidence.", host_tools: ["read-file"], project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z" };
     const expected = structuredClone(original), resolved = Promise.withResolvers<void>();
-    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
-      prompts: [{ prompt_id: "base", version: 1 }, { prompt_id: "reader", version: 1 }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
-      authorizedDirectories: [root], prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "BASE_MARKER" }, { prompt_id: "reader", version: 1, layer: "role", body: "ROLE_MARKER" }],
-      project_prompts: [{ prompt_id: "project", version: 1, body: "PROJECT_MARKER" }], resolveCharacter: () => { resolved.resolve(); return original; }, readCharacter: () => structuredClone(expected) };
+    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
+      authorizedDirectories: [root], prompts: [agentPrompt("base", "BASE_MARKER", { layer: "base" }), agentPrompt("reader", "ROLE_MARKER", { layer: "role" })],
+      project_prompts: [resolvedPrompt("project", "PROJECT_MARKER")], resolveCharacter: () => { resolved.resolve(); return original; }, readCharacter: () => structuredClone(expected) };
     const task = "Inspect the repository without changing files.";
     const starting = host.start("prologue", { ...owner, session, directory, task, role_id: "reader", character: { kind: "personal", character_id: "profile" } }, authority);
     await resolved.promise;
@@ -128,7 +129,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     const beforeRejected = requests.length;
     const runsBeforeRejected = await adapter.readSession(session);
     await assert.rejects(host.start("prologue", { ...owner, session, directory, task, role_id: "builder", character: choice(2) },
-      { ...authority, project_prompts: [{ prompt_id: "project-long", version: 1, body: "文".repeat(instructionChars) }] }), { code: "agent.capability_unavailable" });
+      { ...authority, project_prompts: [resolvedPrompt("project-long", "文".repeat(instructionChars))] }), { code: "agent.capability_unavailable" });
     assert.equal(requests.length, beforeRejected, "oversize composition never reaches the model");
     assert.deepEqual(await adapter.readSession(session), runsBeforeRejected, "rejected instructions do not create an unfinished execution");
     assert.equal(host.reviews.list("b", "pending").length, 0);

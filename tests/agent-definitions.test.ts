@@ -1,3 +1,6 @@
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { agentPrompt } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -11,9 +14,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type PrologueIn
 import { readFileSync } from "node:fs";
 import {
   AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, installHostUiText,
-  pluginAgentRegistration, registeredBuiltinText, replyLanguagePrompt, resolveConfiguredHome,
-} from "@molis-ai/molis-work-app-local-host";
-import type { AgentPromptView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+  pluginAgentRegistration, registeredBuiltinText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
+import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 
@@ -23,7 +25,7 @@ installHostUiText();
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_JUDGMENT_WORDING, fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "@molis-ai/molis-work-module-shelf";
 import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
@@ -38,7 +40,7 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
-const BASE_VERSION = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base")!.version;
+const BASE_HASH = promptHash(ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base")!.body);
 
 test("FSS-35 an Agent display preview's cold lookup does not create an Agent store", async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-preview-cold-"));
@@ -58,7 +60,7 @@ function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
 
 test("every built-in Agent is registered: its prompts named for the roles that use them, its roles and children with what they may do", () => {
   const definitions = registry();
-  const prompts = definitions.prompts();
+  const prompts = definitions.prompts.views();
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
@@ -109,7 +111,7 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
   const home = await mkdtemp(join(tmpdir(), "agent-definitions-wording-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const definitions = agentDefinitionsFor(home, builtinRegistrations);
-  const next = definitions.prompt(NEXT_KEY), surface = definitions.prompt(SURFACE_KEY);
+  const next = definitions.prompts.view(NEXT_KEY), surface = definitions.prompts.view(SURFACE_KEY);
   for (const view of [next, surface]) {
     assert.deepEqual(view.source, { kind: "system", module: "contextual", title: "选区推荐" });
     assert.equal(view.kind, "instruction");
@@ -121,19 +123,19 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
   assert.deepEqual([next.title, surface.title], ["选区推荐：下一步", "选区推荐：助手要不要出面"]);
 
   assert.equal(judgmentWordingRevision(home), "-.-", "the default is in force");
-  assert.deepEqual(definitions.uses.list(NEXT_KEY), [], "reading the revision records no use");
+  assert.deepEqual(definitions.prompts.uses(NEXT_KEY), [], "reading the revision records no use");
   assert.deepEqual(judgmentWording(home), DEFAULT_JUDGMENT_WORDING);
-  assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "reading the text records one use");
-  assert.equal(definitions.uses.list(NEXT_KEY)[0]!.caller, "contextual.judgment");
+  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "reading the text records one use");
+  assert.equal(definitions.prompts.uses(NEXT_KEY)[0]!.caller, "contextual.judgment");
 
-  definitions.save(NEXT_KEY, "只看内容。\n\n选一个。", "web-user");
+  definitions.prompts.save(NEXT_KEY, "只看内容。\n\n选一个。", "web-user");
   assert.equal(judgmentWordingRevision(home), "1.-");
-  assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "and still none for the revision");
+  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "and still none for the revision");
   assert.deepEqual(judgmentWording(home), { next: "只看内容。\n\n选一个。", surface: DEFAULT_JUDGMENT_WORDING.surface });
-  assert.equal(definitions.uses.list(NEXT_KEY).length, 2);
-  definitions.save(SURFACE_KEY, "要不要出面？", "web-user");
+  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 2);
+  definitions.prompts.save(SURFACE_KEY, "要不要出面？", "web-user");
   assert.equal(judgmentWordingRevision(home), "1.1");
-  definitions.reset(NEXT_KEY, "web-user");
+  definitions.prompts.reset(NEXT_KEY, "web-user");
   assert.equal(judgmentWordingRevision(home), "-.1", "restoring the default clears the person's revision of that question only");
 });
 
@@ -146,8 +148,7 @@ const pagesView = (capability_id: string, extra: Partial<ActionView["action"]> =
 const selection = (): SurfaceFocus => ({ context_id: "ctx-wording", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }] });
 
-const FROZEN_FIRST = "先看内容本身是什么：观点或判断（需要检验或推敲）、事实或数据（可以作为依据）、计划或步骤（需要落地跟踪）、风险、进展、用户原话、结论、术语，或者是正在写的草稿。";
-const FROZEN_SECOND = "再结合所在位置和当前对象，从选项里选出他此刻最可能要做的一件事。不要只看选区的长短。";
+const [FROZEN_FIRST, FROZEN_SECOND] = DEFAULT_JUDGMENT_WORDING.next.split("\n\n") as [string, string];
 const instructionsOf = (questions: Record<string, unknown>, which: "next" | "surface") => (questions[which] as { instructions: string }).instructions;
 
 test("over HTTP: what the person saved in 设置 › 提示词 for the selection bar is what Jev is asked, the default is asked before, and a restored default again", { timeout: 60_000 }, async t => {
@@ -180,76 +181,75 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
     return { status: response.status, body: await response.json() as { plan: { basis: string }; receipt: unknown } };
   };
   const definitions = agentDefinitionsFor(home, builtinRegistrations);
-  const opening = "用户在文档里选中了一段内容，想对它做一件事。";
+  const opening = "用户在文档里选中了一段内容，想对它做一件事。", shippedOpening = "The user selected a passage in the document and wants to act on it.";
 
   const first = await judge();
   assert.equal(first.status, 200);
   assert.equal(first.body.plan.basis, "judgment", JSON.stringify(first.body.receipt));
-  assert.equal(instructionsOf(asked[0]!, "next"), opening + FROZEN_FIRST + FROZEN_SECOND, "before any edit the questions read as they always did");
+  assert.equal(instructionsOf(asked[0]!, "next"), [shippedOpening, FROZEN_FIRST, FROZEN_SECOND].join(" "), "before any edit the questions read as they always did");
   assert.equal(instructionsOf(asked[0]!, "surface"), DEFAULT_JUDGMENT_WORDING.surface);
-  assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "the question that was really asked records one use");
+  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "the question that was really asked records one use");
   await judge();
   assert.equal(asked.length, 1, "the same context is not asked again");
-  assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "and a cached judgment records no use");
+  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "and a cached judgment records no use");
 
   assert.deepEqual(credentials, ["fixture-typesafe-key"]);
   withConnectorConnections(home, store => {
     const account = store.createToken({ serviceId: "model-api", displayName: "My contextual judgments", token: "fixture-ui-key" });
     store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: account.connection_id });
   });
-  const saved = definitions.save(NEXT_KEY, "只看这段话。\n\n选一个。", "web-user");
-  definitions.save(SURFACE_KEY, "要不要出面？", "web-user");
+  const saved = definitions.prompts.save(NEXT_KEY, "只看这段话。\n\n选一个。", "web-user");
+  definitions.prompts.save(SURFACE_KEY, "要不要出面？", "web-user");
   const changed = await judge();
   assert.equal(changed.body.plan.basis, "judgment");
   assert.equal(credentials.at(-1), "fixture-ui-key");
   assert.equal(asked.length, 2, "an edit in settings takes effect on the next judgment");
   assert.equal(instructionsOf(asked[1]!, "next"), opening + "只看这段话。选一个。");
   assert.equal(instructionsOf(asked[1]!, "surface"), "要不要出面？");
-  assert.equal(definitions.uses.list(NEXT_KEY).at(0)?.user_revision, saved.user!.revision, "the use says it ran the person's version");
+  assert.equal(definitions.prompts.uses(NEXT_KEY).at(0)?.user_revision, saved.user!.revision, "the use says it ran the person's version");
 
-  definitions.reset(NEXT_KEY, "web-user");
+  definitions.prompts.reset(NEXT_KEY, "web-user");
   await judge();
-  assert.equal(instructionsOf(asked[2]!, "next"), opening + FROZEN_FIRST + FROZEN_SECOND, "restoring the default takes effect too");
+  assert.equal(instructionsOf(asked[2]!, "next"), [shippedOpening, FROZEN_FIRST, FROZEN_SECOND].join(" "), "restoring the default takes effect too");
 });
 
 test("the person's edit is kept apart from the default: saved, the last save winning, restorable, and flagged when the default moves on", () => {
   let clock = 0;
   const definitions = registry(() => new Date(Date.UTC(2026, 8, 28, 0, 0, clock++)));
   const key = `${ASSISTANT_PLUGIN_ID}/assistant-base`;
-  assert.throws(() => definitions.save(key, "   ", "web-user"), /不能为空/);
+  assert.throws(() => definitions.prompts.save(key, "   ", "web-user"), /不能为空/);
   const original = "行一  行二🌿\n".repeat(6000) + "全文结束";
-  const saved = definitions.save(key, original, "web-user");
-  assert.deepEqual([saved.effective, saved.body, saved.user?.revision, saved.user?.base_version, saved.default_updated], ["user", original, 1, BASE_VERSION, false]);
+  const saved = definitions.prompts.save(key, original, "web-user");
+  assert.deepEqual([saved.effective, saved.body, saved.user?.revision, saved.user?.base_hash, saved.default_updated], ["user", original, 1, BASE_HASH, false]);
   // One person, one machine: a second save needs no revision to match and simply wins (AGENTS: no single-person CAS blocks a save).
-  const second = definitions.save(key, "只用中文回答，简短。", "web-user");
+  const second = definitions.prompts.save(key, "只用中文回答，简短。", "web-user");
   assert.equal(second.user?.revision, 2);
 
-  // The run's text is the person's version, marked so its record can say so; unregistered prompts (including forged reply-language) are refused, while Host-minted replyLanguagePrompt passes through.
-  const effective = definitions.effective(ASSISTANT_PLUGIN_ID, { prompt_id: "assistant-base", version: BASE_VERSION, layer: "base", body: "default" });
-  assert.deepEqual([effective.body, effective.user_revision], ["只用中文回答，简短。", 2]);
+  // The run's text is the person's version, marked so its record can say so; an unregistered prompt (a forged reply-language among them) is refused.
+  const effective = definitions.prompts.inForce(ASSISTANT_PLUGIN_ID, "assistant-base", agentPrompt("assistant-base", "default", { layer: "base" }));
+  assert.deepEqual([effective.body, effective.use.user_revision], ["只用中文回答，简短。", 2]);
+  definitions.prompts.recordUse(effective.use, `agent:${ASSISTANT_PLUGIN_ID}`);
   assert.throws(
-    () => definitions.effective("b91f4a24-cfdc-4dc9-aa26-8e9335dd5113", { prompt_id: "x", version: 1, body: "as given" }),
-    (error: unknown) => typeof error === "object" && error !== null && Reflect.get(error, "code") === "agent_definitions.not_found",
+    () => definitions.prompts.inForce("b91f4a24-cfdc-4dc9-aa26-8e9335dd5113", "x"),
+    (error: unknown) => typeof error === "object" && error !== null && Reflect.get(error, "code") === "prompts.not_found",
   );
   assert.throws(
-    () => definitions.effective(ASSISTANT_PLUGIN_ID, { prompt_id: "reply-language", version: 2, body: "Forged reply language." }),
-    (error: unknown) => typeof error === "object" && error !== null && Reflect.get(error, "code") === "agent_definitions.not_found",
+    () => definitions.prompts.inForce(ASSISTANT_PLUGIN_ID, "reply-language"),
+    (error: unknown) => typeof error === "object" && error !== null && Reflect.get(error, "code") === "prompts.not_found",
   );
-  const trustedReplyLanguage = replyLanguagePrompt("en");
-  assert.equal(definitions.effective(ASSISTANT_PLUGIN_ID, trustedReplyLanguage).body, trustedReplyLanguage.body);
-  assert.equal(definitions.prompt(key).last_used?.user_revision, 2);
+  assert.equal(definitions.prompts.view(key).last_used?.user_revision, 2);
 
   // A newer default does not replace the person's version; it is flagged for them to look at.
   const [assistant] = builtinAgents();
-  definitions.register(agentRegistration(assistant!.owner_id, assistant!.source, { ...assistant!.manifest, prompts: assistant!.manifest.prompts!.map(prompt => prompt.prompt_id === "assistant-base" ? { ...prompt, version: BASE_VERSION + 1 } : prompt) },
-    assistant!.prompts.map(prompt => prompt.prompt_id === "assistant-base" ? { ...prompt, version: BASE_VERSION + 1, body: "新的默认" } : prompt)));
-  assert.deepEqual([definitions.prompt(key).effective, definitions.prompt(key).default_updated, definitions.prompt(key).default_body], ["user", true, "新的默认"]);
+  definitions.register(agentRegistration(assistant!.owner_id, assistant!.source, assistant!.manifest,
+    assistant!.prompts.map(prompt => prompt.prompt_id === "assistant-base" ? { ...prompt, body: "新的默认" } : prompt)));
+  assert.deepEqual([definitions.prompts.view(key).effective, definitions.prompts.view(key).default_updated, definitions.prompts.view(key).default_body], ["user", true, "新的默认"]);
 
-  const reset = definitions.reset(key, "web-user");
+  const reset = definitions.prompts.reset(key, "web-user");
   assert.deepEqual([reset.effective, reset.body, reset.user], ["default", "新的默认", undefined]);
   // The reset is the ledger's third revision: the next save is the fourth.
-  assert.equal(definitions.save(key, "再改一次。", "web-user").user?.revision, 4);
-  assert.throws(() => definitions.instruction(ASSISTANT_PLUGIN_ID, "assistant-base", "test"), /不是模型调用的指令/);
+  assert.equal(definitions.prompts.save(key, "再改一次。", "web-user").user?.revision, 4);
+  assert.throws(() => definitions.prompts.prepare({ owner_id: ASSISTANT_PLUGIN_ID, prompt_id: "assistant-base", data: "", caller: "test", language: "English" }), /不是模型调用的指令/);
 });
 
 function reply(text: string): Response {
@@ -307,9 +307,9 @@ test("a run starts with the person's version of a registered prompt, and its rec
     return reply("好的。");
   });
   const definitions = registry();
-  definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "你是测试用的助理：每句话都以「收到」开头。", "web-user");
+  definitions.prompts.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "你是测试用的助理：每句话都以「收到」开头。", "web-user");
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions.prompts });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
     resolveCredential: () => "fixture-only" });
@@ -321,12 +321,12 @@ test("a run starts with the person's version of a registered prompt, and its rec
     const sent = await service.send({ text: "你好", request_id: "req-00000201" }, {});
     for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.match(JSON.stringify(requests[0]), /每句话都以「收到」开头/);
-    assert.doesNotMatch(JSON.stringify(requests[0]), /你是 Molis Work 的个人工作助理/, "the default text did not run");
+    assert.doesNotMatch(JSON.stringify(requests[0]), /You are the personal work assistant/i, "the default text did not run");
     const session = await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: store.get("web-user", sent.work.work_id).session_id! });
     const frozen = (session as any).latest_run.frozen.prompts.find((prompt: { prompt_id: string }) => prompt.prompt_id === "assistant-base");
-    assert.deepEqual([frozen.version, frozen.user_revision], [BASE_VERSION, 1]);
+    assert.deepEqual([frozen.hash, frozen.user_revision], [BASE_HASH, 1]);
 
-    definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, prefix + tail, "web-user");
+    definitions.prompts.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, prefix + tail, "web-user");
     const first = requests.length;
     nextRead = "role";
     const long = await service.send({ text: "读指令与资料", request_id: "req-00000202", materials: [
@@ -354,10 +354,10 @@ test("the ending review runs with the person's version of its instructions, and 
   });
   const shipped = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-ending-review")!;
   const definitions = registry(), key = `${ASSISTANT_PLUGIN_ID}/assistant-ending-review`;
-  assert.deepEqual([definitions.prompt(key).title, definitions.prompt(key).used_by], ["收尾核对", ["收尾核对"]], "the person finds it among the prompts");
-  definitions.save(key, "测试用的收尾核对：对照事实读这段话。", "web-user");
+  assert.deepEqual([definitions.prompts.view(key).title, definitions.prompts.view(key).used_by], ["收尾核对", ["收尾核对"]], "the person finds it among the prompts");
+  definitions.prompts.save(key, "测试用的收尾核对：对照事实读这段话。", "web-user");
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions.prompts });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
     resolveCredential: () => "fixture-only" });
@@ -373,11 +373,10 @@ test("the ending review runs with the person's version of its instructions, and 
     assert.equal(reviews.length, 1, JSON.stringify(requests.map(request => request.system)));
     assert.equal(reviews[0].tools, undefined, "the review has no tools");
     assert.match(JSON.stringify(reviews[0].system), /"cache_control":\{"type":"ephemeral"\}/u, "ending review forwards promptCache when enabled");
-    assert.ok(!requests.some(request => JSON.stringify(request.system ?? "").includes("你读一段 AI 助理在这一轮结束时")), "the shipped text did not run");
+    assert.ok(!requests.some(request => JSON.stringify(request.system ?? "").includes(shipped.body.slice(0, 60))), "the shipped text did not run");
     assert.doesNotMatch(JSON.stringify(requests[0].system), /测试用的收尾核对/, "it is never composed into the round's own role");
     const session = await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: store.get("web-user", sent.work.work_id).session_id! });
-    assert.deepEqual(session.latest_run?.frozen.ending_review, { prompt_id: "assistant-ending-review", version: shipped.version, user_revision: 1 });
-    assert.ok(shipped.body_by_locale?.en, "ending review ships with an English counterpart");
+    assert.deepEqual(session.latest_run?.frozen.ending_review, { prompt_id: "assistant-ending-review", hash: promptHash(shipped.body), user_revision: 1 });
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -443,66 +442,30 @@ test("SKC-12: Skill use history retains the accepted reference after uninstall",
   } finally { db.close(); }
 });
 
-test("AgentDeclarations preserves body_by_locale on prompts and methods across disable/reload without DDL changes", async t => {
-  const home = await mkdtemp(join(tmpdir(), "agent-declarations-locale-"));
+test("a plugin that is not running keeps its prompts in settings under their own names, not under their ids", async t => {
+  const home = await mkdtemp(join(tmpdir(), "agent-declarations-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const declarations = agentDeclarationsFor(home);
-  const pluginId = "1dfe1dc3-9109-40a1-8fe2-11111ee3879e";
-  declarations.remember("install-1", {
-    owner_id: pluginId,
-    source: { kind: "plugin", plugin_id: pluginId, title: "Localized Plugin", state: "enabled" },
-    prompts: [
-      {
-        prompt_id: "summarize",
-        version: 1,
-        kind: "instruction",
-        title: "摘要",
-        purpose: "整理材料摘要",
-        used_by: [{ literal: "Localized Plugin" }],
-        body: "用中文整理材料摘要。",
-        body_by_locale: { en: "Summarize the materials in English.", "  ": "ignored", fr: "   " },
-      },
-    ],
-    roles: [],
-    methods: [
-      {
-        skill_id: "triage",
-        name: "分拣",
-        summary: "按优先级分拣条目",
-        tools: ["read-capability"],
-        body: "中文方法说明。",
-        body_by_locale: { en: "English method guidance." },
-      },
-    ],
-  });
-
-  const [remembered] = declarations.all();
-  assert.ok(remembered, "declaration persisted");
-  assert.deepEqual(remembered.registration.prompts[0]?.body_by_locale, { en: "Summarize the materials in English." });
-  assert.deepEqual(remembered.registration.methods?.[0]?.body_by_locale, { en: "English method guidance." });
-
+  // Remembered as JSON, and registered on the next Host start before the plugin runs: no language files are bound to it then.
+  agentDeclarationsFor(home).remember("install-1", pluginAgentRegistration(createCodingPlugin())!);
   const reloaded = agentDefinitionsFor(home, builtinRegistrations);
-  const enView = reloaded.prompt(`${pluginId}/summarize`, "en");
-  assert.equal(enView.source.kind === "plugin" ? enView.source.state : "", "disabled");
-  assert.equal(enView.default_body, "Summarize the materials in English.");
-  assert.equal(enView.body, "Summarize the materials in English.");
-  const zhView = reloaded.prompt(`${pluginId}/summarize`, "zh");
-  assert.equal(zhView.default_body, "用中文整理材料摘要。");
+  const view = reloaded.prompts.view(`${codingManifest.plugin_uuid}/coding.commit-draft`, "en");
+  assert.equal(view.source.kind === "plugin" ? view.source.state : "", "disabled");
+  assert.deepEqual([view.title, view.used_by], ["提交说明", ["Coding 提交说明"]]);
+  assert.equal(view.default_body, codingPrompts.find(prompt => prompt.prompt_id === "coding.commit-draft")!.body);
 });
 
-test("agentRegistration propagates override_policy: protected on kind: agent prompts and English display words cover all builtin & coding prompts", () => {
+test("an internal role prompt refuses edits, and English display words cover all builtin & coding prompts", () => {
   const reg = agentRegistration(
     "system:protected-agent-test",
     { kind: "system", module: "protected-agent-test", title: "受保护角色测试" },
-    { prompts: [{ prompt_id: "guard-role", version: 1, layer: "base", override_policy: "protected" }], roles: [{ role_id: "guard", name: "护栏", workspace: "none", execution: "read-only", prompts: ["guard-role"], host_tools: [] }] },
-    [{ prompt_id: "guard-role", version: 1, layer: "base", body: "固定护栏规则" }],
+    { roles: [{ role_id: "guard", name: "护栏", workspace: "none", execution: "read-only", prompts: ["guard-role"], host_tools: [] }] },
+    [agentPrompt("guard-role", "固定护栏规则", { layer: "base", class: "internal" })],
   );
-  assert.equal(reg.prompts[0]?.override_policy, "protected");
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"));
   definitions.register(reg);
   assert.throws(
-    () => definitions.save("system:protected-agent-test/guard-role", "改写尝试", "web-user"),
-    (error: unknown) => typeof error === "object" && error !== null && Reflect.get(error, "code") === "agent_definitions.prompt_override_protected",
+    () => definitions.prompts.save("system:protected-agent-test/guard-role", "改写尝试", "web-user"),
+    (error: unknown) => typeof error === "object" && error !== null && Reflect.get(error, "code") === "prompts.internal",
   );
 
   // Verify English & Japanese locale packs provide localized display strings for all newly covered prompts and roles.
@@ -555,7 +518,7 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
     assert.ok(typeof template === "string");
     const response = await home.request("/api/agent-definitions/prompts", { headers: { "accept-language": lang } });
     assert.equal(response.status, 200);
-    const { prompts } = await response.json() as { prompts: AgentPromptView[] };
+    const { prompts } = await response.json() as { prompts: PromptView[] };
     const displayed = new Map(prompts.map(prompt => [prompt.key, prompt.used_by]));
     for (const recipe of recipes) {
       const slug = recipe.recipe.replaceAll("_", "-");
@@ -565,13 +528,13 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
       const ids = recipe.recipe === "shortcut" ? ["shelf.shortcut"] : recipe.choices.map(choice => `shelf.${slug}.${choice.id}`);
       for (const id of ids) {
         const key = `${SHELF_PLUGIN_ID}/${id}`;
-        assert.deepEqual(definitions.prompt(key, lang).used_by, expected, key);
+        assert.deepEqual(definitions.prompts.view(key, lang).used_by, expected, key);
         assert.deepEqual(displayed.get(key), expected, key);
       }
     }
   }
   // Remembered declarations do not carry a live reader. Their authored fallback is still visible.
   definitions.register(structuredClone(registration));
-  assert.deepEqual(definitions.prompt(`${SHELF_PLUGIN_ID}/shelf.summarize.short`, "en").used_by, ["总结文件"]);
-  assert.deepEqual(definitions.prompt(`${SHELF_PLUGIN_ID}/shelf.shortcut`, "ja").used_by, [SHELF_SHORTCUT_RECIPE.label]);
+  assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.summarize.short`, "en").used_by, ["总结文件"]);
+  assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.shortcut`, "ja").used_by, [SHELF_SHORTCUT_RECIPE.label]);
 });

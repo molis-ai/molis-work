@@ -1,3 +1,4 @@
+import { agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -35,10 +36,6 @@ const manifest: AgentManifest = {
   roles: [
     { role_id: "reader", name: "Reader" },
     { role_id: "builder", name: "Builder", execution: "workspace-write" },
-  ],
-  prompts: [
-    { prompt_id: "reader", version: 1 },
-    { prompt_id: "builder", version: 2 },
   ],
 };
 
@@ -467,7 +464,7 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
     role: {
       role_id: "reader",
       execution: "read-only",
-      prompts: [{ prompt_id: "reader", version: 1, body: "你只读代码。" }],
+      prompts: [resolvedPrompt("reader", "你只读代码。")],
       host_tools: ["read"],
     },
   });
@@ -504,7 +501,7 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
       role: {
         role_id: "builder",
         execution: "workspace-write",
-        prompts: [{ prompt_id: "builder", version: 2, body: "你可以改。" }],
+        prompts: [resolvedPrompt("builder", "你可以改。")],
         host_tools: [],
       },
     }),
@@ -772,7 +769,7 @@ test("MCP selections require declared authority, canonical provenance and exact 
   await assert.rejects(host.start('prologue',request,granted),/已取消/);assert.equal(cancels,1);
 });
 
-test("Host resolves compaction separately from role prompts and rejects missing versions or false frozen policy", async () => {
+test("Host resolves compaction separately from role prompts and rejects a missing body or a false frozen policy", async () => {
   const host = new AgentHost({ permissions: testPermissionService() });
   const adapter = adapterFor({ runtimeId: "compact", supported: ["compaction"] });
   let observed: AgentStartRequest | undefined, lie = false;
@@ -780,18 +777,18 @@ test("Host resolves compaction separately from role prompts and rejects missing 
   adapter.start = async request => {
     observed = request; const handle = await start(request);
     const policy = request.role?.compaction;
-    if (policy && !lie) handle.frozen.compaction = { prompt_id: policy.prompt.prompt_id, version: policy.prompt.version, above_tokens: policy.above_tokens };
+    if (policy && !lie) handle.frozen.compaction = { prompt_id: policy.prompt.prompt_id, hash: policy.prompt.hash, above_tokens: policy.above_tokens };
     return handle;
   };
   host.register(adapter);
-  const granted = { ...authority, manifest: { ...manifest, compaction: { prompt_id: "select", above_tokens: 12000 }, prompts: [...manifest.prompts!, { prompt_id: "select", version: 2 }] },
-    prompts: [{ prompt_id: "reader", version: 1, body: "Read only" }, { prompt_id: "select", version: 2, body: "Select originals" }] };
-  const request = { ...startRequest("reader", "compact"), role: { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: [], compaction: { prompt: { prompt_id: "fake", version: 9, body: "Override" }, above_tokens: 1 } } };
+  const granted = { ...authority, manifest: { ...manifest, compaction: { prompt_id: "select", above_tokens: 12000 } },
+    prompts: [agentPrompt("reader", "Read only"), agentPrompt("select", "Select originals")] };
+  const request = { ...startRequest("reader", "compact"), role: { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: [], compaction: { prompt: resolvedPrompt("fake", "Override"), above_tokens: 1 } } };
   const run = await host.start("compact", request, granted);
-  assert.deepEqual(run.frozen.compaction, { prompt_id: "select", version: 2, above_tokens: 12000 });
+  assert.deepEqual(run.frozen.compaction, { prompt_id: "select", hash: resolvedPrompt("select", "Select originals").hash, above_tokens: 12000 });
   assert.equal(observed?.role?.compaction?.prompt.body, "Select originals");
   assert.deepEqual(observed?.role?.prompts.map(p => p.body), ["Read only"]);
-  await assert.rejects(host.start("compact", request, { ...granted, prompts: granted.prompts.map(p => ({ ...p, version: 1 })) }), /对应版本/);
+  await assert.rejects(host.start("compact", request, { ...granted, prompts: granted.prompts.filter(p => p.prompt_id !== "select") }), /缺少对应的正文/);
   lie = true; await assert.rejects(host.start("compact", request, granted), /已取消/);
 });
 

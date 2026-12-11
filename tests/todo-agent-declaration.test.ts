@@ -1,3 +1,4 @@
+import { todoPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
-import { createTodoPlugin, TODO_PLUGIN_ID, todoPrompts } from "@molis-ai/molis-work-plugin-todo";
+import { createTodoPlugin, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
 test("RAC-191 Todo activation carries its organizer role and prompt body into the Host-issued caller declaration", async t => {
@@ -53,13 +54,9 @@ test("RAC-191 Todo activation carries its organizer role and prompt body into th
   assert.equal(captured.project_id, PERSONAL_SPACE_PROJECT_ID, "Todo runs in the partition it was started for");
   const agent = captured.declaration.manifest.agent;
   assert.deepEqual(agent?.roles.find(role => role.role_id === "organizer")?.prompts, ["todo-organizer"]);
-  assert.equal(agent?.prompts.find(prompt => prompt.prompt_id === "todo-organizer")?.version, 2);
-  const prompt = captured.declaration.agent_prompts?.find(item => item.prompt_id === "todo-organizer");
-  assert.ok(prompt, "the activation carries the prompt body, not only Manifest metadata");
-  assert.ok(prompt.body.trim(), "the activation carries the prompt body, not only Manifest metadata");
-  assert.equal(prompt.version, 2);
+  assert.ok(captured.declaration.manifest.prompts?.some(prompt => prompt.prompt_id === "todo-organizer" && prompt.kind === "agent"));
+  const body = captured.declaration.prompt_bodies?.["todo-organizer"];
+  assert.ok(body?.trim(), "the activation carries the prompt body, not only Manifest metadata");
   const shipped = todoPrompts.find(item => item.prompt_id === "todo-organizer");
-  assert.equal(prompt.body, shipped?.body);
-  assert.ok(prompt.body_by_locale?.en?.trim());
-  assert.deepEqual(prompt.body_by_locale, shipped?.body_by_locale);
+  assert.equal(body, shipped?.body);
 });

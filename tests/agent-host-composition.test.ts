@@ -1,3 +1,5 @@
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { agentPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
@@ -133,7 +135,7 @@ test("Agent Host loads current guidance through actions and freezes each real re
     async start(request) {
       captured.push(request); const role = request.role!;
       return { ref: { run_id: `r${captured.length}`, session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution,
-        model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })),
+        model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })),
         host_tools: [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}),
         ...(request.workspace === "none" ? { workspace: "none" as const } : request.workspace === "business" ? { workspace: "business" as const } : { directory: request.directory! }) } };
     },
@@ -148,12 +150,12 @@ test("Agent Host loads current guidance through actions and freezes each real re
     const request: AgentStartInput = { session: { runtime_id: "probe", session_id: "s" }, task: "读取项目", role_id: "reader", directory: { canonical_path: directory, realpath_verified: true } };
     await client.invoke(agentHostCapabilities.startRun, ["probe", request]);
     const first = captured[0]!.role!.prompts.find(prompt => prompt.prompt_id === "project-guidance")!;
-    assert.match(first.body, /保留源文件/); assert.equal(first.version, 1);
+    assert.match(first.body, /保留源文件/); assert.equal(first.hash, promptHash(first.body), "the run records which guidance it ran with");
     await management.invoke(projectGuidanceActions.update, { guidance_id: added.entry.guidance_id,
       action: "edit", kind: "constraint", content: "保留源文件和备份。", reason: "补充边界", confirmation_summary: "用户确认", idempotency_key: "edit" });
     await client.invoke(agentHostCapabilities.startRun, ["probe", request]);
     const second = captured[1]!.role!.prompts.find(prompt => prompt.prompt_id === "project-guidance")!;
-    assert.match(second.body, /保留源文件和备份/); assert.equal(second.version, 2);
+    assert.match(second.body, /保留源文件和备份/); assert.notEqual(second.hash, first.hash);
     assert.doesNotMatch(first.body, /和备份/, "the previous run retains its original prompt");
     denied = true;
     await client.invoke(agentHostCapabilities.startRun, ["probe", request]);
@@ -205,7 +207,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
     async start(given, guards) {
       request = given; execution = guards; tools = given.role!.actions!.client; const role = given.role!;
       return { ref: { run_id: "r1", session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution, model_id: "probe",
-        prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })), host_tools: [...role.host_tools],
+        prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })), host_tools: [...role.host_tools],
         skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true as const }, action_tools: given.action_tools,
         ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}) } };
     },
@@ -272,7 +274,7 @@ test("插件的角色从它自己的 Manifest 解析；只读的可用，会写�
   try {
     const roles = await (await directoryReader(item, "roles", { roles: [
       { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["reader"], host_tools: [] },
-      { role_id: "writer", name: "Writer", execution: "text-edit", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] }))
+      { role_id: "writer", name: "Writer", execution: "text-edit", prompts: ["reader"], host_tools: [] }] }))
       .invoke(agentHostCapabilities.availableRoles, [READ_ONLY]);
     const reader = roles.find((role) => role.role_id === "reader");
     const writer = roles.find((role) => role.role_id === "writer");
@@ -476,7 +478,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
   const contexts: PluginStartContext[] = [];
   const handled: Array<{ capability_id: string; actor_id: string; audit_actor_id: string | undefined }> = [];
   const reached = [roundNotes, roundReport, ...Object.values(roundReach)];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: ROUND_PLUGIN, name: "Round reader", kind: "app",
+  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("brief", "Read what the project offers.", { layer: "role" })]), plugin_uuid: ROUND_PLUGIN, name: "Round reader", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "agent:run", reason: "Run its background tasks" }, { permission: "materials:fetch", reason: "Fetch for a separate command" },
       { permission: "storage:private", reason: "Keep its own report" }, ...extraPermissions.map(permission => ({ permission, reason: "Read the requested materials" }))], capabilities: { provides: [] },
@@ -485,8 +487,8 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
       schema: "CREATE TABLE round_reports (note TEXT NOT NULL);" } } } : {}),
     agent: { roles: [{ role_id: "brief", name: "Brief", workspace: "business", execution: "read-only", prompts: ["brief"], host_tools: [] },
       { role_id: "summary", name: "Summary", workspace: "business", prompts: ["brief"], host_tools: [] },
-      { role_id: "operator", name: "Operator", workspace: "business", execution: "operate", prompts: ["brief"], host_tools: [] }], prompts: [{ prompt_id: "brief", version: 1 }] } },
-    agent_prompts: [{ prompt_id: "brief", version: 1, body: "Read what the project offers.", layer: "role" }],
+      { role_id: "operator", name: "Operator", workspace: "business", execution: "operate", prompts: ["brief"], host_tools: [] }] } },
+    prompt_bodies: bodiesOf([agentPrompt("brief", "Read what the project offers.", { layer: "role" })]),
     async start(context) {
       contexts.push(context);
       const handlers = reached.map(action => ({ ...action, handle(caller: ActionExecutionContext) {
@@ -546,7 +548,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
       return { ref, frozen: { role_id: frozenRole.role_id, execution: frozenRole.execution,
         ...(frozenRole.workspace === "none" ? { workspace: "none" as const } : frozenRole.workspace === "business" ? { workspace: "business" as const } : { directory: given.directory! }), model_id: "probe",
-        prompts: frozenRole.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })),
+        prompts: frozenRole.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })),
         host_tools: [...frozenRole.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, action_tools: given.action_tools,
         ...(frozenRole.action_gateway ? { action_gateway: true as const } : {}), ...(frozenRole.reply_locale ? { reply_locale: frozenRole.reply_locale } : {}) } };
     },

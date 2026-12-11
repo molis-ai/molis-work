@@ -1,3 +1,5 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -7,8 +9,8 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, waitForSubagentChange } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest, type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
+import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -281,9 +283,8 @@ test("business subagent's first run binds its own action session and keeps write
     return reply(undefined, "The child is handling the note.");
   });
   try {
-    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS], prompts: [] }],
-      prompts: [{ prompt_id: "child", version: 1 }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] }] } };
-    const prompts: AgentPromptText[] = [{ prompt_id: "child", version: 1, body: "Use the available business actions to finish the assigned task." }];
+    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] }] } };
+    const prompts = [agentPrompt("child", "Use the available business actions to finish the assigned task.")];
     const session = await f.adapter.createSession({ ...owner, title: "Business", workspace: "business", role_id: "parent" });
     const parent = await f.host.start("prologue", { ...owner, session, workspace: "business", role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
       { manifest, prompts, authorizedDirectories: [], actions: async (_runtime, _validate, target) => { assert.ok(target); return client(target.session_id); } });

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { modelPromptText, type ModelPromptInput } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION, sessionsActions, sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
   adoptContextJourney, bindLocalWebActions, bindLocalWebProjectAiActions, MolisWorkLocalHost, molisWorkHostProjectReference, onboardingTakers, readContextJourney, readOnboardingSessions,
@@ -152,7 +152,7 @@ test("SRB-09 a failed organizing keeps the sessions read, a retry reads none of 
   assert.equal(kept[0]!.title, "Pick the database");
   const reads: string[] = [];
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { reads }),
-    model: async () => ({ completeText: async (input: ModelPromptInput) => { prompts.push(modelPromptText(input)); return onboardingProposal("App", "## 决定\n用 Postgres（2026-09-01）\n## 未完成\n登录页", ["S1"]); } }) });
+    model: async () => ({ completeText: async (input: PromptCall) => { prompts.push(input.data); return onboardingProposal("App", "## 决定\n用 Postgres（2026-09-01）\n## 未完成\n登录页", ["S1"]); } }) });
   const review = await waitContextJourney(dir, id);
   assert.deepEqual(reads, [], "reauthorizing cached materials does not read original history again");
   assert.equal(review.phase, "review", review.error ?? "");
@@ -168,7 +168,7 @@ test("B35-R2 revoking during a history page keeps the earlier page and allows a 
   selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true }, { kind: "browser", selected: true, text: "April launch" }] });
   const reads: string[] = [], prompts: string[] = [];
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { reads, stopAfter: 1 }),
-    model: async () => ({ completeText: async (input: ModelPromptInput) => { prompts.push(modelPromptText(input)); return onboardingProposal("Calendar", "April", ["S1"]); } }) });
+    model: async () => ({ completeText: async (input: PromptCall) => { prompts.push(input.data); return onboardingProposal("Calendar", "April", ["S1"]); } }) });
   const review = await waitContextJourney(dir, id);
   assert.equal(review.phase, "review", review.error ?? "");
   assert.equal(review.sources.find(source => source.kind === "sessions")?.references?.length, 1);

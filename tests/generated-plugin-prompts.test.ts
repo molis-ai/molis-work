@@ -1,9 +1,10 @@
+import { instructionPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defineInstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeAgentDefinitions, pluginAgentRegistration, registerPluginAgentDefinitions, updatePluginAgentDefinitions, withPendingPluginEnable } from "../apps/local-host/src/plugin-instructions.js";
 import { packageManifest } from "./fixtures/code-package.js";
@@ -13,10 +14,10 @@ import { packageManifest } from "./fixtures/code-package.js";
 // format in X-2a; the register's own behaviour stands here.)
 const SIGNATURE = "ed25519:sha256:fixture-publisher";
 const PLUGIN = "b1";
-const instructions = (version: number, body: string) => [defineInstructionPrompt({ owner_id: PLUGIN, prompt_id: "summary", version, title: "要点提炼", purpose: "p", used_by: [{ literal: "笔记助手" }], body })];
-function definitionOf(version: number, body: string, pluginVersion: string): PluginDefinition {
+const instructions = (body: string) => [instructionPrompt("summary", body)];
+function definitionOf(body: string, pluginVersion: string): PluginDefinition {
   const manifest = packageManifest(SIGNATURE, { pluginId: PLUGIN, name: "笔记助手", version: pluginVersion });
-  return { manifest, execution: "sandbox", instructions: instructions(version, body), start() { throw new Error("these definitions are registered, never started"); } };
+  return { manifest: { ...manifest, prompts: declarationsOf(instructions(body)) }, execution: "sandbox", prompt_bodies: bodiesOf(instructions(body)), start() { throw new Error("these definitions are registered, never started"); } };
 }
 function registration(definition: PluginDefinition, state: "enabled" | "disabled") {
   const made = pluginAgentRegistration(definition)!;
@@ -27,9 +28,9 @@ test("developer diagnostics say what each source registered and what is not in e
   const home = mkdtempSync(join(tmpdir(), "molis-prompt-diagnostics-"));
   try {
     const registry = homeAgentDefinitions(home);
-    registry.register(registration(definitionOf(1, "A", "1.0.0"), "disabled"));
-    registry.save("b1/summary", "B", "person");
-    registry.register(registration(definitionOf(2, "A2", "2.0.0"), "disabled"));
+    registry.register(registration(definitionOf("A", "1.0.0"), "disabled"));
+    registry.prompts.save("b1/summary", "B", "person");
+    registry.register(registration(definitionOf("A2", "2.0.0"), "disabled"));
 
     const report = registry.diagnostics();
     const generated = report.owners.find(owner => owner.owner_id === "b1")!;
@@ -55,18 +56,18 @@ test("developer diagnostics say what each source registered and what is not in e
 test("updatePluginAgentDefinitions writes disabled fallback even when only a pendingGeneration hold exists", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-prompt-pending-disable-"));
   try {
-    const definition = definitionOf(1, "V1", "1.0.0");
+    const definition = definitionOf("V1", "1.0.0");
     const installId = "install-pending-only";
     const platformHome = { directory: home } as Parameters<typeof updatePluginAgentDefinitions>[0];
     const releaseHold = await withPendingPluginEnable("gen-pending", async () =>
       registerPluginAgentDefinitions(platformHome, definition, installId, { installation_generation: "gen-pending" } as PluginInstanceRecord));
     assert.ok(releaseHold);
-    assert.equal(homeAgentDefinitions(home).hasPrompt(PLUGIN, "summary"), false, "pending hold is not visible while enabling");
+    assert.equal(homeAgentDefinitions(home).prompts.has(PLUGIN, "summary"), false, "pending hold is not visible while enabling");
     updatePluginAgentDefinitions(platformHome, definition, installId, "disabled");
-    const disabled = homeAgentDefinitions(home).prompt(`${PLUGIN}/summary`);
+    const disabled = homeAgentDefinitions(home).prompts.view(`${PLUGIN}/summary`);
     assert.equal(disabled.source.kind === "plugin" && disabled.source.state, "disabled", "disabled fallback is registered and remembered despite pending hold");
     releaseHold!();
-    const afterRelease = homeAgentDefinitions(home).prompt(`${PLUGIN}/summary`);
+    const afterRelease = homeAgentDefinitions(home).prompts.view(`${PLUGIN}/summary`);
     assert.equal(afterRelease.source.kind === "plugin" && afterRelease.source.state, "disabled", "releasing the failed pending hold preserves the disabled fallback");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

@@ -62,7 +62,14 @@ test("S-protected-prompt-override an internal prompt is not shown and refuses sa
   // A row written around the register changes nothing that runs.
   db.prepare("INSERT INTO prompt_edits(key,revision,base_hash,body,updated_at,actor_id) VALUES (?,?,?,?,?,?)").run(key, 1, promptHash("x"), "open", "2026-12-11T00:00:00.000Z", ACTOR);
   assert.equal(register.inForce(PLUGIN, "gate").body, "Do gate.");
-  assert.throws(() => promptEditsReplica(db as never, ACTOR, "space", () => {}, register).sync({} as never), () => true);
+  db.prepare("DELETE FROM prompt_edits").run();
+  const replica = promptEditsReplica(db as never, ACTOR, "space", () => {}, register);
+  const file = { format: "molis.prompt-overrides", format_version: 1, exported_at: "2026-12-11T00:00:00.000Z",
+    overrides: [{ owner_id: PLUGIN, prompt_id: "gate", title: "x", base_hash: promptHash("x"), body: "open" }] };
+  for (const value of [{ space_id: "space", data: file }, null]) {
+    assert.throws(() => replica.receive({ revision: 1, operationId: "remote-1", key, base: 0, value }), code("prompts.internal"));
+  }
+  assert.equal(register.edit(key), null);
   // Either account closes it: another installation of the same owner that calls it editable does not open it.
   assert.equal(register.inForce(PLUGIN, "gate", prompt("gate")).body, "Do gate.");
 });

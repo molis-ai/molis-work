@@ -1,8 +1,9 @@
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
-import { pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -27,25 +28,25 @@ test("CPK-06: a content package exports as kept and installs in another Home wit
   await assert.rejects(a.invoke(pluginPackageExport, { install_id: coding.source!.install_id }), rejects("plugin.export_unavailable", error => error.details?.reason === "host_build"));
 });
 
-test("CPK-06: prompt edits go out to a file and back row by row; a file on another default is shown, not applied", { timeout: 120_000 }, async t => {
+test("CPK-06: prompt edits go out to a file and back row by row; a file written against another default comes back marked", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
   const empty = await h.invoke<PromptOverridesFile>(promptOverrideActions.export, {});
   assert.deepEqual(empty.overrides, [], "nothing edited yet");
   const prompt = (await h.kit()).entries.find(entry => entry.kind === "prompt")!;
   if (prompt.kind !== "prompt") throw new Error("no prompt");
-  const fileOf = (base_version: number, body: string): PromptOverridesFile => ({ format: "molis.prompt-overrides", format_version: 1, exported_at: new Date().toISOString(),
-    overrides: [{ ...prompt.ref, title: "文件里的标题", base_version, body }] });
-  type Preview = { preview_id: string; rows: Array<{ row_id: string; status: string; title: string; default_version: number | null; diff: { rows: unknown[] } }> };
-  const stale = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(9999, "改过的正文") });
-  assert.equal(stale.rows[0]!.status, "base_mismatch");
+  const key = `${prompt.ref.owner_id}/${prompt.ref.prompt_id}`;
+  const fileOf = (base_hash: string, body: string): PromptOverridesFile => ({ format: "molis.prompt-overrides", format_version: 1, exported_at: new Date().toISOString(),
+    overrides: [{ ...prompt.ref, title: "文件里的标题", base_hash, body }] });
+  type Preview = { preview_id: string; rows: Array<{ row_id: string; status: string; title: string; diff: { rows: unknown[] } }> };
+  const stale = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(promptHash("另一份默认"), "改过的正文") });
+  assert.equal(stale.rows[0]!.status, "default_changed");
   assert.notEqual(stale.rows[0]!.title, "文件里的标题", "the register's title, not the file's");
-  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: stale.preview_id, row_ids: [stale.rows[0]!.row_id] }), rejects("agent_definitions.overrides_row_not_applicable"));
   const body = "改过的正文\n" + "📗".repeat(20_001) + "末尾";
-  const fresh = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(stale.rows[0]!.default_version!, body) });
+  const fresh = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(homeAgentDefinitions(h.f.home).prompts.view(key).default_hash, body) });
   assert.equal(fresh.rows[0]!.status, "applicable");
   assert.ok(fresh.rows[0]!.diff.rows.length > 0);
   // No clock on a preview: the person's newer preview takes the place of the earlier one, so only one is held each.
-  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: stale.preview_id, row_ids: [stale.rows[0]!.row_id] }), rejects("agent_definitions.overrides_preview_unknown"));
+  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: stale.preview_id, row_ids: [stale.rows[0]!.row_id] }), rejects("prompts.overrides_preview_unknown"));
   const done = await h.invoke<{ applied: Array<{ key: string; revision: number }> }>(promptOverrideActions.confirm, { preview_id: fresh.preview_id, row_ids: [fresh.rows[0]!.row_id] });
   assert.deepEqual(done.applied.map(row => row.key), [`${prompt.ref.owner_id}/${prompt.ref.prompt_id}`]);
   const out = await h.invoke<PromptOverridesFile>(promptOverrideActions.export, {});

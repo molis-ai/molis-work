@@ -4,7 +4,7 @@
  * only the approved capability while still enforcing C-03/C-04 hard floors, so ordinary plugins are never widened.
  */
 import { resolve } from "node:path";
-import { catalogWorkspaceRoots } from "../permission-host.js";
+import { catalogWorkspaceRoots } from "../catalog-workspace-roots.js";
 import { ExtensionHost } from "./extension-host.js";
 import { BUILTIN_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
 

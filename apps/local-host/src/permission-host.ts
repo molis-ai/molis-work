@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { capability, isDirectHuman, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -9,8 +9,8 @@ import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/p
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { listCatalogWorkspaceRoots } from "@molis-ai/molis-work-module-projects";
-import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, readSqliteStore, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
+import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
@@ -108,19 +108,6 @@ function directoryIdOf(cap: string): string | undefined {
  * Read linked workspace roots from `<home>/projects/catalog.db` (C-03). A scoped permission check fails closed on a catalog error.
  * The unscoped Linux sandbox lookup propagates errors so a failed lookup cannot start a worker without the masks.
  */
-export function catalogWorkspaceRoots(home: string): (partitionId?: string, workspaceId?: string) => readonly string[] {
-  const catalogPath = join(home, "projects", "catalog.db");
-  const outputsDirectory = join(homeKey(home), "outputs");
-  return (partitionId, workspaceId) => {
-    if (!existsSync(catalogPath)) return [];
-    try {
-      return readSqliteStore(catalogPath, db => listCatalogWorkspaceRoots(db, outputsDirectory, partitionId, workspaceId));
-    } catch (error) {
-      if (partitionId === undefined) throw error;
-      return [];
-    }
-  };
-}
 
 /**
  * Synchronous lookup of whether an external MCP server is currently enabled in `home/home.db` (`P1-04`):
@@ -739,3 +726,5 @@ export async function recordShippedEnabledConsentAtHome(home: string, partitionI
   const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }), { register: false });
   try { await recordShippedEnabledConsent(permissions.service, partitionId, pluginKeys); } finally { permissions.close(); }
 }
+
+export { catalogWorkspaceRoots };

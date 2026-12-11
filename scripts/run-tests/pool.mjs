@@ -4,6 +4,7 @@
 // the durations the last runs on this checkout recorded.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { readTestRetryPolicy } from "./security-invariant-records.mjs";
 import { nextRunnableTest, readWeights } from "./shard.mjs";
 import { createTestReader } from "../ci-linux-probe/select.mjs";
 import { runOnce, statusOf, stopRunning } from "../ci-linux-probe/run.mjs";
@@ -76,15 +77,12 @@ export function runQueue(queue, { jobs, browserJobs, runFile, onStart, onDone, h
 const seconds = (value) => `${value.toFixed(1)}s`;
 const minutes = (milliseconds) => `${(milliseconds / 60_000).toFixed(1)} min`;
 
-/** Decision 88 / D15 ③: security-invariant files fail immediately and never auto-retry. */
-export const isSecurityInvariantTestFile = (file) =>
-  path.posix.basename(String(file).split(path.sep).join("/")).startsWith("security-invariants-");
-
 /** The whole parallel run with the terminal: progress, failing output, summary. Resolves to the exit code. */
 export async function runParallel(root, targets, { jobs, browserJobs, timeoutSeconds, testArgs, verbose, retries = 0, bail = false, inOrder = false, failOnAllSkipped = false }) {
   const started = Date.now();
   // The files as the caller named them (relative to where it stands, or absolute), from the root the files run in.
   const files = targets.map((target) => path.relative(root, path.resolve(target)).split(path.sep).join("/"));
+  const retriesFor = readTestRetryPolicy(root, retries);
   const store = durationsFile(root);
   const durations = readDurations(store);
   const reader = createTestReader(root);
@@ -116,10 +114,9 @@ export async function runParallel(root, targets, { jobs, browserJobs, timeoutSec
     const report = (entry, result) => `${result.output.trimEnd()}\n${result.timedOut ? `(killed after ${timeoutFor(entry)} s)\n` : ""}`;
     const failure = (entry, result, round) => `[attempt ${round} failed] ${statusOf(result).status.toUpperCase().padEnd(4)}  ${entry.file}  ${seconds(result.seconds)}\n${report(entry, result)}\n`;
     // A retry keeps its file's worker and browser slot. Other files keep running without a retry phase after the shard.
-    // Decision 88 / D15 ③: `security-invariants-*` files never auto-retry (a single failure fails immediately).
     const runFile = async (entry) => {
       let result = await attempt(entry);
-      const allowedRetries = isSecurityInvariantTestFile(entry.file) ? 0 : retries;
+      const allowedRetries = retriesFor(entry.file);
       for (let round = 1; round <= allowedRetries && !culprit && !ok(result) && statusOf(result).status !== "skipped"; round++) {
         const attemptResult = await attempt(entry);
         // A retry in which every case skipped cannot clear the preceding failure.

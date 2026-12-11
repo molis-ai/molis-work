@@ -270,7 +270,7 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
   return {
     // A work last seen ended is read from that record; one that may be under way is read from its session.
     works: async (projectId, caller) => {
-      const scoped = store.list(actorId, { limit: 500 }).filter(work => work.project_ref?.project_id === projectId);
+      const scoped = store.list(actorId).filter(work => work.project_ref?.project_id === projectId);
       const reviewsByWork = acceptance ? await acceptance.read(projectId, scoped.filter(isTask), caller).catch(() => new Map<string, ReviewRequest>()) : new Map<string, ReviewRequest>();
       return Promise.all(scoped.map(async work => {
         const seen = store.observed.of(actorId, work.work_id);
@@ -284,7 +284,7 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
     },
     decide: async (workId, input, boundary, caller) => {
       if (acceptance && input.review_id === `acceptance:${workId}`) {
-        const found = store.list(actorId, { limit: 500 }).find(work => work.work_id === workId);
+        const found = store.list(actorId).find(work => work.work_id === workId);
         if (found && await acceptance.decide(found, input, boundary, caller)) return;
       }
       await service.outcomes.decide(workId, input, {

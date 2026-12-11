@@ -10,17 +10,16 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 
 export const modelListErrors = defineErrorCodes("agent.model_list", {
   invalid_url: "invalid", key_rejected: "forbidden", unsupported: "not_found", rate_limited: "rate_limited",
-  provider_failed: "unavailable", unreachable: "unavailable", timeout: "timeout", response_invalid: "invalid",
+  provider_failed: "unavailable", unreachable: "unavailable", response_invalid: "invalid",
 });
 
 /** Sends one GET and gives back the status and body. The default is `fetchModelList`; tests pass their own. */
 export type ModelListSend = (request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal) => Promise<{ status: number; body: string }>;
 export interface ListedModel { model_id: string; display_name?: string }
 
-// R8: host-owned bounded buffer. One page of a third party's answer is read whole into memory before parsing; past it the
+// R8 L5-16: host-owned bounded buffer. One page of a third party's answer is read whole into memory before parsing; past it the
 // list is refused with `response_invalid` / `too_large` (the page asks for the name by hand), never cut short.
 const MAX_BODY = 4 * 1024 * 1024;
-const TIMEOUT_MS = 15_000;
 
 /**
  * The request for one page of a format's list: Anthropic's `/v1/models` beside `/v1/messages`, OpenAI's `/models` beside
@@ -73,14 +72,12 @@ export function readModelListPage(body: string): ModelListPage {
   return { models, after };
 }
 
-/** One GET: no redirect followed (the key would go along), 15 seconds, at most 4 MiB read per page. */
+/** One GET, cancellable by the caller. Redirects would forward the key. */
 export async function fetchModelList(request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal): Promise<{ status: number; body: string }> {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
   let response: Response;
-  try { response = await fetch(request.url, { headers: request.headers, redirect: "manual", signal: AbortSignal.any([signal, timeout]) }); }
+  try { response = await fetch(request.url, { headers: request.headers, redirect: "manual", signal }); }
   catch (error) {
     if (signal.aborted) throw signal.reason;
-    if (timeout.aborted) throw modelListErrors.timeout("一直没有等到回应。检查地址和网络后重试。");
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : "";
     const reason = /ENOTFOUND|EAI_AGAIN/u.test(cause) ? "dns" : /ECONNREFUSED/u.test(cause) ? "refused" : "unreachable";
     throw modelListErrors.unreachable(reason === "dns" ? "找不到这个地址的主机。检查 Base URL 有没有拼错，再看网络或代理。"
@@ -102,7 +99,6 @@ export async function fetchModelList(request: { url: URL; headers: Readonly<Reco
     }
   } catch (error) {
     if (signal.aborted) throw signal.reason;
-    if (timeout.aborted) throw modelListErrors.timeout("一直没有等到回应。检查地址和网络后重试。");
     throw error;
   }
   return { status: response.status, body: Buffer.concat(chunks).toString("utf8") };

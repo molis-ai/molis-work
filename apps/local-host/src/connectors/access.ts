@@ -226,7 +226,7 @@ export async function checkCandidateKey(home: string, input: { serviceId: string
   const driver = accountDriver(serviceId);
   if (!driver) return null;
   assertCandidateDestination(home, serviceId, token, target);
-  const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(caller.signal ? [caller.signal] : [])]);
+  const signal = caller.signal ?? new AbortController().signal;
   // A replacement stops when its connection changes (removed, renamed, another key put in) while the service is asked.
   const current = () => {
     signal.throwIfAborted();
@@ -276,7 +276,7 @@ export async function checkConnectorConnection(home: string, id: string, remembe
   // A check neither asks the service (the access token may still pass for a while, which would clear the mark) nor writes over the mark
   // when it fails for another reason; it answers that the account needs logging in again.
   if (row.auth_method === "oauth" && refreshRefused(home, row)) throw new ApiOAuthError("这个账号的登录已失效，请重新登录", row.service_id, true);
-  const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(control.signal ? [control.signal] : [])]);
+  const signal = control.signal;
   let result: Awaited<ReturnType<typeof inspectMcpConnection | typeof inspectCliConnection | typeof inspectApiConnection>>;
   try {
     result = row.auth_method === "mcp"

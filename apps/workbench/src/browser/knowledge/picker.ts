@@ -18,7 +18,6 @@ declare global {
   var molisWorkMaterials: { materialsReader(options: Record<string, unknown>): MaterialsReader } | undefined;
 }
 
-const MAX_PICKS = 30;
 const GLOB_CHARS = /[*?{}[\]]/u;
 const FILE = "workspace_file";
 const keyOf = (ref: MaterialRef) => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
@@ -181,8 +180,8 @@ export function bindKnowledgePicker(): void {
   let rows: Row[] = [];
   const $ = <T extends HTMLElement>(name: string) => dialog!.querySelector<T>(`[data-knowledge-picker-${name}]`)!;
   const choose = (item: Picked): boolean => {
-    const max = asked?.max ?? MAX_PICKS, key = keyOf(item.ref);
-    if (!chosen.has(key) && chosen.size >= max) { $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
+    const max = asked?.max, key = keyOf(item.ref);
+    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
     chosen.set(key, item); paintChosen(); return true;
   };
   const isChosen = (row: Row) => row.ref ? chosen.has(keyOf(row.ref)) : chosen.has(fileRefs.get(row.file!) ?? "");
@@ -253,7 +252,7 @@ export function bindKnowledgePicker(): void {
       chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
     })));
     $("count").textContent = chosen.size ? uiText.text("workbench.picker.count-selected", { count: chosen.size }) : "";
-    $<HTMLButtonElement>("confirm").disabled = !chosen.size && !asked?.selected?.length;
+    $<HTMLButtonElement>("confirm").disabled = (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
   }
 
   document.addEventListener("molis-work:knowledge-pick", event => {

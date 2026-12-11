@@ -49,6 +49,8 @@ test("usage counts finished Assistant receipts by local end date and by delegati
   const child = store.update(actor, part.work_id, null, { session_id: "child", archived: true });
   const other = store.create({ actor_id: actor, title: "另件", scope: root.scope, origin: null });
   store.update(actor, other.work_id, null, { session_id: "other" });
+  // Newer unrelated work must not hide this parent's older delegated receipts.
+  for (let index = 0; index < 512; index++) store.create({ actor_id: actor, title: String(index), scope: root.scope, origin: null });
   const coverage = { input: "reported", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" } as const;
   const reported = { tokens: { input: 120, output: 0 }, coverage };
   const independent = { tokens: { input: 73, output: 9 }, coverage };

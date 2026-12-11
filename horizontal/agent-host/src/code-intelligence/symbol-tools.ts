@@ -6,6 +6,7 @@
  * binds one pack per session. The tool is offered only to a role that names `find-symbol`.
  */
 
+import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { CODING_EXECUTORS, OFFICIAL_CODING_PACK, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 
 /** The Host tool name a role declares; `prologueToolName` maps it to the pack tool below. */
@@ -30,6 +31,7 @@ export function withSymbolTool(input: {
   const tool = symbolPackTool;
   if (tool === undefined) throw new Error(`the vendored coding pack no longer declares ${CODING_EXECUTORS.symbols}`);
   const executor = CODING_EXECUTORS.symbols;
+  const parameters = tool.registration.parameters as { properties?: Record<string, unknown> };
   return {
     pack: {
       ...input.pack,
@@ -38,7 +40,8 @@ export function withSymbolTool(input: {
         hostCapabilities: [...new Set([...(input.pack.needs?.hostCapabilities ?? []), ...(OFFICIAL_CODING_PACK.needs?.hostCapabilities ?? []).filter(one => one === "workspace.read")])],
       },
       permissions: { ...input.pack.permissions, tools: [...new Set([...(input.pack.permissions?.tools ?? []), input.name])] },
-      tools: [...(input.pack.tools ?? []), { ...tool, registration: { ...tool.registration, name: input.name } }],
+      tools: [...(input.pack.tools ?? []), { ...tool, registration: { ...tool.registration, name: input.name,
+        parameters: { ...tool.registration.parameters, properties: { ...parameters.properties, ...PAGE_REQUEST_PROPERTIES } } } }],
     },
     executors: { ...input.executors, [executor]: input.symbolIndex },
   };

@@ -110,7 +110,7 @@ export class AssistantNotices {
    * guessed). Items the Assistant produced itself, items already seen and works that are idle for a week are left
    * out; nothing here starts a round, so a notice cannot feed itself. Looks from where it last stopped.
    */
-  async scanNewMaterial(): Promise<number> {
+  async scanNewMaterial(projects?: ReadonlySet<string>): Promise<number> {
     // One look at a time: a look still running (a slow owner) is not joined by another.
     if (this.#scanning) return 0;
     this.#scanning = true;
@@ -118,7 +118,7 @@ export class AssistantNotices {
     this.scanLooks = [];
     this.store.setSetting(this.actorId, "material_scan", JSON.stringify({ started_at }));
     try {
-      const raised = await scanNewMaterialOnce({ store: this.store, identity, actorId: this.actorId, now: this.now(), scopeActions: this.ports.scopeActions?.bind(this.ports), looks: this.scanLooks });
+      const raised = await scanNewMaterialOnce({ store: this.store, identity, actorId: this.actorId, now: this.now(), scopeActions: this.ports.scopeActions?.bind(this.ports), looks: this.scanLooks, projects });
       this.store.setSetting(this.actorId, "material_scan", JSON.stringify({ started_at, finished_at: this.now().toISOString(), raised, projects: this.scanLooks }));
       return raised;
     } catch (error) {
@@ -166,14 +166,14 @@ export class AssistantNotices {
 
   /**
    * A “做完了” or “交回结果” notice about a result the person has since changed or removed in its plugin is no longer
-   * news: they already acted on it. Only works with such open notices are read, a few at a time.
+   * news: they already acted on it. Only works with such open notices are read.
    */
   async settleHandledNotices(): Promise<number> {
     const open = this.store.openNotices(this.actorId).filter(notice => (notice.kind === "completed" || notice.kind === "result")
       // Acting on a parent's earlier artifact does not read a child's later execution result.
       && !("key" in notice.text && notice.text.owner === "workbench" && notice.text.key === SUBTASK_RESULT));
     let settled = 0;
-    for (const workId of [...new Set(open.flatMap(notice => notice.work_id ? [notice.work_id] : []))].slice(0, 5)) {
+    for (const workId of new Set(open.flatMap(notice => notice.work_id ? [notice.work_id] : []))) {
       // A work that is gone leaves its notices as they are; one that cannot be read is written once and passed over, so the others still settle.
       let work: StoredWork | null;
       try { work = whenThere(() => this.store.get(this.actorId, workId)); this.#unreadableWorks.worked(workId); }

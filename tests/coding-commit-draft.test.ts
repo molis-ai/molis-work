@@ -35,6 +35,7 @@ test("提交说明的材料：计划标题、每轮的要求与结论、实际�
 
 test("packed SDK: drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-draft-")); const bodies: any[] = [];
+  const reply = "feat: 裸名字也能用 @ 引用\n\n- 放行不带 . 和 / 的名字\n\n補足：対象は拡張子のないファイルです。";
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
@@ -42,7 +43,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
     const events: string[] = [], emit = (type: string, value: unknown) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value as object })}\n\n`);
     emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 120, output_tokens: 0 } } });
     emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-    emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: "feat: 裸名字也能用 @ 引用\n\n- 放行不带 . 和 / 的名字" } });
+    emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: reply } });
     emit("content_block_stop", { index: 0 }); emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 30 } }); emit("message_stop", {});
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(events.join(""));
   });
@@ -59,9 +60,9 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
   const before = await readdir(home), refs: string[] = [];
   try {
     for (let index = 0; index < 2; index++) {
-      const result = await draftText(options, { purpose: "起草 git 提交说明", prompt: fixturePrompt, material: "### 第 4 轮\nMATERIAL_BODY" },
+      const result = await draftText(options, { purpose: "起草 git 提交说明".repeat(16), prompt: fixturePrompt, material: "本人写的资料".repeat(12_000) + "\nMATERIAL_BODY" },
         { pluginId: fixturePlugin, onProgress: event => { if (event.type === "started") refs.push(event.run_ref.id); } });
-      assert.equal(result.text, "feat: 裸名字也能用 @ 引用\n\n- 放行不带 . 和 / 的名字");
+      assert.equal(result.text, reply, "the complete paid reply includes its extra explanation");
       assert.deepEqual(result.usage, { input: 120, output: 30 });
     }
     assert.equal(bodies.length, 2); assert.equal(new Set(refs).size, 2);
@@ -71,7 +72,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
       assert.match(JSON.stringify(body.messages), /MATERIAL_BODY/);
     }
     assert.deepEqual(await readdir(home), before, "no per-draft runtime or directory is created");
-    await assert.rejects(draftText(options, { purpose: "p", prompt: fixturePrompt, material: "" }, { pluginId: fixturePlugin }), /为空或过长/);
+    await assert.rejects(draftText(options, { purpose: "p", prompt: fixturePrompt, material: "" }, { pluginId: fixturePlugin }), { code: "actions.input_invalid" });
     assert.equal(bodies.length, 2);
 
     const definitions = homeAgentDefinitions(home), pluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -162,7 +163,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
         await new Promise(resolve => setImmediate(resolve));
       } });
       if (stop === "clock") {
-        assert.equal((await pending).text, "feat: 裸名字也能用 @ 引用\n\n- 放行不带 . 和 / 的名字", "an arrived draft outlives the clock");
+        assert.equal((await pending).text, reply, "an arrived draft outlives the clock");
         assert.equal(definitions.uses.list(key).length, usesBefore + 1);
       } else {
         await assert.rejects(pending, { name: "AbortError" });

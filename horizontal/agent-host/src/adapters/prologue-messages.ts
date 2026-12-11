@@ -34,7 +34,7 @@ function sameMessageOwner(a: MessageSessionOwner, b: MessageSessionOwner): boole
 }
 
 /** A notice goes to this many sessions at most at once (the person's decision). */
-export const MAX_BROADCAST = 5;
+const MAX_BROADCAST = 5;
 
 const OPEN = ["queued", "delivered", "accepted"];
 const LETTERS: readonly string[] = ["request", "notice", "reply"] satisfies AgentSessionMessage["kind"][];

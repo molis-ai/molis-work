@@ -85,7 +85,7 @@ export async function issueView(t: TestContext, b: IssueBrowser, evidence = "iss
     read: (id: string) => api<Issue>(`${ISSUES_API}/read?id=${encodeURIComponent(id)}`),
     /** The person's active Assistant works with their state, and the open notices: the Issue page names its captures itself (ISSUE-50), so a capture leaves none. */
     assistant: async () => {
-      const ids = (await api<{ works: Array<{ work_id: string }> }>("/api/assistant/works")).works.map(work => work.work_id);
+      const ids = (await api<{ items: Array<{ work_id: string }> }>("/api/assistant/works")).items.map(work => work.work_id);
       const views = await Promise.all(ids.map(id => api<AssistantWorkView>(`/api/assistant/works/${id}`)));
       const { notices } = await api<{ notices: Array<{ kind: string; work_title: string }> }>("/api/assistant/notices");
       return { works: views, notices };

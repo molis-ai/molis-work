@@ -17,6 +17,8 @@ import { roundModel, workView } from "./assistant-work-view.js";
 import { storedCharacter } from "./assistant-characters.js";
 import type { AssistantMethod, AssistantPendingReview, AssistantRound, AssistantWork, AssistantWorkState, AssistantWorkView, AssistantRelatedWork, AssistantWorkObject, AssistantDiagnostics, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity } from "./assistant-relations.js";
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { repeatingFailure } from "../host-log.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
@@ -37,8 +39,8 @@ const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "rol
 
 export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles" | "rememberTitle" | "rememberedTitle"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
 
-/** How many of its own rounds a work view carries at a time; the earlier ones are read a page at a time (`earlier_rounds`). */
-const ROUND_PAGE = 30;
+/** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
+const WORK_VIEW_PAGE = 30;
 
 /**
  * Reading a work: its rounds in the Assistant's session and the executor's, its state, the objects it relates to as
@@ -69,7 +71,7 @@ export class AssistantWorkReads {
     const stored = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin");
     const end = before === undefined ? stored.length : stored.findIndex(round => round.run_id === before);
     if (end < 0) throw assistantErrors.not_found("这一轮不在这项工作里");
-    const start = Math.max(0, end - ROUND_PAGE);
+    const start = Math.max(0, end - WORK_VIEW_PAGE);
     const page = stored.slice(start, end);
     const { session, views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
     const recovery = session?.recovery;
@@ -113,10 +115,23 @@ export class AssistantWorkReads {
    * and the work compares that with the revision it recorded — which is how an edit the person made by hand shows up.
    */
   async workObjects(work: StoredWork): Promise<AssistantWorkObject[]> {
+    const page = await this.workObjectPage(work);
+    return [...page.items];
+  }
+
+  async workObjectPage(work: StoredWork, request?: PageRequest): Promise<Page<AssistantWorkObject>> {
     const all = this.store.relations.forWork(identity(work));
     // The session that carries the work is shown once, as the session, even when the work also started from it.
-    const relations = all.filter(row => !(row.relation === "origin" && all.some(other => other.relation === "session" && other.object.kind === row.object.kind && other.object.id === row.object.id)));
-    if (!relations.length) return [];
+    const sessions = new Set(all.filter(row => row.relation === "session").map(row => JSON.stringify([row.object.kind, row.object.id])));
+    const relations = all.filter(row => row.relation !== "origin" || !sessions.has(JSON.stringify([row.object.kind, row.object.id])));
+    const cursor = pageCursor(["text", "text", "text"], this.actorId, ["assistant.objects", work.work_id]);
+    const after = cursor.decode(request?.cursor);
+    const start = after ? relations.findIndex(row => row.relation === after[0] && row.object.kind === after[1] && row.object.id === after[2]) + 1 : 0;
+    if (after && !start) throw new ActionError("actions.input_invalid", "cursor");
+    // C2: the view reads one screen at a time. Internal callers requesting all objects receive every relation.
+    const size = pageSize(request?.page_size, request ? WORK_VIEW_PAGE : Math.max(1, relations.length));
+    const page = finishCursorPage(relations.slice(start, start + size + 1), size, row => cursor.encode(row.relation, row.object.kind, row.object.id));
+    if (!page.items.length) return { items: [], next_cursor: null };
     // An object no reader can read keeps the name its page gave it when a round started there, not its identifier.
     const named = new Map<string, string>();
     for (const round of this.store.rounds(work.work_id)) {
@@ -132,7 +147,7 @@ export class AssistantWorkReads {
     } catch {
       actions = null;
     }
-    return Promise.all(relations.slice(-40).map(async relation => {
+    const items = await Promise.all(page.items.map(async (relation): Promise<AssistantWorkObject> => {
       const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
       const lookup = findSubjectReader(views, relation.object.kind);
       if (!actions || (lookup.found !== "one" && lookup.found !== "ambiguous")) return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
@@ -167,6 +182,7 @@ export class AssistantWorkReads {
       }
       return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
     }));
+    return { items, next_cursor: page.next_cursor };
   }
 
   /**

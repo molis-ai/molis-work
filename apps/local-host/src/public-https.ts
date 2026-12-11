@@ -10,8 +10,8 @@
  *   every address checked again, the call rechecked before it connects, a new connection, and the credentials left behind when the
  *   origin changes (C-04, S-10). A redirect that may not be followed (not https, credentials in its address, outside the caller's own
  *   rule, a body to carry to another origin) is not followed: its 3xx comes back as it is and nothing more is sent;
- * - bounded time (one limit for all hops) and, for the buffered door, response size (1 MiB, on the wire and once decoded: the buffered
- *   door asks for gzip or br itself, whatever the caller wrote, and hands back the decoded text).
+ * - S-57 bounds the buffered request’s time and response size (1 MiB, on the wire and once decoded: the buffered
+ *   door asks for gzip or br itself, whatever the caller wrote, and hands back the decoded text). Streamed requests use the caller’s cancellation and any requested deadline.
  *
  * Both doors (`sendPublicHttps` buffers the answer, `sendPublicHttpsResponse` streams it) open every hop with `openPinned` and follow
  * with `follow`; there is no other way out. It holds no error codes of its own: each caller turns a failure into its own refusal (`failure`).
@@ -25,6 +25,7 @@ import { Readable, type Transform } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { isPublicAddress } from '@molis-ai/molis-work-contracts/platform/public-address';
 
+// R8 S-57: the credential-bearing buffered connection service has an explicit time and byte boundary.
 const TIMEOUT_MS = 15_000, MAX_BODY = 1024 * 1024;
 const NO_BODY_STATUSES = new Set([101, 204, 205, 304]);
 /** How many redirects one request follows. It stops a loop between sites; it is not a quota (the WHATWG fetch value). */
@@ -427,21 +428,21 @@ export interface PublicHttpsStreamRequest {
  * Every hop is opened by `openPinned`, so each one is checked as the first; the time limit covers all hops up to the last answer.
  */
 export async function sendPublicHttpsResponse(request: PublicHttpsStreamRequest): Promise<Response> {
-  const { url, method, body, signal, failure, timeoutMs = 30_000 } = request;
+  const { url, method, body, signal, failure, timeoutMs } = request;
   const outcome = new Outcome();
   const problem = (reason: PublicHttpsFailure, detail: string) => failure(reason, detail, outcome.of(reason));
   signal.throwIfAborted();
-  const connectTimeout = AbortSignal.timeout(timeoutMs);
-  const connectStop = AbortSignal.any([signal, connectTimeout]);
+  const connectTimeout = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
+  const connectStop = connectTimeout ? AbortSignal.any([signal, connectTimeout]) : signal;
   let abortConnect!: () => void;
   const stopped = new Promise<never>((_resolve, reject) => {
-    abortConnect = () => reject(connectTimeout.aborted ? problem('timeout', '远程服务响应超时') : signal.reason);
+    abortConnect = () => reject(connectTimeout?.aborted ? problem('timeout', '远程服务响应超时') : signal.reason);
     connectStop.addEventListener('abort', abortConnect, { once: true });
   });
   stopped.catch(() => {});
   const way: Way = { allowed: request.allowAddress ?? publicAddress, resolve: request.lookup ?? systemLookup, stop: connectStop, stopped, connection: signal, signal,
     ...(request.testServer ? { testServer: request.testServer } : {}), ...(request.beforeEffect ? { beforeEffect: () => request.beforeEffect!() } : {}),
-    current: () => request.current(), timedOut: () => connectTimeout.aborted, timeoutDetail: '远程服务响应超时', outcome, failure: problem };
+    current: () => request.current(), timedOut: () => connectTimeout?.aborted === true, timeoutDetail: '远程服务响应超时', outcome, failure: problem };
   try {
     const incoming = await follow({ url, method, headers: request.headers, ...(body === undefined ? {} : { body }) }, request.redirect, way);
     const status = incoming.statusCode ?? 0;

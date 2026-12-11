@@ -569,7 +569,7 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
     db.close();
   }
 
-  // 2. Transient failure self-drives retry via bounded backoff timer without any external listener(null) trigger.
+  // 2. Transient failure self-drives retry via backoff timer without any external listener(null) trigger.
   {
     let listener: ((projectId: string | null) => void) | undefined;
     let attempts = 0;
@@ -579,7 +579,7 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
     const retryWatcher = new AssistantTaskReports({
       table: async () => {
         attempts += 1;
-        if (attempts === 1) throw new Error("transient storage hiccup");
+        if (attempts <= 8) throw new Error("transient storage hiccup");
         return table(ended("auto-retried"));
       },
       changes: next => { listener = next; return () => { listener = undefined; }; },
@@ -589,7 +589,7 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
         return "reported";
       },
       lookMs: 5,
-      retryDelayMs: 15,
+      retryDelayMs: 1,
     });
     retryWatcher.start();
     listener?.("p");
@@ -598,7 +598,7 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
     await reportedPromise;
     await retryWatcher.idle();
     retryWatcher.close();
-    assert.deepEqual([attempts, reportedIds], [2, ["auto-retried"]], "backoff timer retries automatically and finishes reporting");
+    assert.deepEqual([attempts, reportedIds], [9, ["auto-retried"]], "backoff timer retries automatically and finishes reporting");
   }
 
   // 3. close() clears any scheduled retry timer cleanly so no further read fires after close.

@@ -42,6 +42,7 @@ test("new material that shares a Goal with a live work raises one merged notice;
     store.relations.link({ work_id: work.work_id, project_id: "project" }, "material", { kind: "note", id: "n1", revision: "1" }, "测试");
     // What was already there when the Assistant first looks is not news.
     feed.push(item("old", "早就在的 Q4 旧文", "2026-09-29T08:30:00.000Z", ["g-q4"]));
+    for (let i = 0; i < 2048; i++) feed.push(item("baseline-" + i, "既有资料", "2026-09-29T08:30:00.000Z", []));
     assert.equal(await service.notices.scanNewMaterial(), 0, "the first look only learns what is there");
 
     clock = new Date("2026-09-29T09:05:00.000Z");

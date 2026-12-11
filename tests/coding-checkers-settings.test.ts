@@ -122,7 +122,7 @@ test("PA-26 a list is saved only for a workspace authorized now with its real pa
   } finally { await f.close(); }
 });
 
-test("PA-28 saving drops grants and an environment, and refuses {file} inside other text, twice or missing, an executable with a path, a space or a shell character or one the Host never runs, a time limit outside 1,000–60,000 and a working directory outside the root, with spaces around it, on a drive or in protected metadata", { timeout: 60_000 }, async () => {
+test("PA-28 saving drops grants and an environment, and refuses {file} inside other text, twice or missing, an executable with a path, a space or a shell character or one the Host never runs, a nonpositive time limit and a working directory outside the root, with spaces around it, on a drive or in protected metadata", { timeout: 60_000 }, async () => {
   const f = await fixture();
   try {
     // Each refusal names the rule it breaks; where a message is given, the refusal says what to write instead (§6.0p.11).
@@ -146,8 +146,7 @@ test("PA-28 saving drops grants and an environment, and refuses {file} inside ot
       [{ executable: "$HOME" }, "agent.write_checker_invalid"],
       [{ executable: "rm" }, "agent.write_checker_invalid", /「rm」在任何情况下都不会被运行/],
       [{ executable: "chmod" }, "agent.write_checker_invalid"],
-      [{ timeout_ms: 999 }, "actions.input_invalid"],
-      [{ timeout_ms: 60_001 }, "actions.input_invalid"],
+      [{ timeout_ms: 0 }, "actions.input_invalid"],
       [{ applies_to: ["js"] }, "actions.input_invalid"],
       [{ cwd: "../outside" }, "agent.write_checker_invalid"],
       [{ cwd: "tools/../../outside" }, "agent.write_checker_invalid"],
@@ -183,8 +182,8 @@ test("PA-28 saving drops grants and an environment, and refuses {file} inside ot
     assert.deepEqual(await f.lists(), [{ workspace_id: "app", version: 0, checkers: [] }]);
     // A whole {file}, and paths with spaces and `;`, are kept exactly as written: each is one argument, never a shell's.
     const kept = await f.save({ workspace_id: "app", expected_version: 0,
-      checkers: [{ ...NODE, args: ["--config", "a b;c.json", "{file}"], cwd: "./tools", timeout_ms: 1_000 }] });
-    assert.deepEqual(kept.checkers, [{ ...KEPT, args: ["--config", "a b;c.json", "{file}"], cwd: "tools", timeout_ms: 1_000 }]);
+      checkers: [{ ...NODE, args: ["--config", "a b;c.json", "{file}"], cwd: "./tools", timeout_ms: 123_456 }] });
+    assert.deepEqual(kept.checkers, [{ ...KEPT, args: ["--config", "a b;c.json", "{file}"], cwd: "tools", timeout_ms: 123_456 }]);
     // Protected metadata is a whole path segment, not a prefix, and a drive is a letter, a colon and a separator, as in the SDK:
     // directories only named like them are kept.
     const alike = [{ ...NODE, checker_id: "workflows", cwd: ".github/workflows" }, { ...NODE, checker_id: "cache", cwd: "node_modules_cache" },

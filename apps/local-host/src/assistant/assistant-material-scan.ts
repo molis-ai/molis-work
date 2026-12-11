@@ -15,12 +15,6 @@ const materialSourceFailures = repeatingFailure("assistant", "material_source_fa
 /** One project in a look for new material: how far the look got there. */
 export interface ScanLook { project_id: string; works: number; capabilities?: number; sources?: number; goals?: number; events?: number; problem?: string }
 
-/** A step of a background look that takes too long is given up (as a failure), so it never holds up the next look. */
-export function withinTime<T>(step: Promise<T>, ms = 20_000): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([step, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("读取超时")), ms); })]).finally(() => clearTimeout(timer));
-}
-
 /**
  * What one look needs: the parts of the person's store it reads and writes, how a work is named in its relations, their own
  * actions in a work's scope, and where to record how far it got in each project.
@@ -32,6 +26,7 @@ interface ScanEnvironment {
   now: Date;
   scopeActions?: (work: StoredWork) => Promise<PersonActions>;
   looks: ScanLook[];
+  projects?: ReadonlySet<string>;
 }
 
 /**
@@ -51,17 +46,18 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
   const from = new Date(now.getTime() - hours * 3_600_000);
   // Every recently active work (A7: no count of its own). A longer look can also reach works active further back.
   const workSince = Math.min(now.getTime() - 7 * 24 * 3_600_000, from.getTime());
-  const works = store.list(actorId, { limit: -1 }).filter(work => !work.archived && work.project_ref && !work.delegated_by && Date.parse(work.updated_at) >= workSince);
+  const works = store.list(actorId).filter(work => !work.archived && work.project_ref && !work.delegated_by && Date.parse(work.updated_at) >= workSince);
   const byProject = new Map<string, StoredWork[]>();
   for (const work of works) byProject.set(work.project_ref!.project_id, [...byProject.get(work.project_ref!.project_id) ?? [], work]);
   let raised = 0;
   for (const [projectId, group] of byProject) {
+    if (!firstLook && env.projects && !env.projects.has(projectId)) continue;
     let actions: PersonActions | null = null;
     const looked: ScanLook = { project_id: projectId, works: group.length };
     looks.push(looked);
-    try { actions = await withinTime(scopeActions?.(group[0]!) ?? Promise.resolve(null)); } catch (error) { actions = null; looked.problem = error instanceof Error ? error.message : String(error); }
+    try { actions = await scopeActions?.(group[0]!) ?? null; } catch (error) { actions = null; looked.problem = error instanceof Error ? error.message : String(error); }
     if (!actions) continue;
-    const views = await withinTime(actions.discover()).catch((error: unknown) => { looked.problem = error instanceof Error ? error.message : String(error); return [] as ActionView[]; });
+    const views = await actions.discover().catch((error: unknown) => { looked.problem = error instanceof Error ? error.message : String(error); return [] as ActionView[]; });
     const providers = views.filter(view => view.action.input_type === WORK_EVENTS_INPUT_TYPE && view.action.output_type === WORK_EVENTS_OUTPUT_TYPE && view.availability.available);
     looked.capabilities = views.length; looked.sources = providers.length;
     const read = async (subject: { kind: string; id: string }): Promise<ActionSubjectContext | null> => {
@@ -71,7 +67,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
       const matched: ActionSubjectContext[] = [];
       for (const reader of candidates) {
         try {
-          const item = await withinTime(actions!.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: subject.id })) as ActionSubjectContext;
+          const item = await actions!.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: subject.id }) as ActionSubjectContext;
           if (item.subject.kind === subject.kind && item.subject.id === subject.id) matched.push(item);
         } catch {
           // Try remaining candidate readers when multiple plugins share a subject kind.
@@ -99,7 +95,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
     const window = { from: from.toISOString(), to: new Date(now.getTime() + 1).toISOString(), now: now.toISOString() };
     for (const provider of providers) {
       let collection: WorkEventCollection;
-      try { collection = await withinTime(actions.invoke({ capability_id: provider.capability_id, provider_id: provider.provider.provider_id }, window)) as WorkEventCollection; }
+      try { collection = await actions.invoke({ capability_id: provider.capability_id, provider_id: provider.provider.provider_id }, window) as WorkEventCollection; }
       catch (error) { materialSourceFailures.failed(`${projectId}:${provider.capability_id}`, error, { project_id: projectId, capability_id: provider.capability_id }); continue; }
       materialSourceFailures.worked(`${projectId}:${provider.capability_id}`);
       // New items (occurred) and newly open attention items (active); standing status lines (today) are not material.
@@ -126,6 +122,6 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
       }
     }
   }
-  store.setSetting(actorId, "material_seen", JSON.stringify([...seen].slice(-2000)));
+  store.setSetting(actorId, "material_seen", JSON.stringify([...seen]));
   return raised;
 }

@@ -535,7 +535,11 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       }
       const thread = await handleThreadHttp(parts, method, url, body, ports);
       if (thread) return thread;
-      if (method === "GET" && parts.length === 1 && parts[0] === "works") return { status: 200, body: { works: await service.list() } };
+      if (method === "GET" && parts.length === 1 && parts[0] === "works") {
+        const size = url.searchParams.get("page_size");
+        const page = await service.workPage({ cursor: url.searchParams.get("cursor"), ...(size !== null ? { page_size: Number(size) } : {}) });
+        return { status: 200, body: page };
+      }
       // The works that relate to one object here: for that object's own page ("belongs to …", continue it).
       if (method === "GET" && parts.length === 1 && parts[0] === "related") {
         const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
@@ -614,6 +618,10 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       if (parts[0] !== "works" || !parts[1]) return null;
       const workId = parts[1];
       if (method === "GET" && parts.length === 2) return { status: 200, body: await service.read(workId) };
+      if (method === "GET" && parts.length === 3 && parts[2] === "objects") {
+        const size = url.searchParams.get("page_size");
+        return { status: 200, body: await service.objects(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };
+      }
       // The earlier rounds of a work, a page at a time before the round named (`AssistantWorkView.earlier_rounds`).
       if (method === "GET" && parts.length === 3 && parts[2] === "rounds") return { status: 200, body: await service.rounds(workId, url.searchParams.get("before") ?? "") };
       if (method === "GET" && parts.length === 3 && parts[2] === "sdk-subtasks") return { status: 200, body: { children: await service.sdkSubtasks.list(workId) } };

@@ -11,6 +11,8 @@
 import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ToolRunner } from "@prologue/sdk";
 import { fileUri, startLanguageServer, type LanguageServerSpec, type LspClient } from "./lsp-client.js";
 import { ensureTool, type ToolInstallSpec } from "./tool-fetcher.js";
@@ -54,7 +56,6 @@ export const BUILTIN_LANGUAGE_SERVERS: readonly LanguageServerSpec[] = [
 const MAX_EXTENSIONS = 16;
 const MAX_TEXT_CHARS = 2_000_000;
 const MAX_SYMBOL_CHARS = 200;
-const MAX_RESULTS = 50;
 
 /**
  * Validate what a configuration file says about language servers. **Wrong entries are refused, not skipped**: a typo in a
@@ -303,23 +304,35 @@ export function createCodeIntelligence(input: {
   };
 
   const symbolIndex: ToolRunner = async (call) => {
-    const args = (call.args ?? {}) as { readonly symbol?: unknown; readonly path?: unknown };
+    const args = (call.args ?? {}) as PageRequest & { readonly symbol?: unknown; readonly path?: unknown };
     const requested = typeof args.path === "string" && args.path.length > 0 ? args.path : undefined;
     if (requested === undefined) throw new Error(`${FIND_SYMBOL_TOOL} needs a path inside this round's directory`);
     const symbol = typeof args.symbol === "string" && args.symbol.trim().length > 0 ? args.symbol.trim() : undefined;
     if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) throw new Error(`${FIND_SYMBOL_TOOL} takes a symbol name of at most 200 characters`);
     const realRoot = await realpath(path.resolve(input.rootPath));
     const absolute = await insideRoot(input.rootPath, requested);
-    return withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol));
+    return withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol, args));
   };
 
-  const symbolsFor = async (absolute: string, realRoot: string, requested: string, symbol: string | undefined) => {
+  const symbolsFor = async (absolute: string, realRoot: string, requested: string, symbol: string | undefined, request: PageRequest) => {
     const { client, text } = await open(absolute);
     const position = symbol === undefined ? { line: 0, character: 0 } : findSymbolPosition(text, symbol);
-    if (position === undefined) return `no definition of "${symbol}" was found in ${requested}`;
+    const cursor = pageCursor(["integer"], realRoot, ["symbols", requested, symbol]);
+    const offset = cursor.decode(request.cursor)?.[0] ?? 0;
+    const page = async <T>(rows: readonly T[], describe: (row: T) => string | Promise<string>, title: string) => {
+      // R8, §7 C2: the former display size is only a default page. The cursor reaches every remaining location.
+      const size = pageSize(request.page_size, 50);
+      const items = await Promise.all(rows.slice(offset, offset + size).map(describe));
+      const end = offset + items.length;
+      return JSON.stringify({ title, items, next_cursor: end < rows.length ? cursor.encode(end) : null });
+    };
+    if (position === undefined) return page([], String, `no definition of "${symbol}" was found in ${requested}`);
     if (symbol === undefined) {
-      const symbols = await client.request<readonly unknown[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } });
-      return describeSymbols(symbols, requested);
+      const symbols = await client.request<readonly { name?: string; range?: LocationLike["range"] }[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } });
+      return page(symbols.filter(symbol => typeof symbol.name === "string"), symbol => {
+        const line = symbol.range?.start?.line;
+        return typeof line === "number" ? symbol.name + ":" + (line + 1) : symbol.name!;
+      }, "top-level symbols in " + requested);
     }
     const definitions = await client.request<readonly LocationLike[] | LocationLike | null>("textDocument/definition", {
       textDocument: { uri: fileUri(absolute) }, position,
@@ -327,11 +340,11 @@ export function createCodeIntelligence(input: {
     const references = await client.request<readonly LocationLike[] | null>("textDocument/references", {
       textDocument: { uri: fileUri(absolute) }, position, context: { includeDeclaration: false },
     });
-    return [
-      `symbol ${symbol} in ${requested}`,
-      await describe("definition", definitions, realRoot),
-      await describe("references", references, realRoot),
-    ].join("\n");
+    const entries = [
+      ...[definitions ?? []].flat().map(location => ({ kind: "definition", location })),
+      ...(references ?? []).map(location => ({ kind: "references", location })),
+    ];
+    return page(entries, async entry => entry.kind + ": " + await describeLocation(entry.location, realRoot), `symbol ${symbol} in ${requested}`);
   };
 
   return {
@@ -376,13 +389,6 @@ function findSymbolPosition(text: string, symbol: string): { readonly line: numb
   return undefined;
 }
 
-async function describe(label: string, found: readonly LocationLike[] | LocationLike | null | undefined, realRoot: string): Promise<string> {
-  const list = found === null || found === undefined ? [] : Array.isArray(found) ? found : [found];
-  if (list.length === 0) return `  ${label}: none`;
-  const lines = await Promise.all(list.slice(0, MAX_RESULTS).map(async (one) => `    ${await describeLocation(one, realRoot)}`));
-  return [`  ${label}:`, ...lines].join("\n");
-}
-
 async function describeLocation(one: LocationLike, realRoot: string): Promise<string> {
   const uri = typeof one.uri === "string" ? one.uri : typeof one.targetUri === "string" ? one.targetUri : "";
   const range = one.range ?? one.targetSelectionRange ?? one.targetRange;
@@ -402,18 +408,6 @@ async function describeLocation(one: LocationLike, realRoot: string): Promise<st
   }
   return `${path.basename(decoded) || "(outside)"}${suffix} (outside this round's directory)`;
 }
-
-function describeSymbols(symbols: readonly unknown[], requested: string): string {
-  const lines: string[] = [`top-level symbols in ${requested}`];
-  for (const symbol of symbols.slice(0, MAX_RESULTS)) {
-    const one = symbol as { readonly name?: unknown; readonly range?: LocationLike["range"]; readonly kind?: unknown };
-    const line = typeof one.range?.start?.line === "number" ? one.range.start.line + 1 : undefined;
-    if (typeof one.name !== "string") continue;
-    lines.push(`  ${one.name}${line === undefined ? "" : `:${line}`}`);
-  }
-  return lines.length === 1 ? `${lines[0]}: none` : lines.join("\n");
-}
-
 
 /** The executor a round gets when the optional `language-servers.json` exists but could not be used: report it, per call. */
 export function unavailableSymbolIndex(reason: string): ToolRunner {

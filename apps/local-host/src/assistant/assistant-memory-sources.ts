@@ -36,18 +36,15 @@ const sessionGone = (error: unknown) => (error as { code?: unknown } | null)?.co
 async function readSources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask): Promise<{ source: AssistantMemoryLearningRequest; request: MemoryLearningRequest } | null> {
   const body = object(task.payload);
   if (!body) return null;
-  const caller = object(body.caller), callerWork = object(caller?.work);
-  const actor = body.actor_id ?? caller?.actor_id, workId = body.work_id ?? callerWork?.work_id;
+  const actor = body.actor_id, workId = body.work_id;
   if (!nonempty(actor) || !nonempty(workId) || !nonempty(task.session_id)) return null;
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
     const store = new AssistantStore(db), work = store.get(actor, workId), rounds = store.rounds(workId);
     if (work.archived || work.delegated_by || work.continuation_hold || work.session_id !== task.session_id) return null;
     const trigger = rounds.find(round => task.key === `memory-learn:${workId}:${round.run_id}`);
-    if (!trigger || (body.run_id !== undefined && body.run_id !== trigger.run_id)
-      || (body.session_id !== undefined && body.session_id !== task.session_id)) return null;
+    if (!trigger || body.run_id !== trigger.run_id || body.session_id !== task.session_id) return null;
     const projectId = work.project_ref?.project_id ?? null;
-    if (caller && caller.project_id !== projectId) return null;
     // A conversation deleted since (by its owner, or with its project) has nothing left to learn from.
     const lifecycle = await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id })
       .catch((error: unknown) => { if (sessionGone(error)) return undefined; throw error; });
@@ -67,33 +64,18 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     };
     const originalRun = await readRun(trigger.run_id), policy = originalRun?.class_restrictions;
     if (!policy || originalRun.memory_scene !== "assistant") return null;
-    let refs: AssistantMemorySourceRef[];
-    if (body.sources !== undefined) {
-      if (!Array.isArray(body.sources) || !body.sources.length || body.sources.length > 6) return null;
-      refs = [];
-      for (const raw of body.sources) {
-        const ref = object(raw);
-        if (!ref || Object.keys(ref).some(key => !["run_id", "input_id", "version", "original"].includes(key)) || !nonempty(ref.run_id)
-          || (ref.input_id !== null && !nonempty(ref.input_id)) || ref.version !== "1") return null;
-        const original = ref.original === undefined ? null : object(ref.original);
-        if (ref.input_id === null ? !original || Object.keys(original).some(key => !["session_id", "input_id", "version"].includes(key))
-          || original.session_id !== task.session_id || !nonempty(original.input_id) || original.version !== 1 : ref.original !== undefined) return null;
-        refs.push({ run_id: ref.run_id, input_id: ref.input_id, version: "1", ...(original ? { original: { session_id: original.session_id as string, input_id: original.input_id as string, version: 1 as const } } : {}) });
-      }
-      if (new Set(refs.map(identity)).size !== refs.length) return null;
-    } else {
-      // An old queued snapshot is usable only when the original owners still prove every complete message.
-      if (!Array.isArray(body.said) || !body.said.length || body.said.length > 6 || !body.said.every(nonempty)) return null;
-      for (const round of rounds.slice(-30)) await readRun(round.run_id);
-      const available = typedMemorySources([...views.values()]);
-      refs = [];
-      for (const text of body.said) {
-        const index = available.findIndex(source => source.text.trim() === text);
-        if (index < 0) return null;
-        const [source] = available.splice(index, 1);
-        const { text: _text, ...ref } = source!; refs.push(ref);
-      }
+    if (!Array.isArray(body.sources) || !body.sources.length || body.sources.length > 6) return null;
+    const refs: AssistantMemorySourceRef[] = [];
+    for (const raw of body.sources) {
+      const ref = object(raw);
+      if (!ref || Object.keys(ref).some(key => !["run_id", "input_id", "version", "original"].includes(key)) || !nonempty(ref.run_id)
+        || (ref.input_id !== null && !nonempty(ref.input_id)) || ref.version !== "1") return null;
+      const original = ref.original === undefined ? null : object(ref.original);
+      if (ref.input_id === null ? !original || Object.keys(original).some(key => !["session_id", "input_id", "version"].includes(key))
+        || original.session_id !== task.session_id || !nonempty(original.input_id) || original.version !== 1 : ref.original !== undefined) return null;
+      refs.push({ run_id: ref.run_id, input_id: ref.input_id, version: "1", ...(original ? { original: { session_id: original.session_id as string, input_id: original.input_id as string, version: 1 as const } } : {}) });
     }
+    if (new Set(refs.map(identity)).size !== refs.length) return null;
     const said: string[] = [], snapshots = [];
     for (const ref of refs) {
       const run = await readRun(ref.run_id);

@@ -539,13 +539,16 @@ test("MEM-FORM receipt source check cannot register the old version after a real
     "the person's decision stands: the suggestion is no longer pending");
 });
 
-test("MEM-SOURCE-02: old queued text is usable only with matching original identity and full text", { timeout: 60_000 }, async t => {
+test("MEM-SOURCE-02: queued references must belong to the original person, work and input", { timeout: 60_000 }, async t => {
   const fixture = await queuedLearning(t); fixture.attach();
-  for (const mode of ["missing", "wrong-owner", "changed", "page", "valid"] as const) {
+  for (const mode of ["missing", "wrong-owner", "wrong-input", "page", "valid"] as const) {
     const first = await fixture.start("以后周报都把风险放最前面", mode === "page" ? "page" : undefined); await fixture.ended(first.ref);
-    const task = { ...first.task, payload: { caller: { ...inWork(first.work.work_id, "周报"), actor_id: mode === "wrong-owner" ? "someone-else" : LOCAL_PERSON_ACTOR_ID,
-      work: { work_id: mode === "missing" ? "no-original-work" : first.work.work_id, title: "周报" } }, said: [mode === "changed" ? "以后周报" : "以后周报都把风险放最前面"] } };
-    await fixture.enqueue(task); assert.equal((await fixture.settled(task.key)).state, "done");
+    const payload = structuredClone(first.task.payload);
+    if (mode === "missing") payload.work_id = "no-original-work";
+    if (mode === "wrong-owner") payload.actor_id = "someone-else";
+    if (mode === "wrong-input") payload.sources[0]!.original.input_id = "different-input";
+    await fixture.enqueue({ ...first.task, payload });
+    assert.equal((await fixture.settled(first.task.key)).state, "done");
     if (mode !== "valid") { assert.equal(fixture.modelCalls, 0, mode); await fixture.empty(); }
   }
   assert.equal(fixture.modelCalls, 1);

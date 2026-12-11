@@ -396,8 +396,7 @@ export function connectorRecordHandlers(home: string, permissions?: Pick<Unified
   return [{ capability_id: connectorRecordActions.read.capability_id, handle: async (caller, input) => {
     const id = (input as { connection_id: string }).connection_id;
     const beforeEffect = connectionEffectGuard(home, permissions, caller, id, connectorRecordActions.read.capability_id);
-    const deadline = AbortSignal.any([AbortSignal.timeout(30_000), ...(caller.signal ? [caller.signal] : [])]);
-    return withConnectorRequest(home, id, deadline, async signal => {
+    return withConnectorRequest(home, id, caller.signal, async signal => {
       const connection = withConnectorConnections(home, store => store.require(id), "required");
       const service = connection.service_id;
       if (!supportsConnectorRecords(connection)) throw recordActionErrors.unsupported("此连接没有固定记录读取适配；请使用已列出的 MCP 工具或对应插件，账号检查不能代替业务读取");

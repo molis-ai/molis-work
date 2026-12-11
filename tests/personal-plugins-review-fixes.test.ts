@@ -14,7 +14,6 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
   BUILTIN_PLUGIN_CATALOG,
-  OWN_DIRECTORY_SURFACES,
   islandEntries,
   railEntries,
 } from "@molis-ai/molis-work-app-workbench";
@@ -179,12 +178,6 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
     for (const file of written) await assert.rejects(stat(file), { code: "ENOENT" }, file);
     await rm(userHome, { recursive: true, force: true });
   });
-});
-
-test("Schedule、Sources 和 Coding 都有自己的目录面", () => {
-  assert.equal(OWN_DIRECTORY_SURFACES.includes("schedule"), true);
-  assert.equal(OWN_DIRECTORY_SURFACES.includes("sources"), true);
-  assert.equal(OWN_DIRECTORY_SURFACES.includes("coding"), true);
 });
 
 test("灵光在岛上，不在侧栏轨；Manifest 声明 island 槽", () => {

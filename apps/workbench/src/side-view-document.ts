@@ -6,7 +6,8 @@ import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERE
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderWorkbenchDocument, WORKBENCH_UI_SLOTS } from "./document-shell.js";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
-import { sideEntries } from "./plugin-catalog.js";
+import { pluginFrameDeclarations, type PluginDirectory } from "./plugin-directory.js";
+import { builtinPluginDirectory, sideEntries } from "./plugin-catalog.js";
 import { createWorkbenchUiHost } from "./ui-composition.js";
 import { SIDE_LINKS_SCRIPT } from "./side-panel.js";
 import { homeToolKeysScript } from "./home-plugin-navigation.js";
@@ -54,6 +55,7 @@ export interface SideViewDocumentInput {
   readonly projectId: string;
   readonly routePrefix: string;
   readonly enabled: readonly ProjectPluginId[];
+  readonly directory?: PluginDirectory;
   readonly lang: string;
   readonly headHtml: string;
   readonly themeBootstrapScript: string;
@@ -64,19 +66,21 @@ export interface SideViewDocumentInput {
 const uiHost = createWorkbenchUiHost();
 
 export function renderSideViewDocument(input: SideViewDocumentInput): string | null {
-  const view = sideEntries(input.enabled).find(entry => entry.project_plugin_id === input.projectPluginId && entry.view_id === input.viewId);
+  const directory = input.directory ?? builtinPluginDirectory();
+  const view = sideEntries(input.enabled, directory).find(entry => entry.project_plugin_id === input.projectPluginId && entry.view_id === input.viewId);
   if (!view) return renderSideEnableDocument(input);
-  const surface = uiHost.list().find(descriptor => descriptor.contribution_id === view.contribution_id)?.surfaces
+  // R8, C-10: the bound renderer and its side declaration must have the same owner.
+  const surface = uiHost.list().find(descriptor => descriptor.plugin_id === view.plugin_id && descriptor.contribution_id === view.contribution_id)?.surfaces
     ?.find(candidate => candidate.target_slot_id === WORKBENCH_UI_SLOTS.side.slot_id);
   if (!surface) return null;
   const model: SideViewModel = { project_id: input.projectId, route_prefix: input.routePrefix, view_id: view.view_id, primitives: { escape: escapeHtml, text: input.translate } };
   const html = uiHost.mount({ slot: WORKBENCH_UI_SLOTS.side, contribution: { contribution_id: view.contribution_id, surface: surface.surface_id, model } }).html;
-  const surfaceClient = pluginSurfaceClients().find(entry => entry.id === input.projectPluginId);
+  const surfaceClient = pluginSurfaceClients().find(entry => entry.plugin_id === view.plugin_id);
   const sideConfig = {
     routePrefix: input.routePrefix,
     projectId: input.projectId,
     surfaceClient: surfaceClient
-      ? { id: surfaceClient.id, view_id: view.view_id, plugin_id: surfaceClient.plugin_id, bundle: surfaceClient.bundle, assets: surfaceClient.assets }
+      ? { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === surfaceClient.plugin_id)?.ui), id: surfaceClient.id, view_id: view.view_id, plugin_id: surfaceClient.plugin_id, bundle: surfaceClient.bundle, assets: surfaceClient.assets }
       : null,
   };
   const client = surfaceClient

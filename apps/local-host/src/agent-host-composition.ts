@@ -1,3 +1,4 @@
+import { attentionChanged } from "./attention-changes.js";
 import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -36,7 +37,7 @@ import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host
 import { readDerivedDirectories } from "./plugin-vcs-derived.js";
 import { draftText } from "./model-draft.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
-import { agentHostCapabilities, type AgentMcpLibrary, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { resolveConfiguredHome } from "./product-home.js";
 import { memoryForAgentRun } from "./memory/memory-host.js";
 import { assistantConnectionCheckers } from "./assistant/assistant-connection-authority.js";
@@ -138,6 +139,12 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     ...(options.prompts ? { prompts: options.prompts } : {}),
     permissions,
   });
+
+  const reviewChanged = (request: AgentReviewRequest) => {
+    if (request.document.kind === "tool-operation" && request.document.tool === "surface-act") attentionChanged(request.project_id);
+  };
+  agentHost.reviews.observe(reviewChanged);
+  agentHost.reviews.observeSettlement(reviewChanged);
 
   let prologue: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   let initialization: ReturnType<typeof createPrologueNodeAdapter> | undefined;

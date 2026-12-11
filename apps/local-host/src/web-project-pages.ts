@@ -1,3 +1,4 @@
+import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { hostLog } from "./host-log.js";
 import { installedPluginStages } from "./project-plugin-http.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -93,7 +94,7 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
     ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }).catch(noInstalledStages);
   return { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item.stage ? [item.stage] : [])],
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
-    plugin_directory: mergePluginDirectories(builtin.directory, view.plugin_directory ?? [], installed.map(item => item.directory), builtinMarketDirectory(homeDirectory)) };
+    plugin_directory: mergePluginDirectories(builtin.directory, installed.map(item => item.directory), builtinMarketDirectory(homeDirectory), view.plugin_directory ?? []) };
 }
 
 async function readSubjectArtifactContext(subjectId: string, actions: BoundActionClient, readArtifactDisplay: ReadArtifactDisplay, projectId?: string, home?: string) {
@@ -176,6 +177,7 @@ export function createLocalProjectPagesHttp(ports: {
     if (request.method !== "GET") return false;
     const match = pageRoute();
     if (!match || (match.kind !== "fragment" && match.kind !== "refresh_document")) return false;
+    response.setHeader(PLUGIN_ROUTE_OWNER_HEADER, match.plugin_id);
     if (match.rejected) {
       const status = match.kind === "fragment" && !url.searchParams.has(match.rejected.param) ? 404 : 400;
       sendJson(response, status, { error: status === 404 ? "页面内容不存在" : "页面请求参数无效" });
@@ -224,6 +226,7 @@ export function createLocalProjectPagesHttp(ports: {
     const match = pageRoute();
     const isRoot = url.pathname === "/";
     if (!isRoot && (!match || match.kind !== "page")) return false;
+    if (!isRoot && match) response.setHeader(PLUGIN_ROUTE_OWNER_HEADER, match.plugin_id);
     if (match?.rejected) { sendJson(response, 404, { error: "页面不存在" }); return true; }
     const eventCursor = homeDirectory ? await pluginPagesFor(homeDirectory).events.settledCursor(options.projectId ?? null) : undefined;
     let view = await readWebView();

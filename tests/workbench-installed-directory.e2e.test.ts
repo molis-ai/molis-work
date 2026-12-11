@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { serveTestHost } from "./fixtures/test-home.js";
+
+test("an open workbench follows a non-bundled plugin's navigation, links, rows and frame styles", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  const server = await serveTestHost(t, { home: h.home, host: h.host });
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.command("Network.enable");
+    await page.command("Network.setExtraHTTPHeaders", { headers: { "Accept-Language": "ja" } });
+    await page.command("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
+    const project = server.origin + "/projects/" + h.reference.project_id + "/";
+    const tile = `[data-plugin-tile="${PACKAGE_PLUGIN_ID}"]`;
+    const tileExists = `!!document.querySelector(${JSON.stringify(tile)})`;
+    await page.command("Page.navigate", { url: project });
+    await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
+    assert.equal(await page.evaluate(tileExists), false);
+    assert.equal(await page.evaluate("document.documentElement.lang"), "ja");
+    assert.equal(await page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone"), "America/Los_Angeles");
+    await page.evaluate("window.beforeInstall = document");
+
+    const alias = "field-notebook";
+    await h.install(codeBundle(undefined, (files, manifest) => {
+      const descriptor = { contribution_id: manifest.plugin_uuid + ".notes", kind: "primary-page", label: manifest.name, slots: [], surfaces: [
+        { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+        { surface_id: "index", target_slot_id: "workbench.directory", format: "declarative-html" },
+      ] };
+      files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("views: []", `views: [{ descriptor: ${JSON.stringify(descriptor)},
+        render: ({ surface }) => surface === "index" ? '<nav data-note-index>Coast</nav>' : "" }]`);
+      manifest.ui.contributions = [descriptor.contribution_id];
+      manifest.ui.views = [{ slot: "stage", view_id: "notes", title: manifest.name, deep_link_aliases: [alias] }];
+      manifest.ui.search_row = { selector: "[data-note-key]", id_dataset: "noteKey" };
+      manifest.ui.record_row = { selector: "[data-log-key]", id_dataset: "logKey" };
+      manifest.ui.style_features = ["companion-panels"];
+      files[PLUGIN_PACKAGE_FILES.client] = `export default host => {
+        host.root.innerHTML = '<button data-note-key="shore">Shore</button><button data-log-key="ridge">Ridge</button>';
+        host.root.querySelector('[data-note-key]').onclick = () => { host.root.dataset.opened = 'shore'; };
+      };`;
+    }));
+    await page.wait(tileExists);
+    assert.equal(await page.evaluate("window.beforeInstall === document"), true);
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const child = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID, undefined, `[data-work-surface="${PACKAGE_PLUGIN_ID}"] iframe[data-plugin-frame]`);
+    await page.evaluate(`document.querySelector('${tile} [data-work-surface-open]').click()`);
+    await child.waitFor("document.querySelector('[data-note-key]')");
+    const panel = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID, undefined, `[data-directory-panel="${PACKAGE_PLUGIN_ID}"] iframe[data-plugin-frame]`);
+    await panel.waitFor("document.querySelector('[data-note-index]')");
+    assert.equal(await page.evaluate("window.beforeInstall === document"), true);
+    await page.evaluate("document.querySelector('[data-global-search-open]').click()");
+    await page.evaluate(`(() => {
+      const input = document.querySelector('[data-global-search]');
+      input.value = '${PACKAGE_PLUGIN_ID}';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await page.wait(`!!document.querySelector('[data-global-search-dialog][open] [data-global-search-id="${PACKAGE_PLUGIN_ID}"]')`);
+    await page.command("Page.navigate", { url: project + "?openPlugin=" + alias + "&openItem=shore" });
+    await child.waitFor("document.querySelector('[data-opened=shore]')");
+    assert.ok(await child.evaluate("!!document.querySelector('link[href$=\"/feature-companion-panels.css\"]')"));
+    await child.evaluate("document.querySelector('[data-log-key]').dispatchEvent(new MouseEvent('click', { bubbles:true, ctrlKey:true }))");
+    await page.wait("!!document.querySelector('[data-tab-id][title*=ridge i], [data-tab-id][aria-label*=ridge i]') || [...document.querySelectorAll('[data-tab-id]')].some(el => el.textContent.includes('ridge'))");
+
+    await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
+    await page.wait("!(" + tileExists + ")");
+  } finally { await browser.close(); }
+});

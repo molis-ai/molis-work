@@ -26,7 +26,8 @@ export function renderBoardPluginRows(readText: Say, sample: PluginBoardSpecimen
 export function boardPluginStyleLinks(providers: readonly BoardPluginSpecimenProvider[] = DEV_BOARD_PLUGIN_SPECIMENS): string {
   const drawn = new Set(providers.map((entry) => entry.project_plugin_id));
   const ids = new Set(pluginSurfaceClients().filter((client) => drawn.has(client.id)).flatMap((client) => client.styles));
-  return [...ids].map((id) => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(id)}.css">`).join("");
+  const features = providers.flatMap(entry => (entry.manifest.ui.style_features ?? []).map(feature => "feature-" + feature));
+  return [...new Set([...features, ...ids])].map((id) => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(id)}.css">`).join("");
 }
 
 /** The board page's own rule for the section's frame: as tall as its rows need, not the conditions frame's height. */

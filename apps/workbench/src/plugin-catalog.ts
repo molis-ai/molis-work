@@ -58,52 +58,6 @@ function entryFor(projectPluginId: ProjectPluginId): BuiltinPluginEntry | undefi
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.project_plugin_id === projectPluginId);
 }
 
-/** Surface aliases declared by built-in plugins (`alias -> canonical project_plugin_id`), read from `ui.views[].deep_link_aliases`. */
-export function pluginSurfaceAliases(): Readonly<Record<string, string>> {
-  const aliases: Record<string, string> = {};
-  for (const entry of SHIPPED_WORKBENCH_PARTS) {
-    for (const view of entry.manifest.ui.views ?? []) {
-      for (const alias of view.deep_link_aliases ?? []) aliases[alias] = entry.project_plugin_id;
-    }
-  }
-  return aliases;
-}
-
-export function resolveSurfaceAlias(surface: string): string {
-  return SURFACE_ALIAS_MAP[surface] ?? surface;
-}
-
-const SURFACE_ALIAS_MAP = pluginSurfaceAliases();
-
-function shippedDirectoryIds(): string[] {
-  const shipped = BUILTIN_PLUGIN_CATALOG
-    .filter((entry) => Boolean(entry.manifest.summary))
-    .map((entry) => entry.project_plugin_id);
-  const market = builtinPlacementDirectory();
-  const ids = navigationEntries(shipped, market).map(entry => entry.id);
-  const unique = [...new Set(ids)];
-  for (const [alias, owner] of Object.entries(SURFACE_ALIAS_MAP)) {
-    if (unique.includes(owner) && !unique.includes(alias)) unique.push(alias);
-  }
-  return unique;
-}
-
-const shippedSurfaces = shippedDirectoryIds();
-
-/**
- * Host chrome that opens a Plugin's own stage instead of a nested directory.
- * Derived from catalog navigator/island views of shipped plugins (personal or market summary).
- */
-export const DIRECT_WORK_SURFACE_IDS: ReadonlySet<string> = new Set([
-  "home",
-  "market",
-  ...shippedSurfaces.filter(id => !Object.hasOwn(SURFACE_ALIAS_MAP, id)),
-  ...HOST_FRAMED_SURFACES.map(surface => surface.project_plugin_id),
-]);
-
-/** Directory panels owned by a Plugin stage, including any declared surface aliases. */
-export const OWN_DIRECTORY_SURFACES: readonly string[] = shippedSurfaces;
-
 function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui">): PluginDirectory {
   return BUILTIN_PLUGIN_CATALOG.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid, chosen: true, ...words(entry.manifest) }));
 }
@@ -135,11 +89,6 @@ export function hostSurfaceEntries(): RailEntry[] {
   return hostSurfaceTabs(shipped);
 }
 
-/** Placement-only consumers run before there is a request and never read the language tools. */
-function builtinPlacementDirectory(): PluginDirectory {
-  return buildDirectory(manifest => projectDirectoryWords(manifest));
-}
-
 /**
  * The built-in catalog as a directory: what the market lists, and what a page drawn with no Runtime (the spec board, a fixture)
  * is drawn from. A page drawn by the Host is drawn from `pluginDirectoryFor` instead.
@@ -150,15 +99,11 @@ export function builtinPluginDirectory(): PluginDirectory {
 
 /**
  * The directory a page is drawn with (W5-06 余项 2): the declarations of the plugins the Host's Runtimes run, and the market's for a
- * built-in none runs in this project (it stays one to add). Without a Host-supplied directory it is the built-in catalog's. What a
+ * built-in none runs in this project (it stays one to add). Without a Host-supplied directory, fixtures use the built-in catalog. What a
  * Runtime supplied is text from the plugin's publisher: it is sanitized here, the one place the shell takes it in.
  */
 export function pluginDirectoryFor(running?: PluginDirectory): PluginDirectory {
-  const market = builtinPluginDirectory();
-  if (!running) return market;
-  const clean = sanitizePluginDirectory(running);
-  const present = new Set(clean.map(entry => entry.id));
-  return [...clean, ...market.filter(entry => !present.has(entry.id))];
+  return running ? sanitizePluginDirectory(running) : builtinPluginDirectory();
 }
 
 function railEntry({ id, entry, view }: PlacedDirectoryView): RailEntry {

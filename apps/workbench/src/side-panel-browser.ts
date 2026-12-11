@@ -140,7 +140,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   const control=$('[data-browser-control]'),marker=$('[data-browser-marker]'),fileInput=$('[data-browser-file]');
   const esc=${escapeHtml};
   const ctx=canvas.getContext('2d');
-  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',announced='',announcedUrgent=false,alertHeld=false,queuedAddress=null,attached=false,lastMode='person',lastWork=null,reviewTimer=null,reviewing=null,reviewMode=null,reviewRow=null,polled=false;
+  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',announced='',announcedUrgent=false,alertHeld=false,queuedAddress=null,attached=false,lastMode='person',lastWork=null,reviewRead=0,reviewing=null,reviewMode=null,reviewRow=null;
   const routePrefix=document.body.dataset.routePrefix||('/projects/'+encodeURIComponent(projectId));
   const approval=$('[data-browser-approval]'),sitesBox=$('[data-browser-sites]');
   const deciding=new Set();
@@ -263,25 +263,22 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   const follow=()=>{
     const mode=state.control?.mode||'person',work=state.control?.work_id||null;
     if(mode==='assistant'&&(lastMode!=='assistant'||work!==lastWork)&&!visible())document.dispatchEvent(new CustomEvent('molis:side-open',{detail:{tab:'browser'}}));
-    if(mode==='assistant')lastWork=work;
-    const changed=mode!==lastMode;
-    lastMode=mode;
+    const changed=mode!==lastMode||work!==lastWork;
+    lastMode=mode;lastWork=work;
     // A step may already be waiting (the panel was reloaded, or the person took the page over): look once per change.
-    if(!reviewTimer&&(mode!=='person'||changed||!reviewing&&!polled)){polled=true;void pollReviews();}
-    else if(changed&&reviewRow)renderApproval(reviewRow);
+    if(changed&&reviewRow)renderApproval(reviewRow);
+    if(changed||!reviewRead)void readReviews();
   };
   const isSiteField=(field)=>Boolean(field&&field.key==='site');
   const isWarningField=(field)=>Boolean(field&&field.key==='warning');
-  const pollReviews=async()=>{
-    clearTimeout(reviewTimer);reviewTimer=null;
+  const readReviews=async()=>{
+    const read=++reviewRead;
     let rows;
     try{
       const result=await molisWorkRequest(routePrefix+'/api/agent/reviews?status=pending');
       rows=(result.reviews||[]).filter(row=>row.request?.document?.tool==='surface-act'&&(row.request.document.fields||[]).some(isSiteField)&&(!row.receipt||row.receipt.status==='pending'));
-    }catch{/* Failed approval read keeps previous card visible until next poll. */}
-    // A failed read did not settle the visible review. Keep it available at the same polling cadence.
-    if(rows)renderApproval(rows[0]||null);
-    if(reviewing||state?.control?.mode==='assistant'||state?.control?.mode==='taken-over')reviewTimer=setTimeout(pollReviews,1500);
+    }catch{/* Keep the visible card when a read fails. */}
+    if(read===reviewRead&&rows)renderApproval(rows[0]||null);
   };
   const focusBrowserTab=()=>{
     const tab=document.querySelector('[data-side-tab=browser][aria-selected=true]');
@@ -292,6 +289,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     const busy=deciding.has(reviewing)?'true':null;
     for(const choice of approval.querySelectorAll('[data-browser-action]'))choice.ariaDisabled=busy;
   };
+  document.addEventListener('molis-work:attention',()=>void readReviews());
   const renderApproval=(row)=>{
     reviewRow=row;
     const focused=approval.contains(document.activeElement)?document.activeElement:null;
@@ -337,7 +335,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
       if(decision==='approve'&&!site)body.lifespan='once';
       await molisWorkRequest(routePrefix+'/api/agent/reviews/decide',{body,fallback:globalThis.t.text("workbench.side-panel-browser.answer-was-not-sent")});
       if(reviewing===id)renderApproval(null);
-      void pollReviews();
+      void readReviews();
     }catch(error){fail(error);}
     finally{deciding.delete(id);if(reviewing===id)paintApprovalBusy();}
   };

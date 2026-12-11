@@ -14,7 +14,7 @@ export interface PluginStageFragmentPorts {
   readonly shown: () => Promise<readonly string[]>;
   readonly renderer: Pick<WorkbenchRenderer, "stageFragmentModel">;
   readonly invalidateWebView: () => void;
-  readonly context: Pick<MolisWorkWebView, "route_prefix" | "project" | "demo">;
+  readonly context: Pick<MolisWorkWebView, "route_prefix" | "project" | "demo" | "plugin_directory">;
   readonly owner: (projectPluginId: string) => Promise<RuntimeStageOwner | undefined>;
   readonly bind: (action: ActionDefinition, owner: RuntimeStageOwner, signal: AbortSignal) => BoundActionClient;
   /** Enforces UnifiedPermissionService / C-09 / C-11 authorization when a plugin iframe reads a stage `frame-block`. */
@@ -79,7 +79,7 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     const data = await readRuntimeStageOwner(owner, (action, bound) => ports.bind(action, bound, signal), target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object));
     if (!(await ports.shown()).includes(target.plugin)) throw new ActionError("actions.plugin_disabled", "此项目不再显示该插件");
     signal.throwIfAborted(); owner.assertCurrent(); assertPluginReadAllowed();
-    const model = ports.renderer.stageFragmentModel(target.plugin, { ...ports.context, shown_plugins: showing }, data, target.object);
+    const model = ports.renderer.stageFragmentModel(target.plugin, { ...ports.context, shown_plugins: showing }, data, target.object, owner.entry.manifest.plugin_uuid);
     owner.assertCurrent(); assertPluginReadAllowed();
     const html = owner.view.render({ contribution_id: owner.view.descriptor.contribution_id, surface, model });
     assertPluginReadAllowed();

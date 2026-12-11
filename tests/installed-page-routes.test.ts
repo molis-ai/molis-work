@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineFileEntriesAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
@@ -55,6 +56,7 @@ test("a running project serves an external package's declared page, fragment and
   assert.deepEqual(await (await request(api)).json(), { plugin: PACKAGE_PLUGIN_ID });
   const opened = await request(page);
   assert.equal(opened.status, 200);
+  assert.equal(opened.headers.get(PLUGIN_ROUTE_OWNER_HEADER), PACKAGE_PLUGIN_ID);
   const html = await opened.text();
   assert.match(html, /<html\b[^>]*\blang="ja"/u);
   assert.ok(pluginDocuments(html).some(doc => doc.includes("<p>workbench " + value + "</p>")));
@@ -65,6 +67,7 @@ test("a running project serves an external package's declared page, fragment and
   assert.equal(refreshed.status, 200);
   assert.ok((await refreshed.text()).includes("<p>refresh " + value + "</p>"));
   for (const response of [excerpt, refreshed]) {
+    assert.equal(response.headers.get(PLUGIN_ROUTE_OWNER_HEADER), PACKAGE_PLUGIN_ID);
     assert.ok(response.headers.get("content-security-policy")?.split(";").some(directive => directive.trim() === "sandbox"));
   }
   assert.equal((await request(fragment, other.project_id)).status, 404);

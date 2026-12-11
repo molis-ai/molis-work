@@ -92,6 +92,7 @@ export { serveSpaceSync } from './space-sync-http.js';
 export { createPersonalSync } from './personal-sync.js';
 export {personalDocumentRegistrations} from './personal-plugin-sync.js';
 export {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
+export {createPersonalEnablementRegistration} from './personal-enablement-sync.js';
 export { discoverRuntimeSyncCollections } from './runtime-sync-discovery.js';
 export { createProjectApprovalSyncRegistration } from './personal-project-approval-sync.js';
 export { projectApprovalSyncSelection, projectCatalogSyncSelection } from './platform-sync-catalog.js';

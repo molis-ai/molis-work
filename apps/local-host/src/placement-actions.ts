@@ -25,7 +25,6 @@ interface PlacementHostPorts {
   /** Open (when needed) the runtime of one project and return its reference. */
   open(record: PlacementProjectRecord): Promise<LocalHostProjectReference>;
   projectClient(reference: LocalHostProjectReference): ActionClient;
-  homeClient(): ActionClient;
   /** The local person's own context over one scope, as the Web uses it. */
   ownerContext(reference: LocalHostProjectReference | undefined): Promise<ActionCallContext>;
 }
@@ -75,11 +74,6 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     },
     scope: async projectId => {
       assertOpen();
-      if (projectId === null) {
-        const caller = await ports.ownerContext(undefined);
-        assertOpen();
-        return { client: ports.homeClient(), caller };
-      }
       const reference = await ports.open(await record(projectId));
       assertOpen();
       const caller = await ports.ownerContext(reference);

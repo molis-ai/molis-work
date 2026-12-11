@@ -16,7 +16,6 @@ import type { LocalProjectDatabase } from "./project-database.js";
 import { matchingActions } from "./local-host-types.js";
 import { actionPermission, servicePermission } from "./permission-host.js";
 import { carries } from "./plugin-service-permissions.js";
-import { spaceOf } from "./personal-space.js";
 
 type LocalActionMetadata = ReturnType<MolisWorkLocalHost["inspectActionMetadata"]>[number];
 
@@ -167,7 +166,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     const permissions = host.permissions?.service;
     if (!permissions || !provider.plugin_id) return false;
     const scope = provider.project_id
-      ? { kind: "partition" as const, partitionId: spaceOf(provider.project_id) }
+      ? { kind: "partition" as const, partitionId: provider.project_id }
       : { kind: "home" as const };
     const principal = { kind: "plugin" as const, plugin_uuid: provider.plugin_id };
     const decision = permissions.check({

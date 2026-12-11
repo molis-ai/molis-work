@@ -1,10 +1,11 @@
 import { AgentHost, createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
+import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
@@ -145,9 +146,11 @@ test("memory is one system.memory provider in the shared directory: the person m
   await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }), { code: "actions.forbidden" });
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
   const delegated: ActionCallContext = { ...person, delegated_by: "assistant" };
+  const personThroughDirectory: ActionCallContext = { ...delegated, delegated_from_person: true };
   const beforeForgetting = inspectMemoryForgetting(home).decisions;
-  // The Agent is refused at the action's audience; a delegated or other person's call reaches Memory, which keeps forgetting to the person.
-  for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "memory.forbidden"], [{ ...person, actor_id: "another-person" }, "memory.forbidden"]] as const) {
+  // An ungranted delegate stops at the registry. Even a person's request forwarded by the directory cannot forget on their behalf.
+  for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "actions.plugin_permission"],
+    [personThroughDirectory, "memory.forbidden"], [{ ...person, actor_id: "another-person" }, "memory.forbidden"]] as const) {
     await assert.rejects(client.invoke(indirect, memoryActions.remove, fixed), { code });
     await assert.rejects(client.invoke(indirect, memoryActions.batch, { scope: "personal", action: "remove", items: [fixed] }), { code });
     await assert.rejects(client.invoke(indirect, memoryActions.clear, { scope: "personal" }), { code });
@@ -194,10 +197,11 @@ test("memory is one system.memory provider in the shared directory: the person m
   const pluginUuid = "36c0caec-8f06-4e7a-b6a8-e3842d06334e";
   const refusals: Array<[string, ActionCallContext, string]> = [
     ["an agent run", currentAgent, "memory.forbidden"],
-    ["a plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "memory.forbidden"],
+    ["an ungranted plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "actions.plugin_permission"],
     ["another person", { ...person, actor_id: "another-person" }, "memory.forbidden"],
     ["a call from another space", { ...currentAgent, project_id: "another-project" }, "actions.scope_mismatch"],
-    ["a plugin's delegated call", { ...person, delegated_by: pluginUuid }, "memory.forbidden"],
+    ["an ungranted plugin's delegated call", { ...person, delegated_by: pluginUuid }, "actions.plugin_permission"],
+    ["a person's request forwarded by the directory", { ...personThroughDirectory, delegated_by: pluginUuid }, "memory.forbidden"],
     ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "cleanup" } }, "actions.forbidden"],
     ["an outside MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "codex" } }, "actions.forbidden"],
     ["the platform's own agent: MCP client", { ...person, actor_id: "agent:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "agent:codex" } }, "actions.forbidden"],
@@ -236,7 +240,8 @@ test("memory is one system.memory provider in the shared directory: the person m
     "the copy's first version is the Assistant's, as its change is");
   assert.ok((await asPerson.invoke(memoryActions.list, {})).items.every(item => !item.text.includes("8812-0365")));
   // The Assistant keeps and reads memories only through its own tools, under its own switches: its gateway never offers these.
-  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, project_ref: null } as never, () => new Set());
+  const project_ref = await testProjectReference(host, home)(PERSONAL_SPACE_PROJECT_ID);
+  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never, () => new Set());
   const gateway = await (await assistant.actions!("prologue")).discover();
   assert.ok(gateway.length > 0);
   assert.equal(gateway.some(view => view.provider.provider_id === MEMORY_PROVIDER_ID), false);

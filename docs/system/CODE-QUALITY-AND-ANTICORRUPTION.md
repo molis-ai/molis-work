@@ -27,6 +27,7 @@
 | **`#90` & `D6`（本机保存不阻断）** | 仅「授予权限」（含凭据落在哪条连接上：服务连接的换密钥、OAuth 授权与本机 MCP 接入只在所读连接的 `updated_at` 未变时写入，免得凭据落到已删除、已改指别的站点或已换过密钥的连接上，守 `C-02`/`C-11`）与「验收决定」核精确版本；其余本机并发保存一律成功（可合并则三方合并，不可合并则两版都留 + 一键撤销），等待模型/外部服务后先过 `beforeEffect()` 守 `C-09`（[口径二十八 D6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#38` & `D5`（关联仓库凭据文件）** | 关联项目目录内的真实 `.env`、私钥与 `~/.ssh` 对 AI、工作流、插件与外部 MCP 一律以 `C-03` 拒绝；本人亲手打开照常（[口径二十八 D5](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#122` & `D4`（个人空间未勾选对 AI 例外）** | 个人空间跨空间勾选未开时，助理、工作流与外部 MCP 工具仍可按既有权限读个人空间资产，只拦插件调用方（[口径二十八 D4](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
+| **决定 88 D15（安全测试重跑）** | 用户 2026-12-10 裁定：凡 S-* 记录点名的测试一律不重跑。两个测试列及 `security-invariants-*` 文件均适用，CI 首次失败即计失败。 |
 | **`#127` & `D17`（页面插件框区无上限）** | 页面不设插件框区数量上限、只挂可见框区，并移除 `KEPT_PANE_FRAMES` 不回收隐藏插件框（[口径二十八 D17](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#129`（生效中判断规则例外）** | 普遍不拒存未完成草稿，但**已生效的判断规则**改成未填完时仍拒存；持管理许可的插件可新建/修改/停用，删除仅限本人界面（[§5.9 #129](../../specs/slimming-and-unified-permissions/spec.md)）。 |
 | **决定 84 ⑧（密钥与服务地址绑定）** | 仅本人亲手修改服务地址放行；AI 或插件修改已绑定密钥的服务地址一律拒绝（守 `C-02`，[§5.9 决定 84 ⑧](../../specs/slimming-and-unified-permissions/spec.md)）。 |
@@ -42,8 +43,8 @@
 | **`C-01..C-12`** | 各安全边界（见 [`SECURITY-INVARIANTS.md`](SECURITY-INVARIANTS.md)） | 回环/Origin/CSRF、密钥脱敏与隔离、`realpath`/`O_NOFOLLOW`/禁区路径、SSRF 阻断、CSP/`srcdoc`/XSS 清洗、`shell: false`、桌面禁区与急停、外部写单链、取消零写、扩展进程隔离（至多 4 档 `A9`）、权限求交、单 Home 写锁 | 12 条不可退让硬安全底线 |
 | **`L5-01`** | `apps/local-host/src/material-documents-parser.ts` | `MAX_COMPRESSION_RATIO = 200` | 压缩炸弹内存/磁盘防爆 |
 | **`L5-02`** | `apps/local-host/src/material-office-worker.ts`、`material-documents-parser.ts`、`bundled-packages.ts`、`plugin-page-install-http.ts`、`plugin-trust-http.ts`、`action-gateway-http.ts`、`apps/workbench/src/scripts/client/initialization.ts`（修复路）、`packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.{packageBytes,fileBytes,filesPerPackage}`） | Office 64 MiB / 5,000 条目；文档导入归档累计 20 MiB；插件/内容包统一 64 MiB（单文件 8 MiB、4,000 文件） | 不可信归档解压与包安装缓冲有界（安装、随包与修复共用 `SKILL_LIMITS.packageBytes`；包以 base64 放在 JSON 请求体里，经 HTTP 安装时框住它的是 64 MiB 请求体上限，解码后实际约 48 MiB 以内） |
-| **`L5-03`** | `apps/local-host/src/plugin-builder/build-dependencies.ts` | `zlib.gunzipSync` `maxOutputLength` | 恶意 `.tgz` gunzip 炸弹防爆 |
-| **`L5-04`** | `apps/local-host/src/sandbox-package.ts` | `MAX_MANIFEST_PATTERN_CHARS = 256`、`MAX_REGEX_REPEAT_COUNT = 100` | 清单正则 ReDoS 防冻结宿主 |
+| **`L5-03`** | 当前无代码：原 `apps/local-host/src/plugin-builder/build-dependencies.ts` 随第 113 批 K1 旧创作台退场删除，宿主不再解压 `.tgz` | `zlib.gunzipSync` `maxOutputLength` | 恶意 `.tgz` gunzip 炸弹防爆 |
+| **`L5-04`** | `apps/local-host/src/plugin-package.ts` | `MAX_MANIFEST_PATTERN_CHARS = 256`、`MAX_REGEX_REPEAT_COUNT = 100` | 清单正则 ReDoS 防冻结宿主 |
 | **`L5-05`** | `packages/plugin-sdk/src/oauth-pattern.ts` | `MAX_OAUTH_PATTERN_LENGTH = 256`、`SETTING_VALUE = 1024` | OAuth 正则 ReDoS 与 URL 注入防护 |
 | **`L5-06`** | `packages/plugin-sdk/src/sync-document-state.ts` | `depth > 100`、`count > 1_000_000` | 深层嵌套 JSON 防 V8 栈溢出 |
 | **`L5-07`** | `packages/contracts/src/platform/ui-files.ts` | `UI_FILE_LIMITS.depth = 12` | 令牌递归深度防栈溢出 |

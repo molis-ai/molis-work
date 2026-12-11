@@ -211,6 +211,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:packages/sync-journal
       '@molis-ai/molis-work-ui-host':
         specifier: workspace:*
         version: link:packages/ui-host
@@ -477,6 +480,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
       '@molis-ai/molis-work-ui-host':
         specifier: workspace:*
         version: link:../../packages/ui-host
@@ -663,6 +669,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   horizontal/blueprints:
     dependencies:
@@ -675,6 +684,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   horizontal/evaluation:
     dependencies:
@@ -702,6 +714,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
 
   horizontal/mainline:
     dependencies:
@@ -747,6 +762,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   horizontal/placement:
     dependencies:
@@ -796,12 +814,18 @@ importers:
 
   horizontal/search:
     dependencies:
+      '@adeptify/search-evidence-layer':
+        specifier: file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
+        version: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
 
   horizontal/sessions:
     dependencies:
@@ -835,6 +859,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   modules/artifacts:
     dependencies:
@@ -865,6 +892,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   modules/context-ledger:
     dependencies:
@@ -883,6 +913,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   modules/local-collab:
     dependencies:
@@ -913,9 +946,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
-      '@molis-ai/molis-work-storage':
+      '@molis-ai/molis-work-sync-journal':
         specifier: workspace:*
-        version: link:../../packages/storage
+        version: link:../../packages/sync-journal
 
   modules/shelf:
     dependencies:
@@ -935,12 +968,18 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-plugin-runtime':
+        specifier: workspace:*
+        version: link:../../packages/plugin-runtime
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   packages/contracts: {}
 
@@ -1001,15 +1040,24 @@ importers:
 
   packages/storage:
     dependencies:
-      '@adeptify/search-evidence-layer':
-        specifier: file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
-        version: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../contracts
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
+
+  packages/sync-journal:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../storage
 
   packages/test-kit:
     dependencies:

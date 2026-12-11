@@ -42,7 +42,7 @@ import { registerWorkAuthority } from "../agent-work-authority.js";
 import { assistantSettingActions, assistantSettingOwner } from "./assistant-settings-actions.js";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { AssistantService, type AssistantServicePorts } from "./assistant-service.js";
-import { RUNTIME } from "./assistant-service-shared.js";
+import { RUNTIME, workReference } from "./assistant-service-shared.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
 import { assistantSurroundings } from "./assistant-surroundings.js";
@@ -98,7 +98,7 @@ export interface AssistantHttpPorts {
   agentHost: AgentHost;
   agentReady: () => Promise<void>;
   projectTitle(projectId: string): Promise<string | null>;
-  projectReference?(projectId: string): Promise<LocalHostProjectReference>;
+  projectReference(projectId: string): Promise<LocalHostProjectReference>;
   /** The page ids installed in this Home's projects, which an attention rule may name (PG-036). */
   pages(): Promise<readonly string[]>;
 }
@@ -225,10 +225,12 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
       memory: task => service.memory.memoryForRound(work, task),
       // The person's role for the round: a new choice resolved now, or the session's pinned version (the Host checks it again at dispatch).
-      ...await roleResolvers(ports, work.project_ref) }),
-    characters: project => asPersonWithRoles(ports, project, where => assistantRoleCatalog(personClient(where))),
-    resolveRole: project => asPersonWithRoles(ports, project, where => assistantResolveRole(personClient(where))),
+      ...await roleResolvers(ports, workReference(work)) }),
+    characters: project => assistantRoleCatalog(personClient(project)),
+    resolveRole: project => assistantResolveRole(personClient(project)),
     projectTitle: ports.projectTitle,
+    // Where a personal work runs (spec R15): the catalog makes the personal space when it opens, so a personal work always has it.
+    personalSpace: () => ports.projectReference(PERSONAL_SPACE_PROJECT_ID),
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.
     methods: {
       roles: async project => {
@@ -247,7 +249,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // The person's own actions in the work's project, as the page there would use them. A dispatch, a follow-up's round among them,
     // binds the person's client anew when it acts, never the snapshot the reads share: what was granted or withdrawn by then counts.
     personActions: async (work, use, handed, executorPluginId) => {
-      if (!work.project_ref) throw assistantErrors.scope("执行方插件在项目里工作");
+      if (!work.project_ref) throw assistantErrors.scope("执行方需要这项工作的分区");
       if (handed?.original || handed?.skills?.length) {
         if (!executorPluginId) throw assistantErrors.scope("交给执行方的内容没有明确的执行方");
         return executorInputActions(ports.localHost, work.project_ref, LOCAL_OWNER_PERMISSIONS, handed, executorPluginId);
@@ -256,7 +258,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     },
     // The person's Home, for the reminders they set in Plugins.
     homeActions: async () => personClient(undefined),
-    // Reading related objects back from their owners, as the person (the work's project, or the Home), and a material they handed in.
+    // Reading related objects back from their owners, as the person (in the work's partition), and a material they handed in.
     scopeActions: async (work, decision) => personClient(work.project_ref, decision, work.work_id), readMaterial: personMaterialReader(ports.localHost),
     prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(ports.homeDirectory, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).
@@ -264,7 +266,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // How many documents the round could list in the project, for 「本轮情况」 (specs/project-knowledge PMAT-33).
     knowledgeTally: (projectId, views) => ports.localHost.search?.knowledgeTally(projectId, views) ?? null,
     knowledgeCatalog: async (projectId, views, words) => {
-      if (!ports.localHost.search || !ports.projectReference) return null;
+      if (!ports.localHost.search) return null;
       const reference = await ports.projectReference(projectId), caller = await personContext(reference);
       return ports.localHost.search.knowledgeCatalog(projectId, views, words, { caller, client: ports.localHost.actionClient(reference) });
     },
@@ -272,7 +274,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const service: AssistantService = new AssistantService(store, servicePorts, WEB_ACTOR), surroundings = assistantSurroundings(store, servicePorts, WEB_ACTOR);
   threads = new AssistantThreads(store, service, {
     actorId: WEB_ACTOR, host: async () => { await ports.agentReady();return ports.agentHost; },
-    project: async id => { if (!ports.projectReference) throw assistantErrors.scope("当前宿主未提供项目上下文");return ports.projectReference(id); },
+    project: id => ports.projectReference(id),
     client: project => ports.localHost.actionClient(project), caller: project => localWebActionContext(ports.localHost, project, LOCAL_OWNER_PERMISSIONS),
     alive: () => ports.localHost.lifecycle() === "running",
   });
@@ -305,30 +307,11 @@ function personMaterialReader(host: MolisWorkLocalHost): NonNullable<AssistantSe
     .invoke(materialsActions.read, { ref, mode: "text" });
 }
 
-/**
- * The role resolvers a round of this work is given: in project work its project, in personal work the personal space (where only the
- * person's originals are). Characters resolves a new choice now and reads a pinned version; the Host checks it again at dispatch.
- */
-async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined): Promise<Pick<AgentStartAuthority, "resolveCharacter" | "readCharacter">> {
-  const board = project ? await ports.localHost.withProject(project, async runtime => runtime.project_id) : PERSONAL_SPACE_PROJECT_ID;
+/** Resolve the person's originals and members of this work's partition, then check them again at dispatch. */
+async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjectReference): Promise<Pick<AgentStartAuthority, "resolveCharacter" | "readCharacter">> {
+  const board = project.project_id;
   return { resolveCharacter: (choice, actorId) => resolveRoleCharacter(ports.homeDirectory, actorId, board, choice),
     readCharacter: (version, actorId) => readCurrentRole(ports.homeDirectory, actorId, board, version) };
-}
-
-/**
- * The roles the person may choose, read as the person from Characters' own actions where they are: the work's project, or for personal
- * work the personal space; nothing before the personal space exists.
- */
-async function asPersonWithRoles<T>(ports: AssistantHttpPorts, project: LocalHostProjectReference | null, read: (where: LocalHostProjectReference) => Promise<T>): Promise<T | null> {
-  const where = project ?? await personalSpace(ports);
-  return where ? read(where) : null;
-}
-
-/** The personal space, where a personal work reads the person's roles; undefined before it exists (the catalog has no such project). */
-async function personalSpace(ports: AssistantHttpPorts): Promise<LocalHostProjectReference | undefined> {
-  if (!ports.projectReference) throw new Error("项目连接目录尚未装配");
-  try { return await ports.projectReference(PERSONAL_SPACE_PROJECT_ID); }
-  catch (error) { if ((error as { code?: unknown }).code === "catalog.project_not_found") return undefined; throw error; }
 }
 
 /** What deserves the person's attention now, and on which surface (their rules hold some while it matches). */
@@ -359,14 +342,15 @@ const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: 
 const scoped = (entry: AssistantPageEntry) => entry.ports.projectRef ? { project_ref: entry.ports.projectRef } : {};
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {
   const control = assistantPermissionCaller(caller, entry.page);
-  return { project_id: entry.ports.projectRef?.project_id ?? null, signal: caller.signal,
+  // The click speaks for its own page. The adoption checks this partition against the stored work before any effect.
+  return { project_id: entry.ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID, signal: caller.signal,
     entry: entry.page ? undefined : caller.user_action, assertCurrent: control.assertCurrent,
     beforeEffect: async () => { await control.beforeEffect(); } };
 };
 const panel = <const S extends ActionSchema, Output>(name: string, effect: EffectClass, title: string, input_schema: S,
   handle: (entry: AssistantPageEntry, input: InferActionInput<S>, caller: ActionExecutionContext) => Output | Promise<Output>, metered = false, draft?: true) =>
   door.define({ capability_id: `assistant.panel.${name}`, title, description: `助理面板：${title}。`, scope: "home", effect, input_schema, ...(metered ? { metered } : {}), ...(draft ? { draft } : {}) },
-    async (entry, input, caller) => { const output = await handle(entry, input, caller); recordAssistantWorkStep(entry.ports.homeDirectory, entry.ports.projectRef?.project_id ?? null, name, input, output); return output; });
+    async (entry, input, caller) => { const output = await handle(entry, input, caller); recordAssistantWorkStep(entry.ports.homeDirectory, of(entry).store, name, input, output); return output; });
 const of = (entry: AssistantPageEntry) => assistantServiceFor(entry.ports);
 
 /** The Assistant panel's writes (CALL-CHAINS §10.1.1): each the same call of its owner the route made before, now an action only this panel's door reaches. */
@@ -544,7 +528,8 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       if (method === "GET" && parts.length === 1 && parts[0] === "related") {
         const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
         if (!kind || !id) throw assistantErrors.invalid("需要对象种类与标识");
-        return { status: 200, body: await relatedWorks(relatedSource(service), ports.projectRef?.project_id ?? null, { kind, id }) };
+        // The personal Assistant panel on Home shows the objects of the personal space.
+        return { status: 200, body: await relatedWorks(relatedSource(service), ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID, { kind, id }) };
       }
       // Characters the person may choose here: for a work (its own project), or for a new work on this page.
       if (method === "GET" && parts.length === 1 && parts[0] === "characters") {

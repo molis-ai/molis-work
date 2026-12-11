@@ -147,7 +147,7 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
     post("/api/contextual/create", { focus, ...landing.with(focus), ...(candidate.intake_id ? { intake_id: candidate.intake_id } : { key: candidate.key }), request_id: held.request_id }).then((out) => {
       if (!out.created) { made.delete(id); return suggestCard(focus, candidate, out.draft); }
       const place = globalThis.molisPlacement, title = out.draft.summary || "", actions = [];
-      if (out.subject) actions.push({ label: globalThis.t.text("common.control.open"), primary: true, run: () => place.describe({ ...out.subject, project_id: document.body.dataset.projectId || null }, true).then((view) => view.open && place.openObject(view.open)) });
+      if (out.subject) actions.push({ label: globalThis.t.text("common.control.open"), primary: true, run: () => place.describe({ ...out.subject, project_id: document.body.dataset.projectId }, true).then((view) => view.open && place.openObject(view.open)) });
       let undoToken = out.undo_token;
       if (undoToken) actions.push({ label: globalThis.t.text("workbench.context-bus.undo"), run: () => {
         const token = undoToken;

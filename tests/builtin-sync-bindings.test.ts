@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Script } from 'node:vm';
-import {personalDocumentRegistrations, discoverRuntimeSyncCollections} from '@molis-ai/molis-work-app-local-host';
+import {personalDocumentRegistrations, discoverRuntimeSyncCollections, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions} from '@molis-ai/molis-work-app-local-host';
 import {BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES} from '@molis-ai/molis-work-app-workbench';
+import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
+import {PLUGIN_PACKAGE_FILES} from '@molis-ai/molis-work-contracts/platform/plugin';
+import {codeBundle, packageAuthor} from './fixtures/code-package.js';
+import {ref as actionRef} from './fixtures/home-sandbox.js';
 import {syncOwnerPair} from './fixtures/runtime-personal-sync.js';
 
 test('every registered browser factory parses after composing its shared helpers',()=>{
@@ -46,4 +50,60 @@ test('AC-M1-03 persistent built-ins expose their declared collections through th
   assert.equal(entry.manifest.sync, undefined);
   assert.equal([...coordinator].some(value => JSON.parse(value)[0] === entry.manifest.plugin_uuid), false);
  }
+});
+
+test('P0-1 host-01: installed external package declaring sync.collections is discovered for closed-partition passive sync and dropped when disabled', {timeout: 90_000}, async t => {
+ const pluginId = 'c2d3e4f5-6789-4bcd-8ef0-223344556677';
+ const bundle = codeBundle(packageAuthor(), (files, manifest) => {
+  manifest.actions = [];
+  manifest.databases = {
+   partition: {
+    version: 1,
+    schema: 'CREATE TABLE IF NOT EXISTS ext_items (id TEXT PRIMARY KEY, body TEXT NOT NULL);',
+    read_permission: 'storage:private',
+    write_permission: 'storage:private',
+   },
+  };
+  manifest.sync = {
+   protocol_version: 1,
+   collections: [{id: 'ext_items', title: 'External items', schema_version: 1, requires: [],
+    adapter: {projection: 'declared', conflict: 'keep-both'},
+    aggregates: [{kind: 'item', table: 'ext_items', columns: ['id', 'body'], children: []}]}],
+  };
+  files[PLUGIN_PACKAGE_FILES.entry] = `export default {
+   start() { return { kind: 'app', views: [], actions: [] }; },
+  };\n`;
+ }, {pluginId, name: 'External sync package'});
+
+ const {source} = await syncOwnerPair(t, []);
+ const project = source.project(0);
+ const projectRef = molisWorkHostProjectReference({projectId: project.project_id, databasePath: project.database_path});
+ const person = {
+  actor_id: LOCAL_PERSON_ACTOR_ID,
+  project_id: project.project_id,
+  audience: 'user' as const,
+  principal: {kind: 'human' as const, entry: 'workbench' as const},
+  permissions: [...PLUGIN_INSTALL_PERMISSIONS, 'storage:private'],
+  user_action: {source: 'management' as const, conversation_ref: 'sync-ext', message_ref: 'install-ext-sync'},
+ };
+ const client = source.actions(0);
+ const preview = await client.invoke(person, actionRef(pluginInstallActions.preview), {bundle}) as {preview_id: string};
+ await client.invoke(person, actionRef(pluginInstallActions.confirm), {preview_id: preview.preview_id, consent: true});
+
+ // Close the project so no open partition runtime runs; discovery must find the external package via passive partition sync.
+ await source.host.closeProject(projectRef);
+ assert.equal(source.host.projects().some(row => row.project_id === project.project_id), false, 'project is closed before passive sync discovery');
+
+ const {spaceId} = source.sync.policy();
+ const closedDiscovered = await discoverRuntimeSyncCollections(source.home, spaceId, source.host, source.withCatalog, () => {});
+ const found = closedDiscovered.find(row => row.selection.plugin_uuid === pluginId && row.selection.collection_id === 'ext_items');
+ assert.ok(found, 'external package sync collection is discovered while its partition is closed');
+ assert.equal(found.available?.(), true, 'closed-partition external sync collection is available');
+
+ // Disabling the external package in this partition removes it from passive sync discovery.
+ await source.withCatalog({homeDirectory: source.home}, catalog => {
+  catalog.setPartitionPluginDisabled(project.project_id, pluginId, LOCAL_PERSON_ACTOR_ID, true);
+ });
+ const afterDisable = await discoverRuntimeSyncCollections(source.home, spaceId, source.host, source.withCatalog, () => {});
+ assert.equal(afterDisable.some(row => row.selection.plugin_uuid === pluginId), false, 'disabled external package is excluded from closed-partition sync');
 });

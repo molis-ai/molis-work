@@ -8,7 +8,7 @@ export {
 export type { PermissionConsentBackend, PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
 export { assertConsentsDeclared, consentGranter, consentStands, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "./consent-rules.js";
 export type { PluginRuntimeDatabase } from "./repository.js";
-export { PLUGIN_HOME_SCHEMA_LIMITS, PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";
+export { PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";
 
 export { assertPluginActionCurrent, assertPluginReadCurrent, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, pluginSceneEffectPassed, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions, isActivePluginRouteControl } from "./action-scope.js";
 export { abortPluginActivationCalls, currentPluginTextCall, onPluginActivationRevoked, pluginActivationOpen, pluginCallSignal } from "./action-scope.js";
@@ -36,8 +36,6 @@ export { assertContributionMatchesManifest, offeredManifest, viewContributionId,
 /** What a platform part with a fixed identity (Shelf, `ShelfPart` in local-host) starts from without a Runtime: its activation and its action provider. */
 export { createActivationContext } from "./activation-context.js";
 export { pluginActionProvider } from "./action-provider.js";
-export { bindRuntimeSyncCollection } from './sync-binding.js';
-export type { RuntimeSyncCollection, RuntimeSyncAuthority } from './sync-binding.js';
 export { resolvePluginActivation } from "./resolution.js";
 export { PluginEventBus } from "./events.js";
 export { PluginHostEvents } from "./host-events.js";

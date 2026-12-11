@@ -134,7 +134,9 @@ test("Host sends the selected OCR languages to its helper and rejects invalid li
     fixture(base);
     await extract(source);
     assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--prefer-language", "ja"]);
-    await assert.rejects(extract(source, { ocrLanguages: ["ja,fr"] }), { code: "material.invalid_limits" });
+    for (const ocrLanguages of [[], [42] as never, ["ja,fr"]]) {
+      await assert.rejects(extract(source, { ocrLanguages }), { code: "material.invalid_limits" });
+    }
     const result = await extract(source, { ocrLanguages: ["zh-Hans", "en-US"] });
     assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--languages", "zh-Hans,en-US"]);
     await extract(source, { ocrLanguages: ["fr-FR", "fr-FR", "ja-JP"] });

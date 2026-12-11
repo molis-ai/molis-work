@@ -39,7 +39,7 @@ export const formAggregates:readonly SyncAggregateDefinition[]=[{
       }
     }
   },
-  dependencies({record:r},context,projectId){if(r.artifact_id&&!context.hasArtifact(projectId,String(r.artifact_id),Number(r.artifact_version)))throw syncError("dependencies",'等待问卷关联的成果版本');},
+  dependencies({record:r},context,projectId){if(r.artifact_id&&!context.hasArtifact(projectId,String(r.artifact_id),Number(r.artifact_version)))throw syncError("dependencies",'form.error.sync_artifact_pending');},
 }];
 function questions(value:unknown):string[]{
   check(Array.isArray(value));const ids=new Set<string>();
@@ -56,7 +56,7 @@ function questions(value:unknown):string[]{
     }else check(q.options===undefined);
   });return [...ids];
 }
-function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'问卷同步数据不合法');}
+function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'form.error.sync_record_invalid');}
 
 export const formSync: PluginSyncDeclaration = {
   protocol_version: 1,

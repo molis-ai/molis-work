@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { KnowledgeService, knowledgeLocateData, locateSections, type KnowledgeLocateDraftInput } from "@molis-ai/molis-work-service-knowledge";
+import { KnowledgeService, knowledgeLocateData, locateSections, type KnowledgeLocateDraftInput, openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { knowledgeActions, type KnowledgeOutline, type KnowledgeSection } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openKnowledgeCards, KNOWLEDGE_HOME_TABLES, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 
 // The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.

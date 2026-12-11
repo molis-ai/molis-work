@@ -369,6 +369,11 @@ export class MolisWorkProjectCatalog {
     return bumpAnd(this, () => this.projects.commands.addProjectPlugin(input));
   }
 
+  /** A synced enablement record (V4) changed `partition_plugins` on the sync connection: cached membership reads start over. */
+  noteSyncedPluginMembership(): void {
+    bumpAnd(this, () => undefined);
+  }
+
   removeProjectPlugin(input: RemoveProjectPluginInput): ProjectPluginMembership {
     return bumpAnd(this, () => this.projects.commands.removeProjectPlugin(input));
   }

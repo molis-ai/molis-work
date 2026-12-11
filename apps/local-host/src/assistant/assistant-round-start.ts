@@ -1,12 +1,14 @@
 import type { AgentSessionRef, AgentStartRequest, AgentTextMaterial, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import { workPartition } from "./assistant-service-shared.js";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantErrors } from "./assistant-errors.js";
 import type { StoredWork } from "./assistant-store.js";
 
 /** Whose a work's rounds are on the Host: its project's, or the person's own when it belongs to none. */
-export const ownerOf = (work: StoredWork) => work.project_ref?.project_id ?? ASSISTANT_PERSONAL_OWNER;
+/** A work's sessions are owned by the partition it runs in (spec R15); personal work by the personal space. */
+export const ownerOf = (work: StoredWork) => workPartition(work);
 
 /** A trusted send owner may attest only the exact ordinary input, before any derived materials are added. */
 export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOfferedOriginalInput, "action"> | undefined, writtenBy?: string) {

@@ -63,7 +63,7 @@ test('S-110 PCSYNC-23 private download parts and deferred events stay sealed and
 test('S-110 PCSYNC-12 missing private-cache key cannot replace data or advance the rejected event',async t=>{
   const f=fixture(t),a=f.create();await a.run();a.close();const before=f.snapshot();
   f.secrets.delete(f.keyRef);const sealedSecrets=readFileSync(join(f.home,'security','secrets.json'));
-  f.healthy();const b=f.create();await b.run();assert.match(b.status().error??'',/密钥不可用/);
+  f.healthy();const b=f.create();await b.run();assert.equal(b.status().error?.[0]?.code,'storage.local_payload_key_unavailable');
   assert.equal(f.commits,0);assert.equal(f.chunks,1);assert.deepEqual(f.snapshot(),before);
   assert.deepEqual(readFileSync(join(f.home,'security','secrets.json')),sealedSecrets);
 });
@@ -71,7 +71,7 @@ test('S-110 PCSYNC-12 missing private-cache key cannot replace data or advance t
 test('S-110 PCSYNC-01 dropping the trusted protection port cannot silently reopen the same namespace in plaintext mode',async t=>{
   const f=fixture(t),a=f.create();await a.run();a.close();const before=f.snapshot();
   const selection=f.selections[0]!,namespace=syncNamespace(selection);
-  const c=f.create(null);await c.run();assert.match(c.status().error??'',/保护配置已变化/);assert.deepEqual(f.snapshot(),before);
+  const c=f.create(null);await c.run();assert.equal(c.status().error?.[0]?.code,'sync.protection_changed');assert.deepEqual(f.snapshot(),before);
   assert.equal(f.db(db=>db.prepare('SELECT protected FROM sync_payload_modes WHERE namespace=?').get(namespace)!.protected),1);
 });
 
@@ -88,7 +88,7 @@ test('S-110 PCSYNC-01 identical blob digests in separate namespaces retain indep
 test('S-110 PCSYNC-01 cross-namespace cached ciphertext is rejected without redownload or owner writes',async t=>{
   const f=fixture(t,true),a=f.create();await a.run();a.close();const saved=f.snapshot();
   f.db(c=>c.prepare('UPDATE sync_blob_parts SET bytes=? WHERE namespace=?').run(saved.parts[0]!.bytes,saved.parts[1]!.namespace));
-  const before=f.snapshot();f.healthy();const b=f.create();await b.run();assert.match(b.status().error??'',/需要处理/);
+  const before=f.snapshot();f.healthy();const b=f.create();await b.run();assert.equal(b.status().error?.[0]?.code,'sync.items_need_attention');
   assert.equal(f.commits,1,'only the untampered namespace may commit');assert.equal(f.chunks,2,'corrupted protected parts do not fall back to a fresh plaintext download');
   const other=String(saved.parts[1]!.namespace);assert.deepEqual(f.snapshot().parts,before.parts.filter(row=>row.namespace===other));
 });
@@ -97,7 +97,7 @@ test('S-110 PCSYNC-01 transplanted deferred event ciphertext cannot be replayed 
   const f=fixture(t,true),a=f.create();await a.run();a.close();const saved=f.snapshot();
   const other=String(saved.failures[1]!.namespace);
   f.db(c=>c.prepare('UPDATE sync_failures SET event=? WHERE namespace=?').run(saved.failures[0]!.event,other));
-  const before=f.snapshot();f.healthy();const b=f.create();await b.run();assert.match(b.status().error??'',/AEAD/);
+  const before=f.snapshot();f.healthy();const b=f.create();await b.run();assert.equal(b.status().error?.[0]?.code,'storage.local_payload_invalid');
   assert.equal(f.commits,1);assert.equal(f.chunks,2);
   assert.deepEqual(f.snapshot().failures,before.failures.filter(row=>row.namespace===other));
   assert.deepEqual(f.snapshot().parts,before.parts.filter(row=>row.namespace===other));

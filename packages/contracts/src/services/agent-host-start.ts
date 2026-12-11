@@ -140,10 +140,22 @@ export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChar
 /** R8 protocol catalog: maximum size of the round text reader's material identifier. */
 export const AGENT_TEXT_MATERIAL_ID_CHARS = 240;
 
-/** Metadata and verbatim body share one data resource, never a role/system prompt. */
-export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
+const inlineTitleChars = 2000;
+const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_artifact_id !== undefined
+  ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version }
+  : { title: material.title, material_id: material.material_id });
+
+/** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
+export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
+  checkTextMaterial(material);
+  if (material.read_by_range || (material.title.length <= inlineTitleChars
+    && inlineMaterialHeader(material).length + 2 + material.text.length <= maxChars)) return material;
+  return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
+}
+
+function checkTextMaterial(material: AgentTextMaterial): void {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
-  if (!material || typeof material.title !== "string" || (!material.read_by_range && material.title.length > 2000) || !okStr(material.material_id, AGENT_TEXT_MATERIAL_ID_CHARS) || typeof material.text !== "string") {
+  if (!material || typeof material.title !== "string" || !okStr(material.material_id, AGENT_TEXT_MATERIAL_ID_CHARS) || typeof material.text !== "string") {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
   const sourced = "source_artifact_id" in material || "source_version" in material;
@@ -154,9 +166,15 @@ export function agentTextMaterialContent(material: AgentTextMaterial, maxChars =
   if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !okStr(material.read_revision, 200))) {
     throw new ActionError("actions.input_invalid", "材料的来源引用或读取版本无效", { kind: "invalid" });
   }
-  const pointer = material.read_by_range === true ? JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." }) : undefined;
-  const header = JSON.stringify(sourced ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version } : { title: material.title, material_id: material.material_id });
-  const content = pointer ?? `${header}\n\n${material.text}`;
+}
+
+/** Metadata and verbatim body share one data resource, never a role/system prompt. */
+export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
+  checkTextMaterial(material);
+  if (!material.read_by_range && material.title.length > inlineTitleChars) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
+  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." });
+  const header = inlineMaterialHeader(material);
+  const content = `${header}\n\n${material.text}`;
   if (content.length > maxChars) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(maxChars).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
   return content;
 }

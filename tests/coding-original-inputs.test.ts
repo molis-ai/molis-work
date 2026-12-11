@@ -154,13 +154,16 @@ test("MEM-35 production source assembly checks the current Coding installation w
   const platform = await f.host.withProject(reference, runtime => runningPluginPlatform(runtime.store, owner.project_id, owner.plugin_id));
   assert.ok(platform, "Coding runs in its project's partition");
   const installs = platform.installRecords;
+  const person = adapter.memory!.withCaller({ actor_id: owner.actor_id, project_id: owner.project_id,
+    consumer: "ui", person: true, current_scene: "coding", purpose: "management" });
   {
     const original = installs.get(owner.install_id); assert.ok(original); assert.equal(original.state, "running");
-    for (const patch of [{ state: "disabled" as const }, { state: "uninstalled" as const }]) {
-      const stopped: PluginInstanceRecord = { ...original, ...patch }; installs.save(stopped);
-      await assert.rejects(propose(), { code: "MEMORY_NOT_ACCEPTED" });
+    // Stopping invalidates the original source. Uninstalling also removes the runtime's authority for this plugin scene.
+    for (const [state, code] of [["disabled", "MEMORY_NOT_ACCEPTED"], ["uninstalled", "MEMORY_SCOPE_DENIED"]] as const) {
+      const stopped: PluginInstanceRecord = { ...original, state }; installs.save(stopped);
+      await assert.rejects(propose(), { code }, state);
       assert.deepEqual(installs.get(owner.install_id), stopped, "a source read cannot repair grants or restart an installation");
-      assert.equal((await memory.candidates.list("project", owner.project_id)).length, 1);
+      assert.deepEqual((await person.candidates.list("project", owner.project_id)).map(item => item.candidate_id), [candidate.candidate_id]);
     }
     installs.save(original);
     const grant = (allowed: boolean) => f.call(owner.project_id, "/api/memory/prefs", { scope: "project",

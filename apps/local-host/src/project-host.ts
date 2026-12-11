@@ -106,7 +106,7 @@ import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
 import { existingPartitionPluginHost, partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
-import { isPersonalSpace, spaceOf } from "./personal-space.js";
+import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -422,7 +422,7 @@ export class MolisWorkLocalHost {
       this.placement = createPlacementHost({ homeDirectory: home, registry: this.host.actionRegistry(),
         projects: async () => this.catalogRunner ? this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions()) : null,
         open: async project => { const value = reference(project); await this.withProject(value, () => undefined); return value; },
-        projectClient: value => this.actionClient(value), homeClient: () => this.homeActionClient(),
+        projectClient: value => this.actionClient(value),
         ownerContext });
       // The per-partition assembly runs while the Host does (batch 107): its due timer and idle sweep start now; a partition a due entry wakes
       // is opened from the catalog, without starting the project's platform.
@@ -754,8 +754,7 @@ export class MolisWorkLocalHost {
    * supervisors. Once that entry is assembled through them, this method and `HostPluginSources.beside` are deleted.
    */
   runsPluginsBeside(projectId: string, plugins: EnabledPlugins): () => void {
-    // Kept under the space the permission service asks about (`spaceOf`), so a run registered for the Assistant's personal work counts there.
-    const partitionId = spaceOf(projectId);
+    const partitionId = projectId;
     const sets = this.besidePartitions.get(partitionId) ?? new Set();
     sets.add(plugins);
     this.besidePartitions.set(partitionId, sets);

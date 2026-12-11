@@ -23,10 +23,8 @@ import {
   type KnowledgeSearchRequest,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
-import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, knowledgeCutPieces, knowledgeLocateData, knowledgeReader, locateSections, type KnowledgeAccess, type KnowledgeDraft, type KnowledgeLocateDraft,
-  type KnowledgeCatalogSnapshot, type KnowledgeLocator, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, knowledgeCardSource } from "@molis-ai/molis-work-service-knowledge";
+import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, knowledgeCutPieces, knowledgeLocateData, knowledgeReader, locateSections, type KnowledgeAccess, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeCatalogSnapshot, type KnowledgeLocator, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, knowledgeCardSource, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import type { SearchService } from "@molis-ai/molis-work-service-search";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";

@@ -6,8 +6,9 @@ import test from "node:test";
 
 import { LocalProjectDatabase, createSourcePullRuntime, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import {
-  LOCAL_OPAQUE_BLOB_SCHEMA_SQL, LocalSqliteStorage, createEvidenceContentStore, createSearchOpaqueBlobStore, runWithMolisWorkHome, type SecretStore,
+  LOCAL_OPAQUE_BLOB_SCHEMA_SQL, LocalSqliteStorage, createEvidenceContentStore, runWithMolisWorkHome, type SecretStore,
 } from "@molis-ai/molis-work-storage";
+import { createSearchOpaqueBlobStore } from "@molis-ai/molis-work-service-search";
 
 // The stores a source's local history is given back through. Deleting the history itself was the Host's (a scan of every project of the
 // Home) until FI-6 deleted it; it is the Runtime Feed's now, through the platform's evidence ledger (batch 109), and proven there:

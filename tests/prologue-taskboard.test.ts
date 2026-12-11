@@ -110,7 +110,10 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   const root=await mkdtemp(join(tmpdir(),'molis-step-board-'));await writeFile(join(root,'sample.txt'),'ORIGINAL PLAN EVIDENCE');
   let stage='success',turn=0,asked=0,calls=0,firstBoard='',currentBoard='',firstPrefix='';
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
-    calls++;turn++;const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
+    calls++;const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
+    // A history selection may run before any board turn, including the first plan's later steps.
+    if (!body.tools?.length && Array.isArray(JSON.parse(body.messages[0].content).older)) return response('{"selections":[]}');
+    turn++;
     const system=JSON.stringify(body.system),messages=JSON.stringify(body.messages);
     // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
     // its steps named with the plan's prefix.
@@ -153,9 +156,6 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
       assert.match(messages,/之前那一轮计划的步骤；要接着做，请用户点「继续计划」/);return response('Old run graph denied.');
     }
     if(stage==='interrupted'){
-      // The session's history has grown by now, so the runtime may first ask (with no tools) which history to keep before
-      // compacting; that request is not one of the round's turns.
-      if(!body.tools?.length)return response('{"selections":[]}');
       const own=++asked;
       if(own===1)return response('',{name:'board-read',input:{board}});
       if(own===2)return open('step-1');

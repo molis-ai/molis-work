@@ -121,7 +121,7 @@ export function effectivePluginManifests(projectId?: string | null, home = scope
   const unscoped = !home || !projectId || (reach === undefined && everyShippedPluginWithoutCatalog(home));
   const declarations = new Map<string, PluginManifest>();
   const include = (manifest: PluginManifest, source: PluginDeclaration["source"]) => {
-    if (home && projectId === null) return manifest.runtime?.scope === "home";
+    if (home && projectId === null) return isPersonalScopePackage(manifest);
     // R8, directory data: a bare Home without a partition catalog still has the build's declarations. Its scoped runtime supplies active installations below.
     if (reach === undefined) return unscoped || source === "builtin";
     return !!reach && partitionReachesPlugin(projectKeyOf(manifest), manifest, reach.reachable, reach.disabled);

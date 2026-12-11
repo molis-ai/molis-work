@@ -30,7 +30,7 @@ import { PrologueMemoryUsage } from "./prologue-memory-usage.js";
 import { restorePrologueRun } from "./prologue-restored-session.js";
 import { readSupplementaryInput } from "./prologue-original-inputs.js";
 import { inputsPort } from "./prologue-inputs.js";
-import { settleProloguePending } from "./prologue-stream.js";
+import { applyToolFailures, settleProloguePending } from "./prologue-stream.js";
 import { guardedCheckpoints, guardedRecovery, guardedSubagents, prologueDescriptor, PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort } from "./prologue-ports.js";
 import { applyUnknownCommandOutcomes } from "./prologue-plan-progress.js";
@@ -283,15 +283,9 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     await this.#memoryUsage.record(record, session.owner);
     const view = structuredClone(record.view);
     await hydrateCommandReceipts(this.#runtime.readCommandOutput, run, view);
-    if (this.#runtime.readToolFailureReasons) {
-      const reasons = await this.#runtime.readToolFailureReasons(run).catch(() => undefined);
-      for (const item of view.activity) {
-        if (item.state !== "failed" || !reasons || !Object.hasOwn(reasons, item.call_id)
-          || view.activity.filter(other => other.call_id === item.call_id).length !== 1) continue;
-        const reason = reasons[item.call_id];
-        if (reason) item.failure_reason = reason;
-        else delete item.failure_reason;
-      }
+    if (this.#runtime.readToolFailures) {
+      const records = await this.#runtime.readToolFailures(run).catch(() => undefined);
+      if (records) applyToolFailures(view.activity, records);
     }
     if (view.frozen.execution_plan) {
       try {

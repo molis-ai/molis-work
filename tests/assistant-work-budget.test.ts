@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -39,18 +40,18 @@ test("usage counts finished Assistant receipts by local end date and by delegati
   const actor = "web-user", priorDay = "2026-12-10T07:59:00.000Z", today = "2026-12-10T08:01:00.000Z";
   const receipts = new Map<string, Pick<AgentRunView, "phase" | "usage" | "ended_at">>();
   const host = { adapter: () => ({ read: async ({ run_id }: { run_id: string }) => receipts.get(run_id) }) };
-  const service = new AssistantService(store, { pages: async () => [], host: async () => host as never,
+  const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => host as never,
     authority: async () => { throw new Error("usage is a read"); }, timeZone: "America/Los_Angeles" }, actor, () => new Date(today));
   t.after(() => { service.continuations.close(); store.close(); });
-  const parent = store.create({ actor_id: actor, title: "总稿", scope: { kind: "personal" }, origin: null });
+  const parent = store.create({ actor_id: actor, title: "总稿", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const root = store.update(actor, parent.work_id, null, { taskboard_id: "graph", session_id: "parent" });
-  const part = store.create({ actor_id: actor, title: "核对", scope: root.scope, origin: null,
+  const part = store.create({ actor_id: actor, title: "核对", scope: root.scope, project_ref: root.project_ref, origin: null,
     delegated_by: { taskboard_id: "graph", node_id: "fact-check", title: root.title, acceptance: "核对出处" } });
   const child = store.update(actor, part.work_id, null, { session_id: "child", archived: true });
-  const other = store.create({ actor_id: actor, title: "另件", scope: root.scope, origin: null });
+  const other = store.create({ actor_id: actor, title: "另件", scope: root.scope, project_ref: root.project_ref, origin: null });
   store.update(actor, other.work_id, null, { session_id: "other" });
   // Newer unrelated work must not hide this parent's older delegated receipts.
-  for (let index = 0; index < 512; index++) store.create({ actor_id: actor, title: String(index), scope: root.scope, origin: null });
+  for (let index = 0; index < 512; index++) store.create({ actor_id: actor, title: String(index), scope: root.scope, project_ref: root.project_ref, origin: null });
   const coverage = { input: "reported", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" } as const;
   const reported = { tokens: { input: 120, output: 0 }, coverage };
   const independent = { tokens: { input: 73, output: 9 }, coverage };

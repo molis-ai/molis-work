@@ -8,8 +8,8 @@ import { inflateRawSync } from "node:zlib";
 
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
-  ActionError, bindActionHandler, bindHomeObjectMoveHandler, bindObjectCopyHandler, bindObjectMoveHandler, bindWorkflowContentHandlers, defineObjectCopyAction, defineObjectMoveAction,
-  defineSubjectContextAction, defineWorkflowContentActions, subjectContext, type ActionCallContext, type ActionReference,
+  ActionError, bindActionHandler, bindObjectCopyHandler, bindObjectMoveHandler, bindWorkflowContentHandlers, defineObjectCopyAction, defineObjectMoveAction,
+  defineSubjectContextAction, defineWorkflowContentActions, subjectContext, type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -36,8 +36,7 @@ const goalsAttachActions = [goalsActions.attachList, goalsActions.attachBind, go
 function goalsAttachHandlers(inputs: ReturnType<typeof createGoalsInputActionHandlers>) {
   return [...inputs, ...createGoalsAttachActionHandlers(inputs, () => [])];
 }
-import { SearchService } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { withPageText } from "./fixtures/page-text.js";
@@ -70,7 +69,9 @@ const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记"
 const mover = defineObjectMoveAction("notes.placement.move", ["note"], "笔记", ["notes:write"]);
 const copier = defineObjectCopyAction("notes.placement.copy", ["note"], "笔记", ["notes:write"]);
 const station = defineWorkflowContentActions({ id: "notes", title: "笔记", icon: "note", create: true, subject_kind: "note", read_permissions: ["notes:read"], write_permissions: ["notes:write"] });
-const homeReader = defineSubjectContextAction("clips.subject.read", "clip", "剪藏", ["notes:read"], "home");
+/** Clips live in the personal space only and have no mover, like content a plugin keeps for the person alone. */
+const clipReader = defineSubjectContextAction("clips.subject.read", "clip", "剪藏", ["notes:read"]);
+const CLIP = { kind: "clip", id: "clip-1", project_id: "personal" };
 
 function notesPlugin(actions: ActionService, notes: Map<string, Note>, projects: readonly string[]) {
   const copies = new Map<string, string>();
@@ -122,8 +123,6 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   failPut?: number;
   /** Throw from the nth action invoke (1-based). */
   failInvoke?: number;
-  /** Home actions are listed only at Home, as the Host's home client does. A project catalog does not see them. */
-  homeCatalog?: boolean;
   /** Once the lease throws, opening a partition throws too, as the Host's call ports do. Undo uses `revert`, which does not. */
   deadLease?: boolean;
   surfaceSource?: PlacedObject;
@@ -132,8 +131,8 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   const notes = new Map<string, Note>();
   notesPlugin(actions, notes, projects);
   let clips = new Map<string, string>([["clip-1", "竞品定价表"]]);
-  actions.registerProvider({ provider: { provider_id: "clips", plugin_id: "clips", title: "剪藏", kind: "plugin" }, definitions: [homeReader],
-    handlers: [{ ...homeReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const title = clips.get(id);
+  actions.registerProvider({ provider: { provider_id: "clips", plugin_id: "clips", title: "剪藏", kind: "plugin", project_id: "personal" }, definitions: [clipReader],
+    handlers: [{ ...clipReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const title = clips.get(id);
       if (!title) throw new ActionError("clips.not_found", "已删除"); return subjectContext({ subject: { kind: "clip", id }, revision: "1", title, content: title, open: { surface: "clips", id } }); } }] });
   const db = new DatabaseSync(":memory:");
   createContextLedgerSchema(ledgerDatabase(db));
@@ -159,16 +158,9 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   const titles = new Map<string, string>();
   const removed = new Set<string>();
   let dead = false;
-  const open = async (projectId: string | null) => {
-    if (projectId && removed.has(projectId)) throw new ActionError("placement.project_missing", "找不到这个项目");
-    const caller = owner(projectId);
-    // The Host keeps Home actions on the home client. A project catalog must not be able to undo a todo move.
-    const client = hooks?.homeCatalog && projectId !== null
-      ? { discover: (context: ActionCallContext) => Promise.resolve(actions.discover(context)).then(views => views.filter(view => view.action.scope !== "home")),
-        discoverOne: async (context: ActionCallContext, reference: ActionReference) => { const view = await actions.discoverOne(context, reference); return view?.action.scope !== "home" ? view : undefined; },
-        invoke: actions.invoke.bind(actions) }
-      : actions;
-    return { client, caller };
+  const open = async (projectId: string) => {
+    if (removed.has(projectId)) throw new ActionError("placement.project_missing", "找不到这个项目");
+    return { client: actions, caller: owner(projectId) };
   };
   const service = new PlacementService({
     ledger, surfaceSource: hooks?.surfaceSource,
@@ -176,7 +168,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
     beforeEffect: async () => { try { await hooks?.beforeEffect?.(); } catch (error) { dead = true; throw error; } },
     spaces: async () => projects.filter(id => !removed.has(id)).map(id => ({ project_id: id, title: id === "personal" ? "个人空间" : id === "q4" ? "Q4 新版发布" : "客户访谈计划", kind: id === "personal" ? "personal" as const : "project" as const })),
     scope: async projectId => { if (hooks?.deadLease && dead) throw new Error("这一轮被取消"); return open(projectId); },
-    ...(hooks?.deadLease ? { revert: (projectId: string | null) => open(projectId) } : {}),
+    ...(hooks?.deadLease ? { revert: (projectId: string) => open(projectId) } : {}),
     titles: { get: (kind, id) => titles.get(kind + ":" + id) ?? null, set: (kind, id, title) => { titles.set(kind + ":" + id, title); } },
   });
   return { actions, notes, service, ledger, titles, removeProject: (id: string) => removed.add(id), deleteClip: (id: string) => { clips = new Map([...clips].filter(([key]) => key !== id)); } };
@@ -192,20 +184,18 @@ test("placement protocol: shipped plugins declare their carry parts (export, put
   }
   // Letting an agent move things would change who can read them without the person deciding.
   assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, audiences: ["user", "agent"] } }], undefined).join(), /放置协议/);
-  // Copies stay in partitions; only a mover may be Home-scoped (for plugins that keep their objects at Home).
+  // Placed objects live in partitions only, so neither carry part may be Home-scoped.
   assert.match(inspectActionDeclarations([{ ...copier, action: { ...copier.action, scope: "home" } }], undefined).join(), /放置协议/);
+  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, scope: "home" } }], undefined).join(), /放置协议/);
 });
 
-test("IUI-08: preparing a Home object for placement records neither its title nor its belonging", async () => {
-  const clip = { kind: "clip", id: "clip-1", project_id: null };
-  const protectedRead = fixture(undefined, { surfaceSource: clip });
-  assert.equal((await protectedRead.service.describe(clip)).state, "ok");
+test("IUI-08: preparing a surface's own object for placement does not record its title", async () => {
+  const protectedRead = fixture(undefined, { surfaceSource: CLIP });
+  assert.equal((await protectedRead.service.describe(CLIP)).state, "ok");
   assert.equal(protectedRead.titles.size, 0);
-  assert.equal(protectedRead.ledger.query.get(PLACEMENT_LEDGER_ACCESS, JSON.stringify(["belongs_to", clip.kind, clip.id])), null);
   const normal = fixture();
-  assert.equal((await normal.service.describe(clip)).state, "ok");
+  assert.equal((await normal.service.describe(CLIP)).state, "ok");
   assert.equal(normal.titles.get("clip:clip-1"), "竞品定价表");
-  assert.ok(normal.ledger.query.get(PLACEMENT_LEDGER_ACCESS, JSON.stringify(["belongs_to", clip.kind, clip.id])));
 });
 
 test("describe says where an object is and who can see it; deleted and unreadable stay different", async () => {
@@ -216,10 +206,9 @@ test("describe says where an object is and who can see it; deleted and unreadabl
   assert.deepEqual([personal.location?.title, personal.location?.access], ["个人空间", "private"]);
   assert.deepEqual(personal.can, { move: true, copy: true, use_in_project: true });
   assert.deepEqual(personal.open, { project_id: "personal", surface: "notes", id: "n1" });
-  const home = await f.service.describe({ kind: "clip", id: "clip-1", project_id: null });
-  // Home-level plugins answer any project granted them, so their content is not “only you”.
-  assert.deepEqual([home.location?.title, home.location?.access, home.location?.access_label], ["个人空间", "home", "只有你和获授权的助理"]);
-  assert.equal(home.can.move, false, "Home-level content is always personal");
+  const clip = await f.service.describe(CLIP);
+  assert.deepEqual([clip.location?.title, clip.location?.access], ["个人空间", "private"]);
+  assert.equal(clip.can.move, false, "a kind without a mover stays where it is");
   f.notes.delete("n1");
   const gone = await f.service.describe({ kind: "note", id: "n1", project_id: "personal" });
   assert.deepEqual([gone.state, gone.reason, gone.title], ["missing", "原对象已删除", "上线前检查清单"]);
@@ -231,7 +220,7 @@ test("describe says where an object is and who can see it; deleted and unreadabl
 
 test("using a personal object in two projects is a relation, not a copy; removing one relation and deleting the original are both honest", async () => {
   const f = fixture();
-  const clip = { kind: "clip", id: "clip-1", project_id: null };
+  const clip = CLIP;
   const a = await f.service.link(clip, "q4");
   await f.service.link(clip, "interview");
   await f.service.link(clip, "q4"); // repeating records nothing new
@@ -264,7 +253,7 @@ test("moving keeps the identity: old references find the new place, relations st
   assert.deepEqual(f.service.locate(old), { object: { kind: "note", id: "n1", project_id: "q4" }, moved: true });
   assert.deepEqual((await f.service.related("interview")).map(item => item.location?.title), ["项目「Q4 新版发布」"]);
   await assert.rejects(f.service.move(old, "q4"), /已经在这个位置/);
-  await assert.rejects(f.service.move({ kind: "clip", id: "clip-1", project_id: null }, "q4"), /只放在个人空间/);
+  await assert.rejects(f.service.move(CLIP, "q4"), { code: "placement.not_movable" });
 });
 
 test("LOGIC-06 a cancelled move puts the note back and leaves no location edge", async () => {
@@ -274,27 +263,6 @@ test("LOGIC-06 a cancelled move puts the note back and leaves no location edge",
   await assert.rejects(f.service.move(old, "q4"), /这一轮被取消/);
   assert.equal(f.notes.get("n1")!.project, "personal");
   assert.deepEqual(f.service.locate(old), { object: old, moved: false });
-});
-
-test("LOGIC-06 a cancelled move of a Home-kept object is undone by the Home mover, which a project catalog does not list", async () => {
-  // The first lease writes the title while reading. The next one is the move itself, after the plugin has changed where the todo belongs.
-  let leased = 0;
-  const f = fixture(undefined, { beforeEffect: () => { leased += 1; if (leased > 1) throw new Error("这一轮被取消"); }, homeCatalog: true, deadLease: true });
-  const homeMover = defineObjectMoveAction("todos.placement.move", ["todo_item"], "待办", ["notes:write"], "home");
-  const todoReader = defineSubjectContextAction("todos.subject.read", "todo_item", "待办", ["notes:read"], "home");
-  const todos = new Map([["t1", { belongs: "personal" }]]);
-  f.actions.registerProvider({ provider: { provider_id: "todos", plugin_id: "todos", title: "待办", kind: "plugin" }, definitions: [todoReader, homeMover],
-    handlers: [{ ...todoReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const todo = todos.get(id);
-      if (!todo) throw new ActionError("todos.not_found", "待办不存在");
-      return subjectContext({ subject: { kind: "todo_item", id }, revision: todo.belongs, title: "回访", content: "", open: { surface: "todo", id },
-        project_id: todo.belongs === "personal" ? null : todo.belongs }); } },
-      // The person's own Home call can move a todo wherever it belongs, as Todo's handler does.
-      bindHomeObjectMoveHandler(homeMover, input => { const found = todos.get(input.subject.id)!; found.belongs = input.to_project_id;
-        return { subject: input.subject, project_id: input.to_project_id, revision: input.to_project_id }; })] });
-  const todo = { kind: "todo_item", id: "t1", project_id: null };
-  await assert.rejects(f.service.move(todo, "q4"), /这一轮被取消/);
-  assert.equal(todos.get("t1")!.belongs, "personal");
-  assert.deepEqual(f.service.locate(todo), { object: todo, moved: false });
 });
 
 test("LOGIC-06 when the note cannot move back, a later lookup finds the place the plugin kept", async () => {
@@ -377,7 +345,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
   assert.equal((await convert(source, "next-form")).object.id, first.object.id);
   assert.equal(datasets.receiveCsv("verified-form-A", "问卷 A", "request_id,姓名\nanswer-A,甲",
     "molis-source://form/form-A%2F%E9%97%AE%E5%8D%B7").id, first.object.id);
-  const other = await convert({ kind: "clip", id: "clip-1", project_id: null }, "unrelated-source", "  " + formBUrl);
+  const other = await convert(CLIP, "unrelated-source", "  " + formBUrl);
   assert.notEqual(other.object.id, formB.id);
   assert.deepEqual(datasets.get(formB.id), formB);
 });
@@ -400,7 +368,7 @@ test("Goals keeps a Goal's materials: bind once, list both ways, release keeps h
   assert.equal(records.length, 1, "the receipt stays as history");
 });
 
-test("an object keeps showing the Goals it serves after it moves out of their project, and a Home item shows its Goal too", async () => {
+test("an object keeps showing the Goals it serves after it moves out of their project, and a personal item shows a project Goal too", async () => {
   const f = fixture();
   const goalReader = defineSubjectContextAction("goals.subject.read", "goal", "目标", ["goals:read"]);
   const records = new Map<string, import("@molis-ai/molis-work-plugin-goals/contract").GoalInputBindingRecord[]>();
@@ -424,9 +392,9 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
   const goals = moved.associations.filter(item => item.type === "attached");
   assert.deepEqual(goals.map(item => item.label).sort(), ["Goal「Q4 发布评审」 · 项目「Q4 新版发布」", "Goal「整理访谈」"]);
   assert.ok(goals.every(item => item.removable));
-  // A Home item (like a Shelf file) is never in a project, yet the Goal it serves is still shown on it.
-  await f.service.attach({ kind: "clip", id: "clip-1", project_id: null }, "q4", { kind: "goal", id: "q4-goal" });
-  const clip = await f.service.describe({ kind: "clip", id: "clip-1", project_id: null });
+  // A personal item serving a project's Goal shows that Goal and its use in the project.
+  await f.service.attach(CLIP, "q4", { kind: "goal", id: "q4-goal" });
+  const clip = await f.service.describe(CLIP);
   assert.deepEqual(clip.associations.map(item => item.type).sort(), ["attached", "used_in"]);
   // Releasing from the object side releases in the Goal's own project.
   const q4 = goals.find(item => item.label.includes("Q4"))!;
@@ -519,47 +487,6 @@ test("plugin stores move with the same id, copy independently and receive handed
   const movedSpark = carry(sparks, sparksPersonal, single.id);
   assert.deepEqual([movedSpark.id, movedSpark.updated_at], [single.id, beforeMove.updated_at], "a spark keeps its time: its revision is its content");
   sparks.close(); sparksPersonal.close();
-});
-
-test("a plugin that keeps its objects at Home moves them through its own Home-scoped mover", async () => {
-  // A home mover is allowed; a home copier is not (copies stay in partitions).
-  const homeMover = defineObjectMoveAction("todos.placement.move", ["todo_item"], "待办", ["notes:write"], "home");
-  assert.deepEqual(inspectActionDeclarations([homeMover], undefined), []);
-  assert.match(inspectActionDeclarations([{ ...copier, action: { ...copier.action, scope: "home" } }], undefined).join(), /放置协议/);
-  const f = fixture();
-  const todoReader = defineSubjectContextAction("todos.subject.read", "todo_item", "待办", ["notes:read"], "home");
-  const todos = new Map([["t1", { title: "发布后回访五位用户", belongs: "personal" }]]);
-  const calls: string[] = [];
-  f.actions.registerProvider({ provider: { provider_id: "todos", plugin_id: "todos", title: "待办", kind: "plugin" }, definitions: [todoReader, homeMover],
-    // Like Todo: a project's todos are not visible from outside that project.
-    handlers: [{ ...todoReader, handle: (caller, input) => { const id = (input as { subject_id: string }).subject_id; const todo = todos.get(id);
-      if (!todo || todo.belongs !== "personal" && caller.project_id !== todo.belongs) throw new ActionError("todos.not_found", "待办不存在");
-      return subjectContext({ subject: { kind: "todo_item", id }, revision: todo.belongs, title: todo.title, content: "", open: { surface: "todo", id },
-        project_id: todo.belongs === "personal" ? null : todo.belongs }); } },
-      bindHomeObjectMoveHandler(homeMover, (input, caller) => { const found = todos.get(input.subject.id)!;
-        if (found.belongs !== "personal" && caller.project_id !== found.belongs) throw new ActionError("todos.not_found", "待办不存在");
-        calls.push(input.to_project_id); found.belongs = input.to_project_id;
-        return { subject: input.subject, project_id: input.to_project_id, revision: input.to_project_id }; })] });
-  const todo = { kind: "todo_item", id: "t1", project_id: null };
-  const before = await f.service.describe(todo);
-  assert.deepEqual([before.location?.title, before.can.move, before.can.copy], ["个人空间", true, false]);
-  await f.service.link(todo, "q4");
-  const moved = await f.service.move(todo, "q4");
-  assert.deepEqual(calls, ["q4"], "the plugin changes where it belongs; the object stays at Home");
-  assert.deepEqual([moved.object.project_id, moved.location.title, moved.location.access], [null, "项目「Q4 新版发布」", "home"]);
-  const after = await f.service.describe(todo);
-  assert.deepEqual(after.associations.filter(item => item.type === "used_in"), [], "used in the project it now belongs to says nothing more");
-  // Its reader says where it belongs now; where it was is remembered.
-  assert.deepEqual([after.location?.title, after.location?.access, after.moved_from?.title], ["项目「Q4 新版发布」", "home", "个人空间"]);
-  assert.deepEqual(moved.open, { project_id: "q4", surface: "todo", id: "t1" }, "opened in the project it now belongs to");
-  await assert.rejects(f.service.move(todo, "q4"), { code: "placement.same_location" });
-  await assert.rejects(f.service.link(todo, "q4"), { code: "placement.already_here" });
-  // Read and moved again from where it belongs now, although the plugin hides it outside that project.
-  assert.equal(after.state, "ok");
-  const back = await f.service.move(todo, "personal");
-  assert.deepEqual([calls.at(-1), back.location.title, (await f.service.describe(todo)).moved_from?.title], ["personal", "个人空间", "项目「Q4 新版发布」"]);
-  // Home content without a mover (a clip) still cannot be moved.
-  await assert.rejects(f.service.move({ kind: "clip", id: "clip-1", project_id: null }, "q4"), { code: "placement.not_movable" });
 });
 
 test("the person finds what is in their personal space from any project; a project's agents do not", async t => {

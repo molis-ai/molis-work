@@ -31,7 +31,9 @@ export function withSymbolTool(input: {
   const tool = symbolPackTool;
   if (tool === undefined) throw new Error(`the vendored coding pack no longer declares ${CODING_EXECUTORS.symbols}`);
   const executor = CODING_EXECUTORS.symbols;
-  const parameters = tool.registration.parameters as { properties?: Record<string, unknown> };
+  const registration = tool.registration;
+  const parameters = { ...registration.parameters, properties: { ...(registration.parameters.properties as Record<string, unknown>),
+    ...PAGE_REQUEST_PROPERTIES } };
   return {
     pack: {
       ...input.pack,
@@ -40,8 +42,8 @@ export function withSymbolTool(input: {
         hostCapabilities: [...new Set([...(input.pack.needs?.hostCapabilities ?? []), ...(OFFICIAL_CODING_PACK.needs?.hostCapabilities ?? []).filter(one => one === "workspace.read")])],
       },
       permissions: { ...input.pack.permissions, tools: [...new Set([...(input.pack.permissions?.tools ?? []), input.name])] },
-      tools: [...(input.pack.tools ?? []), { ...tool, registration: { ...tool.registration, name: input.name,
-        parameters: { ...tool.registration.parameters, properties: { ...parameters.properties, ...PAGE_REQUEST_PROPERTIES } } } }],
+      tools: [...(input.pack.tools ?? []), { ...tool, registration: { ...registration, name: input.name, parameters,
+        description: registration.description + " Pass next_cursor as cursor with the same path and symbol for the next page. remaining counts unread results." } }],
     },
     executors: { ...input.executors, [executor]: input.symbolIndex },
   };

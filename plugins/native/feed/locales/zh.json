@@ -3,6 +3,8 @@
   "owner": "04e96c4f-993a-405f-8b01-d65d1b47ef51",
   "locale": "zh",
   "messages": {
+    "feed.error.sync-rule-active": "本机捕捉规则正在启用，不能被远端记录覆盖",
+    "feed.error.sync-rule-invalid": "Feed 捕捉规则同步数据不合法",
     "feed.promotion.title": "处理 Feed Item：{title}",
     "feed.promotion.outcome": "判断并处理这条 Feed Item，并留下可核对的结果。",
     "feed.promotion.why": "这条外部输入可能影响当前项目，需要由用户和 Runtime 判断它的价值，而不是直接照做。",

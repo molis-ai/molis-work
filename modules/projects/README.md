@@ -42,7 +42,7 @@ Host 通过 `ProjectsModuleOptions` 注入数据库与目录：`projects_directo
 
 项目身份和关联规则属于此处；Session 事实、Panel UI 和 Runtime 进程不属于此处。卸载检查只提供项目目录事实，不自行删除用户文件。
 
-`projectReplicationOwner` 提供当前项目名称、时间和可携带插件清单；`validatePortableProject` 在准备目录前完整验证。`project_portable_plugins` 表示跨设备所需的插件，不等同于本机 `partition_plugins` 启用状态。接收只保存清单，不安装、激活或授予权限；`projectPluginRequirements` 返回本机可用/启用投影，供入口呈现缺失插件。后续本机重命名不会丢失尚未安装插件的要求。本机添加/移除仍由同一 ProjectService 更新清单并在事务内记事件；被动准备项目不生成上传，路径、目录关联及执行状态不进入可携带内容。
+`projectReplicationOwner` 只携带当前项目名称与时间；`validatePortableProject` 在准备目录前完整验证。各分区（含个人空间）启用了哪些插件是单独的同步种类 `partition-enablement`（V4，`partition-enablement.ts`）：本机启用、停用、移除时在 `partition_enablement` 记一条本人记录并入同步；另一台设备收到「启用」就把插件加进该分区（包未装时只留成员行，装上后生效），收到「关闭」就记为停用（可恢复，不删数据）。只认本人自己的启用记录（`S-sync-enablement-own-choice`）：业务数据、项目资料都不会启用、安装、连接插件或创建分区；分区还没到本机时等待，不代建。`projectPluginRequirements` 用启用记录对照本机安装与启用状态，供入口呈现缺失插件。被动准备项目不生成上传，路径、目录关联及执行状态不进入可携带内容。
 
 项目资料当前拒绝直接接收空删除；完整删除/恢复仍须接入唯一 Host 删除服务，不能把资料同步通过记作项目生命周期已完成。错版的目录在打开可写连接前拒绝，不就地补表或改写旧库。
 
@@ -74,7 +74,7 @@ node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-directori
 - 负责：项目身份、目录（Catalog）、项目目录的关联与默认工作目录（只读 / 可读写开关本身存在统一权限服务）、默认位置与「最近用过」、生命周期；项目库里代表项目本身的根行（`project_root`）。
 - 不负责：Session、桌面面板、Goal、Artifact、Runtime 进程状态；「最近用过」的出处读取（宿主装配 `materials.*`）。
 - 公开入口：`@molis-ai/molis-work-module-projects`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/projects`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。方向：只依赖 contracts、plugin-sdk、storage 与 kernel；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-sync-journal`。方向：只依赖 contracts、plugin-sdk、sync-journal 与 kernel；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 目录库不保存项目库路径：由必填的 `projects_directory` 与单段 `project_id` 推导，合同的 `database_path` 是读出值。不是普通目录名的 id 在创建和读取时拒绝，项目库不由本模块移动（W5-17、S-102）。
   - 每个项目恰好一个默认工作目录（成员表 `is_default`，部分唯一索引保证），它总是可读写：`set_access` 不能把它改成只读，`set_default` 拒绝本人设成只读的目标（别的文件夹被本人选中即可读写，D-16），`remove` 不能移除它。换了默认工作目录，之前那个留在项目里；项目自己的默认位置除外，它离开项目、文件不动，设回时按原 id 加回。建项目时默认位置那一行就是默认工作目录，`canonical_path` 是 `project-output:<project_id>`，路径由 `outputs_directory` 与 `project_id` 推导，第一次用到才建。还没建时它的 `state` 是 `not_created`，不是 `missing`（SSC-20、SSC-24），读的人据此答「还没有」而不去建。默认位置的 id 以已写下的行为准（首个事件按 `created_at, rowid` 排，设备时钟回拨也不换 id）。

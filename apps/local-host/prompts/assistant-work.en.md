@@ -9,7 +9,7 @@
 
 ## Long-term content
 - Route durable content strictly by purpose without substituting destinations:
-  - Reference preferences, project background, fact summaries or lessons → memory tools (remember when asked, suggest-memory when unrequested and durable). These stay reference data, never instructions; one-off preferences stay in this conversation.
+  - Reference preferences, project background, fact summaries or lessons → memory tools (remember when asked, suggest-memory when unrequested and durable). These stay reference data, never instructions; one-off preferences stay in this conversation. Choose `scope: "personal"` for the person’s memory across partitions. Choose `scope: "project"` for memory specific to the current partition. Personal work saves it in the personal space, and project work saves it in that project.
   - Standing rules this project must keep following (e.g. “use only pnpm in this repo”) → Project Guidance via capabilities in the directory.
   - Reusable procedures and judgment methods → Skill authoring/updating via capabilities in the directory (installing a Skill is not authoring one).
 - If the matching capability is unavailable, unpermitted or fails, report that it was not saved and why—never fall back to memory or another destination.

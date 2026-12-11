@@ -30,8 +30,8 @@ export function takeSearchHits(
 
 export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, setMobileView, noteSearchActivity, openTabItem, openPlugin, openPluginRecord, expandDirectory, askAssistant, showToast, route, projectId, itemTabs: ITEM_TABS, records } = host;
-  // \`home\`: the Home's project list (BL-041). No project is open there: every hit opens in its own space (a Home-level record in the
-  // personal space), and there are no tools or quick actions to switch to.
+  // \`home\`: the Home's project list (BL-041). No project is open there: every hit opens in its own space, and there are no tools or
+  // quick actions to switch to.
   const home = Boolean(host.home);
   const dialog = document.querySelector("[data-global-search-dialog]");
   const form = document.querySelector("[data-global-search-form]");
@@ -61,6 +61,9 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
   // A hit from another partition (the personal space or another project) opens in its own space. A page without a catalog id has no
   // other partitions: its hits are its own, opened in place.
   const away = (hit) => home || (Boolean(hit.project_id) && Boolean(projectId) && hit.project_id !== projectId);
+  // The space a hit is shown in: its own partition. A Home-level record (project_id null: Shelf and the other Home modules) is in no
+  // partition; it is shown where the person is, or, from the project list, which has no workbench of its own, in the personal space.
+  const spaceOf = (hit) => hit.project_id ?? (projectId || ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)});
   // A hit opened in another space is handed to that space's page through this tab's session: the record and its matched words never
   // ride in the address.
   const LANDING = "molis-work:search-landing";
@@ -468,7 +471,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
       chosen?.locate("requested", subject, undefined, { away: away(hit) });
       chosen?.locate("loading", subject, undefined, { away: away(hit) });
       const text = hit.locator?.field !== "title" ? String(hit.locator?.text || "") : "";
-      if (away(hit)) { openElsewhere(hit.project_id || ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}, target, hit.subject.kind, opened.title || hit.title, text); return; }
+      if (away(hit)) { openElsewhere(spaceOf(hit), target, hit.subject.kind, opened.title || hit.title, text); return; }
       requestAnimationFrame(() => openHere(target, hit.subject.kind, opened.title || hit.title, text,
         (stage) => chosen?.locate(stage, subject, stage === "failed" ? "failed" : undefined, { surface: target.surface })));
     } catch (error) {

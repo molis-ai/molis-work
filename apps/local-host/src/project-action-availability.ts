@@ -1,7 +1,7 @@
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionReachesPlugin, pluginReachDirectory, projectKeyOf, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { fixtureDeclarationsFor } from "./home-side.js";
-import { isAvailableInstallState } from "./installed-release.js";
+import { isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
 import type { ActionAvailability, ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -110,7 +110,7 @@ export function projectActionAvailability(withCatalog: LocalWebCatalogRunner, ho
       const entry = directory.get(provider.plugin_id);
       if (!entry) return { available: true };
       const homeProvider = provider.kind === "plugin" && !!provider.plugin_install_id && provider.project_id === undefined
-        && entry.manifest?.runtime?.scope === "home";
+        && isPersonalScopePackage(entry.manifest);
       return homeProvider ? { available: true } : DISABLED_IN_PROJECT;
     };
   };

@@ -1,4 +1,5 @@
 import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -13,7 +14,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 
@@ -72,7 +73,7 @@ function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecut
       const owner = executors.find(row => row.views.some(view => view.capability_id === definition.capability_id)) ?? exec;
       return await owner.actions.invoke(definition, input, control as never) as Out;
     } });
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
     personActions: async () => actions, ...ports }, "web-user");
   const caller = { project_ref: PROJECT_REF };
   const plugin = { kind: "plugin" as const, plugin_id: PLUGIN };
@@ -112,7 +113,7 @@ test("RAC-430 the executors on offer are the providers that publish all six prot
   assert.deepEqual(offers.map(offer => offer.plugin_id), [PLUGIN]);
   assert.deepEqual(offers[0], { plugin_id: PLUGIN, title: "样例 Agent", session_kind: KIND, modes: MODES, default_mode: "execute",
     capability_ids: { "session.update": `${PLUGIN}.session.update`, "run.start": `${PLUGIN}.run.start` } });
-  assert.deepEqual(await service.dispatcher.executors({ project_ref: undefined as never }), [], "personal work has no project to find an executor in");
+  assert.deepEqual(await service.dispatcher.executors({}), offers, "the same provider is enabled in this fixture’s personal space");
 });
 
 test("RAC-431 a work is kept with its plugin by id: it goes on in that plugin, and is refused, not moved to another, once the plugin no longer offers the protocol", async () => {
@@ -269,7 +270,7 @@ test("RC-14: while a question waits, the person's choice decides where the words
 
 test("only a plugin work has a mode, and only a mode the executor knows: it refuses in its own words", async () => {
   const { store, service, caller, plugin, project } = fixture();
-  const own = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, origin: null });
+  const own = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   await assert.rejects(service.dispatcher.setExecutorMode(own.work_id, "execute"), /不由执行方插件承担/);
   const carried = await service.send({ executor: plugin, scope: project, text: "修测试", request_id: randomUUID() }, caller);
   await assert.rejects(service.dispatcher.setExecutorMode(carried.work.work_id, "yolo"), /不认识的方式/);
@@ -278,8 +279,10 @@ test("only a plugin work has a mode, and only a mode the executor knows: it refu
   assert.equal(((await service.read(planned.work.work_id)).work.executor as { mode?: string }).mode, "plan");
   await assert.rejects(service.send({ work_id: planned.work.work_id, mode: "execute", text: "开始吧", request_id: randomUUID() }, caller), /只有交给执行方插件的新工作/);
   await assert.rejects(service.send({ executor: plugin, mode: "yolo", scope: project, text: "乱来", request_id: randomUUID() }, caller), /不认识的方式/);
-  // Personal work has no directory: a plugin cannot carry it.
-  await assert.rejects(service.send({ executor: plugin, scope: { kind: "personal" }, text: "写代码", request_id: randomUUID() }, caller), /执行方插件在项目里工作/);
+  // A personal work asked for on a project page chooses its executor in the personal space.
+  const ownPlugin = await service.send({ executor: plugin, scope: { kind: "personal" }, text: "写代码", request_id: randomUUID() }, caller);
+  assert.deepEqual(ownPlugin.work.scope, { kind: "project", project_id: personalPartition.project_id });
+  assert.equal(ownPlugin.work.executor.kind, "plugin");
 });
 
 test("a new plugin work can continue the session the person started on the plugin's page, and one session belongs to one work", async () => {
@@ -293,6 +296,23 @@ test("a new plugin work can continue the session the person started on the plugi
   assert.deepEqual((await service.reads.related("project", { kind: KIND, id: started.session_id })).map(row => [row.work_id, row.relation]), [[sent.work.work_id, "session"]]);
   await assert.rejects(service.send({ executor: plugin, executor_session_id: started.session_id, scope: project, text: "再开一个", request_id: randomUUID() }, caller), /已属于工作/);
   await assert.rejects(service.send({ work_id: sent.work.work_id, executor_session_id: "other", text: "换会话", request_id: randomUUID() }, caller), /只有交给执行方插件的新工作/);
+});
+
+test("Home and the personal-space page discover the same executor and cannot both adopt its session", async () => {
+  const exec = fakeExecutor();
+  const { service, plugin } = fixture([exec], { personActions: async work => {
+    assert.deepEqual(work.project_ref, personalPartition);
+    return exec.actions;
+  } });
+  const page = { project_ref: personalPartition };
+  const offers = await service.dispatcher.executors({});
+  assert.ok(offers.some(offer => offer.plugin_id === plugin.plugin_id));
+  assert.deepEqual(await service.dispatcher.executors(page), offers);
+  const started = await exec.respond("session.open", { title: "原会话" }) as { session_id: string };
+  const input = { executor: plugin, executor_session_id: started.session_id, text: "继续", request_id: randomUUID() };
+  const first = await service.send(input, {});
+  await assert.rejects(service.send({ ...input, scope: first.work.scope, request_id: randomUUID() }, page), { code: "assistant.conflict" });
+  assert.deepEqual((await service.reads.related(personalPartition.project_id, { kind: KIND, id: started.session_id })).map(w => w.work_id), [first.work.work_id]);
 });
 
 test("B36F-02 an Assistant work handed to a plugin stays one work and needs an Assistant role again only after handback", async () => {
@@ -398,7 +418,7 @@ test("handing a work to a plugin carries what its documents say now, read from t
     assert.deepEqual(input, { subject_id: "doc-1" });
     return { subject: { kind: "pages_document", id: "doc-1" }, revision: "2", title: "calc average 需求", content: "## 错误处理\n空数组抛 RangeError" };
   } };
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
     personActions: async () => exec.actions, scopeActions: async () => pages }, "web-user");
   const project_ref = PROJECT_REF;
   const work = store.create({ actor_id: "web-user", title: "calc average", scope: { kind: "project", project_id: "project" }, origin: null, project_ref });
@@ -432,7 +452,7 @@ test("an installed external executor receives whole handovers and provenance; re
   // "running" reaches the Home's install table as installed). The executor is a Host fixture run there, granted as the person's settings do.
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [plugin] } } }), project = await home.createProject("原输入转交");
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
-  const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: system.agentHost,
+  const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
     agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
   const { platform, install: installed } = await grantPartitionFixture(home.host, project, PLUGIN, [permission]);
   const runtime = platform.runtime, repository = await home.host.withProject(project.reference, opened => pluginInstallRecords(opened.store.db));

@@ -103,7 +103,7 @@ export const goalsManifest: PluginManifest = {
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   sync: { protocol_version: 1, collections: [{ id: 'project_goals',
       adapter: { projection: "owner", conflict: "keep-both" },
-      database: 'partition', title: '目标、关系与工作记录', schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes }, ATTENTION_SYNC_COLLECTION] },
+      title: '目标、关系与工作记录', schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes }, ATTENTION_SYNC_COLLECTION] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: GOALS_TEXT_PREFIX },
     help: GOALS_UI_HELP,
     contributions: [GOALS_TREE_UI_CONTRIBUTION_ID, GOALS_STAGE_CONTRIBUTION_ID],

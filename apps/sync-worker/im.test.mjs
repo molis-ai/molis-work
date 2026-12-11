@@ -88,3 +88,78 @@ test('BLIND-12 discussion writes are bounded at 2 MiB before buffering and refus
   const over = await post(new Uint8Array(Buffer.concat([exact, Buffer.from(' ')])));
   assert.deepEqual([over.status, (await over.json()).error], [413, 'ITEM_TOO_LARGE']);
 });
+
+test('S-team-discussion a write Auth admitted stores nothing once its author left the team or the share was withdrawn before it committed', async t => {
+  const roles = new Map([['alice', 'OWNER'], ['bob', 'MEMBER']]);
+  const tenant = 'team1';
+  // One tenant read of bob's is answered as Auth sees it then, and delivered only once the test releases it.
+  let held;
+  const f = await cloudFixture(t, { async imAuth(req, Response) {
+    const user = req.headers.get('Authorization')?.slice(7);
+    const url = new URL(req.url);
+    if(url.pathname === '/api/v1/users/me')return Response.json({data:{user:{userId:user,displayName:user,issuer:url.origin},session:{applicationId:'work'}}});
+    const answer = url.pathname === '/api/v1/tenants/' + tenant && roles.has(user)
+      ? Response.json({data:{tenantId:tenant,myRole:roles.get(user),status:'ACTIVE'}})
+      : Response.json({error:{code:'FORBIDDEN'}},{status:403});
+    if(held?.user === user && url.pathname === '/api/v1/tenants/' + tenant) {
+      const hold = held;
+      held = undefined;
+      hold.answered.resolve();
+      await hold.release.promise;
+    }
+    return answer;
+  }});
+  const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return {promise, resolve}; };
+  async function json(path, user, body, status = 200) {
+    const res = await f.call(path, user, body);
+    assert.equal(res.status, status, await res.clone().text());
+    return status === 204 ? null : res.json();
+  }
+  const {projectId} = await json('/v1/im/shares', 'alice', {tenantId:tenant, localProjectId:'p', title:'Team'});
+  const later = (await json('/v1/im/shares', 'alice', {tenantId:tenant, localProjectId:'q', title:'Later'})).projectId;
+  const own = (await json('/v1/im/shares', 'bob', {tenantId:tenant, localProjectId:'b', title:'Bob'})).projectId;
+  const room = (await json('/v1/im/rooms/ensure', 'alice', {tenantId:tenant, projectId})).id;
+  const base = '/v1/im/rooms/' + room + '/';
+  const first = (await json(base + 'messages', 'alice', {clientId:'first', body:'hello'})).message;
+  const tables = ['im_rooms', 'im_threads', 'im_messages', 'im_read_positions', 'im_project_shares'];
+  const stored = async (names = tables) => Promise.all(names.map(name => f.db.prepare('SELECT * FROM ' + name + ' ORDER BY rowid').all().then(set => set.results)));
+  // Bob's write gets Auth's "member" answer; before that answer reaches the Worker, `withdraw` takes his access away.
+  async function admittedThenWithdrawn(path, body, withdraw) {
+    const answered = deferred(), release = deferred();
+    held = {user:'bob', answered, release};
+    const pending = f.call(path, 'bob', body);
+    await answered.promise;
+    await withdraw();
+    release.resolve();
+    return pending;
+  }
+  // Bob leaves the team; Auth refuses his next request (here a read from another device), and the Worker learns it there.
+  const leave = async () => {
+    roles.delete('bob');
+    assert.equal((await f.call('/v1/im/shares?tenantId=' + tenant, 'bob')).status, 403);
+  };
+  const writes = [
+    [base + 'messages', {clientId:'late', body:'late'}],
+    [base + 'threads', {clientId:'late-topic', title:'Late', body:'late', sourceMessageId:first.id}],
+    [base + 'read', {target:'main', sequence:first.sequence}],
+    ['/v1/im/rooms/ensure', {tenantId:tenant, projectId:later}],
+    ['/v1/im/shares', {tenantId:tenant, localProjectId:'late', title:'Late'}],
+    ['/v1/im/shares/revoke', {tenantId:tenant, projectId:own}],
+  ];
+  for(const [path, body] of writes) {
+    const before = await stored();
+    const refused = await admittedThenWithdrawn(path, body, leave);
+    assert.equal(refused.status, 403, path + ': ' + await refused.text());
+    assert.deepEqual(await stored(), before, path + ' stored nothing after bob left');
+    // Back in the team, the same write commits: the refusal above came from the membership condition alone.
+    roles.set('bob', 'MEMBER');
+    const done = await f.call(path, 'bob', body);
+    assert.ok(done.status === 200 || done.status === 204, path + ': ' + await done.text());
+    assert.notDeepEqual(await stored(), before, path + ' commits for a member');
+  }
+  const discussion = ['im_threads', 'im_messages', 'im_read_positions'];
+  const before = await stored(discussion);
+  const refused = await admittedThenWithdrawn(base + 'messages', {clientId:'unshared', body:'late'}, () => json('/v1/im/shares/revoke', 'alice', {tenantId:tenant, projectId}, 204));
+  assert.equal(refused.status, 403);
+  assert.deepEqual(await stored(discussion), before, 'a withdrawn share stores nothing');
+});

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { prepareFtsStatement } from "./fts-statement.js";
-import { relatedQueryPlan, searchQueryPlan, searchTokens } from "./text-search-index.js";
+import { prepareFtsStatement } from "../fts-statement.js";
+import { relatedQueryPlan, searchQueryPlan, searchTokens } from "../search-store.js";
 
 /**
  * Rank an owner's supplied texts with the system search tokenizer and SQLite's FTS5 rank.

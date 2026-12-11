@@ -48,7 +48,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
   const workSince = Math.min(now.getTime() - 7 * 24 * 3_600_000, from.getTime());
   const works = store.list(actorId).filter(work => !work.archived && work.project_ref && !work.delegated_by && Date.parse(work.updated_at) >= workSince);
   const byProject = new Map<string, StoredWork[]>();
-  for (const work of works) byProject.set(work.project_ref!.project_id, [...byProject.get(work.project_ref!.project_id) ?? [], work]);
+  for (const work of works) byProject.set(work.scope.project_id, [...byProject.get(work.scope.project_id) ?? [], work]);
   let raised = 0;
   for (const [projectId, group] of byProject) {
     if (!firstLook && env.projects && !env.projects.has(projectId)) continue;

@@ -39,6 +39,7 @@ export { contentPackageDraft, contentPackagePayload, skillFromFolder, type Conte
 export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
 export { transferSyncParts } from './sync-parts.js';
+export { definePluginSyncErrors, syncFailureCode, syncReasonTextKey } from "./sync-errors.js";
 export { parseSyncDocumentValue } from "./sync-document-state.js";
 export { openPrivateSyncDocument } from './private-sync-document.js';
 export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from './sync-document.js';
@@ -285,7 +286,7 @@ function normalizeDate(value: string | undefined, fallback: string): string {
 
 export { defineWorkflowContentActions, bindWorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";
 export {
-  defineObjectMoveAction, defineObjectCopyAction, bindObjectMoveHandler, bindHomeObjectMoveHandler, bindObjectCopyHandler, PERSONAL_SPACE_PROJECT_ID, type PlacementResult,
+  defineObjectMoveAction, defineObjectCopyAction, bindObjectMoveHandler, bindObjectCopyHandler, PERSONAL_SPACE_PROJECT_ID, type PlacementResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 /** 「挂到…」 for any plugin's objects, and the summary MCP reads when a project resumes (contract-design §2.2, §5): what Goals declares, any author may. */
 export { defineResumeSummaryAction } from "@molis-ai/molis-work-contracts/platform/actions";

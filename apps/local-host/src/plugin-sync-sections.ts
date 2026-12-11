@@ -5,7 +5,9 @@ import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter }
 import { relationEdgesReplicationDefinition, relationEdgesTriggerCondition, CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
 import { existsSync } from 'node:fs';
 import { partitionDatabasePath } from '@molis-ai/molis-work-module-projects';
-import { LOCAL_JOURNAL_SCHEMA_SQL, PROJECT_SECTIONS_INLINE_ENCODING, createProjectReplicaSection, createProjectReplicaJournal, emptyProjectReplicaRows, mapReplicaSequences, createSqliteReplica, openHomeSqliteFile, readReplicaExtras, receiveProjectSections, replicaMarkSql, withProjectSectionsExtras, writeReplicaExtras, type ProjectSectionsExtras } from '@molis-ai/molis-work-storage';
+import { LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, readReplicaExtras, replicaMarkSql, writeReplicaExtras } from '@molis-ai/molis-work-sync-journal';
+import { PROJECT_SECTIONS_INLINE_ENCODING, createProjectReplicaSection, createProjectReplicaJournal, emptyProjectReplicaRows, mapReplicaSequences, receiveProjectSections, withProjectSectionsExtras, type ProjectSectionsExtras } from '@molis-ai/molis-work-module-sync-replication';
 import { createProjectChunkedContent } from './project-chunked-content.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createProjectEvidenceContent } from './project-replication-content.js';

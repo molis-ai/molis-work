@@ -45,10 +45,6 @@ export function installMaterial(page: ShelfPage): void {
   };
   lifetime.listen(bench.querySelector("[data-shelf-project-material]"), "click", open);
   lifetime.listen(bench.querySelector("[data-shelf-material-refresh]"), "click", open);
-  lifetime.listen(bench.querySelector("[data-shelf-use-in-project]"), "click", () => {
-    if (!page.selected) return;
-    window.dispatchEvent(new CustomEvent("molis:placement-request", { detail: { action: "use-in-project", object: { kind: "shelf_item", id: page.selected.item_id, project_id: null } } }));
-  });
   lifetime.listen(bench.querySelector("[data-shelf-material-form]"), "submit", async (event) => {
     event.preventDefault();
     const current = page.materialPreview;

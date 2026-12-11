@@ -7,7 +7,7 @@ import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import { isAvailableInstallState } from "./installed-release.js";
-import { manifestWordResolver } from "./ui-text-provider.js";
+import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { isHomePluginStoreRefusal, openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
@@ -354,10 +354,13 @@ export class PartitionPluginHost {
   }
 
   syncOwner(pluginId: string) {
-    const definition = this.entryOf(pluginId)?.definition;
-    if (!definition?.manifest.sync?.collections.some(collection => servesSyncCollection(collection, "passive"))) return null;
+    const entry = this.entryOf(pluginId);
+    if (!entry) return null;
+    const definition = entry.definition;
+    if (!definition.manifest.sync?.collections.some(collection => servesSyncCollection(collection, "passive"))) return null;
     const installId = installIdentity(definition.manifest);
     return { definition, installId,
+      readLocalePacks: () => entry.localePacks?.(definition) ?? installedLocalePacks(definition) ?? registeredBuiltinText(definition.manifest),
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }
 

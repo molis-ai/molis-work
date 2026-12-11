@@ -11,8 +11,9 @@ export function validateSyncEndpoint(input: string, localOrigin = defaultLocalOr
 
 function cloudOrigin(input: string): string {
   const url = URL.parse(input);
-  if (!url || input !== url.origin || url.protocol !== 'https:' || isLoopbackHostname(url.hostname))
-    throw syncError('invalid', '云端同步须使用规范 HTTPS 来源地址');
+  if (!url) throw syncError('invalid', 'sync.endpoint_invalid');
+  if (input !== url.origin || url.protocol !== 'https:' || isLoopbackHostname(url.hostname))
+    throw syncError('invalid', 'sync.endpoint_origin_required', {local_host: new URL(defaultLocalOrigin).host});
   return input;
 }
 
@@ -20,6 +21,6 @@ function cloudOrigin(input: string): string {
 export function resolveSyncEndpoint(config: { origin?: string; local: boolean }): string | null {
   if (!config.local) return config.origin ? cloudOrigin(config.origin) : null;
   const origin = config.origin ?? defaultLocalOrigin;
-  if (!isLocalServiceOrigin(origin)) throw syncError('invalid', '本机同步须配置数字回环 HTTP 地址及端口');
+  if (!isLocalServiceOrigin(origin)) throw syncError('invalid', 'sync.endpoint_origin_required', {local_host: new URL(defaultLocalOrigin).host});
   return origin;
 }

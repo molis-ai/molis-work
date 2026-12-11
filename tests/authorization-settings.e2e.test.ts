@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability as permissionCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { openWork, putInput, seedWork, waitWork } from "./fixtures/assistant-send-journey.js";
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
@@ -93,8 +94,8 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
 
   await page.click(rows + " [data-authorization-revoke]");
   await page.wait(`!!document.querySelector('[data-authorization-toast]:not([hidden])')`);
-  assert.deepEqual((await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === `action:${capability_id}`), [],
-    "the original grant is taken back from the permission service");
+  const stored = (await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === permissionCapability.mcpAction(provider_id, capability_id));
+  assert.deepEqual(stored.map(row => row.effect), ["deny"], "the original grant is replaced by an off decision");
 });
 
 test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revoke the remaining scope", { timeout: 240_000 }, async t => {

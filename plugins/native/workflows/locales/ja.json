@@ -4,6 +4,10 @@
   "locale": "ja",
   "messages": {
     "workflows.handoff.template": "タイトル：{title}\n本文：{body}",
+    "workflows.error.sync-definition-pending": "ワークフロー定義の同期を待っています。",
+    "workflows.error.sync-instance-running": "この端末で実行中のワークフローは受信した記録で置き換えられません。",
+    "workflows.error.sync-key-scope": "このワークフローの同期識別子は別の場所に属しています。",
+    "workflows.error.sync-record-invalid": "ワークフローの同期データが無効です。",
     "workflows.action.check-first": "先に{place}で確認し、反映されていない場合のみ再実行してください。",
     "workflows.action.last-failed": "前回の「{action}」の実行でエラーが発生しました：{error}",
     "workflows.action.last-unconfirmed": "前回の「{action}」の実行結果を確認できませんでした",

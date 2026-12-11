@@ -6,7 +6,7 @@ import { syncError } from "./sync-errors.js";
 
 /** The declaration's fields. Anything else is ignored at install and named by `manifestAdvisories`. */
 export const SYNC_DECLARATION_FIELDS = { protocol_version: true, collections: true } satisfies Record<keyof PluginSyncDeclaration, true>;
-export const SYNC_COLLECTION_FIELDS = { id: true, title: true, schema_version: true, database: true, requires: true, tracking: true,
+export const SYNC_COLLECTION_FIELDS = { id: true, title: true, schema_version: true, requires: true, tracking: true,
   sections: true, aggregates: true, approval_outcomes: true, adapter: true, owner_document: true, private_document: true } satisfies Record<keyof PluginSyncCollection, true>;
 
 /** The author's declaration with unknown keys removed at the top level and in each collection; known values are kept as written. */
@@ -27,7 +27,7 @@ function pick<T extends object>(row: T, fields: Record<keyof T, true>): T {
 export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaration {
   const object = syncRecord(value);
   if (object.protocol_version !== 1 || !Array.isArray(object.collections)
-    || !object.collections.length || object.collections.length > 100) fail("同步声明须包含 1–100 个集合");
+    || !object.collections.length || object.collections.length > 100) fail("sync.collection_count_invalid");
   const ids = new Set<string>();
   const collections = object.collections.map((item): PluginSyncCollection => {
     const row = syncRecord(item);
@@ -36,26 +36,24 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
       || !Number.isSafeInteger(row.schema_version) || Number(row.schema_version) < 1
       || !Array.isArray(row.requires) || row.requires.length > 100
       || row.requires.some(id => typeof id !== "string") || new Set(row.requires).size !== row.requires.length) {
-      fail("同步集合的身份、版本或依赖不合法");
+      fail("sync.collection_declaration_invalid");
     }
-    if (row.database !== undefined && row.database !== "home" && row.database !== "partition") fail("同步集合的数据库归属无效");
     ids.add(row.id);
     const sections = row.sections !== undefined ? parseSyncSections(row.sections) : undefined;
     const adapter = row.adapter === undefined ? undefined : parseAdapter(row.adapter);
     const document = row.private_document === undefined ? undefined : syncRecord(row.private_document);
     if (document && (typeof document.storage_key !== "string" || !document.storage_key || typeof document.records !== "string" || !document.records
       || adapter?.projection !== "owner" || adapter.availability !== "active" || adapter.local_copy || adapter.location
-      || row.aggregates || sections || row.tracking || row.database)) fail("私有文档须声明其存储键、记录和活动安装的校验");
+      || row.aggregates || sections || row.tracking)) fail("sync.collection_declaration_invalid");
     if (row.owner_document !== undefined) {
       if (typeof row.owner_document !== "string" || !row.owner_document || adapter?.projection !== "owner"
-        || document || row.database || row.aggregates || sections || row.tracking || adapter.local_copy || adapter.location || adapter.availability)
-        fail("同步文档需要声明自有文件和冲突规则");
-    } else if (adapter && !document && (row.database === "home" || !(row.aggregates || sections || (adapter.projection === "owner" && row.tracking)))) {
-      fail("同步适配器需要声明分区集合的数据");
+        || document || row.aggregates || sections || row.tracking || adapter.local_copy || adapter.location || adapter.availability)
+        fail("sync.collection_declaration_invalid");
+    } else if (adapter && !document && !(row.aggregates || sections || (adapter.projection === "owner" && row.tracking))) {
+      fail("sync.collection_declaration_invalid");
     }
     return Object.freeze({
       id: row.id, title: row.title, schema_version: Number(row.schema_version), requires: Object.freeze([...row.requires]) as readonly string[],
-      ...(row.database !== undefined ? {database: row.database as "home" | "partition"} : {}),
       ...(adapter ? {adapter} : {}),
       ...(document ? {private_document: Object.freeze({storage_key: String(document.storage_key), records: String(document.records)})} : {}),
       ...(typeof row.owner_document === "string" ? {owner_document: row.owner_document} : {}),
@@ -75,11 +73,11 @@ function parseAdapter(input: unknown): NonNullable<PluginSyncCollection["adapter
   const row = syncRecord(input);
   if (row.projection !== "declared" && row.projection !== "owner" || row.conflict !== "keep-both"
     || row.availability !== undefined && row.availability !== "active" && row.availability !== "passive"
-    || row.local_copy !== undefined && row.local_copy !== true) fail("同步适配器声明无效");
+    || row.local_copy !== undefined && row.local_copy !== true) fail("sync.collection_declaration_invalid");
   const location = row.location === undefined ? undefined : syncRecord(row.location);
   if (location && (typeof location.surface !== "string" || !location.surface || typeof location.project !== "boolean"
     || location.record !== undefined && (!Number.isSafeInteger(location.record) || Number(location.record) < 0)
-    || location.item !== undefined && location.item !== true)) fail("同步位置声明无效");
+    || location.item !== undefined && location.item !== true)) fail("sync.collection_declaration_invalid");
   return Object.freeze({ projection: row.projection, conflict: row.conflict, ...(row.availability ? {availability: row.availability} : {}),
     ...(row.local_copy ? {local_copy: true} : {}), ...(location ? {location: Object.freeze({surface: String(location.surface), project: location.project as boolean,
       ...(location.record !== undefined ? {record: Number(location.record)} : {}), ...(location.item ? {item: true as const} : {})})} : {}) });
@@ -90,7 +88,7 @@ function parseAdapter(input: unknown): NonNullable<PluginSyncCollection["adapter
  * (44B). The platform reads and digests those rows itself.
  */
 function parseApprovalOutcomes(value: unknown, sections: SyncSectionsDeclaration | undefined): readonly SyncApprovalOutcomeDeclaration[] {
-  const invalid = () => fail("审批结果声明须指向本集合分区里已声明的表与列");
+  const invalid = () => fail("sync.approval_declaration_invalid");
   if (!sections || !Array.isArray(value) || !value.length || value.length > 20) invalid();
   const column = (section: unknown, table: unknown, name: unknown) => {
     const found = sections!.business.find(row => row.id === section)?.tables.find(row => row.name === table);
@@ -125,8 +123,8 @@ function expand(declaration: PluginSyncDeclaration, selected: readonly string[])
   const visiting = new Set<string>();
   const visit = (id: string) => {
     const item = byId.get(id);
-    if (!item) fail(`未知的同步集合：${id}`);
-    if (visiting.has(id)) fail(`同步集合依赖成环：${id}`);
+    if (!item) fail("sync.collection_unknown", {collection_id:id});
+    if (visiting.has(id)) fail("sync.dependency_cycle", {collection_id:id});
     if (visited.has(id)) return;
     visiting.add(id);
     for (const dependency of item.requires) visit(dependency);
@@ -138,10 +136,10 @@ function expand(declaration: PluginSyncDeclaration, selected: readonly string[])
 }
 
 function syncRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) fail("同步声明须是对象");
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail("sync.declaration_object_required");
   return value as Record<string, unknown>;
 }
 function exactKeys(value: Record<string, unknown>, allowed: string[]): void {
-  if (Object.keys(value).some(key => !allowed.includes(key))) fail("同步声明包含未知字段");
+  if (Object.keys(value).some(key => !allowed.includes(key))) fail("sync.declaration_field_unknown");
 }
-function fail(message: string): never { throw syncError("invalid", message); }
+function fail(reason: `sync.${string}`, details?: {collection_id: string}): never { throw syncError("invalid", reason, details); }

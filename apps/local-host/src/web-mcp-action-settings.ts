@@ -9,7 +9,7 @@ import { renderMcpAccessRows } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readText } from "./web-locale.js";
 import { readMcpActionAccess, settingsReader } from "./mcp-action-access.js";
-import { actionClientAudience, actionClientPrincipal, clientActionScope, clientCheck, clientSubjectKey, isHostAgentClient, openByDefault, settingsPerson } from "./mcp-client-calls.js";
+import { actionClientAudience, actionClientPrincipal, clientActionScope, clientCheck, clientSubjectKey, isHostAgentClient, mcpActionGrantKey, openByDefault, settingsPerson } from "./mcp-client-calls.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -53,8 +53,9 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   // An outside client's Home-wide action is allowed or turned off at the Home; it runs from any space whose switch is on.
   if (input.enabled) {
     for (const needed of view.action.required_actions ?? []) {
-      const dependency = all.find(row => row.capability_id === needed.capability_id
+      const matches = all.filter(row => row.capability_id === needed.capability_id
         && (!needed.provider_id || row.provider.provider_id === needed.provider_id));
+      const dependency = matches.length === 1 ? matches[0] : undefined;
       if (dependency && clientCheck(service, caller, dependency).verdict !== "allow" && !targets.includes(dependency)) targets.push(dependency);
     }
   }
@@ -65,7 +66,7 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   for (const target of targets) {
     const scope = clientActionScope(target, caller);
     if (!scope) continue;
-    await service.patchToggle(person, { scope, subjectKey: clientSubjectKey(caller.actor_id), capability: capability.action(target.capability_id), enabled: input.enabled });
+    await service.patchToggle(person, { scope, subjectKey: clientSubjectKey(caller.actor_id), capability: mcpActionGrantKey(target), enabled: input.enabled });
   }
   // The permission service keeps only the current answer, so who turned which action on or off, and when, is a work record.
   recordGrantChanges(home, settingsReader(caller.project_id), targets.map(target => ({ fact: "grants.mcp", change: input.enabled ? "granted" : "revoked",

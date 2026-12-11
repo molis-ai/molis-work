@@ -90,7 +90,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // Decision 88 / D8: cross-session envelopes and waits have no 7-day expiry; they wait until settled or cancelled (100-year finite SDK horizon).
     // Background commands belong to the session and keep running after its round (the person's decision).
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
-    config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: budgets.peopleBodyChars }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: budgets.peopleBodyChars }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
       ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: budgets.instructionChars, maxUntrustedChars: budgets.untrustedChars }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: budgets.imagesPerResponse } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
@@ -753,9 +753,10 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     unexecutedApprovalCall(run, waiting) {
       return unexecutedApprovalCallOf(runtime, run, waiting);
     },
-    async readToolFailureReasons(run) {
+    async readToolFailures(run) {
       const saved = await deps.index.read(run.session_id);
-      const reasons = { ...saved?.attempts.find(attempt => attempt.run_id === run.run_id)?.tool_refusals };
+      const attempt = saved?.attempts.find(item => item.run_id === run.run_id);
+      const reasons = { ...attempt?.tool_refusals }, codes = { ...attempt?.tool_refusal_codes };
       const pendings = await runtime.effects.pendings.readByOrigin({ session: run.session_id, run: run.run_id });
       for (const pending of pendings) {
         const origin = pending.origin;
@@ -765,7 +766,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
         if (effect?.state === "denied" && effect.proposal.origin?.session === run.session_id
           && effect.proposal.origin.run === run.run_id && effect.proposal.origin.toolCall === origin.toolCall) reasons[origin.toolCall] = "declined";
       }
-      return reasons;
+      return { reasons, codes };
     },
     readStepBoard: run => stepBoards.read(run),
     messages: {

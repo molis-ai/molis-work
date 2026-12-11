@@ -1,7 +1,7 @@
 # Package 边界规则
 
 状态：已确认（F1）；现行共 **66 个工作区包**（65 个运行/插件/核心包 + 开发专用 `tooling/design-board`）。  
-包的事实 owner 与成熟度：[`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md)；层、状态和人工审查记录：[现行包清单](#7-现行包清单)；架构红线、五大主链与代码治理见 [`AGENTS.md`](../../AGENTS.md) 与 [代码质量与防腐规范](CODE-QUALITY-AND-ANTICORRUPTION.md)。
+包的事实 owner 与成熟度：[`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md)；层、状态和人工审查记录：[现行包清单](#7-现行包清单)；先问用户的红线见 [`AGENTS.md`](../../AGENTS.md)，安全底线见 [安全不变量](SECURITY-INVARIANTS.md)，五大高频架构抉择与代码治理见 [代码质量与防腐规范](CODE-QUALITY-AND-ANTICORRUPTION.md)。
 
 ## 1. 依赖方向
 
@@ -36,7 +36,7 @@ the published surface (contracts, plugin-sdk) is the lowest layer
   → plugin-sdk depends on contracts only (`public-sdk-private-dependency`); every other layer may use its runtime tools
 ```
 
-内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份（原 `pnpm health:check` 的 K2 已随 `113-2` 退役，评审时看，§6）。平台包读 `contracts/services/*` 在内核之外还有两处（`packages/storage` 的记忆账本与搜索索引适配），不属于内核这条例外，记在 BL-123。
+内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份（原 `pnpm health:check` 的 K2 已随 `113-2` 退役，评审时看，§6）。平台包读 `contracts/services/*` 在内核之外还有 `packages/storage` 的记忆账本、证据账本与项目复制（`services/placement` 的复制类型）几处适配，不属于内核这条例外，记在 BL-123；搜索与总览索引已随第 110 批 `110-1c` 搬进 `horizontal/search`（`text-index-store.ts`、`overview-index.ts`），storage 只留与合同无关的 `search-store.ts`（开库、重建）。
 
 `modules/local-collab/`（身份、设备、接续回执与群聊领域）按 Module 规则检查，不算平台包：它有自己的业务事实（2026-10-08 决定第 4 项）。分类以 `scripts/workspace-packages.mjs` 的 `kind` 为准。
 
@@ -96,7 +96,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 1. 目录 `horizontal/<名>/`，包名 `@molis-ai/molis-work-service-<名>`；合同放 `packages/contracts/src/services/<名>.ts`（公开 subpath）。
 2. 在 `scripts/workspace-packages.mjs` 加一条 `entry(路径, 包名, "horizontal", 合同子路径, 迁移目标, 一句话, 不负责什么, 旧来源, 状态)`。归属由 `scripts/package-owners.mjs` 的规则算出：`node scripts/package-owners.mjs --write` 刷新 SSOT 的「归属」列与 `.github/CODEOWNERS`。
 3. 包 README 写「开发要求」（写法见 `docs/system/DEVELOPMENT-REQUIREMENTS.md`），并在 `docs/horizontal/` 加手册。
-4. 要给页面、工作流、Agent、MCP、插件用的，都写成动作：动作定义写 `audiences`；Host 的装配点是 `apps/local-host/src/<名>-actions.ts`，返回 `registration: { provider, definitions, handlers }`（样例 `knowledge-actions.ts`）。插件直接经 `services.actions.invoke` 调它，按决定 70 同域跨能力默认放行（`scope_default`），能不能调只问统一权限服务与 `C-01..C-12` 安全底线，Manifest 不列二次白名单（见 [`AGENTS.md`](../../AGENTS.md#二硬安全底线三问准入与平台核心铁律) 与第 8 节）。
+4. 要给页面、工作流、Agent、MCP、插件用的，都写成动作：动作定义写 `audiences`；Host 的装配点是 `apps/local-host/src/<名>-actions.ts`，返回 `registration: { provider, definitions, handlers }`（样例 `knowledge-actions.ts`）。插件直接经 `services.actions.invoke` 调它，按决定 70 同域跨能力默认放行（`scope_default`），能不能调只问统一权限服务与 `C-01..C-12` 安全底线，Manifest 不列二次白名单（见 [安全不变量](SECURITY-INVARIANTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与第 8 节）。
 5. 改了公开合同就在 PR 里写对调用方的影响（公开 API 快照与 `pnpm api:update` 已随 `113-2` 退役）。
 6. 用 `node scripts/gates/package-inventory.mjs --table` 核对本文「现行包清单」的机器列，补入新增包；保留原包的「计划深度」「审查」及证据，不用生成器默认的「待审」覆盖人工结论。
 7. `pnpm boundary:check` 与 `pnpm health:check` 都要过。
@@ -194,9 +194,9 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
 - 对外只走动作，不再新增 typed 能力定义或注册口（N-12）。
 - `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` 只删不加；名单里用不到的边仍由 `pnpm boundary:check` 的 `layer-exception-unused` 拒绝。
 - 新的内置插件只经 Plugin Runtime 装配，包名不出现在它自己的包和生成的登记表之外（`tests/plugin-registry-generation.test.ts` 仍会核对）。
-- 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。
+- 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。其中导入方向按[决定 89](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-89)又回到 `pnpm boundary:check`（`scripts/check-package-boundaries.mjs` 的 `checkKernelContextualBoundary`，测试 `tests/kernel-contextual-boundary.test.mjs`）。
 
-旧根 `src/` 与 0.1.x 的根 SDK 都已退出产品实现，根包 `@molis-ai/molis-work` 只发布命令行入口，不导出代码。`pnpm boundary:check` 拒绝任何根目录 `src/`（不再有兼容白名单）；原 `pnpm health:check` 的巨大单元门禁（`scripts/gates/giant-units.mjs`）已随 `113-2` 退役，文件（800 行）、类（300 行 / 25 方法）与函数（150 行）的长度上限改为评审建议（见 [包的开发要求](DEVELOPMENT-REQUIREMENTS.md#写法) 与 [代码质量与防腐规范](CODE-QUALITY-AND-ANTICORRUPTION.md)）。
+旧根 `src/` 与 0.1.x 的根 SDK 都已退出产品实现，根包 `@molis-ai/molis-work` 只发布命令行入口，不导出代码。`pnpm boundary:check` 拒绝任何根目录 `src/`（不再有兼容白名单）；原 `pnpm health:check` 的巨大单元门禁（`scripts/gates/giant-units.mjs`）已随 `113-2` 退役，文件（800 行）、类（300 行 / 25 方法）与函数（150 行）的长度上限改为评审建议（见 [代码质量与防腐规范 §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)）。
 
 Goals 的十四个 typed 桥已删除；`tests/goal-management-identity.test.ts` 验旧 literal 经公开 Host/SDK 一律被拒绝；`tests/typed-registry-inventory.test.ts` 核实际 Host 剩余宿主内注册和 Goals 动作目录。CLI 与管理 MCP 只经宿主造的审阅端口调平台的两个审阅操作（`bindStandaloneReviewActions`／`residentManagementActions`；插件声明的管理动作已于第 44B 批删除；MCP 只接审阅端口或 null）。越权、绕路与身份丢失由 `tests/cli-goals-actions.test.ts`、`tests/mcp-management-actions.test.ts`、`tests/resident-management-actions.test.ts` 的拒绝用例证明（原 `checkGoalTransportCallers` 等形状扫描按用户 12-01 决定 ① 删除）。Host 只对未登记到当前 Home 的项目保留原 `client(reference).withScope(() => undefined)` 空 scope；已登记项目从目录取得原路径与项目身份，避免转发进程先打开项目，Apps MCP 不持有客户端，标准 MCP 按 Action 目录发现，不要求恢复已退出的旧 MCP snapshot 分支。它们仍不得越过 Host 直接读写领域 owner。不再新增 typed 能力（原 `typedCapabilities` 计数已退役，评审时看）。
 
@@ -216,7 +216,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 ### 列的口径
 
 - 层：登记里的 `kind`，中文名由 `scripts/gates/package-inventory.mjs` 的 `LAYERS` 给出。包的职责、owner 和成熟度仍归 SSOT；不在这里另写一份可修改的包登记。
-- 源文件、行数：`<包>/src/` 下的 `.ts`、`.mts`，不含 `.d.ts`、测试、`dist`、`fixtures`；行数按换行切开的段数计算。最大文件路径相对 `src/`。与 `scripts/gates/giant-units.mjs` 共用同一源码计数口径（巨大单元门禁已随 `113-2` 退役，长度改为评审建议，见 [包的开发要求](DEVELOPMENT-REQUIREMENTS.md#写法)）。
+- 源文件、行数：`<包>/src/` 下的 `.ts`、`.mts`，不含 `.d.ts`、测试、`dist`、`fixtures`；行数按换行切开的段数计算。最大文件路径相对 `src/`。与 `scripts/gates/giant-units.mjs` 共用同一源码计数口径（巨大单元门禁已随 `113-2` 退役，长度改为评审建议，见 [代码质量与防腐规范 §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)）。
 - 公开入口：`package.json` 的 `exports` 条数。依赖内部包：`dependencies` 里的 workspace 包个数。被依赖：反方向的个数。
 - 状态：从 `apps/desktop` 出发沿包内 `.ts`/`.mts` 的 import 判断可达性，包含启动器和类型导入，不含测试、声明文件、夹具或模板字符串里的生成代码。非内置插件可达时为「在用」；内置插件可达时再按下表区分。
 

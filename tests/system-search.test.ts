@@ -21,10 +21,10 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { searchEntriesPage, bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { acquireStorageOwner, homeSqlitePath, openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
-import { SearchService } from "@molis-ai/molis-work-service-search";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";

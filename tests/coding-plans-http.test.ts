@@ -83,10 +83,12 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     planning.frozen.role_id = "builder";
     await assert.rejects(submit(content.steps), forbidden);
     planning.frozen.role_id = "planner";
+    await assert.rejects(submit([]), { message: pageText("zh", "coding")("coding.server.plan-steps-count") });
+    const detailedSteps = Array.from({ length: 21 }, (_, i) => ({ title: "步骤 " + i, acceptance: "验收条件".repeat(300) + i }));
+    await submit(detailedSteps);
+    const detailed = (await request()).body.runs.find((run: AgentRunView) => run.ref.run_id === "proposal");
+    assert.deepEqual(detailed.proposed_plan.steps, detailedSteps);
     await submit(content.steps);
-    for (const steps of [[], Array.from({ length: 21 }, () => content.steps[0])]) {
-      await assert.rejects(submit(steps), { message: pageText("zh", "coding")("coding.server.plan-steps-count") });
-    }
     planning.phase = "completed";
     await assert.rejects(submit(content.steps), forbidden);
     const shown = (await request()).body.runs;

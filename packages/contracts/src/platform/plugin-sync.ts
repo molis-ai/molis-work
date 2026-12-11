@@ -3,8 +3,6 @@ export interface PluginSyncCollection {
   readonly id: string;
   readonly title: string;
   readonly schema_version: number;
-  /** Required when the plugin declares more than one library (Home, project, or its own library in each partition). */
-  readonly database?: "home" | "partition";
   /** Required collections in this same plugin; cross-owner record refs stay in the payload. */
   readonly requires: readonly string[];
   /** The Host reads the declared rows from a verified partition library or its installation’s private document. */

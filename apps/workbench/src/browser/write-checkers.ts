@@ -67,8 +67,9 @@ export function bindWriteCheckers(host: WriteCheckersHost): void {
       const group = make("group", { folder: folder ? folder.display_name : kept.workspace_id, version: kept.version }, { saved: Boolean(kept.version), unsaved: !kept.version, empty: !kept.checkers.length });
       group.dataset.workspace = kept.workspace_id;
       group.append(...kept.checkers.map((checker, index) => {
-        const row = make("row", { name: checker.display_name, command: checker.executable + " " + writeCheckerFieldsOf(checker).args,
-          extensions: checker.applies_to.join(" "), cwd: checker.cwd, seconds: checker.timeout_ms / 1000 }, { movable: index > 0 });
+        const fields = writeCheckerFieldsOf(checker);
+        const row = make("row", { name: checker.display_name, command: checker.executable + " " + fields.args,
+          extensions: checker.applies_to.join(" "), cwd: checker.cwd, seconds: fields.timeout_seconds }, { timed: checker.timeout_ms !== undefined, movable: index > 0 });
         row.dataset.checker = checker.checker_id;
         return row;
       }));

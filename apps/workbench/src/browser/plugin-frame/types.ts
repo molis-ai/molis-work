@@ -146,7 +146,7 @@ export type PlacementMaterialSpec = {
 export type PlacementSnapshotSpec = { id: number; snapshot: string };
 export type PlacementMaterialAction = { name: "open" | "remove" | "source-review"; label: string };
 export type PlacementUp =
-  | { type: "placement-slots"; slots: Array<{ id: number; target: boolean; home: boolean; saved: boolean; box: {x: number; y: number; width: number; height: number} | null }> }
+  | { type: "placement-slots"; slots: Array<{ id: number; target: boolean; saved: boolean; box: {x: number; y: number; width: number; height: number} | null }> }
   | { type: "placement-open"; id: number; credential?: string }
   | { type: "placement-materials-sync"; materials: PlacementMaterialSpec[]; snapshots: PlacementSnapshotSpec[] }
   | { type: "placement-material-act"; act: "add"; targetKind: string; targetId: string; credential?: string }

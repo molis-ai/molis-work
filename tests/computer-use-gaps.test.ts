@@ -13,6 +13,7 @@ import { pageText } from "./fixtures/page-text.js";
 
 import { AgentHost, surfaceRules } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import {
   ASSISTANT_RULES_PROVIDER,
@@ -158,7 +159,7 @@ test("no project selected still lists and decides the personal round's confirm",
     body: JSON.stringify({ review_id: reviewId, version: "proposal-1", decision: "approve" }),
   });
   try {
-    agentHost.reviews.request(pending("personal", "home", "hold"));
+    agentHost.reviews.request(pending("personal", PERSONAL_SPACE_PROJECT_ID, "hold"));
     agentHost.reviews.registerDecisionHandler("personal", async (_input, commit) => await commit());
     agentHost.reviews.request(pending("foreign", "project-a", "other"));
     agentHost.reviews.registerDecisionHandler("foreign", async (_input, commit) => await commit());

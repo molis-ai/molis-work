@@ -31,9 +31,10 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
     if (!type) throw materialErrors.unsupported("不支持该材料格式");
     let normalizedOptions = options;
     if (options.ocrLanguages !== undefined) {
+      const tags = options.ocrLanguages;
+      if (!Array.isArray(tags) || !tags.length || tags.some(tag => typeof tag !== "string"))
+        throw materialErrors.invalid_limits("文字识别语言无效");
       try {
-        const tags = options.ocrLanguages;
-        if (!Array.isArray(tags) || !tags.length || tags.some(tag => typeof tag !== "string")) throw new RangeError();
         normalizedOptions = { ...options, ocrLanguages: Intl.getCanonicalLocales(tags) };
       } catch { throw materialErrors.invalid_limits("文字识别语言无效"); }
     }

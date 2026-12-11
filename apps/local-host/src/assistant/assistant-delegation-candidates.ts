@@ -1,3 +1,4 @@
+import { workReference } from "./assistant-service-shared.js";
 import { type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDeepStrictEqual } from "node:util";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -41,7 +42,7 @@ class CandidateTargets {
   }
 
   async read(host: MolisWorkLocalHost, context: ActionCallContext, work: StoredWork): Promise<void> {
-    const project = work.project_ref, client = project ? host.actionClient(project, false) : host.homeActionClient();
+    const project = workReference(work), client = host.actionClient(project, false);
     for (const [reader, rows] of this.#read) {
       const subjects = new Map(rows.map(({ kind, id }) => [JSON.stringify([kind, id]), { kind, id }]));
       const input = { subjects: [...subjects.values()], fields: [...new Set(rows.map(row => row.field))] };
@@ -119,9 +120,10 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
   const permissions = host.permissions?.service;
   if (!permissions) throw assistantErrors.authority("权限服务尚未装配，无法解析助理授权候选项");
   const base = assistantActionContext(work, { call_id: caller.call_id, locale: caller.locale, signal: caller.signal });
-  const metadata = await host.inspectPreparedActionMetadata(base, work.project_ref);
+  const project = workReference(work);
+  const metadata = await host.inspectPreparedActionMetadata(base, project);
   const context = assistantActionScope(base, assistantActionRows(metadata, base, store.disabledActions(work.actor_id), permissions));
-  const catalog = work.project_ref ? await host.actionClient(work.project_ref, false).discover(context) : await host.homeActionClient().discover(context);
+  const catalog = await host.actionClient(project, false).discover(context);
   const owners = await assistantActionOwners(host, work, catalog), targets = new CandidateTargets(owners);
   const asked = new Map(catalog.map(view => [actionKey(actionReference(view)), view]));
   const confirmation = store.confirmAlways(work.actor_id);
@@ -140,7 +142,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
           if (!inputJson || inputJson.length > 12_000 || !isDeepStrictEqual(JSON.parse(inputJson), choice.input))
             return { unavailable: unavailable("完整操作参数超出可预览范围") };
           if (redactSecrets(inputJson) !== inputJson) return { unavailable: unavailable("参数包含敏感内容，这项操作需要本人逐次确认") };
-          const original = host.prepareActionReview({ ...context, permissions: view.action.permissions }, view, choice.input, work.project_ref);
+          const original = host.prepareActionReview({ ...context, permissions: view.action.permissions }, view, choice.input, project);
           const policy = store.policies.hold(work.actor_id, actionKey(choice.action), true);
           checks.add(() => {
             original.assertCurrent(); mcp.assertCurrent(); policy();
@@ -156,7 +158,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
     const identity = { action: actionReference(view) };
     const assertPolicy = store.policies.hold(work.actor_id, actionKey(identity.action), true);
     const registered = () => {
-      const latest = host.inspectActionMetadata(base, work.project_ref).find(row => actionKey(actionReference(row)) === actionKey(identity.action));
+      const latest = host.inspectActionMetadata(base, project).find(row => actionKey(actionReference(row)) === actionKey(identity.action));
       if (latest?.action !== view.action || latest.provider !== view.provider) throw assistantErrors.action_revoked("原能力提供方已变化，请重新查看权限范围");
     };
     const fence = () => {
@@ -176,7 +178,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
       if (inputJson === undefined || inputJson.length > 12_000) return { unavailable: unavailable("完整操作参数超出可预览范围") };
       if (redactSecrets(inputJson) !== inputJson) return { unavailable: unavailable("参数包含敏感内容，这项操作需要本人逐次确认") };
       try {
-        const held = host.prepareActionReview({ ...context, permissions: view.action.permissions }, view, choice.input, work.project_ref);
+        const held = host.prepareActionReview({ ...context, permissions: view.action.permissions }, view, choice.input, project);
         checks.add(held.assertCurrent);
         binding = { scope: { kind: "action-exact", ...identity, input_json: inputJson } };
       } catch (error) { binding = error instanceof Error ? error.message : "无法核对完整操作参数"; }

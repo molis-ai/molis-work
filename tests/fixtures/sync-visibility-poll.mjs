@@ -16,9 +16,9 @@ const home = mkdtempSync(join(tmpdir(), 'sync-scope-poll-'));
 process.env.MOLIS_WORK_HOME = home;
 process.env.MOLIS_WORK_SYNC_LOCAL = '1';
 const { createPersonalSync, createWebCatalogAccess, MolisWorkProjectCatalog, serveSpaceSync, runtimeSyncRegistration } = await import('@molis-ai/molis-work-app-local-host');
-const { bindRuntimeSyncCollection } = await import('@molis-ai/molis-work-plugin-runtime');
-const { syncNamespace } = await import('@molis-ai/molis-work-module-sync-replication');
-const { personalStorageSpace, ensureStorageSpace, createSqliteReplica, replicaSchemaSql, initializeReplica } = await import('@molis-ai/molis-work-storage');
+const { bindRuntimeSyncCollection, syncNamespace } = await import('@molis-ai/molis-work-module-sync-replication');
+const { personalStorageSpace, ensureStorageSpace } = await import('@molis-ai/molis-work-storage');
+const { createSqliteReplica, replicaSchemaSql, initializeReplica } = await import('@molis-ai/molis-work-sync-journal');
 const { createPersonalNotesSample } = await import('../../examples/personal-sync-plugin/plugin.ts');
 const space = personalStorageSpace('http://127.0.0.1:8787', 'work', 'alice');
 ensureStorageSpace(home, space);
@@ -60,7 +60,8 @@ try {
   service = await createPersonalSync(home, space, lease, catalog.withCatalog, lease.assertCurrent, async () => [registration], undefined, catalog.read);
   await service.refreshCatalog();
   const selections = service.status().collections.map(row => row.selection);
-  assert.equal(selections.length, 17);
+  // 110-2: partition enablement syncs as its own projects collection, so the platform rows plus notes are 18.
+  assert.equal(selections.length, 18);
   await service.save({ spaceId: space.spaceId, revision: 0, selections });
   const namespace = syncNamespace(registration.selection);
   if (process.env.MOLIS_TEST_SYNC_HTTP === '1') {

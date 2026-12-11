@@ -11,6 +11,8 @@ export const bindingErrors = defineErrorCodes("work.context", {
   /** The entry exists but its stored project relation is gone or points elsewhere: our data is broken, not the caller's input (T-057). */
   project_relation_missing: "internal",
   person_relation_kept: "invalid",
+  /** The personal space is never a folder's default project; an outside client binds it for its one session only (S-mcp-personal-binding). */
+  personal_session_only: "invalid",
 });
 
 /** Not thrown: nothing failed, the tool is told why nothing was unlinked and what to pass on to the person. */

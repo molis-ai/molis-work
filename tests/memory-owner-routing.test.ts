@@ -12,6 +12,7 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -48,11 +49,13 @@ async function ownerFixture(t: TestContext) {
   const f = await codingProductHost(t, async given => {
     const request = given as ModelRequest, review = endingReviewAnswer(request, () => []);
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const selection = memorySelectionAnswer(request);
+    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     // Automatic extraction has its own registered structured prompt; no incidental learning is scripted here.
     const last = request.messages.at(-1)?.content;
     const text = typeof last === "string" ? last : Array.isArray(last) ? last.map(block => block.text ?? "").join("\n") : "";
     const fenced = extractFencedMaterials(text)?.data as { sources?: unknown; destinations?: unknown } | undefined;
-    if (fenced && Array.isArray(fenced.sources) && Array.isArray(fenced.destinations)) return cogniaScriptedResponse(undefined, JSON.stringify({ drafts: [] }));
+    if (fenced && Array.isArray(fenced.sources) && Array.isArray(fenced.destinations)) return cogniaScriptedResponse({ name: "submit_answer", input: { drafts: [] } });
     seen.push(request);
     const step = script.shift(); assert.ok(step, "only the declared main-task Provider calls may run");
     try {

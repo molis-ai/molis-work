@@ -104,11 +104,13 @@ export { resolveModelHostname, resolveSystemAddressRecords } from "./adapters/no
 export { PrologueApprovalBridge } from "./adapters/prologue-approvals.js";
 export {
   applyRunEvent,
+  applyToolFailures,
   classifyPrologueStopReason,
   closeInterruptedPrologueStream,
   emptyPrologueStreamState,
   prologuePhaseOf,
   settleProloguePending,
+  type ToolFailureRecords,
 } from "./adapters/prologue-stream.js";
 export type {
   PrologueApprovalWaiting,

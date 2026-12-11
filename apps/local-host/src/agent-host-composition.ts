@@ -478,9 +478,8 @@ async function startAuthority(
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
     actions: async (runtimeId, validate, session, skillRound, memory) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
-      // `actor_id` is the round's client id, `agent:<runtime>`: the permission service answers its calls as the Host's own Agent in this project
-      // (the space's default for reads and ordinary writes, the person's allow for a send or a deletion). A read-only business round (a task's)
-      // sees only the project's read queries. The session is the one the Host checked against the Runtime's own record when it started the round,
+      // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
+      // must also allow every action. A read-only business round sees only the project's read queries. The session is checked by the Host,
       // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
       const source = reads || report ? scopedRoundHost(localHost, view => reads === true && view.operation === "query"
         && view.action.effect === "read" && view.action.scope === "project") : localHost;

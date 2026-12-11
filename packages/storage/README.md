@@ -41,7 +41,7 @@ LocalSqliteStorage 打开连接并配置 `WAL`、`synchronous=NORMAL`、外键�
 | [src/schema.ts](src/schema.ts) | schema 辅助与 opaque blob |
 | [src/adapters/local-security-paths.ts](src/adapters/local-security-paths.ts) | Home 作用域 |
 | [src/adapters/file-secret-store.ts](src/adapters/file-secret-store.ts) | 本地凭据适配 |
-| [src/adapters/text-search-index.ts](src/adapters/text-search-index.ts) | 系统搜索的本地全文索引（切分、写入、查询、重建） |
+| [src/search-store.ts](src/search-store.ts) | `search/search.db` 的公共部分：切分与查询计划、开库与完整性检查（索引本身在 `horizontal/search`，卡片字在 `horizontal/knowledge`） |
 | [src/library-commit.ts](src/library-commit.ts) | 插件库写事务的唯一入口（提交前后的钩子、保存点） |
 | [src/derived-index.ts](src/derived-index.ts) | 派生索引的唯一调度（提交前标脏、首次读时重建、内存退避） |
 
@@ -51,21 +51,9 @@ LocalSqliteStorage 打开连接并配置 `WAL`、`synchronous=NORMAL`、外键�
 
 `ensureStorageSpace(home)` 持久化不可变的 Home 归属；`personalStorageSpace(issuer, applicationId, userId)` 生成稳定个人空间标识。`bindDatabaseSpace` 为 Store 绑定归属并拒绝重标记，`spaceAssetRef` 生成带空间的资产引用。业务记录和附件继承其 Store/Home，不由 storage 解释插件 payload；独立夹具数据库不自动归入进程默认 Home。详见 [空间归属](../../docs/platform/STORAGE-AND-EXCHANGE.md#12-空间归属2026-09-30)。
 
-借用连接的 Journal 不负责关闭连接；连接拥有者负责释放。Secret/body 存储跟随创建时的 Home，不能靠切换全局变量混用用户目录。`replica.ts` 提供借用 owner 连接的事务变更日志、持久 Outbox、游标和冲突备份，不解释业务字段或调用网络；业务写入须在同事务内记录变更。
-
-`borrowedReplicaDatabase` 为返回 unknown 的 SQLite 驱动提供同一个严格行类型桥，只接受 SQLite 标量和字节，不读取业务表；`hasReplicaBodies` 检查该技术日志的待发送、冲突及恢复正文是否仍存在，供可信密钥 owner 使用，不解密或创建业务数据。
-
-首次初始化才调用 `initializeReplica(db,true)`（默认）；已经通过当前 owner 版本检查的库可用 `initializeReplica(db,false)` 验证既有状态，状态缺失即拒绝，不重新生成设备身份或清空下载位置。Work 的同一正常/被动打开器使用此区分。
-
-私密 owner 可由可信组合根向 `createSqliteReplica` 注入 contracts 的 `SyncLocalProtection` 端口。待发送 operation、冲突及恢复的双方正文均经同一个序列化器保护，绑定稳定键与用途，解码严格验证 UTF-8/JSON；保护模式拒绝明文，密钥不可用或撤权时不清队列、不尝试明文读取。序列化器不创建密钥。owner 必须将此模式固定在自己的当前库格式与组合根中，并由提供方额外绑定 Home/空间及集合；不能把可选技术端口当成任意现有库自动切换格式的升级器。网络传输、共同下载缓存及实际 Work owner 的密钥接入仍须分别验证。
-
-`createSqliteReplica().inspectReceive` 只读观察事件当前属于忽略、游标追赶、本人回执、冲突或可应用，用于 Host 判断是否需要异步准备。它与 `receive` 使用同一份日志判断，不读取业务 owner、不改游标/队列/冲突；观察不是接纳凭证，任何等待之后 `receive` 必须在原事务中重新判断。Host 不能据旧观察绕过新编辑或新回执。验证：`tests/replica-dependencies.test.ts`。
-
-`next({deletionsOnly:true})` 供满额同步挑选独立删除，其他记录继续排队。已冻结的正向 operation 不变形，不借较新的本机编辑改写不确定的请求；新的变化在原回执确认后再生成下一份 operation。筛选不清日志、不推进游标、不跨 owner 判断是否删除。
+借用连接的 Journal 不负责关闭连接；连接拥有者负责释放。Secret/body 存储跟随创建时的 Home，不能靠切换全局变量混用用户目录。 同步用的改动日志、副本与冲突页在 `packages/sync-journal`，同步引擎在 `modules/sync-replication`（110-2）。
 
 `createAtomicFileDocument(filename, authorize)` 为可信组合根选择的普通 UTF-8 文件提供 `read/compareAndSet`。旧字节比较和既有原子文件替换在同一个 SQLite 文件互斥区执行；与密钥存储复用原有的互斥技术，锁库不保存业务内容。进程崩溃由 SQLite/操作系统释放锁，不推测并删除旧锁。不同进程争用、坏 UTF-8、文件链接或最终撤权都保留原文件；业务 owner 可把内容与同步日志放在同一条件文档。它不理解目录 schema，也不自行把旧目录转换成新格式；Shelf 目录使用这一端口，文件语义仍归 Shelf。
-
-`aggregate-replica.ts` 为 owner 明确声明的业务聚合提供事务触发器、子记录原子恢复、编辑版本高水位及冲突日志；表/字段白名单和语义验证由插件给出，不遍历或上传整个数据库。仅个人空间初始化；可信 Host 提供项目可用性和关联资产检查。公开入口为 `initializeAggregateReplication`、`createAggregateReplica` 与 `AggregateReplicaContext`。
 
 已有钥匙串加密凭据的主密钥读取失败（拒绝、取消、超时或无效返回）后，同一进程、Home 和凭据配置停止自动重试，避免页面刷新或状态轮询反复触发授权。错误为 `KeychainUnavailableError`；恢复本机钥匙串访问后重启应用或对应 MCP 连接再试。此失败只保留在进程内，不改现有密文、密钥、后端或钥匙串权限，不自动降级文件存储。不同进程的首次读取仍分别发生；这不是跨进程授权合并机制。
 
@@ -80,7 +68,7 @@ LocalSqliteStorage 打开连接并配置 `WAL`、`synchronous=NORMAL`、外键�
 
 工作区依赖：`@molis-ai/molis-work-contracts` 与 `@molis-ai/molis-work-plugin-sdk`。后者提供凭据封套读取时的对象判断和同步回执比较用的规范化 JSON。其他运行依赖见 [package.json](package.json)。
 
-`createEvidenceContentStore` 为 Feed 保存受限大小的加密正文，Host 显式选择目录并固定 Home。`createSearchOpaqueBlobStore`、`createSearchAead`、`createSearchSecretStore` 为 SEL 提供持久化。Feed 正文只使用 `security/evidence/`；共用 `system:evidence:content-key:v1` 一把密钥。缺钥、错钥或损坏密文拒绝读取和同内容写入，不生成恢复副本或替代密钥。`molis-work-evidence/sha256/...` 引用、现行密文格式及 `opaque_blobs` 表名保持不变；旧的 `createFeedSearch*` 三个导出名已删，只剩 `createSearch*` 一套，不保留第二份存储。来源游标、研究策略和条目处置归消费者。正文按内容寻址、整个 Home 共用，本包看不到谁在引用：`EvidenceContentStore.delete` 删一份正文，`collect({ candidates, isReferenced })` 只删调用方数过引用、确认无人持有的候选；`createSearchOpaqueBlobStore` 返回的 `collect({ namespace, discard })` 按键删 SEL 操作记录（值保持密封、不被读取）。数引用的一方（Feed 删除来源）负责数全。
+`createEvidenceContentStore` 为 Feed 保存受限大小的加密正文，Host 显式选择目录并固定 Home。SEL 的持久化（`createSearchOpaqueBlobStore`、`createSearchAead`、`createSearchSecretStore`）在 `horizontal/search`，用本包的 `openLocalAead`/`sealLocalAead`。Feed 正文只使用 `security/evidence/`；共用 `system:evidence:content-key:v1` 一把密钥。缺钥、错钥或损坏密文拒绝读取和同内容写入，不生成恢复副本或替代密钥。`molis-work-evidence/sha256/...` 引用、现行密文格式及 `opaque_blobs` 表名保持不变；旧的 `createFeedSearch*` 三个导出名已删，只剩 `createSearch*` 一套，不保留第二份存储。来源游标、研究策略和条目处置归消费者。正文按内容寻址、整个 Home 共用，本包看不到谁在引用：`EvidenceContentStore.delete` 删一份正文，`collect({ candidates, isReferenced })` 只删调用方数过引用、确认无人持有的候选；`createSearchOpaqueBlobStore` 返回的 `collect({ namespace, discard })` 按键删 SEL 操作记录（值保持密封、不被读取）。数引用的一方（Feed 删除来源）负责数全。
 
 ## 本地开发
 
@@ -165,7 +153,7 @@ SQLite 自己的授权回调：`SqliteDatabase.setAuthorizer` 接 Node 的 `setA
   - 索引切分：中日韩每字单独、相邻两字成词，其余字母数字按小写词、查询用前缀；候选必须在原文（NFKC、小写）里真实出现才返回，两字中文与 `Q4` 这类短词可查。
   - 正文由读取器提供的条目，只对能读该种类的调用来源返回。
   - 项目被删除时清掉它在个人库里的行：`clearInExistingHomeSqlite` 对已存在的库在一个写事务里运行删除（库不存在就不创建）；`deleteSecretEntriesWithPrefix` 按引用前缀删密封的密钥，不解密；记忆账本的 `forgetScopes` 一并忘掉已不存在的范围。
-- 知识卡与搜索索引适配器的 SQLite 语句读取整数使用 BigInt，避免全文索引遗留的 64 位内部行号使已成功的写入在返回结果时抛错；对外卡片、用量和回执仍沿原合同。回归：`tests/knowledge-cards.test.ts` 的 K01-01 与 `tests/model-first-setup.e2e.test.ts`。
+- 知识卡（`horizontal/knowledge`）与搜索索引（`horizontal/search`）的 SQLite 语句读取整数使用 BigInt，避免全文索引遗留的 64 位内部行号使已成功的写入在返回结果时抛错；对外卡片、用量和回执仍沿原合同。回归：`tests/knowledge-cards.test.ts` 的 K01-01 与 `tests/model-first-setup.e2e.test.ts`。
 - 跨分区证据持有账本（`src/adapters/evidence-ledger.ts`，`EVIDENCE_HOME_TABLES`，`S-98`）：表 `evidence_holds` 落在 `home/home.db`，单事务登记/释放并回收无引用的加密正文（`evidence-content.ts`）。回归：`tests/feed-evidence-holds.test.ts`、`tests/partition-platform-services.test.ts`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/sqlite-driver-conformance.test.ts tests/sqlite-build-options.test.ts tests/storage-baseline.test.ts tests/versioned-file.test.ts tests/security-invariants-versioned-file.test.ts tests/home-store-baselines.test.ts tests/secret-store-keychain-retry.test.ts tests/secret-store-format.test.ts tests/home-backup-recovery.test.ts tests/plugin-private-storage.test.ts tests/system-search.test.ts tests/feed-local-history-delete.test.ts tests/project-deletion-owners.test.ts tests/project-deletion-studios.test.ts tests/security-invariants-secret-snapshot.test.ts tests/secret-store-missing-key.test.ts`
 

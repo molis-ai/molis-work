@@ -122,7 +122,7 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
     item.append(el("strong", "", (round.work_title || globalThis.t.text("workbench.settings-agent-diagnostics.deleted-work")) + " · " + time(round.started_at)),
       status,
       line(globalThis.t.text("workbench.settings-agent-diagnostics.runtime") + " ", code(round.run_id), " · " + globalThis.t.text("workbench.settings-agent-diagnostics.session") + " ", code(round.session_id || "—"), " · " + globalThis.t.text("workbench.settings-agent-diagnostics.work") + " ", code(round.work_id),
-        round.project_id ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.project") + " " : "", round.project_id ? code(round.project_id) : ""));
+        " · " + globalThis.t.text("workbench.settings-agent-diagnostics.project") + " ", code(round.project_id)));
     const frozen = round.frozen;
     if (frozen) {
       item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.model") + " ", code(frozen.model_id), " · " + globalThis.t.text("workbench.settings-agent-diagnostics.role") + " ", code(frozen.role.id), " · " + globalThis.t.text("workbench.settings-agent-diagnostics.execute") + " " + frozen.execution

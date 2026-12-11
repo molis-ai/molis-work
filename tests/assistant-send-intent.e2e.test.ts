@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
@@ -211,7 +212,7 @@ test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope
     const personal = await barrier.next(), personalBody = JSON.parse(personal.request.postData!);
     assert.notEqual(personalBody.request_id, body.request_id);
     assert.equal(new URL(personal.request.url).pathname, "/api/assistant/send");
-    assert.deepEqual(personalBody.scope, { kind: "personal" });
+    assert.deepEqual(personalBody.scope, { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID });
     assert.deepEqual(personalBody.materials.map((item: { title: string }) => item.title), ["后来选择的材料"]);
     await barrier.release(personal);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
@@ -315,11 +316,11 @@ test("B10-R3: after reload a new work changed to personal cannot replay the proj
     await browser.click("[data-assistant-composer] [data-composer-send]");
     const next = await barrier.next(), body = JSON.parse(next.request.postData!);
     assert.equal(next.request.url, first.request.url, "this regression changes scope on the same project page and route");
-    assert.deepEqual(body.scope, { kind: "personal" }); assert.notEqual(body.request_id, original.request_id);
+    assert.deepEqual(body.scope, { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID }); assert.notEqual(body.request_id, original.request_id);
     await barrier.release(next);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
     const current = await browser.evaluate<string>(CURRENT_WORK);
-    assert.deepEqual((await readWork(browser, current)).work.scope, { kind: "personal" });
+    assert.deepEqual((await readWork(browser, current)).work.scope, { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID });
   } finally { await barrier.close(); }
 });
 

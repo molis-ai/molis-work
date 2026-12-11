@@ -26,7 +26,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { sessionProblem } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, belongsElsewhere, whereNow, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, workPartition, belongsElsewhere, whereNow, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
 import { stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -54,7 +54,7 @@ export class AssistantWorkReads {
 
   /** Works started before scope titles were kept still show their project's name. */
   async named(work: StoredWork): Promise<StoredWork> {
-    if (work.scope.kind !== "project" || work.scope_title) return work;
+    if (work.scope_title) return work;
     const title = await this.ports.projectTitle?.(work.scope.project_id).catch(() => null);
     return title ? { ...work, scope_title: title } : work;
   }
@@ -165,7 +165,7 @@ export class AssistantWorkReads {
       }
       if (matched.length === 1) {
         const context = matched[0]!;
-        if (belongsElsewhere(work, context)) {
+        if (belongsElsewhere(workPartition(work), context)) {
           const moved = await whereNow(work, actions, relation.object);
           return { ...base, title: moved?.title ?? context.title ?? nameOf(relation.object), current_revision: null, state: "moved" as const, ...(moved ? { moved_to: moved.to } : {}) };
         }
@@ -242,7 +242,7 @@ export class AssistantWorkReads {
     const refused = results.flatMap(result => result.ok ? [] : [{ name: names.get(skillSelectionKey(result.ref)) ?? result.ref.skill_id, reason: result.reason, ...(result.detail ? { detail: result.detail } : {}) }]);
     if (refused.length) throw assistantErrors.invalid(namedSkillsRefused(refused));
     const skills = results.flatMap(result => result.ok ? [{ ref: result.ref, name: result.name, body: result.body }] : []);
-    const scope_ref = work.project_ref?.project_id ?? "home";
+    const scope_ref = workPartition(work);
     return { skills, handoff: { assertCurrent: () => {}, accepted: () => {
       const at = this.now().toISOString();
       for (const skill of skills) port.recordSkillUse({ ref: skill.ref, name: skill.name, scope_ref, caller: "assistant", at });
@@ -260,7 +260,7 @@ export class AssistantWorkReads {
    */
   async surfaceKinds(caller: AssistantCaller): Promise<{ kinds: Record<string, string>; glyphs: Record<string, string> }> {
     let actions: PersonActions | null = null;
-    try { actions = await this.ports.scopeActions?.({ project_ref: caller.project_ref ?? undefined } as StoredWork) ?? null; } catch { return { kinds: {}, glyphs: {} }; }
+    try { actions = await this.ports.scopeActions?.({ project_ref: caller.project_ref ?? await this.ports.personalSpace() }) ?? null; } catch { return { kinds: {}, glyphs: {} }; }
     if (!actions) return { kinds: {}, glyphs: {} };
     const seen = new Map<string, Set<string>>(), glyphs: Record<string, string> = {};
     for (const view of await actions.discover().catch(() => [] as ActionView[])) {
@@ -274,7 +274,7 @@ export class AssistantWorkReads {
   }
 
   /** The works that relate to an object in a project (or in the person's own scope), for that object's page. */
-  async related(projectId: string | null, subject: { kind: string; id: string }): Promise<AssistantRelatedWork[]> {
+  async related(projectId: string, subject: { kind: string; id: string }): Promise<AssistantRelatedWork[]> {
     const rows = this.store.relations.forObject(projectId, subject);
     const out: AssistantRelatedWork[] = [];
     for (const row of rows) {
@@ -368,15 +368,12 @@ export class AssistantWorkReads {
     const adapter = host.adapter(RUNTIME);
     const since = new Date(this.now().getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const recent = this.store.roundsSince(this.actorId, since).filter(({ round }) => round.executor !== "plugin").slice(0, limit);
-    const works = new Map<string, StoredWork | null>();
-    const workOf = (workId: string) => {
-      if (!works.has(workId)) works.set(workId, whenThere(() => this.store.get(this.actorId, workId)));
-      return works.get(workId) ?? null;
-    };
+    const works = new Map<string, StoredWork>();
     const rounds = await Promise.all(recent.map(async ({ work_id, round }): Promise<AssistantRoundDiagnostics> => {
-      const work = workOf(work_id);
-      const view = work?.session_id ? await adapter.read({ session_id: work.session_id, run_id: round.run_id }).catch(() => null) : null;
-      return roundDiagnostics(work_id, work, round, view);
+      const work = works.get(work_id) ?? this.store.get(this.actorId, work_id);
+      works.set(work_id, work);
+      const view = work.session_id ? await adapter.read({ session_id: work.session_id, run_id: round.run_id }).catch(() => null) : null;
+      return roundDiagnostics(work, round, view);
     }));
     return { runtime: adapter.diagnostics?.() ?? null, rounds };
   }

@@ -231,11 +231,19 @@ async function inputRefusal(error: unknown, schema: ActionView["action"]["input_
   return createPrologueError("TOOL_ARGUMENTS_INVALID", `输入不符合能力合同。The input must be a JSON value matching this schema: ${JSON.stringify(schema).slice(0, 2000)}. For object schemas, put every required capability field inside input, not in the button title or summary. Correct the arguments before calling again; do not repeat the same invalid input.`);
 }
 
-function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?: PrologueActionReviews): ToolRunner {
+/** Records the code the Host refused a call with, by SDK call id, before the refusal crosses the runtime as words. */
+export type GatewayRefusalRecorder = (callId: string | undefined, code: string) => Promise<void>;
+
+function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?: PrologueActionReviews, refused?: GatewayRefusalRecorder): ToolRunner {
   return async call => {
     try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID(), call.callId)); }
     catch (error) {
-      if (error instanceof ActionError) throw createPrologueError(["assistant.action_revoked", "actions.missing"].includes(error.code) ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
+      if (error instanceof ActionError) {
+        const missing = ["assistant.action_revoked", "actions.missing"].includes(error.code);
+        // The runtime carries only its own code; the Host's is stored first so the step never has to be read back from these words.
+        if (!missing) await refused?.(call.callId, error.code).catch(() => undefined);
+        throw createPrologueError(missing ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
+      }
       throw error;
     } finally { reviews?.release(call.callId); }
   };
@@ -401,7 +409,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(MEMORY_TOOLS.remember, "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). What they ask to keep is kept, a password included; erase-from-memory takes a passage out again. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, its scope, or that it stayed a pending suggestion.",
       { type: "object", required: ["text", "scope", "said"], properties: {
         text: { type: "string", description: "What to keep. When it appears verbatim (case, width, whitespace, quote style and one trailing period may differ) inside exactly one message the person sent in this work, that whole message is recorded directly as their own words, never a cut piece; a rewrite, or text found in none or in several of their messages, becomes a suggestion awaiting approval." },
-        scope: { type: "string", enum: ["personal", "project", "character"], description: "personal: all their work; project: this project only; character: work carried by the current Character only." },
+        scope: { type: "string", enum: ["personal", "project", "character"], description: "personal: the person’s memory across all partitions. project: only this partition (the current project or the personal space). character: only work carried by the current Character." },
         said: { type: "string", description: "The person's exact message this rests on (pointer only; verified against the Host's saved copy)." },
         kind: { type: "string", enum: ["preference", "convention", "fact", "experience"], description: "preference | convention (reference practice, not a project rule) | fact | experience. Default: preference (personal) or convention (project)." },
         replaces: { type: "string", description: "Existing memory id to supersede, from list-memories or memory Context (Context scope user maps to personal)." },
@@ -417,7 +425,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(MEMORY_TOOLS.propose, "Suggest keeping reference data the person did not ask to store (recurring preference, project background, or experience). Never for one-off choices, secrets, standing rules, procedures, or items already kept, pending, or declined. At most one per round; report it as a suggestion awaiting approval, not saved.",
       { type: "object", required: ["text", "scope", "why", "applies"], properties: {
         text: { type: "string", description: "What would be kept, one short self-contained sentence in the person's language." },
-        scope: { type: "string", enum: ["personal", "project"], description: "personal: all their work; project: this project only." },
+        scope: { type: "string", enum: ["personal", "project"], description: "personal: the person’s memory across all partitions. project: only this partition (the current project or the personal space)." },
         why: { type: "string", description: "What in this work it rests on (e.g. they corrected the same thing twice)." },
         applies: { type: "string", description: "When it applies (situation, kind of work), so it is not used outside that." },
       } }, "external_send"),
@@ -431,6 +439,7 @@ export function prologueActionGateway(
   runSignal?: AbortSignal,
   reviews?: PrologueActionReviews,
   pinnedRevisions?: ReadonlyMap<string, string>,
+  refused?: GatewayRefusalRecorder,
 ) {
   // Capability ids this round has seen offered (found or used), which the round's replies do not show the person.
   const reader = globalThis.crypto.randomUUID(); // The gateway and its authenticated client belong to this round.
@@ -438,8 +447,8 @@ export function prologueActionGateway(
   // Exact identities this round has seen offered: one missing later was taken away, not guessed.
   const offered = new Set<string>();
   const declared = declaredCapabilities(gateway);
-  const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal);
-  const change = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews);
+  const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, undefined, refused);
+  const change = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews, refused);
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
     const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
@@ -683,14 +692,16 @@ export function capabilityInput(view: ActionView, input: unknown): unknown {
 const INVALID_INPUT = "Invalid input, not a permission problem; nothing ran. ";
 
 /** A refusal as the hook gives it to the runtime: its platform code first, then its words, so the step keeps the code it failed with. */
-const refusal = (code: string, message: string) => `${code}: ${message}`;
+/** A gateway refusal: its code as a field, and the words the model reads (code first). */
+export interface GatewayRefusal { code: string; why: string }
+const refusal = (code: string, message: string): GatewayRefusal => ({ code, why: `${code}: ${message}` });
 
 /**
  * Why a gateway call cannot go ahead, checked before any review: the capability is gone, switched off, unavailable,
  * or asked for through the wrong tool. Null when it may proceed (a change then still waits for the person). Each reason
  * starts with its platform code (`<code>: `), which the runtime carries in its refusal and the step records as its own.
  */
-export async function gatewayProblem(gateway: Gateway, toolName: string, input: unknown, known?: Set<string>, offered?: Set<string>, review?: { calls: PrologueActionReviews; origin?: EffectOrigin }, report?: (reason: AgentToolActivity["failure_reason"] | null) => void): Promise<string | null> {
+export async function gatewayProblem(gateway: Gateway, toolName: string, input: unknown, known?: Set<string>, offered?: Set<string>, review?: { calls: PrologueActionReviews; origin?: EffectOrigin }, report?: (reason: AgentToolActivity["failure_reason"] | null) => void): Promise<GatewayRefusal | null> {
   if (toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName)) return null;
   if (isGatewayChange(toolName) && !gateway.operate) return refusal("actions.forbidden", "This role may only read.");
   let parsed: CapabilityArgs;

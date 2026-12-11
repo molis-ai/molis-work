@@ -1,11 +1,10 @@
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import {
-  ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, capability as capabilities, editableAssetKindOf, isDirectHuman, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, PERSONAL_CLIENT_PROMPT_KEY, capability as capabilities, editableAssetKindOf, isDirectHuman, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
   type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 
 /**
  * What only the Host knows, asked through one port handed in when the service is built: never from the request or a caller's input (C-05).
@@ -42,6 +41,8 @@ export interface GrantLookup {
   find(scopeKey: PermissionScopeKey, subjectKey: string, capability: string): { readonly allow?: GrantView; readonly deny?: GrantView };
   /** Spends a one-time grant bound to exactly this key and call; undefined when there is none to spend. */
   spendOnce(grantId: string, key: { scopeKey: PermissionScopeKey; subjectKey: string; capability: string; callId: string }): GrantView | undefined;
+  /** The allow the person gave for one conversation (Runtime session) of an outside client; undefined when there is none. */
+  conversation(scopeKey: PermissionScopeKey, subjectKey: string, capability: string, conversationId: string): GrantView | undefined;
 }
 
 /**
@@ -97,16 +98,37 @@ function personalAllows(other: string, grants: GrantLookup): boolean {
   return on(capabilities.spaceCross) && (on(capabilities.spaceUse(other)) || on(capabilities.spaceUse("all")));
 }
 
+/** The space an outside MCP client's call works in: the space a partition call targets, or, for a Home-wide action, the space it comes from. */
+const clientSpace = (request: PermissionCheckRequest): string | null =>
+  request.scope.kind === "partition" ? request.scope.partitionId : request.caller.project_id;
+
 /**
  * An outside MCP client is enabled in the space its call works in only while the person's switch for it there is on (`client:use`, batch 113
- * BLIND-14): the space a partition call targets, or, for a Home-wide action, the space the call comes from. Without a space it is not enabled.
+ * BLIND-14), or, for the conversation it was given in, while the person's "this conversation" answer on the personal-space card holds
+ * (S-mcp-personal-binding). The switch turned off is a deny that overrides both. Without a space it is not enabled.
  */
 function clientTurnedOn(request: PermissionCheckRequest, subjectKey: string, grants: GrantLookup): boolean {
   if (request.subject.kind !== "mcp_client") return false;
-  const space = request.scope.kind === "partition" ? request.scope.partitionId : request.caller.project_id;
+  const space = clientSpace(request);
   if (!space) return false;
-  const found = grants.find(permissionScopeKey({ kind: "partition", partitionId: space }), subjectKey, capabilities.clientUse);
-  return Boolean(found.allow && !found.deny);
+  const scopeKey = permissionScopeKey({ kind: "partition", partitionId: space });
+  const found = grants.find(scopeKey, subjectKey, capabilities.clientUse);
+  if (found.deny) return false;
+  if (found.allow) return true;
+  const session = request.caller.runtime_session_id;
+  return session !== undefined && grants.conversation(scopeKey, subjectKey, capabilities.clientUse, session) !== undefined;
+}
+
+/**
+ * The personal space is never an outside client's by default (S-mcp-personal-binding): until the person answers, its first use there asks them
+ * on a card in place ("allow" lasting first, "this conversation" second). Once they said no (a lasting deny on `client:use`), it is refused, not
+ * asked again; turning the switch on in settings lifts that deny.
+ */
+function personalClientAsk(request: PermissionCheckRequest, subjectKey: string, grants: GrantLookup): PermissionDecision | undefined {
+  if (request.subject.kind !== "mcp_client" || clientSpace(request) !== PERSONAL_SPACE_PROJECT_ID) return undefined;
+  const scopeKey = permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID });
+  if (grants.find(scopeKey, subjectKey, capabilities.clientUse).deny) return undefined;
+  return { verdict: "prompt", promptKey: PERSONAL_CLIENT_PROMPT_KEY, defaultLifespan: "permanent", allowedLifespans: ["permanent", "conversation"] };
 }
 
 /** The call targets the space it comes from (or the Home for a Home-wide caller): never another project, ticked or not. */
@@ -144,17 +166,13 @@ function crossFloor(request: PermissionCheckRequest, person: boolean, grants: Gr
  *   space has not ticked the caller's project (`D4`: upgrades `#2627` to a user ruling). Only plugin callers are gated.
  * - `"own_space_only"` (`action.space === "personal"`: Assistant rules, judgment rules, plugin drafts):
  *   not in the reverse direction of the personal-space switch; only a plugin running in the personal space itself
- *   (`normalizePersonalSpace(projectId) === PERSONAL_SPACE_PROJECT_ID`) may reach them (still subject to UPS enablement in
+ *   (`projectId === PERSONAL_SPACE_PROJECT_ID`) may reach them (still subject to UPS enablement in
  *   `partition:personal`, `C-09`). Plugins of any other space (ticked or not) or in no space are refused (`C-11`).
  * - `"tick_shared"` (reverse direction of the personal-space switch: Home-wide Skills and connected services):
  *   Home-scoped plugins (`projectId === null`) and personal-space plugins may reach them; a plugin in another space `own`
  *   reaches them only while enabled in `own` (`C-09`) AND ticked by the personal space (`C-11`, queried through UPS `crossFloor`).
  */
 export type PersonalSpaceAssetMode = "own_space_only" | "tick_shared";
-
-/** The Assistant's personal work is owned by `"home"`; as a space it is the personal space (`C-11`). */
-export const normalizePersonalSpace = (projectId: string): string =>
-  projectId === ASSISTANT_PERSONAL_OWNER ? PERSONAL_SPACE_PROJECT_ID : projectId;
 
 /**
  * Decision 88 D4 (user 2026-12-08): person and AI callers (assistant, workflow, external MCP) are exempt from personal-space
@@ -175,7 +193,7 @@ export function personalSpacePluginAllowed(
   capabilityId: string,
   mode: PersonalSpaceAssetMode,
 ): boolean {
-  const own = plugin.projectId ? normalizePersonalSpace(plugin.projectId) : null;
+  const own = plugin.projectId || null;
   if (mode === "own_space_only") {
     return own === PERSONAL_SPACE_PROJECT_ID;
   }
@@ -245,7 +263,18 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
   const homeClientExplicit = request.subject.kind === "mcp_client" && request.scope.kind === "home" && !request.caller.project_id && Boolean(own.allow && !own.deny);
-  if (!host.enabled(request.subject, request.scope) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) return deny("C-09", "disabled");
+  if (!host.enabled(request.subject, request.scope) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) {
+    return personalClientAsk(request, subjectKey, grants) ?? deny("C-09", "disabled");
+  }
+  // Required plugin permissions are a precondition of any action grant (Decision 87 A2 / U-01). A service switch can withdraw a
+  // permission the plugin still declares in its manifest.
+  const subject = request.subject;
+  if (subject.kind === "plugin" && request.requiredPermissions?.some(permission =>
+    !host.holdsPermission(subject, request.scope, permission)
+    || grants.find(scopeKey, subjectKey, capabilities.service(permission)).deny
+    || grants.find(HOME_SCOPE_KEY, subjectKey, capabilities.service(permission)).deny)) {
+    return deny("explicit_deny", "permission_required");
+  }
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};
@@ -299,11 +328,6 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // reaches this computer itself is held whatever effect it is asked with, its read-only look at the machine included (12-05 review). A service that reads or writes ordinarily goes on to step 3.
   if (capability.startsWith(SERVICE_PREFIX) && (THIS_COMPUTER_CAPABILITIES.has(capability) || (effect !== "read" && effect !== "local_write"))) {
     return held.allow ? allowed(held.allow) : deny("explicit_deny", "service_not_held");
-  }
-  if (request.requiredPermissions && request.requiredPermissions.length > 0 && request.subject.kind === "plugin") {
-    if (!request.requiredPermissions.every(permission => host.holdsPermission(request.subject, request.scope, permission))) {
-      return deny("explicit_deny", "permission_required");
-    }
   }
   const defaults = inScope(request);
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.

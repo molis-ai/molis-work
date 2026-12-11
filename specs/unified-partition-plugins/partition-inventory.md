@@ -25,7 +25,7 @@
 | `apps/local-host/src/demo-project-lifecycle.ts`、`plugin-demo-seed.ts` | `listProjects` | 示例项目查找 |
 | `apps/local-host/src/mcp-context-gateway.ts` | 两个都转发 | 网关原样转出目录 |
 | `apps/local-host/src/project-catalog.ts` | 两个都提供；`ensurePersonalPartition` 读 `listPartitions` | 目录本身 |
-| `apps/mcp/src/runtime-context-tools.ts` | `listProjects` | 外部工具绑到个人空间随 110 批的 `S-mcp-personal-binding` 一起放开，本批不变 |
+| `apps/mcp/src/runtime-context-tools.ts` | `listProjects` | 项目列表只列用户项目；个人空间单列为 `personal_space`，只能按会话绑定、本人确认后才放行（110 批 `S-mcp-personal-binding`） |
 | `apps/local-host/src/personal-project-provisioner.ts`、`managed-project-files.ts` | `listPartitions` | 建分区前查重 |
 | `apps/local-host/src/runtime-sync-discovery.ts`、`personal-plugin-sync.ts`、`personal-catalog-sync.ts`、`personal-artifact-sync.ts`、`project-sync-catalog.ts` | `listPartitions` | 同步要遍历全部分区 |
 | `apps/local-host/src/observation-host.ts` | `listPartitions` | 工作记录要遍历全部分区 |
@@ -34,7 +34,7 @@
 | `apps/local-host/src/project-deletion-service.ts`、`project-reach.ts`、`plugin-projects-service.ts`、`plugin-directory-http.ts`、`authorization-management-http.ts`、`management-action-client.ts`、`system-agent-service.ts`、`assistant/assistant-pages.ts`、`web-project-settings.ts` 的插件启用页、`project-host.ts` | `listPartitions` | 平台按 id 找分区、或遍历全部分区 |
 | `apps/local-host/src/web-project-settings.ts` 的 `personProjects`（`GET /api/settings/projects`） | `listProjects` | 设置里的项目列表只对用户项目；个人空间不能改名、删除。`settingsProjects` 仍用 `listPartitions`：设置与能力页按 `?project=` 解析时个人空间也在；没点名也没打开过时，设置页落到第一个用户项目（`web-settings-arrival.ts`）；「设置 › 项目」的项目管理列表（`settings-project-manager.ts`）、授权管理/项目规则下拉（`settings-authorizations.ts`）、个人记忆「移入项目」列表（`settings-memory.ts`）与安装诊断的项目数均过滤掉 `personal`，其余设置与能力页的视图仍带全部分区，从个人空间点开时能解析、标注它 |
 | `apps/local-host/src/sessions-ports.ts` | `listProjects` | 外部会话归入个人空间随 111 批的界面一起做，本批不变 |
-| `modules/private-work-context/src/project-resolution.ts` | `listProjects` | 外部工具的项目建议与 MCP 项目列表一致，本批不建议个人空间；随 110 批 `S-mcp-personal-binding` 一起放开 |
+| `modules/private-work-context/src/project-resolution.ts` | `listProjects` | 外部工具的项目建议只含用户项目：个人空间永不作为默认或建议分区，只在本人点名时按会话绑定（110 批 `S-mcp-personal-binding`） |
 | ~~开发金样填充脚本~~（已按[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69) 移除） | — | 开发前阶段不维护开发金样 |
 
 ## 2. `host.projects()`（打开着的分区实例）
@@ -125,8 +125,8 @@
 | `apps/local-host/src/observation-host.ts` | 3 | ③ | 工作记录、评测与外部会话归属 | 「不属于任何分区」留 `null`，「属于个人空间」改 `personal` | 110 |
 | `apps/local-host/src/onboarding.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `apps/local-host/src/personal-project-copy.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
-| `apps/local-host/src/placement-actions.ts` | 1 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110 |
-| `apps/local-host/src/placement-http.ts` | 5 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110 |
+| `apps/local-host/src/placement-actions.ts` | 1 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110（已改） |
+| `apps/local-host/src/placement-http.ts` | 5 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110（已改） |
 | `apps/local-host/src/plugin-actions-client.ts` | 3 | ② | Home 插件实例的业务位置 | 随普通插件改分区作用域归零（新每分区装配已在本批落地） | 108～109 |
 | `apps/local-host/src/plugin-builder/agent-surface.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `apps/local-host/src/plugin-builder/studio-preview.ts` | 3 | ① | Home 系统作用域 | 保留 `null` | — |
@@ -156,7 +156,7 @@
 | `apps/local-host/src/runtime-overview-http.ts` | 1 | ② | 运行总览与提醒的 Home 汇总 | 改读总览索引 | 108 |
 | `apps/local-host/src/runtime-overview.ts` | 4 | ② | 运行总览与提醒的 Home 汇总 | 改读总览索引 | 108 |
 | `apps/local-host/src/sandbox-integration.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
-| `apps/local-host/src/search-actions.ts` | 1 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110 |
+| `apps/local-host/src/search-actions.ts` | 1 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110（已改） |
 | `apps/local-host/src/surface-home-form-authority.ts` | 1 | ② | Home 插件实例的业务位置 | 随普通插件改分区作用域归零（新每分区装配已在本批落地） | 108～109 |
 | `apps/local-host/src/surface-installation.ts` | 1 | ② | Home 插件实例的业务位置 | 随普通插件改分区作用域归零（新每分区装配已在本批落地） | 108～109 |
 | `apps/local-host/src/web-catalog-settings.ts` | 3 | ① | Home 系统作用域 | 保留 `null` | — |
@@ -171,7 +171,7 @@
 | `apps/workbench/src/browser/sessions/unfiled-view.ts` | 2 | ① | Home 系统作用域 | 保留 `null` | — |
 | `apps/workbench/src/home-plugin-page.ts` | 2 | ① | Home 系统作用域 | 保留 `null` | — |
 | `apps/workbench/src/mcp-access.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
-| `apps/workbench/src/scripts/client/placement.ts` | 4 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110 |
+| `apps/workbench/src/scripts/client/placement.ts` | 4 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110（已改） |
 | `apps/workbench/src/settings-authorizations.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `apps/workbench/src/settings-call-diagnostics.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `apps/workbench/src/settings-renderer.ts` | 2 | ① | Home 系统作用域 | 保留 `null` | — |
@@ -198,9 +198,9 @@
 | `horizontal/observation/src/read-actions.ts` | 1 | ③ | 工作记录、评测与外部会话归属 | 「不属于任何分区」留 `null`，「属于个人空间」改 `personal` | 110 |
 | `horizontal/observation/src/service.ts` | 2 | ③ | 工作记录、评测与外部会话归属 | 「不属于任何分区」留 `null`，「属于个人空间」改 `personal` | 110 |
 | `horizontal/observation/src/space.ts` | 1 | ③ | 工作记录、评测与外部会话归属 | 「不属于任何分区」留 `null`，「属于个人空间」改 `personal` | 110 |
-| `horizontal/placement/src/index.ts` | 16 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110 |
-| `horizontal/search/src/index.ts` | 6 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110 |
-| `horizontal/search/src/references.ts` | 1 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110 |
+| `horizontal/placement/src/index.ts` | 16 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110（已改） |
+| `horizontal/search/src/index.ts` | 6 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110（已改） |
+| `horizontal/search/src/references.ts` | 1 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110（已改） |
 | `horizontal/sessions/src/attribution.ts` | 19 | ③ | 工作记录、评测与外部会话归属 | 「不属于任何分区」留 `null`，「属于个人空间」改 `personal` | 110 |
 | `horizontal/sessions/src/runtime-view.ts` | 2 | ③ | 工作记录、评测与外部会话归属 | 「不属于任何分区」留 `null`，「属于个人空间」改 `personal` | 110 |
 | `modules/artifacts/src/artifact-subject-context.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
@@ -211,19 +211,19 @@
 | `modules/judgment-rules/src/judgments.ts` | 2 | ③ | 判断规则、主线、蓝图的无项目写法 | 逐个归类为本人级或个人空间 | 110 |
 | `modules/private-work-context/src/context-bindings.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `modules/private-work-context/src/project-binding-commands.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
-| `modules/shelf/src/surface/browser/material.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
+| `modules/shelf/src/surface/browser/material.ts` | 0 | ① | Home 系统作用域 | 「用于本项目」已删（第 110 批用户定），不再有 `null` 放置 | 110（已改） |
 | `packages/contracts/src/services/evaluation.ts` | 5 | ③ | 工作记录、评测与外部会话归属 | 「不属于任何分区」留 `null`，「属于个人空间」改 `personal` | 110 |
 | `packages/contracts/src/services/memory-session.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `packages/contracts/src/services/memory.ts` | 6 | ③ | 助理、记忆与上下文的可空项目 | 拆清本人级与个人空间（R15） | 110 |
 | `packages/contracts/src/services/observation-holds.ts` | 2 | ③ | 工作记录、评测与外部会话归属 | 「不属于任何分区」留 `null`，「属于个人空间」改 `personal` | 110 |
 | `packages/contracts/src/services/observation.ts` | 2 | ③ | 工作记录、评测与外部会话归属 | 「不属于任何分区」留 `null`，「属于个人空间」改 `personal` | 110 |
-| `packages/contracts/src/services/placement.ts` | 3 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110 |
-| `packages/contracts/src/services/search.ts` | 2 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110 |
+| `packages/contracts/src/services/placement.ts` | 3 | ② | 放置的 `HOME` 标记 | 删 `HOME` 分支，改 `personal` | 110（已改） |
+| `packages/contracts/src/services/search.ts` | 2 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110（已改） |
 | `packages/kernel/src/action-registered-execution.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `packages/kernel/src/index.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `packages/plugin-runtime/src/activation-jobs.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
 | `packages/plugin-sandbox/src/runner.ts` | 1 | ① | Home 系统作用域 | 保留 `null` | — |
-| `packages/storage/src/adapters/text-search-index.ts` | 2 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110 |
+| `packages/storage/src/adapters/text-search-index.ts` | 2 | ② | 搜索的 `null = 个人` | 改明确分区标注 | 110（已改） |
 | `plugins/native/coding/src/home-background.ts` | 1 | ③ | 主库插件的平台记录可空项目 | 按含义归类，随主库去 `project_id` | 109 |
 | `plugins/native/coding/src/plugin.ts` | 2 | ③ | 主库插件的平台记录可空项目 | 按含义归类，随主库去 `project_id` | 109 |
 | `plugins/native/coding/src/route-activation.ts` | 1 | ③ | 主库插件的平台记录可空项目 | 按含义归类，随主库去 `project_id` | 109 |
@@ -261,7 +261,7 @@
 | `apps/workbench/src/browser/work-bar.ts` | 2 | ① | 浏览器本地缓存键（按页面 `dataset.projectId` 隔离） | 保留 | — |
 | `apps/workbench/src/browser/work-event-card.ts` | 2 | ① | 浏览器事项卡片停靠缓存与链接拼装 | 保留 | — |
 | `apps/workbench/src/scripts/client/assistant-choosers.ts` | 1 | ③ | 助理界面角色选择器的可空项目 | 拆清本人级与个人空间（R15） | 110 |
-| `apps/workbench/src/scripts/client/context-bus.ts` | 1 | ② | 放置卡片上下文总线（无项目回落 `null`） | 随放置去 `HOME` 改明确分区 | 110 |
+| `apps/workbench/src/scripts/client/context-bus.ts` | 1 | ② | 放置卡片上下文总线（无项目回落 `null`） | 随放置去 `HOME` 改明确分区 | 110（已改） |
 | `apps/workbench/src/scripts/client/initialization.ts` | 1 | ③ | 工作台初始化挂载技能挑选器（`project_id || null`） | 随工作台分区统一清理 | 111 |
 | `apps/workbench/src/scripts/mcp-access.ts` | 1 | ① | MCP 授权设置页动作开关（Home 级传 `null`） | 保留 `null` | — |
 | `apps/workbench/src/settings-kit.ts` | 1 | ① | 能力套件全局设置页（`data-project` 为空表示 Home 级） | 保留 `null` | — |

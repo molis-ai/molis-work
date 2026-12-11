@@ -720,8 +720,8 @@ test("权限服务 C-09：撤销同步通知并中止在途工作，之后不再
   assert.equal(signal.aborted, true, "手动撤销当场中止在途工作");
   assert.equal(byId.aborted, true, "按授权 id 订阅的同样中止");
   assert.equal(other.aborted, false);
-  assert.equal(service.check(ask(p1, plugin, key.capability, "external_send")).verdict, "prompt");
-  assert.equal(library.open().check(ask(p1, plugin, key.capability, "external_send")).verdict, "prompt");
+  assert.equal(service.check(ask(p1, plugin, key.capability, "external_send")).verdict, "deny");
+  assert.equal(library.open().check(ask(p1, plugin, key.capability, "external_send")).verdict, "deny");
 });
 
 test("权限服务：仅本次的授权绑定这一次调用，用过即失效，调用结束或重启后不存在", async (t) => {
@@ -846,7 +846,7 @@ test("权限服务：授权列表按页读；继任插件按本人选择复制�
 
 test("权限服务：外部主体——本人启用的 MCP 客户端与本人加的 MCP 服务继承同域读写，宿主记录没启用就拒；网站、桌面应用只认长期授权", async (t) => {
   const library = permissionLibrary(t), service = library.open(), client: PermissionSubject = { kind: "mcp_client", clientId: "codex" };
-  const read = ask(p1, client, capability.action("notes.read"), "read"), save = ask(p1, client, capability.action("notes.save"), "local_write");
+  const read = ask(p1, client, capability.mcpAction("notes", "notes.read"), "read"), save = ask(p1, client, capability.mcpAction("notes", "notes.save"), "local_write");
   assert.deepEqual(service.check(read), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" }, "宿主记录没说本人启用过");
   library.enable(client, true);
   assert.deepEqual(service.check(read), { verdict: "allow", via: "scope_default" }, "本人启用的本机 MCP 客户端按 BLIND-14 继承同域读写");
@@ -854,11 +854,11 @@ test("权限服务：外部主体——本人启用的 MCP 客户端与本人加
   for (const subject of [{ kind: "browser", origin: "https://example.com" }, { kind: "desktop_app", bundleId: "com.apple.Notes" }] as const) {
     assert.equal(service.check(ask(p1, subject, capability.operateSurface, "read")).verdict, "prompt", subject.kind);
   }
-  const send = ask(p1, client, capability.action("mail.send"), "external_send");
-  const { grantId } = await service.recordGrant(me(), { scope: p1, subjectKey: "mcp_client:codex", capability: capability.action("mail.send"), origin: "explicit_grant", source: "approval_card" });
+  const send = ask(p1, client, capability.mcpAction("mail", "mail.send"), "external_send");
+  const { grantId } = await service.recordGrant(me(), { scope: p1, subjectKey: "mcp_client:codex", capability: send.capability, origin: "explicit_grant", source: "approval_card" });
   assert.equal(service.check(send).verdict, "allow");
   await service.revoke(me(), grantId);
-  assert.equal(service.check(send).verdict, "prompt", "撤销后即时失效");
+  assert.equal(service.check(send).verdict, "deny", "撤销后写入明确拒绝");
   library.enable(client, false);
   assert.equal(service.check(read).verdict, "deny", "本人停用后拒");
 });
@@ -1188,9 +1188,9 @@ test("对话板规则 P3：只问宿主唯一的权限服务——同空间启�
   enabledAtHome.length = 0;
   assert.equal(ask(notes, "p1", "read"), false, "停用以后即时拒");
   enabledAtHome.push(uuid);
-  // The Assistant's personal work (`home`) is the personal space: another space's board only once the person ticks it there.
-  const assistant = { project_id: "home", plugin_id: "system.assistant" };
-  assert.equal(ask(assistant, "home", "write"), true, "助理在自己的个人对话板上照常读写");
+  // The Assistant's personal work runs in the personal space (`personal`, 110-1e): another space's board only once the person ticks it there.
+  const assistant = { project_id: "personal", plugin_id: "system.assistant" };
+  assert.equal(ask(assistant, "personal", "write"), true, "助理在自己的个人对话板上照常读写");
   assert.equal(ask(assistant, "p2", "read"), false, "个人空间没勾选 p2");
   const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
@@ -1199,7 +1199,7 @@ test("对话板规则 P3：只问宿主唯一的权限服务——同空间启�
   // No answer is a refusal: no service in this process, or a check that throws.
   assert.equal(hostBoardPermission(undefined)({ caller: notes, target: { project: "p1" }, action: "read" }), false);
   const broken = { ...service, check: () => { throw new Error("library unreadable"); } };
-  assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "home" }, action: "read" }), false);
+  assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "personal" }, action: "read" }), false);
 });
 
 test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself reaches another provider's action only on the Host's one permission service's allow, a Home action by its effect too, and the person's connected account only on its own stored allow of connections:use", async (t) => {
@@ -1472,7 +1472,8 @@ test("113 P3 C-11 C-09 S-15 the person's own things (space: personal) serve a pl
   for (const effect of ["read", "local_write"] as const) {
     assert.equal(permits(calling(uuid, "p1"), personalAction(effect), provider), false, `${effect}: a plugin of p1, not ticked`);
     assert.equal(permits(calling(own, "personal"), personalAction(effect), provider), true, `${effect}: the personal space's own plugin, by its default`);
-    assert.equal(permits(calling(own, "home"), personalAction(effect), provider), true, `${effect}: the Assistant's personal work is the personal space`);
+    // 110-1e: no `home` alias is left; the personal space is the partition `personal` and nothing else stands for it.
+    assert.equal(permits(calling(own, "home"), personalAction(effect), provider), false, `${effect}: \`home\` is no partition`);
   }
   const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });

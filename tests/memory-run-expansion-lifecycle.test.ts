@@ -10,6 +10,7 @@ import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 type Fixture = Awaited<ReturnType<typeof codingProductHost>>;
@@ -37,6 +38,8 @@ function scripted(seen: Request[], definition: MemorySearchAction = memoryAction
   return async (given: CodingProviderRequest) => {
     const request = given as Request, review = endingReviewAnswer(request, () => []);
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const selection = memorySelectionAnswer(request);
+    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(request);
     if (seen.length === 1) await beforeFirst?.();
     if (seen.length <= count) {
@@ -127,7 +130,8 @@ for (const change of ["disable", "remove", "expire", "revoke", "cancel"] as cons
   else await manager.invoke(memoryActions.change, { memory_id: kept.memory.memory_id, expected_version: kept.memory.version, action: change });
   release.resolve(); const view = await f.ended(handle.ref);
   assert.equal(view.phase, change === "cancel" ? "cancelled" : "completed", view.stop_reason ?? "");
-  assert.doesNotMatch(JSON.stringify(seen), /STALE_BODY_NEVER_SENT/);
-  if (change === "revoke" || change === "remove") assert.equal(JSON.stringify(seen).includes(kept.memory.memory_id), false, "a rejected old selection must not disclose even its canonical identity to the model");
+  const allModelRequests = f.providerRequests.join("\n");
+  assert.doesNotMatch(allModelRequests, /STALE_BODY_NEVER_SENT/);
+  if (change === "revoke" || change === "remove") assert.equal(allModelRequests.includes(kept.memory.memory_id), false, "a rejected old selection must not disclose even its canonical identity to the model");
   assert.deepEqual(view.memory_recalled?.injected ?? [], []);
 });

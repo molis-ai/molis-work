@@ -4,6 +4,8 @@
   "locale": "ja",
   "messages": {
     "dataset.table.untitled": "無題のテーブル",
+    "dataset.error.sync-artifact-pending": "データ表に紐づく成果物の版を待っています。",
+    "dataset.error.sync-record-invalid": "データ表の同期データが無効です。",
     "dataset.action.delete": "削除",
     "dataset.action.export-csv": "CSV をエクスポート",
     "dataset.action.export-json": "JSON をエクスポート",

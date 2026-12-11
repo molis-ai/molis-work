@@ -15,7 +15,8 @@ import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinit
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { ensureStorageSpace, openOverviewIndex, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { openOverviewIndex } from "@molis-ai/molis-work-service-search";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -1455,8 +1456,12 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
     ["an Agent of its own (not the person)", { ...assistant, actor_id: "agent:runtime-1" }],
     ["an MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }],
     ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }],
-    ["a call handed on by a plugin", { ...person, delegated_by: "some-install" }],
+    // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
+    ["a call handed on by a plugin", { ...person, delegated_by: "some-install", delegated_audience: "user", delegated_from_person: true }],
   ] as const) await assert.rejects(client.invoke(caller as ActionCallContext, read, {}), (error: ActionError) => error.code === "actions.forbidden" || error.code === "actions.unavailable", label);
+  // Without the Host's proof of the person's direct entry, the plugin that handed it on answers for the target itself and is refused first.
+  await assert.rejects(client.invoke({ ...person, delegated_by: "some-install" } as ActionCallContext, read, {}), { code: "actions.plugin_permission" },
+    "a call handed on by a plugin without the person's entry proof");
 });
 
 test("UPP-06 S-partition-isolation AP-01 partitionOverviewLibraries, attentionOverviewLibrary, and overview index reject symlink escapes across partitions", async () => withPartitions(async (home, a, b) => {
@@ -1528,7 +1533,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     "V11: synced reminder in dormant partition immediately populates due-registry without opening Overview");
 
   // B2R-03: disabling clears the timer. A later explicit enable restores the same future reminder before any overview read.
-  const { LocalHostHttpClient, projectPluginRevision } = await import("@molis-ai/molis-work-test-kit/local-host-http");
+  const { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } = await import("@molis-ai/molis-work-test-kit/local-host-http");
   const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
   for (const method of ["DELETE", "POST"]) {
     const expected_revision = await projectPluginRevision(web, a.project_id);
@@ -1575,6 +1580,10 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
 
   const overviewSource = { home: f.home, reach: (partitionId: string) => f.host.projectPluginReach(partitionId) };
   const localPerson = runtimePerson([], null);
+  const beforeEnable = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["task"], page_size: 50 });
+  assert.ok(beforeEnable);
+  assert.ok(!beforeEnable.items.some(row => row.plugin_id === thirdPartyId), "installation alone does not expose a dormant plugin's rows");
+  await addProjectPlugin(web, a.project_id, thirdPartyId);
   const thirdRead = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["task"], page_size: 50 });
   assert.ok(thirdRead?.items.some(row => row.plugin_id === thirdPartyId && row.row_id === "ext-1"), "dormant third-party plugin row appears in overview without waking plugin");
   assert.deepEqual(host.assembly.instances(), [], "still zero wakes");

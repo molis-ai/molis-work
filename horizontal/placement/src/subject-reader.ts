@@ -5,7 +5,7 @@ import type { PlacementPorts, PlacementScope } from "./index.js";
 export interface PlacementRead { state: PlacementObjectState; reason: string | null; context: ActionSubjectContext | null; plugin: { plugin_id: string; title: string } | null }
 
 /** Adapt the subject owner's answer; only the owner may say the object is missing. */
-export async function readPlacementIn(ports: PlacementPorts, object: PlacedObject, projectId: string | null, t: (key: string) => string): Promise<PlacementRead> {
+export async function readPlacementIn(ports: PlacementPorts, object: PlacedObject, projectId: string, t: (key: string) => string): Promise<PlacementRead> {
     let scope: PlacementScope;
     try { scope = await ports.scope(projectId); }
     catch (error) {

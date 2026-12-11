@@ -4,8 +4,10 @@ import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plu
 import type { PluginSyncLibrary, PluginSyncBusinessDatabase, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createPluginSyncService } from '@molis-ai/molis-work-plugin-runtime';
-import { createAggregateReplica, createAggregateCopy, createSqliteReplica, createCollectionCopy, readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { createPluginSyncService } from '@molis-ai/molis-work-module-sync-replication';
+import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
+import { createAggregateReplica, createAggregateCopy, createCollectionCopy } from '@molis-ai/molis-work-module-sync-replication';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import { databaseStamp, passiveSyncRevisions } from './sync-status-revision.js';

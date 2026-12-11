@@ -3,14 +3,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewStatus, AgentReviewObservation, AgentReviewRequest, AgentReviewDecisionAvailability, AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
 import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewSurface, renderAgentReviewRecovery, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { isReviewDocumentReadable, reviewSourceSummary };
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionErrorKind, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 
-import { ActionError, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
@@ -349,7 +348,7 @@ export async function handleUnscopedAgentReviews(
   await ports.ready?.();
   return handleAgentReviewHttp(request, response, url, {
     host: ports.host,
-    projectId: ASSISTANT_PERSONAL_OWNER,
+    projectId: PERSONAL_SPACE_PROJECT_ID,
     agentHost: ports.agentHost,
     actorId: ports.actorId,
     computerHolder: ports.computerHolder,

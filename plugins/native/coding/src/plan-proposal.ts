@@ -12,9 +12,9 @@ const stepNumber = { type: "integer", minimum: 1 };
 const step = {
   type: "object", additionalProperties: false, required: ["title", "acceptance"],
   properties: {
-    title: { type: "string", maxLength: 1000 }, acceptance: { type: "string", maxLength: 1000 },
+    title: { type: "string" }, acceptance: { type: "string" },
     after: { type: "array", items: stepNumber, uniqueItems: true }, parent: stepNumber,
-    story_points: { type: "number", exclusiveMinimum: 0 }, estimate_reason: { type: "string", maxLength: 500 },
+    story_points: { type: "number", exclusiveMinimum: 0 }, estimate_reason: { type: "string" },
   },
 };
 
@@ -23,10 +23,9 @@ export const codingPlanPropose = createActionDefinition("coding.plan.propose", "
   description: "在当前规划轮次保存供用户查看的计划提案", description_text: { key: "coding.action.plan-propose.description" },
   audiences: ["agent"], permissions: ["storage:private"], subject_kinds: ["coding_session"], authorship: "session",
   input_schema: { type: "object", additionalProperties: false, required: ["title", "steps", "blockers"],
-    properties: { title: { type: "string", maxLength: 200 },
-      // The shared plan validator reports the existing localized reason for too few or too many steps.
-      steps: { type: "array", items: step }, blockers: { type: "array", items: { type: "string", maxLength: 2000 } },
-      change_reason: { type: "string", maxLength: 2000 } } },
+    properties: { title: { type: "string" },
+      steps: { type: "array", items: step }, blockers: { type: "array", items: { type: "string" } },
+      change_reason: { type: "string" } } },
   output_schema: { type: "object", properties: { proposed: { const: true } }, required: ["proposed"] },
 });
 

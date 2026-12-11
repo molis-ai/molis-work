@@ -58,10 +58,18 @@ export class ProjectRecordsRepository {
   }
 
   addProjectPlugin(projectId: string, pluginId: ProjectPluginId, at: string, actorId: string): boolean {
-    const portableChanged = Number(this.db.prepare('INSERT INTO project_portable_plugins(project_id,plugin_id) VALUES(?,?) ON CONFLICT DO NOTHING').run(projectId,pluginId).changes)>0;
     const activeChanged = Number(this.db.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
       .run(projectId, pluginId, at, actorId).changes) > 0;
-    return portableChanged || activeChanged;
+    // Only a real join is a choice to record: a member already here (on, or 「停用」) keeps its state, so what goes up always matches it.
+    if (activeChanged) this.recordEnablement(projectId, pluginId, true, at);
+    return activeChanged;
+  }
+
+  /** The person's own enablement choice (V4); only a change is written, so an unchanged choice marks nothing for sync. */
+  private recordEnablement(partitionId: string, pluginId: ProjectPluginId, enabled: boolean, at: string): boolean {
+    return Number(this.db.prepare(`INSERT INTO partition_enablement (partition_id, plugin_id, enabled, changed_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (partition_id, plugin_id) DO UPDATE SET enabled = excluded.enabled, changed_at = excluded.changed_at WHERE enabled <> excluded.enabled`)
+      .run(partitionId, pluginId, enabled ? 1 : 0, at).changes) > 0;
   }
 
   /** The members the person switched off here (「停用」), still members of the partition; `ORDER BY plugin_id`. */
@@ -71,20 +79,21 @@ export class ProjectRecordsRepository {
   }
 
   /** Records or clears the person's 「停用」 of one member here; false when it is not a member or already so. */
-  setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, disabled: { at: string; by: string } | null): boolean {
-    const changes = disabled
+  setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, change: { disabled: boolean; at: string; by: string }): boolean {
+    const changes = change.disabled
       ? this.db.prepare("UPDATE partition_plugins SET disabled_at = ?, disabled_by = ? WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NULL")
-        .run(disabled.at, disabled.by, partitionId, pluginId).changes
+        .run(change.at, change.by, partitionId, pluginId).changes
       : this.db.prepare("UPDATE partition_plugins SET disabled_at = NULL, disabled_by = NULL WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NOT NULL")
         .run(partitionId, pluginId).changes;
+    if (Number(changes) > 0) this.recordEnablement(partitionId, pluginId, !change.disabled, change.at);
     return Number(changes) > 0;
   }
 
-  removeProjectPlugin(projectId: string, pluginId: ProjectPluginId): boolean {
-    const portableChanged = Number(this.db.prepare('DELETE FROM project_portable_plugins WHERE project_id=? AND plugin_id=?').run(projectId,pluginId).changes)>0;
+  removeProjectPlugin(projectId: string, pluginId: ProjectPluginId, at: string): boolean {
     const activeChanged = Number(this.db.prepare("DELETE FROM partition_plugins WHERE partition_id = ? AND plugin_id = ?")
       .run(projectId, pluginId).changes) > 0;
-    return portableChanged || activeChanged;
+    if (activeChanged) this.recordEnablement(projectId, pluginId, false, at);
+    return activeChanged;
   }
 
   /**

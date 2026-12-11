@@ -5,6 +5,7 @@ import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type
 import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByManifestId } from "./plugin-registry.js";
 import { effectivePluginManifests, projectPluginCatalog } from "./effective-plugin-manifests.js";
+import { isPersonalScopePackage } from "./installed-release.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 
 /** What the directory reads of a Runtime's supervisor: which plugins it holds enabled, how each one is doing, and its Manifest. */
@@ -60,7 +61,7 @@ function hostedPart(manifest: { readonly plugin_uuid: string }): boolean {
 
 export function pluginDirectoryMarks(id: string, manifest: Pick<PluginManifest, "runtime">, catalog: readonly ProjectPluginDeclaration[]): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
   const companions = projectCompanions(id, catalog, "all");
-  return { ...(manifest.runtime?.scope === "home" ? { home: true as const } : {}),
+  return { ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}),
     ...(companions.length ? { companions, requires: projectCompanions(id, catalog, "required") } : {}) };
 }
 
@@ -78,9 +79,9 @@ export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
 export function effectivePageDirectory(projectId: string, home?: string): PluginDirectoryEntry[] {
   return effectivePluginManifests(projectId, home).filter(manifest => !hostedPart(manifest)).map(manifest => {
     const builtin = buildRegistration(manifest);
-    const words = builtin ? drawRegisteredText(manifest, resolve => projectDirectoryWords(manifest, resolve)) : projectDirectoryWords(manifest);
+    const words = builtin ? drawRegisteredText(builtin.manifest, resolve => projectDirectoryWords(manifest, resolve)) : projectDirectoryWords(manifest);
     return { id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, chosen: !!builtin,
-      ...(manifest.runtime?.scope === "home" ? { home: true as const } : {}), ...words };
+      ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...words };
   });
 }
 

@@ -1,11 +1,12 @@
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
+import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantMethodSelection, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-rule-actions.js";
@@ -22,7 +23,7 @@ import { landingMaterials } from "./assistant-landing.js";
 import { formatExternalSessionObjectBackground, formatExternalSessionReferenceText, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject } from "./assistant-external-sessions.js";
 import { readPickedPiece } from "./assistant-send-materials.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { belongsElsewhere, whereNow, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { belongsElsewhere, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { RELATION_WORDS, describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -152,18 +153,23 @@ export class AssistantRoundMaterials {
     const now = this.now();
     // Minute-level local time avoids per-second/ms cache churn across rounds within the same minute.
     const local = zonedTimestamp(now.getTime(), zone);
-    const where = work.scope.kind === "personal" ? "个人工作（不属于任何项目，使用个人范围的能力）"
+    const personalSituation: Record<string, string> = {
+      zh: "个人空间里的工作（使用个人空间的能力与资料。scope=project 的记忆留在个人空间，scope=personal 的本人记忆可在各分区使用）",
+      en: "work in the personal space, using its own tools and materials. Memory with scope=project stays here. Memory with scope=personal belongs to the person across partitions",
+      ja: "個人スペースの作業（このスペースの機能と資料を使う。scope=project の記憶はこのスペースに保存され、scope=personal の本人の記憶は各スペースで使える）",
+    };
+    const where = work.scope.project_id === PERSONAL_SPACE_PROJECT_ID ? personalSituation[matchLocale(locale, Object.keys(personalSituation), DEFAULT_WEB_LOCALE)]!
       : `项目「${(await this.ports.projectTitle?.(work.scope.project_id).catch(() => null)) ?? work.scope.project_id}」中的工作（只使用这个项目的能力与资料）`;
     // Pictures ride only on the round they came with; history keeps the words, so say what the model saw back then.
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
     const situation = [`现在是 ${local}（时区 ${zone}）。`, `这项工作：「${work.title}」，${where}。`,
       work.origin ? `工作最初从「${work.origin.title ?? work.origin.surface}」页面发起。` : "",
-      pictured.length ? `之前的轮次里用户附过图片（${pictured.slice(0, 5).map(title => `「${title}」`).join("、")}），你当时看到了图；图片只在附带的那一轮可见，现在看不到。` : "", knowledgeFact(this.ports, work.scope.kind === "project" ? work.scope.project_id : null, offered)].filter(Boolean).join("\n");
+      pictured.length ? `之前的轮次里用户附过图片（${pictured.slice(0, 5).map(title => `「${title}」`).join("、")}），你当时看到了图；图片只在附带的那一轮可见，现在看不到。` : "", knowledgeFact(this.ports, workPartition(work), offered)].filter(Boolean).join("\n");
     const situationMaterial = roundTextMaterial("situation", "本轮情况", situation);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
     if (setup) dynamic.push(setup);
-    if (work.work_item_id && work.scope.kind === "project" && this.ports.scopeActions) {
+    if (work.work_item_id && this.ports.scopeActions) {
       const workItemBlock = await readWorkItemContextMaterial(work, this.ports.scopeActions);
       dynamic.push(...workItemBlock);
     }
@@ -197,7 +203,7 @@ export class AssistantRoundMaterials {
     dynamic.push(...handed);
     // Professional roles this work may hand a part to (choosable here now): semi-static per scope, so it sits before `situation`.
     const rolesText = !work.delegated_by && this.ports.characters && work.executor.kind !== "plugin"
-      ? (() => this.ports.characters!(work.project_ref ?? null).catch(() => null))() : Promise.resolve(null);
+      ? (() => this.ports.characters!(workReference(work)).catch(() => null))() : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length).slice(-2);
     if (selected.length) dynamic.push(roundTextMaterial("page-selection", "用户在页面上选中的内容", selected.map(card =>
@@ -218,7 +224,7 @@ export class AssistantRoundMaterials {
         en: { title: "Memory setting", text: "The user turned off memory formation, so this round cannot save long-term memories or leave suggestions." },
         ja: { title: "メモリ設定", text: "ユーザーが記憶の保存をオフにしているため、このターンでは長期メモリを保存したり提案を残したりできません。" },
       };
-      const notice = MEMORY_OFF_NOTICE[matchLocale(locale, Object.keys(MEMORY_OFF_NOTICE), "zh")]!;
+      const notice = MEMORY_OFF_NOTICE[matchLocale(locale, Object.keys(MEMORY_OFF_NOTICE), DEFAULT_WEB_LOCALE)]!;
       dynamic.push(...chunked({ title: notice.title }, "memory-off", notice.text));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
@@ -235,7 +241,7 @@ export class AssistantRoundMaterials {
       const progress = await this.objectBackground(work, { kind: object.subject.kind, id: object.subject.id });
       if (progress) dynamic.push(...chunked({ title: `专业会话的进展：${object.title}` }, `session-${object.subject.id}`, progress));
     }
-    const directory = await knowledgeDirectory(this.ports, work.scope.kind === "project" ? work.scope.project_id : null, offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
+    const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
     try {
       // Catalogs precede the current situation so their prompt cache prefix stays stable across rounds.
       for (const [title, id, text] of [["可用能力目录", "capabilities", capabilityDirectory(offered, unavailable, this.store.confirmAlways(this.actorId))], ["项目资料目录", "knowledge", directory.text]] as const) {
@@ -295,7 +301,7 @@ export class AssistantRoundMaterials {
       }
       if (context) {
         const page = formatPageContextLines(context);
-        dynamic.push(roundTextMaterial("page", page.title, page.text, budgets.untrustedChars), ...await landingMaterials(this.ports, work.scope.kind === "personal" ? null : work.scope.project_id, context));
+        dynamic.push(roundTextMaterial("page", page.title, page.text, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
       }
       const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
       return { materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
@@ -342,7 +348,7 @@ export class AssistantRoundMaterials {
     };
     const found = await read(object.kind, object.id);
     if (isExternalSessionObject(object)) return formatExternalSessionObjectBackground(found);
-    const context = found && belongsElsewhere(work, found) ? null : found;
+    const context = found && belongsElsewhere(workPartition(work), found) ? null : found;
     if (!context) {
       const moved = await whereNow(work, actions, object);
       return moved ? `「${moved.title}」已被移到${moved.to.kind === "personal" ? "个人空间" : "项目"}「${moved.to.title}」。这项工作的范围读不到它现在的正文；需要时请用户到那里打开，或把它放回这个项目。` : null;

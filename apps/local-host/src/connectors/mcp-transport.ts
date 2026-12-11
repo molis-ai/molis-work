@@ -19,12 +19,13 @@ import { type ActionCallContext, ActionError, PERSONAL_SPACE_PROJECT_ID, require
 import type { LocalMcpLaunch as DriverLocalMcpLaunch, LocalMcpLaunchInput } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { hostChildEnvironment, inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isLoopbackHttpOrigin, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { type CallPrincipal, capability, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { type CallPrincipal, capability, mcpActionReference, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
 import { hostLog } from "../host-log.js";
+import { connectorMcpProviderId } from "../local-provider-permissions.js";
 import { type IntegrationRegistry, type McpServiceOwner, homeIntegrationRegistry, shippedIntegrationManifests } from "../integration-registry.js";
 import { PRODUCT_VERSION } from "../product-version.js";
 import { publicAddress, sendPublicHttpsResponse } from "../public-https.js";
@@ -1788,7 +1789,9 @@ const reachesMcpSessions = (cap: string) => cap === EXTERNAL_MCP_PERMISSION
  * plugin handed in for them. Matched by the session's fields, never by spelling.
  */
 export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: McpSessionView) => boolean) | undefined {
-  if (!reachesMcpSessions(event.capability)) return undefined;
+  const clientAction = event.subjectKey.startsWith("mcp_client:") && event.capability.startsWith("action:");
+  const action = clientAction ? mcpActionReference(event.capability) : undefined;
+  if (clientAction ? !action?.capability_id.startsWith(CONNECTOR_MCP_CAPABILITY_PREFIX) : !reachesMcpSessions(event.capability)) return undefined;
   if (event.capability === capability.spaceCross) return () => true;
   if (event.capability.startsWith("space:use:")) {
     const targetSpace = event.capability.slice("space:use:".length);
@@ -1803,7 +1806,8 @@ export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: 
   const whose = plugin !== undefined ? pluginSessions(plugin)
     : server !== undefined ? (session: McpSessionView) => session.id === server
     : (session: McpSessionView) => session.subject === (client !== undefined ? subject : MCP_PERSON_SUBJECT);
-  return session => (project === undefined || session.project === project) && whose(session);
+  return session => (project === undefined || session.project === project) && whose(session)
+    && (!action || action.provider_id === connectorMcpProviderId(session.id));
 }
 /** Closes the sessions a revocation stops, now; the calls on them report the revocation (`actions.forbidden`). */
 export function closeRevokedMcpSessions(home: string, event: PermissionRevokedEvent, withdraw = withdrawMcpSessions): Promise<void> {

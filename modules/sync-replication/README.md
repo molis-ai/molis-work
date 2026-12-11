@@ -3,6 +3,12 @@
 空间级策略、增量传输、重试和状态。插件通过公共条目适配器提供格式与落库；不认识 Pages 的表结构。
 
 
+## 副本段、聚合与复制（110-2 从 storage 与 plugin-runtime 移入）
+
+`aggregate-replica.ts` 为 owner 明确声明的业务聚合提供事务触发器、子记录原子恢复、编辑版本高水位及冲突日志；表/字段白名单和语义验证由插件给出，不遍历或上传整个数据库。仅个人空间初始化；可信 Host 提供项目可用性和关联资产检查。公开入口为 `initializeAggregateReplication`、`createAggregateReplica` 与 `AggregateReplicaContext`。
+
+`borrowedReplicaDatabase` 为返回 unknown 的 SQLite 驱动提供同一个严格行类型桥，只接受 SQLite 标量和字节，不读取业务表。
+
 ## 开发要求
 
 项目分区通过可信 `projectPartition` 映射复用对应 owner 的未结算计数，只观察该分区、不推进队列或加载其他项目；未提供映射或分区已停用时拒绝 `hasProjectChanges`，不能以空列表冒充已同步。Home 内容中的项目关系仍由业务 owner 解释。
@@ -41,7 +47,7 @@
 - 成功上传和幂等重放均带已提交 revision；`replica.acknowledge` 只确认匹配的冻结操作前缀，不前移共同下载游标，不清掉之后的新编辑。永久校验失败持久隔离；临时不可用的键只在本轮跳过，下轮再试，不能让同集合健康资产饥饿。
 - 公开入口：`@molis-ai/molis-work-module-sync-replication`。
 - 测试入口：`@molis-ai/molis-work-module-sync-replication/testing`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-runtime`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。
 - 不变量：
   - 每次网络等待后、落地前复核账号租约；只由可信 Host 注入空间和 endpoint。
   - 只同步策略里精确身份/集合/版本，不因发现新插件自动勾选。

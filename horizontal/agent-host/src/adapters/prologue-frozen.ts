@@ -4,7 +4,7 @@ import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
-import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -135,7 +135,9 @@ export function addMaterialBytes(total: number, text: string): number {
 
 /** Validate the exact materials before any model or SDK run is started. */
 export function validateRunAttachments(request: AgentStartRequest, supportsImages: boolean, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+  const pin = request.execution_plan?.source;
   const textMaterials = (request.text_materials ?? []).map(item => {
+    if (pin && item.source_artifact_id === pin.artifact_id && item.source_version === pin.version) return planTextMaterial(item, budgets.untrustedChars);
     if (request.workspace !== "business" || item.read_by_range || item.source_artifact_id !== undefined) return item;
     if (agentTextMaterialContent(item, Number.MAX_SAFE_INTEGER).length <= budgets.untrustedChars) return item;
     return { ...item, read_by_range: true as const, delivery: "on-demand" as const, total_chars: item.text.length, delivered_chars: 0 };

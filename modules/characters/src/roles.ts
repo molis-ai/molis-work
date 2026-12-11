@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { BlueprintPartOrigin } from "@molis-ai/molis-work-contracts/modules/characters";
-import { PERSONAL_SPACE_PROJECT_ID, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterErrors, parseCharacterTools, type CharacterDefaultSelection, type CharacterDefaults, type CharacterRecord, type CharacterMemberEntry, type CharacterOriginalEntry,
   type CharacterRole, type CharacterRoleAvailability, type CharacterRoleCatalog, type CharacterRoleContent, type CharacterRoleReadQuery, type CharacterRoleReadResult, type CharacterRoleSection,
   type CharacterTemplateAdoptionResult, type CharacterRoleSnapshot, type CharacterRoleResolution,
@@ -21,8 +21,11 @@ const FOLLOW: StoredSections = { work_style: { mode: "follow" }, capabilities: {
 interface MemberRow { member_id: string; project_id: string; character_id: string; state: "active" | "disabled" | "removed"; updated_at: string;
   sections: StoredSections; origin: BlueprintPartOrigin | null }
 
-/** The project a call is in, or none: personal work starts at the personal layer and has no members. */
-export const projectLayerOf = (projectId: string | null): string | null => projectId && projectId !== PERSONAL_SPACE_PROJECT_ID ? projectId : null;
+/**
+ * The partition layer a call is in, or none (the 本人级 layer only). The personal space is an ordinary partition with its
+ * own members and default role, like a project (user decision 2026-12-10, batch 110-1e).
+ */
+export const projectLayerOf = (projectId: string | null): string | null => projectId || null;
 
 export const sectionOf = <S extends CharacterRoleSection>(content: CharacterRoleContent, section: S): SectionValue[S] => (section === "work_style"
   ? { instructions: content.instructions }

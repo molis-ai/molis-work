@@ -75,12 +75,11 @@ ${ASSISTANT_CHOOSERS_PART}
 ${ASSISTANT_BROWSER_HANDBACK_PART}
 
   const api=(path,method,body,route=host.route("/api/assistant"+path))=>molisWorkRequest(route,{method:method||"GET",body,fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
-  loadExecutors();
   const el = ${ASSISTANT_ELEMENT_SCRIPT}, receipts = (${ASSISTANT_RECEIPTS_FACTORY_SCRIPT})({ readText, shared: host.receipts, chip: compose.querySelector("[data-assistant-answer]"), api, work: () => curId, reload: () => reload() });
   const confirmMemoryRemoval = (title, body, confirmLabel) => globalThis.molisWorkPageConfirm({ title, body, confirmLabel, tone: "danger" });
   const stateLabel = (state) => STATE_LABELS[state] ? readText(STATE_LABELS[state]) : state || ""; const ringState = state => ({ "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", completed: "round-ended" })[state] || state;
   const SUB_RING = { completed: "round-ended", "reconcile-required": "verify", cancelled: "stopped", "awaiting-input": "answer", "awaiting-review": "approval", compacting: "running", pausing: "paused" }; // a sub-agent's states the ring has no name for, as the ring's (one that waits for the person, in amber)
-  const scopeLabel = (scope, title) => !scope ? "" : scope.kind === "personal" ? readText("workbench.assistant-island.personal")
+  const scopeLabel = (scope, title) => !scope ? "" : scope.project_id === personalSpaceId ? readText("workbench.assistant-island.personal")
     : title || (project && scope.project_id === project.id ? (project.title || readText("workbench.assistant-island.project")) : readText("workbench.assistant-island.another-project"));
   const getWork = () => works.find((work) => work.work_id === curId) || (view && view.work.work_id === curId ? view.work : null);
 ${ASSISTANT_PERMISSIONS_PART}
@@ -253,7 +252,7 @@ ${ASSISTANT_STRIP_PART}
     const who = work ? (work.executor.kind === "plugin" ? work.executor.title : work.character?.title || readText("workbench.common.assistant"))
       : nextExec !== "assistant" ? executorChoices().find((one) => one.id === nextExec)?.label || "" : nextChar?.title || readText("workbench.common.assistant");
     const carried = stripPending().map((one) => one.title || one.name || "").filter(Boolean);
-    const place = work ? scopeLabel(work.scope, work.scope_title) : nextExec === "assistant" && nextScope === "personal" ? readText("workbench.assistant-island.personal") : project ? project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
+    const place = work ? scopeLabel(work.scope, work.scope_title) : nextScope === "personal" ? readText("workbench.assistant-island.personal") : project ? project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
     const values = { who, way: mode ? mode.label : leave && !leave.hidden ? leave.textContent.trim() : "", carry: carried.length ? carried.join(readText("workbench.work-line.list-sep")) : readText("workbench.work-line.context-carry-none"), place };
     for (const row of contextCard.querySelectorAll("[data-context-row]")) {
       const value = values[row.dataset.contextRow] || "", cell = row.querySelector("[data-context-value]");
@@ -315,7 +314,7 @@ ${ASSISTANT_STRIP_PART}
           rows.push(...metaRow(readText("workbench.assistant-island.who-will-do"), characterPicker()));
         }
         // The same work can change hands between rounds: to a plugin in its project, and back to the Assistant.
-        const toPlugins = work.executor.kind === "assistant" && work.scope.kind === "project" ? executors.filter((one) => !one.problem) : [];
+        const toPlugins = work.executor.kind === "assistant" ? executors.filter((one) => !one.problem) : [];
         if (!isLive(work.state) && (toPlugins.length || work.executor.kind === "plugin")) {
           const handOver = (label, to) => {
             const hand = el("button", "assistant-side-action", label); hand.type = "button";
@@ -336,9 +335,9 @@ ${ASSISTANT_STRIP_PART}
           if (executorSession(nextExec)) rows.push(...metaRow(readText("workbench.assistant-island.mode"), document.createTextNode(readText("workbench.assistant-island.continues-session-that-open"))));
           else if (offer.modes.length) rows.push(...metaRow(readText("workbench.assistant-island.mode"), segmented(readText("workbench.assistant-island.mode-first-turn"), modeRows(offer), nextMode || offer.default_mode, (id) => void applyMode(id))));
         }
-        if (nextExec === "assistant" && project) {
+        if (project && project.id !== personalSpaceId) {
           rows.push(...metaRow(readText("workbench.assistant-island.put"), segmented(readText("workbench.assistant-island.new-work-goes"), [{ id: "project", label: project.title || readText("workbench.assistant-island.project") }, { id: "personal", label: readText("workbench.assistant-island.personal") }], nextScope,
-            (id) => { if (id !== nextScope) nextChar = undefined; nextScope = id; paintAim(); paintSum(); })));
+            (id) => { if (id === nextScope) return; nextChar = undefined; nextExec = "assistant"; nextMode = ""; nextScope = id; void ensureExecutors(); paintAim(); paintSum(); })));
         }
       }
       metaEl.replaceChildren(...rows);
@@ -358,7 +357,7 @@ ${ASSISTANT_HEAD_PART}
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
   let surfaceWork = null, conversationObjects = null, conversationRevision = "";
   const conversationSurface = (work, rounds, put) => {
-    const id = host.positions && work?.scope.kind === "project" && work.scope.project_id === project?.id ? work.work_id : null;
+    const id = host.positions && work && work.scope.project_id === project?.id ? work.work_id : null;
     if (id !== surfaceWork) {
       conversationObjects?.destroy(); conversationObjects = null; surfaceWork = id; conversationRevision = "";
       if (id) {
@@ -394,7 +393,7 @@ ${ASSISTANT_HEAD_PART}
     const memoryButton = island.querySelector("[data-assistant-memory]");
     if (memoryButton) {
       memoryButton.hidden = !work;
-      if (work) memoryButton.href = (work.scope.kind === "project" ? "/projects/" + encodeURIComponent(work.scope.project_id) : "")
+      if (work) memoryButton.href = ("/projects/" + encodeURIComponent(work.scope.project_id))
         + "/settings/memory?memory_session_kind=assistant&memory_session_id=" + encodeURIComponent(work.work_id);
       else memoryButton.removeAttribute("href");
     }
@@ -598,7 +597,7 @@ ${ASSISTANT_HEAD_PART}
   const reload = async () => {
     if (!curId) return;
     const id = curId;
-    try { const next = await api("/works/" + encodeURIComponent(id)); if (id === curId) { view = next; if (next?.work?.executor?.kind === "plugin") void ensureExecutors(); render(); } }
+    try { const next = await api("/works/" + encodeURIComponent(id)); if (id === curId) { view = next; void ensureExecutors(); render(); } }
     catch (error) {
       if (id !== curId) return;
       if (error.code === "assistant.not_found") { curId = null; remember(); view = null; render(); return; }
@@ -728,6 +727,7 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
   render(); paintLayout(); repaintMaterials();
   // A work's own draft is known once the list arrives (the composer puts it back only into an empty box).
   // Changes already done before this page loaded are not news; only ones completing from now on are announced.
+  void ensureExecutors();
   loadWorks().then(() => { worksArrived(); restIfStale(); if (curId) return reload().then(poll); }).finally(() => { worksArrived(); announcing = true; });
   return { isOpen: () => Boolean(panel && !panel.hidden),
     /** Words for the input, as if typed (the project list's prompts); nothing is sent. */

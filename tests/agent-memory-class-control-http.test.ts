@@ -14,6 +14,7 @@ import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryClass
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -47,8 +48,13 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
       for await (const chunk of request.setEncoding("utf8")) body += chunk;
       const input = JSON.parse(body) as ProviderRequest;
       const aside = asideReply(body);
+      const selection = memorySelectionAnswer(input);
       let reply: Response;
       if (aside) reply = cogniaScriptedResponse(undefined, aside);
+      else if (selection) {
+        if (round === 0) assert.ok(!body.includes(SENTINEL), "the old Run's selector cannot read a forbidden memory");
+        reply = cogniaScriptedResponse({ name: "submit_answer", input: selection });
+      }
       else {
         const seen = requests[round]!;
         seen.push(input);

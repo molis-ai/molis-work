@@ -1,4 +1,5 @@
 import { ATTENTION_SYNC_COLLECTION_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
@@ -10,7 +11,9 @@ import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { GOALS_PLUGIN_ID } from '@molis-ai/molis-work-plugin-goals';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {ATTENTION_SCHEMA_SQL,AttentionDispositions,attentionContentDigest,attentionContentReplicationDefinition} from '@molis-ai/molis-work-module-attention-resumption';
-import {bindDatabaseSpace,personalStorageSpace,createProjectContentReplicaFactory,installProjectReplicaJournal,replicaSchemaSql,type ReplicaDatabase,type ReplicaInputValue,type ReplicaOutputValue} from '@molis-ai/molis-work-storage';
+import { bindDatabaseSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { replicaSchemaSql, type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue } from '@molis-ai/molis-work-sync-journal';
+import { createProjectContentReplicaFactory, installProjectReplicaJournal } from '@molis-ai/molis-work-module-sync-replication';
 
 const DIGEST = attentionContentDigest({ subject_type: 'feed_item', subject_id: 'missing-on-new-device', reason: 'manual', detail: { source_id: 'saved-source' }, status: 'open' });
 const AT = '2026-11-08T00:00:00.000Z';
@@ -53,7 +56,7 @@ test('PSD-01 S-132 two retired plugin declarations are rejected and the platform
     const retired = structuredClone(manifest);
     const collection = retired.sync!.collections.find(row => row.sections)!;
     Object.assign(collection, { sections: { ...collection.sections, platform: ['attention'] } });
-    assert.throws(() => parsePluginManifest(retired), /同步分区声明不合法/);
+    assert.throws(() => parsePluginManifest(retired), syncRefusal('sync.section_declaration_invalid'));
   }
   const { source, target } = await syncOwnerPair(t, []);
   await source.sync.run(); await target.sync.run();

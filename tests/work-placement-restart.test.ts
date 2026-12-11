@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalHost, MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { openFormStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
@@ -113,6 +113,8 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
     const home = await mkdtemp(join(tmpdir(), "placement-effects-"));
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     const project = await catalog.createProject({ display_name: "Target", actor_id: "web-user" });
+    // The source lives in another partition: its owner reader is that partition's, the link or copy lands in the target.
+    const source = await catalog.createProject({ display_name: "Source", actor_id: "web-user" });
     catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "web-user" }); catalog.close();
     const finished = Promise.withResolvers<void>(), originalRegistry = LocalHost.prototype.actionRegistry;
     // The placement provider's own registration is kept so a replacement can withdraw it first (the kernel refuses a second
@@ -133,14 +135,14 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let valid = true, holding = true;
     // A failing step must not leave the owner reader held: closing the Host waits for it.
     t.after(async () => { holding = false; release.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); });
-    const reader = defineSubjectContextAction("fixture.clip.read", "fixture-clip", "Fixture", [], "home");
-    host.actionRegistry().registerProvider({ provider: { provider_id: "fixture-clip", title: "Fixture", kind: "system" }, definitions: [reader],
+    const reader = defineSubjectContextAction("fixture.clip.read", "fixture-clip", "Fixture", []);
+    host.actionRegistry(molisWorkHostProjectReference({ projectId: source.project_id, databasePath: source.database_path })).registerProvider({ provider: { provider_id: "fixture-clip", title: "Fixture", kind: "system" }, definitions: [reader],
       handlers: [{ ...reader, handle: async () => { if (holding) { entered.resolve(); await release.promise; }
         return subjectContext({ subject: { kind: "fixture-clip", id: "original" }, revision: "1", title: "Fixed source", content: "original body" }); } }] });
     const controller = new AbortController(), definition = placementActions[operation];
     const caller: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...definition.action.permissions], signal: controller.signal,
       validate_authority: reference => { if (!valid && reference.capability_id === definition.capability_id) throw new ActionError("actions.forbidden", "fixture grant revoked"); } };
-    const object = { kind: "fixture-clip", id: "original", project_id: null };
+    const object = { kind: "fixture-clip", id: "original", project_id: source.project_id };
     const input = operation === "link" ? { object, project_id: project.project_id } : { source: object, to: { station: "pages" }, to_project_id: project.project_id, request_id: randomUUID() };
     const pending = host.homeActionClient().invoke(caller, definition, input), rejected = assert.rejects(pending, { code: "placement.unavailable" });
     await entered.promise;

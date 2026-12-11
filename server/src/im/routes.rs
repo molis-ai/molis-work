@@ -42,7 +42,7 @@ pub(crate) async fn handle(
     }
     let (id, action) = route.split_once('/').ok_or(Failure(404, "NOT_FOUND"))?;
     trace.enter("room.access");
-    let room = rooms::authorized(&auth, &db, id, write).await?;
+    let (room, member) = rooms::authorized(&auth, &db, &user, id, write).await?;
     trace.enter("room.operation");
     let value = match (method, action) {
         (Method::Get, "bootstrap") => rooms::bootstrap(&db, id, &user).await?,
@@ -50,9 +50,9 @@ pub(crate) async fn handle(
         (Method::Get, "messages") => messages::list(&db, id, &url).await?,
         (Method::Get, "search") => rooms::search(&db, id, &url).await?,
         (Method::Post, "messages" | "threads") => {
-            threads::send(&db, id, &user, &input, action == "threads").await?
+            threads::send(&db, id, &user, &member, &input, action == "threads").await?
         }
-        (Method::Post, "read") => reads::advance(&db, id, &user, &input).await?,
+        (Method::Post, "read") => reads::advance(&db, id, &user, &member, &input).await?,
         _ => return Err(Failure(404, "NOT_FOUND")),
     };
     Ok(Response::from_json(&value)?)

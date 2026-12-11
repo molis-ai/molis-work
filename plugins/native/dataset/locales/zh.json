@@ -4,6 +4,8 @@
   "locale": "zh",
   "messages": {
     "dataset.table.untitled": "未命名数据表",
+    "dataset.error.sync-artifact-pending": "等待数据表关联的成果版本",
+    "dataset.error.sync-record-invalid": "数据表同步数据不合法",
     "dataset.action.delete": "删除",
     "dataset.action.export-csv": "导出 CSV",
     "dataset.action.export-json": "导出 JSON",

@@ -145,7 +145,7 @@ function registryFixture(t: { after(fn: () => void): void }) {
     if (!archive) db.prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(id);
     return id;
   };
-  const builtin = installedPluginDeclarations(home).find(entry => entry.manifest?.runtime?.scope !== "home")!.manifest!;
+  const builtin = installedPluginDeclarations(home).find(entry => entry.manifest?.databases?.partition)!.manifest!;
   const provider = stateMachineActionProvider(async projectId => projectId === "p1" ? installedPluginDeclarations(home) : []);
   const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const invoke = <T>(capability: string, input: unknown, caller: ActionCallContext = person, from = provider) => {

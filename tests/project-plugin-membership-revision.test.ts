@@ -18,7 +18,7 @@ import { ActionError, bindActionHandler, type ActionCallContext } from "@molis-a
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createProjectsSchema, projectReplicationOwner, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { createProjectsSchema, partitionEnablementKey, partitionEnablementOwner, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -75,8 +75,8 @@ function fixture(t: TestContext) {
     WHERE type IN ('project.plugin_added', 'project.plugin_removed')
     ORDER BY rowid
   `).all();
-  const portable = projectReplicationOwner(first.db, { spaceId: "personal:test", authorize: () => {}, excludedProjectIds: [] });
-  return { ...first, open, events, portable, directory, setTime: (time: string) => { now = time; } };
+  const enablement = partitionEnablementOwner(first.db, { spaceId: "personal:test", authorize: () => {}, actorId });
+  return { ...first, open, events, enablement, directory, setTime: (time: string) => { now = time; } };
 }
 
 test("SPC-C08 the declared actions validate caller and input, then read and write the same owner state", async t => {
@@ -126,7 +126,7 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
   assert.deepEqual(await service.invoke(person, set, { plugin_id: "pages", enabled: true }), saved);
   assert.deepEqual(await service.invoke(person, set, { ...change, expected_revision: saved.revision }), saved);
   assert.deepEqual(f.get(), saved);
-  assert.deepEqual(f.portable.read(projectId)?.plugins, ["pages"]);
+  assert.equal(f.enablement.read(partitionEnablementKey(projectId, "pages"))?.entry.enabled, true);
   assert.deepEqual(f.events(), events);
 });
 
@@ -135,7 +135,7 @@ test("SPC-C08 set follows companion rules", t => {
   const before = f.get();
   assert.deepEqual(before.plugins, [], "a new project has no member nobody chose (44B: nothing is 常开)");
   assert.deepEqual(f.projects.query.storedProjectPluginMembership(projectId), { plugins: [] });
-  assert.deepEqual(f.portable.read(projectId)?.plugins, []);
+  assert.equal(f.enablement.read(partitionEnablementKey(projectId, "pages")), null);
   assert.deepEqual(f.events(), []);
 
   const withFeed = f.set("feed", true, before.revision);
@@ -212,7 +212,7 @@ test("SPC-C08 a second connection cannot commit a competing change from the same
   assert.deepEqual(f.events().map(event => event.plugin_id), ["feed", "inbox", "pages"]);
 });
 
-test("SPC-C08 missing facts are refused, and passive sync records only portable intent", t => {
+test("SPC-C08 missing facts are refused, and a synced enablement record changes membership without writing project events", t => {
   const f = fixture(t);
   const before = f.get();
   assert.throws(() => f.get("missing"), { code: "catalog.project_not_found" });
@@ -221,11 +221,12 @@ test("SPC-C08 missing facts are refused, and passive sync records only portable 
   }), { code: "catalog.project_not_found" });
   assert.throws(() => f.set("missing", true, before.revision), { code: "catalog.plugin_not_found" });
   assert.throws(() => f.set("missing", false, before.revision), { code: "catalog.plugin_not_found" });
-  const portable = f.portable.read(projectId)!;
-  f.projects.lifecycle.transaction(() => f.portable.apply(projectId, { ...portable, plugins: ["pages"] }));
-  assert.deepEqual(f.portable.read(projectId)?.plugins, ["pages"]);
-  assert.deepEqual(f.get(), before);
-  assert.deepEqual(f.events(), []);
+  const key = partitionEnablementKey(projectId, "pages");
+  const record = { format: 1, spaceId: "personal:test", entry: { partition_id: projectId, plugin_uuid: "pages", enabled: true, changed_at: "2026-11-08T02:00:00.000Z" } };
+  f.projects.lifecycle.transaction(() => f.enablement.apply(key, record));
+  assert.equal(f.enablement.read(key)?.entry.enabled, true);
+  assert.ok(f.projects.query.listProjectPlugins(projectId).includes("pages"));
+  assert.deepEqual(f.events(), [], "a synced choice is not a local edit: no project event");
 });
 
 /** The SQL each `prepare` on this connection was handed, so a test can count the owner's reads. */

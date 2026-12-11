@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -36,7 +37,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => agent,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => agent,
     authority: async work => assistantRoundActions(home.host, work, () => store.disabledActions("web-user")),
     projectTitle: async () => project.display_name }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
@@ -108,7 +109,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => agent,
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => agent,
     authority: async work => assistantRoundActions(home.host, work, () => new Set()), projectTitle: async () => project.display_name }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
   const requests: unknown[] = [];

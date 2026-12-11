@@ -1,3 +1,4 @@
+import { workPartition } from "./assistant-service-shared.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, classifyPrologueStopReason } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -45,11 +46,11 @@ export function spokenTurns<T extends { kind: string; text: string }>(turns: rea
 }
 
 /** One round for the developer diagnostics page: its run's frozen start, what it was given, and where it stopped. */
-export function roundDiagnostics(workId: string, work: StoredWork | null, round: StoredRound, view: AgentRunView | null): AssistantRoundDiagnostics {
+export function roundDiagnostics(work: StoredWork, round: StoredRound, view: AgentRunView | null): AssistantRoundDiagnostics {
   const frozen = view?.frozen;
   const tokens = view?.usage?.tokens;
   return {
-    work_id: workId, work_title: work ? work.title : "", project_id: work?.project_ref?.project_id ?? null, session_id: work?.session_id ?? null,
+    work_id: work.work_id, work_title: work.title, project_id: workPartition(work), session_id: work.session_id,
     run_id: round.run_id, started_at: round.started_at, ended_at: view?.ended_at ?? null, phase: view?.phase ?? "unknown", stop_reason: view?.stop_reason ?? null, ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
     frozen: frozen ? { model_id: frozen.model_id, role: { id: frozen.role_id }, execution: frozen.execution,
       character: frozen.character ? { ref: frozen.character.ref, title: frozen.character.title } : null,

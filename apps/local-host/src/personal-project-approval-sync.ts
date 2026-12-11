@@ -5,9 +5,10 @@ import { syncNamespace, type SyncRegistration, type SyncSelection } from "@molis
 import { ACCEPTANCE_JOURNAL, acceptanceReplica } from "@molis-ai/molis-work-module-acceptance";
 import { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-permissions";
-import type { ReplicaDatabase, SqliteReplica } from "@molis-ai/molis-work-storage";
+import type { ReplicaDatabase, SqliteReplica } from "@molis-ai/molis-work-sync-journal";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
-import { forwardConflictPages, stableScopeConflictPages, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { forwardConflictPages, stableScopeConflictPages } from "@molis-ai/molis-work-sync-journal";
 import { LocalProjectDatabase } from "./project-database.js";
 import { PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection, type PlatformSyncCollection } from "./platform-sync-catalog.js";
 import type { SyncCatalogReader } from "./personal-runtime-sync-authority.js";

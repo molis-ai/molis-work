@@ -1,5 +1,6 @@
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { workPartition } from "./assistant-service-shared.js";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRuntimeAdapter, AgentRunView, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLearningRequest } from "../memory/memory-learning.js";
 import { ASSISTANT_STORE_NAME, AssistantStore, assistantWorkForSession } from "./assistant-store.js";
@@ -21,12 +22,12 @@ const nonempty = (value: unknown): value is string => typeof value === "string" 
 const identity = memorySourceIdentity;
 
 /** Current work owner of a canonical Session; no display round or recent-work scan can stand in for it. */
-export function assistantMemorySourceWork(home: string, actorId: string, sessionId: string, explicit = false): { project_id: string | null } | undefined {
+export function assistantMemorySourceWork(home: string, actorId: string, sessionId: string, explicit = false): { project_id: string } | undefined {
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
     const work = assistantWorkForSession(db, actorId, sessionId);
     return work && !work.archived && !work.delegated_by && (!work.continuation_hold || explicit && work.continuation_hold === "input")
-      ? { project_id: work.project_ref?.project_id ?? null } : undefined;
+      ? { project_id: workPartition(work) } : undefined;
   } finally { db.close(); }
 }
 
@@ -44,14 +45,14 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     if (work.archived || work.delegated_by || work.continuation_hold || work.session_id !== task.session_id) return null;
     const trigger = rounds.find(round => task.key === `memory-learn:${workId}:${round.run_id}`);
     if (!trigger || body.run_id !== trigger.run_id || body.session_id !== task.session_id) return null;
-    const projectId = work.project_ref?.project_id ?? null;
+    const projectId = workPartition(work);
     // A conversation deleted since (by its owner, or with its project) has nothing left to learn from.
     const lifecycle = await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id })
       .catch((error: unknown) => { if (sessionGone(error)) return undefined; throw error; });
     if (lifecycle?.view.state !== "active") return null;
     const session = await adapter.readSession({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id });
     if (session.owner.actor_id !== actor || session.owner.plugin_id !== ASSISTANT_PLUGIN_ID
-      || session.owner.project_id !== (projectId ?? ASSISTANT_PERSONAL_OWNER) || session.recovery?.required) return null;
+      || session.owner.project_id !== projectId || session.recovery?.required) return null;
     const views = new Map<string, AgentRunView>();
     const readRun = async (id: string): Promise<AgentRunView | null> => {
       if (views.has(id)) return views.get(id)!;
@@ -90,7 +91,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     if ((await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id }))?.view.state !== "active") return null;
     const current = store.get(actor, workId);
     if (current.archived || current.delegated_by || current.continuation_hold || current.session_id !== task.session_id
-      || (current.project_ref?.project_id ?? null) !== projectId) return null;
+      || workPartition(current) !== projectId) return null;
     return { source: { actor_id: actor, work_id: workId, session_id: task.session_id, run_id: trigger.run_id, sources: refs },
       request: { caller: { current_scene: "assistant", class_restrictions: structuredClone(policy), actor_id: actor, project_id: projectId, consumer: "assistant", session_id: task.session_id, operation_id: task.key,
         work: { work_id: workId, title: current.title } }, said, sources: snapshots } };

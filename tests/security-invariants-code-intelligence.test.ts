@@ -3,7 +3,9 @@
 // Home's own secret environment. Both are refusals, not happy paths.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -142,4 +144,45 @@ test("S-code-intelligence F4: a pre-run picker cannot install, write, execute a 
   assert.equal(existsSync(marker), false);
   assert.equal(existsSync(toolRoot), false);
   assert.deepEqual(f.providerRequests, []);
+});
+
+test("S-code-intelligence cancelling an installing round reaps npm and keeps no installation", async t => {
+  const home = workspace();
+  const tools = join(home.root, "tools"), npm = join(home.root, "test-npm"), pidFile = join(home.root, "pid");
+  const ready = createServer();
+  ready.listen(0, "127.0.0.1");
+  await once(ready, "listening");
+  const address = ready.address();
+  assert.ok(address && typeof address !== "string");
+  writeFileSync(npm, `#!${process.execPath}
+require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+const socket = require("node:net").connect(${address.port}, "127.0.0.1");
+socket.on("data", data => socket.write(data));
+`, { mode: 0o755 });
+  const started = once(ready, "connection");
+  const intelligence = createCodeIntelligence({ rootPath: home.root, findProgram: name => name === "npm" ? npm : null,
+    tools: { root: tools, allow: () => true, registry: "https://registry.example.test" },
+    servers: [{ command: "test-server", extensions: [".ts"], install: { package: "test-server", version: "1.0.0", bin: "test-server" } }] });
+  try {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let collect: (() => Promise<string>) | undefined;
+    const pending = intelligence.symbolIndex({ args: { path: "src/a.ts" }, afterDispatch: (read: () => Promise<string>) => { collect = read; } } as never).then(() => {
+      assert.ok(collect, "the SDK collects the running installation outside the symbol dispatch deadline");
+      return collect();
+    });
+    const earlyExit = pending.then(() => { throw new Error("npm exited before cancellation"); });
+    const [socket] = await Promise.race([started, earlyExit]);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    t.mock.timers.tick(180_000);
+    const alive = once(socket, "data");
+    socket.write("still installing");
+    const [reply] = await Promise.race([alive, earlyExit]);
+    assert.equal(reply.toString(), "still installing");
+    const stopped = assert.rejects(pending, /round has ended/);
+    await intelligence.close();
+    await stopped;
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    assert.equal(existsSync(join(tools, "test-server", "1.0.0")), false);
+    assert.deepEqual(readdirSync(join(tools, "test-server")), []);
+  } finally { await intelligence.close(); await new Promise<void>(resolve => ready.close(() => resolve())); home.close(); }
 });

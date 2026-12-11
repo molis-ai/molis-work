@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -122,7 +123,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     // A model's client cannot hold a grant for the person's decision: the access settings never offer the action to the client, so the
     // request is refused as unknown and nothing is saved (the client's audience rule is pinned in mcp-action-grants.test.ts).
     await assert.rejects(served.grant("runtime:tree", project.project_id, [view]), { status: 404, code: "actions.missing" });
-    assert.deepEqual((await clientGrants(host, "runtime:tree")).filter(row => row.capability === `action:${goalsActions.treeDecide.capability_id}`), [], "a refused grant leaves no record");
+    assert.deepEqual((await clientGrants(host, "runtime:tree")).filter(row => row.capability === capability.mcpAction(GOALS_PLUGIN_ID, goalsActions.treeDecide.capability_id)), [], "a refused grant leaves no record");
     await assert.rejects(client.invoke({ ...trusted, user_action: undefined }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
     await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "runtime_dialogue" } }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
     // W3-07-5-01 / W1-b: the reviewed business draft cannot carry a source or an identity. An authority beside it is dropped before the

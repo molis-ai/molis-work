@@ -10,7 +10,7 @@ history of the retired gates is in [specs/archive/repository-anti-corruption](..
 
 ## The CI guardrails (2 standalone commands + 8 health guardrails)
 
-Under [Decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D13, the planned batch gates (`110`/`111` G1–G5, `56` `N22-G`, and `91B-4` static CSS/`confirm()` bans) remain merge-blocking gates as those batches land, so the count of active health guardrails grows with each corresponding PR. Under D15, `F-TEST-03` also forbids 1-argument `assert.throws`/`assert.rejects`, CI runs `cargo test --lib` on `server/`, and `security-invariants-*` no longer auto-retries. Under 2026-12-08 `A10`, `security-invariants.mjs` extracts test titles via AST and verifies code-column symbols exist (dead-export cleanup is one-off with no blocking dead-export gate).
+Under [Decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D13, the planned batch gates (`110`/`111` G1–G5, `56` `N22-G`, and `91B-4` static CSS/`confirm()` bans) remain merge-blocking gates as those batches land, so the count of active health guardrails grows with each corresponding PR. Under D15, `F-TEST-03` also forbids 1-argument `assert.throws`/`assert.rejects`, CI runs `cargo test --lib` on `server/`, and a scheduled test gets one attempt if either test column of an `S-*.md` record cites it or its filename starts with `security-invariants-`. The first failure counts in the product subset and the test pool. Under 2026-12-08 `A10`, `security-invariants.mjs` extracts test titles via AST and verifies code-column symbols exist (dead-export cleanup is one-off with no blocking dead-export gate).
 
 | # | Guardrail | What it guards | Where it runs |
 | --- | --- | --- | --- |

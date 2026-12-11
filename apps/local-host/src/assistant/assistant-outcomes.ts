@@ -16,7 +16,7 @@ import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/
 import { exactRevision } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { afterParkedAnswer, answerablePhase, PARKED_ANSWER_TASK, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
 import { titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
@@ -80,7 +80,7 @@ export class AssistantOutcomes {
     if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("这个问题已经结束或被替换，回答没有发送");
     let commitChoice: (() => void) | undefined;
     if (question.questions?.some(item => isAccountQuestionId(item.id))) {
-      if (!caller.allowConnectionChoice || caller.project_ref?.project_id !== work.project_ref?.project_id)
+      if (!caller.allowConnectionChoice || caller.project_ref?.project_id !== workPartition(work))
         throw assistantErrors.scope("请在这项工作所在的项目里本人选择账号");
       if (!question.answerable || exactRevision(input.pending_revision, question.pending_revision) !== question.pending_revision)
         throw assistantErrors.stale("这张账号选择卡已更新，请刷新后再选");
@@ -226,7 +226,7 @@ export class AssistantOutcomes {
     const work = this.store.get(this.actorId, workId);
     const record = this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId);
     if (!record) throw assistantErrors.invalid("这项修改不能在这里撤销");
-    if (record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID) assertPersonDecisionProject(work.project_ref?.project_id ?? null, decision);
+    if (record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID) assertPersonDecisionProject(workPartition(work), decision);
     if (record.state === "undone") throw assistantErrors.state("这项修改已经撤销过了");
     // Claimed before anything is sent: a second request while the owner's undo runs (another tab, a retry) gets this one's outcome and sends nothing.
     const claimed = this.#undoing.get(undoId);

@@ -8,7 +8,8 @@ import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import { createHash } from 'node:crypto';
-import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, bindRuntimeSyncCollection, PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage, assertContributionMatchesManifest } from '@molis-ai/molis-work-plugin-runtime';
+import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage, assertContributionMatchesManifest } from '@molis-ai/molis-work-plugin-runtime';
+import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import type { PluginAppContribution, PluginExecutor } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createPersonalNotesSample } from '../examples/personal-sync-plugin/plugin.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -221,7 +222,7 @@ for (const scenario of ['upload','policy-widened','policy-revoked','instance-sto
       return result;
     }, {}); // The mock overload for optional methods takes explicit options.
     await client.run();
-    assert.equal(asyncCall.mock.callCount(),1,asyncCall.mock.callCount()===0?client.status().error??'encoder was not reached':undefined);
+    assert.equal(asyncCall.mock.callCount(),1,asyncCall.mock.callCount()===0?JSON.stringify(client.status().error ?? 'encoder was not reached'):undefined);
     assert.equal(ownerCompletions,1);
     if(scenario==='upload'||scenario==='policy-widened'){
       if(scenario==='upload')assert.ok(replies>=2,'separate event-loop turns must answer plugin availability during compression');

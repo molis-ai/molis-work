@@ -26,6 +26,7 @@ import {
   type HomeTables,
 } from "@molis-ai/molis-work-storage";
 import { hostLog } from "../host-log.js";
+import { CONNECTOR_MCP_PROVIDER_PREFIX, connectorMcpProviderId } from "../local-provider-permissions.js";
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "../project-host.js";
 import { observeConnectionCall, observeConnectorCall } from "./store.js";
 import { connectionEffectGuard, withConnectorConnections } from "./store.js";
@@ -37,6 +38,7 @@ import {
   mcpInputFingerprint,
 } from "./store.js";
 export {
+  connectorMcpProviderId,
   CONNECTOR_MCP_CAPABILITY_PREFIX,
   EXTERNAL_MCP_CAPABILITY_PREFIX,
   EXTERNAL_MCP_PERMISSION,
@@ -319,8 +321,6 @@ function listingChange(previous: ConnectorMcpSeenEntry["tools"], next: Connector
   return added || removed || changed ? { added, removed, changed } : undefined;
 }
 
-const CONNECTOR_MCP_PROVIDER_PREFIX = "system.connectors#mcp:";
-export const connectorMcpProviderId = (connectionId: string) => `${CONNECTOR_MCP_PROVIDER_PREFIX}${connectionId}`;
 export const connectorMcpCapabilityId = (connectionId: string, tool: string) =>
   `${CONNECTOR_MCP_CAPABILITY_PREFIX}${mcpIdPart(connectionId)}.${mcpIdPart(tool)}`;
 /** Reading a resource is a read by the protocol itself (resources/read), not by a server's hint. */

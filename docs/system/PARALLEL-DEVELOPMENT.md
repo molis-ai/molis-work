@@ -95,7 +95,7 @@ Rules when a Contract / Foundation PR must edit a hub:
 
 2. Add only your own lines in your own place. Never reorder, rename, or reformat in passing.
 3. On a conflict, keep both sides' entries and run `pnpm boundary:check` and `pnpm health:check`.
-4. Changes to guardrail scripts, `tooling/gates/` or `.github/workflows/` require user approval first (`AGENTS.md`, "Collaboration") and belong in their own dedicated infrastructure PR.
+4. Changes to guardrail scripts, `tooling/gates/` or `.github/workflows/` require user approval first (`AGENTS.md`, "Red Lines") and belong in their own dedicated infrastructure PR.
 5. If you rename or delete a test listed in `tests/ci-product-subset.txt`, update that file in the same PR.
 
 ### 2.1 Conflicts in generated files and JSON dictionaries
@@ -129,7 +129,7 @@ Follow the strict **three-tier testing discipline (`T0` / `T1` / `T2`)** to elim
 | Tier | When | Exact Commands | Budget | Forbidden |
 | --- | --- | --- | --- | --- |
 | **T0 · Inner coding loop** | Editing & debugging | `pnpm --filter <pkg> run build` (or `pnpm --filter <pkg> exec tsc --noEmit`) + `node --test <single-unit-test>` (or `node scripts/run-tests.mjs` on 1–3 non-browser unit files, which bypasses the global slot) | **2–10 s** | Full `pnpm build`, `scripts/affected-tests.mjs`, `pnpm health:check`, multi-file suites |
-| **T1 · Pre-review handoff** | Once per finalized PR (and once after batching review fixes) | `pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check` | **2–3 min** | Re-running T1 after every tiny edit |
+| **T1 · Pre-review handoff** | Once per finalized PR (and once after batching review fixes) | `pnpm t1` (includes `lint:ci`) | **2–3 min** | Re-running T1 after every tiny edit |
 | **T2 · Full suite** | Nightly `main`, stage gates (`57`/`76`/`90`), or core engine swaps (`storage`/`kernel`/`@prologue/sdk`) | `.github/workflows/full-suite.yml` (CI only, never locally) | Async / gate | Adding `full-suite` label to routine PRs |
 
 - **Incremental & single-package builds.** Write `pnpm --filter <package> run build` (`--filter` before `run`) during T0. Full `pnpm build` is incremental via `node_modules/.cache/molis-work-build/`; run it only at T1.
@@ -170,7 +170,7 @@ Run `pnpm dev:efficiency` (`scripts/dev-efficiency-audit.mjs`, non-blocking, `<1
 | What changed | What to run |
 | --- | --- |
 | A package's source (T0 coding loop) | Single-package build + that package's unit test (`node --test`), using `createIsolatedPluginHarness` for plugins |
-| A finalized lane PR (T1 handoff) | `pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, `pnpm secrets:check` |
+| A finalized lane PR (T1 handoff) | `pnpm t1` |
 | UI text or a language file | `tests/i18n.test.ts` and `pnpm health:check` |
 | UI / browser flow | Only the affected golden browser E2E file(s) |
 | Model calls, prompts, Skills or dynamic context assembly | The prompt/agent unit tests and matching `C-01..C-12` security tests (see [skills/molis-prologue-ai/SKILL.md](../../skills/molis-prologue-ai/SKILL.md)) |

@@ -163,12 +163,15 @@ test("S-ui-text-page FSS-08 stopping the real plugin during the opening locale b
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + ISSUES_PAGE }, b.sessionId));
   await entered.promise;
   await child.waitFor("document.querySelector('meta[name=molis-work-frame-mount]') && typeof t === 'undefined'");
+  const opened = await b.evaluate<string>("document.querySelector('iframe[data-plugin-frame=issues]').parentElement.dataset.pluginPage");
+  assert.ok(opened);
   // The personal space's plugin supervisor withdraws the running instance (Issues is removed from the space) while the actual HTTP scope check
   // is waiting (batch 108: Issues is a partition plugin, no longer a Home one).
   await b.web.delete(`/api/settings/projects/${PERSONAL_SPACE_PROJECT_ID}/plugins`, { plugin_id: "issues", expected_revision: await projectPluginRevision(b.web, PERSONAL_SPACE_PROJECT_ID) });
   finish.resolve();
   await b.waitFor("!document.querySelector('iframe[data-plugin-frame=issues]')", 15000);
-  assert.equal(await b.evaluate("document.querySelector('[data-work-surface=issues]').dataset.uiClientState"), "failed", "the frame is denied its config and says so");
+  const batch = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/ui/locales?locale=zh&page=${encodeURIComponent(opened)}`;
+  assert.equal(await b.evaluate(`molisWorkRequest(${JSON.stringify(batch)}, {control:true}).then(()=>200,error=>error.status)`), 403, "the withdrawn frame's original grant cannot read its config");
 });
 
 // C-10 frame isolation: Coding runs strictly in its own srcdoc frame without spliced Git HTML or Git's text pack.

@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
@@ -6,7 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {PersonalSync,syncNamespace,type SyncRegistration,type SyncSelection} from '@molis-ai/molis-work-module-sync-replication';
-import {personalStorageSpace,ensureStorageSpace,replicaSchemaSql,initializeReplica,createSqliteReplica,queueReplicaChange} from '@molis-ai/molis-work-storage';
+import { personalStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
+import { replicaSchemaSql, initializeReplica, createSqliteReplica, queueReplicaChange } from '@molis-ai/molis-work-sync-journal';
 import type {SyncEvent,SyncMutation} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 function fixture(t:TestContext){
@@ -30,10 +32,10 @@ function fixture(t:TestContext){
 }
 test('PCSYNC-03/22 collection prerequisites are exact registered selections; saving never silently opts into them',async t=>{
  const f=fixture(t);await assert.rejects(()=>f.client.save(f.policy()),{code:'sync_replication.sync_dependencies'});assert.equal(f.requests.length,0,'reject before a cloud request or owner read');assert.equal(f.reads.size,0);assert.equal(f.client.policy().selections.length,0);
- await assert.rejects(()=>f.client.save({...f.policy(),selections:[f.selections[0]!,{...f.selections[1]!,plugin_uuid:"f5d4ebcb-3689-449c-a312-925ec014d413"}]}), {message:/同步格式尚未接入/});assert.equal(f.requests.length,0);
+ await assert.rejects(()=>f.client.save({...f.policy(),selections:[f.selections[0]!,{...f.selections[1]!,plugin_uuid:"f5d4ebcb-3689-449c-a312-925ec014d413"}]}), syncRefusal('sync.format_unsupported'));assert.equal(f.requests.length,0);
  await f.client.save({...f.policy(),selections:f.selections});assert.deepEqual(f.client.policy().selections,f.selections);assert.equal(f.requests.length,1,'saving valid selections does not transfer business content');
 });
 test('PCSYNC-03/14 incomplete remote prerequisites stop only their consumer, preserving its original queue while healthy assets sync',async t=>{
- const f=fixture(t);await f.client.run();assert.equal(f.reads.get('messages')??0,0);assert.equal(f.events.get(syncNamespace(f.selections[0]!)),undefined);assert.equal(f.events.get(syncNamespace(f.selections[2]!))?.length,1);assert.match(f.client.status().error??'',/sources/);
+ const f=fixture(t);await f.client.run();assert.equal(f.reads.get('messages')??0,0);assert.equal(f.events.get(syncNamespace(f.selections[0]!)),undefined);assert.equal(f.events.get(syncNamespace(f.selections[2]!))?.length,1);assert.partialDeepStrictEqual(f.client.status().error?.[0],{code:'sync.dependency_required',details:{collection_id:'sources'}});
  f.validRemote();await f.client.run();assert.equal(f.events.get(syncNamespace(f.selections[0]!))?.length,1);assert.equal(f.events.get(syncNamespace(f.selections[1]!))?.length,1);assert.equal(f.client.status().error,null);
 });

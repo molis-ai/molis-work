@@ -10,12 +10,10 @@
 
 import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
-import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { symbolPage, locationPage, type LocationLike, type SymbolPageInput } from "./symbol-page.js";
 import type { ToolRunner } from "@prologue/sdk";
 import { fileUri, startLanguageServer, type LanguageServerSpec, type LspClient } from "./lsp-client.js";
-import { ensureTool, type ToolInstallSpec } from "./tool-fetcher.js";
+import { ensureTool, installStartNotice, type ToolInstallSpec } from "./tool-fetcher.js";
 import { checkProposedWrite, type ServerCapabilities } from "./write-check.js";
 import { CheckCauseError } from "./check-cause.js";
 import { codeIntelligenceReadiness, type FindProgram } from "./readiness.js";
@@ -167,6 +165,8 @@ async function resolveSpec(
   spec: LanguageServerSpec,
   tools: { readonly root: string; readonly allow: () => boolean | Promise<boolean>; readonly registry?: string } | undefined,
   findProgram: FindProgram,
+  signal: AbortSignal,
+  onInstallStarted?: () => void,
 ): Promise<LanguageServerSpec> {
   const local = findProgram(spec.command);
   if (local !== null) return { ...spec, command: local };
@@ -174,6 +174,7 @@ async function resolveSpec(
   if (tools === undefined) throw new CheckCauseError("missing", `no ${spec.install.package} is installed and this Host has no tools directory to fetch it into`);
   const tool = await ensureTool(spec.install, {
     toolsRoot: tools.root,
+    signal, onInstallStarted,
     allow: tools.allow,
     findProgram,
     ...(tools.registry === undefined ? {} : { registry: tools.registry }),
@@ -222,6 +223,7 @@ export function createCodeIntelligence(input: {
   const abilities = new WeakMap<LspClient, ServerCapabilities>();
   // A round reads a bounded number of files: handing the model an unbounded cache would hold whole trees in memory.
   const MAX_OPEN_DOCUMENTS = 64;
+  const lifetime = new AbortController();
   let closed = false;
 
   const ensureClient = (key: string, resolved: LanguageServerSpec, spec: LanguageServerSpec): Promise<LspClient> => {
@@ -268,22 +270,22 @@ export function createCodeIntelligence(input: {
     finally { if (fileOperations.get(file) === current) fileOperations.delete(file); }
   };
 
-  const clientFor = async (file: string): Promise<{ readonly client: LspClient; readonly languageId: string; readonly name: string; readonly capabilities: ServerCapabilities }> => {
+  const clientFor = async (file: string, signal = lifetime.signal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly languageId: string; readonly name: string; readonly capabilities: ServerCapabilities }> => {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
     const found = serverFor(input.servers, file);
     if (found === undefined) {
       throw new CheckCauseError("no-server", `no language server is configured for ${path.extname(file) || "this file"}; ${FIND_SYMBOL_TOOL} reports itself unavailable`);
     }
-    const resolved = await resolveSpec(found.spec, input.tools, input.findProgram);
-    if (closed) throw new Error("this round has ended; code intelligence is closed");
+    const resolved = await resolveSpec(found.spec, input.tools, input.findProgram, signal, onInstallStarted);
+    signal.throwIfAborted();
     const key = `${resolved.command}\u0000${(resolved.args ?? []).join("\u0000")}`;
     const client = await ensureClient(key, resolved, found.spec);
     return { client, languageId: found.languageId, name: path.basename(resolved.command), capabilities: abilities.get(client) ?? {} };
   };
 
-  const open = async (absolute: string): Promise<{ readonly client: LspClient; readonly text: string }> => {
+  const open = async (absolute: string, signal: AbortSignal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly text: string }> => {
     // The server (or its absence) is decided first: a file type nobody configured gets the honest message, not a broken call.
-    const { client, languageId } = await clientFor(absolute);
+    const { client, languageId } = await clientFor(absolute, signal, onInstallStarted);
     const text = await readFile(absolute, "utf8");
     if (text.length > MAX_TEXT_CHARS) throw new Error(`${FIND_SYMBOL_TOOL} does not read files above 2,000,000 characters`);
     const previous = texts.get(absolute);
@@ -304,47 +306,42 @@ export function createCodeIntelligence(input: {
   };
 
   const symbolIndex: ToolRunner = async (call) => {
-    const args = (call.args ?? {}) as PageRequest & { readonly symbol?: unknown; readonly path?: unknown };
+    const args = call.args;
     const requested = typeof args.path === "string" && args.path.length > 0 ? args.path : undefined;
     if (requested === undefined) throw new Error(`${FIND_SYMBOL_TOOL} needs a path inside this round's directory`);
     const symbol = typeof args.symbol === "string" && args.symbol.trim().length > 0 ? args.symbol.trim() : undefined;
     if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) throw new Error(`${FIND_SYMBOL_TOOL} takes a symbol name of at most 200 characters`);
     const realRoot = await realpath(path.resolve(input.rootPath));
     const absolute = await insideRoot(input.rootPath, requested);
-    return withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol, args));
+    const signal = call.signal ? AbortSignal.any([lifetime.signal, call.signal]) : lifetime.signal;
+    const collect = call.afterDispatch;
+    const notice = collect ? installStartNotice() : undefined;
+    const result = withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol, args, signal, notice?.notify));
+    if (!collect || !notice) return result;
+    // Once npm has been dispatched, the round owns the child. The SDK can collect the lookup after the
+    // dispatch receipt closes, with the same caller/round cancellation as a locally installed server.
+    const immediate = await Promise.race([result, notice.started]);
+    if (immediate !== undefined) return immediate;
+    collect(() => result);
+    return "";
   };
 
-  const symbolsFor = async (absolute: string, realRoot: string, requested: string, symbol: string | undefined, request: PageRequest) => {
-    const { client, text } = await open(absolute);
-    const position = symbol === undefined ? { line: 0, character: 0 } : findSymbolPosition(text, symbol);
-    const cursor = pageCursor(["integer"], realRoot, ["symbols", requested, symbol]);
-    const offset = cursor.decode(request.cursor)?.[0] ?? 0;
-    const page = async <T>(rows: readonly T[], describe: (row: T) => string | Promise<string>, title: string) => {
-      // R8, §7 C2: the former display size is only a default page. The cursor reaches every remaining location.
-      const size = pageSize(request.page_size, 50);
-      const items = await Promise.all(rows.slice(offset, offset + size).map(describe));
-      const end = offset + items.length;
-      return JSON.stringify({ title, items, next_cursor: end < rows.length ? cursor.encode(end) : null });
-    };
-    if (position === undefined) return page([], String, `no definition of "${symbol}" was found in ${requested}`);
+  const symbolsFor = async (absolute: string, realRoot: string, requested: string, symbol: string | undefined, page: SymbolPageInput, signal: AbortSignal, onInstallStarted?: () => void) => {
+    signal.throwIfAborted();
+    const { client, text } = await open(absolute, signal, onInstallStarted);
     if (symbol === undefined) {
-      const symbols = await client.request<readonly { name?: string; range?: LocationLike["range"] }[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } });
-      return page(symbols.filter(symbol => typeof symbol.name === "string"), symbol => {
-        const line = symbol.range?.start?.line;
-        return typeof line === "number" ? symbol.name + ":" + (line + 1) : symbol.name!;
-      }, "top-level symbols in " + requested);
+      const symbols = await client.request<readonly unknown[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } });
+      return symbolPage(symbols ?? [], realRoot, requested, page);
     }
+    const position = findSymbolPosition(text, symbol);
+    if (position === undefined) return locationPage(null, null, realRoot, requested, symbol, page);
     const definitions = await client.request<readonly LocationLike[] | LocationLike | null>("textDocument/definition", {
       textDocument: { uri: fileUri(absolute) }, position,
     });
     const references = await client.request<readonly LocationLike[] | null>("textDocument/references", {
       textDocument: { uri: fileUri(absolute) }, position, context: { includeDeclaration: false },
     });
-    const entries = [
-      ...[definitions ?? []].flat().map(location => ({ kind: "definition", location })),
-      ...(references ?? []).map(location => ({ kind: "references", location })),
-    ];
-    return page(entries, async entry => entry.kind + ": " + await describeLocation(entry.location, realRoot), `symbol ${symbol} in ${requested}`);
+    return locationPage(definitions, references, realRoot, requested, symbol, page);
   };
 
   return {
@@ -357,8 +354,9 @@ export function createCodeIntelligence(input: {
     },
     async close() {
       closed = true;
+      lifetime.abort(new Error("this round has ended; code intelligence is closed"));
       await Promise.all([...clients.values(), ...spawning.values()].map((client) => client.close().catch(() => undefined)));
-      await Promise.allSettled([...starting.values()]);
+      await Promise.allSettled([...starting.values(), ...fileOperations.values()]);
       await Promise.all([...clients.values(), ...spawning.values()].map((client) => client.close().catch(() => undefined)));
       clients.clear();
       spawning.clear();
@@ -366,14 +364,6 @@ export function createCodeIntelligence(input: {
       openWith.clear();
     },
   };
-}
-
-interface LocationLike {
-  readonly uri?: unknown;
-  readonly targetUri?: unknown;
-  readonly range?: { readonly start?: { readonly line?: unknown; readonly character?: unknown } };
-  readonly targetRange?: { readonly start?: { readonly line?: unknown; readonly character?: unknown } };
-  readonly targetSelectionRange?: { readonly start?: { readonly line?: unknown; readonly character?: unknown } };
 }
 
 function findSymbolPosition(text: string, symbol: string): { readonly line: number; readonly character: number } | undefined {
@@ -387,26 +377,6 @@ function findSymbolPosition(text: string, symbol: string): { readonly line: numb
     }
   }
   return undefined;
-}
-
-async function describeLocation(one: LocationLike, realRoot: string): Promise<string> {
-  const uri = typeof one.uri === "string" ? one.uri : typeof one.targetUri === "string" ? one.targetUri : "";
-  const range = one.range ?? one.targetSelectionRange ?? one.targetRange;
-  const line = typeof range?.start?.line === "number" ? range.start.line + 1 : undefined;
-  const character = typeof range?.start?.character === "number" ? range.start.character + 1 : undefined;
-  const suffix = line === undefined ? "" : `:${line}${character === undefined ? "" : `:${character}`}`;
-  if (!uri.startsWith("file://")) return `${uri || "(nowhere)"}${suffix}`;
-  let decoded: string;
-  try { decoded = fileURLToPath(uri); } catch {
-    try { decoded = decodeURIComponent(uri.slice("file://".length)); } catch { decoded = uri.slice("file://".length); }
-  }
-  if (!decoded || !path.isAbsolute(decoded)) return `${decoded || "(nowhere)"}${suffix}`;
-  const resolved = await realpath(decoded).catch(() => path.resolve(decoded));
-  const rel = path.relative(realRoot, resolved);
-  if (isRelativeInside(rel)) {
-    return `${rel.split(path.sep).join("/")}${suffix}`;
-  }
-  return `${path.basename(decoded) || "(outside)"}${suffix} (outside this round's directory)`;
 }
 
 /** The executor a round gets when the optional `language-servers.json` exists but could not be used: report it, per call. */

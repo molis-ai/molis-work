@@ -8,7 +8,7 @@
 import type { TextRef } from "./ui-text.js";
 import { pluginSubjectKey, type PluginUuid } from "./plugin-identity.js";
 import type { Page, PageRequest } from "./refresh.js";
-import type { ActionCallContext } from "./actions.js";
+import type { ActionCallContext, ExactActionReference } from "./actions.js";
 import type { EffectClass } from "./effect-class.js";
 
 /** A stable logical scope. Never a session or round id. */
@@ -66,10 +66,17 @@ export function subjectKeyOf(subject: PermissionSubject): string {
 
 export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 
-/** Two lifespans only: lasting, or this one time. There is no session, project or timed lifespan. */
-export type GrantLifespan = "permanent" | "once";
+/**
+ * Lasting, this one call, or this one conversation of an outside AI tool. `conversation` is only what the person picks on the card an outside
+ * client's first use of the personal space raises (S-mcp-personal-binding; user 12-10: 「仅本次」 there means this conversation): it is kept in
+ * memory, bound to the Runtime session it answered, and gone on restart. There is no project or timed lifespan.
+ */
+export type GrantLifespan = "permanent" | "once" | "conversation";
 
 /** A natural action of the person (picking a folder, installing, turning a switch on) or an approval card; both are equally lasting. */
+/** The key of the card an outside client's first use of the personal space raises (S-mcp-personal-binding, batch 110-3). */
+export const PERSONAL_CLIENT_PROMPT_KEY = "permissions.prompt.personal_client";
+
 export type GrantOrigin = "action_as_grant" | "explicit_grant";
 
 /** Where a grant came from, for the "source" column of the permissions page. */
@@ -98,7 +105,7 @@ export interface PermissionGrantRecord {
  * (`"personal"` for the personal space, `null` for a Home-wide caller): the cross-space floor (C-11) reads it from here and nowhere else. A
  * caller that is not an action (a conversation board's rule, for one) has it filled by the Host from its own records, never from input.
  */
-export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id" | "runtime_session_id">;
 
 export interface PermissionCheckRequest {
   readonly scope: PermissionScope;
@@ -138,7 +145,8 @@ export type PermissionDecision =
       readonly verdict: "prompt";
       readonly promptKey: string;
       readonly defaultLifespan: "permanent";
-      readonly allowedLifespans: readonly ["permanent", "once"];
+      /** `conversation` in place of `once` only on the personal-space card for an outside client (S-mcp-personal-binding). */
+      readonly allowedLifespans: readonly ["permanent", "once"] | readonly ["permanent", "conversation"];
     }
   | { readonly verdict: "deny"; readonly floorId: PermissionDenyFloor; readonly reasonKey: string };
 
@@ -162,12 +170,14 @@ interface PermissionGrantInputBase {
 }
 
 /**
- * Left out or `permanent`, the grant is lasting and stored. `once` lets the one call `call_id` names through and stores nothing; without a
+ * Left out or `permanent`, the grant is lasting and stored. `conversation` holds for the calls of the one Runtime session `conversation_id`
+ * names (`caller.runtime_session_id`), an allow only, stored nowhere. `once` lets the one call `call_id` names through and stores nothing; without a
  * `call_id` it does not compile. The `system` subject (`system:unbound`) may only be granted `once`: the key is a string, so the service
  * refuses a lasting one (`actions.forbidden`, `details.floor` C-11) rather than the type.
  */
 export type PermissionGrantInput = PermissionGrantInputBase
-  & ({ readonly lifespan?: "permanent"; readonly call_id?: never } | { readonly lifespan: "once"; readonly call_id: string });
+  & ({ readonly lifespan?: "permanent"; readonly call_id?: never } | { readonly lifespan: "once"; readonly call_id: string }
+    | { readonly lifespan: "conversation"; readonly conversation_id: string; readonly call_id?: never });
 
 /**
  * A grant the person's own action is (picking a folder, turning a switch on, creating a task): always an `allow`, lasting, `action_as_grant`.
@@ -259,7 +269,7 @@ export interface UnifiedPermissionService {
   ): Promise<void>;
   /**
    * Only the person's own revocation removes a lasting grant; it notifies `onRevoked` at once (C-09). Revoking or turning off what an install
-   * agreed to (`local:*`, `service:*`) stores an explicit deny on the same key instead, so a reinstall never turns it back on.
+   * agreed to (`local:*`, `service:*`), or a stored `action:*` allow, records an explicit deny so the default cannot turn it back on.
    */
   revoke(caller: PermissionCaller, grantId: string): Promise<void>;
   /** The one subscription for long or later work: it stops on revocation instead of keeping its own grant snapshot. */
@@ -317,6 +327,8 @@ export const capability = {
   exec: (commandPrefix: string) => `exec:${commandPrefix}` as const,
   tool: (toolName: string) => `tool:${toolName}` as const,
   action: (capabilityId: string) => `action:${capabilityId}` as const,
+  /** An MCP client's decision names the exact provider and action, independent of labels, installations and versions. */
+  mcpAction: (providerId: string, capabilityId: string) => `action:${JSON.stringify([providerId, capabilityId])}` as const,
   /**
    * A platform service a plugin uses (`services.*`), named by the Manifest permission string the service has always been asked for (batch 113
    * P3: no new names). Its effect is the Host's, set once in its service table, never the plugin's.
@@ -345,6 +357,18 @@ export const capability = {
   /** Lasting consent for a successor plugin (`supersedes`) to read a predecessor plugin's partition library and owner files read-only (S14, C-10). */
   readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
+
+/** Reads only the provider-qualified form of an MCP action grant. */
+export function mcpActionReference(key: string): ExactActionReference | undefined {
+  const prefix = capability.action("");
+  if (!key.startsWith(prefix + "[")) return undefined;
+  try {
+    const value: unknown = JSON.parse(key.slice(prefix.length));
+    if (!Array.isArray(value) || value.length !== 2) return undefined;
+    const [provider_id, capability_id] = value;
+    if (typeof provider_id === "string" && provider_id && typeof capability_id === "string" && capability_id) return { provider_id, capability_id };
+  } catch { /* A malformed grant names no action. */ }
+}
 
 /** Who is calling, as the Host signs it into the call context (C-05). Never read from input. A subagent calls as its parent. */
 export type CallPrincipal =

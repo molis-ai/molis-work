@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
@@ -25,8 +26,8 @@ import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scr
 
 test("web material source URLs survive round storage independently of localized or misleading text", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); } }, "web-user");
-  const work = store.create({ actor_id: "web-user", title: "Web materials", scope: { kind: "personal" }, origin: null });
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); } }, "web-user");
+  const work = store.create({ actor_id: "web-user", title: "Web materials", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const source = "https://example.test/日本語?part=2";
   const materials = service.materialAccess.checkSend([
     { material_id: "web-en", kind: "text", title: "English", explicit: true, text: "Source: https://other.test/\nWhole page", url: source },
@@ -96,7 +97,7 @@ test("B35-R5 a PDF the person brings is kept as a conversation attachment and re
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const attachments = assistantAttachments(home);
-  const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { pages: async () => ["home"], host: async () => host, attachments,
+  const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { personalSpace, pages: async () => ["home"], host: async () => host, attachments,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) }, "web-user");
   try {
     const brief = pdf(["Q4 plan brief", "Weekly sync moves to Wednesday"]);
@@ -133,7 +134,7 @@ test("a picture the person brings is kept by the platform's attachments and show
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const attachments = assistantAttachments(home);
-  const ports = { pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
+  const ports = { personalSpace, pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
     authority: async (work: Parameters<typeof assistantRoundActions>[1]) => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) };
   const service = new AssistantService(store, ports, "web-user");
   try {

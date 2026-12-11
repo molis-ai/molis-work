@@ -3,12 +3,11 @@ import { shippedParts } from "./plugin-registry.js";
 import { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_OWNERS, agentAuthorizationActions, type AuthorizationChange, type AuthorizationDetail,
   type AuthorizationEntry, type AuthorizationFilter, type AuthorizationKey, type AuthorizationList, type AuthorizationOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { AssistantStore } from "./assistant/assistant-store.js";
-import { capability, type PermissionGrantRecord } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, mcpActionReference, type PermissionGrantRecord } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
 import { assistantPolicyEntry, authorizationOwnerTitles, mcpAuthorization, readAssistantPolicy, readMcpAuthorization } from "./authorization-action-owners.js";
 import { listedWorkAuthorizations, readWorkAuthorization } from "./authorization-delegations.js";
@@ -102,12 +101,15 @@ async function actionTitles(ports: AuthorizationManagementPorts, ref: LocalHostP
  * it, so listing never opens a project (B112-11). A switch, or an action nobody declares now, reads by its stored name.
  */
 function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantRecord): string | undefined {
-  if (!grant.capability.startsWith("action:")) return undefined;
-  const capabilityId = grant.capability.slice("action:".length), projectId = grantProjectId(grant);
+  const action = mcpActionReference(grant.capability);
+  if (!action) return undefined;
+  const projectId = grantProjectId(grant);
   const ref = projectId ? ports.projects.get(projectId) : undefined;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
-  return ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === capabilityId)?.action.title
-    ?? shippedParts().flatMap(part => part.manifest.actions ?? []).find(row => row.capability_id === capabilityId && actionReachesAudience(row.action, "user"))?.action.title;
+  return ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id)?.action.title
+    ?? shippedParts().find(part => part.manifest.plugin_uuid === action.provider_id)?.manifest.actions
+      ?.find(row => row.capability_id === action.capability_id && actionReachesAudience(row.action, "user"))?.action.title
+    ?? action.capability_id;
 }
 
 async function resolveAuthorizationNames(ports: AuthorizationManagementPorts, projectId: string | null | undefined) {
@@ -125,7 +127,7 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
   const agents = () => agentHost ??= ports.agents();
   let recentUses: Promise<ReadonlyMap<string, string>> | undefined;
   const uses = () => recentUses ??= agents().then(async host => {
-    if (filter.project_id !== undefined) await host.reviews.refresh(filter.project_id ?? ASSISTANT_PERSONAL_OWNER).catch(() => undefined);
+    if (filter.project_id) await host.reviews.refresh(filter.project_id).catch(() => undefined);
     return host.reviews.recentAuthorizationUses();
   });
   let resolvedNames: ReturnType<typeof resolveAuthorizationNames> | undefined;
@@ -193,7 +195,7 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       if (!store) throw new ActionError("actions.service_unavailable", "工作权限暂时无法读取");
       return readWorkAuthorization(store, ports.host, ports.assistant(), key.id, caller, id => canManage(ports, id),
         async id => {
-          await host.reviews.refresh(id ?? ASSISTANT_PERSONAL_OWNER).catch(() => undefined);
+          if (id) await host.reviews.refresh(id).catch(() => undefined);
           return host.reviews.recentAuthorizationUses();
         }, change?.owner === key.owner ? change : undefined, id => resolveAuthorizationNames(ports, id));
     }

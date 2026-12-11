@@ -1,7 +1,7 @@
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ActionError, requireSynchronous, withControlChecks, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
@@ -15,15 +15,14 @@ export const declaresActionDelegation = (manifest: PluginManifest): boolean => m
 
 /**
  * `services.actions.directory` (S-43): the Host's action directory, reached from inside this plugin's own running action as the action's
- * original caller under the workflow audience, with that caller's permissions as they are (user decision 2026-10-20: not narrowed to the
- * plugin's own grants). The kernel then applies the target's audience, permissions, availability and input schema as it does for a workflow.
+ * original caller under the workflow audience. The kernel checks the original caller and the live permissions of its intermediary
+ * plugins. A direct person entry carries its proof from the running scope.
  * What this adds on top: the installation's `actions:delegate` grant on every call and again after every await, the action's own cancellation
  * and lifetime, and the plugin's `plugin_id` in `delegated_by` so the call log shows both parties. Nothing here works outside a running action.
  *
  * An original caller that is itself another plugin (audience `plugin`, its own grants) is not widened to the workflow audience (user decision
  * 2026-10-26, option A): the nested call stays that plugin's own call, with its audience, grants and installation identity, and is decided by
- * the Host's permission service as that plugin's new call of the target (batch 113 P 0a), so it passes exactly the checks the plugin would
- * pass calling the target itself. The plugin that delegates adds nothing to it (its own grants do not count) and takes nothing from it.
+ * the Host's permission service as that plugin's new call of the target (batch 113 P 0a). The delegating plugin's own check narrows that decision.
  */
 export function pluginActionDirectory(context: PluginStartContext, manifest: PluginManifest,
   options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }): PluginActionDirectory {
@@ -66,7 +65,9 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     const caller: ActionCallContext = { ...inherited, ...artifactReadCallers(original, options.pluginCaller), ...(plugin ? { plugin_install_id, host_plugin } : { audience: "workflow" as const }), locale: activeLocale() ?? undefined,
       // Who handed the call on is asked about what the target names (C-11, 统筹 12-05 security review), and so are the plugins the original
       // call came through, an earlier delegating plugin among them.
-      delegated_by: manifest.plugin_uuid, ...enclosingPluginsOf(original, manifest.plugin_uuid), delegated_audience: original.audience, ...(scope.source ? { delegated_action: scope.source } : {}),
+      delegated_by: manifest.plugin_uuid, ...enclosingPluginsOf(original, manifest.plugin_uuid), delegated_audience: original.audience,
+      delegated_from_person: delegationPersonEntry(original, scope.source?.direct_person_entry === true),
+      ...(scope.source ? { delegated_action: scope.source } : {}),
       ...(signal ? { signal } : {}), ...(control?.query_only ? { query_only: true as const } : {}), ...withControlChecks(checks, fence),
       validate_permissions: async permissions => { source(); await original.validate_permissions?.(permissions); source(); } };
     return { caller, check, source, retain: plugin ? undefined : { audience: "workflow" as const } };

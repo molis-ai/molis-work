@@ -71,7 +71,7 @@ export const scheduleManifest: PluginManifest = {
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   sync: { protocol_version: 1, collections: [{ id: "conversation_tasks",
       adapter: { projection: "owner", conflict: "keep-both", location: { surface: "schedule", project: true, record: 2 } },
-      database: "partition", tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
+      tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
   databases: { partition: SCHEDULE_DATABASE },
   // Its upcoming runs, written to `molis_overview_rows` inside Schedule's own WAL partition DB.
   overview_projection: { kinds: ["scheduled_run"] },

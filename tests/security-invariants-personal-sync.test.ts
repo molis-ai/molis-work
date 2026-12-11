@@ -25,7 +25,8 @@ import { feedManifest, createFeedPlugin } from '@molis-ai/molis-work-plugin-feed
 import { personalStorageSpace as m_source_sync_personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { SourcesModule, sourceContentReplicationDefinition, sourceDeletedAt, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
 import { pluginSyncNamespace } from '@molis-ai/molis-work-app-local-host';
-import { createProjectReplicaSection, replicaTransaction, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { replicaTransaction, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { createProjectReplicaSection } from '@molis-ai/molis-work-module-sync-replication';
 import type { ProjectReplicaDefinition } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { SourceRecord } from '@molis-ai/molis-work-plugin-feed/contract';
 import m_context_history_replication_assert from 'node:assert/strict';
@@ -81,7 +82,7 @@ test('PCSYNC-26 a server rewind is refused rather than skipping history and uplo
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   const selection={plugin_uuid:'b3aeb17c-7ece-4619-958f-9323bd6d1dec',collection_id:'notes'};let ownerReads=0,received=0,requests=0;
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic'},registrations:[{selection,title:'Notes',async refresh(){},async prepare(){received++;},withReplica:run=>run({cursor:()=>2,next:()=>{ownerReads++;return {operationId:'unsent',key:'note',base:2,value:'unique local edit'};},acknowledge(){throw new Error('must not settle queue');},receive(){received++;},counts:()=>({pending:1,conflicts:0}),conflicts:()=>[],resolve(){}})}],fetch:async()=>{requests++;return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},1);}});
-  t.after(()=>client.close());await client.run();assert.match(client.status().error??'',/版本已回退/);assert.equal(client.status().lastSuccess,null);
+  t.after(()=>client.close());await client.run();assert.equal(client.status().error?.[0]?.code,'sync.remote_rollback');assert.equal(client.status().lastSuccess,null);
   assert.equal(client.status().collections[0].pending,1);assert.equal(ownerReads,0);assert.equal(received,0);assert.equal(requests,1);
 });
 
@@ -100,7 +101,7 @@ for(const direction of ['upload','download'] as const)test('PCSYNC-13/27 bounded
     const after=Number(url.searchParams.get('after')),end=direction==='upload'?uploaded:1000;
     return Response.json({events:events.slice(after,Math.min(after+20,end)),more:end>after+20});
   }});t.after(()=>client.close());
-  await client.run();assert.match(client.status().error??'',/本轮仍有内容待同步/);assert.equal(client.status().lastSuccess,null);assert.equal(client.status().progress.complete,false);
+  await client.run();assert.equal(client.status().error?.[0]?.code,'sync.round_incomplete');assert.equal(client.status().lastSuccess,null);assert.equal(client.status().progress.complete,false);
   assert.equal(client.status().device.automatic,null);assert.equal(cursor,direction==='upload'?40:800);
   assert.equal(uploaded,direction==='upload'?40:0);assert.equal(received,direction==='upload'?40:800);
   const before=requests;await client.run();assert.equal(client.status().error,null);assert.ok(client.status().lastSuccess);assert.equal(client.status().progress.complete,true);
@@ -186,7 +187,7 @@ for(const code of ['SYNC_READ_ONLY','SYNC_INVALID_WRITE_MODE'])test('PCSYNC-26/2
     if(path==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
     assert.equal(path,'/v1/changes');assert.equal(init?.method,'POST');uploads++;return Response.json({error:code},{status:503,headers:{'Retry-After':'60'}});
   }});t.after(()=>client.close());await client.run();
-  const status=client.status();assert.match(status.error??'',/维护|服务配置无效/);assert.match(status.error??'',/本机原件和待同步内容已保留/);
+  const status=client.status();assert.equal(status.error?.[0]?.code,code==='SYNC_READ_ONLY'?'sync.maintenance':'sync.service_config_invalid');assert.equal(status.collections[0]!.pending,1);
   assert.equal(uploads,1);assert.equal(status.lastSuccess,null);assert.equal(status.progress.complete,false);assert.equal(status.progress.pending,1);assert.deepEqual(status.collections[0].failures,[]);assert.equal(status.device.automatic,null);
 });
 
@@ -209,13 +210,13 @@ for (const destination of [{endpoint:'https://sync.example.test'}, {endpoint:'ht
 test('S-125 PCSYNC-01 coordinator sends only to its configured '+new URL(destination.endpoint).protocol+' origin and forbids redirect following',async t=>{
   const home=mkdtempSync(join(tmpdir(),'sync-cloud-endpoint-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
-  const destinations:string[]=[];
+  const destinations:{url:string;redirect?:RequestRedirect;authorization:string|null}[]=[];
   const service=new PersonalSync({home,spaceId:space.spaceId,...destination,registrations:[],authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},fetch:async(input,init)=>{
-    destinations.push(String(input));assert.equal(init?.redirect,'error');assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer synthetic-only');
+    destinations.push({url:String(input),redirect:init?.redirect,authorization:new Headers(init?.headers).get('Authorization')});
     throw new TypeError('redirect refused');
   }});t.after(()=>service.close());
-  await service.run();assert.match(service.status().error??'',/redirect refused/);
-  assert.deepEqual(destinations,[destination.endpoint+'/v1/round']);
+  await service.run();assert.equal(service.status().error?.[0]?.code,'sync.offline');
+  assert.deepEqual(destinations,[{url:destination.endpoint+'/v1/round',redirect:'error',authorization:'Bearer synthetic-only'}]);
 });
 
 for(const usedBytes of [0,100000000])test('PCSYNC-10 coordinator pauses positive uploads without dropping queue after quota admission '+usedBytes,async t=>{
@@ -231,7 +232,7 @@ for(const usedBytes of [0,100000000])test('PCSYNC-10 coordinator pauses positive
     if(init?.method==='POST'){uploads++;return Response.json({error:'SYNC_QUOTA_EXCEEDED'},{status:413});}
     return Response.json({events:[],more:false});
   }});t.after(()=>service.close());
-  await service.run();assert.match(service.status().error??'',/云端容量已满/);assert.equal(service.status().collections[0].pending,1);
+  await service.run();assert.equal(service.status().error?.[0]?.code,'sync.quota_full');assert.equal(service.status().collections[0].pending,1);
   assert.equal(uploads,usedBytes===0?1:0,'full accounts avoid positive body transfer; stale preflight is rejected atomically by the server');
 });
 
@@ -288,7 +289,7 @@ for (const outcome of ['accepted', 'still unauthorized', 'refresh failed'] as co
       }});
     t.after(() => client.close());
     if (outcome === 'accepted') assert.deepEqual(await client.save(policy), policy);
-    else await assert.rejects(client.save(policy), outcome === 'refresh failed' ? /rotation failed/ : /登录已失效/);
+    else await assert.rejects(client.save(policy), outcome === 'refresh failed' ? /rotation failed/ : {code:'account.login_required'});
     assert.deepEqual(tokens, [undefined, 'old']);
     const request = {url: 'https://sync.example.test/v1/policy', method: 'PUT', body: JSON.stringify(policy)};
     assert.deepEqual(requests, [

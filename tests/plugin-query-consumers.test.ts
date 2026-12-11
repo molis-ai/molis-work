@@ -204,7 +204,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   const page = await request(base); assert.equal(page.status, 200); const html = await page.text();
   const expected = ["workbench", "source-workbench", "directory", "source-directory", "overlay"];
   assert.deepEqual(draws.map(draw => draw.surface), expected); assert.deepEqual(reads, { stage: 1, object: 0, other: 0 });
-  const framed = new Set(["workbench", "source-workbench"]);
+  const framed = new Set(["workbench", "source-workbench", "directory", "source-directory"]);
   for (const surface of expected) {
     const marker = framed.has(surface) ? `data-owner-probe=\\"${surface}\\"` : `data-owner-probe="${surface}"`;
     assert.equal(html.split(marker).length - 1, 1, surface);

@@ -17,7 +17,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const { list, save } = agentWriteCheckerActions;
 const NODE: AgentWriteChecker = { checker_id: "node-check", display_name: "Node 语法", executable: "node", args: ["--check", "{file}"], applies_to: [".js", ".mjs"] };
-const KEPT = { ...NODE, cwd: ".", timeout_ms: 30_000 };
+const KEPT = { ...NODE, cwd: "." };
 const code = (expected: string) => (error: unknown) => { assert.equal((error as { code?: unknown }).code, expected, String(error)); return true; };
 
 /** A project on a throwaway Home with one workspace the test can authorize and take back, and `plugin` among its plugins when given. */
@@ -50,9 +50,11 @@ test("PA-25 the person saves a workspace's checkers from version 1; stale or omi
   try {
     assert.deepEqual(await f.lists(), [{ workspace_id: "app", version: 0, checkers: [] }]);
     const first = await f.save({ workspace_id: "app", expected_version: 0, checkers: [NODE] });
-    assert.deepEqual(first, { workspace_id: "app", version: 1, checkers: [KEPT] }, "the defaults are kept with the list");
-    const second = await f.save({ workspace_id: "app", expected_version: 1, checkers: [{ ...NODE, timeout_ms: 5_000 }] });
-    assert.equal(second.version, 2);
+    assert.deepEqual(first, { workspace_id: "app", version: 1, checkers: [KEPT] }, "an omitted deadline stays omitted in the saved list");
+    const checkers = [{ ...NODE, timeout_ms: 240_001 }, { ...NODE, checker_id: "quick", timeout_ms: 1 }];
+    const second = await f.save({ workspace_id: "app", expected_version: 1, checkers });
+    assert.deepEqual(second, { workspace_id: "app", version: 2, checkers: checkers.map(checker => ({ ...checker, cwd: "." })) });
+    assert.deepEqual(await f.lists(), [second], "both explicit durations survive a read");
     // P1-06 (Decision 88): single-user local save succeeds with stale or omitted expected_version (LWW).
     const third = await f.save({ workspace_id: "app", expected_version: 1, checkers: [] });
     assert.deepEqual(third, { workspace_id: "app", version: 3, checkers: [] });
@@ -122,7 +124,7 @@ test("PA-26 a list is saved only for a workspace authorized now with its real pa
   } finally { await f.close(); }
 });
 
-test("PA-28 saving drops grants and an environment, and refuses {file} inside other text, twice or missing, an executable with a path, a space or a shell character or one the Host never runs, a nonpositive time limit and a working directory outside the root, with spaces around it, on a drive or in protected metadata", { timeout: 60_000 }, async () => {
+test("PA-28 saving drops grants and an environment, and refuses {file} inside other text, twice or missing, an executable with a path, a space or a shell character or one the Host never runs, a nonpositive or fractional millisecond duration and a working directory outside the root, with spaces around it, on a drive or in protected metadata", { timeout: 60_000 }, async () => {
   const f = await fixture();
   try {
     // Each refusal names the rule it breaks; where a message is given, the refusal says what to write instead (§6.0p.11).
@@ -147,6 +149,7 @@ test("PA-28 saving drops grants and an environment, and refuses {file} inside ot
       [{ executable: "rm" }, "agent.write_checker_invalid", /「rm」在任何情况下都不会被运行/],
       [{ executable: "chmod" }, "agent.write_checker_invalid"],
       [{ timeout_ms: 0 }, "actions.input_invalid"],
+      [{ timeout_ms: 1.5 }, "actions.input_invalid"],
       [{ applies_to: ["js"] }, "actions.input_invalid"],
       [{ cwd: "../outside" }, "agent.write_checker_invalid"],
       [{ cwd: "tools/../../outside" }, "agent.write_checker_invalid"],

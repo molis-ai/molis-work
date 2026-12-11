@@ -247,3 +247,46 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("discovery reads a streaming body past the old deadline and still stops on caller cancellation", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  const opened = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  t.mock.method(globalThis, "fetch", async (_url: URL, init: RequestInit) => {
+    const signal = init.signal!;
+    return new Response(new ReadableStream<Uint8Array>({
+      async start(stream) {
+        stream.enqueue(Buffer.from('{"data":['));
+        opened.resolve();
+        await release.promise;
+        if (signal.aborted) { stream.error(signal.reason); return; }
+        stream.enqueue(Buffer.from('{"id":"last"}]}'));
+        stream.close();
+      },
+    }));
+  });
+  const ask = { base_url: "https://models.example", api_format: "openai-chat-completions", api_key: "" } as const;
+  const pending = listProviderModels(ask);
+  await opened.promise;
+  t.mock.timers.tick(60_000);
+  release.resolve();
+  assert.deepEqual(await pending, [{ model_id: "last" }]);
+
+  const reading = Promise.withResolvers<void>(), cancelled = new AbortController();
+  t.mock.method(globalThis, "fetch", async (_url: URL, init: RequestInit) => new Response(new ReadableStream({
+    pull(stream) {
+      reading.resolve();
+      return new Promise<void>(resolve => init.signal!.addEventListener("abort", () => { stream.error(init.signal!.reason); resolve(); }, { once: true }));
+    },
+  })));
+  const stopped = listProviderModels(ask, { signal: cancelled.signal });
+  await reading.promise;
+  const reason = new Error("closed settings");
+  cancelled.abort(reason);
+  await assert.rejects(stopped, error => error === reason);
+});

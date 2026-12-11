@@ -3,7 +3,7 @@ import { agentErrors } from "./errors.js";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentWriteCheckerActions, type AgentWriteChecker, type SavedAgentWriteChecker, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 type Call = { invocation: HostCapabilityInvocation };
@@ -32,7 +32,7 @@ const NEVER_RUN = ["rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "sudo", "s
 const PROTECTED = [".git", "node_modules", ".prologue"];
 
 /** What the actions' schema cannot say about one checker, and the defaults the stored list carries (§6.0p.2, §6.0p.3). */
-function checkedChecker(checker: AgentWriteChecker): Required<AgentWriteChecker> {
+function checkedChecker(checker: AgentWriteChecker): SavedAgentWriteChecker {
   const name = checker.display_name;
   const invalid = (why: string) => agentErrors.write_checker_invalid(why);
   // A bare name found on the Host's PATH (S-38), run without a shell: anything else would be kept and never run.
@@ -53,7 +53,7 @@ function checkedChecker(checker: AgentWriteChecker): Required<AgentWriteChecker>
   if (cwd !== cwd.trim() || /^[A-Za-z]:[\\/]/.test(normalized)) throw invalid(uiText.text("workbench.write-checkers-refusal.relative-folder", { name }));
   if (posix.isAbsolute(cwd) || cwd === ".." || cwd.startsWith("../") || cwd.includes("\\")) throw invalid(uiText.text("workbench.write-checkers-refusal.relative-folder", { name }));
   if (cwd.split("/").some(segment => PROTECTED.includes(segment))) throw invalid(uiText.text("workbench.write-checkers-refusal.protected-folder", { name }));
-  return { ...checker, args: [...checker.args], applies_to: [...checker.applies_to], cwd, timeout_ms: checker.timeout_ms ?? 30_000 };
+  return { ...checker, args: [...checker.args], applies_to: [...checker.applies_to], cwd };
 }
 
 /**

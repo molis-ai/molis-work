@@ -43,7 +43,7 @@ export interface SearchAccess { client: ActionClient; caller: ActionCallContext 
 export interface SearchServiceOptions {
   index: SearchIndexPort;
   /**
-   * The local person's own access to one scope (a project, or null for personal content). Only the Host supplies it;
+   * The local person's own access to one scope (a partition, or null for Home-level content such as Shelf). Only the Host supplies it;
    * indexing reads with it, so the index is independent of whoever asks. Throws when the scope is not open.
    */
   indexer(projectId: string | null): Promise<SearchAccess>;
@@ -81,8 +81,9 @@ interface SourceView {
   kinds: Map<string, { title: string; surface: string }>;
   announcesChanges: boolean;
 }
-/** `elsewhere`: the person's other projects too (`everywhere`). */
-type Scoped = { project: boolean; personal: boolean; elsewhere: boolean };
+/** `home`: Home-level content (project_id null: Shelf and the other Home modules), which is in no partition (batch 110).
+ *  `elsewhere`: the person's other projects too (`everywhere`). */
+type Scoped = { project: boolean; personal: boolean; home: boolean; elsewhere: boolean };
 /** Another partition the local person reaches from where they are, read with their own access to it. */
 type Reached = { project_id: string; access: SearchAccess; views: readonly ActionView[]; sources: SourceView[] };
 /** The local person's access to one scope and its directory, read once per round of syncs. */
@@ -706,14 +707,17 @@ function searchScope(caller: ActionCallContext, scope: SearchScope | undefined):
   // background task keeps the scopes it had (C-11).
   if (chosen === "everywhere" && !(caller.audience === "user" && isDirectHuman(caller))) throw new ActionError("actions.forbidden", "只有本人能跨项目搜索");
   // A plugin works in the one space it runs in: it searches that space only, never the person's Home-wide content (batch 113 P3).
-  return { project: chosen !== "personal" && !!caller.project_id, personal: chosen !== "project" && caller.audience !== "plugin", elsewhere: chosen === "everywhere" };
+  const own = chosen !== "project" && caller.audience !== "plugin";
+  return { project: chosen !== "personal" && !!caller.project_id, personal: own, home: own, elsewhere: chosen === "everywhere" };
 }
 
 function inSearchScope(source: SourceView, scoped: Scoped, personalSpace: string | undefined): boolean {
   // The personal space is a project partition, but what is in it is the person's own.
   if (source.project_id && source.project_id === personalSpace) return scoped.personal || scoped.project;
+  // Home-level content (null) is in no partition: it is searched under its own `home` flag, never read as "personal".
+  if (source.project_id === null) return scoped.home;
   // Another project's sources are only listed at all when the person reached it (`everywhere`).
-  return source.project_id ? scoped.project || scoped.elsewhere : scoped.personal;
+  return scoped.project || scoped.elsewhere;
 }
 
 
@@ -736,8 +740,9 @@ function searchStatuses(options: SearchServiceOptions, sources: readonly SourceV
   return sources.map(source => {
     const record = options.index.source(source.key);
     const base = { plugin_id: source.view.provider.plugin_id ?? source.reference.provider_id, title: source.view.provider.title,
-      // What is in the personal space is the person's own, though it is a partition like a project (UPP-01).
-      scope: source.project_id && source.project_id !== options.personalSpace ? "project" as const : "personal" as const, indexed_at: record?.synced_at ? new Date(record.synced_at).toISOString() : null,
+      // Each source names where its content lives (batch 110): the personal space is a partition of its own, and Home-level content
+      // (null) is the Home's, never "personal".
+      scope: source.project_id === null ? "home" as const : source.project_id === options.personalSpace ? "personal" as const : "project" as const, indexed_at: record?.synced_at ? new Date(record.synced_at).toISOString() : null,
       entries: record ? options.index.count(source.key) : 0 };
     const availability = source.view.availability;
     if (!availability.available) return { ...base, state: availability.code === "actions.plugin_disabled" ? "disabled" as const : "unavailable" as const, reason: availability.reason, entries: 0 };
@@ -827,3 +832,6 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
 }
 
 export { OverviewService, overviewReach, overviewReaderKind, type OverviewGrant, type OverviewLibrary, type OverviewReach, type OverviewServiceOptions } from "./overview.js";
+export { openTextSearchIndex, type TextSearchIndexOptions } from "./text-index-store.js";
+export { openOverviewIndex, type PartitionRootOf } from "./overview-index.js";
+export { createSearchAead, createSearchOpaqueBlobStore, createSearchSecretStore, type SearchOpaqueBlobStore } from "./sel-storage.js";

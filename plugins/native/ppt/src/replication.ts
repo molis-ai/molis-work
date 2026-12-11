@@ -25,9 +25,9 @@ export const pptAggregates:readonly SyncAggregateDefinition[]=[{
       check(Array.isArray(s.bullets)&&s.bullets.every((v:unknown)=>typeof v==='string'));
     });
   },
-  dependencies({record:r},context,projectId){if(r.artifact_id&&!context.hasArtifact(projectId,String(r.artifact_id),Number(r.artifact_version)))throw syncError("dependencies",'等待演示稿关联的成果版本');},
+  dependencies({record:r},context,projectId){if(r.artifact_id&&!context.hasArtifact(projectId,String(r.artifact_id),Number(r.artifact_version)))throw syncError("dependencies",'ppt.error.sync_artifact_pending');},
 }];
-function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'演示稿同步数据不合法');}
+function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'ppt.error.sync_record_invalid');}
 
 export const pptSync: PluginSyncDeclaration = {
   protocol_version: 1,

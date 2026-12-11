@@ -26,11 +26,7 @@ import { createHash } from "node:crypto";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 
 import { createFileSecretStore, type SecretStore } from "@molis-ai/molis-work-storage";
-import {
-  createSearchAead,
-  createSearchOpaqueBlobStore,
-  createSearchSecretStore,
-} from "@molis-ai/molis-work-storage";
+import { createSearchAead, createSearchOpaqueBlobStore, createSearchSecretStore } from "@molis-ai/molis-work-service-search";
 
 const APP_ID = "molis-work";
 const KEY_NAMESPACE = "search-store-v1";

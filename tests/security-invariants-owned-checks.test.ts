@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { assistantConnectionCheckers, AssistantStore, ASSISTANT_STORE_NAME, LocalHost, withConnectorConnections, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { scriptedModelServer, takingUpSteps, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -104,10 +104,10 @@ test("ASC-18: a transient owner read failure is unknown and retried without disc
 async function connectionFixture(t: TestContext) {
   const home = await openTestHome(t), db = openHomeSqliteDatabase(home.home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
   t.after(() => db.close());
-  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等待账号修复", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等待账号修复", scope: { kind: "personal" }, project_ref: await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID), origin: null });
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "connection-wait" });
   const row = withConnectorConnections(home.home, connections => connections.createToken({ serviceId: "github", displayName: "Editable label is not identity", token: "fixture-connection-ready-secret" }));
-  const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: ASSISTANT_PERSONAL_OWNER, install_id: "assistant", session_id: "connection-wait" };
+  const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, install_id: "assistant", session_id: "connection-wait" };
   const params = { connection_id: row.connection_id, expected_account: { login: "chosen-account", account_id: "42" },
     required_actions: [{ capability_id: "connectors.records.read", provider_id: "system.connectors" }] };
   const checker = assistantConnectionCheckers(home.home, home.host).find(value => value.id === "molis.connection-ready")!;
@@ -201,14 +201,16 @@ test("S-27 ASC-25 ASC-34: revoking a business grant or changing work during the 
     const network = t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) =>
       String(input) === "https://api.github.com/user" ? Response.json({ id: 42, login: "chosen-account" }) : originalFetch(input, init));
     await f.home.web.post(`/api/settings/connectors/connections/${f.row.connection_id}/verify`, {});
-    const original = f.home.host.homeActionClient.bind(f.home.host), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    const delayed = t.mock.method(f.home.host, "homeActionClient", () => {
-      const client = original();
+    const original = f.home.host.actionClient.bind(f.home.host), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const delayed = t.mock.method(f.home.host, "actionClient", (...args: Parameters<typeof original>) => {
+      const client = original(...args);
+      if (args[0].project_id !== f.scope.project_id) return client;
       return { ...client, invoke: async (...args: Parameters<typeof client.invoke>) => {
         const result = await client.invoke(...args); entered.resolve(); await release.promise; return result;
       } };
     });
-    const reading = f.read(); await entered.promise;
+    const reading = f.read();
+    await Promise.race([entered.promise, reading.then(() => assert.fail("the work must read its connection through its partition client"))]);
     if (change === "grant") f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, JSON.stringify(["connectors.records.read", "system.connectors"]), false);
     else f.store.update(LOCAL_PERSON_ACTOR_ID, f.work.work_id, null, { continuation_hold: "paused" });
     release.resolve();

@@ -13,8 +13,7 @@ import {
   type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
-import { SearchService } from "@molis-ai/molis-work-service-search";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 
 /*
  * S-search-cross-project (BLIND-21, C-11): the workbench's ⌘K reaches every open project of this Home for the local person acting

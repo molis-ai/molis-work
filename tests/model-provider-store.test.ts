@@ -383,3 +383,19 @@ test("SYS-12 ISSUE-54 /api/settings/models preserves all three image-capability 
     }
   }
 });
+
+test("manual provider setup preserves every enabled model and its complete ID", async () => {
+  const item = await fixture();
+  try {
+    const models = Array.from({ length: 201 }, (_, i) => ({ model_id: "model-" + i, enabled: true }));
+    models[200]!.model_id = "extended/".repeat(25) + "tail";
+    const provider = { provider_id: "many", display_name: "Many", base_url: "https://models.example", api_format: "openai-chat-completions", auth_mode: "none", models } as const;
+    item.store.upsert(provider);
+    assert.deepEqual(item.store.get("many")?.models, models);
+    assert.equal(item.store.resolveConfiguration({ provider_id: "many", model_id: models[200]!.model_id })?.model.model_id, models[200]!.model_id);
+    for (const invalid of [" ", models[200]!.model_id]) {
+      assert.throws(() => item.store.upsert({ ...provider, models: [...models, { model_id: invalid, enabled: true }] }), { code: "model_provider.invalid" });
+      assert.deepEqual(item.store.get("many")?.models, models);
+    }
+  } finally { item.db.close(); await rm(item.directory, { recursive: true, force: true }); }
+});

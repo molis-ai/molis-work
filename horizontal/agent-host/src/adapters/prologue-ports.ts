@@ -202,8 +202,8 @@ export interface PrologueRuntimePort {
   listenModelRequests?(listen: (request: import("@prologue/sdk").ModelRequestObserved, lineage: () => readonly string[]) => void): () => void;
   readWriteChecks?(sessionId: string, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
   readCommandOutput?(sessionId: string, ref: AgentCommandOutputRef): Promise<AgentCommandOutput>;
-  /** The Host's original gateway refusals and SDK approval decisions, addressed by this run and its call ids. */
-  readToolFailureReasons?(run: AgentRunRef): Promise<Record<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["failure_reason"] | null>>;
+  /** The Host's original gateway refusals (label and code) and SDK approval decisions, addressed by this run and its call ids. */
+  readToolFailures?(run: AgentRunRef): Promise<import("./prologue-stream.js").ToolFailureRecords>;
   sessions: {
     lifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
     create(input: AgentCreateSessionRequest, execution?: AgentStartExecution): Promise<{ ref: { id: string } }>;

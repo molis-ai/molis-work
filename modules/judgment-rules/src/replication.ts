@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { namespacedReplicaDatabase, personalConfigJournal, personalConfigReplica, readReplicaExtras, writeReplicaExtras } from '@molis-ai/molis-work-storage';
+import { namespacedReplicaDatabase, personalConfigJournal, personalConfigReplica, readReplicaExtras, writeReplicaExtras } from '@molis-ai/molis-work-sync-journal';
 import { functionsErrors } from './keys.js';
 import { buildRecord, insert, readRuleDefinition, readRuleDefinitionWithExtras } from './record-rows.js';
 

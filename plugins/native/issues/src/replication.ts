@@ -45,7 +45,7 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
       }
       const row = validate(value, id, owner, context.spaceId);
       const current = db.prepare("SELECT submitter_id,version FROM issues WHERE id=?").get(id) as { submitter_id: string; version: number } | undefined;
-      if (current && current.submitter_id !== owner) invalid("issues.error.scope-other-user", "scope");
+      if (current && current.submitter_id !== owner) invalid("issues.error.scope_other_user", "scope");
       const high = db.prepare("SELECT version FROM issue_editor_versions WHERE id=?").get(id) as { version: number } | undefined;
       row.version = Math.max(Number(row.version), current?.version ?? 0, high?.version ?? 0) + 1;
       db.prepare("INSERT INTO issues (" + columns.join(",") + ") VALUES (" + columns.map(() => "?").join(",") +
@@ -58,7 +58,7 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
 function validate(value: unknown, id: string, owner: string, spaceId: string): Row {
   const envelope = object(value);
   exact(envelope, ["format", "spaceId", "record"]);
-  if (envelope.format !== 1 || envelope.spaceId !== spaceId) invalid("issues.error.sync-scope", "scope");
+  if (envelope.format !== 1 || envelope.spaceId !== spaceId) invalid("issues.error.sync_scope", "scope");
   const row = object(envelope.record) as Row;
   exact(row, columns);
   if (row.id !== id || row.submitter_id !== owner || typeof row.title !== "string" ||
@@ -81,7 +81,7 @@ function validate(value: unknown, id: string, owner: string, spaceId: string): R
       !["host_snapshot", "client_reported"].includes(String(page.provenance))) invalid();
   }
   const images = parse(row.images_json);
-  try { validateIssueImages(images as IssueImage[]); } catch { invalid("issues.error.sync-images-invalid"); }
+  try { validateIssueImages(images as IssueImage[]); } catch { invalid("issues.error.sync_images_invalid"); }
   return row;
 }
 function object(value: unknown): Record<string, unknown> {
@@ -96,8 +96,8 @@ function parse(value: unknown): unknown {
   try { return JSON.parse(value); } catch { return invalid(); }
 }
 function stamp(value: unknown): boolean { return typeof value === "string" && Number.isFinite(Date.parse(value)); }
-function invalid(key = "issues.error.sync-invalid", code: Parameters<typeof syncError>[0] = "invalid"): never {
-  throw syncError(code, key);
+function invalid(reason: Parameters<typeof syncError>[1] = "issues.error.sync_invalid", code: Parameters<typeof syncError>[0] = "invalid"): never {
+  throw syncError(code, reason);
 }
 
 export const issuesSync: PluginSyncDeclaration = {

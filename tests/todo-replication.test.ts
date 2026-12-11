@@ -4,7 +4,8 @@ import test, { type TestContext } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureStorageSpace, personalStorageSpace, type AggregateReplicaContext } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -122,7 +123,7 @@ test("PCSYNC-TODO-UNDO-02: a history gap stays non-undoable and exhausted revisi
   exhausted.item.revision = Number.MAX_SAFE_INTEGER;
   f.replicas[1]!.receive({ ...first, operationId: "exhausted", revision: 2, value: exhausted });
   assert.equal(f.replicas[1]!.counts().conflicts, 1);
-  assert.match(f.replicas[1]!.conflicts()[0]!.reason, /安全范围/);
+  assert.equal(f.replicas[1]!.conflicts()[0]!.reason, 'todo.error.sync_revision_limit');
   assert.deepEqual(b!.get(created.item.id, access), before);
   assert.deepEqual(b!.history(created.item.id, access), history);
 });

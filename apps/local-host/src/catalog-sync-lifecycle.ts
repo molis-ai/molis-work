@@ -1,5 +1,5 @@
 import type {SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
-import type {SqliteReplica} from '@molis-ai/molis-work-storage';
+import type { SqliteReplica } from '@molis-ai/molis-work-sync-journal';
 import type {ProjectDeletionService} from './project-deletion-service.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
 import {catalogErrors} from './project-catalog-contract.js';

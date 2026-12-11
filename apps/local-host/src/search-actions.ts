@@ -2,8 +2,7 @@ import { ActionError, isSearchEntriesSource, isSubjectReader, type ActionCallCon
 import { selectedActionClient, type HostActionClient } from "./local-host-types.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { SEARCH_PROVIDER_ID, prepareSearchFragmentOffers, searchActions, type SearchOpenRequest, type SearchQueryRequest, type SearchRebuildRequest, type SearchReferencesRequest, type SearchScope } from "@molis-ai/molis-work-contracts/services/search";
-import { SearchService, findReferenceCandidates, readReferences, type SearchAccess } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { SearchService, findReferenceCandidates, readReferences, type SearchAccess, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { SEARCH_OWNER } from "./project-deleted-owners.js";
@@ -81,7 +80,8 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     background: refresh => outsidePluginAction(() => outsideWebSessionRequest(() => runBackgroundWorkIn(ports.homeDirectory, refresh))),
     canBackgroundRefresh: projectId => projectId === null || Boolean(backgroundProject(projectId)),
     indexer: async projectId => {
-      if (!projectId) return { client: searchClient(ports.homeClient()), caller: await ports.ownerContext(undefined) };
+      // null is Home-level content (Shelf and the other Home modules), read through the Home itself; every partition, the personal space included, opens below.
+      if (projectId === null) return { client: searchClient(ports.homeClient()), caller: await ports.ownerContext(undefined) };
       const reference = ports.project(projectId) ?? (projectId === PERSONAL_SPACE_PROJECT_ID ? await ports.openPersonalSpace?.() : undefined);
       if (!reference) throw new ActionError("search.project_closed", "项目未打开，稍后在该项目里搜索时再更新");
       return { client: searchClient(ports.projectClient(reference)), caller: await ports.ownerContext(reference) };

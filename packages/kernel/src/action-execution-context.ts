@@ -1,5 +1,6 @@
-import { ActionError, actionErrorFromAvailability, actionReachesAudience, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionProvider, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type RetainedActionAuthority, SUBJECT_STATE_TYPE, type ActionSubjectCurrentState, type ActionSubjectState, type RetainedSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, actionReachesAudience, delegationPersonEntry, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionProvider, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type RetainedActionAuthority, SUBJECT_STATE_TYPE, type ActionSubjectCurrentState, type ActionSubjectState, type RetainedSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { CapabilityRegistry } from "./capability-registry.js";
 import { assertCurrentAuthority, effectGuard, runningHandlerContext } from "./action-settlement.js";
 import { rememberInDirectoryPass } from "./directory-pass.js";
@@ -32,6 +33,7 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
   // A reference to the running action that names no provider is this registration's own, not whichever provider the directory finds first.
   const ownProvider = (source: ActionReference): ActionReference => !source.provider_id && source.capability_id === reference.capability_id
     ? { ...source, provider_id: reference.provider_id } : { ...source };
+  const parent = runningHandlerContext()?.current_action;
   const retain = (references: readonly ActionReference[], background = false, additionalPermissions: readonly string[] = [], audience?: "workflow"): RetainedActionAuthority => {
     assertCurrent();
     const required = Object.freeze([...new Set(additionalPermissions)]);
@@ -52,6 +54,8 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
         ...(delegatingPluginId ? {
           delegated_by: delegatingPluginId,
           delegated_audience: retainedContext.audience,
+          delegated_from_person: delegationPersonEntry(retainedContext, !parent && !retainedContext.enclosing_plugins?.length
+            && retainedContext.audience === "user" && retainedContext.principal?.kind === "human" && isDirectHuman(retainedContext)),
           ...(retainedContext.delegated_by || retainedContext.enclosing_plugins?.length
             ? { enclosing_plugins: [...new Set([delegatingPluginId, ...(retainedContext.delegated_by ? [retainedContext.delegated_by] : []), ...(retainedContext.enclosing_plugins ?? [])])] }
             : {}),
@@ -92,7 +96,6 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
       ...(inherited?.dispose ? { dispose: inherited.dispose } : {}),
     });
   };
-  const parent = runningHandlerContext()?.current_action;
   return { ...context, retain_background_authority: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),
     ...(context.plugin_round_report ? { query_only: true as const } : {}),
     ...(parent ? { parent_action: parent } : {}),

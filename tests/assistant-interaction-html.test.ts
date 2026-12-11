@@ -30,7 +30,7 @@ test("SAI-07: Assistant renders empty peer notices in its page language", () => 
 
 test("BL-360: Assistant review cards show only decisions the original owner still accepts", () => {
   const blocked = { available: false as const, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } };
-  const review = { review_id: "r", version: "v1", decisions: { approve: blocked, reject: { available: true as const } }, run_id: "run", kind: "change", summary: "保存页面", fields: [], requested_at: "" };
+  const review: AssistantWorkView["reviews"][number] = { review_id: "r", version: "v1", decisions: { approve: blocked, reject: { available: true } }, run_id: "run", kind: "operation", summary: "保存页面", fields: [], requested_at: "" };
   const rejectOnly = withPageText("zh", [], () => assistantReviewHtml(review, say));
   assert.doesNotMatch(rejectOnly, /data-assistant-decision="approve"/);
   assert.match(rejectOnly, /data-assistant-decision="reject"/);
@@ -347,7 +347,7 @@ test("AC-03, R4: among other questions, a questionnaire's one text question is m
 test("PAS-15: reply projection redraws text and reviews in direct and wrapped views without trusting supplied HTML", () => {
   const raw = view("running");
   raw.rounds[0]!.turns = [{ turn_id: "t1", kind: "assistant", text: "**first**", at: "" }, { turn_id: "u1", kind: "user", text: "<b>person</b>", at: "" }];
-  raw.reviews = [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "file", summary: "<not markup>", fields: [{ label: "改动", value: "+ saved" }], requested_at: "" }];
+  raw.reviews = [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "text-edit", summary: "<not markup>", fields: [{ label: "改动", value: "+ saved" }], requested_at: "" }];
   const drawn = structuredClone(raw), ports = { say, drafts: () => ({}), card: () => "" };
   Object.assign(drawn.rounds[0]!.turns[0]!, { html: "<script>untrusted</script>" });
   drawAssistantReply(drawn, ports);

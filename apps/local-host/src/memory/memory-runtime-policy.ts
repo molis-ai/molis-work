@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MEMORY_CONSUMERS, type MemoryClassRestriction, type MemoryPrefs, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { callerClassAllowed, characterOwner, consumerAccess, formationAllowed } from "@molis-ai/molis-work-service-memory";
 import type { MemoryForgettingPhase } from "@molis-ai/molis-work-service-memory";
@@ -103,7 +103,7 @@ function inspection(caller: AgentMemoryCaller, request: Request, state: State, s
     ? owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID
     : Boolean(binding.target.plugin_id) && owner.plugin_id === binding.target.plugin_id
       && pluginMemoryScene(owner.plugin_id, undefined, owner.project_id, home) === binding.target.kind;
-  if (!owner.install_id || owner.actor_id !== caller.actor_id || owner.project_id !== (caller.project_id ?? ASSISTANT_PERSONAL_OWNER) || !ownerMatches) return false;
+  if (!owner.install_id || owner.actor_id !== caller.actor_id || owner.project_id !== caller.project_id || !ownerMatches) return false;
   if (!request.scopes.every(target => ["user", "project", "character"].includes(target.scope) && scoped(caller, target, state))) return false;
   // The scan that finds the Session's entries names none; every actual delete names the planned ones.
   if (!request.refs?.length) return true;
@@ -299,7 +299,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
       if (owner.plugin_id === ASSISTANT_PLUGIN_ID) {
         if (owner.install_id !== ASSISTANT_INSTALL_ID) return undefined;
         const caller: AgentMemoryCaller = { actor_id: owner.actor_id,
-          project_id: owner.project_id === ASSISTANT_PERSONAL_OWNER ? null : owner.project_id,
+          project_id: owner.project_id,
           consumer: "assistant", current_scene: "assistant", purpose: "task", session_id: sessionId };
         return await current(caller) ? caller : undefined;
       }

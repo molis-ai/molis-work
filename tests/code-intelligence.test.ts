@@ -354,3 +354,32 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     home.close();
   }
 });
+
+test("a symbol query returns every reference and top-level symbol across pages", async () => {
+  const home = workspace(), file = "src/a.ts";
+  const intelligence = createCodeIntelligence({ rootPath: home.root, findProgram,
+    servers: [{ command: process.execPath, args: [fake, "--many-results"], extensions: [".ts"] }] });
+  const query = async (args: Record<string, unknown>) => JSON.parse(textOf(await intelligence.symbolIndex({ args: { path: file, ...args } } as never)));
+  try {
+    const references = await query({ symbol: "greet" });
+    assert.equal(references.remaining, 24);
+    assert.ok(references.next_cursor);
+    const more = await query({ symbol: "greet", cursor: references.next_cursor });
+    assert.equal(more.remaining, 0);
+    assert.equal(more.next_cursor, null);
+    assert.deepEqual([references, more].flatMap(page => page.text.split("\n").filter((line: string) => line.startsWith("references:"))),
+      Array.from({ length: 73 }, (_, i) => "references: src/a.ts:" + (i + 1) + ":1"));
+
+    const first = await query({});
+    assert.equal(first.remaining, 23);
+    await assert.rejects(query({ symbol: "greet", cursor: first.next_cursor }), { code: "actions.input_invalid" });
+    const rest = await query({ cursor: first.next_cursor });
+    assert.equal(rest.next_cursor, null);
+    assert.equal(rest.remaining, 0);
+    assert.deepEqual([first, rest].flatMap(page => page.text.split("\n").slice(1)),
+      Array.from({ length: 73 }, (_, i) => "symbol-" + i + ":" + (i + 1)));
+    writeFileSync(join(home.root, file), "export const other = 1;\n");
+    await assert.rejects(query({ symbol: "greet", cursor: references.next_cursor }), { code: "actions.input_invalid" });
+    assert.equal((await query({ symbol: "greet" })).remaining, 0);
+  } finally { await intelligence.close(); home.close(); }
+});

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,7 +48,7 @@ test("user decisions share the action path without granting user authority to mo
     // A model's client cannot hold a grant for the person's decision: the access settings never offer the action to the client, so the
     // request is refused as unknown and nothing is saved (the client's audience rule is pinned in mcp-action-grants.test.ts).
     await assert.rejects(served.grant("runtime:model", project.project_id, [decisionView]), { status: 404, code: "actions.missing" });
-    assert.deepEqual((await clientGrants(host, "runtime:model")).filter(row => row.capability === `action:${goalsActions.decide.capability_id}`), [], "a refused grant leaves no record");
+    assert.deepEqual((await clientGrants(host, "runtime:model")).filter(row => row.capability === capability.mcpAction(GOALS_PLUGIN_ID, goalsActions.decide.capability_id)), [], "a refused grant leaves no record");
     // The plugin's call carries the caller the Host issued its session, claiming the person's permissions and provenance.
     const asPlugin = await projectPluginCaller(host, ref, decider, trusted.permissions, { user_action: trusted.user_action });
     const before = await cursor();

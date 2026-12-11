@@ -9,7 +9,7 @@ export function openPrivateSyncDocument<Field extends string, Value>(context: Pl
   declaration: { readonly storage_key: string; readonly records: Field }, rules: NonNullable<PluginSyncProjection['document']>) {
   type Data = Record<Field, Record<string, Value>>;
   const scope = context.sync, storage = context.services?.storage;
-  if (!scope || !storage?.compareAndSet) throw syncError('unsupported', '当前安装缺少原子私人存储或同步空间');
+  if (!scope || !storage?.compareAndSet) throw syncError('unsupported', 'sync.unavailable');
   const { records, storage_key } = declaration;
   const authorize = () => { scope.assertActive(); context.requireGrant('storage:private'); };
   return createSyncDocument<Data>({
@@ -18,9 +18,9 @@ export function openPrivateSyncDocument<Field extends string, Value>(context: Pl
     initial: () => ({ [records]: {} }) as Data,
     validate(data) {
       if (!data || typeof data !== 'object' || Array.isArray(data) || !Object.hasOwn(data, records) || Object.keys(data).length !== 1)
-        throw syncError('invalid', '同步文档目录无效');
+        throw syncError('invalid', 'sync.content_format_invalid');
       const entries = (data as Data)[records];
-      if (!entries || typeof entries !== 'object' || Array.isArray(entries)) throw syncError('invalid', '同步文档记录无效');
+      if (!entries || typeof entries !== 'object' || Array.isArray(entries)) throw syncError('invalid', 'sync.content_format_invalid');
       for (const [key, value] of Object.entries(entries)) { rules.authorizeKey(key); rules.validateValue(value); }
       return data as Data;
     },

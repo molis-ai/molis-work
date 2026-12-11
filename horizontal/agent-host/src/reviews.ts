@@ -7,7 +7,7 @@ import {
   capability, permissionScopeKey, subjectKeyOf,
   type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
 
   AgentReviewDecisionInput,
@@ -136,20 +136,20 @@ type RunHold = {
 };
 
 const scopeForProject = (projectId: string): PermissionScope =>
-  projectId === ASSISTANT_PERSONAL_OWNER ? { kind: "home" } : { kind: "partition", partitionId: projectId };
+  ({ kind: "partition", partitionId: projectId });
 
 const reviewSubject = (pluginId: string): PermissionSubject =>
   pluginId === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", pluginUuid: pluginId };
 
 const personPermissionCaller = (_actorId: string, projectId: string | null, callId: string): PermissionCaller => ({
   principal: { kind: "human", entry: "workbench" },
-  project_id: projectId === ASSISTANT_PERSONAL_OWNER ? null : projectId,
+  project_id: projectId,
   call_id: callId,
 });
 
 const personListCaller = (projectId: string | null): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
-  project_id: projectId === ASSISTANT_PERSONAL_OWNER ? null : projectId,
+  project_id: projectId,
   audience: "user",
   principal: { kind: "human", entry: "workbench" },
   permissions: [],
@@ -157,7 +157,7 @@ const personListCaller = (projectId: string | null): ActionCallContext => ({
 
 const subjectCheckCaller = (request: AgentReviewRequest): PermissionCaller => ({
   principal: request.plugin_id === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: request.plugin_id },
-  project_id: request.project_id === ASSISTANT_PERSONAL_OWNER ? null : request.project_id,
+  project_id: request.project_id,
   call_id: request.review_id,
 });
 
@@ -334,7 +334,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const scope: PermissionScope = { kind: "home" }, subject: PermissionSubject = { kind: "desktop_app", bundleId };
     const caller: PermissionCaller = {
       principal: pluginId === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: pluginId },
-      project_id: projectId === ASSISTANT_PERSONAL_OWNER ? null : projectId,
+      project_id: projectId,
     };
     const checkRequest: PermissionCheckRequest = { scope, subject, capability: capability.operateSurface, effect: "external_send", caller };
     const decision = this.#permissions.check(checkRequest);

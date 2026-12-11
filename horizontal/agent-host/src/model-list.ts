@@ -72,7 +72,7 @@ export function readModelListPage(body: string): ModelListPage {
   return { models, after };
 }
 
-/** One GET, cancellable by the caller. Redirects would forward the key. */
+/** One GET: no redirect followed (the key would go along), caller cancellation, at most 4 MiB read per page. */
 export async function fetchModelList(request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal): Promise<{ status: number; body: string }> {
   let response: Response;
   try { response = await fetch(request.url, { headers: request.headers, redirect: "manual", signal }); }
@@ -127,7 +127,9 @@ export async function listProviderModels(
 }
 
 async function askPage(send: ModelListSend, request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted();
   const answer = await send(request, signal);
+  signal.throwIfAborted();
   if (answer.status === 401 || answer.status === 403) throw modelListErrors.key_rejected(`服务拒绝了这个 API Key（${answer.status}）。检查 Key 有没有填对、是不是这个地址的 Key。`, { status: answer.status });
   if (answer.status === 404 || answer.status === 405) throw modelListErrors.unsupported("这个服务不提供模型列表，请手填模型名（看供应商文档）。");
   // The answer carries the status only, so a throttle and an exhausted account read the same (the 11-05 decision on 429).

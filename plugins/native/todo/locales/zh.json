@@ -3,6 +3,10 @@
   "owner": "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
   "locale": "zh",
   "messages": {
+    "todo.error.sync-key-scope": "待办同步标识不属于这个位置",
+    "todo.error.sync-record-invalid": "待办同步数据不合法",
+    "todo.error.sync-revision-limit": "待办编辑版本超出安全范围",
+    "todo.error.sync-space-mismatch": "同步空间不匹配",
     "todo.action.load-more": "显示更多",
     "todo.summary.page": "已显示 {shown} 项，共 {total} 项",
     "todo.action.archive": "归档",

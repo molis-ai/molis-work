@@ -1,6 +1,6 @@
 // GAS-01～03: a plugin declares, in `ui.subject_context`, the read that gives its text about another owner's object. The Manifest check keeps it
 // to one of the Manifest's own read-only user queries in one version. Decision 77 retired the object work terminal (`work_terminals`, the
-// platform prompt assembly and `goals.work_prompt`): a Manifest that still writes the field is read as if it were absent and gains nothing.
+// platform prompt assembly and `goals.work_prompt`): a Manifest that still writes the field is refused under decision 92.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest, subjectContextAction, subjectContextInput, subjectContextText } from "@molis-ai/molis-work-plugin-sdk";
@@ -41,27 +41,12 @@ for (const { rule, manifest, expected } of RULES) {
   });
 }
 
-// Every shape the retired declaration took, the one it accepted and the nine it refused: none is read any more.
-const OLD_WORK_TERMINALS: ReadonlyArray<{ rule: string; work_terminals: unknown; actions?: unknown[] }> = [
-  { rule: "a plugin's own object kind with its prompt read", work_terminals: [{ subject_kind: "sample_note", prompt_action: "notes.work_prompt" }] },
-  { rule: "not a list", work_terminals: { subject_kind: "sample_note", prompt_action: "notes.work_prompt" } },
-  { rule: "an empty list", work_terminals: [] },
-  { rule: "an entry with another field", work_terminals: [{ subject_kind: "sample_note", prompt_action: "notes.work_prompt", extra: true }] },
-  { rule: "an invalid kind identifier", work_terminals: [{ subject_kind: "Bad!", prompt_action: "notes.work_prompt" }] },
-  { rule: "duplicate kind", work_terminals: [{ subject_kind: "sample_note", prompt_action: "notes.work_prompt" }, { subject_kind: "sample_note", prompt_action: "notes.work_prompt" }] },
-  { rule: "mismatched subject_kinds", work_terminals: [{ subject_kind: "sample_note", prompt_action: "notes.work_prompt" }], actions: [readAction({ subject_kinds: ["other_kind"] }, "notes.work_prompt")] },
-  { rule: "broader audience than user alone", work_terminals: [{ subject_kind: "sample_note", prompt_action: "notes.work_prompt" }], actions: [readAction({ subject_kinds: ["sample_note"], audiences: ["user", "agent"] }, "notes.work_prompt")] },
-  { rule: "home-scoped prompt query", work_terminals: [{ subject_kind: "sample_note", prompt_action: "notes.work_prompt" }], actions: [readAction({ subject_kinds: ["sample_note"], scope: "home" }, "notes.work_prompt")] },
-  { rule: "a prompt read that is missing", work_terminals: [{ subject_kind: "sample_note", prompt_action: "notes.work_prompt" }], actions: [] },
-];
-
-for (const { rule, work_terminals, actions = [readAction({ subject_kinds: ["sample_note"] }, "notes.work_prompt")] } of OLD_WORK_TERMINALS) {
-  test(`decision 77 a Manifest that still writes work_terminals gains nothing from it: ${rule}`, () => {
-    const without = declarationManifest({ actions });
-    assert.equal(manifestProblems({ ...without, work_terminals }), manifestProblems(without), "the field neither opens nor closes anything");
-    assert.deepEqual(parsePluginManifest({ ...without, work_terminals }).actions, without.actions, "no action is added for it");
+test("G9 a retired work_terminals declaration is refused by name", () => {
+  const work_terminals = [{ subject_kind: "sample_note", prompt_action: "notes.work_prompt" }];
+  assert.throws(() => parsePluginManifest(declarationManifest({ work_terminals })), {
+    code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "work_terminals" },
   });
-}
+});
 
 test("GAS-02 Feed gives a Goal's text through its own read for the person alone, and Goals keeps no work terminal or prompt read", () => {
   assert.equal(manifestProblems(feedManifest), "");

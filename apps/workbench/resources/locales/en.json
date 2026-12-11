@@ -4,6 +4,7 @@
   "locale": "en",
   "messages": {
     "common.plugin-manifest.unknown-agent-field": "The agent ignores this field. Check its name if you intended to use it.",
+    "common.plugin-manifest.unknown-top-level-field": "Unknown top-level Manifest field: {field}.",
     "common.plugin-manifest.unknown-field": "This field is not recognized and is ignored. Check its name if you intended to use it.",
     "common.plugin-manifest.unknown-sync-field": "Sync ignores this field. Check its name if you intended to use it.",
     "common.plugin-refresh.query-invalidates": "Queries do not refresh views on success. Put invalidates on the command that changes the data.",
@@ -9819,10 +9820,8 @@
     "workbench.permission-words.read-pages-on-this-computer": "Read pages served on this computer",
     "workbench.permission-words.read-imported-files-again": "Read files you imported again",
     "workbench.permission-words.have-ai-work-for-it": "Have AI work for it",
-    "workbench.permission-words.schedule-things": "Schedule things to do later",
     "workbench.permission-words.use-git": "Uses Git in your project folders",
     "workbench.permission-words.meaning-vcs-run": "Runs git and gh in your project folders to see, keep and commit changes",
-    "workbench.permission-words.see-scheduled-things": "See what is scheduled",
     "workbench.permission-words.send-you-notifications": "Send you notifications",
     "workbench.permission-words.see-installed-plugins": "See which plugins are installed",
     "workbench.permission-words.read-folders-you-choose": "Read folders you choose for it",
